@@ -25,17 +25,35 @@ on the machine. The only network call is the reasoning model, and it receives te
 - an OpenAI-compatible reasoning endpoint, Meta's `muse-spark-1.3-contributor` by default,
   configured from `.env`.
 
-A turn is one streamed voice call built from the last ten turns and the current pedagogy directive.
-If the model opens its reply with a visual brief, a second call starts beside the voice, sees only
-the subject, the brief and the page's theme, and builds a scene: one HTML document animated with
-GSAP that may draw with plotly, KaTeX, p5, d3 or mermaid, checked in a hidden frame on the page and
-shown when it passes. Those libraries are vendored and served from `/vendor/`; the visual itself
-renders only inside a sandboxed iframe with no network and no bridge to the host page. A visual
-that finishes after a newer turn's visual has already landed is dropped.
+The lesson is planned at connect: a planner call writes the whole plan through a `write_plan`
+tool, from the subject and the starting-from line, as scenes of three to five steps, and is tried
+once more if its plan fails. A script writer then writes each scene's narration ahead of the
+page, one chunk per step and a question chunk before each step that asks, and the tutor opens
+scene one unasked from its chunks. Every later turn makes one short live call, which sees the
+subject, the scene's title, the question waiting for an answer and the last six messages, and
+streams a label for what the learner did: answered right, wrong or partly, asked a side question,
+asked to go on or to be told, or something else. On go on, a right answer or tell me, code ends
+the call at the label; a right answer and tell me also get a fixed short bridge such as "Yes,
+that's right." On a wrong or partial answer the call's short reaction is spoken first; on a side
+question or anything else the reaction is all that is spoken, and the lesson waits. Otherwise
+code then plays the prepared chunks that follow. When the next scene's narration is still being
+written, code waits for it; when that script failed, the tutor says the next part is not ready
+and the script writer tries the scene again. Code, not the voice, puts each picture cue at the
+start of its chunk; the page fires it on that chunk's timer and acknowledges it, so a barge-in
+resumes from what the page actually showed. Scenes build one ahead of the page from the plan's
+own step lines, for now with the earlier HTML builder: one document animated with GSAP that may
+draw with the vendored plotly, KaTeX, p5, d3 or mermaid, checked in a hidden frame on the page. A
+scene that is not built yet, or whose build failed, leaves an empty board under its title while
+its narration plays, until the scene lands. Every picture renders only inside a sandboxed iframe
+with no network and no bridge to the host page. The planner runs again after the learner's first
+turn and at every scene boundary, keeps every scene up to the last one whose build or script has
+started or that the page is showing, and rewrites only the scenes after it. Without a plan, or
+once the last scene is done, a turn is one streamed voice call built from the last ten turns.
 
-In folder mode the model gets a `search_code` tool. A gate between the model's text and the
-synthesizer withholds any clause that names a file path, symbol or line that did not come back
-from a tool result in the current turn. That rule lives in code, not in the prompt.
+In folder mode, when a turn takes the voice call, the model gets a `search_code` tool. A gate
+between the model's text and the synthesizer withholds any clause that names a file path, symbol
+or line that did not come back from a tool result in the current turn. That rule lives in code,
+not in the prompt.
 
 Barge-in is real: speaking while the tutor is talking cancels the in-flight reasoning stream,
 drops queued playout, and starts the next turn.
@@ -54,11 +72,20 @@ with the machine deep in swap. The sample count is stated with each figure.
   cached opener; the flush path is unchanged since. The abandoned Kokoro call keeps running on
   its thread and overlaps the next turn's first synthesis by a median of 1.4 s.
 - Concept turn, end of speech to first synthesized sound: median 4.4 s and 4.5 s, n=30 each.
-  Folder turn with a search round, first model-authored sound: median 8.4 s, n=30.
-- Visual call alone: a diagram lands median 7.9 s after the brief, an app median 14.6 s, n=30
-  each, 30 of 30 valid in both runs.
-- Cost at glm-5.3-flash's list price: median 0.0004 USD per turn, worst turn 0.0012 USD; a
-  hundred-turn hour with every turn briefed is about 0.11 USD.
+  Folder turn with a search round, first model-authored sound: median 8.4 s, n=30. Both were
+  measured on the voice call, which a turn now takes only with no plan or after the last scene.
+- Planner at connect on `muse-spark-1.3-contributor`, effort high: the plan call took median
+  86.4 s, p95 217.5 s, max 233.2 s, n=30, and 30 of 30 plans were valid. The median comes from
+  the connect run's per-sample lines; the report prints only the valid count.
+- Plan following on the split reply: a 30-case scenario test through the real turn loop on one
+  fixed plan, scenes stubbed, run three times. On the cues the page receives 30, 30 and 30 of 30
+  passed; on the strict tag check 30, 30 and 30; read by hand 30, 30 and 28, median 30. No
+  control text reached the synthesizer in any of the 90 replies.
+- Connect, each sample a fresh session against a simulated page with the interim HTML builder,
+  n=30 after three discarded warm-ups: "connect to first outbound synthesized audio frame",
+  observed 30 of 30, median 107.4 s, p95 246.1 s, max 298.5 s; "connect to scene checked",
+  observed 30 of 30, median 153.8 s, p95 367.0 s, max 389.2 s. The first includes the plan and
+  scene one's script. Neither is a first word heard or a first picture seen in a browser.
 - Silero per 512-sample frame: median 98 us, n=269. Whisper on 2.9 s of speech: median 405 ms,
   n=30. Kokoro runs at RTF 0.75 to 0.91 here and is the local bottleneck.
 - Thirty-minute soak, 95 turns: first sound did not degrade between the first and last five
@@ -66,13 +93,20 @@ with the machine deep in swap. The sample count is stated with each figure.
 
 ## Known limits
 
-- The model omits the visual brief on most turns once there is history: 27 of 30 and 28 of 30
-  turns in the two bench runs. Fresh sessions draw; long ones mostly stop.
-- The pedagogy machine never leaves the teach phase with this model. The outcome tail it is
-  asked to write fails validation or is absent on every measured turn, so interrogation and
-  misconception handling are unreachable in a real session until that is fixed.
-- Four to eight seconds from end of speech to the first substantive word. The design accepted
-  about six; folder mode misses it at the median.
+- A planned folder session answers side questions without searching the code. The short live
+  call carries no tools, so a file path, symbol or line it speaks has no tool result behind it
+  and the grounding gate withholds it.
+- The picture comes after the voice. In the one live session so far (n=1 session, a PPO lesson
+  of four scenes taught), the first scene's drawing appeared 35.8 s after its narration began
+  and the second's 2.8 s after. The third scene was taught over an empty board, because its
+  drawing was ready only 160.3 s after its narration began, by which time the lesson had moved
+  on, and the fourth scene's drawing was not ready before the session ended.
+- The drawing and the captions each sit inside a boxed card on the page. The box cuts into the
+  space the drawing has, and the captions would leave the drawing more room lower down and
+  without a box (n=1 session, the learner's report).
+- Four to eight seconds from end of speech to the first substantive word on the voice call,
+  which a turn takes only with no plan or after the last scene. The design accepted about six;
+  folder mode misses it at the median.
 - Tested only on arm64 macOS with Chrome. The browser's echo cancellation is relied on and has
   not been checked by a listener with the real page.
 - The visual history in the page is unbounded, and a theme flip does not re-render a diagram
@@ -122,10 +156,10 @@ uv run pytest -q
 uv run ruff format && uv run ruff check
 ```
 
-1036 tests in about seven seconds. Every model is a fake in the suite; ripgrep is real and runs
-against `tests/data/fixture_repo`, and one test runs the diagram frame's id parsing under node.
-No test sleeps or asserts a wall-clock latency. Timing lives in `scripts/bench_*.py`, run on
-purpose, and each prints its sample count.
+1338 tests in about ten seconds. Every model is a fake in the suite; ripgrep is real and runs
+against `tests/data/fixture_repo`, and node runs the page's cue scheduler and the diagram frame's
+id parsing. No test sleeps or asserts a wall-clock latency. Timing lives in `scripts/bench_*.py`,
+run on purpose, and each prints its sample count.
 
 ## Layout
 
