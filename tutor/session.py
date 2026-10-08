@@ -202,11 +202,11 @@ class TurnLoopConfig(BaseModel):
     scene_ready_timeout_s: float = Field(default=20.0, gt=0)
     speculative_reasoning: bool = False
     planned: bool = True
-    planner_model: str = "glm-5.3"
+    planner_model: str = "muse-spark-1.3-contributor"
     planner_effort: str = "high"
     planner_max_tokens: int = Field(default=22000, gt=0)
     planner_timeout_s: float = Field(default=300.0, gt=0)
-    script_model: str = "glm-5.3-flash"
+    script_model: str = "muse-spark-1.3-contributor"
     script_effort: str = "high"
     script_max_tokens: int = Field(default=22000, gt=0)
     script_timeout_s: float = Field(default=300.0, gt=0)

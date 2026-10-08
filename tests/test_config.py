@@ -80,15 +80,13 @@ def test_shipped_template_does_not_validate() -> None:
 
 def test_filled_template_yields_defaults(tmp_path: Path) -> None:
     template = (REPO_ROOT / ".env.example").read_text()
-    filled = template.replace("REASONING_API_BASE=\n", f"REASONING_API_BASE={FAKE_BASE}\n").replace(
-        "REASONING_API_KEY=\n", f"REASONING_API_KEY={FAKE_KEY}\n"
-    )
+    filled = template.replace("REASONING_API_KEY=\n", f"REASONING_API_KEY={FAKE_KEY}\n")
     path = _write(tmp_path, "filled.env", filled)
 
     cfg = Settings(_env_file=path)
 
-    assert cfg.reasoning_api_base == FAKE_BASE
-    assert cfg.reasoning_model == "glm-5.3-flash"
+    assert cfg.reasoning_api_base == "https://api.meta.ai/v1"
+    assert cfg.reasoning_model == "muse-spark-1.3-contributor"
     assert cfg.reasoning_effort == "low"
     assert cfg.reasoning_max_tokens == 400
     assert cfg.history_turns == 10
@@ -96,7 +94,7 @@ def test_filled_template_yields_defaults(tmp_path: Path) -> None:
     assert cfg.scene_effort == "high"
     assert cfg.scene_max_tokens == 128000
     assert cfg.scene_timeout_s == 600.0
-    assert cfg.planner_model == "glm-5.3"
+    assert cfg.planner_model == "muse-spark-1.3-contributor"
     assert cfg.planner_effort == "high"
     assert cfg.planner_max_tokens == 22000
     assert cfg.planner_timeout_s == 300.0

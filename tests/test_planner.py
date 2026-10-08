@@ -114,7 +114,7 @@ async def test_a_tool_call_becomes_a_plan_and_is_logged_without_its_text(
 
     assert result == LessonPlan.model_validate(PLAN)
     assert reasoning.plan_tools == [PLAN_TOOLS]
-    assert reasoning.plan_tool_choices == ["required"]
+    assert reasoning.plan_tool_choices == ["auto"]
     assert reasoning.plan_max_tokens == [8000]
     assert reasoning.plan_efforts == ["high"]
     assert reasoning.plan_models == ["plan-1"]

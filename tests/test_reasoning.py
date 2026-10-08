@@ -352,7 +352,7 @@ async def test_start_turn_arguments_override_settings() -> None:
 
     assert [chunk async for chunk in client.start_turn(PROMPT)]
 
-    assert bodies[0]["model"] == "glm-5.3-flash"
+    assert bodies[0]["model"] == "muse-spark-1.3-contributor"
     assert bodies[0]["reasoning_effort"] == "medium"
     assert bodies[0]["max_tokens"] == 123
     assert bodies[0]["stream"] is True
@@ -400,7 +400,7 @@ async def test_the_model_keyword_replaces_the_settings_model() -> None:
 
     await client.aclose()
 
-    assert bodies[0]["model"] == "glm-5.3-flash"
+    assert bodies[0]["model"] == "muse-spark-1.3-contributor"
     assert bodies[1]["model"] == "draw-1"
 
 

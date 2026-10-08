@@ -7,10 +7,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    reasoning_api_base: str = Field(min_length=1)
+    reasoning_api_base: str = Field(default="https://api.meta.ai/v1", min_length=1)
     reasoning_api_key: SecretStr = Field(min_length=1)
     log_level: str = "INFO"
-    reasoning_model: str = "glm-5.3-flash"
+    reasoning_model: str = "muse-spark-1.3-contributor"
     reasoning_effort: str = "low"
     reasoning_max_tokens: int = 400
     history_turns: int = Field(default=10, ge=0)
@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     scene_effort: str = "high"
     scene_max_tokens: int = Field(default=128000, gt=0)
     scene_timeout_s: float = Field(default=600.0, gt=0)
-    planner_model: str = "glm-5.3"
+    planner_model: str = "muse-spark-1.3-contributor"
     planner_effort: str = "high"
     planner_max_tokens: int = Field(default=22000, gt=0)
     planner_timeout_s: float = Field(default=300.0, gt=0)

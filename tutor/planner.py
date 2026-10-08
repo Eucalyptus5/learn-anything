@@ -145,7 +145,7 @@ async def run_planner(
         tools=PLAN_TOOLS,
         effort=effort,
         max_tokens=max_tokens,
-        tool_choice="required",
+        tool_choice="auto",
         model=model,
     )
     async for chunk in stream:

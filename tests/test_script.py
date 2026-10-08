@@ -211,7 +211,7 @@ async def test_the_retry_carries_the_rejection_line(caplog: pytest.LogCaptureFix
         "tools": SCRIPT_TOOLS,
         "effort": "low",
         "max_tokens": 4000,
-        "tool_choice": "required",
+        "tool_choice": "auto",
         "model": "glm-5.3",
     }
     assert writer.calls == [expected, expected]

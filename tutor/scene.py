@@ -148,7 +148,7 @@ async def run_scene_build(
         tools=SCENE_TOOLS,
         effort=effort,
         max_tokens=max_tokens,
-        tool_choice="required",
+        tool_choice="auto",
         model=model,
     )
     async for chunk in stream:

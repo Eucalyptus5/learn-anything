@@ -158,7 +158,9 @@ def test_the_report_names_the_model_the_stage_and_the_run_directory(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     cfg = Settings(_env_file=None, reasoning_api_base="http://x", reasoning_api_key="k")
-    args = bench_planner.build_parser().parse_args(["--model", "glm-5.3", "--samples", "2"])
+    args = bench_planner.build_parser().parse_args(
+        ["--model", "muse-spark-1.3-contributor", "--samples", "2"]
+    )
     samples = [
         bench_planner.PlanSample(
             plan_ms=40000,
@@ -198,7 +200,7 @@ def test_the_report_names_the_model_the_stage_and_the_run_directory(
     bench_planner.report(cfg, args, samples, Path("scratch/bench/plans/run"))
     out = capsys.readouterr().out
     assert (
-        "model=glm-5.3-flash  planner_model=glm-5.3  effort=high  stage=connect  samples=2 "
+        "model=muse-spark-1.3-contributor  planner_model=muse-spark-1.3-contributor  effort=high  stage=connect  samples=2 "
         "(plus 3 discarded warm-ups)  planner_max_tokens=22000  subject='PPO'"
     ) in out
     assert "out=scratch/bench/plans/run" in out

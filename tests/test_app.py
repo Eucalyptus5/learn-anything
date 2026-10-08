@@ -389,4 +389,4 @@ async def test_build_loop_hands_the_scene_model_to_the_builder_only(tmp_path: Pa
 
     assert set(reasoning.build_models) == {"draw-1"}
     assert reasoning.models == [None]
-    assert set(reasoning.script_models) == {"glm-5.3-flash"}
+    assert set(reasoning.script_models) == {"muse-spark-1.3-contributor"}

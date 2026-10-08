@@ -142,7 +142,7 @@ async def test_a_tool_call_becomes_a_draft_and_is_logged_without_its_text(caplog
 
     assert result == SceneDraft.model_validate(DRAFT)
     assert reasoning.build_tools == [SCENE_TOOLS]
-    assert reasoning.build_tool_choices == ["required"]
+    assert reasoning.build_tool_choices == ["auto"]
     assert reasoning.build_max_tokens == [32000]
     assert reasoning.build_efforts == ["high"]
     assert reasoning.build_models == ["draw-1"]
