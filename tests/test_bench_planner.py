@@ -200,7 +200,8 @@ def test_the_report_names_the_model_the_stage_and_the_run_directory(
     bench_planner.report(cfg, args, samples, Path("scratch/bench/plans/run"))
     out = capsys.readouterr().out
     assert (
-        "model=muse-spark-1.3-contributor  planner_model=muse-spark-1.3-contributor  effort=high  stage=connect  samples=2 "
+        "model=muse-spark-1.3-contributor  planner_model=muse-spark-1.3-contributor  effort=high  "
+        "stage=connect  samples=2 "
         "(plus 3 discarded warm-ups)  planner_max_tokens=22000  subject='PPO'"
     ) in out
     assert "out=scratch/bench/plans/run" in out

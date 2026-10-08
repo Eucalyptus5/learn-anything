@@ -62,6 +62,14 @@ def test_reads_env_file(tmp_path: Path) -> None:
     assert cfg.reasoning_api_key.get_secret_value() == FAKE_KEY
 
 
+def test_api_base_defaults_to_meta_when_the_env_file_sets_only_the_key(tmp_path: Path) -> None:
+    path = _write(tmp_path, "key_only.env", f"REASONING_API_KEY={FAKE_KEY}\n")
+
+    cfg = Settings(_env_file=path)
+
+    assert cfg.reasoning_api_base == "https://api.meta.ai/v1"
+
+
 def test_blank_or_missing_key_raises(tmp_path: Path) -> None:
     blank = _write(tmp_path, "blank.env", f"REASONING_API_BASE={FAKE_BASE}\nREASONING_API_KEY=\n")
     absent = _write(tmp_path, "absent.env", f"REASONING_API_BASE={FAKE_BASE}\n")

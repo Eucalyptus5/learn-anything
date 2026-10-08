@@ -145,6 +145,7 @@ async def run_planner(
         tools=PLAN_TOOLS,
         effort=effort,
         max_tokens=max_tokens,
+        # Meta's endpoint refuses tool_choice "required"
         tool_choice="auto",
         model=model,
     )

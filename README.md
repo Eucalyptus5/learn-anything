@@ -22,7 +22,8 @@ on the machine. The only network call is the reasoning model, and it receives te
 - Kokoro-82M ONNX for synthesis, driven clause by clause through a worker thread so the event
   loop never blocks on a native call;
 - ripgrep as the grounding tool when a folder is given;
-- an OpenAI-compatible reasoning endpoint, `glm-5.3-flash` by default, configured from `.env`.
+- an OpenAI-compatible reasoning endpoint, Meta's `muse-spark-1.3-contributor` by default,
+  configured from `.env`.
 
 A turn is one streamed voice call built from the last ten turns and the current pedagogy directive.
 If the model opens its reply with a visual brief, a second call starts beside the voice, sees only
@@ -56,8 +57,8 @@ with the machine deep in swap. The sample count is stated with each figure.
   Folder turn with a search round, first model-authored sound: median 8.4 s, n=30.
 - Visual call alone: a diagram lands median 7.9 s after the brief, an app median 14.6 s, n=30
   each, 30 of 30 valid in both runs.
-- Cost at list price: median 0.0004 USD per turn, worst turn 0.0012 USD; a hundred-turn hour with
-  every turn briefed is about 0.11 USD.
+- Cost at glm-5.3-flash's list price: median 0.0004 USD per turn, worst turn 0.0012 USD; a
+  hundred-turn hour with every turn briefed is about 0.11 USD.
 - Silero per 512-sample frame: median 98 us, n=269. Whisper on 2.9 s of speech: median 405 ms,
   n=30. Kokoro runs at RTF 0.75 to 0.91 here and is the local bottleneck.
 - Thirty-minute soak, 95 turns: first sound did not degrade between the first and last five
