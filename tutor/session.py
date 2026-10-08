@@ -431,6 +431,7 @@ class TurnLoop:
             ids,
             transcript,
         )
+        logger.info("planner.started stage=%s protected=%d", stage, protected)
         start = self._clock()
         try:
             async with asyncio.timeout(self._cfg.planner_timeout_s):
@@ -1219,6 +1220,7 @@ class TurnLoop:
             plan = self._lesson.plan
             n = [each.id for each in plan.scenes].index(scene.id) + 1
             self._lesson.scripting.add(scene.id)
+            self._lesson_changed.set()
             # The error returns as a value, so only its type is logged; a cancel still propagates.
             (error,) = await asyncio.gather(self._script(plan, n), return_exceptions=True)
             if isinstance(error, BaseException):
@@ -1246,14 +1248,25 @@ class TurnLoop:
             self._lesson.scripts[scene_id] = script
 
     async def _build_loop(self) -> None:
+        if self._planner is not None:
+            await asyncio.wait({self._planner})
+        waiting: str | None = None
         while True:
-            while self._planner is not None and not self._planner.done():
-                await asyncio.wait({self._planner})
             scene = self._lesson.next_to_build()
             if scene is None:
                 self._lesson_changed.clear()
                 await self._lesson_changed.wait()
                 continue
+            planner = self._planner
+            if planner is not None and not planner.done():
+                ids = [each.id for each in self._lesson.plan.scenes]
+                if ids.index(scene.id) + 1 > self._lesson.protected_count():
+                    if waiting != scene.id:
+                        logger.info("scene.waiting scene_id=%s reason=planner", scene.id)
+                        waiting = scene.id
+                    await self._planner_or_change(planner)
+                    continue
+            waiting = None
             # The error returns as a value, so only its type is logged; a cancel still propagates.
             (error,) = await asyncio.gather(self._build(scene), return_exceptions=True)
             if isinstance(error, BaseException):
@@ -1262,6 +1275,17 @@ class TurnLoop:
                     "scene.task_failed scene_id=%s error=%s", scene.id, type(error).__name__
                 )
                 self._publish()
+
+    async def _planner_or_change(self, planner: asyncio.Task[None]) -> None:
+        def ended(_: asyncio.Task[None]) -> None:
+            self._lesson_changed.set()
+
+        self._lesson_changed.clear()
+        planner.add_done_callback(ended)
+        try:
+            await self._lesson_changed.wait()
+        finally:
+            planner.remove_done_callback(ended)
 
     async def _build(self, scene: Scene) -> None:
         self._lesson.committed.add(scene.id)
