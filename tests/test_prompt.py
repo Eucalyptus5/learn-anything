@@ -389,3 +389,14 @@ def test_the_lesson_prompt_has_the_grounding_speech_interruption_and_tools_parag
     paragraphs = LESSON_PROMPT.split("\n\n")
     for lead in ("Grounding.", "Speech.", "Interruption.", "Tools."):
         assert sum(p.startswith(lead) for p in paragraphs) == 1, lead
+
+
+def test_the_voice_prompt_says_it_speaks_only_without_a_plan_or_after_the_last_scene() -> None:
+    opening, rhythm = (" ".join(p.split()) for p in LESSON_PROMPT.split("\n\n")[:2])
+    assert rhythm.startswith("Rhythm.")
+    for paragraph in (opening, rhythm):
+        assert "no lesson plan" in paragraph
+        assert "last scene" in paragraph
+    flat = " ".join(LESSON_PROMPT.split())
+    for gone in ("direct the lesson from the plan", "the current scene's steps", "same breath"):
+        assert gone not in flat, gone
