@@ -364,7 +364,7 @@ async def capture(
                 "cached_tokens": ledger.total.cached_tokens,
                 "reasoning_chars": ledger.total.reasoning_chars,
                 "cost_usd": ledger.cost_usd(),
-                "list_cost_usd": ledger.cost_usd(list_price=True),
+                "list_cost_usd": ledger.cost_usd(),
             },
         }
         args.corpus.parent.mkdir(parents=True, exist_ok=True)

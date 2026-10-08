@@ -896,7 +896,7 @@ class Bench:
             stages=max(sum(1 for entry in before if entry.text is not None) - 1, 0),
             silent=m is None,
             audio_ms=sum(entry.samples for entry in played) * 1000 // TTS_SAMPLE_RATE,
-            voice_usd=None if voice is None else turn_cost_usd(voice, list_price=True),
+            voice_usd=None if voice is None else turn_cost_usd(voice),
             utterance=utterance,
         )
         spoken = [entry.text for entry in played if entry.text is not None]
@@ -1314,7 +1314,7 @@ def ledger_line(prefix: str, ledger: UsageLedger) -> str:
     return (
         f"{prefix}turns={ledger.turns} prompt_tokens={ledger.total.prompt_tokens} "
         f"completion_tokens={ledger.total.completion_tokens} "
-        f"cost_usd={ledger.cost_usd():.6f} list_usd={ledger.cost_usd(list_price=True):.6f}"
+        f"cost_usd={ledger.cost_usd():.6f} list_usd={ledger.cost_usd():.6f}"
     )
 
 

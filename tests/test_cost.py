@@ -29,20 +29,17 @@ def _usage_frame(
     )
 
 
-def test_turn_cost_matches_measured_baseline() -> None:
+def test_uncached_turn_is_priced_at_input_and_output_rates_and_ignores_reasoning() -> None:
     usage = TurnUsage(prompt_tokens=2300, completion_tokens=150)
-    assert turn_cost_usd(usage) == pytest.approx(0.00021, rel=1e-6)
+    assert turn_cost_usd(usage) == pytest.approx(0.00026, rel=1e-6)
 
-    with_extras = TurnUsage(
-        prompt_tokens=2300, completion_tokens=150, cached_tokens=1800, reasoning_chars=4000
-    )
-    assert turn_cost_usd(with_extras) == turn_cost_usd(usage)
+    with_reasoning = TurnUsage(prompt_tokens=2300, completion_tokens=150, reasoning_chars=4000)
+    assert turn_cost_usd(with_reasoning) == turn_cost_usd(usage)
 
 
-def test_list_pricing_doubles_the_turn() -> None:
-    usage = TurnUsage(prompt_tokens=2300, completion_tokens=150)
-    assert turn_cost_usd(usage, list_price=True) == pytest.approx(2 * turn_cost_usd(usage))
-    assert turn_cost_usd(usage, list_price=False) == turn_cost_usd(usage)
+def test_cached_prompt_tokens_are_billed_only_at_the_cached_rate() -> None:
+    usage = TurnUsage(prompt_tokens=2300, completion_tokens=150, cached_tokens=1800)
+    assert turn_cost_usd(usage) == pytest.approx(0.0000836, rel=1e-6)
 
 
 def test_ledger_accumulates_across_turns() -> None:
@@ -71,7 +68,6 @@ def test_ledger_accumulates_across_turns() -> None:
 
     expected = sum(turn_cost_usd(t) for t in turns)
     assert ledger.cost_usd() == pytest.approx(expected)
-    assert ledger.cost_usd(list_price=True) == pytest.approx(2 * expected)
 
 
 async def test_missing_usage_chunk_leaves_usage_none() -> None:

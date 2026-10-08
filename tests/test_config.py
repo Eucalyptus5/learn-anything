@@ -88,7 +88,7 @@ def test_filled_template_yields_defaults(tmp_path: Path) -> None:
     assert cfg.reasoning_api_base == "https://api.meta.ai/v1"
     assert cfg.reasoning_model == "muse-spark-1.3-contributor"
     assert cfg.reasoning_effort == "low"
-    assert cfg.reasoning_max_tokens == 400
+    assert cfg.reasoning_max_tokens == 2000
     assert cfg.history_turns == 10
     assert cfg.scene_model == ""
     assert cfg.scene_effort == "high"

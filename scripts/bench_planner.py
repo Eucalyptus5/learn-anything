@@ -149,7 +149,7 @@ async def one_plan(
             touched_protected=touched,
             appended=appended,
             output_tokens=None if usage is None else usage.completion_tokens,
-            cost_usd=None if usage is None else turn_cost_usd(usage, list_price=True),
+            cost_usd=None if usage is None else turn_cost_usd(usage),
             scenes=None if plan is None else len(plan.scenes),
             steps=[] if plan is None else [len(scene.steps) for scene in plan.scenes],
             asking=(
@@ -248,8 +248,9 @@ def report(cfg: Settings, args: argparse.Namespace, samples: list[PlanSample], r
         "it was given, touched protected counts the replies whose own copy of the protected "
         "prefix differed from that plan, appended counts the accepted replies whose spliced plan "
         "is longer than the plan they were given. prose only, empty, truncated and other errors "
-        "partition the failures. cost is the flash list price in tutor/cost.py applied to the "
-        "tokens whatever the planner_model, so a non-flash run is not priced at its own rate.",
+        "partition the failures. cost is the Muse Spark contributor price in tutor/cost.py "
+        "applied to the tokens whatever the planner_model, so a run on another model is not "
+        "priced at its own rate.",
     )
     model = args.model or cfg.planner_model or cfg.reasoning_model
     print(

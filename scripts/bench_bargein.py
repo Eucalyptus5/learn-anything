@@ -307,7 +307,7 @@ def report(cfg: Settings, args: argparse.Namespace, samples: list[Sample], bench
     print(
         f"turns={ledger.turns} prompt_tokens={ledger.total.prompt_tokens} "
         f"completion_tokens={ledger.total.completion_tokens} "
-        f"cost_usd={ledger.cost_usd():.6f} list_usd={ledger.cost_usd(list_price=True):.6f}"
+        f"cost_usd={ledger.cost_usd():.6f} list_usd={ledger.cost_usd():.6f}"
     )
     print(
         "the ledger counts only streams that ran to completion; a cancelled stream's tokens are "

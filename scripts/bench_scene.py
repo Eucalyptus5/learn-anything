@@ -97,7 +97,7 @@ async def one_build(
         truncated=is_truncated(result),
         prose_only=result == NO_TOOL_CALL,
         output_tokens=None if usage is None else usage.completion_tokens,
-        cost_usd=None if usage is None else turn_cost_usd(usage, list_price=True),
+        cost_usd=None if usage is None else turn_cost_usd(usage),
         steps=None if draft is None else len(draft.steps),
         uses_helper=None if draft is None else LESSON_TAG in draft.html,
         uses_gsap=None if draft is None else GSAP_TAG in draft.html,
@@ -147,9 +147,9 @@ def report(cfg: Settings, args: argparse.Namespace, samples: list[BuildSample], 
         "the streams that ended with prose and no tool call; empty counts the streams that "
         "ended with neither, a build that spent its whole budget before the call; other errors "
         "counts the rest, an unexpected tool, arguments that were not JSON or a draft the "
-        "boundary rejected. cost is the list price at the flash rate in tutor/cost.py applied "
-        "to the tokens; the cost line is the flash list price applied to the tokens whatever "
-        "the scene_model, so a non-flash run is not priced at its own rate.",
+        "boundary rejected. cost is the Muse Spark contributor price in tutor/cost.py applied "
+        "to the tokens whatever the scene_model, so a run on another model is not priced at "
+        "its own rate.",
     )
     model = args.model or cfg.scene_model or cfg.reasoning_model
     print(

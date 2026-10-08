@@ -8,18 +8,17 @@ class TurnUsage(BaseModel):
     reasoning_chars: int = 0
 
 
-# promotional pricing; list price is double this and the promotion expires 2026-09-09.
-INPUT_USD_PER_MTOK = 0.075
-OUTPUT_USD_PER_MTOK = 0.250
-LIST_PRICE_MULTIPLIER = 2.0
+INPUT_USD_PER_MTOK = 0.10
+CACHED_INPUT_USD_PER_MTOK = 0.002
+OUTPUT_USD_PER_MTOK = 0.20
 
 
-def turn_cost_usd(usage: TurnUsage, list_price: bool = False) -> float:
-    cost = (
-        usage.prompt_tokens * INPUT_USD_PER_MTOK / 1e6
+def turn_cost_usd(usage: TurnUsage) -> float:
+    return (
+        (usage.prompt_tokens - usage.cached_tokens) * INPUT_USD_PER_MTOK / 1e6
+        + usage.cached_tokens * CACHED_INPUT_USD_PER_MTOK / 1e6
         + usage.completion_tokens * OUTPUT_USD_PER_MTOK / 1e6
     )
-    return cost * LIST_PRICE_MULTIPLIER if list_price else cost
 
 
 class UsageLedger:
@@ -36,5 +35,5 @@ class UsageLedger:
             reasoning_chars=self.total.reasoning_chars + usage.reasoning_chars,
         )
 
-    def cost_usd(self, list_price: bool = False) -> float:
-        return turn_cost_usd(self.total, list_price)
+    def cost_usd(self) -> float:
+        return turn_cost_usd(self.total)
