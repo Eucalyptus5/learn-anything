@@ -25,30 +25,30 @@ on the machine. The only network call is the reasoning model, and it receives te
 - an OpenAI-compatible reasoning endpoint, Meta's `muse-spark-1.3-contributor` by default,
   configured from `.env`.
 
-The lesson is planned at connect: a planner call writes the whole plan through a `write_plan`
-tool, from the subject and the starting-from line, as scenes of three to five steps, and is tried
-once more if its plan fails. A script writer then writes each scene's narration ahead of the
-page, one chunk per step and a question chunk before each step that asks, and the tutor opens
-scene one unasked from its chunks. Every later turn makes one short live call, which sees the
-subject, the scene's title, the question waiting for an answer and the last six messages, and
-streams a label for what the learner did: answered right, wrong or partly, asked a side question,
-asked to go on or to be told, or something else. On go on, a right answer or tell me, code ends
-the call at the label; a right answer and tell me also get a fixed short bridge such as "Yes,
-that's right." On a wrong or partial answer the call's short reaction is spoken first; on a side
-question or anything else the reaction is all that is spoken, and the lesson waits. Otherwise
-code then plays the prepared chunks that follow. When the next scene's narration is still being
-written, code waits for it; when that script failed, the tutor says the next part is not ready
-and the script writer tries the scene again. Code, not the voice, puts each picture cue at the
-start of its chunk; the page fires it on that chunk's timer and acknowledges it, so a barge-in
-resumes from what the page actually showed. Scenes build one ahead of the page from the plan's
-own step lines, for now with the earlier HTML builder: one document animated with GSAP that may
-draw with the vendored plotly, KaTeX, p5, d3 or mermaid, checked in a hidden frame on the page. A
-scene that is not built yet, or whose build failed, leaves an empty board under its title while
-its narration plays, until the scene lands. Every picture renders only inside a sandboxed iframe
-with no network and no bridge to the host page. The planner runs again after the learner's first
-turn and at every scene boundary, keeps every scene up to the last one whose build or script has
-started or that the page is showing, and rewrites only the scenes after it. Without a plan, or
-once the last scene is done, a turn is one streamed voice call built from the last ten turns.
+The lesson is planned at connect: a planner call writes the whole plan through a `write_plan` tool,
+from the subject and the starting-from line, as scenes of three to five steps, and is tried once
+more if its plan fails. A script writer then writes each scene's narration ahead of the page, one
+chunk per step and a question chunk before each step that asks, and the tutor opens scene one
+unasked from its chunks. Every later turn makes one short live call, which sees the subject, the
+scene's title, the question waiting for an answer and the last six messages, and streams a label for
+what the learner did: answered right, wrong or partly, asked a side question, asked to go on or to
+be told, or something else. On go on, a right answer or tell me, code ends the call at the label; a
+right answer and tell me also get a fixed short bridge such as "Yes, that's right." On a wrong or
+partial answer the call's short reaction is spoken first; on a side question or anything else the
+reaction is all that is spoken, and the lesson waits. After any other label, code then plays the
+prepared chunks that follow. When the next scene's narration is still being written, code waits for
+it; when that script failed, the tutor says the next part is not ready and the script writer tries
+the scene again. Code, not the voice, puts each picture cue at the start of its chunk; the page
+fires it on that chunk's timer and acknowledges it, so a barge-in resumes from what the page
+actually showed. Scenes build one ahead of the page from the plan's own step lines, for now with the
+earlier HTML builder: one document animated with GSAP that may draw with the vendored plotly, KaTeX,
+p5, d3 or mermaid, checked in a hidden frame on the page. A scene that is not built yet, or whose
+build failed, leaves an empty board under its title while its narration plays, until the scene
+lands. Every picture renders only inside a sandboxed iframe with no network and no bridge to the
+host page. The planner runs again after the learner's first turn and at every scene boundary, keeps
+every scene up to the last one whose build or script has started or that the page is showing, and
+rewrites only the scenes after it. Without a plan, or once the last scene is done, a turn is one
+streamed voice call built from the last ten turns.
 
 In folder mode, when a turn takes the voice call, the model gets a `search_code` tool. A gate
 between the model's text and the synthesizer withholds any clause that names a file path, symbol
@@ -73,7 +73,7 @@ with the machine deep in swap. The sample count is stated with each figure.
   its thread and overlaps the next turn's first synthesis by a median of 1.4 s.
 - Concept turn, end of speech to first synthesized sound: median 4.4 s and 4.5 s, n=30 each.
   Folder turn with a search round, first model-authored sound: median 8.4 s, n=30. Both were
-  measured on the voice call, which a turn now takes only with no plan or after the last scene.
+  measured on the voice call, which a turn takes only with no plan or after the last scene.
 - Planner at connect on `muse-spark-1.3-contributor`, effort high: the plan call took median
   86.4 s, p95 217.5 s, max 233.2 s, n=30, and 30 of 30 plans were valid. The median comes from
   the connect run's per-sample lines; the report prints only the valid count.
