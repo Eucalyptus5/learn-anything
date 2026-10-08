@@ -207,7 +207,7 @@ def test_the_report_names_the_model_the_stage_and_the_run_directory(
     assert "out=scratch/bench/plans/run" in out
     assert "valid 1/2" in out and "empty 1/2" in out and "prose only 0/2" in out
     assert "scenes per plan" in out and "steps per scene" in out and "asking steps 6/15" in out
-    assert "cost usd (list, flash rate)" in out
+    assert "cost usd (list) " in out
     assert "plan (valid)" in out
     assert "verdict: median plan 40000ms" in out
 

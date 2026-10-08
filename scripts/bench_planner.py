@@ -269,7 +269,7 @@ def report(cfg: Settings, args: argparse.Namespace, samples: list[PlanSample], r
         "output tokens", [s.output_tokens for s in samples if s.output_tokens is not None], ""
     )
     costs = [s.cost_usd for s in samples if s.cost_usd is not None]
-    summarize_usd("cost usd (list, flash rate)", costs)
+    summarize_usd("cost usd (list)", costs)
     print(f"valid {valid}/{n}")
     print(f"truncated {sum(1 for s in samples if s.truncated)}/{n}")
     print(f"prose only {sum(1 for s in samples if s.prose_only)}/{n}")

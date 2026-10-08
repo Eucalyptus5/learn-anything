@@ -226,6 +226,7 @@ def test_the_report_names_the_model_the_effort_and_the_run_directory(capsys) -> 
     assert lines.index("prose only 0/2") + 1 == lines.index("empty 1/2")
     assert "other errors 0/2" in lines
     assert any(line.startswith("steps ") for line in lines)
+    assert any(line.startswith("cost usd (list) ") for line in lines)
     assert any("Muse Spark contributor price" in line and "not priced" in line for line in lines)
     (validity,) = [line for line in lines if line.startswith("validity:")]
     assert "empty counts the streams that ended with neither" in validity
