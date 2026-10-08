@@ -344,134 +344,19 @@ class LessonState:
         return rows, None if shown is None else shown.id
 
 
-TAG_RULES = (
-    "Tag every step you narrate, from <step 1>: write its <step n> at the start of the sentence "
-    "where it appears, in every scene, one just opened included. For a step that asks, put its "
-    "question with no tag and hold its <step n> until the learner has answered."
-)
 NO_PLAN = (
     "There is no lesson plan yet. Teach from the subject and the starting-from line in words, "
     "one idea at a time, and write no tags."
 )
-OPEN_SCENE_ONE = (
-    "write <scene 1> at the start of the sentence where it opens; <scene 1> and its <step 1> "
-    "open the same picture. Say what its first step shows, then go on through the steps "
-    "that do not ask, writing <step n> at the start of the sentence where step n should appear, "
-    "until the next step that asks; put that question and stop."
+LESSON_DONE = (
+    "This was the last scene and it is done: close the lesson in a few sentences, and keep "
+    "talking about whatever the learner raises. Write no tags."
 )
 
 
-def _steps(steps: list[Step]) -> list[str]:
-    return [
-        f"{n}. {step.show} (ask first, with no tag: {step.ask} Its tag waits for the answer.)"
-        if step.ask
-        else f"{n}. {step.show}"
-        for n, step in enumerate(steps, start=1)
-    ]
-
-
-def _directive(state: LessonState, scene: Scene, learner_spoke: bool) -> str:
-    at = state.position()
-    if at.scene == 0:
-        if state.opened:
-            lead = (
-                "Scene one is not open yet. If the learner said something, answer it in a "
-                "sentence; then open scene one: "
-            )
-        elif learner_spoke:
-            lead = (
-                "The learner spoke before the lesson was ready. Answer what they said in a "
-                "sentence, then open scene one: "
-            )
-        else:
-            lead = "This is the opening of the lesson. There is no learner text. Open scene one: "
-        return f"{lead}{OPEN_SCENE_ONE} {TAG_RULES}"
-    if at.step >= len(scene.steps):
-        if state.next_scene() is None:
-            return (
-                "This was the last scene and it is done: close the lesson in a few sentences, "
-                "and keep talking about whatever the learner raises."
-            )
-        return (
-            f"This scene is done. Open the next scene in the same breath: write "
-            f"<scene {at.scene + 1}> at the start of the sentence where it opens, say what its "
-            "first step shows, then go on through its steps by the same rules; "
-            f"<scene {at.scene + 1}> and its <step 1> open the same picture. {TAG_RULES}"
-        )
-    n = at.step + 1
-    following = scene.steps[at.step]
-    if following.ask:
-        if state.next_scene() is None:
-            onward = ", or until the scene ends."
-        else:
-            onward = (
-                ". If the scene ends first, open the next scene in the same breath: write "
-                f"<scene {at.scene + 1}> at the start of the sentence where it opens, say what "
-                "its first step shows, then go on through its steps by the same rules, writing "
-                f"the tag of every step you narrate; <scene {at.scene + 1}> and its <step 1> "
-                "open the same picture."
-            )
-        return (
-            f"The next step, {n}, asks first: {following.ask} Its tag is held back until the "
-            "learner has answered. If that question is not yet in the conversation above, put "
-            "it with no tag and stop. If the learner has just answered it, say in one sentence "
-            f"whether they have it, then write <step {n}> at the start of the sentence that "
-            "explains what appears, and continue through the steps that do not ask until the "
-            "next one that does, whose question you put with no tag before you stop"
-            f"{onward} If the learner has asked to be told, explain the rest of the scene "
-            "without questions, writing each step's tag. On the learner's own question, answer "
-            f"it in words first and return to the step. {TAG_RULES}"
-        )
-    return (
-        f"The next step, {n}, does not ask: write <step {n}> at the start of the sentence where "
-        "it should appear and explain it, and continue through the steps that do not ask until "
-        "the next one that does; put that question and stop. On the learner's own question, "
-        f"answer it in words first and return to the step. {TAG_RULES}"
-    )
-
-
-def lesson_block(state: LessonState, learner_spoke: bool) -> str:
+def lesson_block(state: LessonState) -> str:
     plan = state.plan
-    scene = state.current()
-    if plan is None or scene is None:
+    if plan is None:
         return NO_PLAN
-    at = max(state.position().scene, 1)
-    lines = [f"Profile: {plan.profile}", "Lesson, in order:"]
-    for n, each in enumerate(plan.scenes, start=1):
-        lines.append(f"{n}. {each.title}" + (" (now)" if n == at else ""))
-    lines.append("")
-    lines.append(
-        f"Current scene, {at} of {len(plan.scenes)}: {scene.title}. "
-        f"As a whole it shows: {scene.show}"
-    )
-    lines.append("Its steps:")
-    lines.extend(_steps(scene.steps))
-    built = state.built.get(scene.id)
-    if built is not None:
-        lines.append("The picture is drawn; what each step shows, as drawn:")
-        lines.extend(f"{n}. {say}" for n, say in enumerate(built.say, start=1))
-    elif scene.id in state.failed:
-        lines.append(
-            "The picture for this scene is not coming; the board stays blank under its title. "
-            "Teach it in words and still write the step tags."
-        )
-    else:
-        lines.append(
-            "The board is blank for this scene: its picture is not drawn yet. Teach it in words "
-            "and still write the step tags."
-        )
-    following = state.next_scene()
-    if following is not None:
-        lines.append(f"Next scene, {at + 1}: {following.title}. It shows: {following.show}")
-        lines.extend(_steps(following.steps))
-    lines.append("")
-    shown = state.scene_at(state.acked.scene)
-    if shown is None:
-        lines.append("The page has not opened a scene yet.")
-    else:
-        lines.append(
-            f"The page shows scene {state.acked.scene} at step {state.acked.step} "
-            f"of {len(shown.steps)}."
-        )
-    lines.append(_directive(state, scene, learner_spoke))
-    return "\n".join(lines)
+    titles = [f"{n}. {scene.title}" for n, scene in enumerate(plan.scenes, start=1)]
+    return "\n".join([f"Profile: {plan.profile}", "Lesson, in order:", *titles, "", LESSON_DONE])

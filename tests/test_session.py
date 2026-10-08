@@ -28,6 +28,7 @@ from tutor.input_path import (
 )
 from tutor.lead_in import lead_in_sentence, lead_in_stages
 from tutor.lesson import (
+    LESSON_DONE,
     NO_PLAN,
     OPENING_TEXT,
     Cursor,
@@ -5149,7 +5150,7 @@ async def test_the_voice_prompt_is_the_lesson_block_under_the_system_text() -> N
 
     (prompt,) = reasoning.prompts
     assert prompt.system.startswith(f"{SYSTEM}\n\nSubject: PPO\n\n")
-    assert prompt.system.endswith(lesson_block(LessonState(), True))
+    assert prompt.system.endswith(lesson_block(LessonState()))
     assert "<outcome>" not in prompt.system and "<visual>" not in prompt.system
 
 
@@ -7262,7 +7263,7 @@ async def test_the_turn_after_the_last_step_takes_the_voice_path(
 
     voice = reasoning.prompts[-1]
     assert (voice.user_text, speaker.utterances[3]) == ("thanks", ["That is the whole lesson."])
-    assert "This was the last scene and it is done: close the lesson" in voice.system
+    assert LESSON_DONE in voice.system
     assert not any(m.startswith("reply.label turn_id=turn-4") for m in session_messages(caplog))
 
 

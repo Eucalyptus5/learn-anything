@@ -705,7 +705,7 @@ class TurnLoop:
         starting = (
             f"Starting from: {self._cfg.starting_from}\n\n" if self._cfg.starting_from else ""
         )
-        block = lesson_block(self._lesson, user_text != OPENING_TEXT)
+        block = lesson_block(self._lesson)
         system = f"{self._cfg.system}\n\nSubject: {self._cfg.subject}\n\n{starting}{block}"
         return TurnPrompt(
             system=system,
