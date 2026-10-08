@@ -6952,6 +6952,40 @@ async def test_a_question_cut_while_its_audio_waits_to_play_is_not_pending() -> 
     assert await asked_after_a_cut(13.0) == {("ratio", 2)}
 
 
+async def test_an_answer_typed_once_the_page_shows_the_question_is_heard() -> None:
+    log: list[tuple[str, object]] = []
+    clock = SetClock()
+    speaker = BackloggedSpeaker(log)
+    page = FakePage(log, fires=True)
+    reasoning = FakeReasoning(
+        log,
+        [],
+        speaker.received,
+        turns=[spoken_chunks(["answered_right"])],
+        plans=[planned_call(LESSON)],
+    )
+    stop = asyncio.Event()
+    loop = split_loop(log, ScriptedSource([stop]), speaker, reasoning, page, clock=clock)
+
+    running = asyncio.create_task(loop.run())
+    await opening_done(page)
+    last = sent(log, "caption")[-1]
+    assert (last["text"], last["lead_ms"]) == (PREPARED_QUESTION[-1], 9000)
+    clock.now = 10.0
+    page.handlers[0]({"type": "say", "text": "one"})
+    asked = set(loop._lesson.asked)
+    await asyncio.wait_for(asyncio.wait([turn_task("turn-2")]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert speaker.utterances[1][:2] == [
+        "Yes, that's right.",
+        "Where the two policies agree the ratio is exactly one.",
+    ]
+    assert asked == {("ratio", 2)}
+
+
 async def test_a_withheld_question_is_never_pending(caplog: pytest.LogCaptureFixture) -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)

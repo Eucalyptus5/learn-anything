@@ -722,9 +722,18 @@ class TurnLoop:
     def _caption(self, turn_id: str, barrier: int) -> OnPlay:
         async def on_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
             await self._visuals.push(Caption(turn_id=turn_id, text=chunk.text, lead_ms=lead_ms))
-            self._played[turn_id] = Played(chunk, lead_ms, audio_ms, self._clock())
+            played = Played(chunk, lead_ms, audio_ms, self._clock())
+            self._played[turn_id] = played
             markers = self._due.get(turn_id, {}).pop(chunk.id, [])
-            await self._send_cues(turn_id, barrier, markers, chunk.id, lead_ms, audio_ms)
+            await self._send_cues(
+                turn_id,
+                barrier,
+                markers,
+                chunk.id,
+                lead_ms,
+                audio_ms,
+                played.at + lead_ms / 1000,
+            )
 
         return on_play
 
@@ -734,7 +743,15 @@ class TurnLoop:
             logger.info("tag.discarded turn_id=%s count=%d reason=no_chunk", turn_id, len(markers))
             return
         remaining = played.lead_ms + played.audio_ms - _elapsed_ms(played.at, self._clock())
-        await self._send_cues(turn_id, barrier, markers, played.chunk.id, max(remaining, 0), 0)
+        await self._send_cues(
+            turn_id,
+            barrier,
+            markers,
+            played.chunk.id,
+            max(remaining, 0),
+            0,
+            played.at + played.lead_ms / 1000,
+        )
 
     async def _send_cues(
         self,
@@ -744,6 +761,7 @@ class TurnLoop:
         chunk_id: int,
         lead_ms: int,
         audio_ms: int,
+        heard_at: float,
     ) -> None:
         for at, marker in enumerate(markers):
             if barrier != self._barrier:
@@ -754,7 +772,7 @@ class TurnLoop:
             if isinstance(marker, Question):
                 key = (marker.scene_id, marker.n)
                 self._lesson.asked.add(key)
-                self._asking[key] = self._clock() + lead_ms / 1000
+                self._asking[key] = heard_at
                 continue
             if marker.kind == "step":
                 reason = self._lesson.step_tag(marker.n)
