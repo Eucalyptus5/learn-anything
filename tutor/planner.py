@@ -43,7 +43,9 @@ object such as a dial or a stamp only when the idea needs it.
 
 The tutor asks a step's question, waits for the answer, then shows that step. Put a question
 in ask only where predicting or explaining helps the learner, never one per scene by habit.
-The step that carries a question is the step whose picture answers it.
+The step that carries a question is the step whose picture answers it. A scene's title, and
+every step before the step that carries a question, never states or draws that question's
+answer.
 
 Connect the first new idea to what the learner said they know. Motivate each new quantity
 before using it. Introduce every term and every piece of a formula in the scene that first
@@ -63,11 +65,12 @@ lowercase: letters, digits and hyphens.
 RERUN = """
 
 This is a rerun. The conversation above is what the learner and the tutor have said since the
-plan was last written. The scenes whose ids are listed as protected are already drawn,
-building, being taught, or exposed to a voice reply:
-return them exactly as they are, in the same positions, and never insert a scene before them.
-Revise what comes after them for this learner: rewrite or drop any unprotected scene, append
-scenes past the end if the learner needs them, and say in the profile what changed."""
+plan was last written. The scenes whose ids are listed as protected are drawn or being drawn,
+have their narration written or being written, are being shown to the learner, or come before
+such a scene: return them exactly as they are, in the same positions, and never insert a scene
+before them. Revise what comes after them for this learner: rewrite or drop any unprotected
+scene, append scenes past the end if the learner needs them, and say in the profile what
+changed."""
 
 
 def _parameters() -> dict[str, object]:

@@ -103,6 +103,37 @@ def test_the_rerun_prompt_carries_the_transcript_the_plan_and_the_protected_ids(
     assert "exactly as they are" in RERUN and "never insert" in RERUN
 
 
+ANSWER_RULE = (
+    "A scene's title, and every step before the step that carries a question, never states "
+    "or draws that question's answer."
+)
+
+
+def test_connect_prompt_keeps_answers_out_of_titles_and_earlier_steps() -> None:
+    system = " ".join(plan_prompt("PPO", STARTING, False, None, [], []).system.split())
+    assert ANSWER_RULE in system
+
+
+def test_rerun_prompt_keeps_answers_out_of_titles_and_earlier_steps() -> None:
+    current = LessonPlan.model_validate(PLAN)
+    system = plan_prompt("PPO", STARTING, False, current, ["scene-1"], TRANSCRIPT).system
+    assert ANSWER_RULE in " ".join(system.split())
+
+
+def test_rerun_prompt_names_what_protects_a_scene() -> None:
+    current = LessonPlan.model_validate(PLAN)
+    system = plan_prompt("PPO", STARTING, False, current, ["scene-1"], TRANSCRIPT).system
+    flat = " ".join(system.split())
+    for cause in (
+        "drawn or being drawn",
+        "narration written or being written",
+        "being shown to the learner",
+        "come before such a scene",
+    ):
+        assert cause in flat, cause
+    assert "voice reply" not in flat and "exposed" not in flat
+
+
 async def test_a_tool_call_becomes_a_plan_and_is_logged_without_its_text(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
