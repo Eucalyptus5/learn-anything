@@ -231,6 +231,7 @@ async def write_script(
     scene = plan.scenes[n - 1]
     rejected: str | None = None
     for attempt in (1, 2):
+        logger.info("script.started scene_id=%s attempt=%d", scene.id, attempt)
         start = time.perf_counter()
         outcome = await _attempt(
             reasoning,

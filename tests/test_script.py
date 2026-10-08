@@ -235,6 +235,17 @@ async def test_the_retry_carries_the_rejection_line(caplog: pytest.LogCaptureFix
     )
 
 
+async def test_each_script_attempt_logs_its_start(caplog: pytest.LogCaptureFixture) -> None:
+    writer = FakeWriter([FakeStream([call(UNASKED)]), FakeStream([call(GOOD)])])
+    with caplog.at_level(logging.INFO, logger="tutor.script"):
+        assert await write(writer) == chunks(GOOD)
+    started, rejected, restarted, written = [m for m in caplog.messages if m.startswith("script.")]
+    assert started == "script.started scene_id=ratio attempt=1"
+    assert rejected == "script.rejected scene_id=ratio attempt=1 reason=order"
+    assert restarted == "script.started scene_id=ratio attempt=2"
+    assert re.fullmatch(r"script\.written scene_id=ratio attempt=2 ms=\d+ chunks=4", written)
+
+
 async def test_a_script_naming_a_path_is_refused(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
