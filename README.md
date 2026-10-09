@@ -82,10 +82,19 @@ with the machine deep in swap. The sample count is stated with each figure.
   passed; on the strict tag check 30, 30 and 30; read by hand 30, 30 and 28, median 30. No
   control text reached the synthesizer in any of the 90 replies.
 - Connect, each sample a fresh session against a simulated page with the interim HTML builder,
-  n=30 after three discarded warm-ups: "connect to first outbound synthesized audio frame",
-  observed 30 of 30, median 107.4 s, p95 246.1 s, max 298.5 s; "connect to scene checked",
-  observed 30 of 30, median 153.8 s, p95 367.0 s, max 389.2 s. The first includes the plan and
-  scene one's script. Neither is a first word heard or a first picture seen in a browser.
+  n=30 after three discarded warm-ups, scene one's opening held up to 60 s for its drawing:
+  "connect to first outbound synthesized audio frame", observed 30 of 30, median 147.8 s, p95
+  158.3 s, max 170.7 s; "connect to scene checked", observed 30 of 30, median 146.5 s, p95
+  163.2 s, max 169.5 s. Scene one was checked at or before first sound in 27 of 30 samples. The
+  other three were holds that ran out the 60 s bound, and left gaps of 1.7, 4.0 and 13.1 s
+  between first sound and the scene being checked. The first figure includes the plan, scene
+  one's script and the hold. Neither is a first word heard or a first picture seen in a browser.
+- One live voice session (n=1 session, a breadth-first search lesson, five scenes opened, the
+  first four taught through, the session ending just after the fifth opened): every scene was
+  built before its narration opened. Scene one's opening waited 16.5 s for its drawing, which
+  was built 1.0 s before its first scene cue. Scenes two to five were built 70.2, 5.6, 37.8 and
+  52.2 s before they opened. Four of the six scene builds started while a planner call was
+  running.
 - Silero per 512-sample frame: median 98 us, n=269. Whisper on 2.9 s of speech: median 405 ms,
   n=30. Kokoro runs at RTF 0.75 to 0.91 here and is the local bottleneck.
 - Thirty-minute soak, 95 turns: first sound did not degrade between the first and last five
@@ -96,16 +105,13 @@ with the machine deep in swap. The sample count is stated with each figure.
 - A planned folder session answers side questions without searching the code. The short live
   call carries no tools, so a file path, symbol or line it speaks has no tool result behind it
   and the grounding gate withholds it.
-- The picture comes after the voice. In the one live session so far (n=1 session, a PPO lesson
-  of four scenes taught), the first scene's drawing appeared 35.8 s after its narration began
-  and the second's 2.8 s after. The third scene was taught over an empty board, because its
-  drawing was ready only 160.3 s after its narration began, by which time the lesson had moved
-  on, and the fourth scene's drawing was not ready before the session ended.
 - Four to eight seconds from end of speech to the first substantive word on the voice call,
   which a turn takes only with no plan or after the last scene. The design accepted about six;
   folder mode misses it at the median.
 - Tested only on arm64 macOS with Chrome. The browser's echo cancellation is relied on and has
   not been checked by a listener with the real page.
+- The scene document inside the drawing frame paints its own background, white in the light
+  theme, so the drawing still reads as a white panel on the stage's grey.
 - The visual history in the page is unbounded, and a theme flip does not re-render a diagram
   already on screen.
 
