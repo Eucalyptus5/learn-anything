@@ -101,9 +101,6 @@ with the machine deep in swap. The sample count is stated with each figure.
   and the second's 2.8 s after. The third scene was taught over an empty board, because its
   drawing was ready only 160.3 s after its narration began, by which time the lesson had moved
   on, and the fourth scene's drawing was not ready before the session ended.
-- The drawing and the captions each sit inside a boxed card on the page. The box cuts into the
-  space the drawing has, and the captions would leave the drawing more room lower down and
-  without a box (n=1 session, the learner's report).
 - Four to eight seconds from end of speech to the first substantive word on the voice call,
   which a turn takes only with no plan or after the last scene. The design accepted about six;
   folder mode misses it at the median.

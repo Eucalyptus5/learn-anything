@@ -274,6 +274,28 @@ def test_the_reduced_motion_block_closes_the_stylesheet() -> None:
         assert sheet[1].index(selector) < reduced.start(), selector
 
 
+def test_the_canvas_and_the_caption_sit_on_the_stage_with_no_card() -> None:
+    sheet = re.search(r"<style>(.*?)</style>", INDEX.read_text(), re.DOTALL)
+    assert sheet is not None
+    canvas = re.search(r"\n  \.canvas \{(.*?)\n  \}", sheet[1], re.DOTALL)
+    reply = re.search(r"\n  \.reply \{(.*?)\n  \}", sheet[1], re.DOTALL)
+    assert canvas is not None and reply is not None
+    for prop in ("background", "box-shadow", "border-radius", "max-width"):
+        assert prop not in canvas[1], prop
+    for prop in ("background", "box-shadow", "border-radius"):
+        assert prop not in reply[1], prop
+    assert ".reply.speaking" not in sheet[1]
+
+
+def test_the_caption_sits_between_the_drawing_and_the_typed_line() -> None:
+    index = INDEX.read_text()
+    stage = index[index.index('class="stage"') :]
+    canvas = stage.index('class="canvas"')
+    reply = stage.index('class="reply"')
+    say = stage.index('id="say"')
+    assert canvas < reply < say
+
+
 def test_a_new_frame_lands_with_the_landing_class_until_it_loads() -> None:
     text = VISUALS.read_text()
     frame = re.search(r"function sandboxedFrame\(\) \{(.*?)\n\}", text, re.DOTALL)
