@@ -217,8 +217,17 @@ def config(root: Path) -> TurnLoopConfig:
 
 def concept_cfg() -> TurnLoopConfig:
     return TurnLoopConfig(
-        system=SYSTEM, subject="PPO", starting_from=STARTING_FROM, root=None, planned=False
+        system=SYSTEM,
+        subject="PPO",
+        starting_from=STARTING_FROM,
+        root=None,
+        planned=False,
+        opening_hold_s=0,
     )
+
+
+def default_cfg() -> TurnLoopConfig:
+    return TurnLoopConfig(system=SYSTEM, subject="PPO", starting_from=STARTING_FROM)
 
 
 class FakeClock:
@@ -5996,6 +6005,7 @@ def queue_reasoning(
     plan_gates: list[asyncio.Event] | None = None,
     visual_gates: list[asyncio.Event] | None = None,
     scripts: list[list[TurnChunk]] | None = None,
+    script_gates: list[asyncio.Event] | None = None,
 ) -> FakeReasoning:
     return FakeReasoning(
         log,
@@ -6008,6 +6018,7 @@ def queue_reasoning(
         visual_finish="tool_calls",
         visual_gates=visual_gates,
         scripts=scripts,
+        script_gates=script_gates,
     )
 
 
@@ -6328,6 +6339,229 @@ async def test_every_planner_call_logs_its_start(caplog: pytest.LogCaptureFixtur
     assert started[0] < first_line("planner.result stage=boundary ")
 
 
+class WatchedWaits(asyncio.Event):
+    def __init__(self) -> None:
+        super().__init__()
+        self.waiting = asyncio.Event()
+
+    async def wait(self) -> typing.Literal[True]:
+        self.waiting.set()
+        return await super().wait()
+
+
+def holding(
+    log: list[tuple[str, object]],
+    source: InputPath,
+    speaker: FakeSpeaker,
+    reasoning: FakeReasoning,
+    page: FakePage,
+    hold_s: float,
+) -> tuple[TurnLoop, WatchedWaits]:
+    cfg = lesson_cfg().model_copy(update={"opening_hold_s": hold_s})
+    loop = split_loop(log, source, speaker, reasoning, page, cfg=cfg)
+    watched = WatchedWaits()
+    loop._build_waits = watched
+    return loop, watched
+
+
+def held_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [line for line in session_messages(caplog) if line.startswith("speech.held ")]
+
+
+def scene_cues(log: list[tuple[str, object]]) -> list[dict[str, object]]:
+    return [
+        cue
+        for cue in sent(log, "lesson.cue")
+        if typing.cast(dict[str, object], cue["tag"])["kind"] == "scene"
+    ]
+
+
+async def test_the_opening_holds_its_first_chunk_until_scene_one_is_built(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.session")
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, ready=READY)
+    built = asyncio.Event()
+    reasoning = queue_reasoning(log, speaker, [], visual_gates=[built])
+    stop = asyncio.Event()
+    source = ScriptedSource([stop])
+    loop, watched = holding(log, source, speaker, reasoning, page, HANG_GUARD_S)
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(watched.waiting.wait(), HANG_GUARD_S)
+    assert speaker.chunks == [] and "ratio" not in loop._lesson.built
+    built.set()
+    await opening_done(page)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert speaker.utterances == [PREPARED_OPENING]
+    (cue,) = scene_cues(log)
+    assert log.index(("send_json", sent(log, "caption")[0])) < log.index(("send_json", cue))
+    (line,) = held_lines(caplog)
+    assert line.startswith("speech.held turn_id=turn-1 scene_id=ratio ms=")
+    assert line.endswith(" outcome=built")
+    messages = session_messages(caplog)
+    assert messages.index("scene.built scene_id=ratio steps=3") < messages.index(line)
+
+
+async def test_the_opening_speaks_after_its_bound_when_scene_one_is_not_built(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.session")
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, ready=READY)
+    built = asyncio.Event()
+    reasoning = queue_reasoning(log, speaker, [], visual_gates=[built])
+    stop = asyncio.Event()
+    source = ScriptedSource([stop])
+    loop, _ = holding(log, source, speaker, reasoning, page, 0.05)
+    running = asyncio.create_task(loop.run())
+
+    await opening_done(page)
+    assert speaker.utterances == [PREPARED_OPENING]
+    (line,) = held_lines(caplog)
+    assert line.startswith("speech.held turn_id=turn-1 scene_id=ratio ms=")
+    assert line.endswith(" outcome=bound")
+    assert "ratio" not in loop._lesson.built and "ratio" not in loop._lesson.failed
+    assert not builder_task().done() and not reasoning.build_streams[0].closed
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+
+async def test_the_opening_stops_waiting_when_scene_one_fails(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.session")
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, ready=READY)
+    second = asyncio.Event()
+    reasoning = queue_reasoning(
+        log, speaker, [], visual=[draft_call(4)], visual_gates=[opened(), second]
+    )
+    stop = asyncio.Event()
+    source = ScriptedSource([stop])
+    loop, watched = holding(log, source, speaker, reasoning, page, HANG_GUARD_S)
+
+    with line_seen("scene.build scene_id=ratio attempt=2") as retried:
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(watched.waiting.wait(), HANG_GUARD_S)
+        await asyncio.wait_for(retried.wait(), HANG_GUARD_S)
+    assert speaker.chunks == [] and "ratio" not in loop._lesson.failed
+    second.set()
+    await opening_done(page)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert speaker.utterances == [PREPARED_OPENING]
+    (line,) = held_lines(caplog)
+    assert line.startswith("speech.held turn_id=turn-1 scene_id=ratio ms=")
+    assert line.endswith(" outcome=failed")
+    messages = session_messages(caplog)
+    failed = messages.index("scene.failed scene_id=ratio attempt=2 reason=count")
+    assert failed < messages.index(line)
+
+
+async def test_a_built_scene_one_opens_with_no_hold(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.session")
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, ready=READY)
+    scripted = asyncio.Event()
+    reasoning = queue_reasoning(
+        log,
+        speaker,
+        [],
+        visual_gates=[opened()],
+        scripts=[script_call("ratio")],
+        script_gates=[scripted],
+    )
+    stop = asyncio.Event()
+    unscripted = {key: chunks for key, chunks in SCRIPTS.items() if key != "ratio"}
+    source = ScriptedSource([stop])
+    loop = split_loop(log, source, speaker, reasoning, page, scripts=unscripted, cfg=default_cfg())
+    assert loop._cfg.opening_hold_s == 60.0
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(page.state_where(status_is("ratio", "built")), HANG_GUARD_S)
+    scripted.set()
+    await opening_done(page)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert speaker.utterances == [PREPARED_OPENING]
+    assert held_lines(caplog) == []
+
+
+async def test_a_barge_in_during_the_hold_speaks_nothing_of_the_held_scene() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, ready=READY)
+    built = asyncio.Event()
+    reasoning = queue_reasoning(log, speaker, [], visual_gates=[built])
+    barge = asyncio.Event()
+    stop = asyncio.Event()
+    source = ScriptedSource([barge, SpeechStarted(), stop])
+    loop, watched = holding(log, source, speaker, reasoning, page, HANG_GUARD_S)
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(watched.waiting.wait(), HANG_GUARD_S)
+    opening = turn_task("turn-1")
+    await pull_past(source, barge)
+    await asyncio.wait_for(asyncio.wait([opening]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert opening.cancelled()
+    assert speaker.chunks == []
+    assert scene_cues(log) == []
+
+
+async def test_a_later_scene_opening_does_not_hold_at_the_default(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.session")
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, fires=True, ready=READY)
+    clip_gate = asyncio.Event()
+    reasoning = queue_reasoning(
+        log,
+        speaker,
+        ["answered_right"],
+        plans=[LESSON] * 3,
+        visual_gates=[opened(), clip_gate],
+    )
+    first = asyncio.Event()
+    stop = asyncio.Event()
+    source = ScriptedSource([first, EndOfTurn(text="one"), stop])
+    loop = split_loop(log, source, speaker, reasoning, page, cfg=default_cfg())
+    assert loop._cfg.scene_hold_s == 0
+    running = asyncio.create_task(loop.run())
+
+    await opening_done(page)
+    await pull_past(source, first)
+    await asyncio.wait_for(page.state_where(lambda p: p["current"] == "clip"), HANG_GUARD_S)
+    assert "clip" not in loop._lesson.built and not clip_gate.is_set()
+    assert "This axis is the ratio, from one half to two." in [
+        chunk.text for chunk in speaker.chunks
+    ]
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert [line for line in held_lines(caplog) if " scene_id=clip " in line] == []
+
+
 async def test_the_queue_follows_an_accepted_rerun() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
@@ -6529,7 +6763,7 @@ async def test_a_planned_scene_is_built_from_the_plan_alone(tmp_path: Path) -> N
     stop = asyncio.Event()
     source = ScriptedSource([restored, EndOfTurn(text=USER_TEXT), stop])
     loop = TurnLoop(
-        config(tmp_path).model_copy(update={"planned": True}),
+        config(tmp_path).model_copy(update={"planned": True, "opening_hold_s": 0}),
         source,
         FakeSearch(log, found()),
         speaker,

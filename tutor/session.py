@@ -210,6 +210,8 @@ class TurnLoopConfig(BaseModel):
     script_effort: str = "high"
     script_max_tokens: int = Field(default=22000, gt=0)
     script_timeout_s: float = Field(default=300.0, gt=0)
+    opening_hold_s: float = Field(default=60.0, ge=0)
+    scene_hold_s: float = Field(default=0.0, ge=0)
 
 
 class Speculation:
@@ -279,6 +281,7 @@ class TurnLoop:
         self._lesson_changed = asyncio.Event()
         self._scripts_changed = asyncio.Event()
         self._script_waits = asyncio.Event()
+        self._build_waits = asyncio.Event()
         self._rerun_pending: str | None = None
         self._closing = False
         self._hearing = False
@@ -511,6 +514,10 @@ class TurnLoop:
     def _release_script_waits(self) -> None:
         self._script_waits.set()
         self._script_waits.clear()
+
+    def _release_build_waits(self) -> None:
+        self._build_waits.set()
+        self._build_waits.clear()
 
     def _publish(self) -> None:
         scenes, current = self._lesson.statuses()
@@ -1088,6 +1095,9 @@ class TurnLoop:
                 pieces, missing = direct(plan, self._lesson.scripts, move, at, pending)
                 for piece in pieces[queued:]:
                     if piece.cue is not None:
+                        if piece.cue.kind == "scene":
+                            scene_id = plan.scenes[piece.cue.n - 1].id
+                            await self._hold(turn_id, scene_id, piece.cue.n, queue)
                         await queue.put(piece.cue)
                     await queue.put(" " + piece.text if said else piece.text)
                     said = True
@@ -1114,6 +1124,33 @@ class TurnLoop:
             queue.put_nowait(None)
             raise
         await queue.put(None)
+
+    async def _hold(
+        self, turn_id: str, scene_id: str, n: int, queue: asyncio.Queue[Item | None]
+    ) -> None:
+        bound = self._cfg.opening_hold_s if n == 1 else self._cfg.scene_hold_s
+        if bound == 0 or self._settled_scene(scene_id):
+            return
+        await queue.put(Flush())
+        start = self._clock()
+        try:
+            async with asyncio.timeout(bound):
+                while not self._settled_scene(scene_id):
+                    await self._build_waits.wait()
+        except TimeoutError:
+            outcome = "bound"
+        else:
+            outcome = "built" if scene_id in self._lesson.built else "failed"
+        logger.info(
+            "speech.held turn_id=%s scene_id=%s ms=%d outcome=%s",
+            turn_id,
+            scene_id,
+            _elapsed_ms(start, self._clock()),
+            outcome,
+        )
+
+    def _settled_scene(self, scene_id: str) -> bool:
+        return scene_id in self._lesson.built or scene_id in self._lesson.failed
 
     async def _live(
         self,
@@ -1274,6 +1311,7 @@ class TurnLoop:
                 logger.error(
                     "scene.task_failed scene_id=%s error=%s", scene.id, type(error).__name__
                 )
+                self._release_build_waits()
                 self._publish()
 
     async def _planner_or_change(self, planner: asyncio.Task[None]) -> None:
@@ -1303,6 +1341,7 @@ class TurnLoop:
                 break
         self._lesson.failed.add(scene.id)
         logger.info("scene.failed scene_id=%s attempt=%d reason=%s", scene.id, attempt, reason)
+        self._release_build_waits()
         self._publish()
 
     async def _attempt(self, scene: Scene, error: str) -> tuple[str, str] | None:
@@ -1339,6 +1378,7 @@ class TurnLoop:
             scene_id=scene.id, version=1, say=list(draft.steps), html=draft.html
         )
         logger.info("scene.built scene_id=%s steps=%d", scene.id, len(draft.steps))
+        self._release_build_waits()
         return None
 
     async def _wait_for_the_slot(self, scene: Scene) -> None:
