@@ -6526,6 +6526,37 @@ async def test_a_barge_in_during_the_hold_speaks_nothing_of_the_held_scene() -> 
     assert scene_cues(log) == []
 
 
+async def test_a_close_during_the_opening_hold_speaks_nothing_and_ends_run(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.session")
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, ready=READY)
+    built = asyncio.Event()
+    reasoning = queue_reasoning(log, speaker, [], visual_gates=[built])
+    stop = asyncio.Event()
+    source = ScriptedSource([stop])
+    loop = split_loop(log, source, speaker, reasoning, page, cfg=default_cfg())
+    assert loop._cfg.opening_hold_s == 60.0
+    watched = WatchedWaits()
+    loop._build_waits = watched
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(watched.waiting.wait(), HANG_GUARD_S)
+    opening = turn_task("turn-1")
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert opening.done() and not opening.cancelled()
+    assert speaker.chunks == []
+    assert sent(log, "lesson.cue") == []
+    (line,) = held_lines(caplog)
+    assert line.startswith("speech.held turn_id=turn-1 scene_id=ratio ms=")
+    assert line.endswith(" outcome=closed")
+
+
 async def test_a_later_scene_opening_does_not_hold_at_the_default(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

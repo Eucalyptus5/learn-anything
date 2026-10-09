@@ -382,6 +382,7 @@ class TurnLoop:
             self._planner = asyncio.create_task(self._plan(), name="lesson-planner")
             self._planner.add_done_callback(self._planner_done)
             self._builder = asyncio.create_task(self._build_loop(), name="lesson-builder")
+            self._builder.add_done_callback(lambda _: self._release_build_waits())
             self._scripter = asyncio.create_task(self._script_loop(), name="lesson-scripter")
             self._scripter.add_done_callback(self._scripter_done)
         async for event in self._source.events():
@@ -1090,6 +1091,7 @@ class TurnLoop:
             if user_text != OPENING_TEXT:
                 move, said = await self._live(turn_id, user_text, at, pending, queue)
             queued = 0
+            closed = False
             while True:
                 plan = self._lesson.plan
                 pieces, missing = direct(plan, self._lesson.scripts, move, at, pending)
@@ -1097,14 +1099,16 @@ class TurnLoop:
                     if piece.cue is not None:
                         if piece.cue.kind == "scene":
                             scene_id = plan.scenes[piece.cue.n - 1].id
-                            await self._hold(turn_id, scene_id, piece.cue.n, queue)
+                            closed = await self._hold(turn_id, scene_id, piece.cue.n, queue)
+                            if closed:
+                                break
                         await queue.put(piece.cue)
                     await queue.put(" " + piece.text if said else piece.text)
                     said = True
                     if piece.question is not None:
                         await queue.put(piece.question)
                 queued = len(pieces)
-                if missing is None:
+                if closed or missing is None:
                     break
                 scene_id = plan.scenes[missing.n - 1].id
                 await queue.put(Flush())
@@ -1127,20 +1131,27 @@ class TurnLoop:
 
     async def _hold(
         self, turn_id: str, scene_id: str, n: int, queue: asyncio.Queue[Item | None]
-    ) -> None:
+    ) -> bool:
         bound = self._cfg.opening_hold_s if n == 1 else self._cfg.scene_hold_s
         if bound == 0 or self._settled_scene(scene_id):
-            return
+            return False
         await queue.put(Flush())
         start = self._clock()
         try:
             async with asyncio.timeout(bound):
                 while not self._settled_scene(scene_id):
+                    if self._builder is None or self._builder.done():
+                        break
                     await self._build_waits.wait()
         except TimeoutError:
             outcome = "bound"
         else:
-            outcome = "built" if scene_id in self._lesson.built else "failed"
+            if scene_id in self._lesson.built:
+                outcome = "built"
+            elif scene_id in self._lesson.failed:
+                outcome = "failed"
+            else:
+                outcome = "closed"
         logger.info(
             "speech.held turn_id=%s scene_id=%s ms=%d outcome=%s",
             turn_id,
@@ -1148,6 +1159,7 @@ class TurnLoop:
             _elapsed_ms(start, self._clock()),
             outcome,
         )
+        return outcome == "closed"
 
     def _settled_scene(self, scene_id: str) -> bool:
         return scene_id in self._lesson.built or scene_id in self._lesson.failed
