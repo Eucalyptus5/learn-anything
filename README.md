@@ -42,8 +42,9 @@ the scene again. Code, not the voice, puts each picture cue at the start of its 
 fires it on that chunk's timer and acknowledges it, so a barge-in resumes from what the page
 actually showed. Scenes build one ahead of the page from the plan's own step lines, for now with the
 earlier HTML builder: one document animated with GSAP that may draw with the vendored plotly, KaTeX,
-p5, d3 or mermaid, checked in a hidden frame on the page. A scene that is not built yet, or whose
-build failed, leaves an empty board under its title while its narration plays, until the scene
+p5, d3 or mermaid, checked in a hidden frame on the page. The opening waits up to 60 s for scene one
+to build or fail before it speaks. A scene that is still not built when its narration starts, or
+whose build failed, leaves an empty board under its title while its narration plays, until the scene
 lands. Every picture renders only inside a sandboxed iframe with no network and no bridge to the
 host page. The planner runs again after the learner's first turn and at every scene boundary, keeps
 every scene up to the last one whose build or script has started or that the page is showing, and
