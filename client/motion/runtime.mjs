@@ -17,12 +17,12 @@ function key(sceneId, version) {
   return `${version}:${sceneId}`;
 }
 
-export function createRuntime({ surface, clock, typeset, theme, labels, blocks = BLOCKS }) {
+export function createRuntime({ surface, clock, typeset, theme, labels, libs, blocks = BLOCKS }) {
   const curve = easer(theme);
   const manual = typeof clock.advance === "function";
   const scenes = new Map();
   const glyphs = createGlyphCache(typeset);
-  const kit = { theme, glyphs, evaluate, iterate, Budget };
+  const kit = { theme, glyphs, evaluate, iterate, Budget, libs };
   let held = new Set();
   const listeners = [];
   const solutions = new Map();
@@ -137,6 +137,7 @@ export function createRuntime({ surface, clock, typeset, theme, labels, blocks =
     const drawn = drawObjects({
       objects,
       values,
+      traces: scene === null ? {} : scene.traces,
       scope: scoped(scene),
       boxes: layout.objects.map((object) => [object.name, object.box]),
       ghosts: scene === null ? {} : scene.ghosts,
@@ -148,8 +149,10 @@ export function createRuntime({ surface, clock, typeset, theme, labels, blocks =
     const solved = lettered(placed);
     const named = drawLabels({ objects, labels: solved, values, kit, blocks });
     if (Object.hasOwn(named, "error")) return crashed(named.error);
+    const regions = new Map(layout.objects.map((object) => [object.name, object.region]));
     return {
       ...attached(placed, named.boxes),
+      parts: drawn.parts.map((part) => ({ ...part, region: regions.get(part.owner) })),
       labels: solved,
       positions: drawn.positions,
       computed: drawn.dials,
@@ -167,7 +170,12 @@ export function createRuntime({ surface, clock, typeset, theme, labels, blocks =
       theme,
     });
     return composed(scene, values, live, layout, (placed) =>
-      solved(scene, values, live, labelInputs({ scene: data, live, layout: placed, extent })),
+      solved(
+        scene,
+        values,
+        live,
+        labelInputs({ scene: data, live, values, layout: placed, extent }),
+      ),
     );
   }
 

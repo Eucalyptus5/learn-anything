@@ -10,11 +10,20 @@ export function layoutReport({ step, progress, settled, dials, layout, blank, fa
     progress,
     settled,
     dials,
-    objects: layout.objects.map((object) => ({
-      ...object,
-      box: { ...object.box },
-      ...seen(object.name, dials),
-    })),
+    objects: [
+      ...layout.objects.map((object) => ({
+        ...object,
+        box: { ...object.box },
+        ...seen(object.name, dials),
+      })),
+      ...layout.parts.map(({ name, kind, region, box, owner }) => ({
+        name,
+        kind,
+        region,
+        box: { ...box },
+        ...seen(owner, dials),
+      })),
+    ],
     labels: layout.labels.map(({ owner, text, size, box, side, moved, leader }) => ({
       owner,
       text,

@@ -37,6 +37,8 @@ MOTION_MODULES: tuple[str, ...] = (
     "camera.mjs",
     "blocks.mjs",
     "descent.mjs",
+    "structures.mjs",
+    "systems.mjs",
 )
 CORS = {"Access-Control-Allow-Origin": "*"}
 

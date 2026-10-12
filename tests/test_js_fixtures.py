@@ -80,6 +80,19 @@ step 3: write slope, rule
 step 4: walk k
 step 5: turn lr to 0.4
 """,
+    "bfs": "g = graph nodes [home, shop, park, school, lake]"
+    " edges [(home, shop), (home, park), (shop, school), (shop, lake), (park, lake)]\n"
+    """use pattern graph_search as s with graph g, start home
+step 1: draw g; arrive s
+step 2: begin s
+step 3: enqueue s_q, shop; enqueue s_q, park
+step 4: visit g, shop; dequeue s_q then enqueue s_q, school
+step 5: visit g, park; dequeue s_q then enqueue s_q, lake
+""",
+    "water": """use pattern stocks_and_flows as w with capacity 100, start 40, inflow 6, outflow 2
+step 1: arrive w
+step 2: run w
+""",
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -112,6 +125,8 @@ EXPECTED: dict[str, dict[str, object]] = {
     "labels": {"owners": ["a", "b", "c", "t"]},
     "zoom": {"visible": ["ax", "f"]},
     "descent": {"owners": ["t"], "turned": 0.4},
+    "bfs": {"enqueued": 3, "entering": ["shop", "park"], "visited": ["home", "shop", "park"]},
+    "water": {"capacity": 50, "over": 10},
 }
 
 

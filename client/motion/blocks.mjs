@@ -1,10 +1,12 @@
 import { DESCENT } from "./descent.mjs";
 import { radius } from "./primitives.mjs";
+import { STRUCTURES } from "./structures.mjs";
+import { SYSTEMS } from "./systems.mjs";
 
 const GHOST = 0.35;
 const GHOSTED = ".ghost";
 
-export const BLOCKS = { ...DESCENT };
+export const BLOCKS = { ...DESCENT, ...STRUCTURES, ...SYSTEMS };
 
 function heavier(width, theme) {
   const order = Object.keys(theme.widths).sort((a, b) => theme.widths[a] - theme.widths[b]);
@@ -24,7 +26,8 @@ function dressed(name, records, values, theme) {
       shown -= 1;
     }
     const progress = record.kind === "stroke" ? { progress: record.progress * drawn } : {};
-    kept.push({ id, record: { ...record, ...progress, opacity: record.opacity * opacity } });
+    const faded = record.opacity * opacity * (record.kind === "fill" ? drawn : 1);
+    kept.push({ id, record: { ...record, ...progress, opacity: faded } });
   }
   if (highlight <= 0) return kept;
   const lit = kept
@@ -86,15 +89,16 @@ export function ghostSources(data) {
   return sources;
 }
 
-export function drawObjects({ objects, values, scope, boxes, ghosts, kit, blocks }) {
+export function drawObjects({ objects, values, traces, scope, boxes, ghosts, kit, blocks }) {
   const named = new Map(objects.map((object) => [object.name, object]));
   const placed = new Map(boxes);
   const positions = { axes: {}, points: {}, segments: {}, curves: {} };
-  const shared = { ...kit, values, objects: named, boxes: placed, positions };
+  const shared = { ...kit, values, traces, objects: named, boxes: placed, positions };
   const bound = bind(objects, scope(values), shared, blocks);
   if (Object.hasOwn(bound, "error")) return bound;
   const records = [];
   const dials = {};
+  const parts = [];
   const free = objects.filter((object) => blocks[object.kind].attach === null);
   const tied = objects.filter(
     (object) => blocks[object.kind].attach !== null && object.kind !== "label",
@@ -108,6 +112,9 @@ export function drawObjects({ objects, values, scope, boxes, ghosts, kit, blocks
       positions[key] = { ...positions[key], ...entries };
     }
     Object.assign(dials, drawn.dials);
+    if (Object.hasOwn(drawn, "parts")) {
+      parts.push(...drawn.parts.map((part) => ({ ...part, owner: object.name })));
+    }
     const ghost = values[`${object.name}.ghost`] ?? 0;
     if (ghost > 0 && Object.hasOwn(ghosts, object.name)) {
       const past = ghosts[object.name];
@@ -126,21 +133,30 @@ export function drawObjects({ objects, values, scope, boxes, ghosts, kit, blocks
     const reached = block.attach === null ? null : extent(drawn.records, kit.theme);
     if (reached !== null) placed.set(object.name, reached);
   }
-  return { records, positions, dials, boxes: placed };
+  return { records, positions, dials, parts, boxes: placed };
 }
 
+// An object's own label is found by its owner alone, so a caption that follows a dial (a flow's
+// rate) still draws mid-motion, showing the text of the endpoint it was solved at.
 export function drawLabels({ objects, labels, values, kit, blocks }) {
-  const solved = new Map(labels.map((label) => [JSON.stringify([label.owner, label.text]), label]));
+  const pair = (owner, text) => JSON.stringify([owner, text]);
+  const solved = new Map(labels.map((label) => [pair(label.owner, label.text), label]));
+  const marks = new Set(
+    objects
+      .filter((object) => object.kind === "label")
+      .map((object) => pair(object.settings.on.name, object.settings.value.text)),
+  );
   const records = [];
   const boxes = new Map();
   for (const object of objects) {
     const marked = object.kind === "label";
-    const text = marked ? object.settings.value : object.settings.label;
-    if (text === undefined) continue;
-    const owner = marked ? object.settings.on.name : object.name;
-    const label = solved.get(JSON.stringify([owner, text.text]));
+    const own = (each) => each.owner === object.name && !marks.has(pair(each.owner, each.text));
+    const label = marked
+      ? solved.get(pair(object.settings.on.name, object.settings.value.text))
+      : labels.find(own);
     if (label === undefined) continue;
-    const drawing = marked ? object : { ...object, kind: "label", settings: { value: text } };
+    const value = { text: label.text };
+    const drawing = marked ? object : { ...object, kind: "label", settings: { value } };
     const ctx = { ...kit, values, env: {}, box: label.box, boxes, objects: new Map() };
     const drawn = blocks.label.draw(drawing, ctx);
     if (Object.hasOwn(drawn, "error")) return drawn;

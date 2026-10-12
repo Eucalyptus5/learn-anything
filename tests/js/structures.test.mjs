@@ -1,0 +1,206 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { createLabelSolver } from "../../client/motion/labels.mjs";
+import { createRuntime } from "../../client/motion/runtime.mjs";
+import { createTypeset } from "../../client/motion/typeset.mjs";
+import { manualClock, recordingSurface } from "./doubles.mjs";
+import { classic, mathjax } from "./vendor.mjs";
+
+function read(path) {
+  return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+}
+
+const THEME = read("../../tutor/motion/theme.json");
+const BFS = read("./fixtures/scenes/bfs.json");
+const D3 = classic("d3.min.js", "d3");
+const DAGRE = classic("dagre.min.js", "dagre");
+const TYPESET = createTypeset(await mathjax());
+const FRAME = 1000 / 30;
+const SETTLE = 6000;
+const GRAPH = BFS.scene.objects.find((object) => object.name === "g").settings;
+const NODES = GRAPH.nodes.items.map((item) => item.name);
+const EDGES = GRAPH.edges.items.map((edge) => edge.items.map((item) => item.name));
+const STEPS = BFS.scene.steps.length;
+
+function mount(scene = structuredClone(BFS.scene)) {
+  const clock = manualClock(FRAME);
+  const surface = recordingSurface();
+  const runtime = createRuntime({
+    surface,
+    clock,
+    typeset: TYPESET,
+    theme: THEME,
+    labels: createLabelSolver({ d3: D3, theme: THEME }),
+    libs: { dagre: DAGRE, d3: D3 },
+  });
+  const loaded = runtime.load({ scene_id: "bfs", version: 1, data: scene });
+  assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
+  clock.advance(FRAME);
+  return { clock, surface, runtime, loaded: loaded.report };
+}
+
+function shown(runtime, clock, n) {
+  const result = runtime.show(n);
+  assert.equal(result.outcome, "fired", JSON.stringify(result));
+  clock.advance(FRAME);
+  return result.report;
+}
+
+function settled(runtime, clock, n) {
+  const fired = runtime.play(n);
+  assert.equal(fired.outcome, "fired", JSON.stringify(fired));
+  let report = fired.report;
+  for (let frames = 0; !report.settled; frames += 1) {
+    assert.ok(frames < SETTLE / FRAME, "the motion never settled");
+    clock.advance(FRAME);
+    report = runtime.probe();
+  }
+  return report;
+}
+
+function inked(record) {
+  const numbers = record.d.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/g).map(Number);
+  const points = [];
+  for (let i = 0; i < numbers.length; i += 2) {
+    points.push([record.x + record.scale * numbers[i], record.y + record.scale * numbers[i + 1]]);
+  }
+  return points;
+}
+
+function nodes(report) {
+  return Object.fromEntries(
+    report.objects
+      .filter((object) => object.kind === "node")
+      .map((object) => [object.name.slice("g.".length), object.box]),
+  );
+}
+
+function items(report) {
+  return report.objects
+    .filter((object) => object.kind === "item")
+    .sort((a, b) => a.box.x - b.box.x);
+}
+
+function circle(report, node) {
+  const box = nodes(report)[node];
+  const [x, y] = report.positions.points[`g.${node}`];
+  return { x, y, r: box.w / 2 };
+}
+
+function overlapping(a, b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+test("a graph lays out the same twice with edges ending on node boxes and names inside nodes", () => {
+  const first = mount();
+  const second = mount();
+  const report = shown(first.runtime, first.clock, 1);
+  const again = shown(second.runtime, second.clock, 1);
+  assert.deepEqual(Object.keys(nodes(report)), NODES);
+  assert.deepEqual(nodes(again), nodes(report));
+  for (const box of Object.values(nodes(report))) assert.ok(Math.abs(box.w - box.h) <= 1e-9);
+  EDGES.forEach(([a, b], n) => {
+    const { points } = first.surface.records.get(`g:edge:${n}`);
+    for (const [end, node] of [
+      [points[0], a],
+      [points.at(-1), b],
+    ]) {
+      const { x, y, r } = circle(report, node);
+      const off = Math.abs(Math.hypot(end[0] - x, end[1] - y) - r);
+      assert.ok(off <= 1, `edge ${a}-${b} ends ${off} off ${node}`);
+    }
+  });
+  const glyphs = [...first.surface.records]
+    .filter(([id]) => id.startsWith("g:text:"))
+    .map(([, record]) => record);
+  let at = 0;
+  for (const node of NODES) {
+    const count = TYPESET({ label: node }).glyphs.length;
+    assert.ok(count > 0);
+    const { x, y, r } = circle(report, node);
+    for (const record of glyphs.slice(at, at + count)) {
+      for (const [px, py] of inked(record)) {
+        assert.ok(Math.hypot(px - x, py - y) <= r, `${node} glyph leaves its node`);
+      }
+    }
+    at += count;
+  }
+  assert.equal(at, glyphs.length);
+});
+
+test("the visit order highlights exactly the visited nodes at each moment", () => {
+  const { clock, surface, runtime } = mount();
+  for (let n = 0; n <= STEPS; n += 1) {
+    const report = shown(runtime, clock, n);
+    const lit = new Set();
+    for (const [id, record] of surface.records) {
+      if (!id.startsWith("g:") || record.role !== "accent" || record.opacity <= 0) continue;
+      assert.equal(record.kind, "fill", id);
+      const halfway = (values) => (Math.min(...values) + Math.max(...values)) / 2;
+      const [x, y] = [0, 1].map((axis) => halfway(record.points.map((point) => point[axis])));
+      const node = NODES.find((each) => {
+        const centre = circle(report, each);
+        return Math.hypot(x - centre.x, y - centre.y) < centre.r / 2;
+      });
+      assert.notEqual(node, undefined, id);
+      lit.add(node);
+    }
+    assert.deepEqual([...lit].sort(), [...report.dials["g.visited"]].sort(), `show(${n})`);
+  }
+  assert.deepEqual(runtime.probe().dials["g.visited"], BFS.expected.visited);
+});
+
+test("a queue shows its items in order with no overlap, and enqueue and dequeue move between moments", () => {
+  const { clock, runtime } = mount();
+  for (let n = 0; n <= STEPS; n += 1) {
+    const report = shown(runtime, clock, n);
+    const order = items(report);
+    assert.deepEqual(
+      order.map((object) => object.name),
+      report.dials["s_q.items"].map((item) => `s_q.${item}`),
+      `show(${n})`,
+    );
+    for (const [i, a] of order.entries()) {
+      for (const b of order.slice(i + 1)) assert.ok(!overlapping(a.box, b.box), `show(${n})`);
+    }
+  }
+  const step = BFS.expected.enqueued;
+  const [[enqueue]] = BFS.scene.steps[step - 1].stages;
+  assert.equal(enqueue.verb, "enqueue");
+  shown(runtime, clock, step - 1);
+  assert.equal(runtime.play(step).outcome, "fired");
+  clock.advance(FRAME);
+  const start = runtime.probe();
+  clock.advance((enqueue.duration_s * 1000) / 2 - FRAME);
+  const middle = runtime.probe();
+  assert.equal(middle.settled, false);
+  clock.advance(enqueue.duration_s * 1000);
+  const end = runtime.probe();
+  assert.equal(end.settled, true);
+  const at = (report, item) =>
+    report.objects.find((object) => object.name === `s_q.${item}`).box.x;
+  for (const item of BFS.expected.entering) {
+    assert.ok(at(start, item) > at(middle, item), item);
+    assert.ok(at(middle, item) > at(end, item), item);
+  }
+});
+
+test("reports carry node centres and the queue order", () => {
+  const { clock, runtime, loaded } = mount();
+  const reports = [loaded];
+  for (let n = 1; n <= STEPS; n += 1) {
+    reports.push(settled(runtime, clock, n));
+    reports.push(shown(runtime, clock, n));
+  }
+  for (const report of reports) {
+    assert.ok(report.settled);
+    const home = report.positions.points["g.home"];
+    assert.ok(Array.isArray(home) && home.length === 2 && home.every(Number.isFinite));
+    for (const node of NODES) assert.ok(Object.hasOwn(report.positions.points, `g.${node}`));
+    const names = report.objects.map((object) => object.name);
+    for (const item of report.dials["s_q.items"]) assert.ok(names.includes(`s_q.${item}`), item);
+    assert.equal(items(report).length, report.dials["s_q.items"].length);
+  }
+});

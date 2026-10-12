@@ -29,17 +29,29 @@ function spanning([x1, y1], [x2, y2]) {
   };
 }
 
-function arrow(source, target, reach) {
+export function flowEnds(source, target, reach) {
   if (target === undefined) {
-    return spanning([right(source), middle(source)], [right(source) + reach, middle(source)]);
+    return [
+      [right(source), middle(source)],
+      [right(source) + reach, middle(source)],
+    ];
   }
   if (source === undefined) {
-    return spanning([target.x - reach, middle(target)], [target.x, middle(target)]);
+    return [
+      [target.x - reach, middle(target)],
+      [target.x, middle(target)],
+    ];
   }
   if (source.x + source.w / 2 <= target.x + target.w / 2) {
-    return spanning([right(source), middle(source)], [target.x, middle(target)]);
+    return [
+      [right(source), middle(source)],
+      [target.x, middle(target)],
+    ];
   }
-  return spanning([source.x, middle(source)], [right(target), middle(target)]);
+  return [
+    [source.x, middle(source)],
+    [right(target), middle(target)],
+  ];
 }
 
 function shrunk(box, origin, factor) {
@@ -127,7 +139,7 @@ export function layoutScene({ scene, values, live, theme, measure }) {
         const target = boxes.get(named(object, "into"));
         if (source === undefined && target === undefined) return;
         homes.set(object.name, homes.get(named(object, target === undefined ? "from" : "into")));
-        boxes.set(object.name, arrow(source, target, reach));
+        boxes.set(object.name, spanning(...flowEnds(source, target, reach)));
         return;
       }
       const subject = Object.hasOwn(SUBJECT, object.kind)

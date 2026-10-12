@@ -1,0 +1,647 @@
+{
+ "expected": {
+  "enqueued": 3,
+  "entering": [
+   "shop",
+   "park"
+  ],
+  "visited": [
+   "home",
+   "shop",
+   "park"
+  ]
+ },
+ "scene": {
+  "board": "full",
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.drawn",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.opacity",
+    "owner": "g",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.highlight",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": null,
+    "live": false,
+    "low": null,
+    "name": "g.visited",
+    "owner": "g",
+    "value": []
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.zoom",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "s_q.drawn",
+    "owner": "s_q",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "s_q.opacity",
+    "owner": "s_q",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "s_q.highlight",
+    "owner": "s_q",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": null,
+    "live": false,
+    "low": null,
+    "name": "s_q.items",
+    "owner": "s_q",
+    "value": [
+     "home"
+    ]
+   }
+  ],
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "graph",
+    "line": 1,
+    "major": true,
+    "name": "g",
+    "pattern": null,
+    "props": [
+     "g.drawn",
+     "g.opacity",
+     "g.highlight",
+     "g.visited",
+     "g.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "edges": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "home"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "shop"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "home"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "park"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "shop"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "school"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "shop"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "lake"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "park"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "lake"
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "nodes": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "home"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "shop"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "park"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "school"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "lake"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   },
+   {
+    "kind": "queue",
+    "line": 2,
+    "major": false,
+    "name": "s_q",
+    "pattern": "s",
+    "props": [
+     "s_q.drawn",
+     "s_q.opacity",
+     "s_q.highlight",
+     "s_q.items"
+    ],
+    "region": "stage",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "g"
+     },
+     "items": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "home"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "g.drawn": 0.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0,
+    "s_q.drawn": 0.0,
+    "s_q.highlight": 0.0,
+    "s_q.items": [
+     "home"
+    ],
+    "s_q.opacity": 1.0
+   },
+   {
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0,
+    "s_q.drawn": 1.0,
+    "s_q.highlight": 0.0,
+    "s_q.items": [
+     "home"
+    ],
+    "s_q.opacity": 1.0
+   },
+   {
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [
+     "home"
+    ],
+    "g.zoom": 0.0,
+    "s_q.drawn": 1.0,
+    "s_q.highlight": 0.0,
+    "s_q.items": [],
+    "s_q.opacity": 1.0
+   },
+   {
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [
+     "home"
+    ],
+    "g.zoom": 0.0,
+    "s_q.drawn": 1.0,
+    "s_q.highlight": 0.0,
+    "s_q.items": [
+     "shop",
+     "park"
+    ],
+    "s_q.opacity": 1.0
+   },
+   {
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [
+     "home",
+     "shop"
+    ],
+    "g.zoom": 0.0,
+    "s_q.drawn": 1.0,
+    "s_q.highlight": 0.0,
+    "s_q.items": [
+     "park",
+     "school"
+    ],
+    "s_q.opacity": 1.0
+   },
+   {
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [
+     "home",
+     "shop",
+     "park"
+    ],
+    "g.zoom": 0.0,
+    "s_q.drawn": 1.0,
+    "s_q.highlight": 0.0,
+    "s_q.items": [
+     "school",
+     "lake"
+    ],
+    "s_q.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "g.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "g"
+       ],
+       "verb": "draw"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "s_q.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "s_q"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "g.visited",
+         "to": [
+          "home"
+         ]
+        }
+       ],
+       "targets": [
+        "g",
+        "home"
+       ],
+       "verb": "visit"
+      },
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "s_q.items",
+         "to": []
+        }
+       ],
+       "targets": [
+        "s_q"
+       ],
+       "verb": "dequeue"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "s_q.items",
+         "to": [
+          "shop"
+         ]
+        }
+       ],
+       "targets": [
+        "s_q",
+        "shop"
+       ],
+       "verb": "enqueue"
+      },
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "s_q.items",
+         "to": [
+          "shop",
+          "park"
+         ]
+        }
+       ],
+       "targets": [
+        "s_q",
+        "park"
+       ],
+       "verb": "enqueue"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 4,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "g.visited",
+         "to": [
+          "home",
+          "shop"
+         ]
+        }
+       ],
+       "targets": [
+        "g",
+        "shop"
+       ],
+       "verb": "visit"
+      },
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "s_q.items",
+         "to": [
+          "park"
+         ]
+        }
+       ],
+       "targets": [
+        "s_q"
+       ],
+       "verb": "dequeue"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "s_q.items",
+         "to": [
+          "park",
+          "school"
+         ]
+        }
+       ],
+       "targets": [
+        "s_q",
+        "school"
+       ],
+       "verb": "enqueue"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 5,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "g.visited",
+         "to": [
+          "home",
+          "shop",
+          "park"
+         ]
+        }
+       ],
+       "targets": [
+        "g",
+        "park"
+       ],
+       "verb": "visit"
+      },
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "s_q.items",
+         "to": [
+          "school"
+         ]
+        }
+       ],
+       "targets": [
+        "s_q"
+       ],
+       "verb": "dequeue"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "s_q.items",
+         "to": [
+          "school",
+          "lake"
+         ]
+        }
+       ],
+       "targets": [
+        "s_q",
+        "lake"
+       ],
+       "verb": "enqueue"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

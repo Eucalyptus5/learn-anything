@@ -1,3 +1,5 @@
+import { caption } from "./systems.mjs";
+
 const LABEL_SEED = 1;
 const LABEL_TICKS = 120;
 const PULL = 0.2;
@@ -63,7 +65,7 @@ function chain(objects, name) {
   return through;
 }
 
-export function labelInputs({ scene, live, layout, extent }) {
+export function labelInputs({ scene, live, values, layout, extent }) {
   const additions = Object.entries(live).map(([name, addition]) => ({
     ...addition,
     name,
@@ -75,7 +77,7 @@ export function labelInputs({ scene, live, layout, extent }) {
   const items = [];
   for (const object of objects) {
     const marked = object.kind === "label";
-    const text = marked ? object.settings.value : object.settings.label;
+    const text = marked ? object.settings.value : caption(object, values);
     const owner = marked ? named(object, "on") : object.name;
     if (text === undefined || !boxes.has(owner)) continue;
     const measured = extent(text.text);
