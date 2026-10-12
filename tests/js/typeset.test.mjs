@@ -7,6 +7,7 @@ import { children } from "../../client/motion/mathml.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
 import { fixedTypeset, manualClock, recordingSurface, standInBlocks } from "./doubles.mjs";
+import { mathjax } from "./vendor.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -165,4 +166,34 @@ test("glyph records scale into their box and reveal a prefix in document order",
     ["g:0", "g:1"],
   );
   assert.deepEqual(glyphRecords(result, { ...base, reveal: 0 }), []);
+});
+
+function across(placed) {
+  const xs = placed.d.match(/-?[\d.]+/g).filter((_, i) => i % 2 === 0).map(Number);
+  return [placed.x + Math.min(...xs), placed.x + Math.max(...xs)];
+}
+
+test("a leading space in a text run widens it by one space", async () => {
+  const typeset = createTypeset(await mathjax());
+  const run = (value) => ({ kind: "row", items: [{ kind: "text", text: value, style: "text" }] });
+  const widened = typeset(run(" a")).width - typeset(run("a")).width;
+  assert.ok(Math.abs(widened - 333) <= 2, String(widened));
+
+  const gain = {
+    kind: "row",
+    items: [
+      { kind: "text", text: "net change", style: "text" },
+      { kind: "atom", text: "=", role: "op" },
+      { kind: "atom", text: "9", role: "number" },
+      { kind: "atom", text: "-", role: "op" },
+      { kind: "atom", text: "6", role: "number" },
+      { kind: "text", text: " cars per minute", style: "text" },
+    ],
+  };
+  const ids = new Map([...groups(gain)].map(([id, node]) => [node, id]));
+  const { glyphs } = typeset(gain);
+  const six = glyphs.find((each) => each.id === ids.get(gain.items[4]));
+  const c = glyphs.find((each) => each.id === ids.get(gain.items[5]));
+  const between = across(c)[0] - across(six)[1];
+  assert.ok(between >= 250, String(between));
 });

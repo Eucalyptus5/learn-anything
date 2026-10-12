@@ -218,7 +218,16 @@ function writer() {
     }
     if (kind === "text") {
       const style = own(TEXTS, node.style);
-      return leaf(style.element, { id, ...style.attributes }, text(node.text));
+      const value = text(node.text);
+      const trimmed = value.replace(/^ +| +$/g, "");
+      if (node.style !== "text" || trimmed === value) {
+        return leaf(style.element, { id, ...style.attributes }, value);
+      }
+      const gap = element("mspace", { width: "0.333em" }, "");
+      const before = value.startsWith(" ") ? gap : "";
+      const after = value.endsWith(" ") && trimmed !== "" ? gap : "";
+      const body = trimmed === "" ? "" : leaf("mtext", {}, trimmed);
+      return element("mrow", { id }, before + body + after);
     }
     if (kind === "font") {
       return leaf("mi", { id, mathvariant: own(FONTS, node.font) }, text(node.letter));

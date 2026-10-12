@@ -105,3 +105,15 @@ test("fences, matrices and accents build from the fixed table", () => {
       "<mo>&#x2192;</mo></mover></math>",
   );
 });
+
+test("a text run keeps the spaces at its ends", () => {
+  const gap = '<mspace width="0.333em"></mspace>';
+  const math = (inner) => `<math display="block">${inner}</math>`;
+  const built = (value) => buildMath({ kind: "text", text: value, style: "text" });
+  assert.deepEqual(built(" cars "), {
+    ok: true,
+    mathml: math(`<mrow id="t0">${gap}<mtext>cars</mtext>${gap}</mrow>`),
+  });
+  assert.deepEqual(built("cars"), { ok: true, mathml: math('<mtext id="t0">cars</mtext>') });
+  assert.deepEqual(built(" "), { ok: true, mathml: math(`<mrow id="t0">${gap}</mrow>`) });
+});
