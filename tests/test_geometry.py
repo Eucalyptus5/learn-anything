@@ -180,7 +180,7 @@ def test_a_caption_past_its_owners_region_fails() -> None:
     scene = scene_of(GEO)
     problems = geometry_problems(scene, [end(labels=[caption("p", box(1530, 540, 80, 34))])])
     assert [problem.code for problem in problems] == ["outside_region"]
-    assert "p" in problems[0].message and "step 2" in problems[0].message
+    assert "the label of p" in problems[0].message and "step 2" in problems[0].message
     assert codes(scene, [end(labels=[caption("p", box(1400, 540, 80, 34))])]) == []
 
 
@@ -209,7 +209,7 @@ def test_a_label_over_a_drawn_curve_fails() -> None:
     scene = scene_of(GEO)
     problems = geometry_problems(scene, [end(labels=[caption("p", box(900, 600, 80, 34))])])
     assert {problem.code for problem in problems} == {"label_on_curve"}
-    assert all("p" in problem.message for problem in problems)
+    assert all("the label of p" in problem.message for problem in problems)
     assert codes(scene, [end(labels=[caption("p", box(1100, 600, 80, 34))])]) == []
 
 
