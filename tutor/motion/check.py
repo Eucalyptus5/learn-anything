@@ -1,0 +1,946 @@
+import math
+import re
+from dataclasses import dataclass, field
+from difflib import get_close_matches
+
+from pydantic import BaseModel, ValidationError
+
+from tutor.motion.catalogue import (
+    _SLOT_VALUES,
+    BlockCard,
+    Catalogue,
+    MotionCard,
+    MoveSpec,
+    Scope,
+    SettingSpec,
+    _cut,
+)
+from tutor.motion.expr import (
+    CONSTANTS,
+    FUNCTIONS,
+    Budget,
+    Env,
+    EvalError,
+    depth,
+    evaluate,
+    iterate,
+    names,
+    parse_expr,
+    size,
+)
+from tutor.motion.language import FLAGS, SETTING_KEYS, LineError
+from tutor.motion.schema import (
+    SCENE_DATA_MAX_BYTES,
+    CheckedValue,
+    Declaration,
+    Dial,
+    DialMove,
+    DialValue,
+    Expr,
+    ExprValue,
+    Index,
+    Motion,
+    MotionPlan,
+    Name,
+    Num,
+    Number,
+    Problem,
+    Ref,
+    SceneData,
+    SceneObject,
+    SceneStep,
+    Script,
+    Seq,
+    Setting,
+    Span,
+    StepLine,
+    Text,
+    TexText,
+    TexValue,
+    Value,
+)
+from tutor.motion.tex import parse_tex
+from tutor.motion.theme import Theme
+from tutor.tools.citations import extract_positions
+
+_STATEMENT_WORDS = frozenset(
+    [
+        "step",
+        "keep",
+        "use",
+        "board",
+        "then",
+        "over",
+        "clause",
+        "from",
+        "previous",
+        "pattern",
+        "as",
+        "with",
+    ]
+)
+_SIDES = ("left", "right", "above", "below")
+_OBJECTS_MAX = 48
+_DIALS_MAX = 96
+_MOVES_MAX = 16
+_MESSAGE_MAX = 220
+_EXAMPLE_MAX = 120
+_SHOWN_MAX = 40
+_SOURCE_EXAMPLE = 'label "the learning rate"'
+_DIAL_EXAMPLE = "k = dial 0 range 0..7 by 1"
+_DIAL_VALUE = "a number, a tuple of numbers such as (0, 1), or a list of names such as [a, b]"
+_TOKEN = re.compile(r"[\w./~-]+")
+_CALL = re.compile(r"\b[A-Za-z_]\w*\(\s*\)")
+_CAMEL = re.compile(r"[a-z]{2,}[A-Z]|[a-z][A-Z][a-z]")
+_LETTER = re.compile(r"[A-Za-z]")
+_EVAL_CODES = {
+    "nonfinite": "not_finite",
+    "domain": "domain",
+    "index": "index",
+    "cap": "over_cap",
+    "type": "expression",
+}
+_EVAL_WORDS = {
+    "nonfinite": "is not finite",
+    "domain": "leaves its domain",
+    "index": "indexes outside its list",
+    "cap": "does more work than the cap allows",
+    "type": "mixes a list and a number",
+}
+
+
+@dataclass
+class _Known:
+    catalogue: Catalogue
+    theme: Theme
+    regions: list[str]
+    reserved: frozenset[str]
+    kinds: dict[str, str] = field(default_factory=dict)
+    places: dict[str, tuple[int, int]] = field(default_factory=dict)
+    dials: dict[str, Dial] = field(default_factory=dict)
+    objects: dict[str, SceneObject] = field(default_factory=dict)
+
+
+def _problem(
+    code: str, line: int, column: int, message: str, example: str = "", severity: str = "error"
+) -> Problem:
+    return Problem(
+        severity=severity,
+        code=code,
+        line=line,
+        column=column,
+        message=_cut(message, _MESSAGE_MAX),
+        example=_cut(example, _EXAMPLE_MAX),
+    )
+
+
+def _example(known: _Known, kind: str) -> str:
+    return known.catalogue.blocks[kind].example
+
+
+def _nearest(word: str, choices: list[str]) -> tuple[str, str | None]:
+    found = get_close_matches(word, choices, n=1)
+    if found:
+        return f"the nearest is {found[0]}", found[0]
+    return f"the choices are {', '.join(choices) or 'none'}", None
+
+
+def _wordy(part: str) -> bool:
+    return len(_LETTER.findall(part)) >= 2
+
+
+def _source_shaped(token: str) -> bool:
+    shape = token.rstrip(".,;:")
+    dotted = shape.split(".")
+    return (
+        shape.startswith(("/", "./", "~/"))
+        or sum(map(_wordy, shape.split("/"))) >= 2
+        or sum(map(_wordy, shape.split("_"))) >= 2
+        or _CAMEL.search(shape) is not None
+        or (
+            len(dotted) > 1
+            and all(_LETTER.match(part) for part in dotted)
+            and any(map(_wordy, dotted))
+        )
+    )
+
+
+def source_problems(text: str, line: int, column: int) -> list[Problem]:
+    shaped = [token for token in _TOKEN.findall(text) if _source_shaped(token)]
+    refused = (
+        "`" in text
+        or _CALL.search(text) is not None
+        or bool(shaped)
+        or any(position.path for position in extract_positions(text))
+    )
+    if not refused:
+        return []
+    shown = shaped[0] if shaped else text[:40]
+    message = (
+        f"{shown[:_SHOWN_MAX]!r} reads like a source name or path; "
+        "a prepared scene shows concept text only"
+    )
+    return [_problem("source_shape", line, column, message, _SOURCE_EXAMPLE)]
+
+
+def _names_list(value: DialValue) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _copied(value: DialValue) -> DialValue:
+    return list(value) if isinstance(value, list) else value
+
+
+def _word(value: Value | None) -> str | None:
+    return value.name if isinstance(value, Ref) and value.index is None else None
+
+
+def _named(ref: Ref) -> Expr:
+    if ref.index is None:
+        return Name(id=ref.name)
+    at = Name(id=ref.index) if isinstance(ref.index, str) else Num(value=float(ref.index))
+    return Index(target=Name(id=ref.name), at=at)
+
+
+def _replaced(expr: Expr, bound: dict[str, Expr], renames: dict[str, str]) -> Expr:
+    if isinstance(expr, Name):
+        if expr.id in bound:
+            return bound[expr.id].model_copy(deep=True)
+        return Name(id=renames.get(expr.id, expr.id))
+    update: dict[str, Expr | list[Expr]] = {}
+    for key in ("arg", "left", "right", "target", "at"):
+        if hasattr(expr, key):
+            update[key] = _replaced(getattr(expr, key), bound, renames)
+    for key in ("args", "items"):
+        if hasattr(expr, key):
+            update[key] = [_replaced(item, bound, renames) for item in getattr(expr, key)]
+    return expr.model_copy(update=update)
+
+
+def _scoped(tree: Expr, scope: Scope) -> Expr | LineError:
+    bound: dict[str, Expr] = {}
+    for name in sorted(names(tree) & scope.slots.keys()):
+        slot = scope.slots[name]
+        if isinstance(slot, Text):
+            parsed = parse_expr(slot.text, line=slot.line, column=slot.column)
+            if isinstance(parsed, LineError):
+                return parsed
+            bound[name] = parsed
+        elif isinstance(slot, Number):
+            bound[name] = Num(value=slot.value)
+        elif isinstance(slot, Ref):
+            bound[name] = _named(slot)
+    return _replaced(tree, bound, scope.renames)
+
+
+def _readable(name: str, params: list[str], known: _Known) -> bool:
+    if name in params or name in CONSTANTS or known.kinds.get(name) == "iterate":
+        return True
+    dial = known.dials.get(name)
+    return known.kinds.get(name) == "dial" and (dial is None or not _names_list(dial.value))
+
+
+def _expression(
+    value: Value | None,
+    spec: SettingSpec,
+    line: int,
+    column: int,
+    scope: Scope | None,
+    known: _Known,
+    example: str,
+) -> ExprValue | list[Problem]:
+    caps = known.theme.caps
+    if isinstance(value, Number):
+        tree: Expr = Num(value=value.value)
+    elif isinstance(value, Ref):
+        tree = _named(value)
+    elif isinstance(value, Text):
+        line, column = value.line, value.column
+        if len(value.text) > caps.expr_chars:
+            message = f"{spec.key} has {len(value.text)} characters; at most {caps.expr_chars}"
+            return [_problem("over_cap", line, column, message, example)]
+        parsed = parse_expr(value.text, line=line, column=column)
+        if not isinstance(parsed, LineError) and scope is not None:
+            parsed = _scoped(parsed, scope)
+        if isinstance(parsed, LineError):
+            return [_problem("expression", parsed.line, parsed.column, parsed.problem, example)]
+        tree = parsed
+    else:
+        message = f"{spec.key} takes {_SLOT_VALUES['expr'][1]}, a number or a name"
+        return [_problem("setting_type", line, column, message, example)]
+    if size(tree) > caps.expr_nodes:
+        message = f"{spec.key} has {size(tree)} terms; an expression has at most {caps.expr_nodes}"
+        return [_problem("over_cap", line, column, message, example)]
+    if depth(tree) > caps.expr_depth:
+        message = f"{spec.key} nests {depth(tree)} deep; an expression nests at most "
+        return [_problem("over_cap", line, column, message + str(caps.expr_depth), example)]
+    unknown = sorted(name for name in names(tree) if not _readable(name, spec.params, known))
+    if unknown:
+        params = f"its parameters are {', '.join(spec.params)}; " if spec.params else ""
+        message = (
+            f"{unknown[0]} is not a number dial, an iterate or a constant; {params}"
+            "declare it before this line"
+        )
+        return [_problem("unknown_name", line, column, message, example)]
+    return ExprValue(tree=tree, params=spec.params)
+
+
+def _tex_texts(node: BaseModel) -> list[str]:
+    found = []
+    pending: list[object] = [node]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, TexText):
+            found.append(item.text)
+        elif isinstance(item, BaseModel):
+            pending.extend(reversed(list(item.__dict__.values())))
+        elif isinstance(item, list):
+            pending.extend(reversed(item))
+    return found
+
+
+def _convert(
+    value: Value | None,
+    spec: SettingSpec,
+    line: int,
+    column: int,
+    scope: Scope | None,
+    known: _Known,
+    example: str,
+) -> CheckedValue | list[Problem]:
+    kind = spec.type
+    word = _word(value)
+    caps = known.theme.caps
+    if kind == "expr":
+        return _expression(value, spec, line, column, scope, known, example)
+    if kind == "tex" and isinstance(value, Text):
+        tree = parse_tex(value.text, line=value.line, column=value.column)
+        if isinstance(tree, LineError):
+            return [_problem("tex", tree.line, tree.column, tree.problem, tree.example)]
+        problems = [
+            problem
+            for text in _tex_texts(tree)
+            for problem in source_problems(text, value.line, value.column)
+        ]
+        return problems or TexValue(tree=tree)
+    if kind == "text" and (isinstance(value, Text) or word):
+        text = value if isinstance(value, Text) else Text(text=word, line=line, column=column)
+        return source_problems(text.text, text.line, text.column) or text
+    if kind == "number" and isinstance(value, Number):
+        return value
+    if kind == "span" and isinstance(value, Span):
+        return value
+    if (kind == "ref" or (kind == "number" and spec.dial)) and word:
+        found = known.kinds.get(word)
+        if found is None:
+            message = f"{word} is not declared; declare it before this line"
+            return [_problem("unknown_name", line, column, message, example)]
+        if kind == "number":
+            dial = known.dials.get(word)
+            if found != "dial" or (dial is not None and not isinstance(dial.value, float)):
+                message = f"{spec.key} takes a number or a number dial; {word} is of kind {found}"
+                return [_problem("wrong_kind", line, column, message, example)]
+        elif spec.kinds and found not in spec.kinds:
+            message = f"{spec.key} takes a {' or '.join(spec.kinds)}; {word} is of kind {found}"
+            return [_problem("wrong_kind", line, column, message, example)]
+        return value
+    if kind in ("list", "tuple") and isinstance(value, Seq) and value.kind == kind:
+        if len(value.items) > caps.list_length:
+            message = f"{spec.key} holds {len(value.items)} items; at most {caps.list_length}"
+            return [_problem("over_cap", line, column, message, example)]
+        problems = [
+            problem
+            for item in value.items
+            if isinstance(item, Text)
+            for problem in source_problems(item.text, item.line, item.column)
+        ]
+        return problems or value
+    if kind == "region" and word:
+        if word in known.regions:
+            return value
+        message = f"there is no region {word} on this board; its regions are "
+        message += ", ".join(known.regions)
+        return [_problem("unknown_region", line, column, message, example)]
+    if kind == "role" and word:
+        if word in known.theme.roles:
+            return value
+        message = f"there is no colour role {word}; the roles are {', '.join(known.theme.roles)}"
+        return [_problem("unknown_role", line, column, message, example)]
+    if kind == "side" and word in _SIDES:
+        return value
+    if kind == "source":
+        message = f"{spec.key} takes a source, written only inside a <draw ...> tag"
+        return [_problem("setting_type", line, column, message, example)]
+    takes = f"one of {', '.join(_SIDES)}" if kind == "side" else _SLOT_VALUES[kind][1]
+    if kind == "number" and spec.dial:
+        takes += " or a number dial"
+    return [_problem("setting_type", line, column, f"{spec.key} takes {takes}", example)]
+
+
+def _fill(
+    settings: list[Setting],
+    specs: list[SettingSpec],
+    owner: str,
+    line: int,
+    column: int,
+    scope: Scope | None,
+    known: _Known,
+    example: str,
+) -> tuple[dict[str, CheckedValue], list[Problem]]:
+    by_key = {spec.key: spec for spec in specs}
+    checked: dict[str, CheckedValue] = {}
+    problems: list[Problem] = []
+    seen: set[str] = set()
+    for setting in settings:
+        if setting.key in seen:
+            message = f"{setting.key} is set twice; set it once"
+            problems.append(_problem("duplicate_setting", line, column, message, example))
+            continue
+        seen.add(setting.key)
+        spec = by_key.get(setting.key)
+        if spec is None:
+            keys = ", ".join(by_key) or "none"
+            message = f"{setting.key} is not a setting of {owner}; its settings are {keys}"
+            problems.append(_problem("unknown_setting", line, column, message, example))
+            continue
+        result = _convert(setting.value, spec, line, column, scope, known, example)
+        if isinstance(result, list):
+            problems += result
+        else:
+            checked[setting.key] = result
+    for spec in specs:
+        if spec.required and spec.key not in seen:
+            message = f"{owner} needs the setting {spec.key}"
+            problems.append(_problem("missing_setting", line, column, message, example))
+    return checked, problems
+
+
+def _dial_value(value: Value, line: int, column: int, known: _Known) -> Seq | list[Problem]:
+    if isinstance(value, Seq) and value.kind == "tuple":
+        good = all(isinstance(item, Number) for item in value.items)
+    else:
+        good = isinstance(value, Seq) and all(_word(item) for item in value.items)
+    if not good:
+        message = f"a dial's value is {_DIAL_VALUE}"
+        return [_problem("setting_type", line, column, message, _DIAL_EXAMPLE)]
+    if len(value.items) > known.theme.caps.list_length:
+        message = f"a dial holds at most {known.theme.caps.list_length} items"
+        return [_problem("over_cap", line, column, message, _DIAL_EXAMPLE)]
+    return value
+
+
+def _dial(declaration: Declaration, checked: dict[str, CheckedValue], live: bool) -> Dial | Problem:
+    line, column = declaration.line, declaration.column
+    value = checked["value"]
+    if isinstance(value, Seq) and value.kind == "list":
+        start: DialValue = [item.name for item in value.items]
+    elif isinstance(value, Seq):
+        start = [item.value for item in value.items]
+    else:
+        start = value.value
+    span = checked.get("range")
+    by = checked.get("by")
+    if not _names_list(start) and not isinstance(span, Span):
+        message = "a dial needs a range, such as range 0..1"
+        return _problem("dial_range", line, column, message, _DIAL_EXAMPLE)
+    try:
+        return Dial(
+            name=declaration.name,
+            value=start,
+            low=span.low if isinstance(span, Span) else None,
+            high=span.high if isinstance(span, Span) else None,
+            by=by.value if isinstance(by, Number) else None,
+            live=live,
+        )
+    except ValidationError as error:
+        message = f"{declaration.name}: {error.errors()[0]['msg']}"
+        return _problem("dial_invalid", line, column, message, _DIAL_EXAMPLE)
+
+
+def _object(
+    declaration: Declaration,
+    scope: Scope | None,
+    card: BlockCard,
+    checked: dict[str, CheckedValue],
+    known: _Known,
+) -> tuple[SceneObject, list[Dial]] | list[Problem]:
+    name, line, column = declaration.name, declaration.line, declaration.column
+    placed = [checked[s.key] for s in card.settings if s.type == "region" and s.key in checked]
+    nearby = [
+        known.objects[value.name].region
+        for value in checked.values()
+        if isinstance(value, Ref) and value.name in known.objects
+    ]
+    region = _word(placed[0]) if placed else (nearby or known.regions)[0]
+    dials = []
+    for prop in card.props:
+        source = checked.get(prop.from_setting) if prop.from_setting else None
+        if isinstance(prop.value, list) and isinstance(source, Seq):
+            if not all(_word(item) for item in source.items):
+                message = f"{prop.from_setting} holds names, such as [a, b]"
+                return [_problem("setting_type", line, column, message, card.example)]
+            start: DialValue = [item.name for item in source.items]
+        elif isinstance(prop.value, list):
+            start = list(prop.value)
+        else:
+            start = source.value if isinstance(source, Number) else prop.value
+        try:
+            dial = Dial(
+                name=f"{name}.{prop.name}", value=start, low=prop.low, high=prop.high, owner=name
+            )
+        except ValidationError as error:
+            message = f"{name}.{prop.name}: {error.errors()[0]['msg']}"
+            return [_problem("dial_invalid", line, column, message, card.example)]
+        dials.append(dial)
+    scene_object = SceneObject(
+        name=name,
+        kind=declaration.kind,
+        region=region,
+        settings=checked,
+        props=[dial.name for dial in dials],
+        major=card.major,
+        pattern=scope.instance if scope else None,
+        line=line,
+    )
+    return scene_object, dials
+
+
+def _declare(
+    declaration: Declaration, scope: Scope | None, known: _Known
+) -> tuple[SceneObject | None, list[Dial]] | list[Problem]:
+    name, kind = declaration.name, declaration.kind
+    line, column = declaration.line, declaration.column
+    card = known.catalogue.block(kind)
+    example = card.example if card else ""
+    if name in known.kinds:
+        message = f"{name} is already declared; choose another name"
+        return [_problem("duplicate_name", line, column, message, example)]
+    if name in known.reserved:
+        message = (
+            f"{name} is a region, a colour role, a function, a constant, a setting key or a "
+            "statement word; choose another name"
+        )
+        return [_problem("reserved_name", line, column, message, example)]
+    if card is None:
+        offered = [k for k, c in known.catalogue.blocks.items() if known.catalogue.block(k)]
+        offered = [k for k in offered if not known.catalogue.blocks[k].live_only]
+        hint, nearest = _nearest(kind, offered)
+        message = f"there is no block kind {kind}; {hint}"
+        example = known.catalogue.blocks[nearest].example if nearest else ""
+        return [_problem("unknown_kind", line, column, message, example)]
+    settings = [s for s in declaration.settings if s.key not in FLAGS]
+    checked, problems = _fill(settings, card.settings, kind, line, column, scope, known, example)
+    live = len(settings) < len(declaration.settings)
+    if live and kind != "dial":
+        message = f"live marks a dial the tutor may turn; a {kind} is never live"
+        problems.append(_problem("live_misplaced", line, column, message, example))
+    value = declaration.value
+    if card.value is None and value is not None:
+        message = f"a {kind} takes no value before its settings"
+        problems.append(_problem("unexpected_value", line, column, message, example))
+    elif card.value is not None and value is None and card.value.required:
+        takes = _DIAL_VALUE if kind == "dial" else _SLOT_VALUES[card.value.type][1]
+        message = f"a {kind} needs a value after its kind: {takes}"
+        problems.append(_problem("missing_value", line, column, message, example))
+    elif card.value is not None and value is not None:
+        if kind == "dial" and isinstance(value, Seq):
+            result = _dial_value(value, line, column, known)
+        else:
+            result = _convert(value, card.value, line, column, scope, known, example)
+        if isinstance(result, list):
+            problems += result
+        else:
+            checked = {card.value.key: result, **checked}
+    if problems:
+        return problems
+    if kind == "dial":
+        dial = _dial(declaration, checked, live)
+        return [dial] if isinstance(dial, Problem) else (None, [dial])
+    return _object(declaration, scope, card, checked, known)
+
+
+def _sequence(scene_object: SceneObject, env: Env, budget: Budget) -> list[float]:
+    count = scene_object.settings["count"]
+    n = count.value if isinstance(count, Number) else env[count.name]
+    start = scene_object.settings["from"]
+    following = scene_object.settings["next"]
+    return iterate(start.value, following.tree, math.floor(n), env, budget)
+
+
+def _probe(
+    tree: Expr | None,
+    needed: list[str],
+    read: set[str],
+    base: dict[str, DialValue],
+    known: _Known,
+) -> tuple[str, str | None, float] | None:
+    grid: list[tuple[str | None, float]] = [
+        (name, level)
+        for name in sorted(read)
+        for level in (
+            known.dials[name].low,
+            (known.dials[name].low + known.dials[name].high) / 2,
+            known.dials[name].high,
+        )
+    ]
+    for name, level in grid or [(None, 0.0)]:
+        env: dict[str, float | list[float]] = dict(base)
+        if name is not None:
+            current = base[name]
+            env[name] = [level] * len(current) if isinstance(current, list) else level
+        budget = Budget(known.theme.caps.work)
+        try:
+            for inner in needed:
+                env[inner] = _sequence(known.objects[inner], env, budget)
+            if tree is not None:
+                evaluate(tree, env, budget)
+        except EvalError as error:
+            return error.kind, name, level
+    return None
+
+
+def _bounds(known: _Known) -> list[Problem]:
+    caps = known.theme.caps
+    problems = []
+    iterates = [o for o in known.objects.values() if o.kind == "iterate"]
+    for scene_object in iterates:
+        line, column = known.places[scene_object.name]
+        count = scene_object.settings["count"]
+        following = scene_object.settings["next"]
+        if isinstance(count, Ref):
+            top = known.dials[count.name].high
+            message = f"{scene_object.name} counts up to {count.name}'s high of {top:g}"
+        else:
+            top = count.value
+            message = f"{scene_object.name} counts {top:g} values"
+        if top > caps.iterate_count:
+            message += f"; an iterate counts at most {caps.iterate_count}"
+            problems.append(_problem("over_cap", line, column, message, _example(known, "iterate")))
+        elif size(following.tree) * top > caps.work:
+            message += f" of {size(following.tree)} terms each; the work cap is {caps.work}"
+            problems.append(_problem("over_cap", line, column, message, _example(known, "iterate")))
+    if problems:
+        return problems
+    base = {
+        d.name: _copied(d.value)
+        for d in known.dials.values()
+        if d.owner is None and not _names_list(d.value)
+    }
+    reads: dict[str, set[str]] = {}
+    needs: dict[str, set[str]] = {}
+
+    def reach(tree: Expr) -> tuple[set[str], set[str]]:
+        used = names(tree) & reads.keys()
+        read = names(tree) & base.keys()
+        needed: set[str] = set()
+        for inner in used:
+            read |= reads[inner]
+            needed |= needs[inner] | {inner}
+        return read, needed
+
+    for scene_object in iterates:
+        read, needed = reach(scene_object.settings["next"].tree)
+        count = scene_object.settings["count"]
+        reads[scene_object.name] = read | ({count.name} if isinstance(count, Ref) else set())
+        needs[scene_object.name] = needed
+    order = [o.name for o in iterates]
+    for scene_object in known.objects.values():
+        trials: list[tuple[str, Expr | None, set[str], set[str]]] = []
+        if scene_object.kind == "iterate":
+            name = scene_object.name
+            trials.append(("next", None, reads[name], needs[name] | {name}))
+        for key, value in scene_object.settings.items():
+            if isinstance(value, ExprValue) and not value.params:
+                trials.append((key, value.tree, *reach(value.tree)))
+        for key, tree, read, needed in trials:
+            failure = _probe(tree, [n for n in order if n in needed], read, base, known)
+            if failure is None:
+                continue
+            kind, dial, level = failure
+            where = f" at {dial} = {level:g}" if dial else ""
+            message = f"{scene_object.name}'s {key} {_EVAL_WORDS[kind]}{where}"
+            line, column = known.places[scene_object.name]
+            example = _example(known, scene_object.kind)
+            problems.append(_problem(_EVAL_CODES[kind], line, column, message, example))
+            break
+    if problems:
+        return problems
+    for scene_object in known.objects.values():
+        curve = scene_object.settings.get("value")
+        if not isinstance(curve, ExprValue) or curve.params != ["x"]:
+            continue
+        span = scene_object.settings.get("x")
+        on = scene_object.settings.get("on")
+        if not isinstance(span, Span) and isinstance(on, Ref) and on.name in known.objects:
+            span = known.objects[on.name].settings.get("x")
+        if not isinstance(span, Span):
+            continue
+        _, needed = reach(curve.tree)
+        samples = caps.curve_samples
+        for i in range(samples):
+            x = span.low + (span.high - span.low) * i / max(samples - 1, 1)
+            budget = Budget(caps.work)
+            env: dict[str, float | list[float]] = dict(base)
+            try:
+                for inner in [n for n in order if n in needed]:
+                    env[inner] = _sequence(known.objects[inner], env, budget)
+                evaluate(curve.tree, {**env, "x": x}, budget)
+            except EvalError as error:
+                line, column = known.places[scene_object.name]
+                message = (
+                    f"{scene_object.name} {_EVAL_WORDS[error.kind]} at x = {x:g}; "
+                    "the curve breaks inside its span"
+                )
+                example = _example(known, scene_object.kind)
+                problems.append(_problem("plot_domain", line, column, message, example, "warning"))
+                break
+    return problems
+
+
+def _to(
+    spec: MoveSpec,
+    dial: Dial,
+    current: DialValue,
+    settings: dict[str, CheckedValue],
+    targets: list[Ref],
+) -> DialValue | str:
+    name = dial.name
+    if spec.to in ("append", "drop_first"):
+        if not _names_list(current):
+            return f"{name} is not a list"
+        if spec.to == "drop_first":
+            return current[1:]
+        if len(targets) < 2:
+            return f"{name} needs an item to add, as the second target"
+        return [*current, targets[1].name]
+    if spec.to == "setting":
+        value = settings.get(spec.setting)
+        if not isinstance(value, Number):
+            return f"{spec.setting} takes a number"
+        to = value.value
+    elif spec.to in ("high", "low"):
+        bound = dial.high if spec.to == "high" else dial.low
+        if bound is None:
+            return f"{name} has no range"
+        to = bound
+    else:
+        to = float(spec.to)
+    if not isinstance(current, float):
+        return f"{name} is not a number dial"
+    return to
+
+
+def _moves(
+    card: MotionCard,
+    motion: Motion,
+    settings: dict[str, CheckedValue],
+    known: _Known,
+    running: dict[str, DialValue],
+) -> list[DialMove] | list[Problem]:
+    line, column, example = motion.line, motion.column, card.example
+    first = motion.targets[0].name
+    cap = known.theme.caps.list_length
+    planned: list[tuple[str, DialValue]] = []
+    for spec in card.moves:
+        if spec.target == "dial":
+            dial_names = [first]
+        elif spec.target == "prop":
+            dial_names = [f"{first}.{spec.prop}"]
+        else:
+            home = known.objects[first].region if first in known.objects else None
+            dial_names = [
+                f"{o.name}.{spec.prop}"
+                for o in known.objects.values()
+                if o.name != first and o.region == home and f"{o.name}.{spec.prop}" in o.props
+            ]
+        for dial_name in dial_names:
+            dial = known.dials.get(dial_name)
+            if dial is None and first in known.objects:
+                message = f"{first} has no {spec.prop} for {card.verb} to move"
+                return [_problem("wrong_target", line, column, message, example)]
+            if dial is None:
+                continue
+            to = _to(spec, dial, running[dial_name], settings, motion.targets)
+            if isinstance(to, str):
+                return [_problem("setting_type", line, column, to, example)]
+            if _names_list(to) and len(to) > cap:
+                message = f"{dial_name} would hold {len(to)} items; a list holds at most {cap}"
+                return [_problem("over_cap", line, column, message, example)]
+            if isinstance(to, float) and dial.low is not None and not dial.low <= to <= dial.high:
+                message = f"{dial_name} runs {dial.low} to {dial.high}; {to} is outside it"
+                return [_problem("out_of_range", line, column, message, example)]
+            planned.append((dial_name, to))
+    if len(planned) > _MOVES_MAX:
+        message = (
+            f"{card.verb} would move {len(planned)} dials; a motion moves at most {_MOVES_MAX}"
+        )
+        return [_problem("over_cap", line, column, message, example)]
+    moves = []
+    for dial_name, to in planned:
+        running[dial_name] = to
+        moves.append(DialMove(dial=dial_name, to=_copied(to)))
+    return moves
+
+
+def _motion(
+    motion: Motion, known: _Known, running: dict[str, DialValue]
+) -> MotionPlan | list[Problem]:
+    line, column = motion.line, motion.column
+    catalogue = known.catalogue
+    card = catalogue.motion(motion.verb)
+    if card is None:
+        hint, nearest = _nearest(motion.verb, [v for v in catalogue.motions if catalogue.motion(v)])
+        message = f"there is no motion {motion.verb}; {hint}"
+        example = catalogue.motions[nearest].example if nearest else ""
+        return [_problem("unknown_motion", line, column, message, example)]
+    verb, example, targets = card.verb, card.example, motion.targets
+    if card.extra == "none" and not targets:
+        message = f"{verb} needs a target, one of: {', '.join(card.applies)}"
+        return [_problem("wrong_target", line, column, message, example)]
+    if card.extra != "none" and len(targets) != 2:
+        message = f"{verb} takes two targets: an object, then one of its {card.extra}s"
+        return [_problem("wrong_target", line, column, message, example)]
+    for target in targets:
+        if target.index is not None:
+            message = f"a motion's target is a bare name, not {target.name}[{target.index}]"
+            return [_problem("wrong_target", line, column, message, example)]
+    for target in targets if card.extra == "none" else targets[:1]:
+        kind = known.kinds.get(target.name)
+        if kind is None:
+            message = f"{target.name} is not declared; declare it before the steps"
+            return [_problem("unknown_name", line, column, message, example)]
+        if kind not in card.applies:
+            message = (
+                f"{verb} applies to {', '.join(card.applies)}; {target.name} is of kind {kind}"
+            )
+            return [_problem("wrong_target", line, column, message, example)]
+    owner = known.objects.get(targets[0].name)
+    if card.extra == "node" and owner is not None:
+        nodes = owner.settings.get("nodes")
+        listed = [_word(item) for item in nodes.items] if isinstance(nodes, Seq) else []
+        if targets[1].name not in listed:
+            message = f"{targets[1].name} is not a node of {owner.name}; its nodes are "
+            message += ", ".join(map(str, listed))
+            return [_problem("unknown_name", line, column, message, example)]
+    settings, problems = _fill(
+        motion.settings, card.settings, verb, line, column, None, known, example
+    )
+    if problems:
+        return problems
+    moves = [] if card.flourish else _moves(card, motion, settings, known, running)
+    if moves and isinstance(moves[0], Problem):
+        return moves
+    return MotionPlan(
+        verb=verb,
+        family=card.family,
+        targets=[target.name for target in targets],
+        moves=moves,
+        flourish=card.flourish,
+        fit="clause" if motion.clause else "theme",
+        duration_s=known.theme.durations["flourish" if card.flourish else card.family],
+        ease=card.family if card.family in ("enter", "exit") else "standard",
+        line=line,
+    )
+
+
+def _steps(
+    lines: list[StepLine], known: _Known
+) -> tuple[list[SceneStep], list[dict[str, DialValue]], list[Problem]]:
+    running = {name: _copied(dial.value) for name, dial in known.dials.items()}
+    snapshots = [{name: _copied(value) for name, value in running.items()}]
+    built = []
+    problems: list[Problem] = []
+    for step in lines:
+        stages = []
+        for stage in step.stages:
+            plans = []
+            for motion in stage:
+                result = _motion(motion, known, running)
+                if isinstance(result, list):
+                    problems += result
+                else:
+                    plans.append(result)
+            stages.append(plans)
+        built.append((step.n, stages))
+        snapshots.append({name: _copied(value) for name, value in running.items()})
+    if problems:
+        return [], snapshots, problems
+    return [SceneStep(n=n, stages=stages) for n, stages in built], snapshots, []
+
+
+def compile_scene(
+    script: Script, catalogue: Catalogue, theme: Theme
+) -> tuple[SceneData | None, list[Problem]]:
+    expanded = catalogue.expand(script)
+    if isinstance(expanded, list):
+        return None, expanded
+    board = script.board.name if script.board else "full"
+    if board not in theme.boards:
+        message = f"there is no board {board}; the boards are {', '.join(theme.boards)}"
+        line = script.board.line if script.board else 0
+        return None, [_problem("unknown_board", line, 1, message, "board side")]
+    every_region = {region for regions in theme.boards.values() for region in regions}
+    reserved = every_region | set(theme.roles) | FUNCTIONS.keys() | CONSTANTS.keys()
+    known = _Known(
+        catalogue=catalogue,
+        theme=theme,
+        regions=list(theme.boards[board]),
+        reserved=frozenset(reserved | SETTING_KEYS | FLAGS | _STATEMENT_WORDS),
+    )
+    problems: list[Problem] = []
+    for declaration, scope in expanded.declarations:
+        result = _declare(declaration, scope, known)
+        known.kinds.setdefault(declaration.name, declaration.kind)
+        known.places.setdefault(declaration.name, (declaration.line, declaration.column))
+        if isinstance(result, list):
+            problems += result
+            continue
+        scene_object, dials = result
+        if scene_object is not None:
+            known.objects[scene_object.name] = scene_object
+        known.dials.update((dial.name, dial) for dial in dials)
+    if not problems:
+        problems += _bounds(known)
+    steps, snapshots, missteps = _steps(expanded.steps, known)
+    problems += missteps
+    keep = script.keep.names if script.keep else []
+    for name in keep:
+        if known.kinds.get(name) in (None, "dial"):
+            message = f"{name} is not an object this script declares; keep names its objects"
+            problems.append(
+                _problem("keep_undeclared", script.keep.line, 1, message, "keep ax from previous")
+            )
+    counts = [
+        (len(known.objects), _OBJECTS_MAX, "objects"),
+        (len(known.dials), _DIALS_MAX, "dials, counting each object's property dials"),
+    ]
+    for count, cap, what in counts:
+        if count > cap:
+            message = f"the scene holds {count} {what}; a scene holds at most {cap}"
+            problems.append(_problem("over_cap", 0, 0, message))
+    if not known.objects and not problems:
+        message = "a scene needs at least one object to draw"
+        problems.append(_problem("empty_scene", 0, 0, message, "ax = axes x -3..3 y 0..9"))
+    problems.sort(key=lambda problem: problem.line)
+    if any(problem.severity == "error" for problem in problems):
+        return None, problems
+    scene = SceneData(
+        format="motion/1",
+        board=board,
+        regions=known.regions,
+        keep=list(keep),
+        dials=list(known.dials.values()),
+        objects=list(known.objects.values()),
+        steps=steps,
+        snapshots=snapshots,
+    )
+    weight = len(scene.model_dump_json().encode())
+    if weight > SCENE_DATA_MAX_BYTES:
+        message = f"the scene is {weight} bytes of data; a scene holds at most "
+        problems.append(_problem("scene_too_large", 0, 0, message + str(SCENE_DATA_MAX_BYTES)))
+        return None, problems
+    return scene, problems
+
+
+def quick_check(script: Script, catalogue: Catalogue, theme: Theme) -> list[Problem]:
+    return compile_scene(script, catalogue, theme)[1]

@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 NAME = r"^[A-Za-z][A-Za-z0-9_]{0,31}$"
 LIST_MAX = 32
+SCENE_DATA_MAX_BYTES = 120000
 TEX_ATOM_MAX = 12
 TEX_ROW_MAX = 120
 TEX_TEXT_MAX = 80

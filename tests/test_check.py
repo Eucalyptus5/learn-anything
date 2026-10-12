@@ -1,0 +1,220 @@
+import pytest
+
+from tests.motion_fakes import BFS, CARDS, DESCENT
+from tutor.motion.catalogue import Catalogue
+from tutor.motion.check import compile_scene, quick_check, source_problems
+from tutor.motion.expr import names
+from tutor.motion.language import parse_script
+from tutor.motion.schema import DialMove, Problem, SceneData, Script
+from tutor.motion.theme import THEME
+
+BASE = 'ax = axes x -3..3 y 0..9\nf = plot "x^2" on ax\n'
+STEP = "\nstep 1: draw ax"
+
+
+def parsed(text: str) -> Script:
+    script = parse_script(text)
+    assert isinstance(script, Script), script
+    return script
+
+
+def compiled(text: str, cards: Catalogue = CARDS) -> tuple[SceneData | None, list[Problem]]:
+    return compile_scene(parsed(text), cards, THEME)
+
+
+def errors(text: str) -> list[Problem]:
+    return [p for p in compiled(text)[1] if p.severity == "error"]
+
+
+def test_the_descent_scene_compiles_into_dials_objects_steps_and_snapshots() -> None:
+    scene, problems = compiled(DESCENT)
+    assert [p for p in problems if p.severity == "error"] == []
+    assert scene is not None
+    dials = {dial.name: dial for dial in scene.dials}
+    assert dials["lr"].live
+    assert (dials["lr"].low, dials["lr"].high) == (0.05, 0.9)
+    assert dials["d_k"].value == 0
+    assert dials["d_k"].high == 7
+    assert dials["d_p.opacity"].value == 0
+    assert dials["f.drawn"].value == 0
+    objects = {o.name: o for o in scene.objects}
+    assert list(objects) == ["ax", "f", "d_xs", "d_p", "d_t", "m"]
+    assert {name: o.region for name, o in objects.items()} == {
+        "ax": "stage",
+        "f": "stage",
+        "d_xs": "stage",
+        "d_p": "stage",
+        "d_t": "stage",
+        "m": "side",
+    }
+    at = objects["d_p"].settings["at"]
+    assert at.kind == "expr"
+    assert at.tree.model_dump() == {
+        "kind": "index",
+        "target": {"kind": "name", "id": "d_xs"},
+        "at": {"kind": "name", "id": "d_k"},
+    }
+    following = objects["d_xs"].settings["next"]
+    assert following.kind == "expr"
+    assert names(following.tree) == {"x", "lr"}
+    assert [len(step.stages) for step in scene.steps] == [1, 2, 1]
+    walk = scene.steps[2].stages[0][0]
+    assert walk.moves == [DialMove(dial="d_k", to=7.0)]
+    assert walk.fit == "clause"
+    assert walk.duration_s == THEME.durations["change"]
+    assert scene.snapshots[0]["d_p.opacity"] == 0
+    assert scene.snapshots[1]["f.drawn"] == 1
+    assert scene.snapshots[2]["d_p.opacity"] == 1
+    assert scene.snapshots[2]["d_k"] == 0
+    assert scene.snapshots[3]["d_k"] == 7
+
+
+def test_the_bfs_scene_moves_list_dials_by_append_and_drop() -> None:
+    scene, problems = compiled(BFS)
+    assert [p for p in problems if p.severity == "error"] == []
+    assert scene is not None
+    snapshots = scene.snapshots
+    assert (snapshots[0]["q.items"], snapshots[0]["g.visited"]) == (["a"], [])
+    assert (snapshots[2]["q.items"], snapshots[2]["g.visited"]) == (["b", "c"], ["a"])
+    assert (snapshots[3]["q.items"], snapshots[3]["g.visited"]) == (["c", "d"], ["a", "b"])
+
+
+def test_list_moves_never_change_a_dial_start_value() -> None:
+    scene, _ = compiled(BFS)
+    assert scene is not None
+    dials = {dial.name: dial for dial in scene.dials}
+    assert dials["q.items"].value == ["a"]
+    assert dials["g.visited"].value == []
+    lists = [dial.value for dial in scene.dials if isinstance(dial.value, list)]
+    lists += [v for snapshot in scene.snapshots for v in snapshot.values() if isinstance(v, list)]
+    lists += [
+        move.to
+        for step in scene.steps
+        for stage in step.stages
+        for plan in stage
+        for move in plan.moves
+        if isinstance(move.to, list)
+    ]
+    assert len({id(value) for value in lists}) == len(lists)
+
+
+BREAKS = [
+    ('g = plt "x" on ax' + STEP, "unknown_kind", 3),
+    ('g = plot "x" on ax range 0..1' + STEP, "unknown_setting", 3),
+    ('g = plot "x"' + STEP, "missing_setting", 3),
+    ('g = plot "x" on bx' + STEP, "unknown_name", 3),
+    ("p = point on ax at 1" + STEP, "wrong_kind", 3),
+    ('m = math "a" in corner' + STEP, "unknown_region", 3),
+    ('g = plot "x" on ax color red' + STEP, "unknown_role", 3),
+    ('g = plot "x +* 1" on ax' + STEP, "expression", 3),
+    ('g = plot "y + 1" on ax' + STEP, "unknown_name", 3),
+    (r'm = math "\foo"' + STEP, "tex", 3),
+    ("step 1: dance ax", "unknown_motion", 3),
+    ("step 1: pop ax", "wrong_target", 3),
+    ("lr = dial 1.2 range 0..1 live" + STEP, "dial_invalid", 3),
+    ("d = dial 0.5" + STEP, "dial_range", 3),
+    ("x = dial 0 range 0..1" + STEP, "reserved_name", 3),
+    ("ax = axes x 0..1 y 0..1" + STEP, "duplicate_name", 3),
+    (
+        'k = dial 0 range 0..500 by 1\nxs = iterate from 1 next "x / 2" count k' + STEP,
+        "over_cap",
+        4,
+    ),
+    (
+        'lr = dial 0.5 range 0.1..800 live\nxs = iterate from 1 next "x * lr ^ 200" count 8' + STEP,
+        "not_finite",
+        4,
+    ),
+    ("lr = dial 0.5 range 0.1..0.9 live\nstep 1: turn lr to 2", "out_of_range", 4),
+    ('g = plot "x" on ax live' + STEP, "live_misplaced", 3),
+    (r'm = math "\text{see src/Makefile}" in stage' + STEP, "source_shape", 3),
+    ('g = plot "x" on ax label "`main`"' + STEP, "source_shape", 3),
+    ("keep zz from previous\nstep 1: draw ax", "keep_undeclared", 1),
+    ("board wide\nstep 1: draw ax", "unknown_board", 1),
+]
+
+
+@pytest.mark.parametrize(("body", "code", "line"), BREAKS, ids=[case[1] for case in BREAKS])
+def test_each_break_is_an_error_on_its_line(body: str, code: str, line: int) -> None:
+    if body.startswith(("keep", "board")):
+        first, _, rest = body.partition("\n")
+        text = f"{first}\n{BASE}{rest}"
+    else:
+        text = BASE + body
+    found = errors(text)
+    assert found, text
+    first = found[0]
+    assert (first.code, first.line) == (code, line), first.render()
+    assert first.message
+    assert len(first.render()) <= 400
+
+
+def test_an_expression_error_points_inside_its_quotes() -> None:
+    first = errors(BASE + 'g = plot "x +* 1" on ax' + STEP)[0]
+    assert (first.code, first.column) == ("expression", 14)
+
+
+def test_a_script_with_an_error_compiles_to_no_scene() -> None:
+    scene, problems = compiled(BASE + "step 1: dance ax")
+    assert scene is None
+    assert problems
+
+
+def test_an_iterate_at_the_count_cap_compiles_and_one_past_it_does_not() -> None:
+    cap = THEME.caps.iterate_count
+
+    def text(n: int) -> str:
+        return BASE + f'xs = iterate from 1 next "x / 2" count {n}' + STEP
+
+    assert errors(text(cap)) == []
+    assert errors(text(cap + 1))[0].code == "over_cap"
+
+
+def test_an_append_past_the_list_cap_is_over_cap_at_its_motion() -> None:
+    moves = ["enqueue q, b"] * THEME.caps.list_length
+    stages = " then ".join("; ".join(moves[i : i + 8]) for i in range(0, len(moves), 8))
+    text = BASE + "q = queue items [a]\nstep 1: draw ax; draw q\nstep 2: " + stages
+    first = errors(text)[0]
+    assert (first.code, first.line) == ("over_cap", 5)
+
+
+def test_quick_check_is_the_problem_list_of_compile() -> None:
+    script = parsed(DESCENT)
+    assert quick_check(script, CARDS, THEME) == compile_scene(script, CARDS, THEME)[1]
+
+
+def test_an_unapproved_kind_is_unknown_to_a_build_and_known_to_drafts() -> None:
+    plot = CARDS.blocks["plot"].model_copy(update={"approved": False})
+    cards = CARDS.model_copy(update={"blocks": {**CARDS.blocks, "plot": plot}})
+    assert CARDS.blocks["plot"].approved
+    text = BASE + "step 1: draw ax"
+    assert compiled(text, cards)[1][0].code == "unknown_kind"
+    assert compiled(text, cards.with_drafts())[0] is not None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "`main`",
+        "call main()",
+        "the learning_rate knob",
+        "learnRate",
+        "self.x grows",
+        "src/Makefile",
+        "see ./run",
+        "~/notes",
+        "open tutor/app.py",
+        "line 42 of app.py",
+    ],
+)
+def test_source_shaped_text_is_refused(text: str) -> None:
+    first = source_problems(text, 1, 1)[0]
+    assert (first.severity, first.code) == ("error", "source_shape")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["x_k", "f(x)", "e.g. a bowl", "km/h", "the main idea", "rate 0.9", "step 3 of 5", "x^2 + 1"],
+)
+def test_concept_text_passes(text: str) -> None:
+    assert source_problems(text, 1, 1) == []
