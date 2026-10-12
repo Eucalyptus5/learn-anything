@@ -2,18 +2,21 @@ import asyncio
 import json
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from aiohttp import web
 from aiortc import RTCSessionDescription
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from tutor.motion.theme import THEME_PATH
 from tutor.transport import Connection, negotiate
 
 CLIENT_ROOT = Path(__file__).resolve().parent.parent / "client"
 HOST = "127.0.0.1"
 CONNECTIONS = web.AppKey("connections", set[Connection])
+MOTION_MODULES: tuple[str, ...] = ()
+CORS = {"Access-Control-Allow-Origin": "*"}
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +71,7 @@ def create_app(
 ) -> web.Application:
     app = web.Application()
     app[CONNECTIONS] = set()
+    theme_path = THEME_PATH
 
     async def index(request: web.Request) -> web.FileResponse:
         return web.FileResponse(client_root / "index.html")
@@ -104,7 +108,18 @@ def create_app(
         target = (root / request.match_info["path"]).resolve()
         if not target.is_relative_to(root) or not target.is_file():
             raise web.HTTPNotFound()
-        return web.FileResponse(target, headers={"Access-Control-Allow-Origin": "*"})
+        if target.suffix in (".js", ".mjs"):
+            return web.FileResponse(target, headers={**CORS, "Content-Type": "text/javascript"})
+        return web.FileResponse(target, headers=CORS)
+
+    def motion_module(path: Path) -> Callable[[web.Request], Awaitable[web.FileResponse]]:
+        async def handler(request: web.Request) -> web.FileResponse:
+            return web.FileResponse(path, headers={**CORS, "Content-Type": "text/javascript"})
+
+        return handler
+
+    async def motion_theme(request: web.Request) -> web.FileResponse:
+        return web.FileResponse(theme_path, headers={**CORS, "Content-Type": "application/json"})
 
     async def offer(request: web.Request) -> web.Response:
         origin = request.headers.get("Origin")
@@ -158,6 +173,9 @@ def create_app(
     app.router.add_get("/scene_review.html", scene_review)
     app.router.add_get("/bench_mermaid.html", bench_mermaid)
     app.router.add_get("/vendor/{path:.+}", vendor)
+    for name in MOTION_MODULES:
+        app.router.add_get(f"/motion/{name}", motion_module(client_root / "motion" / name))
+    app.router.add_get("/motion/theme.json", motion_theme)
     app.router.add_post("/offer", offer)
     app.on_shutdown.append(_close_connections)
     return app

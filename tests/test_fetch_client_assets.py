@@ -38,11 +38,36 @@ def test_members_land_under_vendor_and_never_above_it() -> None:
 def test_gsap_is_pinned_as_a_bare_file_beside_mermaid() -> None:
     by_name = {asset.name: asset for asset in fetch_client_assets.ASSETS}
 
-    assert list(by_name) == ["mermaid", "plotly", "katex", "p5", "d3", "gsap"]
+    assert list(by_name) == [
+        "mermaid",
+        "plotly",
+        "katex",
+        "p5",
+        "d3",
+        "gsap",
+        "mathjax",
+        "dagre",
+        "mathjax-font",
+        "mathjax-litedom",
+        "mathjax-font-licence",
+    ]
+    assert "three" not in by_name
     gsap = by_name["gsap"]
     assert gsap.url == "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"
     assert gsap.sha256 == "92bb9a96476f983d212a2bc4f54c889039c1696dd4461d40a736860938570fbb"
     assert gsap.members == {"": fetch_client_assets.VENDOR / "gsap.min.js"}
+
+
+def test_mathjax_is_the_full_mathml_to_svg_component() -> None:
+    by_name = {asset.name: asset for asset in fetch_client_assets.ASSETS}
+    mathjax = by_name["mathjax"]
+
+    assert mathjax.url == f"{fetch_client_assets.NPM}/mathjax/-/mathjax-4.1.3.tgz"
+    assert mathjax.members == {
+        "package/mml-svg.js": fetch_client_assets.VENDOR / "mathjax" / "mml-svg.js"
+    }
+    assert "nofont" not in mathjax.url
+    assert all("nofont" not in member for member in mathjax.members)
 
 
 def test_extract_writes_only_the_listed_members(tmp_path: Path) -> None:

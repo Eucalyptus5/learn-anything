@@ -91,6 +91,43 @@ ASSETS = [
         sha256="92bb9a96476f983d212a2bc4f54c889039c1696dd4461d40a736860938570fbb",
         members={"": VENDOR / "gsap.min.js"},
     ),
+    Asset(
+        name="mathjax",
+        url=f"{NPM}/mathjax/-/mathjax-4.1.3.tgz",
+        sha256="b7109f516f3d842de62b95d653e35fa0976dc223706a2a77440e7f7723f0c54d",
+        members={"package/mml-svg.js": VENDOR / "mathjax" / "mml-svg.js"},
+    ),
+    Asset(
+        name="dagre",
+        url=f"{NPM}/@dagrejs/dagre/-/dagre-3.1.1.tgz",
+        sha256="6db2c35cf4c52cd1cd3a87c3a97c7c5fa559deaf4e452f67aab4008e00ca28c4",
+        members={"package/dist/dagre.min.js": VENDOR / "dagre.min.js"},
+    ),
+    Asset(
+        name="mathjax-font",
+        url=f"{NPM}/@mathjax/mathjax-newcm-font/-/mathjax-newcm-font-4.1.3.tgz",
+        sha256="87d7b869c6a2a6169d9a53acc4eab6c846a9cbe11752738226461bb5070c8b88",
+        members={
+            "package/svg/dynamic/double-struck.js": VENDOR
+            / "mathjax"
+            / "svg"
+            / "dynamic"
+            / "double-struck.js",
+            "package/svg/dynamic/script.js": VENDOR / "mathjax" / "svg" / "dynamic" / "script.js",
+        },
+    ),
+    Asset(
+        name="mathjax-litedom",
+        url=f"{NPM}/mathjax/-/mathjax-4.1.3.tgz",
+        sha256="b7109f516f3d842de62b95d653e35fa0976dc223706a2a77440e7f7723f0c54d",
+        members={"package/adaptors/liteDOM.js": VENDOR / "mathjax" / "adaptors" / "liteDOM.js"},
+    ),
+    Asset(
+        name="mathjax-font-licence",
+        url="https://cdn.jsdelivr.net/npm/web-computer-modern@1.1.0-new-cm-7-0-2/LICENSE.txt",
+        sha256="a746108477b2fa685845e7596b7ad8342bc358704b2b7da355f2df0a0cb8ad85",
+        members={"": VENDOR / "mathjax" / "GUST-FONT-LICENSE.txt"},
+    ),
 ]
 
 

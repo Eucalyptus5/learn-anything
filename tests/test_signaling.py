@@ -9,6 +9,8 @@ from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 from aiortc.mediastreams import AudioStreamTrack
 from yarl import URL
 
+from tutor import signaling
+from tutor.motion import theme
 from tutor.signaling import CLIENT_ROOT, CONNECTIONS, HOST, SessionRequest, create_app
 from tutor.transport import Connection
 
@@ -23,6 +25,8 @@ VISUAL_CHECK = "<!doctype html><title>visual check</title><div id=canvas></div>"
 SCENE_REVIEW = "<!doctype html><title>scene review</title><div id=canvas></div>"
 BENCH_MERMAID = "<!doctype html><title>mermaid bench</title><div id=canvas></div>"
 VENDOR = "globalThis.mermaid = {};\n"
+SECOND = "export const second = true;\n"
+THEME = '{"stage": [16, 9]}'
 FONT = b"wOF2\x00\x01"
 JSON_HEADERS = {"Content-Type": "application/json"}
 PLAIN_HEADERS = {"Content-Type": "text/plain;charset=UTF-8"}
@@ -67,6 +71,26 @@ async def client(tmp_path: Path) -> AsyncIterator[TestClient]:
     (tmp_path / "bench_mermaid.html").write_text(BENCH_MERMAID)
     (tmp_path / "vendor").mkdir()
     (tmp_path / "vendor" / "mermaid.min.js").write_text(VENDOR)
+    test_client = TestClient(TestServer(create_app(tmp_path)))
+    await test_client.start_server()
+    yield test_client
+    await test_client.close()
+
+
+@pytest.fixture
+async def motion_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[TestClient]:
+    (tmp_path / "motion").mkdir()
+    (tmp_path / "motion" / "probe.mjs").write_text(SCRIPT)
+    (tmp_path / "motion" / "unlisted.mjs").write_text(SCRIPT)
+    (tmp_path / "motion" / "second.mjs").write_text(SECOND)
+    (tmp_path / "vendor").mkdir()
+    (tmp_path / "vendor" / "lib.mjs").write_text(SCRIPT)
+    (tmp_path / "vendor" / "lib.js").write_text(SCRIPT)
+    (tmp_path / "theme.json").write_text(THEME)
+    monkeypatch.setattr(signaling, "MOTION_MODULES", ("probe.mjs", "second.mjs"))
+    monkeypatch.setattr(signaling, "THEME_PATH", tmp_path / "theme.json")
     test_client = TestClient(TestServer(create_app(tmp_path)))
     await test_client.start_server()
     yield test_client
@@ -207,6 +231,74 @@ async def test_a_missing_vendor_bundle_is_a_not_found_rather_than_a_crash(
         assert index.status == 200
     finally:
         await client.close()
+
+
+async def test_a_listed_runtime_module_is_served_as_a_cors_script(
+    motion_client: TestClient,
+) -> None:
+    response = await motion_client.get("/motion/probe.mjs", headers={"Origin": "null"})
+
+    assert response.status == 200
+    assert await response.text() == SCRIPT
+    assert response.headers["Content-Type"].split(";")[0] == "text/javascript"
+    assert response.headers["Access-Control-Allow-Origin"] == "*"
+
+
+async def test_each_listed_module_route_serves_its_own_file(motion_client: TestClient) -> None:
+    probe = await motion_client.get("/motion/probe.mjs")
+    second = await motion_client.get("/motion/second.mjs")
+
+    assert await probe.text() == SCRIPT
+    assert await second.text() == SECOND
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/motion/unlisted.mjs",
+        "/motion/../signaling.py",
+        "/motion/%2e%2e/index.html",
+        "/motion/",
+        "/motion/probe.mjs/x",
+    ],
+)
+async def test_nothing_outside_the_module_list_is_served_under_motion(
+    motion_client: TestClient, path: str
+) -> None:
+    response = await motion_client.get(URL(path, encoded=True))
+
+    assert response.status == 404
+
+
+async def test_the_theme_table_is_served_as_cors_json(motion_client: TestClient) -> None:
+    response = await motion_client.get("/motion/theme.json", headers={"Origin": "null"})
+
+    assert response.status == 200
+    assert await response.text() == THEME
+    assert response.headers["Content-Type"].split(";")[0] == "application/json"
+    assert response.headers["Access-Control-Allow-Origin"] == "*"
+
+
+@pytest.mark.parametrize("name", ["lib.mjs", "lib.js"])
+async def test_vendored_scripts_carry_a_javascript_type(
+    motion_client: TestClient, name: str
+) -> None:
+    response = await motion_client.get(f"/vendor/{name}", headers={"Origin": "null"})
+
+    assert response.status == 200
+    assert response.headers["Content-Type"].split(";")[0] == "text/javascript"
+    assert response.headers["Access-Control-Allow-Origin"] == "*"
+
+
+def test_the_module_list_is_exactly_the_runtime_modules_on_disk() -> None:
+    on_disk = sorted(path.name for path in (CLIENT_ROOT / "motion").glob("*.mjs"))
+
+    assert sorted(signaling.MOTION_MODULES) == on_disk
+    assert len(set(signaling.MOTION_MODULES)) == len(signaling.MOTION_MODULES)
+
+
+def test_the_theme_route_reads_the_library_theme() -> None:
+    assert signaling.THEME_PATH is theme.THEME_PATH
 
 
 async def test_an_offer_is_answered_with_a_gathered_answer(client: TestClient) -> None:
