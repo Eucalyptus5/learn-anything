@@ -217,7 +217,8 @@ export function createRuntime({
     if (Object.hasOwn(drawn, "error")) return crashed(drawn.error);
     const placed = attached(layout, drawn.boxes);
     const solved = lettered(placed);
-    const named = drawLabels({ objects, labels: solved, values, kit, blocks });
+    const subjects = new Map(placed.objects.map((object) => [object.name, object.box]));
+    const named = drawLabels({ objects, labels: solved, subjects, values, kit, blocks });
     if (Object.hasOwn(named, "error")) return crashed(named.error);
     const regions = new Map(layout.objects.map((object) => [object.name, object.region]));
     return {

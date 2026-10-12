@@ -137,9 +137,24 @@ export function drawObjects({ objects, values, traces, scope, boxes, ghosts, kit
   return { records, positions, dials, parts, boxes: placed };
 }
 
+function nearest([x, y], box) {
+  return [Math.min(Math.max(x, box.x), box.x + box.w), Math.min(Math.max(y, box.y), box.y + box.h)];
+}
+
+// Dressed by hand rather than through dressed(): a highlight copy would reuse the owner's ids.
+function leader(name, subject, box, values) {
+  const drawn = values[`${name}.drawn`] ?? 1;
+  const opacity = values[`${name}.opacity`] ?? 1;
+  if (drawn <= 0 || opacity <= 0) return [];
+  const start = nearest([box.x + box.w / 2, box.y + box.h / 2], subject);
+  const points = [start, nearest(start, box)];
+  const record = { kind: "stroke", points, width: "thin", role: "muted", opacity, closed: false };
+  return [{ id: `${name}:leader`, record: { ...record, progress: drawn } }];
+}
+
 // An object's own label is found by its owner alone, so a caption that follows a dial (a flow's
 // rate) still draws mid-motion, showing the text of the endpoint it was solved at.
-export function drawLabels({ objects, labels, values, kit, blocks }) {
+export function drawLabels({ objects, labels, subjects, values, kit, blocks }) {
   const pair = (owner, text) => JSON.stringify([owner, text]);
   const solved = new Map(labels.map((label) => [pair(label.owner, label.text), label]));
   const marks = new Set(
@@ -164,6 +179,9 @@ export function drawLabels({ objects, labels, values, kit, blocks }) {
     const glyphs = marked
       ? drawn.records
       : drawn.records.map(({ record }, n) => ({ id: `${object.name}:label:${n}`, record }));
+    if (label.leader) {
+      records.push(...leader(object.name, subjects.get(label.owner), label.box, values));
+    }
     records.push(...dressed(object.name, glyphs, values, kit.theme));
     if (marked) boxes.set(object.name, label.box);
   }

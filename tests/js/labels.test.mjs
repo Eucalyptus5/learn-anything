@@ -29,15 +29,16 @@ const GAP = THEME.spacing[0];
 function mount({ theme = THEME, measure = fixedMeasure() } = {}) {
   const clock = manualClock(FRAME);
   const labels = createLabelSolver({ d3: D3, theme });
+  const surface = recordingSurface();
   const runtime = createRuntime({
-    surface: recordingSurface(),
+    surface,
     clock,
     typeset: fixedTypeset(),
     theme,
     blocks: standInBlocks(measure),
     labels,
   });
-  return { clock, labels, runtime };
+  return { clock, labels, runtime, surface };
 }
 
 function load(runtime, scene = LABELS.scene, scene_id = "labels") {
@@ -133,6 +134,47 @@ test("only a label moved past the leader distance gets a leader and is listed", 
   const calm = distant.runtime.show(2).report;
   assert.deepEqual(calm.moved_labels, []);
   assert.ok(calm.labels.every((label) => !label.leader));
+});
+
+function within([x, y], box) {
+  const [left, top] = [box.x - 1e-3, box.y - 1e-3];
+  return x >= left && x <= left + box.w + 2e-3 && y >= top && y <= top + box.h + 2e-3;
+}
+
+test("a label moved past the leader distance draws a thin muted leader from its subject to its box", () => {
+  const near = structuredClone(THEME);
+  near.geometry.leader_distance = 1;
+  const { clock, runtime, surface } = mount({ theme: near });
+  load(runtime);
+  const report = runtime.show(2).report;
+  clock.advance(FRAME);
+  const placed = boxes(report);
+  const led = report.labels.filter((label) => label.leader);
+  const leaders = [...surface.records].filter(([id]) => id.endsWith(":leader"));
+  assert.ok(led.length > 0);
+  assert.equal(leaders.length, led.length);
+  for (const [id, record] of leaders) {
+    assert.equal(record.kind, "stroke", id);
+    assert.equal(record.width, "thin", id);
+    assert.equal(record.role, "muted", id);
+    assert.equal(record.closed, false, id);
+    assert.equal(record.points.length, 2, id);
+  }
+  for (const label of led) {
+    const tied = leaders.filter(
+      ([, { points }]) => within(points[0], placed[label.owner]) && within(points[1], label.box),
+    );
+    assert.equal(tied.length, 1, label.owner);
+  }
+
+  const far = structuredClone(THEME);
+  far.geometry.leader_distance = 1000;
+  const distant = mount({ theme: far });
+  load(distant.runtime);
+  distant.runtime.show(2);
+  distant.clock.advance(FRAME);
+  assert.ok(distant.surface.calls.some(([op]) => op === "present"));
+  assert.ok([...distant.surface.records.keys()].every((id) => !id.endsWith(":leader")));
 });
 
 test("no two labels overlap at any step end of any fixture scene", () => {
