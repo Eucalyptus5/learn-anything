@@ -388,3 +388,9 @@ def test_a_bound_source_must_be_a_kind_the_setting_takes() -> None:
         "setting_type"
     )
     assert tag_code("draw c = excerpt of @r1", state, SOURCE_CARDS, Binder("lines")) is None
+
+
+def test_a_dial_is_never_drawn_even_when_its_card_says_so() -> None:
+    dial = CARDS.blocks["dial"].model_copy(update={"live_drawable": True})
+    cards = CARDS.model_copy(update={"blocks": {**CARDS.blocks, "dial": dial}})
+    assert tag_code("draw w = dial 0.5 range 0..1", live(), cards) == "not_drawable"

@@ -113,6 +113,7 @@ def _step_problems(
     line = plans[0].line
     before, after = scene.snapshots[n - 1], scene.snapshots[n]
     objects = [o for o in scene.objects if o.name in shown[n]]
+    declared = {o.name for o in scene.objects}
     entering = [o.name for o in objects if o.major and o.name not in shown[n - 1]]
     if len(entering) > limits.new_major_per_step:
         message = (
@@ -142,7 +143,7 @@ def _step_problems(
         if (
             catalogue.blocks[o.kind].attach == "of"
             and isinstance(subject, Ref)
-            and subject.name in reads
+            and subject.name in declared
             and subject.name not in shown[n]
         ):
             message = (

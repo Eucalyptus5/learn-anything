@@ -558,9 +558,9 @@ def _object(
     return scene_object, dials
 
 
-def _declare(
+def _settle(
     declaration: Declaration, scope: Scope | None, known: _Known
-) -> tuple[SceneObject | None, list[Dial]] | list[Problem]:
+) -> tuple[BlockCard, dict[str, CheckedValue], bool] | list[Problem]:
     name, kind = declaration.name, declaration.kind
     line, column = declaration.line, declaration.column
     card = known.catalogue.block(kind)
@@ -607,9 +607,17 @@ def _declare(
             problems += result
         else:
             checked = {card.value.key: result, **checked}
-    if problems:
-        return problems
-    if kind == "dial":
+    return problems or (card, checked, live)
+
+
+def _declare(
+    declaration: Declaration, scope: Scope | None, known: _Known
+) -> tuple[SceneObject | None, list[Dial]] | list[Problem]:
+    settled = _settle(declaration, scope, known)
+    if isinstance(settled, list):
+        return settled
+    card, checked, live = settled
+    if declaration.kind == "dial":
         dial = _dial(declaration, checked, live)
         return [dial] if isinstance(dial, Problem) else (None, [dial])
     return _object(declaration, scope, card, checked, known)
@@ -925,6 +933,19 @@ def _steps(
     return [SceneStep(n=n, stages=stages) for n, stages in built], snapshots, []
 
 
+def _prepared(
+    declaration: Declaration, scope: Scope | None, known: _Known
+) -> tuple[SceneObject | None, list[Dial]] | list[Problem]:
+    card = known.catalogue.block(declaration.kind)
+    if card is None or not card.live_only:
+        return _declare(declaration, scope, known)
+    message = (
+        f"{declaration.kind} takes a source reference and is drawn only live; "
+        "a prepared scene cannot use it"
+    )
+    return [_problem("source_unbound", declaration.line, declaration.column, message)]
+
+
 def compile_scene(
     script: Script, catalogue: Catalogue, theme: Theme
 ) -> tuple[SceneData | None, list[Problem]]:
@@ -944,18 +965,7 @@ def compile_scene(
     )
     problems: list[Problem] = []
     for declaration, scope in expanded.declarations:
-        card = catalogue.block(declaration.kind)
-        if card is not None and card.live_only:
-            message = (
-                f"{declaration.kind} takes a source reference and is drawn only live; "
-                "a prepared scene cannot use it"
-            )
-            line, column = declaration.line, declaration.column
-            result: tuple[SceneObject | None, list[Dial]] | list[Problem] = [
-                _problem("source_unbound", line, column, message)
-            ]
-        else:
-            result = _declare(declaration, scope, known)
+        result = _prepared(declaration, scope, known)
         known.kinds.setdefault(declaration.name, declaration.kind)
         known.places.setdefault(declaration.name, (declaration.line, declaration.column))
         if isinstance(result, list):
@@ -1034,9 +1044,11 @@ def _drawing(
         message = f"{name} is already on the board; draw under another name or clear it first"
         return _problem("duplicate_name", line, column, message)
     card = catalogue.block(kind)
-    if card is None or not card.live_drawable:
+    if card is None or not card.live_drawable or kind == "dial":
         drawable = sorted(
-            k for k, c in catalogue.blocks.items() if c.live_drawable and catalogue.block(k)
+            k
+            for k, c in catalogue.blocks.items()
+            if c.live_drawable and catalogue.block(k) and k != "dial"
         )
         message = f"a {kind} is not drawn live; the drawable kinds are {', '.join(drawable)}"
         return _problem("not_drawable", line, column, message)
@@ -1054,8 +1066,15 @@ def _drawing(
         known.dials[dial.name] = dial
         if dial.owner is None:
             known.kinds[dial.name] = "dial"
-    result = _declare(declaration, None, known)
-    return result[0]
+    settled = _settle(declaration, None, known)
+    if isinstance(settled, list):
+        return settled[0]
+    _, checked, _ = settled
+    made = _object(declaration, None, card, checked, known)
+    if isinstance(made, list):
+        return made[0]
+    scene_object, _ = made
+    return scene_object
 
 
 def _tag_problem(code: str, message: str, example: str = "") -> Problem:
@@ -1090,6 +1109,7 @@ def check_tag(
     scene = live.scene
     objects = [*(scene.objects if scene else []), *live.drawn.values()]
     on_board = [o.name for o in objects]
+    targets = objects
     if isinstance(tag, StepTag | SceneTag):
         return None
     if isinstance(tag, SetTag | HandTag):
@@ -1128,8 +1148,8 @@ def check_tag(
                 f"{tag.target} is not on the board; the objects are {', '.join(on_board) or 'none'}"
             )
             return _tag_problem("unknown_name", message)
-        objects = [o for o in objects if o.name == tag.target]
-    if isinstance(tag, OrbitTag) and not any("z" in o.settings for o in objects):
+        targets = [o for o in objects if o.name == tag.target]
+    if isinstance(tag, OrbitTag) and not any("z" in o.settings for o in targets):
         message = "nothing on the board is 3D, so there is nothing to orbit; point at an object"
         return _tag_problem("no_3d", message)
     if isinstance(tag, TakeTag) and live.handed != tag.dial:
