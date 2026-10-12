@@ -310,10 +310,18 @@ def test_a_script_over_the_character_cap_is_one_error() -> None:
     line = "a = dial 1 range 0..9 #x"
     assert len(line) == 24
 
-    found = errors("\n".join([line] * (SCRIPT_MAX_CHARS // 10)))
+    padded = line + "x" * 176
+    lines = [padded] * 100
+    text = "\n".join(lines)
+    assert len(text) > SCRIPT_MAX_CHARS
+    assert len(lines) <= SCRIPT_MAX_LINES
+    assert isinstance(parse_line(padded), Declaration)
+
+    found = errors(text)
 
     assert len(found) == 1
     assert found[0].line == 0
+    assert f"{SCRIPT_MAX_CHARS} characters" in found[0].problem
 
 
 def test_a_script_of_exactly_the_line_cap_parses_and_one_more_line_is_one_error() -> None:
@@ -324,6 +332,7 @@ def test_a_script_of_exactly_the_line_cap_parses_and_one_more_line_is_one_error(
     found = errors("\n".join(["# note", *lines]))
     assert len(found) == 1
     assert found[0].line == 0
+    assert f"{SCRIPT_MAX_LINES} lines" in found[0].problem
 
 
 def test_a_number_that_is_not_finite_is_refused() -> None:
