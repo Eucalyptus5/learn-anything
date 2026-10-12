@@ -442,6 +442,21 @@ async def test_a_cdp_error_or_a_closed_pipe_raises_a_runtime_error() -> None:
             await cdp.send("Browser.close")
 
 
+async def test_a_malformed_frame_fails_the_pending_call_with_its_cause() -> None:
+    cdp, chrome = await pipe_pair()
+    cdp.page_session = "page"
+    page = CdpPage(cdp, "window-1")
+    async with asyncio.timeout(5.0):
+        calling = asyncio.create_task(page.call("load", {}))
+        await chrome.next()
+        os.write(chrome.event_write, b"not json\0")
+        with pytest.raises(RuntimeError, match="Expecting value.*Runtime.callFunctionOn"):
+            await calling
+        with pytest.raises(RuntimeError, match="closed"):
+            await cdp.send("Browser.close")
+    os.close(chrome.event_write)
+
+
 def rules(style: str) -> dict[str, dict[str, str]]:
     found = {}
     for selector, body in re.findall(r"([^{}]+)\{([^}]*)\}", style):

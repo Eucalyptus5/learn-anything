@@ -368,15 +368,19 @@ class Cdp:
             self.errors.append(text[:ERROR_MAX_CHARS] or "the look page logged an empty error")
 
     async def _pump(self) -> None:
-        rest = b""
-        while chunk := await self._read.read(CDP_READ_BYTES):
-            messages, rest = unframe(rest + chunk)
-            for message in messages:
-                self._dispatch(message)
+        cause = "chrome closed its pipe"
+        try:
+            rest = b""
+            while chunk := await self._read.read(CDP_READ_BYTES):
+                messages, rest = unframe(rest + chunk)
+                for message in messages:
+                    self._dispatch(message)
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            cause = f"the cdp pipe broke: {type(error).__name__}: {error}"
         self._closed = True
         for method, future in self._calls.values():
             if not future.done():
-                future.set_exception(RuntimeError(f"chrome closed its pipe during {method}"))
+                future.set_exception(RuntimeError(f"{cause} during {method}"))
         self._calls.clear()
 
     def _dispatch(self, message: dict[str, Any]) -> None:
