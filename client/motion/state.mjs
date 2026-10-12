@@ -154,6 +154,7 @@ export function createBook({ now, check = () => null, ease = (easing, p) => p })
       for (const { dial, to } of [...jumped, ...moving]) targets.set(dial, copy(to));
       return {
         targets,
+        starts: Object.fromEntries(jumped.map(({ dial, to }) => [dial, copy(to)])),
         apply() {
           for (const { dial, to } of jumped) {
             records.delete(dial);
@@ -263,7 +264,7 @@ export function createBook({ now, check = () => null, ease = (easing, p) => p })
       const plan = OPS[command.op](command);
       if (typeof plan === "string") return result("dropped", plan);
       if (owned(plan.targets)) return result("dropped", "owned");
-      const reason = check(plain(plan.targets), command);
+      const reason = check(plain(plan.targets), { ...command, starts: plan.starts ?? {} });
       if (reason !== null) {
         restore();
         if (stamp === null) revision += 1;

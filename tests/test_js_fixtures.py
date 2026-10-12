@@ -136,6 +136,8 @@ step 2: run w over clause
 a = dial 1 range -1..2 live
 f = plot "sqrt(a^2 - 0.25) * x" on ax
 step 1: draw ax, f; turn a to -1
+step 2: turn a to -0.8
+step 3: turn a to 1.5
 """,
     "crowd": """q = queue items [a, b]
 n = dial 1 range 1..40 live

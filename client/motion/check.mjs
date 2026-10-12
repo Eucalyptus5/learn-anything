@@ -165,9 +165,10 @@ export function createCheck({ compiled, objects, theme, evaluate, layout, note =
     if (reason !== null || command.op === "frame") return reason;
     const dials = moving(command);
     if (dials.length > 0) {
+      const begin = { ...command.from, ...command.starts };
       for (const f of fractions) {
         const along = { ...values };
-        for (const dial of dials) along[dial] = between(command.from[dial], values[dial], f);
+        for (const dial of dials) along[dial] = between(begin[dial], values[dial], f);
         const crossed = failing(along, dials, "along the motion");
         if (crossed !== null) return crossed;
       }

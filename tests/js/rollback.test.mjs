@@ -200,6 +200,25 @@ test("a motion whose path crosses a domain edge fails before it fires", () => {
   assert.deepEqual(shownRecords(surface), held);
 });
 
+test("a play that skips steps samples its path from where the skipped steps leave it", () => {
+  const valid = mount();
+  fired(valid.runtime.load(scene("domain")));
+  valid.clock.advance(FRAME);
+  fired(valid.runtime.play(2));
+  assert.equal(settle(valid.clock, valid.runtime).dials.a, -0.8);
+
+  const { clock, surface, runtime } = mount();
+  fired(runtime.load(scene("domain")));
+  clock.advance(FRAME);
+  const held = shownRecords(surface);
+  const result = failed(runtime.play(3), "runtime");
+  assert.equal(result.position.step, 0);
+  assert.equal(result.report.dials.a, 1);
+  clock.advance(2000);
+  assert.equal(runtime.probe().dials.a, 1);
+  assert.deepEqual(shownRecords(surface), held);
+});
+
 test("a set that shrinks text under the minimum fails as layout and changes nothing", () => {
   const blocks = {
     ...BLOCKS,
@@ -293,7 +312,12 @@ test("a paused runtime changes nothing and emits no checkpoint", () => {
   assert.deepEqual(runtime.probe(), frozen);
   runtime.resume();
   clock.advance(FRAME);
-  assert.ok(runtime.probe().progress > frozen.progress);
+  const resumed = runtime.probe();
+  assert.equal(resumed.settled, false);
+  assert.ok(resumed.progress > frozen.progress);
+  const plans = FIXTURES.dials.scene.steps[0].stages.flat();
+  const shortest = Math.min(...plans.map((plan) => plan.duration_s * 1000));
+  assert.ok(resumed.progress < frozen.progress + FRAME / shortest + 1e-9);
   assert.ok(presents(surface) > shown);
   const end = settle(clock, runtime);
   clock.advance(FRAME);

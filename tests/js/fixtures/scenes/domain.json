@@ -203,6 +203,28 @@
     "f.ghost": 0.0,
     "f.highlight": 0.0,
     "f.opacity": 1.0
+   },
+   {
+    "a": -0.8,
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "f.drawn": 1.0,
+    "f.ghost": 0.0,
+    "f.highlight": 0.0,
+    "f.opacity": 1.0
+   },
+   {
+    "a": 1.5,
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "f.drawn": 1.0,
+    "f.ghost": 0.0,
+    "f.highlight": 0.0,
+    "f.opacity": 1.0
    }
   ],
   "steps": [
@@ -244,6 +266,56 @@
         {
          "dial": "a",
          "to": -1.0
+        }
+       ],
+       "targets": [
+        "a"
+       ],
+       "verb": "turn"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "a",
+         "to": -0.8
+        }
+       ],
+       "targets": [
+        "a"
+       ],
+       "verb": "turn"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "a",
+         "to": 1.5
         }
        ],
        "targets": [
