@@ -149,8 +149,7 @@
       "settings": [
         {
           "key": "range",
-          "type": "span",
-          "required": true
+          "type": "span"
         },
         {
           "key": "by",
@@ -161,7 +160,7 @@
       "attach": null,
       "major": false,
       "live_drawable": false,
-      "card": "dial: a named number other blocks read, such as a learning rate, a step index or a time. A dial draws nothing.\n\nValue (number, required): its starting value, inside its range.\n\nSettings:\n- range (span, required): its lowest and highest values, such as 0.05..0.9.\n- by (number): the size of one step, so 0..7 by 1 counts whole steps.\n- live (flag): the tutor may turn it while speaking and may hand it to the learner.\n\nAnything that reads the dial follows it: a plot or iterate expression that names it, or a point at xs[k] when k is the dial.\nMotions: turn moves it to a value, walk runs it to the top of its range.",
+      "card": "dial: a named value other blocks read, such as a learning rate, a step index, a time or the order a search visits. A dial draws nothing.\n\nValue (required): its starting value, one of three shapes.\n- a number, such as 0.3, inside its range;\n- a vector of 2 or 3 numbers, such as (0, 1), each inside its range;\n- a list of names, such as [a, b], which motions grow and shrink.\n\nSettings:\n- range (span): its lowest and highest values, such as 0.05..0.9. A number or vector dial needs one; a list dial has none.\n- by (number): the size of one step, so 0..7 by 1 counts whole steps.\n- live (flag): the tutor may turn it while speaking and may hand it to the learner. Only a number or vector dial is live.\n\nAnything that reads the dial follows it: a plot or iterate expression that names it, or a point at xs[k] when k is the dial.\nMotions: turn moves it to a value, walk runs it to the top of its range.",
       "example": "h = dial 0.25 range 0.05..0.9 live",
       "approved": false
     },

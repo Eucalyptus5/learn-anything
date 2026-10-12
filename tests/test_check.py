@@ -1,7 +1,7 @@
 import pytest
 
 from tests.motion_fakes import BFS, CARDS, DESCENT
-from tutor.motion.catalogue import Catalogue
+from tutor.motion.catalogue import Catalogue, load_catalogue
 from tutor.motion.check import compile_scene, quick_check, source_problems
 from tutor.motion.expr import names
 from tutor.motion.language import parse_script
@@ -176,6 +176,29 @@ def test_an_append_past_the_list_cap_is_over_cap_at_its_motion() -> None:
     text = BASE + "q = queue items [a]\nstep 1: draw ax; draw q\nstep 2: " + stages
     first = errors(text)[0]
     assert (first.code, first.line) == ("over_cap", 5)
+
+
+def test_a_motion_moves_every_target_it_names() -> None:
+    scene, problems = compiled(BASE + "step 1: draw ax, f")
+    assert problems == []
+    assert scene is not None
+    assert (scene.snapshots[1]["ax.drawn"], scene.snapshots[1]["f.drawn"]) == (1, 1)
+    assert scene.steps[0].stages[0][0].moves == [
+        DialMove(dial="ax.drawn", to=1.0),
+        DialMove(dial="f.drawn", to=1.0),
+    ]
+
+
+def test_a_shipped_dial_needs_a_range_only_for_a_number() -> None:
+    cards = load_catalogue().with_drafts()
+    first = compiled(BASE + "d = dial 0.5" + STEP, cards)[1][0]
+    assert first.code == "dial_range"
+    assert compiled(BASE + "d = dial [a, b]" + STEP, cards)[1] == []
+
+
+def test_a_tex_problem_carries_the_card_example() -> None:
+    first = errors(BASE + r'm = math "\foo"' + STEP)[0]
+    assert (first.code, first.example) == ("tex", CARDS.blocks["math"].example)
 
 
 def test_quick_check_is_the_problem_list_of_compile() -> None:

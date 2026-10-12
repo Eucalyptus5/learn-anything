@@ -316,7 +316,7 @@ def _convert(
     if kind == "tex" and isinstance(value, Text):
         tree = parse_tex(value.text, line=value.line, column=value.column)
         if isinstance(tree, LineError):
-            return [_problem("tex", tree.line, tree.column, tree.problem, tree.example)]
+            return [_problem("tex", tree.line, tree.column, tree.problem, example)]
         problems = [
             problem
             for text in _tex_texts(tree)
@@ -738,29 +738,31 @@ def _moves(
     running: dict[str, DialValue],
 ) -> list[DialMove] | list[Problem]:
     line, column, example = motion.line, motion.column, card.example
-    first = motion.targets[0].name
+    owners = motion.targets if card.extra == "none" else motion.targets[:1]
     cap = known.theme.caps.list_length
     planned: list[tuple[str, DialValue]] = []
-    for spec in card.moves:
+    pending: dict[str, DialValue] = {}
+    for owner, spec in [(target.name, spec) for target in owners for spec in card.moves]:
         if spec.target == "dial":
-            dial_names = [first]
+            dial_names = [owner]
         elif spec.target == "prop":
-            dial_names = [f"{first}.{spec.prop}"]
+            dial_names = [f"{owner}.{spec.prop}"]
         else:
-            home = known.objects[first].region if first in known.objects else None
+            home = known.objects[owner].region if owner in known.objects else None
             dial_names = [
                 f"{o.name}.{spec.prop}"
                 for o in known.objects.values()
-                if o.name != first and o.region == home and f"{o.name}.{spec.prop}" in o.props
+                if o.name != owner and o.region == home and f"{o.name}.{spec.prop}" in o.props
             ]
         for dial_name in dial_names:
             dial = known.dials.get(dial_name)
-            if dial is None and first in known.objects:
-                message = f"{first} has no {spec.prop} for {card.verb} to move"
+            if dial is None and owner in known.objects:
+                message = f"{owner} has no {spec.prop} for {card.verb} to move"
                 return [_problem("wrong_target", line, column, message, example)]
             if dial is None:
                 continue
-            to = _to(spec, dial, running[dial_name], settings, motion.targets)
+            current = pending.get(dial_name, running[dial_name])
+            to = _to(spec, dial, current, settings, motion.targets)
             if isinstance(to, str):
                 return [_problem("setting_type", line, column, to, example)]
             if _names_list(to) and len(to) > cap:
@@ -770,6 +772,7 @@ def _moves(
                 message = f"{dial_name} runs {dial.low} to {dial.high}; {to} is outside it"
                 return [_problem("out_of_range", line, column, message, example)]
             planned.append((dial_name, to))
+            pending[dial_name] = to
     if len(planned) > _MOVES_MAX:
         message = (
             f"{card.verb} would move {len(planned)} dials; a motion moves at most {_MOVES_MAX}"
