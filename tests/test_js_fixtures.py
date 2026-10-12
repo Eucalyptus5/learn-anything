@@ -143,6 +143,14 @@ step 3: turn a to 1.5
 n = dial 1 range 1..40 live
 step 1: draw q
 """,
+    "centre": """board strip
+g = graph nodes [a, b, c] edges [(a, b), (b, c)] in stage
+m = math "x + 1" below g
+q = queue items [a] in strip
+step 1: draw g
+step 2: draw q
+step 3: write m
+""",
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -183,6 +191,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "pattern_flows": {"pattern": "stocks_and_flows"},
     "domain": {"broken": 0},
     "crowd": {"crowded": 40},
+    "centre": {"regions": {"g": "stage", "m": "stage", "q": "strip"}},
 }
 
 

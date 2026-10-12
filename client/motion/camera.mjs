@@ -18,15 +18,15 @@ function mix(a, b, t) {
   return a + (b - a) * t;
 }
 
-// Scaling about the region's top left, as layout's crowding does, and clamping only the bare
-// content keeps the frame still for any content layout already fitted; the padding decides only
-// whether to scale.
+// Scaling about the content's centre keeps layout's centred content centred, and clamping only the
+// bare content keeps the frame still for any content layout already fitted; the padding decides
+// only whether to scale.
 function automatic(region, active, pad) {
   if (active.length === 0) return STILL;
   const content = union(active);
   const scale = Math.min(1, region.w / (content.w + 2 * pad), region.h / (content.h + 2 * pad));
-  const left = content.x * scale + region.x * (1 - scale);
-  const top = content.y * scale + region.y * (1 - scale);
+  const left = content.x + (content.w * (1 - scale)) / 2;
+  const top = content.y + (content.h * (1 - scale)) / 2;
   return {
     scale,
     x: clamp(left, region.x, region.x + region.w - content.w * scale) - content.x * scale,

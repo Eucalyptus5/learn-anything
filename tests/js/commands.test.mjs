@@ -405,7 +405,7 @@ test("draw places an addition in free space and fails as layout when no region h
   assert.ok(named(fired(mount().runtime.draw(wide)).report, "extra").box.w > 0);
   const full = loaded("dials");
   fired(full.runtime.show(1));
-  fired(full.runtime.draw(addition("small")));
+  fired(full.runtime.draw(addition("small", 1)));
   full.clock.advance(FRAME);
   const before = [...full.surface.records.keys()];
   const refused = failed(full.runtime.draw(wide), "layout").report;

@@ -146,3 +146,11 @@ test("the camera's scale counts toward the smallest text and can fail the layout
   );
   assert.ok(25 * scale < THEME.stage.min_text);
 });
+
+test("an overflowing region is scaled about its content's centre", () => {
+  const region = { x: 64, y: 64, w: 1472, h: 772 };
+  const box = { x: 90, y: 350, w: 1420, h: 100 };
+  const frame = frameRegion({ region, active: [box], zooms: [], theme: THEME });
+  close(frame.scale, 1472 / 1500);
+  close(box.x * frame.scale + frame.x + (box.w * frame.scale) / 2, 800);
+});

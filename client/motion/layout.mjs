@@ -80,10 +80,8 @@ function union(boxes) {
 
 function crowded(extent, area, inset) {
   if (extent.length === 0) return 0;
-  return Math.max(
-    (Math.max(...extent.map(bottom)) - area.y + inset) / area.h,
-    (Math.max(...extent.map(right)) - area.x + inset) / area.w,
-  );
+  const content = union(extent);
+  return Math.max((content.h + 2 * inset) / area.h, (content.w + 2 * inset) / area.w);
 }
 
 function overlaps(a, b, clearance) {
@@ -209,6 +207,26 @@ export function layoutScene({ scene, values, live, theme, measure }) {
   }
 
   const { boxes, homes } = arrange();
+  const placed = objects.filter((object) => boxes.has(object.name));
+  const crowdings = new Map();
+  for (const { name, box: area } of regions) {
+    const members = placed.filter((object) => homes.get(object.name) === name);
+    const crowding = crowded(members.map((object) => boxes.get(object.name)), area, inset);
+    crowdings.set(name, crowding);
+    if (members.length === 0) continue;
+    const factor = crowding > 1 ? 1 / crowding : 1;
+    for (const object of members) {
+      boxes.set(object.name, shrunk(boxes.get(object.name), area, factor));
+    }
+    const content = union(members.map((object) => boxes.get(object.name)));
+    const aligned = members.some((object) => named(object, "align") !== null);
+    const dx = aligned ? 0 : area.x + area.w / 2 - (content.x + content.w / 2);
+    const dy = middle(area) - middle(content);
+    for (const object of members) {
+      const box = boxes.get(object.name);
+      boxes.set(object.name, { ...box, x: box.x + dx, y: box.y + dy });
+    }
+  }
 
   // A live drawing takes only free space at its natural size, and the camera would shrink a region
   // whose content plus its padding outgrew it, so a spot counts as free only while that still fits.
@@ -255,29 +273,25 @@ export function layoutScene({ scene, values, live, theme, measure }) {
     homes.set(object.name, spot.region);
   }
 
-  const placed = [...objects, ...additions].filter((object) => boxes.has(object.name));
+  const drawn = additions.filter((object) => boxes.has(object.name));
   const texts = [];
   const reported = regions.map(({ name, box: area }) => {
-    const members = placed.filter((object) => homes.get(object.name) === name);
-    const counted = members.filter((object) => object.kind !== "flow").length;
-    const crowding = crowded(
-      members.map((object) => boxes.get(object.name)),
-      area,
-      inset,
-    );
+    const homed = (object) => homes.get(object.name) === name;
+    const scened = placed.filter(homed);
+    const added = drawn.filter(homed);
+    const counted = [...scened, ...added].filter((object) => object.kind !== "flow").length;
+    const crowding = crowdings.get(name);
     const factor = crowding > 1 ? 1 / crowding : 1;
-    const held = members.flatMap((object) => sizes.get(object.name).texts);
-    for (const object of members) {
-      boxes.set(object.name, shrunk(boxes.get(object.name), area, factor));
-    }
-    if (held.length > 0) {
-      texts.push({ region: name, count: counted, size: Math.min(...held) * factor });
-    }
+    const held = [
+      ...scened.flatMap((object) => sizes.get(object.name).texts.map((size) => size * factor)),
+      ...added.flatMap((object) => sizes.get(object.name).texts),
+    ];
+    if (held.length > 0) texts.push({ region: name, count: counted, size: Math.min(...held) });
     return { name, box: { ...area }, count: counted, crowding };
   });
 
   return {
-    objects: placed.map((object) => ({
+    objects: [...placed, ...drawn].map((object) => ({
       name: object.name,
       kind: object.kind,
       region: homes.get(object.name),

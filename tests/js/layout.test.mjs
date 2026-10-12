@@ -5,7 +5,9 @@ import { readFileSync } from "node:fs";
 import { easer } from "../../client/motion/ease.mjs";
 import { layoutScene } from "../../client/motion/layout.mjs";
 import { layoutReport } from "../../client/motion/report.mjs";
+import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
+import { createTypeset } from "../../client/motion/typeset.mjs";
 import {
   fixedMeasure,
   fixedTypeset,
@@ -13,6 +15,7 @@ import {
   recordingSurface,
   standInBlocks,
 } from "./doubles.mjs";
+import { classic, mathjax } from "./vendor.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -21,6 +24,10 @@ function read(path) {
 const THEME = read("../../tutor/motion/theme.json");
 const LAYOUT = read("./fixtures/scenes/layout.json");
 const QUEUE = read("./fixtures/scenes/queue.json");
+const CENTRE = read("./fixtures/scenes/centre.json");
+const D3 = classic("d3.min.js", "d3");
+const DAGRE = classic("dagre.min.js", "dagre");
+const TYPESET = createTypeset(await mathjax());
 const GAP = THEME.spacing[2];
 const INSET = THEME.spacing[1];
 const REACH = THEME.spacing[4];
@@ -39,6 +46,48 @@ function mount(measure) {
     theme: THEME,
     blocks: standInBlocks(measure),
   });
+}
+
+function real() {
+  const runtime = createRuntime({
+    surface: recordingSurface(),
+    clock: manualClock(1000 / 30),
+    typeset: TYPESET,
+    theme: THEME,
+    labels: createLabelSolver({ d3: D3, theme: THEME }),
+    libs: { dagre: DAGRE, d3: D3 },
+  });
+  const loaded = runtime.load({ scene_id: "centre", version: 1, data: CENTRE.scene });
+  assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
+  return runtime;
+}
+
+function close(actual, expected, tolerance) {
+  assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} is not ${expected}`);
+}
+
+function centred(content, region, tolerance = 1e-3) {
+  close(content.x + content.w / 2, region.x + region.w / 2, tolerance);
+  close(content.y + content.h / 2, region.y + region.h / 2, tolerance);
+}
+
+function spanned(...each) {
+  const left = Math.min(...each.map((box) => box.x));
+  const top = Math.min(...each.map((box) => box.y));
+  return {
+    x: left,
+    y: top,
+    w: Math.max(...each.map((box) => box.x + box.w)) - left,
+    h: Math.max(...each.map((box) => box.y + box.h)) - top,
+  };
+}
+
+function lone(sizes, settings = {}) {
+  const scene = {
+    board: "full",
+    objects: [{ name: "eq", kind: "math", region: "stage", settings }],
+  };
+  return layoutScene({ scene, values: {}, live: {}, theme: THEME, measure: fixedMeasure(sizes) });
 }
 
 function boxes(report) {
@@ -79,14 +128,13 @@ test("relations place an object one spacing step from its reference", () => {
   assert.equal(region.count, 4);
   assert.ok(region.crowding > 0 && region.crowding <= 1, `${region.crowding}`);
   const { ax, g, q, eq } = boxes(report);
-  assert.equal(ax.x, region.box.x + INSET);
-  assert.equal(ax.y, region.box.y + INSET);
+  centred(spanned(ax, g, q, eq), region.box);
   assert.equal(g.y, ax.y + ax.h + GAP);
   assert.equal(q.x, g.x + g.w + GAP);
   assert.equal(q.y, g.y);
   const lowest = Math.max(...[ax, g, q].map((box) => box.y + box.h));
   assert.equal(eq.y, lowest + GAP);
-  assert.equal(eq.x, region.box.x + INSET);
+  assert.equal(eq.x, ax.x);
   assert.equal(report.smallest_text, 24);
   assert.equal(report.failed, null);
 });
@@ -198,9 +246,10 @@ test("align right lines an object up with its region's right side", () => {
   const { eq, rule } = Object.fromEntries(laid.objects.map((each) => [each.name, each.box]));
   const side = THEME.boards.side.side;
   assert.equal(eq.x + eq.w, side.x + side.w - INSET);
-  assert.equal(eq.y, side.y + INSET);
   assert.equal(rule.x, side.x + INSET);
   assert.equal(rule.y, eq.y + eq.h + GAP);
+  const both = spanned(eq, rule);
+  close(both.y + both.h / 2, side.y + side.h / 2, 1e-3);
 });
 
 test("attached objects take their subject's box and flows join their containers", () => {
@@ -277,4 +326,71 @@ test("a 3D region lays out like any region", () => {
       ["view", 1],
     ],
   );
+});
+
+test("a region's scene content is centred in its region", () => {
+  const report = real().show(3).report;
+  const { g, m, q } = boxes(report);
+  const homes = Object.fromEntries(report.objects.map((object) => [object.name, object.region]));
+  for (const [name, region] of Object.entries(CENTRE.expected.regions)) {
+    assert.equal(homes[name], region);
+  }
+  const { stage, strip } = THEME.boards.strip;
+  centred(spanned(g, m), stage);
+  centred(q, strip);
+});
+
+test("no object moves when another appears in its region", () => {
+  const runtime = real();
+  const first = boxes(runtime.show(1).report).g;
+  assert.deepEqual(boxes(runtime.show(2).report).g, first);
+  assert.deepEqual(boxes(runtime.show(3).report).g, first);
+});
+
+test("crowding is the content's size over the region's, wherever it sits", () => {
+  const sizes = { math: { w: 400, h: 100, texts: [30] } };
+  const stage = THEME.boards.full.stage;
+  close(lone(sizes).regions[0].crowding, (400 + 32) / 1472, 1e-9);
+  const right = lone(sizes, { align: { kind: "ref", name: "right", index: null } });
+  close(right.regions[0].crowding, (400 + 32) / 1472, 1e-9);
+  const [eq] = right.objects;
+  assert.equal(eq.box.x + eq.box.w, stage.x + stage.w - INSET);
+});
+
+test("an overfull region shrinks and stays centred", () => {
+  const laid = lone({ math: { w: 1600, h: 100, texts: [40] } });
+  const crowding = (1600 + 32) / 1472;
+  close(laid.regions[0].crowding, crowding, 1e-9);
+  const [eq] = laid.objects;
+  close(eq.box.w, 1600 / crowding, 1e-6);
+  centred(eq.box, THEME.boards.full.stage);
+  assert.equal(laid.smallest_text, 40 / crowding);
+});
+
+test("a live drawing lands in free space beside centred content", () => {
+  const runtime = real();
+  const shown = runtime.show(1).report;
+  const before = boxes(shown).g;
+  const m = CENTRE.scene.objects.find((object) => object.name === "m");
+  const drawn = runtime.draw({ extra: { kind: "math", settings: structuredClone(m.settings) } });
+  assert.equal(drawn.outcome, "fired", JSON.stringify(drawn));
+  const added = drawn.report.objects.find((object) => object.name === "extra");
+  const region = THEME.boards.strip[added.region];
+  const inner = {
+    x: region.x + INSET,
+    y: region.y + INSET,
+    w: region.w - 2 * INSET,
+    h: region.h - 2 * INSET,
+  };
+  assert.ok(inside(added.box, inner), JSON.stringify(added.box));
+  for (const other of drawn.report.objects.filter((each) => each !== added)) {
+    const { x, y, w, h } = other.box;
+    const clear =
+      added.box.x >= x + w + GAP ||
+      x >= added.box.x + added.box.w + GAP ||
+      added.box.y >= y + h + GAP ||
+      y >= added.box.y + added.box.h + GAP;
+    assert.ok(clear, `${other.name} ${JSON.stringify([other.box, added.box])}`);
+  }
+  assert.deepEqual(boxes(drawn.report).g, before);
 });
