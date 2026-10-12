@@ -196,6 +196,21 @@ def test_every_fixture_recurrence_iterates_to_its_values(case: dict) -> None:
         assert caught.value.kind == case["error"]
 
 
+def test_the_shared_fixture_calls_every_allowed_function() -> None:
+    called = set()
+    pending = [case["tree"] for case in CASES]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, list):
+            pending.extend(node)
+        elif isinstance(node, dict):
+            if node["kind"] == "call":
+                called.add(node["fn"])
+            pending.extend(node.values())
+
+    assert called == set(FUNCTIONS)
+
+
 def test_the_budget_counts_every_node_entered() -> None:
     tree = parsed("x*x*x*x")
 
