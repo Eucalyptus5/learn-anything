@@ -6,14 +6,14 @@ from difflib import get_close_matches
 from pydantic import BaseModel, ValidationError
 
 from tutor.motion.catalogue import (
-    _SLOT_VALUES,
+    SLOT_VALUES,
     BlockCard,
     Catalogue,
     MotionCard,
     MoveSpec,
     Scope,
     SettingSpec,
-    _cut,
+    cut,
 )
 from tutor.motion.expr import (
     CONSTANTS,
@@ -30,6 +30,9 @@ from tutor.motion.expr import (
 )
 from tutor.motion.language import FLAGS, SETTING_KEYS, LineError
 from tutor.motion.schema import (
+    DIALS_MAX,
+    MOVES_MAX,
+    OBJECTS_MAX,
     SCENE_DATA_MAX_BYTES,
     CheckedValue,
     Declaration,
@@ -80,9 +83,6 @@ _STATEMENT_WORDS = frozenset(
     ]
 )
 _SIDES = ("left", "right", "above", "below")
-_OBJECTS_MAX = 48
-_DIALS_MAX = 96
-_MOVES_MAX = 16
 _MESSAGE_MAX = 220
 _EXAMPLE_MAX = 120
 _SHOWN_MAX = 40
@@ -129,8 +129,8 @@ def _problem(
         code=code,
         line=line,
         column=column,
-        message=_cut(message, _MESSAGE_MAX),
-        example=_cut(example, _EXAMPLE_MAX),
+        message=cut(message, _MESSAGE_MAX),
+        example=cut(example, _EXAMPLE_MAX),
     )
 
 
@@ -266,14 +266,16 @@ def _expression(
             return [_problem("expression", parsed.line, parsed.column, parsed.problem, example)]
         tree = parsed
     else:
-        message = f"{spec.key} takes {_SLOT_VALUES['expr'][1]}, a number or a name"
+        message = f"{spec.key} takes {SLOT_VALUES['expr'][1]}, a number or a name"
         return [_problem("setting_type", line, column, message, example)]
     if size(tree) > caps.expr_nodes:
         message = f"{spec.key} has {size(tree)} terms; an expression has at most {caps.expr_nodes}"
         return [_problem("over_cap", line, column, message, example)]
     if depth(tree) > caps.expr_depth:
-        message = f"{spec.key} nests {depth(tree)} deep; an expression nests at most "
-        return [_problem("over_cap", line, column, message + str(caps.expr_depth), example)]
+        message = (
+            f"{spec.key} nests {depth(tree)} deep; an expression nests at most {caps.expr_depth}"
+        )
+        return [_problem("over_cap", line, column, message, example)]
     unknown = sorted(name for name in names(tree) if not _readable(name, spec.params, known))
     if unknown:
         params = f"its parameters are {', '.join(spec.params)}; " if spec.params else ""
@@ -371,7 +373,7 @@ def _convert(
     if kind == "source":
         message = f"{spec.key} takes a source, written only inside a <draw ...> tag"
         return [_problem("setting_type", line, column, message, example)]
-    takes = f"one of {', '.join(_SIDES)}" if kind == "side" else _SLOT_VALUES[kind][1]
+    takes = f"one of {', '.join(_SIDES)}" if kind == "side" else SLOT_VALUES[kind][1]
     if kind == "number" and spec.dial:
         takes += " or a number dial"
     return [_problem("setting_type", line, column, f"{spec.key} takes {takes}", example)]
@@ -522,8 +524,11 @@ def _declare(
         )
         return [_problem("reserved_name", line, column, message, example)]
     if card is None:
-        offered = [k for k, c in known.catalogue.blocks.items() if known.catalogue.block(k)]
-        offered = [k for k in offered if not known.catalogue.blocks[k].live_only]
+        offered = [
+            k
+            for k, c in known.catalogue.blocks.items()
+            if known.catalogue.block(k) and not c.live_only
+        ]
         hint, nearest = _nearest(kind, offered)
         message = f"there is no block kind {kind}; {hint}"
         example = known.catalogue.blocks[nearest].example if nearest else ""
@@ -539,7 +544,7 @@ def _declare(
         message = f"a {kind} takes no value before its settings"
         problems.append(_problem("unexpected_value", line, column, message, example))
     elif card.value is not None and value is None and card.value.required:
-        takes = _DIAL_VALUE if kind == "dial" else _SLOT_VALUES[card.value.type][1]
+        takes = _DIAL_VALUE if kind == "dial" else SLOT_VALUES[card.value.type][1]
         message = f"a {kind} needs a value after its kind: {takes}"
         problems.append(_problem("missing_value", line, column, message, example))
     elif card.value is not None and value is not None:
@@ -773,10 +778,8 @@ def _moves(
                 return [_problem("out_of_range", line, column, message, example)]
             planned.append((dial_name, to))
             pending[dial_name] = to
-    if len(planned) > _MOVES_MAX:
-        message = (
-            f"{card.verb} would move {len(planned)} dials; a motion moves at most {_MOVES_MAX}"
-        )
+    if len(planned) > MOVES_MAX:
+        message = f"{card.verb} would move {len(planned)} dials; a motion moves at most {MOVES_MAX}"
         return [_problem("over_cap", line, column, message, example)]
     moves = []
     for dial_name, to in planned:
@@ -914,8 +917,8 @@ def compile_scene(
                 _problem("keep_undeclared", script.keep.line, 1, message, "keep ax from previous")
             )
     counts = [
-        (len(known.objects), _OBJECTS_MAX, "objects"),
-        (len(known.dials), _DIALS_MAX, "dials, counting each object's property dials"),
+        (len(known.objects), OBJECTS_MAX, "objects"),
+        (len(known.dials), DIALS_MAX, "dials, counting each object's property dials"),
     ]
     for count, cap, what in counts:
         if count > cap:
@@ -939,8 +942,10 @@ def compile_scene(
     )
     weight = len(scene.model_dump_json().encode())
     if weight > SCENE_DATA_MAX_BYTES:
-        message = f"the scene is {weight} bytes of data; a scene holds at most "
-        problems.append(_problem("scene_too_large", 0, 0, message + str(SCENE_DATA_MAX_BYTES)))
+        message = (
+            f"the scene is {weight} bytes of data; a scene holds at most {SCENE_DATA_MAX_BYTES}"
+        )
+        problems.append(_problem("scene_too_large", 0, 0, message))
         return None, problems
     return scene, problems
 

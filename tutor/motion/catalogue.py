@@ -35,7 +35,7 @@ BlockFamily = Literal[
 Summary = Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[^\n]+$")]
 CardText = Annotated[str, Field(min_length=1, max_length=2400)]
 SOURCE_KINDS = frozenset({"path", "symbol", "lines"})
-_SLOT_VALUES = {
+SLOT_VALUES = {
     "ref": ("ref", "a name"),
     "number": ("number", "a number"),
     "expr": ("text", 'an expression in double quotes, such as "2*x"'),
@@ -215,7 +215,7 @@ def _settings_line(specs: list[SettingSpec]) -> str:
     return ", ".join(f"{s.key} (required)" if s.required else s.key for s in specs)
 
 
-def _cut(text: str, cap: int) -> str:
+def cut(text: str, cap: int) -> str:
     return text if len(text) <= cap else text[: cap - 3] + "..."
 
 
@@ -300,7 +300,7 @@ class Catalogue(_Model):
                 f"pattern {card.name}: {card.summary.rstrip('.')}. "
                 f"slots: {_settings_line(card.slots)}. beats: {', '.join(card.beats)}"
             )
-        return [_cut(line, INDEX_LINE_MAX) for line in lines]
+        return [cut(line, INDEX_LINE_MAX) for line in lines]
 
     def _unknown(self, use: Use) -> Problem:
         names = [card.name for card in self._offered_patterns()]
@@ -312,7 +312,7 @@ class Catalogue(_Model):
             message = f"there is no pattern {use.pattern}; no pattern is available"
             return _problem("unknown_pattern", use, message, None)
         message = f"there is no pattern {use.pattern}; the patterns are {', '.join(names)}"
-        return _problem("unknown_pattern", use, _cut(message, MESSAGE_MAX), None)
+        return _problem("unknown_pattern", use, cut(message, MESSAGE_MAX), None)
 
     def expand(self, script: Script) -> Expanded | list[Problem]:
         problems: list[Problem] = []
@@ -423,7 +423,7 @@ def _fills(use: Use, card: PatternCard) -> list[Problem]:
             message = f"{key} is not a slot of {card.name}; its slots are {', '.join(specs)}"
             problems.append(_problem("unknown_slot", use, message, card))
             continue
-        kind, takes = _SLOT_VALUES[spec.type]
+        kind, takes = SLOT_VALUES[spec.type]
         if value is None or value.kind != kind:
             problems.append(_problem("slot_type", use, f"the slot {key} takes {takes}", card))
     return problems

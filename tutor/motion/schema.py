@@ -5,6 +5,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 NAME = r"^[A-Za-z][A-Za-z0-9_]{0,31}$"
 LIST_MAX = 32
 SCENE_DATA_MAX_BYTES = 120000
+OBJECTS_MAX = 48
+DIALS_MAX = 96
+MOVES_MAX = 16
 TEX_ATOM_MAX = 12
 TEX_ROW_MAX = 120
 TEX_TEXT_MAX = 80
@@ -437,7 +440,7 @@ class MotionPlan(_Model):
     verb: str
     family: Family
     targets: list[str] = Field(max_length=8)
-    moves: list[DialMove] = Field(max_length=16)
+    moves: list[DialMove] = Field(max_length=MOVES_MAX)
     flourish: bool
     fit: Literal["theme", "clause"]
     duration_s: float = Field(gt=0, allow_inf_nan=False)
@@ -457,8 +460,8 @@ class SceneData(_Model):
     board: str
     regions: list[str] = Field(min_length=1, max_length=3)
     keep: list[str]
-    dials: list[Dial] = Field(max_length=96)
-    objects: list[SceneObject] = Field(min_length=1, max_length=48)
+    dials: list[Dial] = Field(max_length=DIALS_MAX)
+    objects: list[SceneObject] = Field(min_length=1, max_length=OBJECTS_MAX)
     steps: list[SceneStep] = Field(min_length=1, max_length=5)
     snapshots: list[dict[str, DialValue]]
 

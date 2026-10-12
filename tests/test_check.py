@@ -201,6 +201,23 @@ def test_a_tex_problem_carries_the_card_example() -> None:
     assert (first.code, first.example) == ("tex", CARDS.blocks["math"].example)
 
 
+def test_a_script_with_only_a_warning_still_compiles() -> None:
+    scene, problems = compiled(BASE + 'g = plot "sqrt(x)" on ax' + STEP)
+    assert scene is not None
+    assert [(p.severity, p.code, p.line) for p in problems] == [("warning", "plot_domain", 3)]
+
+
+def test_a_scene_of_dials_alone_is_empty() -> None:
+    scene, problems = compiled("k = dial 0 range 0..7 by 1\nstep 1: walk k")
+    assert scene is None
+    assert [p.code for p in problems] == ["empty_scene"]
+
+
+def test_a_setting_written_twice_is_an_error() -> None:
+    first = errors(BASE + 'g = plot "x" on ax on ax' + STEP)[0]
+    assert (first.code, first.line) == ("duplicate_setting", 3)
+
+
 def test_quick_check_is_the_problem_list_of_compile() -> None:
     script = parsed(DESCENT)
     assert quick_check(script, CARDS, THEME) == compile_scene(script, CARDS, THEME)[1]
