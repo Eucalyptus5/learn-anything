@@ -16,6 +16,7 @@ function read(path) {
 
 const THEME = read("../../tutor/motion/theme.json");
 const DESCENT = read("./fixtures/scenes/descent.json");
+const ZOOM = read("./fixtures/scenes/zoom.json");
 const D3 = classic("d3.min.js", "d3");
 const TYPESET = createTypeset(await mathjax());
 const FRAME = 1000 / 30;
@@ -23,7 +24,7 @@ const SETTLE = 3000;
 const OBJECTS = Object.fromEntries(DESCENT.scene.objects.map((object) => [object.name, object]));
 const F = OBJECTS.f.settings.value.tree;
 
-function mount() {
+function mount(scene = DESCENT.scene, scene_id = "descent") {
   const clock = manualClock(FRAME);
   const surface = recordingSurface();
   const runtime = createRuntime({
@@ -33,7 +34,7 @@ function mount() {
     theme: THEME,
     labels: createLabelSolver({ d3: D3, theme: THEME }),
   });
-  const loaded = runtime.load({ scene_id: "descent", version: 1, data: DESCENT.scene });
+  const loaded = runtime.load({ scene_id, version: 1, data: scene });
   assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
   clock.advance(FRAME);
   return { clock, surface, runtime, loaded: loaded.report };
@@ -285,5 +286,54 @@ test("a label sits on its subject's preferred side and moves with it", () => {
     assert.ok(Math.abs(now.x - (start.x + (end.x - start.x) * t)) <= 1e-9);
     assert.ok(Math.abs(now.y - (start.y + (end.y - start.y) * t)) <= 1e-9);
     assert.equal(label(report).owner, "t");
+  }
+});
+
+function highlighted(names) {
+  const scene = structuredClone(DESCENT.scene);
+  const lit = new Set(names.map((name) => `${name}.highlight`));
+  for (const dial of scene.dials) if (lit.has(dial.name)) dial.value = 1;
+  return scene;
+}
+
+test("highlight copies only an object's strokes, one width step heavier", () => {
+  const names = ["ax", "p", "t", "rule"];
+  const { clock, surface, runtime } = mount(highlighted(names));
+  shown(runtime, clock, 3);
+  const heavier = { thin: "regular", regular: "bold", bold: "bold" };
+  for (const name of names) {
+    const own = owned(surface, `${name}:`).filter(([id]) => !id.includes(":highlight:"));
+    const strokes = own.map(([, record]) => record).filter((record) => record.kind === "stroke");
+    const lit = owned(surface, `${name}:highlight:`).map(([, record]) => record);
+    assert.equal(lit.length, strokes.length, name);
+    lit.forEach((record, n) => {
+      assert.equal(record.kind, "stroke");
+      assert.equal(record.role, "highlight");
+      assert.equal(record.width, heavier[strokes[n].width]);
+    });
+  }
+  assert.equal(owned(surface, "t:highlight:").length, 1);
+  assert.equal(owned(surface, "p:highlight:").length, 0);
+  assert.equal(owned(surface, "rule:highlight:").length, 0);
+});
+
+test("every surface id names an object, a part and at most an index", () => {
+  const runs = [
+    [DESCENT.scene, "descent"],
+    [highlighted(["ax", "f", "p", "t", "slope", "rule"]), "descent"],
+    [ZOOM.scene, "zoom"],
+  ];
+  const ids = new Set();
+  for (const [scene, scene_id] of runs) {
+    const { clock, surface, runtime } = mount(scene, scene_id);
+    for (let n = 1; n <= scene.steps.length; n += 1) shown(runtime, clock, n);
+    for (const [op, id] of surface.calls) if (op === "put") ids.add(id);
+  }
+  assert.ok([...ids].some((id) => id.startsWith("f:label:")), "the plot's label drew nothing");
+  assert.ok([...ids].some((id) => id.includes(":highlight:")));
+  for (const id of ids) {
+    const parts = id.split(":");
+    assert.ok(parts.length === 2 || parts.length === 3, id);
+    assert.ok(parts.every((part) => part !== ""), id);
   }
 });

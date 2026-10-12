@@ -11,14 +11,7 @@ function heavier(width, theme) {
   return order[Math.min(order.indexOf(width) + 1, order.length - 1)];
 }
 
-function recoloured(record, color, opacity, theme, heavy) {
-  const copy = { ...record, role: color, opacity };
-  if (heavy && record.kind === "stroke") copy.width = heavier(record.width, theme);
-  if (heavy && record.kind === "dot") copy.size = heavier(record.size, theme);
-  return copy;
-}
-
-function dressed(name, part, records, values, theme) {
+function dressed(name, records, values, theme) {
   const drawn = values[`${name}.drawn`] ?? 1;
   const opacity = values[`${name}.opacity`] ?? 1;
   const highlight = values[`${name}.highlight`] ?? 0;
@@ -34,10 +27,17 @@ function dressed(name, part, records, values, theme) {
     kept.push({ id, record: { ...record, ...progress, opacity: record.opacity * opacity } });
   }
   if (highlight <= 0) return kept;
-  const lit = kept.map(({ record }, n) => ({
-    id: `${part}:highlight:${n}`,
-    record: recoloured(record, "highlight", highlight * record.opacity, theme, true),
-  }));
+  const lit = kept
+    .filter(({ record }) => record.kind === "stroke")
+    .map(({ record }, n) => ({
+      id: `${name}:highlight:${n}`,
+      record: {
+        ...record,
+        width: heavier(record.width, theme),
+        role: "highlight",
+        opacity: highlight * record.opacity,
+      },
+    }));
   return [...kept, ...lit];
 }
 
@@ -118,11 +118,11 @@ export function drawObjects({ objects, values, scope, boxes, ghosts, kit, blocks
       records.push(
         ...faded.records.map(({ record }, n) => ({
           id: `${object.name}:ghost:${n}`,
-          record: recoloured(record, "muted", GHOST * ghost, kit.theme, false),
+          record: { ...record, role: "muted", opacity: GHOST * ghost },
         })),
       );
     }
-    records.push(...dressed(object.name, object.name, drawn.records, values, kit.theme));
+    records.push(...dressed(object.name, drawn.records, values, kit.theme));
     const reached = block.attach === null ? null : extent(drawn.records, kit.theme);
     if (reached !== null) placed.set(object.name, reached);
   }
@@ -140,12 +140,14 @@ export function drawLabels({ objects, labels, values, kit, blocks }) {
     const owner = marked ? object.settings.on.name : object.name;
     const label = solved.get(JSON.stringify([owner, text.text]));
     if (label === undefined) continue;
-    const part = marked ? object.name : `${object.name}:label`;
-    const drawing = marked ? object : { name: part, kind: "label", settings: { value: text } };
+    const drawing = marked ? object : { ...object, kind: "label", settings: { value: text } };
     const ctx = { ...kit, values, env: {}, box: label.box, boxes, objects: new Map() };
     const drawn = blocks.label.draw(drawing, ctx);
     if (Object.hasOwn(drawn, "error")) return drawn;
-    records.push(...dressed(object.name, part, drawn.records, values, kit.theme));
+    const glyphs = marked
+      ? drawn.records
+      : drawn.records.map(({ record }, n) => ({ id: `${object.name}:label:${n}`, record }));
+    records.push(...dressed(object.name, glyphs, values, kit.theme));
     if (marked) boxes.set(object.name, label.box);
   }
   return { records, boxes };
