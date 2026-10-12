@@ -19,6 +19,7 @@ from tutor.motion.schema import (
     Problem,
     Ref,
     Script,
+    Span,
     StepLine,
     Text,
     Use,
@@ -73,7 +74,6 @@ def script(text: str) -> Script:
 
 
 def test_the_shipped_catalogue_holds_the_first_slice() -> None:
-    assert set(FIRST_SLICE) <= set(CATALOGUE.blocks)
     assert sorted(CATALOGUE.blocks) == sorted(FIRST_SLICE)
     assert sorted(CATALOGUE.motions) == sorted(FIRST_MOTIONS)
     assert sorted(CATALOGUE.patterns) == sorted(FIRST_PATTERNS)
@@ -305,7 +305,62 @@ def test_a_stage_that_overflows_once_its_beats_expand_is_a_problem() -> None:
     text = DESCENT.replace("arrive d then write m", "; ".join(["arrive d"] * 5))
     problems = CARDS.expand(script(text))
     assert isinstance(problems, list)
+    assert problems[0].code == "stage_full"
     assert problems[0].line == 8
+
+
+def test_a_created_name_over_the_name_cap_is_a_problem() -> None:
+    problems = CARDS.expand(script(DESCENT.replace(" as d with ", f" as {'a' * 30} with ", 1)))
+    assert isinstance(problems, list)
+    assert problems[0].code == "name_too_long"
+    assert problems[0].line == 5
+
+
+def test_each_expansion_owns_its_declarations_values_and_motions() -> None:
+    parsed = script(DESCENT)
+    first = CARDS.expand(parsed)
+    assert isinstance(first, Expanded)
+    pristine = first.model_copy(deep=True)
+    for declaration, scope in first.declarations:
+        declaration.name = "spoiled"
+        if scope is None:
+            continue
+        for setting in declaration.settings:
+            value = setting.value
+            if isinstance(value, Number):
+                value.value = 99.0
+            elif isinstance(value, Span):
+                value.high = 99.0
+        scope.slots["start"].value = 99.0
+    first.steps[1].stages[0][0].targets[0].name = "spoiled"
+    first.steps[1].stages[1][0].targets[0].name = "spoiled"
+    second = CARDS.expand(parsed)
+    assert second == pristine
+    assert CARDS.expand(script(DESCENT)) == pristine
+
+
+def visible_patterns(names: list[str]) -> Catalogue:
+    pattern = CARDS.patterns["curve_descent"]
+    patterns = {name: pattern.model_copy(update={"name": name}) for name in names}
+    return CARDS.model_copy(update={"patterns": patterns})
+
+
+def test_an_unknown_pattern_message_stays_within_the_problem_cap() -> None:
+    names = [f"pattern_{n:02d}_with_a_rather_long_name" for n in range(30)]
+    problems = visible_patterns(names).expand(script(BAD_USE.format(use="use pattern qq as d")))
+    assert isinstance(problems, list)
+    message = problems[0].message
+    assert problems[0].code == "unknown_pattern"
+    assert len(message) <= 300
+    assert message.startswith("there is no pattern qq; the patterns are pattern_00")
+    assert message.endswith("...")
+
+
+def test_an_unknown_pattern_with_none_visible_says_so() -> None:
+    problems = visible_patterns([]).expand(script(BAD_USE.format(use="use pattern qq as d")))
+    assert isinstance(problems, list)
+    assert problems[0].message == "there is no pattern qq; no pattern is available"
+    assert problems[0].example == ""
 
 
 def test_two_uses_under_one_instance_name_collide() -> None:
@@ -321,10 +376,11 @@ def test_two_uses_under_one_instance_name_collide() -> None:
         {"lines": ["step 1: draw f"]},
         {"beats": {"arrive": "pop p then sweep t"}},
         {"lines": ["curve = dial 0 range 0..1"]},
+        {"slots": [*CARDS.patterns["curve_descent"].model_dump()["slots"], spec("body", "source")]},
     ],
-    ids=["line", "beat", "slot-name"],
+    ids=["line", "beat", "slot-name", "source-slot"],
 )
-def test_a_pattern_card_whose_template_cannot_expand_is_refused(update: dict) -> None:
+def test_a_pattern_card_whose_template_cannot_expand_is_refused(update: dict[str, object]) -> None:
     fields = CARDS.patterns["curve_descent"].model_dump() | update
     with pytest.raises(ValidationError):
         PatternCard.model_validate(fields)

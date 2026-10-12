@@ -25,6 +25,7 @@ from tutor.motion.schema import (
 
 CATALOGUE_PATH = Path(__file__).with_name("catalogue.json")
 INDEX_LINE_MAX = 200
+MESSAGE_MAX = 300
 STAGE_MAX = 8
 NAME_MAX = 32
 
@@ -165,6 +166,8 @@ class PatternCard(_Model):
             raise ValueError("every pattern line is a declaration")
         if not all(isinstance(s, StepLine) and len(s.stages) == 1 for s in steps):
             raise ValueError("every beat is one stage of motions")
+        if any(slot.type == "source" for slot in self.slots):
+            raise ValueError("a pattern slot never takes a source; sources belong in live drawings")
         inner = {d.name for d in declarations}
         if len(inner) != len(declarations) or inner & {s.key for s in self.slots}:
             raise ValueError("pattern declarations and slots need distinct names")
@@ -188,7 +191,7 @@ class Expanded(_Model):
 def _swap(value: Value | None, scope: Scope, line: int, column: int) -> Value | None:
     if isinstance(value, Ref):
         if value.name in scope.slots:
-            return scope.slots[value.name]
+            return scope.slots[value.name].model_copy(deep=True)
         index = (
             scope.renames.get(value.index, value.index)
             if isinstance(value.index, str)
@@ -212,8 +215,8 @@ def _settings_line(specs: list[SettingSpec]) -> str:
     return ", ".join(f"{s.key} (required)" if s.required else s.key for s in specs)
 
 
-def _cut(line: str) -> str:
-    return line if len(line) <= INDEX_LINE_MAX else line[: INDEX_LINE_MAX - 3] + "..."
+def _cut(text: str, cap: int) -> str:
+    return text if len(text) <= cap else text[: cap - 3] + "..."
 
 
 class Catalogue(_Model):
@@ -254,10 +257,14 @@ class Catalogue(_Model):
         ]
 
     def _offered_motions(self) -> list[MotionCard]:
-        return [card for verb, card in sorted(self.motions.items()) if self.motion(verb)]
+        return [
+            card for verb, card in sorted(self.motions.items()) if self.motion(verb) is not None
+        ]
 
     def _offered_patterns(self) -> list[PatternCard]:
-        return [card for name, card in sorted(self.patterns.items()) if self.pattern(name)]
+        return [
+            card for name, card in sorted(self.patterns.items()) if self.pattern(name) is not None
+        ]
 
     def docs(self, kind: str) -> str:
         block = self.block(kind)
@@ -293,7 +300,7 @@ class Catalogue(_Model):
                 f"pattern {card.name}: {card.summary.rstrip('.')}. "
                 f"slots: {_settings_line(card.slots)}. beats: {', '.join(card.beats)}"
             )
-        return [_cut(line) for line in lines]
+        return [_cut(line, INDEX_LINE_MAX) for line in lines]
 
     def _unknown(self, use: Use) -> Problem:
         names = [card.name for card in self._offered_patterns()]
@@ -301,8 +308,11 @@ class Catalogue(_Model):
         if nearest:
             message = f"there is no pattern {use.pattern}; the nearest is {nearest[0]}"
             return _problem("unknown_pattern", use, message, self.patterns[nearest[0]])
+        if not names:
+            message = f"there is no pattern {use.pattern}; no pattern is available"
+            return _problem("unknown_pattern", use, message, None)
         message = f"there is no pattern {use.pattern}; the patterns are {', '.join(names)}"
-        return _problem("unknown_pattern", use, message, None)
+        return _problem("unknown_pattern", use, _cut(message, MESSAGE_MAX), None)
 
     def expand(self, script: Script) -> Expanded | list[Problem]:
         problems: list[Problem] = []
@@ -322,7 +332,9 @@ class Catalogue(_Model):
             use.name: Scope(
                 instance=use.name,
                 renames={d.name: f"{use.name}_{d.name}" for d in _templates(cards[use.name])},
-                slots={s.key: s.value for s in use.slots if s.value is not None},
+                slots={
+                    s.key: s.value.model_copy(deep=True) for s in use.slots if s.value is not None
+                },
             )
             for use in script.uses
         }
@@ -342,7 +354,7 @@ class Catalogue(_Model):
                     problems.append(_problem("name_collision", use, message, cards[use.name]))
         if problems:
             return problems
-        placed = [(d.line, [(d, None)]) for d in script.declarations]
+        placed = [(d.line, [(d.model_copy(deep=True), None)]) for d in script.declarations]
         for use in script.uses:
             scope = scopes[use.name]
             created = [
@@ -379,7 +391,11 @@ class Catalogue(_Model):
 
 
 def _templates(card: PatternCard) -> list[Declaration]:
-    return [_parsed(text) for text in card.lines]
+    return [_parsed(text).model_copy(deep=True) for text in card.lines]
+
+
+def _beat(card: PatternCard, verb: str) -> list[Motion]:
+    return [m.model_copy(deep=True) for m in _parsed(f"step 1: {card.beats[verb]}").stages[0]]
 
 
 def _problem(code: str, use: Use, message: str, card: PatternCard | None) -> Problem:
@@ -407,7 +423,7 @@ def _fills(use: Use, card: PatternCard) -> list[Problem]:
             message = f"{key} is not a slot of {card.name}; its slots are {', '.join(specs)}"
             problems.append(_problem("unknown_slot", use, message, card))
             continue
-        kind, takes = _SLOT_VALUES.get(spec.type, ("", "a value"))
+        kind, takes = _SLOT_VALUES[spec.type]
         if value is None or value.kind != kind:
             problems.append(_problem("slot_type", use, f"the slot {key} takes {takes}", card))
     return problems
@@ -421,10 +437,10 @@ def _play(
         instance = motion.targets[0].name if motion.targets else ""
         card = cards.get(instance)
         if card is None or motion.verb not in card.beats:
-            motions.append(motion)
+            motions.append(motion.model_copy(deep=True))
             continue
         scope = scopes[instance]
-        for inner in _parsed(f"step 1: {card.beats[motion.verb]}").stages[0]:
+        for inner in _beat(card, motion.verb):
             targets = [_swap(target, scope, motion.line, motion.column) for target in inner.targets]
             motions.append(
                 Motion(
