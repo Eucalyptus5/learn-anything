@@ -237,9 +237,8 @@ test("a manual clock steps whole frames and carries the remainder", () => {
 });
 
 test("tick and probe are refused on a live clock and an unknown op is invalid", () => {
-  const pending = [];
   const win = {
-    requestAnimationFrame: (callback) => pending.push(callback),
+    requestAnimationFrame: () => 0,
     cancelAnimationFrame: () => {},
     performance: { now: () => 0 },
   };

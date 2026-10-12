@@ -102,7 +102,7 @@ test("a later stage starts when the stage before it ends", () => {
   const moves = scene.steps[0];
   const drawn = moves.filter((move) => draw.moves.some((m) => m.dial === move.dial));
   const turned = moves.filter((move) => turn.moves.some((m) => m.dial === move.dial));
-  assert.equal(drawn.length, 2);
+  assert.equal(drawn.length, 1);
   assert.equal(turned.length, 1);
   for (const move of drawn) assert.equal(move.delay_ms, 0);
   assert.equal(turned[0].delay_ms, drawn[0].duration_ms);

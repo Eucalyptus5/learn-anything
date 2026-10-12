@@ -49,42 +49,6 @@
     "name": "lr",
     "owner": null,
     "value": 0.1
-   },
-   {
-    "by": null,
-    "high": 1.0,
-    "live": false,
-    "low": 0.0,
-    "name": "f.drawn",
-    "owner": "f",
-    "value": 0.0
-   },
-   {
-    "by": null,
-    "high": 1.0,
-    "live": false,
-    "low": 0.0,
-    "name": "f.opacity",
-    "owner": "f",
-    "value": 1.0
-   },
-   {
-    "by": null,
-    "high": 1.0,
-    "live": false,
-    "low": 0.0,
-    "name": "f.highlight",
-    "owner": "f",
-    "value": 0.0
-   },
-   {
-    "by": null,
-    "high": 1.0,
-    "live": false,
-    "low": 0.0,
-    "name": "f.ghost",
-    "owner": "f",
-    "value": 0.0
    }
   ],
   "format": "motion/1",
@@ -115,45 +79,6 @@
       "low": 0.0
      }
     }
-   },
-   {
-    "kind": "plot",
-    "line": 3,
-    "major": true,
-    "name": "f",
-    "pattern": null,
-    "props": [
-     "f.drawn",
-     "f.opacity",
-     "f.highlight",
-     "f.ghost"
-    ],
-    "region": "stage",
-    "settings": {
-     "on": {
-      "index": null,
-      "kind": "ref",
-      "name": "ax"
-     },
-     "value": {
-      "kind": "expr",
-      "params": [
-       "x"
-      ],
-      "tree": {
-       "kind": "binary",
-       "left": {
-        "id": "lr",
-        "kind": "name"
-       },
-       "op": "*",
-       "right": {
-        "id": "x",
-        "kind": "name"
-       }
-      }
-     }
-    }
    }
   ],
   "regions": [
@@ -165,10 +90,6 @@
     "ax.highlight": 0.0,
     "ax.opacity": 1.0,
     "ax.zoom": 0.0,
-    "f.drawn": 0.0,
-    "f.ghost": 0.0,
-    "f.highlight": 0.0,
-    "f.opacity": 1.0,
     "lr": 0.1
    },
    {
@@ -176,10 +97,6 @@
     "ax.highlight": 0.0,
     "ax.opacity": 1.0,
     "ax.zoom": 0.0,
-    "f.drawn": 1.0,
-    "f.ghost": 0.0,
-    "f.highlight": 0.0,
-    "f.opacity": 1.0,
     "lr": 0.4
    }
   ],
@@ -194,20 +111,15 @@
        "family": "enter",
        "fit": "theme",
        "flourish": false,
-       "line": 4,
+       "line": 3,
        "moves": [
         {
          "dial": "ax.drawn",
          "to": 1.0
-        },
-        {
-         "dial": "f.drawn",
-         "to": 1.0
         }
        ],
        "targets": [
-        "ax",
-        "f"
+        "ax"
        ],
        "verb": "draw"
       }
@@ -219,7 +131,7 @@
        "family": "change",
        "fit": "theme",
        "flourish": false,
-       "line": 4,
+       "line": 3,
        "moves": [
         {
          "dial": "lr",

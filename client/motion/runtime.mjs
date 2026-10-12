@@ -20,7 +20,7 @@ export function createRuntime({ surface, clock, typeset, theme }) {
   let dirty = false;
   let moving = false;
 
-  // The book shows no records; values() eases each running record exactly once.
+  // The book hides its records, so progress and settled come from values() easing each one once.
   const book = createBook({
     now: () => clock.now(),
     ease(name, p) {
@@ -99,7 +99,7 @@ export function createRuntime({ surface, clock, typeset, theme }) {
     );
   }
 
-  const COMMANDS = {
+  const commands = {
     load: ({ scene }, stamp) =>
       fireScene(scene, stamp, (compiled) => ({ op: "load", scene: compiled })),
     show: ({ step }, stamp) => fire(stamp, { op: "show", step }),
@@ -143,8 +143,8 @@ export function createRuntime({ surface, clock, typeset, theme }) {
   };
 
   function command(op, args, stamp = null) {
-    if (typeof op !== "string" || !Object.hasOwn(COMMANDS, op)) return dropped("invalid");
-    return COMMANDS[op](args, stamp);
+    if (typeof op !== "string" || !Object.hasOwn(commands, op)) return dropped("invalid");
+    return commands[op](args, stamp);
   }
 
   clock.onFrame(frame);

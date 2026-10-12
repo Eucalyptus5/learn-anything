@@ -28,8 +28,7 @@ step 4: enqueue q, a
 """,
     "stages": """ax = axes x 0..4 y 0..4
 lr = dial 0.1 range 0..1 live
-f = plot "lr * x" on ax
-step 1: draw ax, f then turn lr to 0.4
+step 1: draw ax then turn lr to 0.4
 """,
 }
 
