@@ -56,9 +56,15 @@ function mix(a, b, t) {
 }
 
 export function layoutScene({ scene, values, live, theme, measure }) {
-  const objects = [...scene.objects, ...Object.values(live)];
   const regions = regionBoxes(scene.board, theme);
   const areas = new Map(regions.map(({ name, box }) => [name, box]));
+  const additions = Object.entries(live).map(([name, addition]) => ({
+    ...addition,
+    name,
+    region: areas.has(addition.region) ? addition.region : regions[0].name,
+    settings: addition.settings ?? {},
+  }));
+  const objects = [...scene.objects, ...additions];
   const [, inset, gap, , reach] = theme.spacing;
   const inflows = new Set(
     objects
@@ -101,9 +107,10 @@ export function layoutScene({ scene, values, live, theme, measure }) {
       texts.set(object.name, size.texts);
       return;
     }
-    if (Object.hasOwn(SUBJECT, object.kind)) {
-      const subject = boxes.get(named(object, SUBJECT[object.kind]));
-      if (subject === undefined) return;
+    const subject = Object.hasOwn(SUBJECT, object.kind)
+      ? boxes.get(named(object, SUBJECT[object.kind]))
+      : undefined;
+    if (subject !== undefined) {
       boxes.set(object.name, { ...subject });
     } else {
       boxes.set(object.name, flowed(object, size, areas.get(object.region)));

@@ -101,31 +101,93 @@ test("a region too full for legible text fails with the region, its count and th
   assert.equal(roomy.report.regions[0].count, 6);
 });
 
-test("a box moves between its endpoints by the step's eased progress", () => {
-  const measure = (object, values) => ({
-    w: 100 * values[`${object.name}.items`].length,
-    h: 100,
-    texts: [30],
-  });
+function byItems(object, values) {
+  const items = values[`${object.name}.items`];
+  return { w: 100 * (items === undefined ? 1 : items.length), h: 100, texts: [30] };
+}
+
+function midDequeue() {
   const clock = manualClock(1000 / 30);
   const runtime = createRuntime({
     surface: recordingSurface(),
     clock,
     typeset: fixedTypeset(),
     theme: THEME,
-    measure,
+    measure: byItems,
   });
   runtime.load({ scene_id: "queue", version: 1, data: QUEUE.scene });
   assert.equal(boxes(runtime.show(1).report).q.w, 200);
   const [[dequeue]] = QUEUE.scene.steps[1].stages;
   assert.equal(runtime.play(2).outcome, "fired");
   clock.advance((dequeue.duration_s * 1000) / 2);
+  return { clock, runtime, dequeue };
+}
+
+test("a box moves between its endpoints by the step's eased progress", () => {
+  const { clock, runtime, dequeue } = midDequeue();
   const middle = runtime.probe();
   assert.equal(middle.settled, false);
   const eased = easer(THEME)(dequeue.ease, 0.5);
   assert.ok(Math.abs(boxes(middle).q.w - (200 - 100 * eased)) < 1e-9, `${boxes(middle).q.w}`);
   clock.advance(dequeue.duration_s * 1000);
   assert.equal(boxes(runtime.probe()).q.w, 100);
+});
+
+test("a command that starts no motion leaves a moving box where it is", () => {
+  const { clock, runtime, dequeue } = midDequeue();
+  const before = boxes(runtime.probe()).q;
+  const drawn = runtime.draw({ g: { kind: "plot" } });
+  assert.equal(drawn.outcome, "fired");
+  assert.deepEqual(boxes(drawn.report).q, before);
+  assert.deepEqual(boxes(runtime.probe()).q, before);
+  clock.advance(dequeue.duration_s * 1000);
+  assert.equal(boxes(runtime.probe()).q.w, 100);
+});
+
+test("a live addition is laid out under its key in the board's first region", () => {
+  const runtime = mount(fixedMeasure());
+  runtime.load({ scene_id: "layout", version: 1, data: LAYOUT.scene });
+  const drawn = runtime.draw({ g2: { kind: "plot" } });
+  assert.equal(drawn.outcome, "fired");
+  const added = drawn.report.objects.find((object) => object.name === "g2");
+  assert.equal(added.kind, "plot");
+  assert.equal(added.region, "stage");
+  const lowest = Math.max(
+    ...drawn.report.objects.filter((o) => o !== added).map((o) => o.box.y + o.box.h),
+  );
+  assert.equal(added.box.y, lowest + GAP);
+
+  const blank = mount(fixedMeasure(SIZES)).draw({ g: { kind: "plot" } });
+  assert.equal(blank.outcome, "fired");
+  assert.deepEqual(
+    blank.report.objects.map((object) => [object.name, object.region]),
+    [["g", "stage"]],
+  );
+});
+
+test("align right lines an object up with its region's right side", () => {
+  const ref = (name) => ({ kind: "ref", name, index: null });
+  const scene = {
+    board: "side",
+    objects: [
+      { name: "ax", kind: "axes", region: "stage", settings: {} },
+      { name: "eq", kind: "math", region: "side", settings: { align: ref("right") } },
+      { name: "rule", kind: "math", region: "side", settings: { align: ref("left") } },
+    ],
+  };
+  const laid = layoutScene({
+    scene,
+    values: {},
+    live: {},
+    theme: THEME,
+    measure: fixedMeasure(SIZES),
+  });
+  const { eq, rule } = Object.fromEntries(laid.objects.map((each) => [each.name, each.box]));
+  const side = THEME.boards.side.side;
+  assert.equal(eq.x + eq.w, side.x + side.w - INSET);
+  assert.equal(eq.y, side.y + INSET);
+  assert.equal(rule.x, side.x + INSET);
+  assert.equal(rule.y, eq.y + eq.h + GAP);
 });
 
 test("attached objects take their subject's box and flows join their containers", () => {

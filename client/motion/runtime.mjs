@@ -136,7 +136,9 @@ export function createRuntime({ surface, clock, typeset, theme, measure }) {
     dirty = true;
     if (result.outcome === "fired") {
       installed();
-      start = before;
+      // Only a command that starts a motion restarts the weight at 0, so only then is the frame
+      // shown before it a continuous start.
+      if (sample().weight === 0) start = before;
     } else {
       end = laidOut(current(), book.values(), book.live());
     }
