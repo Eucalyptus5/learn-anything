@@ -1,5 +1,6 @@
 import { BLOCKS, drawLabels, drawObjects, ghostSources } from "./blocks.mjs";
 import { frameLayout } from "./camera.mjs";
+import { createCheck } from "./check.mjs";
 import { compileScene } from "./compile.mjs";
 import { easer } from "./ease.mjs";
 import { Budget, evaluate, iterate } from "./evaluate.mjs";
@@ -27,7 +28,16 @@ function fits(timing) {
   );
 }
 
-export function createRuntime({ surface, clock, typeset, theme, labels, libs, blocks = BLOCKS }) {
+export function createRuntime({
+  surface,
+  clock,
+  typeset,
+  theme,
+  labels,
+  libs,
+  blocks = BLOCKS,
+  checker = createCheck,
+}) {
   const curve = easer(theme);
   const manual = typeof clock.advance === "function";
   const scenes = new Map();
@@ -48,6 +58,9 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
   let flourishes = [];
   let pausedAt = null;
   let pausedTotal = 0;
+  let screen = {};
+  let owed = false;
+  let quiet = false;
 
   function time() {
     return (pausedAt ?? clock.now()) - pausedTotal;
@@ -65,15 +78,38 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
       return eased;
     },
     check(values, command) {
-      const laid = laidOut(command.entry ?? current(), values, liveAfter(command));
-      if (laid.reason !== null) {
-        failure = laid.failed;
-        return laid.reason;
-      }
-      end = laid;
-      return null;
+      const entering = Object.hasOwn(command, "entry");
+      const judge = checkOf(entering ? command.entry : current());
+      return judge(values, { ...command, from: entering ? null : screen });
     },
   });
+
+  function judged(scene) {
+    return checker({
+      compiled: scene === null ? { dials: {} } : scene.compiled,
+      objects: scene === null ? {} : scene.objects,
+      theme,
+      evaluate,
+      layout(values, command) {
+        const laid = laidOut(scene, values, liveAfter(command));
+        if (laid.reason !== null) {
+          failure = laid.failed;
+          return laid.reason;
+        }
+        end = laid;
+        return null;
+      },
+      note(detail) {
+        failure = detail;
+      },
+    });
+  }
+
+  const blank = judged(null);
+
+  function checkOf(scene) {
+    return scene === null ? blank : scene.check;
+  }
 
   function sample() {
     least = 1;
@@ -199,13 +235,18 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
     );
   }
 
-  function broken(reason) {
-    book.fail("runtime");
+  function rollback(reason) {
+    book.fail(reason);
+    owed = true;
     flourishes = [];
-    failure = reason;
     end = laidOut(current(), book.values(), book.live());
     dirty = true;
     return end;
+  }
+
+  function broken(detail) {
+    failure = detail;
+    return rollback("runtime");
   }
 
   function shown(now) {
@@ -237,9 +278,11 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
     }));
   }
 
+  // A put the surface refuses leaves the ids put before it held, so the restored paint drops them.
   function paint(records) {
     const next = new Set();
     for (const { id, record } of records) {
+      held.add(id);
       surface.put(id, record);
       next.add(id);
     }
@@ -268,20 +311,40 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
 
   function frame() {
     if (paused) return;
-    const now = sample();
-    const { settled } = now;
-    if (settled && !moving && !dirty) return;
-    try {
+    let now = sample();
+    if (now.settled && !moving && !dirty) return;
+    if (!now.still) {
+      const reason = checkOf(current())(now.values, { op: "frame" });
+      if (reason !== null) rollback(reason);
+    }
+    if (!owed) {
+      try {
+        paint(swollen(shown(now)));
+      } catch (error) {
+        if (!(error instanceof SurfaceFailure)) throw error;
+        broken(`runtime: ${error.message}`);
+      }
+    }
+    if (owed) {
+      now = sample();
       paint(swollen(shown(now)));
-    } catch (error) {
-      if (!(error instanceof SurfaceFailure)) throw error;
-      broken(`runtime: ${error.message}`);
-      return;
     }
     surface.present();
     dirty = false;
-    moving = !settled;
-    if (settled) emit(book.checkpoint());
+    moving = !now.settled;
+    if (now.settled && !quiet) emit(book.checkpoint());
+    owed = false;
+    quiet = false;
+  }
+
+  function announced(run) {
+    const result = run();
+    if (owed) {
+      owed = false;
+      quiet = true;
+      emit(book.checkpoint());
+    }
+    return result;
   }
 
   function dropped(reason) {
@@ -294,15 +357,18 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
 
   function fire(stamp, command, installed = () => {}) {
     const before = shown(sample());
+    screen = sample().values;
     const result = book.fire(stamp, command);
     if (result.outcome === "dropped") return { ...result, report: null };
     dirty = true;
     if (result.outcome === "fired") {
+      quiet = false;
       installed();
       // Only a command that starts a motion restarts the weight at 0, so only then is the frame
       // shown before it a continuous start.
       if (sample().weight === 0) start = before;
     } else {
+      owed = true;
       flourishes = [];
       end = laidOut(current(), book.values(), book.live());
     }
@@ -322,6 +388,7 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
     });
     if (typed.some((each) => Object.hasOwn(each, "error"))) return dropped("invalid");
     const entry = { ...result, ghosts: ghostSources(result.data) };
+    entry.check = judged(entry);
     return fire(stamp, { ...command(result.compiled), entry }, () => {
       flourishes = [];
       scenes.set(key(scene.scene_id, scene.version), entry);
@@ -398,7 +465,7 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
 
   function command(op, args, stamp = null) {
     if (typeof op !== "string" || !Object.hasOwn(commands, op)) return dropped("invalid");
-    return commands[op](args, stamp);
+    return announced(() => commands[op](args, stamp));
   }
 
   end = laidOut(null, {}, {});
@@ -428,7 +495,7 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
       pausedAt = null;
       book.resume();
     },
-    probe: () => report(),
+    probe: () => announced(() => report()),
     command,
     onCheckpoint(callback) {
       listeners.push(callback);

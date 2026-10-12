@@ -1,0 +1,145 @@
+{
+ "expected": {
+  "crowded": 40
+ },
+ "scene": {
+  "board": "full",
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "q.drawn",
+    "owner": "q",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "q.opacity",
+    "owner": "q",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "q.highlight",
+    "owner": "q",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": null,
+    "live": false,
+    "low": null,
+    "name": "q.items",
+    "owner": "q",
+    "value": [
+     "a",
+     "b"
+    ]
+   },
+   {
+    "by": null,
+    "high": 40.0,
+    "live": true,
+    "low": 1.0,
+    "name": "n",
+    "owner": null,
+    "value": 1.0
+   }
+  ],
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "queue",
+    "line": 1,
+    "major": false,
+    "name": "q",
+    "pattern": null,
+    "props": [
+     "q.drawn",
+     "q.opacity",
+     "q.highlight",
+     "q.items"
+    ],
+    "region": "stage",
+    "settings": {
+     "items": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "a"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "b"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "n": 1.0,
+    "q.drawn": 0.0,
+    "q.highlight": 0.0,
+    "q.items": [
+     "a",
+     "b"
+    ],
+    "q.opacity": 1.0
+   },
+   {
+    "n": 1.0,
+    "q.drawn": 1.0,
+    "q.highlight": 0.0,
+    "q.items": [
+     "a",
+     "b"
+    ],
+    "q.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "q.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "q"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

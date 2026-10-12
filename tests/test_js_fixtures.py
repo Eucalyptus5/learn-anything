@@ -132,6 +132,15 @@ step 5: visit g, park; dequeue s_q
 step 1: arrive w
 step 2: run w over clause
 """,
+    "domain": """ax = axes x 0..1 y 0..2
+a = dial 1 range -1..2 live
+f = plot "sqrt(a^2 - 0.25) * x" on ax
+step 1: draw ax, f; turn a to -1
+""",
+    "crowd": """q = queue items [a, b]
+n = dial 1 range 1..40 live
+step 1: draw q
+""",
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -170,6 +179,8 @@ EXPECTED: dict[str, dict[str, object]] = {
     "pattern_descent": {"pattern": "curve_descent"},
     "pattern_search": {"pattern": "graph_search"},
     "pattern_flows": {"pattern": "stocks_and_flows"},
+    "domain": {"broken": 0},
+    "crowd": {"crowded": 40},
 }
 
 

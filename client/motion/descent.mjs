@@ -154,6 +154,10 @@ const plot = {
   },
 };
 
+export function tangentStep(x) {
+  return 1e-4 * Math.max(1, Math.abs(x));
+}
+
 function onCurve(plotted, x, ctx) {
   return number(plotted.settings.value.tree, { ...ctx.env, x }, ctx);
 }
@@ -195,7 +199,7 @@ const tangent = {
     const on = plotted.settings.on.name;
     const x = number(touching.settings.at.tree, ctx.env, ctx);
     if (x === null) return failed(object);
-    const h = 1e-4 * Math.max(1, Math.abs(x));
+    const h = tangentStep(x);
     const [y, up, down] = [x, x + h, x - h].map((each) => onCurve(plotted, each, ctx));
     if ([y, up, down].includes(null)) return failed(object);
     const slope = (up - down) / (2 * h);
