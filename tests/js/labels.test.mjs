@@ -281,25 +281,11 @@ test("a label stays inside its owner's region", () => {
   assert.equal(placed.leader, true);
 });
 
-function meets([a, b], box) {
-  let [low, high] = [0, 1];
-  const d = [b[0] - a[0], b[1] - a[1]];
-  const sides = [
-    [-d[0], a[0] - box.x],
-    [d[0], box.x + box.w - a[0]],
-    [-d[1], a[1] - box.y],
-    [d[1], box.y + box.h - a[1]],
-  ];
-  for (const [p, q] of sides) {
-    if (p === 0) {
-      if (q < 0) return false;
-    } else if (p < 0) low = Math.max(low, q / p);
-    else high = Math.min(high, q / p);
-  }
-  if (low > high) return false;
-  const t = (low + high) / 2;
-  const [x, y] = [a[0] + t * d[0], a[1] + t * d[1]];
-  return x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h;
+function sampled([a, b], count = 1000) {
+  return Array.from({ length: count + 1 }, (_, n) => [
+    a[0] + ((b[0] - a[0]) * n) / count,
+    a[1] + ((b[1] - a[1]) * n) / count,
+  ]);
 }
 
 test("a label never sits within the label gap of a drawn line", () => {
@@ -314,7 +300,11 @@ test("a label never sits within the label gap of a drawn line", () => {
   const { x, y, w, h } = placed.box;
   const grown = { x: x - CLEAR, y: y - CLEAR, w: w + 2 * CLEAR, h: h + 2 * CLEAR };
   for (let n = 1; n < line.points.length; n += 1) {
-    assert.ok(!meets([line.points[n - 1], line.points[n]], grown), JSON.stringify(placed.box));
+    for (const [px, py] of sampled([line.points[n - 1], line.points[n]])) {
+      const within =
+        px > grown.x && px < grown.x + grown.w && py > grown.y && py < grown.y + grown.h;
+      assert.ok(!within, `${px},${py} is within ${JSON.stringify(placed.box)}`);
+    }
   }
   assert.ok(inside(placed.box, STAGE));
   assert.ok(placed.moved > 0);
