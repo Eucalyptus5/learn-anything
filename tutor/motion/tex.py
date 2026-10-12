@@ -7,6 +7,10 @@ from pydantic import ValidationError
 
 from tutor.motion.language import DEPTH_MAX, LineError, nesting, tree_depth, unexpected
 from tutor.motion.schema import (
+    MATRIX_MAX,
+    TEX_ATOM_MAX,
+    TEX_ROW_MAX,
+    TEX_TEXT_MAX,
     TexAccent,
     TexAtom,
     TexFence,
@@ -23,8 +27,6 @@ from tutor.motion.schema import (
 
 TEX_MAX_CHARS = 400
 TEX_NEST_MAX = 8
-MATRIX_MAX = 6
-_TEXT_MAX = 80
 
 SYMBOLS = frozenset(
     {
@@ -249,17 +251,17 @@ def _refusal(node: Tree) -> tuple[Token, str, str] | None:
             return begin, problem, _MATRIX_EXAMPLE
     if node.data == "text" and len(node.children) > 1:
         raw = node.children[1]
-        if len(raw) > _TEXT_MAX:
-            return raw, f"text in math has at most {_TEXT_MAX} characters", _TEXT_EXAMPLE
+        if len(raw) > TEX_TEXT_MAX:
+            return raw, f"text in math has at most {TEX_TEXT_MAX} characters", _TEXT_EXAMPLE
     return None
 
 
 def _invalid(error: ValidationError) -> str:
     first = error.errors()[0]
     if first["type"] == "string_too_long" and error.title == "TexAtom":
-        return "a number in math has at most 12 digits"
+        return f"a number in math has at most {TEX_ATOM_MAX} digits"
     if first["type"] == "too_long":
-        return "a math row holds at most 120 items"
+        return f"a math row holds at most {TEX_ROW_MAX} items"
     location = ".".join(str(part) for part in first["loc"])
     return f"{location}: {first['msg']}"[:300]
 
@@ -300,6 +302,10 @@ def parse_tex(text: str, *, line: int = 0, column: int = 0) -> TexNode | LineErr
     except UnexpectedInput as error:
         at = error.column if isinstance(error.column, int) and error.column > 0 else len(text) + 1
         return LineError(line=line, column=column + at, problem=unexpected(error), example=_EXAMPLE)
+    for matrix in tree.find_data("matrix"):
+        last = matrix.children[-2]
+        if len(matrix.children) > 3 and len(last.children) == 1 and not last.children[0].children:
+            del matrix.children[-3:-1]
     if tree_depth(tree) > DEPTH_MAX:
         return LineError(
             line=line, column=column + 1, problem="the math nests too deeply", example=_EXAMPLE

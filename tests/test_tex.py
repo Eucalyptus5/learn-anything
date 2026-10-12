@@ -129,6 +129,37 @@ def test_a_matrix_of_exactly_the_cap_parses() -> None:
     assert [len(cells) for cells in matrix.rows] == [MATRIX_MAX] * MATRIX_MAX
 
 
+def test_a_trailing_row_separator_adds_no_row() -> None:
+    matrix = parsed(r"\begin{pmatrix} a & b \\ c & d \\ \end{pmatrix}").items[0]
+
+    assert plain(matrix) == "[a, b; c, d]"
+
+
+def test_a_full_matrix_with_a_trailing_row_separator_parses() -> None:
+    rows = "".join(r"a \\ " for _ in range(MATRIX_MAX))
+    matrix = parsed(rf"\begin{{bmatrix}} {rows}\end{{bmatrix}}").items[0]
+
+    assert isinstance(matrix, TexMatrix)
+    assert len(matrix.rows) == MATRIX_MAX
+
+
+def test_fences_nested_past_the_tree_depth_are_refused() -> None:
+    text = r"\left(" * 26 + "x" + r"\right)" * 26
+    error = parse_tex(text)
+
+    assert len(text) <= TEX_MAX_CHARS
+    assert isinstance(error, LineError)
+    assert error.problem == "the math nests too deeply"
+
+
+def test_text_over_its_cap_is_refused_with_a_text_example() -> None:
+    error = parse_tex(r"\text{" + "a" * 81 + "}")
+
+    assert isinstance(error, LineError)
+    assert "80" in error.problem
+    assert error.example == r"\text{rate}"
+
+
 @pytest.mark.parametrize("name", sorted(SYMBOLS))
 def test_every_listed_symbol_parses_alone(name: str) -> None:
     assert parse_tex("\\" + name) == TexRow(items=[TexSymbol(name=name)])

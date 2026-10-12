@@ -4,6 +4,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 NAME = r"^[A-Za-z][A-Za-z0-9_]{0,31}$"
 LIST_MAX = 32
+TEX_ATOM_MAX = 12
+TEX_ROW_MAX = 120
+TEX_TEXT_MAX = 80
+MATRIX_MAX = 6
 
 Ident = Annotated[str, Field(pattern=NAME)]
 Finite = Annotated[float, Field(allow_inf_nan=False)]
@@ -305,12 +309,12 @@ class ExprValue(_Model):
 
 class TexRow(_Model):
     kind: Literal["row"] = "row"
-    items: list["TexNode"] = Field(max_length=120)
+    items: list["TexNode"] = Field(max_length=TEX_ROW_MAX)
 
 
 class TexAtom(_Model):
     kind: Literal["atom"] = "atom"
-    text: str = Field(min_length=1, max_length=12)
+    text: str = Field(min_length=1, max_length=TEX_ATOM_MAX)
     role: Literal["ident", "number", "op"]
 
 
@@ -345,7 +349,7 @@ class TexAccent(_Model):
 
 class TexText(_Model):
     kind: Literal["text"] = "text"
-    text: str = Field(max_length=80)
+    text: str = Field(max_length=TEX_TEXT_MAX)
     style: Literal["text", "mathrm"]
 
 
@@ -358,8 +362,8 @@ class TexFont(_Model):
 class TexMatrix(_Model):
     kind: Literal["matrix"] = "matrix"
     env: Literal["pmatrix", "bmatrix"]
-    rows: list[Annotated[list[TexRow], Field(min_length=1, max_length=6)]] = Field(
-        min_length=1, max_length=6
+    rows: list[Annotated[list[TexRow], Field(min_length=1, max_length=MATRIX_MAX)]] = Field(
+        min_length=1, max_length=MATRIX_MAX
     )
 
 
