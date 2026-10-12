@@ -17,6 +17,7 @@ function point(value, sizes = [2, 3]) {
 function polyline(value) {
   return (
     Array.isArray(value) &&
+    value.length > 0 &&
     value.every((each) => point(each) && each.length === value[0].length)
   );
 }
@@ -54,7 +55,12 @@ const SHAPES = {
 };
 
 export function checkRecord(record, theme) {
-  if (record === null || typeof record !== "object" || !Object.hasOwn(KEYS, record.kind)) {
+  if (
+    record === null ||
+    typeof record !== "object" ||
+    typeof record.kind !== "string" ||
+    !Object.hasOwn(KEYS, record.kind)
+  ) {
     return "kind";
   }
   if (Object.keys(record).sort().join() !== KEYS[record.kind].join()) return "shape";

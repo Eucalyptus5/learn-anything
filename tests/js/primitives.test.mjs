@@ -211,3 +211,16 @@ test("a glyph record carries an id and path data and never text", () => {
   assert.equal(id, "t3");
   assert.equal(checkRecord(anonymous, THEME), "shape");
 });
+
+test("an empty path or a kind that is not a name is refused", () => {
+  const { painter, surface } = mount();
+  const empty = stroke({ points: [], progress: 0.5, closed: true });
+  assert.equal(checkRecord(empty, THEME), "shape");
+  assert.throws(() => surface.put("a", empty), { reason: "shape" });
+  const hollow = { kind: "fill", points: [], role: "primary", opacity: 1 };
+  assert.equal(checkRecord(hollow, THEME), "shape");
+  assert.equal(checkRecord(dot({ kind: ["dot"] }), THEME), "kind");
+  surface.present();
+  assert.deepEqual(surface.held(), []);
+  assert.deepEqual(paths(painter), []);
+});
