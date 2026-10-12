@@ -113,6 +113,12 @@ function apart(a, b, gap) {
   );
 }
 
+function separation(a, b) {
+  const dx = Math.max(0, b.x - (a.x + a.w), a.x - (b.x + b.w));
+  const dy = Math.max(0, b.y - (a.y + a.h), a.y - (b.y + b.h));
+  return Math.hypot(dx, dy);
+}
+
 function crosses([a, b], box) {
   const d = [b[0] - a[0], b[1] - a[1]];
   let [low, high] = [0, 1];
@@ -150,6 +156,7 @@ export function createLabelSolver({ theme }) {
   let count = 0;
   const step = theme.spacing[0];
   const gap = theme.geometry.label_gap;
+  const reach = theme.geometry.leader_distance;
 
   function solve(items, obstacles, lines) {
     count += 1;
@@ -200,7 +207,7 @@ export function createLabelSolver({ theme }) {
         box,
         side: sideOf(box, item.anchor),
         moved,
-        leader: moved > theme.geometry.leader_distance,
+        leader: moved > reach || separation(box, item.anchor) > reach,
         offset: { x: box.x - subject.x, y: box.y - subject.y },
       });
     }

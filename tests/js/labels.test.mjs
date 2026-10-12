@@ -116,18 +116,26 @@ test("a label starts on its preferred side and moves only when it collides", () 
   }
 });
 
-test("only a label moved past the leader distance gets a leader and is listed", () => {
+test("a label gets a leader only when moved or set past the leader distance, and is listed", () => {
   const near = structuredClone(THEME);
-  near.geometry.leader_distance = 1;
+  near.geometry.leader_distance = GAP;
   const { runtime } = mount({ theme: near });
   load(runtime);
   const report = runtime.show(2).report;
-  const moved = report.labels.filter((label) => label.moved > 1);
+  const still = report.labels.filter((label) => label.moved === 0);
+  const moved = report.labels.filter((label) => label.moved > GAP);
+  assert.ok(still.length > 0);
   assert.ok(moved.length > 0);
-  for (const label of moved) assert.equal(label.leader, true);
-  assert.deepEqual(report.moved_labels, moved.map((label) => label.owner));
-  for (const label of report.labels.filter((each) => each.moved <= 1)) {
-    assert.equal(label.leader, false);
+  for (const label of still) {
+    assert.equal(label.leader, false, label.owner);
+    assert.ok(!report.moved_labels.includes(label.owner), label.owner);
+  }
+  for (const label of moved) {
+    assert.equal(label.leader, true, label.owner);
+    assert.ok(report.moved_labels.includes(label.owner), label.owner);
+  }
+  for (const owner of report.moved_labels) {
+    assert.equal(report.labels.find((label) => label.owner === owner).leader, true, owner);
   }
 
   const far = structuredClone(THEME);
@@ -237,6 +245,22 @@ test("a blocked label takes the nearest free spot, not a push along its side", (
   assert.deepEqual(placed.box, { x: 128, y: 127, w: 60, h: 30 });
   assert.equal(placed.moved, 32);
   assert.equal(placed.leader, false);
+});
+
+test("a label pushed past the leader distance from its subject gets a leader", () => {
+  const anchor = { x: 100, y: 100, w: 20, h: 20 };
+  const solver = createLabelSolver({ theme: THEME });
+  const [placed] = solver.solve(
+    [item("p", anchor, 60, 30, "right")],
+    [
+      { name: "p", box: anchor },
+      { name: "wall", box: { x: 120, y: 40, w: 56, h: 150 } },
+    ],
+    [],
+  );
+  assert.deepEqual(placed.box, { x: 176, y: 95, w: 60, h: 30 });
+  assert.equal(placed.moved, 48);
+  assert.equal(placed.leader, true);
 });
 
 const WIDE = item("a", { x: 100, y: 100, w: 20, h: 20 }, 568, 34, "right");
