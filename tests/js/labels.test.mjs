@@ -23,6 +23,7 @@ const LABELS = read("./fixtures/scenes/labels.json");
 const SCENES = new URL("./fixtures/scenes/", import.meta.url);
 const D3 = classic("d3.min.js", "d3");
 const FRAME = 1000 / 30;
+const SETTLE = 8000;
 const GAP = THEME.spacing[0];
 
 function mount({ theme = THEME, measure = fixedMeasure() } = {}) {
@@ -169,7 +170,8 @@ test("labels are solved once per endpoint and interpolated between", () => {
   const calls = labels.calls();
   assert.equal(runtime.play(1).outcome, "fired");
   const frames = [];
-  for (let n = 0; n < 40; n += 1) {
+  while (frames.at(-1)?.settled !== true) {
+    assert.ok(frames.length < SETTLE / FRAME, "the step never settled");
     clock.advance(FRAME);
     frames.push(runtime.probe());
   }

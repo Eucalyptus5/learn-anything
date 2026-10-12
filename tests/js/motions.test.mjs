@@ -261,7 +261,12 @@ test("enter motions end fully drawn and write reveals glyphs in order", () => {
   );
   assert.ok(strokes.length > 0);
   for (const [id, record] of strokes) assert.equal(record.progress, 1, id);
-  for (const name of ["a", "b", "c"]) assert.ok(held(surface, name).length > 0, name);
+  const popped = runtime.probe().dials;
+  for (const name of ["a", "b", "c"]) {
+    assert.ok(held(surface, name).length > 0, name);
+    assert.equal(popped[`${name}.opacity`], 1, name);
+    for (const id of held(surface, name)) assert.equal(surface.records.get(id).opacity, 1, id);
+  }
 
   const counts = [];
   fired(runtime.play(clause));
@@ -279,6 +284,13 @@ test("enter motions end fully drawn and write reveals glyphs in order", () => {
   clock.advance(FRAME);
   const total = held(surface, "eq").filter((id) => /^eq:g:\d+$/.test(id)).length;
   assert.ok(total > 1);
+  const tree = MOTIONS.scene.objects.find((object) => object.name === "eq").settings.value.tree;
+  const order = TYPESET(tree).glyphs.map((glyph) => glyph.id);
+  assert.deepEqual(
+    order.map((_, n) => surface.records.get(`eq:g:${n}`)?.id),
+    order,
+  );
+  assert.equal(total, order.length);
   assert.ok(counts.some((count) => count > 0 && count < total));
   assert.deepEqual(
     counts,

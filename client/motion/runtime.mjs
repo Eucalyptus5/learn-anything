@@ -220,18 +220,21 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
   function swollen({ objects, records }) {
     const at = time();
     const boxes = new Map(objects.map((object) => [object.name, object.box]));
-    let out = records;
-    for (const { target, start: from, duration_ms, easing } of flourishes) {
-      if (!boxes.has(target)) continue;
-      const { x, y, w, h } = boxes.get(target);
-      const s = swell(curve(easing, (at - from) / duration_ms));
-      const prefix = `${target}:`;
-      out = out.map(({ id, record }) => ({
-        id,
-        record: id.startsWith(prefix) ? scaled(record, [x + w / 2, y + h / 2], s) : record,
-      }));
-    }
-    return out;
+    const swells = flourishes
+      .filter(({ target }) => boxes.has(target))
+      .map(({ target, start: from, duration_ms, easing }) => {
+        const { x, y, w, h } = boxes.get(target);
+        const s = swell(curve(easing, (at - from) / duration_ms));
+        return { prefix: `${target}:`, centre: [x + w / 2, y + h / 2], s };
+      });
+    if (swells.length === 0) return records;
+    return records.map(({ id, record }) => ({
+      id,
+      record: swells.reduce(
+        (each, { prefix, centre, s }) => (id.startsWith(prefix) ? scaled(each, centre, s) : each),
+        record,
+      ),
+    }));
   }
 
   function paint(records) {
@@ -353,7 +356,7 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
       if (timing !== null && !fits(timing)) return dropped("invalid");
       const scene = current();
       const turn = scene !== null && Object.hasOwn(scene.turns, dial) ? scene.turns[dial] : null;
-      const base = { fit: "clause", duration_s: turn === null ? 0 : turn.duration_ms / 1000 };
+      const base = { fit: "clause", duration_s: turn === null ? 0 : turn.duration_s };
       return fire(stamp, {
         op: "set",
         dial,

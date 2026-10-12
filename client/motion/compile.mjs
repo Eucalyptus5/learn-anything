@@ -91,7 +91,7 @@ export function compileScene(scene, theme) {
   for (const plan of plans.filter((plan) => plan.verb === "turn")) {
     for (const { dial } of plan.moves) {
       if (!Object.hasOwn(turns, dial)) {
-        turns[dial] = { duration_ms: plan.duration_s * 1000, easing: plan.ease };
+        turns[dial] = { duration_s: plan.duration_s, easing: plan.ease };
       }
     }
   }
