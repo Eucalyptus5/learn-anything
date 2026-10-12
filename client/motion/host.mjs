@@ -45,11 +45,12 @@ export async function realParts(container, { clock, theme, scheme }) {
   win.MathJax = mathjaxConfig(rangeLoader(doc));
   await Promise.all(SCRIPTS.map((src) => loaded(doc, src)));
   await win.MathJax.startup.promise;
+  // Typesetting is synchronous and cannot wait for a range, so each one is loaded and warmed here.
   for (const mathml of WARM) await win.MathJax.mathml2svgPromise(mathml);
   const libs = librariesFrom(win);
   if (Object.hasOwn(libs, "error")) throw new Error(`${libs.error} is not on the page`);
   const canvas = doc.createElement("canvas");
-  const ratio = win.devicePixelRatio || 1;
+  const ratio = win.devicePixelRatio;
   const { width, height } = container.getBoundingClientRect();
   canvas.width = Math.round(width * ratio);
   canvas.height = Math.round(height * ratio);
@@ -101,7 +102,7 @@ export function mountRuntime(container, { clock, theme, scheme }, parts = realPa
     dispose: () =>
       ready.then(({ made }) => {
         for (const unsubscribe of unsubscribes) unsubscribe();
-        if (typeof made.clock.stop === "function") made.clock.stop();
+        if (clock === "live") made.clock.stop();
         made.canvas.remove();
       }),
   };

@@ -194,8 +194,10 @@ function assertReport(report) {
     between(region.crowding, 0, Infinity, `${path}.crowding`);
   });
   between(report.smallest_text, 0, Infinity, "smallest_text");
+  const owners = new Set(report.labels.map((label) => label.owner));
   list(report.moved_labels, 0, Infinity, "moved_labels").forEach((owner, i) => {
     text(owner, Infinity, `moved_labels[${i}]`);
+    assert.ok(owners.has(owner), `moved_labels[${i}] ${owner} has no label`);
   });
   if (report.positions !== null) {
     const { axes, points, segments, curves } = report.positions;

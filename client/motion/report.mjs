@@ -3,6 +3,7 @@ const TEXT_MAX = 400;
 const FAILED_MAX = 200;
 
 function round(value) {
+  // Adding 0 turns a rounded -0 into 0, so equal states never give reports deepEqual tells apart.
   if (typeof value === "number") return Math.round(value * 1000) / 1000 + 0;
   if (Array.isArray(value)) return value.map(round);
   if (value !== null && typeof value === "object") {
@@ -22,6 +23,7 @@ function seen(name, dials) {
 }
 
 export function layoutReport({ step, progress, settled, dials, layout, blank, failed }) {
+  const labels = layout.labels.slice(0, ITEMS_MAX);
   const objects = [
     ...layout.objects.map((object) => ({ ...object, owner: object.name })),
     ...layout.parts,
@@ -38,7 +40,7 @@ export function layoutReport({ step, progress, settled, dials, layout, blank, fa
       box: box(at),
       ...seen(owner, dials),
     })),
-    labels: layout.labels.slice(0, ITEMS_MAX).map((label) => ({
+    labels: labels.map((label) => ({
       owner: label.owner,
       text: label.text.slice(0, TEXT_MAX),
       size: round(label.size),
@@ -54,7 +56,7 @@ export function layoutReport({ step, progress, settled, dials, layout, blank, fa
       crowding: round(crowding),
     })),
     smallest_text: round(layout.smallest_text),
-    moved_labels: layout.labels.filter((label) => label.leader).map((label) => label.owner),
+    moved_labels: labels.filter((label) => label.leader).map((label) => label.owner),
     positions: blank ? null : round(layout.positions),
     failed: failed === null ? null : failed.slice(0, FAILED_MAX),
   };
