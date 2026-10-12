@@ -9,6 +9,16 @@ from tutor.motion.catalogue import (
     PropSpec,
     SettingSpec,
 )
+from tutor.motion.report import (
+    Box,
+    LabelReport,
+    LayoutReport,
+    ObjectReport,
+    Positions,
+    RegionReport,
+)
+from tutor.motion.schema import DialValue
+from tutor.motion.theme import THEME
 
 
 def spec(key: str, kind: str, **extra: Any) -> SettingSpec:
@@ -297,3 +307,64 @@ q = queue items [a] below g
 step 1: draw g; draw q
 step 2: visit g, a; dequeue q then enqueue q, b; enqueue q, c
 step 3: visit g, b; dequeue q then enqueue q, d"""
+
+
+TINY = """ax = axes x -3..3 y 0..9
+f = plot "x^2" on ax
+p = point on f at 1.5 label "start"
+step 1: draw ax; draw f
+step 2: pop p
+"""
+
+Placed = dict[str, tuple[str, str, Box]]
+
+
+def box(x: float, y: float, w: float = 40.0, h: float = 30.0) -> Box:
+    return Box(x=x, y=y, w=w, h=h)
+
+
+def report(
+    step: int,
+    shown: Placed,
+    *,
+    board: str = "full",
+    labels: list[LabelReport] | None = None,
+    dials: dict[str, DialValue] | None = None,
+    positions: Positions | None = None,
+    progress: float = 1.0,
+    settled: bool = True,
+    smallest: float = 30.0,
+    crowding: float = 0.2,
+    moved: list[str] | None = None,
+    hidden: Placed | None = None,
+) -> LayoutReport:
+    objects = [
+        ObjectReport(name=name, kind=kind, region=region, box=at, visible=True, opacity=1.0)
+        for name, (kind, region, at) in shown.items()
+    ]
+    objects += [
+        ObjectReport(name=name, kind=kind, region=region, box=at, visible=False, opacity=0.0)
+        for name, (kind, region, at) in (hidden or {}).items()
+    ]
+    regions = [
+        RegionReport(
+            name=name,
+            box=box(rect.x, rect.y, rect.w, rect.h),
+            count=sum(region == name for _, region, _ in shown.values()),
+            crowding=crowding,
+        )
+        for name, rect in THEME.boards[board].items()
+    ]
+    return LayoutReport(
+        step=step,
+        progress=progress,
+        settled=settled,
+        dials=dials or {},
+        objects=objects,
+        labels=labels or [],
+        regions=regions,
+        smallest_text=smallest,
+        moved_labels=moved or [],
+        positions=positions,
+        failed=None,
+    )
