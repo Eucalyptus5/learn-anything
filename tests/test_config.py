@@ -98,7 +98,7 @@ def test_filled_template_yields_defaults(tmp_path: Path) -> None:
     assert cfg.reasoning_effort == "low"
     assert cfg.reasoning_max_tokens == 2000
     assert cfg.history_turns == 10
-    assert cfg.scene_model == ""
+    assert cfg.scene_model == "muse-spark-1.3-contributor"
     assert cfg.scene_effort == "high"
     assert cfg.scene_max_tokens == 128000
     assert cfg.scene_timeout_s == 600.0
@@ -107,6 +107,18 @@ def test_filled_template_yields_defaults(tmp_path: Path) -> None:
     assert cfg.planner_max_tokens == 22000
     assert cfg.planner_timeout_s == 300.0
     assert cfg.signaling_port == 8080
+
+
+def test_scene_rounds_defaults_and_bounds(tmp_path: Path) -> None:
+    key = f"REASONING_API_KEY={FAKE_KEY}\n"
+    cfg = Settings(_env_file=_write(tmp_path, "rounds.env", key))
+
+    assert cfg.scene_rounds == 12
+    assert cfg.scene_model == "muse-spark-1.3-contributor"
+    assert cfg.scene_max_tokens == 128000
+    for rounds in (0, 41):
+        with pytest.raises(ValidationError):
+            Settings(_env_file=_write(tmp_path, f"r{rounds}.env", f"{key}SCENE_ROUNDS={rounds}\n"))
 
 
 async def test_key_absent_from_the_error_text(tmp_path: Path) -> None:

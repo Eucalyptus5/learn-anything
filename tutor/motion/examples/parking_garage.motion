@@ -1,0 +1,7 @@
+board full
+use pattern stocks_and_flows as lot with capacity 120, start 84, inflow 9, outflow 6
+spaces = label "84 of 120 spaces taken" on lot_jar
+gain = math "\text{net change} = 9 - 6 \text{ cars per minute}" in stage
+step 1: arrive lot
+step 2: highlight lot_jar then write spaces
+step 3: write gain over clause; pulse spaces

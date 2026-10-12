@@ -1,0 +1,15 @@
+board side
+ax = axes x -6..6 y -12..36 in stage
+f = plot "exp(x) - 10" on ax color primary label "f(x) = exp(x) - 10"
+xs = iterate from 9.5 next "x - (exp(x) - 10)/exp(x)" count 10
+k = dial 6 range 6..9
+p = point on f at xs[k] label "guess" color highlight
+t = tangent of f at p color accent
+tip = label "the next guess is where this line meets zero" on t
+rule = math "x \leftarrow x - \frac{f(x)}{f'(x)}" in side
+root = math "\ln 10 \approx 2.3026" below rule
+step 1: draw ax; draw f
+step 2: pop p then draw t over clause
+step 3: write rule over clause; write tip; pulse p
+step 4: ghost p then walk k over clause
+step 5: zoom ax over clause then write root

@@ -1,0 +1,13 @@
+board compare
+c = dial 1.8 range 0.6..2.5 by 0.05 live
+gaming = containers capacity 100 level 62 label "charging while gaming" in left
+idle = containers capacity 100 level 62 label "charging while idle" in right
+plugin = flow into gaming rate c label "charger"
+plugidle = flow into idle rate c label "charger"
+game = flow from gaming rate 1.2 label "game, 1.2 % per minute"
+screen = flow from idle rate 0.25 label "screen, 0.25 % per minute"
+net = math "\frac{dB}{dt} = c - d" below gaming
+step 1: draw gaming
+step 2: draw idle; draw plugin; draw plugidle then draw game; draw screen
+step 3: write net over clause; highlight game
+step 4: turn c to 2.5 over clause
