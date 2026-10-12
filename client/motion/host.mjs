@@ -1,33 +1,19 @@
 import { liveClock, manualClock } from "./clock.mjs";
 import { createLabelSolver } from "./labels.mjs";
 import { librariesFrom, mathjaxConfig } from "./libs.mjs";
-import { buildMath } from "./mathml.mjs";
 import { canvasPainter } from "./painter.mjs";
 import { createRuntime } from "./runtime.mjs";
 import { createSurface } from "./surface.mjs";
 import { createTypeset } from "./typeset.mjs";
 
-const SCRIPTS = [
-  "/vendor/mathjax/mml-svg.js",
-  "/vendor/dagre.min.js",
-  "/vendor/d3.min.js",
-  "/vendor/mathjax/svg/dynamic/double-struck.js",
-  "/vendor/mathjax/svg/dynamic/script.js",
+const SCRIPTS = ["/vendor/mathjax/mml-svg.js", "/vendor/dagre.min.js", "/vendor/d3.min.js"];
+const RANGES = [
+  ["svg/dynamic/double-struck.js", "/vendor/mathjax/svg/dynamic/double-struck.js"],
+  ["svg/dynamic/script.js", "/vendor/mathjax/svg/dynamic/script.js"],
 ];
-const RANGES = ["svg/dynamic/double-struck.js", "svg/dynamic/script.js"];
-const WARM = ["mathbb", "mathcal"].map((font) => ({
-  kind: "row",
-  items: [{ kind: "font", font, letter: "R" }],
-}));
-
-// The range files are already on the page as classic scripts, so MathJax's request for one only
-// needs an answer; anything else it asks for would mean a fetch, which the page never makes.
-function requireRange(name) {
-  if (!RANGES.some((range) => name.endsWith(range))) {
-    throw new Error(`${name} is not a vendored range`);
-  }
-  return {};
-}
+const WARM = ["double-struck", "script"].map(
+  (variant) => `<math><mi mathvariant="${variant}">R</mi></math>`,
+);
 
 function loaded(doc, src) {
   const script = doc.createElement("script");
@@ -43,13 +29,23 @@ function loaded(doc, src) {
   return done;
 }
 
+// MathJax asks for a font range by a path under its own root; only the two vendored ranges are
+// answered, each by its literal route, so the loader never builds a URL from what it is handed.
+export function rangeLoader(doc) {
+  return (path) => {
+    const range = RANGES.find(([ending]) => path.endsWith(ending));
+    if (range === undefined) return Promise.reject(new Error(`${path} is not a vendored range`));
+    return loaded(doc, range[1]).then(() => ({}));
+  };
+}
+
 export async function realParts(container, { clock, theme, scheme }) {
   const doc = container.ownerDocument;
   const win = doc.defaultView;
-  win.MathJax = mathjaxConfig(requireRange);
+  win.MathJax = mathjaxConfig(rangeLoader(doc));
   await Promise.all(SCRIPTS.map((src) => loaded(doc, src)));
   await win.MathJax.startup.promise;
-  for (const tree of WARM) await win.MathJax.mathml2svgPromise(buildMath(tree).mathml);
+  for (const mathml of WARM) await win.MathJax.mathml2svgPromise(mathml);
   const libs = librariesFrom(win);
   if (Object.hasOwn(libs, "error")) throw new Error(`${libs.error} is not on the page`);
   const canvas = doc.createElement("canvas");

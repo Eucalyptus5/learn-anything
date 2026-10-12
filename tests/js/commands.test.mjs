@@ -2,10 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
-import { BLOCKS } from "../../client/motion/blocks.mjs";
+import { easer } from "../../client/motion/ease.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
-import { fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import {
+  fixedMeasure,
+  fixedTypeset,
+  manualClock,
+  recordingSurface,
+  standInBlocks,
+} from "./doubles.mjs";
 import { classic } from "./vendor.mjs";
 
 function read(path) {
@@ -46,7 +52,7 @@ const TURN =
     .find((plan) => plan.verb === "turn").duration_s * 1000;
 const EQ = FIXTURES.squares.scene.objects.find((object) => object.name === "eq");
 
-function mount() {
+function mount(blocks = undefined) {
   const surface = recordingSurface();
   const clock = manualClock(FRAME);
   const runtime = createRuntime({
@@ -56,6 +62,7 @@ function mount() {
     theme: THEME,
     labels: createLabelSolver({ d3: D3, theme: THEME }),
     libs: { dagre: DAGRE, d3: D3 },
+    ...(blocks === undefined ? {} : { blocks }),
   });
   return { surface, clock, runtime };
 }
@@ -414,6 +421,47 @@ test("draw places an addition in free space and fails as layout when no region h
   dropped(runtime.draw({ other: 3 }), "invalid");
   dropped(runtime.draw(null), "invalid");
   dropped(runtime.draw([]), "invalid");
+  dropped(runtime.draw(addition("_extra")), "invalid");
+  dropped(runtime.draw(addition("9extra")), "invalid");
+});
+
+test("draw takes the first region in board order with room and names every region when none has", () => {
+  const data = structuredClone(FIXTURES.squares.scene);
+  data.board = "compare";
+  data.regions = ["left", "right"];
+  data.objects[0].region = "left";
+  const sizes = {
+    math: { w: 400, h: 400, texts: [30] },
+    containers: { w: 100, h: 100, texts: [30] },
+    queue: { w: 300, h: 300, texts: [30] },
+  };
+  const { runtime } = mount(standInBlocks(fixedMeasure(sizes)));
+  fired(runtime.load({ scene_id: "compare", version: 1, data }));
+  const [left, right] = Object.values(THEME.boards.compare);
+  const small = named(fired(runtime.draw({ small: { kind: "containers" } })).report, "small");
+  assert.equal(small.region, "left");
+  assert.ok(inside(small.box, left), JSON.stringify(small.box));
+  const wide = fired(runtime.draw({ wide: { kind: "queue" } })).report;
+  assert.equal(named(wide, "wide").region, "right");
+  assert.deepEqual(named(wide, "wide").box, {
+    x: right.x + THEME.spacing[1],
+    y: right.y + THEME.spacing[1],
+    w: 300,
+    h: 300,
+  });
+  assert.deepEqual(
+    wide.regions.map((region) => [region.name, region.count]),
+    [
+      ["left", 2],
+      ["right", 1],
+    ],
+  );
+  const roomy = mount(standInBlocks(fixedMeasure(sizes))).runtime;
+  fired(roomy.load({ scene_id: "compare", version: 1, data }));
+  assert.equal(named(fired(roomy.draw({ big: { kind: "math" } })).report, "big").region, "right");
+  const refused = failed(runtime.draw({ big: { kind: "math" } }), "layout").report;
+  assert.equal(refused.failed, "layout: no room for big in left, right");
+  assert.equal(named(refused, "big"), undefined);
 });
 
 test("clear removes a live drawing and refuses an unknown id", () => {
@@ -433,10 +481,12 @@ test("clear removes a live drawing and refuses an unknown id", () => {
 
 function transitioned({ keep, step = null, fresh }) {
   const { clock, surface, runtime } = loaded("squares");
+  const records = () => structuredClone(Object.fromEntries(surface.records));
   fired(runtime.show(1));
   clock.advance(FRAME);
   const before = held(surface, "eq");
   assert.ok(before.length > 0);
+  const old = records();
   fired(runtime.command("attach", { epoch: 1 }));
   const { revision } = runtime.command("sync", {}).position;
   const args = { scene: scene("squares_swapped"), keep, ...(step === null ? {} : { step }) };
@@ -456,11 +506,13 @@ function transitioned({ keep, step = null, fresh }) {
   assert.equal(middle.settled, false);
   assert.ok(middle.progress > 0 && middle.progress < 1, `${middle.progress}`);
   const during = [...surface.records.keys()];
+  const mid = records();
   const end = settle(clock, runtime);
   const after = held(surface, "eq");
   assert.deepEqual(end, fresh);
   assert.equal(runtime.probe().step, step ?? 0);
-  return { before, during, after, calls: surface.calls.slice(calls), surface };
+  const final = records();
+  return { before, during, after, calls: surface.calls.slice(calls), surface, old, mid, final };
 }
 
 test("a transition keeps the kept objects' surface ids and settles to a fresh load", () => {
@@ -474,6 +526,25 @@ test("a transition keeps the kept objects' surface ids and settles to a fresh lo
     assert.ok(!kept.calls.some(([op, each]) => op === "drop" && each === id), id);
   }
   assert.ok(!kept.during.some((id) => id.startsWith("~")));
+  const e = easer(THEME)("default", 0.5);
+  assert.ok(e > 0 && e < 1);
+  const olds = Object.values(kept.old).filter((record) => record.kind === "glyph");
+  const near = (a, b) => Math.abs(a - b) <= 1e-6;
+  let moving = 0;
+  for (const id of continuous) {
+    const [mid, end] = [kept.mid[id], kept.final[id]];
+    assert.equal(end.kind, "glyph", id);
+    const from = { x: (mid.x - e * end.x) / (1 - e), y: (mid.y - e * end.y) / (1 - e) };
+    const source = olds.find((each) => near(each.x, from.x) && near(each.y, from.y));
+    assert.ok(source !== undefined, `${id} at ${mid.x}, ${mid.y} is not on its way from a glyph`);
+    if (near(source.x, end.x) && near(source.y, end.y)) continue;
+    moving += 1;
+    for (const axis of ["x", "y"].filter((each) => !near(source[each], end[each]))) {
+      const [low, high] = [Math.min(source[axis], end[axis]), Math.max(source[axis], end[axis])];
+      assert.ok(mid[axis] > low && mid[axis] < high, `${id} ${axis} ${mid[axis]} outside`);
+    }
+  }
+  assert.ok(moving > 0, "no kept glyph was caught between its old and new places");
 
   const left = transitioned({ keep: [], step: 1, fresh: atOne });
   assert.ok(left.during.some((id) => id.startsWith("~eq:")));

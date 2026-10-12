@@ -14,7 +14,7 @@ import { SurfaceFailure } from "./surface.mjs";
 
 const BLANK = { board: "full", objects: [] };
 const EM = 1000;
-const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
+const NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 
 function plain(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);

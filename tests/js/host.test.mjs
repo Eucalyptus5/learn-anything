@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { liveClock } from "../../client/motion/clock.mjs";
-import { mountRuntime } from "../../client/motion/host.mjs";
+import { mountRuntime, rangeLoader } from "../../client/motion/host.mjs";
 import { fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
 import { classic } from "./vendor.mjs";
 
@@ -127,28 +128,84 @@ test("dispose stops the clock's frames and removes the canvas", async () => {
   assert.equal(live.made.canvas.removed, true);
 });
 
-test("host.mjs touches no browser global at import", async () => {
-  const touched = [];
+function standInDocument() {
+  const appended = [];
+  return {
+    appended,
+    head: { append: (node) => appended.push(node) },
+    createElement(tag) {
+      const listeners = {};
+      return {
+        tag,
+        addEventListener(type, callback) {
+          listeners[type] = callback;
+        },
+        fire: (type) => listeners[type](),
+      };
+    },
+  };
+}
+
+test("the range loader answers only the two vendored ranges, each by its literal path", async () => {
+  const doc = standInDocument();
+  const load = rangeLoader(doc);
+  let answered = null;
+  const pending = load("/root/mathjax/svg/dynamic/double-struck.js").then((value) => {
+    answered = value;
+  });
+  assert.equal(doc.appended.length, 1);
+  const [script] = doc.appended;
+  assert.equal(script.tag, "script");
+  assert.equal(script.src, "/vendor/mathjax/svg/dynamic/double-struck.js");
+  assert.equal(script.async, false);
+  await Promise.resolve();
+  assert.equal(answered, null);
+  script.fire("load");
+  await pending;
+  assert.deepEqual(answered, {});
+
+  const second = load("[mathjax]/svg/dynamic/script.js");
+  assert.equal(doc.appended[1].src, "/vendor/mathjax/svg/dynamic/script.js");
+  doc.appended[1].fire("load");
+  assert.deepEqual(await second, {});
+
+  for (const path of [
+    "/root/mathjax/output/svg/fonts/tex.js",
+    "svg/dynamic/script.js.map",
+    "https://example.com/svg/dynamic/script.jsx",
+    "",
+  ]) {
+    await assert.rejects(load(path), /is not a vendored range/, path);
+  }
+  assert.equal(doc.appended.length, 2);
+
+  const failing = load("svg/dynamic/script.js");
+  doc.appended[2].fire("error");
+  await assert.rejects(failing, /did not load/);
+});
+
+test("host.mjs and its imports touch no browser global at import", () => {
   const names = ["window", "document", "devicePixelRatio", "MathJax", "requestAnimationFrame"];
-  const saved = names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
-  for (const name of names) {
-    Object.defineProperty(globalThis, name, {
-      configurable: true,
-      get() {
-        touched.push(name);
-        return undefined;
-      },
-    });
-  }
-  try {
-    const fresh = await import(new URL("../../client/motion/host.mjs?fresh", import.meta.url));
-    assert.equal(typeof fresh.mountRuntime, "function");
-    assert.equal(typeof fresh.realParts, "function");
-  } finally {
-    for (const [name, descriptor] of saved) {
-      if (descriptor === undefined) delete globalThis[name];
-      else Object.defineProperty(globalThis, name, descriptor);
+  const host = new URL("../../client/motion/host.mjs", import.meta.url).href;
+  const source = `
+    const touched = [];
+    for (const name of ${JSON.stringify(names)}) {
+      Object.defineProperty(globalThis, name, {
+        configurable: true,
+        get() {
+          touched.push(name);
+          return undefined;
+        },
+      });
     }
-  }
-  assert.deepEqual(touched, []);
+    const host = await import(${JSON.stringify(host)});
+    console.log(JSON.stringify({ touched, exports: Object.keys(host).sort() }));
+  `;
+  const output = execFileSync(process.execPath, ["--input-type=module", "-e", source], {
+    encoding: "utf8",
+  });
+  assert.deepEqual(JSON.parse(output), {
+    touched: [],
+    exports: ["mountRuntime", "rangeLoader", "realParts"],
+  });
 });
