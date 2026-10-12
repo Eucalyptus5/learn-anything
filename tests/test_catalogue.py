@@ -1,0 +1,330 @@
+import pytest
+from pydantic import ValidationError
+
+from tests.motion_fakes import BFS, CARDS, DESCENT, DOT, block, prop, spec
+from tutor.motion import catalogue
+from tutor.motion.catalogue import (
+    CATALOGUE,
+    CATALOGUE_PATH,
+    Catalogue,
+    Expanded,
+    PatternCard,
+    PropSpec,
+)
+from tutor.motion.language import SETTING_KEYS, LineError, parse_line, parse_script, parse_tag
+from tutor.motion.schema import (
+    Declaration,
+    DrawTag,
+    Number,
+    Problem,
+    Ref,
+    Script,
+    StepLine,
+    Text,
+    Use,
+)
+
+FIRST_SLICE = [
+    "axes",
+    "plot",
+    "dial",
+    "iterate",
+    "point",
+    "tangent",
+    "label",
+    "math",
+    "graph",
+    "queue",
+    "containers",
+    "flow",
+]
+FIRST_MOTIONS = [
+    "draw",
+    "write",
+    "pop",
+    "highlight",
+    "pulse",
+    "walk",
+    "turn",
+    "visit",
+    "enqueue",
+    "dequeue",
+    "zoom",
+    "ghost",
+]
+FIRST_PATTERNS = ["curve_descent", "graph_search", "stocks_and_flows"]
+
+EXCERPT = block(
+    "excerpt",
+    "text",
+    "c = excerpt of @r1",
+    props=DOT,
+    live_drawable=True,
+    settings=[spec("of", "source", kinds=["lines"], required=True)],
+)
+WITH_EXCERPT = CARDS.model_copy(update={"blocks": {**CARDS.blocks, "excerpt": EXCERPT}})
+CATALOGUES = [CATALOGUE, CARDS, WITH_EXCERPT]
+
+
+def script(text: str) -> Script:
+    parsed = parse_script(text)
+    assert isinstance(parsed, Script), parsed
+    return parsed
+
+
+def test_the_shipped_catalogue_holds_the_first_slice() -> None:
+    assert set(FIRST_SLICE) <= set(CATALOGUE.blocks)
+    assert sorted(CATALOGUE.blocks) == sorted(FIRST_SLICE)
+    assert sorted(CATALOGUE.motions) == sorted(FIRST_MOTIONS)
+    assert sorted(CATALOGUE.patterns) == sorted(FIRST_PATTERNS)
+    cards = [*CATALOGUE.blocks.values(), *CATALOGUE.motions.values(), *CATALOGUE.patterns.values()]
+    assert not any(card.approved for card in cards)
+    assert CATALOGUE.drafts is False
+    assert CATALOGUE_PATH.read_bytes().isascii()
+
+
+@pytest.mark.parametrize("cards", CATALOGUES, ids=["shipped", "test", "live-only"])
+def test_every_card_example_and_template_parses(cards: Catalogue) -> None:
+    for kind, card in cards.blocks.items():
+        if card.live_only:
+            tag = parse_tag("draw " + card.example)
+            assert isinstance(tag, DrawTag), (kind, tag)
+            assert tag.declaration.kind == kind
+        else:
+            line = parse_line(card.example)
+            assert isinstance(line, Declaration), (kind, line)
+            assert line.kind == kind
+    for verb, card in cards.motions.items():
+        step = parse_line(card.example)
+        assert isinstance(step, StepLine), (verb, step)
+        assert verb in [m.verb for stage in step.stages for m in stage]
+    for name, card in cards.patterns.items():
+        use = parse_line(card.example)
+        assert isinstance(use, Use), (name, use)
+        assert use.pattern == name
+        for text in card.lines:
+            assert isinstance(parse_line(text), Declaration), (name, text)
+        for beat, text in card.beats.items():
+            step = parse_line(f"step 1: {text}")
+            assert isinstance(step, StepLine), (name, beat, step)
+            assert len(step.stages) == 1
+
+
+@pytest.mark.parametrize("cards", CATALOGUES[:2], ids=["shipped", "test"])
+def test_every_card_key_is_a_grammar_key_and_every_motion_fits_its_kinds(cards: Catalogue) -> None:
+    for card in cards.blocks.values():
+        assert {s.key for s in card.settings} <= SETTING_KEYS, card.kind
+        if card.value is not None:
+            assert card.value.key == "value"
+    for card in cards.motions.values():
+        assert set(card.applies) <= set(cards.blocks), card.verb
+        for move in card.moves:
+            if move.target != "prop":
+                continue
+            for kind in card.applies:
+                props = [p.name for p in cards.blocks[kind].props]
+                assert move.prop in props, (card.verb, kind, move.prop)
+
+
+def test_an_unapproved_entry_is_absent_until_drafts_are_allowed() -> None:
+    plot = CARDS.blocks["plot"].model_copy(update={"approved": False})
+    cards = CARDS.model_copy(update={"blocks": {**CARDS.blocks, "plot": plot}})
+    assert cards.block("plot") is None
+    assert cards.with_drafts().block("plot") == plot
+    assert cards.drafts is False
+    assert not any(line.startswith("block plot") for line in cards.index_lines())
+    assert any(line.startswith("block plot") for line in cards.with_drafts().index_lines())
+    assert CARDS.block("plot") is not None
+
+
+def test_the_index_is_one_line_per_approved_entry() -> None:
+    lines = CARDS.index_lines()
+    assert len(lines) == len(CARDS.blocks) + len(CARDS.motions) + len(CARDS.patterns)
+    for line in lines:
+        assert "\n" not in line
+        assert len(line) <= 200
+        assert line.split(" ", 1)[0] in ("block", "motion", "pattern")
+    point = next(line for line in lines if line.startswith("block point "))
+    assert "on (required)" in point
+    assert "at (required)" in point
+    assert "attaches: on" in point
+    plot = next(line for line in lines if line.startswith("block plot "))
+    assert "attaches" not in plot
+    kinds = [line.split(" ")[1] for line in lines if line.startswith("block ")]
+    assert kinds == sorted(kinds)
+    assert lines[0].startswith("block ")
+    assert lines[-1].startswith("pattern ")
+
+
+def test_an_index_line_over_the_cap_is_cut_with_an_ellipsis() -> None:
+    long = CARDS.blocks["axes"].model_copy(update={"summary": "a" * 100})
+    many = [spec(key, "text") for key in ("label", "below", "beside", "left", "right", "align")]
+    long = long.model_copy(update={"settings": [*long.settings, *many]})
+    cards = CARDS.model_copy(update={"blocks": {**CARDS.blocks, "axes": long}})
+    line = next(line for line in cards.index_lines() if line.startswith("block axes "))
+    assert len(line) == 200
+    assert line.endswith("...")
+
+
+def test_a_live_only_card_is_absent_from_the_index_and_docs() -> None:
+    assert isinstance(parse_line(EXCERPT.example), LineError)
+    assert EXCERPT.live_only
+    assert not CARDS.blocks["point"].live_only
+    assert WITH_EXCERPT.block("excerpt") == EXCERPT
+    assert not any("excerpt" in line for line in WITH_EXCERPT.index_lines())
+    assert "no card" in WITH_EXCERPT.docs("excerpt")
+    assert "excerpt" not in WITH_EXCERPT.docs("excerp")
+    with pytest.raises(ValidationError):
+        spec("body", "source", kinds=["file"])
+    assert spec("body", "source", kinds=["path", "lines"]).kinds == ["path", "lines"]
+
+
+def test_a_number_prop_needs_a_range() -> None:
+    built = prop("drawn", 0.0)
+    assert (built.low, built.high) == (0.0, 1.0)
+    assert prop("visited", []).low is None
+    with pytest.raises(ValidationError):
+        PropSpec(name="drawn", value=0.0)
+    with pytest.raises(ValidationError):
+        PropSpec(name="visited", value=[], low=0.0, high=1.0)
+
+
+def test_docs_returns_the_card_or_names_the_nearest() -> None:
+    plot = CARDS.docs("plot")
+    assert plot.startswith("plot: the test card.")
+    assert 'f = plot "x^2" on ax' in plot
+    assert CARDS.docs("walk").startswith("walk: the test card.")
+    assert CARDS.docs("curve_descent").startswith("curve_descent: the test card.")
+    nearest = CARDS.docs("plt")
+    assert nearest.startswith("no card named plt; the nearest is ")
+    assert "plot" in nearest
+    assert CARDS.docs("zzqqxx").startswith("no card named zzqqxx; the families are ")
+    assert catalogue.docs("axes") == CATALOGUE.docs("axes")
+    assert catalogue.index_lines() == CATALOGUE.index_lines()
+
+
+def test_a_pattern_expands_into_ordinary_declarations_and_motions() -> None:
+    expanded = CARDS.expand(script(DESCENT))
+    assert isinstance(expanded, Expanded)
+    names = [declaration.name for declaration, _ in expanded.declarations]
+    assert names == ["ax", "f", "lr", "d_xs", "d_k", "d_p", "d_t", "m"]
+    found = {declaration.name: (declaration, scope) for declaration, scope in expanded.declarations}
+    point, _ = found["d_p"]
+    assert {s.key: s.value for s in point.settings} == {
+        "on": Ref(name="f"),
+        "at": Ref(name="d_xs", index="d_k"),
+    }
+    assert point.line == 5
+    xs, scope = found["d_xs"]
+    assert {s.key: s.value for s in xs.settings}["from"] == Number(value=2.6)
+    assert scope is not None
+    assert scope.instance == "d"
+    assert scope.renames["xs"] == "d_xs"
+    assert scope.slots["rate"] == Ref(name="lr")
+    grad = scope.slots["grad"]
+    assert isinstance(grad, Text)
+    assert grad.text == "2*x"
+    assert found["f"][1] is None
+    step = expanded.steps[1]
+    assert [[(m.verb, [t.name for t in m.targets]) for m in stage] for stage in step.stages] == [
+        [("pop", ["d_p"]), ("sweep", ["d_t"])],
+        [("write", ["m"])],
+    ]
+    walk = expanded.steps[2].stages[0][0]
+    assert walk.verb == "walk"
+    assert walk.targets == [Ref(name="d_k")]
+    assert walk.clause is True
+
+
+@pytest.mark.parametrize("name", FIRST_PATTERNS)
+def test_every_shipped_pattern_expands_into_shipped_blocks_and_motions(name: str) -> None:
+    cards = CATALOGUE.with_drafts()
+    pattern = cards.patterns[name]
+    use = parse_line(pattern.example)
+    assert isinstance(use, Use)
+    beats = "\n".join(f"step {n}: {beat} {use.name}" for n, beat in enumerate(pattern.beats, 1))
+    expanded = cards.expand(script(f"{pattern.example}\n{beats}"))
+    assert isinstance(expanded, Expanded), expanded
+    kinds = {d.name: d.kind for d, _ in expanded.declarations}
+    assert set(kinds.values()) <= set(cards.blocks)
+    for step in expanded.steps:
+        for motion in step.stages[0]:
+            kind = kinds.get(motion.targets[0].name)
+            assert kind is None or kind in cards.motions[motion.verb].applies, (name, motion.verb)
+
+
+def test_a_script_without_uses_expands_to_itself() -> None:
+    parsed = script(BFS)
+    expanded = CARDS.expand(parsed)
+    assert isinstance(expanded, Expanded)
+    assert expanded.declarations == [(d, None) for d in parsed.declarations]
+    assert expanded.steps == parsed.steps
+
+
+BAD_USE = """ax = axes x 0..1 y 0..1
+f = plot "x" on ax
+lr = dial 0.3 range 0.1..0.5 live
+{use}
+step 1: draw ax"""
+
+
+@pytest.mark.parametrize(
+    ("use", "word"),
+    [
+        ("use pattern curve_decent as d with curve f", "curve_descent"),
+        ('use pattern curve_descent as d with curve f, grad "2*x", start 2.6', "rate"),
+        (
+            'use pattern curve_descent as d with curve f, grad "2*x", start 2.6, rate lr, speed 3',
+            "speed",
+        ),
+        ("use pattern curve_descent as d with curve f, grad 2, start 2.6, rate lr", "grad"),
+    ],
+    ids=["unknown_pattern", "missing_slot", "unknown_slot", "slot_type"],
+)
+def test_a_bad_use_is_a_problem_on_its_line(use: str, word: str) -> None:
+    problems = CARDS.expand(script(BAD_USE.format(use=use)))
+    assert isinstance(problems, list)
+    assert all(isinstance(problem, Problem) for problem in problems)
+    first = problems[0]
+    assert first.line == 4
+    assert first.column == 1
+    assert word in first.message
+    assert first.example == CARDS.patterns["curve_descent"].example
+
+
+def test_a_created_name_that_collides_is_a_problem() -> None:
+    text = DESCENT.replace("step 1:", "d_p = point on f at 1\nstep 1:", 1)
+    problems = CARDS.expand(script(text))
+    assert isinstance(problems, list)
+    assert "d_p" in problems[0].message
+    assert problems[0].code == "name_collision"
+    assert problems[0].line == 5
+
+
+def test_a_stage_that_overflows_once_its_beats_expand_is_a_problem() -> None:
+    text = DESCENT.replace("arrive d then write m", "; ".join(["arrive d"] * 5))
+    problems = CARDS.expand(script(text))
+    assert isinstance(problems, list)
+    assert problems[0].line == 8
+
+
+def test_two_uses_under_one_instance_name_collide() -> None:
+    use = CARDS.patterns["curve_descent"].example
+    problems = CARDS.expand(script(DESCENT.replace("m = math", f"{use}\nm = math", 1)))
+    assert isinstance(problems, list)
+    assert problems[0].code == "name_collision"
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {"lines": ["step 1: draw f"]},
+        {"beats": {"arrive": "pop p then sweep t"}},
+        {"lines": ["curve = dial 0 range 0..1"]},
+    ],
+    ids=["line", "beat", "slot-name"],
+)
+def test_a_pattern_card_whose_template_cannot_expand_is_refused(update: dict) -> None:
+    fields = CARDS.patterns["curve_descent"].model_dump() | update
+    with pytest.raises(ValidationError):
+        PatternCard.model_validate(fields)

@@ -1,0 +1,1086 @@
+{
+  "blocks": {
+    "axes": {
+      "kind": "axes",
+      "family": "spaces",
+      "summary": "2D axes with an x range and a y range",
+      "value": null,
+      "settings": [
+        {
+          "key": "x",
+          "type": "span",
+          "required": true
+        },
+        {
+          "key": "y",
+          "type": "span",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "zoom",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": false,
+      "live_drawable": false,
+      "card": "axes: a pair of 2D axes with ticks, the space that plots, points and tangents sit on.\n\nSettings:\n- x (span, required): the x range shown, such as -3..3.\n- y (span, required): the y range shown, such as 0..9.\n- label (text): a caption for the axes.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a plot names the axes it sits on with on.\nMotions: draw strokes it in, highlight brightens it, zoom moves the camera in on it.",
+      "example": "ax = axes x -6..6 y -1.5..1.5",
+      "approved": false
+    },
+    "plot": {
+      "kind": "plot",
+      "family": "functions",
+      "summary": "the graph of a function of x on a pair of axes",
+      "value": {
+        "key": "value",
+        "type": "expr",
+        "required": true,
+        "params": [
+          "x"
+        ]
+      },
+      "settings": [
+        {
+          "key": "on",
+          "type": "ref",
+          "kinds": [
+            "axes"
+          ],
+          "required": true
+        },
+        {
+          "key": "x",
+          "type": "span"
+        },
+        {
+          "key": "color",
+          "type": "role"
+        },
+        {
+          "key": "label",
+          "type": "text"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "ghost",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "plot: the curve y = f(x) drawn on a pair of axes.\n\nValue (expr, required): the function of x in double quotes, such as \"x^2\" or \"sin(x)\". It may read dials by name, as in \"a * x^2\", and redraws when they turn.\n\nSettings:\n- on (ref to axes, required): the axes it is drawn on.\n- x (span): the part of the x range to draw; the whole axes range when left out.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n- label (text): a name written beside the curve.\n\nPoints, tangents and labels attach to a plot.\nMotions: draw strokes it in, highlight brightens it, ghost leaves a faded copy.",
+      "example": "f = plot \"sin(x)\" on ax color primary",
+      "approved": false
+    },
+    "dial": {
+      "kind": "dial",
+      "family": "control",
+      "summary": "a named number that other blocks read and motions turn",
+      "value": {
+        "key": "value",
+        "type": "number",
+        "required": true
+      },
+      "settings": [
+        {
+          "key": "range",
+          "type": "span",
+          "required": true
+        },
+        {
+          "key": "by",
+          "type": "number"
+        }
+      ],
+      "props": [],
+      "attach": null,
+      "major": false,
+      "live_drawable": false,
+      "card": "dial: a named number other blocks read, such as a learning rate, a step index or a time. A dial draws nothing.\n\nValue (number, required): its starting value, inside its range.\n\nSettings:\n- range (span, required): its lowest and highest values, such as 0.05..0.9.\n- by (number): the size of one step, so 0..7 by 1 counts whole steps.\n- live (flag): the tutor may turn it while speaking and may hand it to the learner.\n\nAnything that reads the dial follows it: a plot or iterate expression that names it, or a point at xs[k] when k is the dial.\nMotions: turn moves it to a value, walk runs it to the top of its range.",
+      "example": "h = dial 0.25 range 0.05..0.9 live",
+      "approved": false
+    },
+    "iterate": {
+      "kind": "iterate",
+      "family": "control",
+      "summary": "a list of values made by applying a rule again and again",
+      "value": null,
+      "settings": [
+        {
+          "key": "from",
+          "type": "number",
+          "required": true
+        },
+        {
+          "key": "next",
+          "type": "expr",
+          "required": true,
+          "params": [
+            "x"
+          ]
+        },
+        {
+          "key": "count",
+          "type": "number",
+          "required": true,
+          "dial": true
+        }
+      ],
+      "props": [],
+      "attach": null,
+      "major": false,
+      "live_drawable": false,
+      "card": "iterate: the list x0, x1, x2, ... made by applying a rule to the previous value, such as the steps of gradient descent. It draws nothing; a point placed at xs[k] shows one entry, picked by the dial k.\n\nSettings:\n- from (number, required): the first value x0.\n- next (expr of x, required): the rule from one value to the next, in double quotes, such as \"x - lr * 2*x\". It may read dials, and the whole list is recomputed when they turn.\n- count (number, required): how many values the list holds.\n\nAttaches to nothing. No motion applies to it; move the dial that indexes it instead.",
+      "example": "xs = iterate from 0.5 next \"cos(x)\" count 8",
+      "approved": false
+    },
+    "point": {
+      "kind": "point",
+      "family": "attached",
+      "summary": "a dot that sits on a plot at an x position",
+      "value": null,
+      "settings": [
+        {
+          "key": "on",
+          "type": "ref",
+          "kinds": [
+            "plot"
+          ],
+          "required": true
+        },
+        {
+          "key": "at",
+          "type": "expr",
+          "required": true,
+          "dial": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "color",
+          "type": "role"
+        }
+      ],
+      "props": [
+        {
+          "name": "opacity",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "ghost",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": "on",
+      "major": false,
+      "live_drawable": true,
+      "card": "point: a dot on a plot at a chosen x, so it can never drift off its curve.\n\nSettings:\n- on (ref to plot, required): the plot it sits on.\n- at (expr, required): its x position: a number, a dial, or one entry of a list such as xs[k].\n- label (text): a short label written beside the dot.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on a plot. A tangent can be drawn at a point.\nMotions: pop brings it in, highlight and pulse draw the eye, ghost leaves a faded copy where it stands.",
+      "example": "p = point on f at 0.75 label \"x = 0.75, sin(x) = 0.68\"",
+      "approved": false
+    },
+    "tangent": {
+      "kind": "tangent",
+      "family": "attached",
+      "summary": "the tangent line of a plot at a point",
+      "value": null,
+      "settings": [
+        {
+          "key": "of",
+          "type": "ref",
+          "kinds": [
+            "plot"
+          ],
+          "required": true
+        },
+        {
+          "key": "at",
+          "type": "ref",
+          "kinds": [
+            "point"
+          ],
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "color",
+          "type": "role"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "ghost",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": "of",
+      "major": false,
+      "live_drawable": false,
+      "card": "tangent: the straight line touching a plot at a point, showing its slope there. It follows the point when the point moves.\n\nSettings:\n- of (ref to plot, required): the plot it touches.\n- at (ref to point, required): the point where it touches.\n- label (text): a short label beside the line.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches of a plot, at a point on it.\nMotions: draw strokes it in, highlight brightens it, ghost leaves a faded copy.",
+      "example": "t = tangent of f at p color accent",
+      "approved": false
+    },
+    "label": {
+      "kind": "label",
+      "family": "attached",
+      "summary": "a short line of text attached to an object",
+      "value": {
+        "key": "value",
+        "type": "text",
+        "required": true
+      },
+      "settings": [
+        {
+          "key": "on",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "key": "color",
+          "type": "role"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": "on",
+      "major": false,
+      "live_drawable": true,
+      "card": "label: a short line of text pinned to another object, so it moves with it.\n\nValue (text, required): the words in double quotes, such as \"slope 0.73\".\n\nSettings:\n- on (ref, required): the object it is pinned to.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on any object.\nMotions: write writes it in, highlight and pulse draw the eye.",
+      "example": "slope = label \"slope 0.73\" on t",
+      "approved": false
+    },
+    "math": {
+      "kind": "math",
+      "family": "text",
+      "summary": "a typeset equation",
+      "value": {
+        "key": "value",
+        "type": "tex",
+        "required": true
+      },
+      "settings": [
+        {
+          "key": "color",
+          "type": "role"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": true,
+      "card": "math: a typeset equation or expression.\n\nValue (tex, required): TeX in double quotes, such as \"x_{k+1} = x_k - \\eta f'(x_k)\".\n\nSettings:\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; place it with in, below or beside.\nMotions: write writes it in, highlight and pulse draw the eye.",
+      "example": "rule = math \"\\frac{d}{dx} \\sin x = \\cos x\" in side",
+      "approved": false
+    },
+    "graph": {
+      "kind": "graph",
+      "family": "structures",
+      "summary": "nodes joined by edges, with a visited set",
+      "value": null,
+      "settings": [
+        {
+          "key": "nodes",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "edges",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "visited",
+          "value": []
+        },
+        {
+          "name": "zoom",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "graph: named nodes joined by edges, laid out automatically. It keeps the list of visited nodes, so a search can be shown node by node.\n\nSettings:\n- nodes (list, required): the node names, such as [a, b, c].\n- edges (list, required): pairs of node names, such as [(a, b), (a, c)].\n- label (text): a caption for the graph.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing. A queue usually sits below it.\nMotions: draw strokes it in, highlight brightens it, visit marks one node visited, zoom moves the camera in on it.",
+      "example": "g = graph nodes [home, shop, park, school, gym] edges [(home, shop), (shop, park), (shop, school), (school, gym)]",
+      "approved": false
+    },
+    "queue": {
+      "kind": "queue",
+      "family": "structures",
+      "summary": "a row of items that enter at the back and leave at the front",
+      "value": null,
+      "settings": [
+        {
+          "key": "items",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "items",
+          "value": [],
+          "from_setting": "items"
+        }
+      ],
+      "attach": null,
+      "major": false,
+      "live_drawable": false,
+      "card": "queue: a row of items, first in first out, such as the frontier of a breadth-first search.\n\nSettings:\n- items (list, required): the items it starts with, front first, such as [a].\n- label (text): a caption for the queue.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing.\nMotions: draw strokes it in, highlight brightens it, enqueue adds an item at the back, dequeue removes the front item.",
+      "example": "q = queue items [home] below g",
+      "approved": false
+    },
+    "containers": {
+      "kind": "containers",
+      "family": "systems",
+      "summary": "a container that holds a level of some stock",
+      "value": null,
+      "settings": [
+        {
+          "key": "capacity",
+          "type": "number",
+          "required": true
+        },
+        {
+          "key": "level",
+          "type": "expr",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "zoom",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "containers: a container drawn with the level of what it holds, for stocks and flows such as water in a tank or money in an account.\n\nSettings:\n- capacity (number, required): the most it can hold.\n- level (expr, required): the amount it holds, from 0 to capacity, in double quotes. It may read dials, as in \"24 + 2*t\" with a time dial t, and the level follows when they turn.\n- label (text): a caption for the container.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; flows name it with into or from.\nMotions: draw strokes it in, highlight brightens it, zoom moves the camera in on it.",
+      "example": "jar = containers capacity 60 level \"24 + 2*t\" label \"beans\"",
+      "approved": false
+    },
+    "flow": {
+      "kind": "flow",
+      "family": "systems",
+      "summary": "an arrow carrying a rate into or out of a container",
+      "value": null,
+      "settings": [
+        {
+          "key": "into",
+          "type": "ref",
+          "kinds": [
+            "containers"
+          ]
+        },
+        {
+          "key": "from",
+          "type": "ref",
+          "kinds": [
+            "containers"
+          ]
+        },
+        {
+          "key": "rate",
+          "type": "number",
+          "required": true,
+          "dial": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": false,
+      "live_drawable": false,
+      "card": "flow: an arrow that carries a rate into a container, out of one, or from one to another.\n\nSettings:\n- into (ref to containers): the container it fills.\n- from (ref to containers): the container it drains. Give into, from, or both.\n- rate (number, required): the amount per unit of time, or a dial that sets it.\n- label (text): a caption on the arrow, such as \"6 per hour\".\n\nAttaches to nothing; it names its containers.\nMotions: draw strokes it in, highlight brightens it.",
+      "example": "fill = flow into jar rate 6 label \"6 per hour\"",
+      "approved": false
+    }
+  },
+  "motions": {
+    "draw": {
+      "verb": "draw",
+      "family": "enter",
+      "summary": "strokes a block in from nothing",
+      "applies": [
+        "axes",
+        "plot",
+        "tangent",
+        "graph",
+        "queue",
+        "containers",
+        "flow"
+      ],
+      "settings": [],
+      "moves": [
+        {
+          "target": "prop",
+          "prop": "drawn",
+          "to": 1.0
+        }
+      ],
+      "flourish": false,
+      "extra": "none",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers and flow.",
+      "example": "step 1: draw ax; draw f",
+      "approved": false
+    },
+    "write": {
+      "verb": "write",
+      "family": "enter",
+      "summary": "writes text or an equation in, glyph by glyph",
+      "applies": [
+        "math",
+        "label"
+      ],
+      "settings": [],
+      "moves": [
+        {
+          "target": "prop",
+          "prop": "drawn",
+          "to": 1.0
+        }
+      ],
+      "flourish": false,
+      "extra": "none",
+      "card": "write: writes an equation or a label in, glyph by glyph. Add over clause to fit it to the sentence it starts.\n\nApplies to math and label.",
+      "example": "step 2: write rule over clause",
+      "approved": false
+    },
+    "pop": {
+      "verb": "pop",
+      "family": "enter",
+      "summary": "brings a point in with a small pop",
+      "applies": [
+        "point"
+      ],
+      "settings": [],
+      "moves": [
+        {
+          "target": "prop",
+          "prop": "opacity",
+          "to": 1.0
+        }
+      ],
+      "flourish": false,
+      "extra": "none",
+      "card": "pop: brings a point in with a small pop.\n\nApplies to point.",
+      "example": "step 2: pop p then write rule",
+      "approved": false
+    },
+    "highlight": {
+      "verb": "highlight",
+      "family": "emphasis",
+      "summary": "brightens a block and keeps it bright",
+      "applies": [
+        "axes",
+        "plot",
+        "point",
+        "tangent",
+        "label",
+        "math",
+        "graph",
+        "queue",
+        "containers",
+        "flow"
+      ],
+      "settings": [],
+      "moves": [
+        {
+          "target": "prop",
+          "prop": "highlight",
+          "to": 1.0
+        }
+      ],
+      "flourish": false,
+      "extra": "none",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers and flow.",
+      "example": "step 2: highlight f",
+      "approved": false
+    },
+    "pulse": {
+      "verb": "pulse",
+      "family": "emphasis",
+      "summary": "a brief pulse that draws the eye and settles back",
+      "applies": [
+        "point",
+        "label",
+        "math"
+      ],
+      "settings": [],
+      "moves": [],
+      "flourish": true,
+      "extra": "none",
+      "card": "pulse: a brief swell that draws the eye and settles back exactly where it started, so it changes nothing that stays on screen.\n\nApplies to point, label and math.",
+      "example": "step 2: pulse p",
+      "approved": false
+    },
+    "walk": {
+      "verb": "walk",
+      "family": "change",
+      "summary": "runs a dial step by step to the top of its range",
+      "applies": [
+        "dial"
+      ],
+      "settings": [],
+      "moves": [
+        {
+          "target": "dial",
+          "to": "high"
+        }
+      ],
+      "flourish": false,
+      "extra": "none",
+      "card": "walk: runs a dial from where it stands to the top of its range, one step at a time, and everything that reads the dial follows. Add over clause to fit it to the sentence it starts.\n\nApplies to dial.",
+      "example": "step 3: walk k over clause",
+      "approved": false
+    },
+    "turn": {
+      "verb": "turn",
+      "family": "change",
+      "summary": "turns a dial smoothly to a value",
+      "applies": [
+        "dial"
+      ],
+      "settings": [
+        {
+          "key": "to",
+          "type": "number",
+          "required": true
+        }
+      ],
+      "moves": [
+        {
+          "target": "dial",
+          "to": "setting"
+        }
+      ],
+      "flourish": false,
+      "extra": "none",
+      "card": "turn: turns a dial smoothly to a value inside its range, and everything that reads the dial follows. Add over clause to fit it to the sentence it starts.\n\nSettings:\n- to (number, required): the value it ends at.\n\nApplies to dial.",
+      "example": "step 3: turn h to 0.6 over clause",
+      "approved": false
+    },
+    "visit": {
+      "verb": "visit",
+      "family": "change",
+      "summary": "marks one node of a graph visited",
+      "applies": [
+        "graph"
+      ],
+      "settings": [],
+      "moves": [
+        {
+          "target": "prop",
+          "prop": "visited",
+          "to": "append"
+        }
+      ],
+      "flourish": false,
+      "extra": "node",
+      "card": "visit: marks one node of a graph visited; it stays marked. The second target is the node name, as in visit g, shop.\n\nApplies to graph.",
+      "example": "step 2: visit g, shop",
+      "approved": false
+    },
+    "enqueue": {
+      "verb": "enqueue",
+      "family": "change",
+      "summary": "adds an item at the back of a queue",
+      "applies": [
+        "queue"
+      ],
+      "settings": [],
+      "moves": [
+        {
+          "target": "prop",
+          "prop": "items",
+          "to": "append"
+        }
+      ],
+      "flourish": false,
+      "extra": "item",
+      "card": "enqueue: adds an item at the back of a queue. The second target is the item, as in enqueue q, shop.\n\nApplies to queue.",
+      "example": "step 2: enqueue q, shop",
+      "approved": false
+    },
+    "dequeue": {
+      "verb": "dequeue",
+      "family": "change",
+      "summary": "removes the front item of a queue",
+      "applies": [
+        "queue"
+      ],
+      "settings": [],
+      "moves": [
+        {
+          "target": "prop",
+          "prop": "items",
+          "to": "drop_first"
+        }
+      ],
+      "flourish": false,
+      "extra": "none",
+      "card": "dequeue: removes the item at the front of a queue.\n\nApplies to queue.",
+      "example": "step 2: dequeue q then enqueue q, park",
+      "approved": false
+    },
+    "zoom": {
+      "verb": "zoom",
+      "family": "camera",
+      "summary": "moves the camera in on a block",
+      "applies": [
+        "axes",
+        "graph",
+        "containers"
+      ],
+      "settings": [],
+      "moves": [
+        {
+          "target": "prop",
+          "prop": "zoom",
+          "to": 1.0
+        }
+      ],
+      "flourish": false,
+      "extra": "none",
+      "card": "zoom: moves the camera in until the block fills the view, and it stays there. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, graph and containers.",
+      "example": "step 3: zoom ax over clause",
+      "approved": false
+    },
+    "ghost": {
+      "verb": "ghost",
+      "family": "compare",
+      "summary": "leaves a faded copy of a block where it stands",
+      "applies": [
+        "point",
+        "plot",
+        "tangent"
+      ],
+      "settings": [],
+      "moves": [
+        {
+          "target": "prop",
+          "prop": "ghost",
+          "to": 1.0
+        }
+      ],
+      "flourish": false,
+      "extra": "none",
+      "card": "ghost: leaves a faded copy of a block where it stands now, so the next change can be compared with it.\n\nApplies to point, plot and tangent.",
+      "example": "step 3: ghost p then turn h to 0.6",
+      "approved": false
+    }
+  },
+  "patterns": {
+    "curve_descent": {
+      "name": "curve_descent",
+      "summary": "a point stepping down a curve by a rate, with its tangent",
+      "slots": [
+        {
+          "key": "curve",
+          "type": "ref",
+          "kinds": [
+            "plot"
+          ],
+          "required": true
+        },
+        {
+          "key": "grad",
+          "type": "expr",
+          "required": true,
+          "params": [
+            "x"
+          ]
+        },
+        {
+          "key": "start",
+          "type": "number",
+          "required": true
+        },
+        {
+          "key": "rate",
+          "type": "ref",
+          "kinds": [
+            "dial"
+          ],
+          "required": true
+        }
+      ],
+      "lines": [
+        "xs = iterate from start next \"x - rate * grad\" count 8",
+        "k = dial 0 range 0..7 by 1",
+        "p = point on curve at xs[k]",
+        "t = tangent of curve at p color accent"
+      ],
+      "beats": {
+        "arrive": "pop p; draw t",
+        "descend": "walk k"
+      },
+      "card": "curve_descent: a point that steps down a curve by gradient descent, with the tangent showing the slope at each step.\n\nSlots:\n- curve (ref to plot, required): the curve to descend.\n- grad (expr of x, required): the curve's derivative in double quotes, such as \"2*x\" for \"x^2\".\n- start (number, required): the x it starts from.\n- rate (ref to dial, required): the step size dial; turning it reshapes the path.\n\nUsed as d, it creates d_xs (the 8 iterates), d_k (the step dial, 0 to 7), d_p (the point at d_xs[d_k]) and d_t (the tangent at d_p). Steps may name these.\n\nBeats: arrive d pops the point in and draws the tangent; descend d walks the point down the steps, best with over clause.",
+      "example": "use pattern curve_descent as d with curve f, grad \"cos(x)\", start 0.75, rate h",
+      "approved": false
+    },
+    "graph_search": {
+      "name": "graph_search",
+      "summary": "a breadth-first search over a graph with its queue below",
+      "slots": [
+        {
+          "key": "graph",
+          "type": "ref",
+          "kinds": [
+            "graph"
+          ],
+          "required": true
+        },
+        {
+          "key": "start",
+          "type": "ref",
+          "required": true
+        }
+      ],
+      "lines": [
+        "q = queue items [start] below graph"
+      ],
+      "beats": {
+        "arrive": "draw q",
+        "begin": "visit graph, start; dequeue q"
+      },
+      "card": "graph_search: the frontier queue of a breadth-first search, set below its graph and holding the start node.\n\nSlots:\n- graph (ref to graph, required): the graph to search.\n- start (ref, required): the node the search starts from.\n\nUsed as s, it creates s_q, the queue. Steps then visit, enqueue and dequeue as the search runs, as in visit g, shop; enqueue s_q, park.\n\nBeats: arrive s draws the queue; begin s visits the start node and takes it off the queue.",
+      "example": "use pattern graph_search as s with graph g, start home",
+      "approved": false
+    },
+    "stocks_and_flows": {
+      "name": "stocks_and_flows",
+      "summary": "a container filled by one flow and drained by another over time",
+      "slots": [
+        {
+          "key": "capacity",
+          "type": "number",
+          "required": true
+        },
+        {
+          "key": "start",
+          "type": "number",
+          "required": true
+        },
+        {
+          "key": "inflow",
+          "type": "number",
+          "required": true
+        },
+        {
+          "key": "outflow",
+          "type": "number",
+          "required": true
+        }
+      ],
+      "lines": [
+        "t = dial 0 range 0..10 by 1 live",
+        "jar = containers capacity capacity level \"start + (inflow - outflow) * t\"",
+        "fill = flow into jar rate inflow",
+        "drain = flow from jar rate outflow"
+      ],
+      "beats": {
+        "arrive": "draw jar; draw fill; draw drain",
+        "run": "walk t"
+      },
+      "card": "stocks_and_flows: a container with an inflow and an outflow, and a time dial that runs its level forward.\n\nSlots:\n- capacity (number, required): the most the container holds.\n- start (number, required): the level at time 0.\n- inflow (number, required): the amount in per unit of time.\n- outflow (number, required): the amount out per unit of time.\nChoose numbers that keep the level between 0 and capacity for times 0 to 10.\n\nUsed as w, it creates w_t (the live time dial, 0 to 10), w_jar, w_fill and w_drain. The tutor can turn w_t while speaking.\n\nBeats: arrive w draws the container and both flows; run w walks time forward, best with over clause.",
+      "example": "use pattern stocks_and_flows as w with capacity 60, start 24, inflow 8, outflow 6",
+      "approved": false
+    }
+  }
+}
