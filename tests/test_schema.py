@@ -134,6 +134,8 @@ def test_scene_data_round_trips_through_json() -> None:
         {"dials": [LR, LR, DRAWN]},
         {"objects": [PLOT.model_copy(update={"region": "side"})]},
         {"objects": [PLOT.model_copy(update={"props": ["f.drawn", "f.shown"]})]},
+        {"objects": [PLOT, PLOT]},
+        {"dials": [LR, DRAWN.model_copy(update={"owner": "g"})]},
         {"keep": ["g"]},
         {"steps": [SceneStep(n=2, stages=[[draw("f", "f.drawn")]])]},
         {"format": "motion/2"},
@@ -142,6 +144,12 @@ def test_scene_data_round_trips_through_json() -> None:
 def test_scene_data_refuses_what_does_not_add_up(changes: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         scene(**changes)
+
+
+@pytest.mark.parametrize("props", [["g.drawn"], ["f.drawn", "f.drawn"]])
+def test_an_object_refuses_a_prop_it_does_not_own_or_lists_twice(props: list[str]) -> None:
+    with pytest.raises(ValidationError):
+        SceneObject(name="f", kind="plot", region="stage", settings={}, props=props, major=True)
 
 
 @pytest.mark.parametrize(
