@@ -1,22 +1,25 @@
 import { compileScene } from "./compile.mjs";
 import { easer } from "./ease.mjs";
-import { createGlyphCache } from "./glyphs.mjs";
+import { canonical, createGlyphCache } from "./glyphs.mjs";
+import { labelInputs, mixLabels } from "./labels.mjs";
 import { layoutScene, mixLayout } from "./layout.mjs";
 import { layoutReport } from "./report.mjs";
 import { createBook } from "./state.mjs";
 
 const BLANK = { board: "full", objects: [] };
+const EM = 1000;
 
 function key(sceneId, version) {
   return `${version}:${sceneId}`;
 }
 
-export function createRuntime({ surface, clock, typeset, theme, measure }) {
+export function createRuntime({ surface, clock, typeset, theme, measure, labels }) {
   const curve = easer(theme);
   const manual = typeof clock.advance === "function";
   const scenes = new Map();
   const glyphs = createGlyphCache(typeset);
   const listeners = [];
+  const solutions = new Map();
   let least = 1;
   let weight = 1;
   let running = 0;
@@ -79,18 +82,32 @@ export function createRuntime({ surface, clock, typeset, theme, measure }) {
     return live;
   }
 
+  function extent(text) {
+    const result = glyphs.get({ label: text });
+    if (Object.hasOwn(result, "error")) return null;
+    const size = theme.text.body;
+    return { size, w: (result.width * size) / EM, h: ((result.height + result.depth) * size) / EM };
+  }
+
+  function solved(scene, values, live, { items, obstacles }) {
+    if (items.length === 0) return [];
+    const position = scene === null ? null : key(scene.compiled.scene_id, scene.compiled.version);
+    const endpoint = canonical([position, values, live]);
+    if (!solutions.has(endpoint)) solutions.set(endpoint, labels.solve(items, obstacles));
+    return solutions.get(endpoint);
+  }
+
   function laidOut(scene, values, live) {
-    return layoutScene({
-      scene: scene === null ? BLANK : scene.data,
-      values: lists(values, scene),
-      live,
-      theme,
-      measure,
-    });
+    const data = scene === null ? BLANK : scene.data;
+    const layout = layoutScene({ scene: data, values: lists(values, scene), live, theme, measure });
+    const inputs = labelInputs({ scene: data, live, layout, extent });
+    return { ...layout, labels: solved(scene, values, live, inputs) };
   }
 
   function shown(now) {
-    return now.settled ? end : mixLayout(start, end, now.weight);
+    if (now.settled) return end;
+    const layout = mixLayout(start, end, now.weight);
+    return { ...layout, labels: mixLabels(start.labels, end.labels, now.weight, layout.objects) };
   }
 
   function report(failed = null) {
@@ -148,9 +165,11 @@ export function createRuntime({ surface, clock, typeset, theme, measure }) {
   function fireScene(scene, stamp, command) {
     const result = compileScene(scene, theme);
     if (!result.ok) return dropped("invalid");
-    const typed = Object.values(result.objects)
-      .filter((object) => object.kind === "math")
-      .map((object) => glyphs.get(object.settings.value.tree));
+    const typed = Object.values(result.objects).flatMap((object) => {
+      if (object.kind === "math") return [glyphs.get(object.settings.value.tree)];
+      const text = object.kind === "label" ? object.settings.value : object.settings.label;
+      return text === undefined ? [] : [glyphs.get({ label: text.text })];
+    });
     if (typed.some((each) => Object.hasOwn(each, "error"))) return dropped("invalid");
     return fire(stamp, { ...command(result.compiled), entry: result }, () =>
       scenes.set(key(scene.scene_id, scene.version), result),

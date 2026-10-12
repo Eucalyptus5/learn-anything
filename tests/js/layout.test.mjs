@@ -248,7 +248,7 @@ test("a 3D region lays out like any region", () => {
     progress: 1,
     settled: true,
     dials: { "globe.opacity": 1, "globe.drawn": 1 },
-    layout,
+    layout: { ...layout, labels: [] },
     blank: false,
     failed: null,
   });

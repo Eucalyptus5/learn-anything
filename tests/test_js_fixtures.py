@@ -51,6 +51,15 @@ eq = math "a^2 + b^2 = c^2"
 step 1: draw ax, g, q
 step 2: write eq
 """,
+    "labels": """ax = axes x 0..4 y 0..4
+f = plot "x^2 / 4" on ax
+a = point on f at 1.9 label "a"
+b = point on f at 2 label "b"
+c = point on f at 2.1 label "c"
+t = tangent of f at b label "slope"
+step 1: draw ax, f; pop a, b, c
+step 2: draw t
+""",
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -80,6 +89,7 @@ EXPECTED: dict[str, dict[str, object]] = {
         "fadeIn": ["t1"],
     },
     "layout": {"order": ["ax", "g", "q", "eq"]},
+    "labels": {"owners": ["a", "b", "c", "t"]},
 }
 
 
