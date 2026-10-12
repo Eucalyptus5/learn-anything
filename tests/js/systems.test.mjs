@@ -109,12 +109,16 @@ test("a container's level is a recipe over dials and never leaves its container"
     assert.ok(inside(fill.points, outline));
     const top = Math.min(...fill.points.map(([, y]) => y));
     const level = report.dials["w_jar.level"];
-    const env = { w_t: report.dials.w_t };
-    const expected = evaluate(JAR.level.tree, env, new Budget(THEME.caps.work));
-    assert.ok(Math.abs(level - expected) <= 1e-9 * Math.abs(expected));
+    const half = 5e-4;
+    const recipe = (w_t) => evaluate(JAR.level.tree, { w_t }, new Budget(THEME.caps.work));
+    const [low, high] = [recipe(report.dials.w_t - half), recipe(report.dials.w_t + half)].sort(
+      (a, b) => a - b,
+    );
+    assert.ok(level >= low - half - 1e-9 && level <= high + half + 1e-9, `${level}`);
     const share = (outline.y + outline.h - top) / outline.h;
     const wanted = level / JAR.capacity.value;
-    assert.ok(Math.abs(share - wanted) <= 1e-9 * wanted, `${share} against ${wanted}`);
+    const slack = (half + 1e-9) / JAR.capacity.value;
+    assert.ok(Math.abs(share - wanted) <= slack, `${share} against ${wanted}`);
     levels.add(level);
   });
   assert.ok(reports.length > 10);

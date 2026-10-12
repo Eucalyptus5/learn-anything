@@ -21,6 +21,7 @@ const D3 = classic("d3.min.js", "d3");
 const TYPESET = createTypeset(await mathjax());
 const FRAME = 1000 / 30;
 const SETTLE = 3000;
+const ROUNDED = 1e-3;
 const OBJECTS = Object.fromEntries(DESCENT.scene.objects.map((object) => [object.name, object]));
 const F = OBJECTS.f.settings.value.tree;
 
@@ -111,6 +112,10 @@ function slopeAt(x) {
   return (f(x + h) - f(x - h)) / (2 * h);
 }
 
+function rounded(list) {
+  return list.map((x) => Math.round(x * 1000) / 1000);
+}
+
 function lists(lr) {
   const { from, next, count } = OBJECTS.xs.settings;
   return iterate(from.value, next.tree, count.value, { lr, k: 0 }, new Budget(THEME.caps.work));
@@ -137,8 +142,8 @@ test("axes draw their spans and ticks inside their region", () => {
     [xs, x],
     [ys, y],
   ]) {
-    assert.ok(Math.abs(Math.min(...ends) - span.low) <= 1e-9);
-    assert.ok(Math.abs(Math.max(...ends) - span.high) <= 1e-9);
+    assert.ok(Math.abs(Math.min(...ends) - span.low) <= ROUNDED, `${Math.min(...ends)}`);
+    assert.ok(Math.abs(Math.max(...ends) - span.high) <= ROUNDED, `${Math.max(...ends)}`);
   }
 });
 
@@ -154,9 +159,9 @@ test("every vertex of the plot satisfies y = f(x) and nothing leaves the axes", 
   for (const vertex of vertices) {
     const [x, y] = units(frame, vertex);
     const expected = f(x);
-    assert.ok(Math.abs(y - expected) <= 1e-9 * Math.max(1, Math.abs(expected)), `${x}: ${y}`);
+    assert.ok(Math.abs(y - expected) <= ROUNDED * Math.max(1, Math.abs(expected)), `${x}: ${y}`);
   }
-  within(vertices, boxOf(report, "ax"));
+  within(vertices, boxOf(report, "ax"), ROUNDED);
   for (const [, record] of pieces) assert.equal(record.progress, 1);
   const curve = report.positions.curves.f;
   assert.ok(curve.length >= 2 && curve.length <= 64);
@@ -202,13 +207,21 @@ test("a tangent passes through its point with the curve's slope", () => {
 test("an iterate list follows the dials it reads", () => {
   const { clock, runtime } = mount();
   const before = shown(runtime, clock, 4);
-  assert.deepEqual(before.dials.xs, lists(0.1));
+  assert.deepEqual(before.dials.xs, rounded(lists(0.1)));
   const turned = DESCENT.expected.turned;
   const reports = played(runtime, clock, runtime.set("lr", turned));
   assert.ok(reports.length > 10);
-  for (const report of reports) assert.deepEqual(report.dials.xs, lists(report.dials.lr));
+  const half = ROUNDED / 2;
+  for (const report of reports) {
+    const [low, high] = [lists(report.dials.lr - half), lists(report.dials.lr + half)];
+    assert.equal(report.dials.xs.length, low.length);
+    report.dials.xs.forEach((x, i) => {
+      const [a, b] = [Math.min(low[i], high[i]) - half, Math.max(low[i], high[i]) + half];
+      assert.ok(x >= a - 1e-9 && x <= b + 1e-9, `${x} is outside ${a}..${b}`);
+    });
+  }
   assert.equal(reports.at(-1).dials.lr, turned);
-  assert.deepEqual(reports.at(-1).dials.xs, lists(turned));
+  assert.deepEqual(reports.at(-1).dials.xs, rounded(lists(turned)));
   assert.notDeepEqual(reports.at(-1).dials.xs, before.dials.xs);
   const jump = THEME.spacing[3];
   const placed = (report) => [
@@ -231,7 +244,7 @@ test("a math block lays its glyphs inside its box", () => {
   assert.equal(glyphs.length, TYPESET(OBJECTS.rule.settings.value.tree).glyphs.length);
   for (const [, record] of glyphs) {
     assert.equal(record.kind, "glyph");
-    within(inked(record), boxOf(report, "rule"));
+    within(inked(record), boxOf(report, "rule"), ROUNDED);
   }
 });
 
@@ -280,13 +293,13 @@ test("a label sits on its subject's preferred side and moves with it", () => {
   const [[walk]] = DESCENT.scene.steps[3].stages;
   const curve = easer(THEME);
   const [start, end] = [offset(before), offset(after)];
-  for (const report of reports) {
-    const t = report.settled ? 1 : curve(walk.ease, report.progress);
+  reports.forEach((report, n) => {
+    const t = curve(walk.ease, Math.min((n * FRAME) / (walk.duration_s * 1000), 1));
     const now = offset(report);
-    assert.ok(Math.abs(now.x - (start.x + (end.x - start.x) * t)) <= 1e-9);
-    assert.ok(Math.abs(now.y - (start.y + (end.y - start.y) * t)) <= 1e-9);
+    assert.ok(Math.abs(now.x - (start.x + (end.x - start.x) * t)) <= 2 * ROUNDED);
+    assert.ok(Math.abs(now.y - (start.y + (end.y - start.y) * t)) <= 2 * ROUNDED);
     assert.equal(label(report).owner, "t");
-  }
+  });
 });
 
 function highlighted(names) {

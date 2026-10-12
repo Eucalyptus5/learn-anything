@@ -63,8 +63,9 @@ function offset(report, owner) {
   };
 }
 
-function close(actual, expected) {
-  assert.ok(Math.abs(actual - expected) <= 1e-9, `${actual} is not ${expected}`);
+function along(actual, start, end, [low, high]) {
+  const [a, b] = [start + (end - start) * low, start + (end - start) * high].sort((x, y) => x - y);
+  assert.ok(actual >= a - 1e-3 && actual <= b + 1e-3, `${actual} is outside ${a}..${b}`);
 }
 
 test("a label starts on its preferred side and moves only when it collides", () => {
@@ -183,14 +184,17 @@ test("labels are solved once per endpoint and interpolated between", () => {
   const middle = frames.find((report) => report.progress >= 0.5);
   assert.equal(middle.settled, false);
   const [[draw]] = LABELS.scene.steps[0].stages;
-  const t = easer(THEME)(draw.ease, middle.progress);
+  const curve = easer(THEME);
+  const t = [middle.progress - 5e-4, middle.progress + 5e-4].map((p) =>
+    curve(draw.ease, Math.min(Math.max(p, 0), 1)),
+  );
   const owners = LABELS.expected.owners;
   assert.ok(owners.some((owner) => offset(before, owner).x !== offset(after, owner).x));
   for (const owner of owners) {
     const start = offset(before, owner);
     const end = offset(after, owner);
     const now = offset(middle, owner);
-    close(now.x, start.x + (end.x - start.x) * t);
-    close(now.y, start.y + (end.y - start.y) * t);
+    along(now.x, start.x, end.x, t);
+    along(now.y, start.y, end.y, t);
   }
 });

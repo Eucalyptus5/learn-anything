@@ -86,16 +86,32 @@ function crowded(extent, area, inset) {
   );
 }
 
+function overlaps(a, b, clearance) {
+  return (
+    a.x < right(b) + clearance &&
+    b.x < right(a) + clearance &&
+    a.y < bottom(b) + clearance &&
+    b.y < bottom(a) + clearance
+  );
+}
+
+function flowing(object, boxes, homes, reach) {
+  const source = boxes.get(named(object, "from"));
+  const target = boxes.get(named(object, "into"));
+  if (source === undefined && target === undefined) return;
+  homes.set(object.name, homes.get(named(object, target === undefined ? "from" : "into")));
+  boxes.set(object.name, spanning(...flowEnds(source, target, reach)));
+}
+
 export function layoutScene({ scene, values, live, theme, measure }) {
   const regions = regionBoxes(scene.board, theme);
   const areas = new Map(regions.map(({ name, box }) => [name, box]));
   const additions = Object.entries(live).map(([name, addition]) => ({
     ...addition,
     name,
-    region: areas.has(addition.region) ? addition.region : regions[0].name,
     settings: addition.settings ?? {},
   }));
-  const objects = [...scene.objects, ...additions];
+  const objects = scene.objects;
   const [, inset, gap, pad, reach] = theme.spacing;
   const inflows = new Set(
     objects
@@ -103,7 +119,7 @@ export function layoutScene({ scene, values, live, theme, measure }) {
       .map((object) => named(object, "into")),
   );
   const sizes = new Map(
-    objects
+    [...objects, ...additions]
       .filter((object) => !UNPLACED.has(object.kind))
       .map((object) => [object.name, { ...measure(object, values) }]),
   );
@@ -135,11 +151,7 @@ export function layoutScene({ scene, values, live, theme, measure }) {
 
     function place(object) {
       if (object.kind === "flow") {
-        const source = boxes.get(named(object, "from"));
-        const target = boxes.get(named(object, "into"));
-        if (source === undefined && target === undefined) return;
-        homes.set(object.name, homes.get(named(object, target === undefined ? "from" : "into")));
-        boxes.set(object.name, spanning(...flowEnds(source, target, reach)));
+        flowing(object, boxes, homes, reach);
         return;
       }
       const subject = Object.hasOwn(SUBJECT, object.kind)
@@ -197,7 +209,53 @@ export function layoutScene({ scene, values, live, theme, measure }) {
   }
 
   const { boxes, homes } = arrange();
-  const placed = objects.filter((object) => boxes.has(object.name));
+
+  // A live drawing takes only free space at its natural size, and the camera would shrink a region
+  // whose content plus its padding outgrew it, so a spot counts as free only while that still fits.
+  function vacancy(size) {
+    const taken = [...boxes.values()];
+    for (const { name, box: area } of regions) {
+      const extent = [...boxes].filter(([each]) => homes.get(each) === name).map(([, box]) => box);
+      for (let y = area.y + inset; y + size.h <= bottom(area) - inset; y += gap) {
+        for (let x = area.x + inset; x + size.w <= right(area) - inset; x += gap) {
+          const box = { x, y, w: size.w, h: size.h };
+          if (taken.some((other) => overlaps(box, other, gap))) continue;
+          const content = union([...extent, box]);
+          if (content.w + 2 * pad <= area.w && content.h + 2 * pad <= area.h) {
+            return { region: name, box };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  let unplaced = null;
+  for (const object of additions) {
+    if (UNPLACED.has(object.kind)) continue;
+    if (object.kind === "flow") {
+      flowing(object, boxes, homes, reach);
+      continue;
+    }
+    const subject = Object.hasOwn(SUBJECT, object.kind)
+      ? named(object, SUBJECT[object.kind])
+      : null;
+    if (boxes.has(subject)) {
+      boxes.set(object.name, { ...boxes.get(subject) });
+      homes.set(object.name, homes.get(subject));
+      continue;
+    }
+    const spot = vacancy(sizes.get(object.name));
+    if (spot === null) {
+      const names = regions.map(({ name }) => name).join(", ");
+      unplaced = `layout: no room for ${object.name} in ${names}`.slice(0, FAILED_MAX);
+      break;
+    }
+    boxes.set(object.name, spot.box);
+    homes.set(object.name, spot.region);
+  }
+
+  const placed = [...objects, ...additions].filter((object) => boxes.has(object.name));
   const texts = [];
   const reported = regions.map(({ name, box: area }) => {
     const members = placed.filter((object) => homes.get(object.name) === name);
@@ -228,6 +286,7 @@ export function layoutScene({ scene, values, live, theme, measure }) {
     regions: reported,
     texts,
     ...legibility(texts, theme),
+    unplaced,
   };
 }
 

@@ -25,6 +25,7 @@ const ZOOM = read("./fixtures/scenes/zoom.json");
 const D3 = classic("d3.min.js", "d3");
 const FRAME = 1000 / 30;
 const PAD = THEME.spacing[3];
+const ROUNDED = 1e-3;
 const STAGE = THEME.boards.full.stage;
 const FITTING = { w: (STAGE.w - 2 * PAD) / 2, h: (STAGE.h - 2 * PAD) / 2, texts: [24] };
 
@@ -56,8 +57,8 @@ function inside(box, region) {
   );
 }
 
-function close(actual, expected) {
-  assert.ok(Math.abs(actual - expected) <= 1e-9, `${actual} is not ${expected}`);
+function close(actual, expected, tolerance = 1e-9) {
+  assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} is not ${expected}`);
 }
 
 test("the camera frames every active object inside the region", () => {
@@ -89,8 +90,8 @@ test("the camera frames every active object inside the region", () => {
   }).objects.find((object) => object.name === "ax").box;
   const { ax, f } = boxes(crowded);
   assert.ok(ax.h < natural.h && ax.w < natural.w, JSON.stringify([ax, natural]));
-  close(ax.w / ax.h, natural.w / natural.h);
-  close(ax.h + 2 * PAD * (ax.h / natural.h), STAGE.h);
+  close(ax.w / ax.h, natural.w / natural.h, ROUNDED);
+  close(ax.h + 2 * PAD * (ax.h / natural.h), STAGE.h, ROUNDED);
   assert.ok(inside(ax, STAGE), JSON.stringify(ax));
   assert.deepEqual(f, ax);
 });
@@ -109,20 +110,21 @@ test("the camera is computed per endpoint and interpolated", () => {
   const after = boxes(last).ax;
   assert.deepEqual(after, boxes(mount({ axes: FITTING }).runtime.show(2).report).ax);
 
-  const middle = frames.find((report) => report.progress >= 0.5);
+  const at = frames.findIndex((report) => report.progress >= 0.5);
+  const middle = frames[at];
   assert.equal(middle.settled, false);
   const [[zoom]] = ZOOM.scene.steps[1].stages;
-  const t = easer(THEME)(zoom.ease, middle.progress);
+  const t = easer(THEME)(zoom.ease, ((at + 1) * FRAME) / (zoom.duration_s * 1000));
   const now = boxes(middle).ax;
   for (const key of ["x", "y", "w", "h"]) {
     assert.notEqual(before[key], after[key]);
-    close(now[key], before[key] + (after[key] - before[key]) * t);
+    close(now[key], before[key] + (after[key] - before[key]) * t, ROUNDED);
   }
 
-  close(after.x, STAGE.x + PAD);
-  close(after.y, STAGE.y + PAD);
-  close(after.w, STAGE.w - 2 * PAD);
-  close(after.h, STAGE.h - 2 * PAD);
+  close(after.x, STAGE.x + PAD, ROUNDED);
+  close(after.y, STAGE.y + PAD, ROUNDED);
+  close(after.w, STAGE.w - 2 * PAD, ROUNDED);
+  close(after.h, STAGE.h - 2 * PAD, ROUNDED);
   const [label] = last.labels;
   assert.equal(label.owner, "f");
   assert.ok(label.box.y + label.box.h <= boxes(last).f.y, JSON.stringify(label.box));
@@ -133,7 +135,7 @@ test("the camera's scale counts toward the smallest text and can fail the layout
   assert.equal(legible.outcome, "fired", JSON.stringify(legible.report));
   const scale = boxes(legible.report).ax.h / 740;
   assert.ok(scale < 1, `${scale}`);
-  close(legible.report.smallest_text, 27 * scale);
+  close(legible.report.smallest_text, 27 * scale, ROUNDED);
 
   const result = mount({ axes: { w: 1400, h: 740, texts: [25] } }).runtime.show(1);
   assert.equal(result.outcome, "failed");

@@ -107,13 +107,17 @@ export function resample(points, count) {
   return out;
 }
 
+function blend(from, to, t) {
+  const count = Math.max(from.length, to.length);
+  const a = resample(from, count);
+  const b = resample(to, count);
+  return a.map((point, i) => point.map((value, k) => lerp(value, b[i][k], t)));
+}
+
 export function morphStroke(from, to, t) {
-  const count = Math.max(from.points.length, to.points.length);
-  const a = resample(from.points, count);
-  const b = resample(to.points, count);
   return {
     ...to,
-    points: a.map((point, i) => point.map((value, k) => lerp(value, b[i][k], t))),
+    points: blend(from.points, to.points, t),
     opacity: lerp(from.opacity, to.opacity, t),
     progress: lerp(from.progress, to.progress, t),
   };
@@ -151,6 +155,7 @@ export function morphMath(from, to, t) {
   for (const [source, target] of moves) {
     const olds = before(source);
     after(target).forEach((glyph, i) => {
+      if (i >= olds.length) return;
       const old = olds[i].record;
       moved.add(olds[i].id);
       placed.add(glyph.id);
@@ -173,6 +178,58 @@ export function morphMath(from, to, t) {
   }
   for (const { id, record } of to.records) {
     if (!placed.has(id)) out.push({ id, record: { ...record, opacity: record.opacity * t } });
+  }
+  return out;
+}
+
+function faded(record, t) {
+  return { ...record, opacity: record.opacity * t };
+}
+
+function morphRecord(from, to, t) {
+  if (from.kind !== to.kind) return faded(to, t);
+  if (to.kind === "stroke") return morphStroke(from, to, t);
+  const opacity = lerp(from.opacity, to.opacity, t);
+  if (to.kind === "fill") return { ...to, points: blend(from.points, to.points, t), opacity };
+  if (to.kind === "dot") {
+    return { ...to, at: to.at.map((value, k) => lerp(from.at[k], value, t)), opacity };
+  }
+  if (to.kind === "glyph") {
+    const at = { x: lerp(from.x, to.x, t), y: lerp(from.y, to.y, t) };
+    return { ...to, ...at, scale: lerp(from.scale, to.scale, t), opacity };
+  }
+  return faded(to, t);
+}
+
+function ownerOf(id) {
+  return id.slice(0, id.indexOf(":"));
+}
+
+// An object that leaves takes ids no name can start with, so its fading copy never shares an id
+// with the new scene's object of the same name; a kept object keeps its own ids throughout.
+export function morphScene(from, to, t, { kept, maths }) {
+  const lettered = (id) => maths.has(ownerOf(id)) && id.startsWith(`${ownerOf(id)}:g:`);
+  const before = new Map(from.map(({ id, record }) => [id, record]));
+  const after = new Set(to.map(({ id }) => id));
+  const out = [];
+  for (const { id, record } of from) {
+    if (!kept.has(ownerOf(id))) out.push({ id: `~${id}`, record: faded(record, 1 - t) });
+    else if (!after.has(id) && !lettered(id)) out.push({ id, record: faded(record, 1 - t) });
+  }
+  for (const [name, [source, target]] of maths) {
+    const glyphs = (records) => records.filter(({ id }) => id.startsWith(`${name}:g:`));
+    out.push(
+      ...morphMath(
+        { tree: source, records: glyphs(from) },
+        { tree: target, records: glyphs(to) },
+        t,
+      ),
+    );
+  }
+  for (const { id, record } of to) {
+    if (lettered(id)) continue;
+    const morphed = kept.has(ownerOf(id)) && before.has(id);
+    out.push({ id, record: morphed ? morphRecord(before.get(id), record, t) : faded(record, t) });
   }
   return out;
 }

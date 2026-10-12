@@ -134,7 +134,7 @@ test("a box moves between its endpoints by the step's eased progress", () => {
   const middle = runtime.probe();
   assert.equal(middle.settled, false);
   const eased = easer(THEME)(dequeue.ease, 0.5);
-  assert.ok(Math.abs(boxes(middle).q.w - (200 - 100 * eased)) < 1e-9, `${boxes(middle).q.w}`);
+  assert.ok(Math.abs(boxes(middle).q.w - (200 - 100 * eased)) <= 1e-3, `${boxes(middle).q.w}`);
   clock.advance(dequeue.duration_s * 1000);
   assert.equal(boxes(runtime.probe()).q.w, 100);
 });
@@ -158,10 +158,17 @@ test("a live addition is laid out under its key in the board's first region", ()
   const added = drawn.report.objects.find((object) => object.name === "g2");
   assert.equal(added.kind, "plot");
   assert.equal(added.region, "stage");
-  const lowest = Math.max(
-    ...drawn.report.objects.filter((o) => o !== added).map((o) => o.box.y + o.box.h),
-  );
-  assert.equal(added.box.y, lowest + GAP);
+  const [region] = drawn.report.regions;
+  assert.ok(inside(added.box, region.box), JSON.stringify(added.box));
+  for (const other of drawn.report.objects.filter((o) => o !== added)) {
+    const { x, y, w, h } = other.box;
+    const clear =
+      added.box.x >= x + w + GAP ||
+      x >= added.box.x + added.box.w + GAP ||
+      added.box.y >= y + h + GAP ||
+      y >= added.box.y + added.box.h + GAP;
+    assert.ok(clear, `${other.name} ${JSON.stringify([other.box, added.box])}`);
+  }
 
   const blank = mount(fixedMeasure(SIZES)).draw({ g: { kind: "plot" } });
   assert.equal(blank.outcome, "fired");

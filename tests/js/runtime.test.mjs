@@ -55,7 +55,7 @@ function dropped(result, reason) {
 }
 
 function close(actual, expected) {
-  assert.ok(Math.abs(actual - expected) <= 1e-9, `${actual} is not ${expected}`);
+  assert.ok(Math.abs(actual - expected) <= 5e-4 + 1e-9, `${actual} is not ${expected}`);
 }
 
 function near(actual, expected) {

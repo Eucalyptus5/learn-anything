@@ -7,13 +7,18 @@ import { Budget, evaluate, iterate } from "./evaluate.mjs";
 import { canonical, createGlyphCache } from "./glyphs.mjs";
 import { labelInputs, mixLabels } from "./labels.mjs";
 import { attached, layoutScene, mixLayout } from "./layout.mjs";
-import { fitDuration, scaled, swell } from "./motions.mjs";
+import { fitDuration, morphScene, scaled, swell } from "./motions.mjs";
 import { layoutReport } from "./report.mjs";
 import { createBook } from "./state.mjs";
 import { SurfaceFailure } from "./surface.mjs";
 
 const BLANK = { board: "full", objects: [] };
 const EM = 1000;
+const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
+
+function plain(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 
 function key(sceneId, version) {
   return `${version}:${sceneId}`;
@@ -61,6 +66,7 @@ export function createRuntime({
   let screen = {};
   let owed = false;
   let quiet = false;
+  let change = null;
 
   function time() {
     return (pausedAt ?? clock.now()) - pausedTotal;
@@ -118,8 +124,16 @@ export function createRuntime({
     const values = book.values();
     const at = time();
     flourishes = flourishes.filter((each) => at < each.start + each.duration_ms);
+    if (change !== null && at >= change.start + change.duration_ms) change = null;
+    const changing = change === null ? 1 : (at - change.start) / change.duration_ms;
     const still = running === 0;
-    return { values, progress: least, weight, still, settled: still && flourishes.length === 0 };
+    return {
+      values,
+      progress: Math.min(least, changing),
+      weight,
+      still,
+      settled: still && flourishes.length === 0 && change === null,
+    };
   }
 
   function current() {
@@ -220,11 +234,9 @@ export function createRuntime({
   function laidOut(scene, values, live) {
     const data = scene === null ? BLANK : scene.data;
     const dials = lists(values, scene);
-    const layout = frameLayout({
-      layout: layoutScene({ scene: data, values: dials, live, theme, measure }),
-      values: dials,
-      theme,
-    });
+    const arranged = layoutScene({ scene: data, values: dials, live, theme, measure });
+    if (arranged.unplaced !== null) return { failed: arranged.unplaced, reason: "layout" };
+    const layout = frameLayout({ layout: arranged, values: dials, theme });
     return composed(scene, values, live, layout, (placed) =>
       solved(
         scene,
@@ -239,6 +251,7 @@ export function createRuntime({
     book.fail(reason);
     owed = true;
     flourishes = [];
+    change = null;
     end = laidOut(current(), book.values(), book.live());
     dirty = true;
     return end;
@@ -290,6 +303,13 @@ export function createRuntime({
     held = next;
   }
 
+  function painted(now) {
+    const records = swollen(shown(now));
+    if (change === null) return records;
+    const p = Math.min((time() - change.start) / change.duration_ms, 1);
+    return morphScene(change.from, records, curve("default", p), change);
+  }
+
   function report(failed = null) {
     const now = sample();
     const scene = current();
@@ -319,7 +339,7 @@ export function createRuntime({
     }
     if (!owed) {
       try {
-        paint(swollen(shown(now)));
+        paint(painted(now));
       } catch (error) {
         if (!(error instanceof SurfaceFailure)) throw error;
         broken(`runtime: ${error.message}`);
@@ -327,7 +347,7 @@ export function createRuntime({
     }
     if (owed) {
       now = sample();
-      paint(swollen(shown(now)));
+      paint(painted(now));
     }
     surface.present();
     dirty = false;
@@ -363,20 +383,21 @@ export function createRuntime({
     dirty = true;
     if (result.outcome === "fired") {
       quiet = false;
-      installed();
+      installed(before);
       // Only a command that starts a motion restarts the weight at 0, so only then is the frame
       // shown before it a continuous start.
       if (sample().weight === 0) start = before;
     } else {
       owed = true;
       flourishes = [];
+      change = null;
       end = laidOut(current(), book.values(), book.live());
     }
     const failed = ["layout", "runtime"].includes(result.reason) ? failure : result.reason;
     return { ...result, report: report(failed) };
   }
 
-  function fireScene(scene, stamp, command) {
+  function fireScene(scene, stamp, command, landed = () => {}) {
     const result = compileScene(scene, theme);
     if (!result.ok) return dropped("invalid");
     const objects = Object.values(result.objects);
@@ -389,10 +410,35 @@ export function createRuntime({
     if (typed.some((each) => Object.hasOwn(each, "error"))) return dropped("invalid");
     const entry = { ...result, ghosts: ghostSources(result.data) };
     entry.check = judged(entry);
-    return fire(stamp, { ...command(result.compiled), entry }, () => {
+    return fire(stamp, { ...command(result.compiled), entry }, (before) => {
       flourishes = [];
       scenes.set(key(scene.scene_id, scene.version), entry);
+      landed(before, entry);
     });
+  }
+
+  // A transition's morph is the one motion no MotionPlan carries, so only it reads a theme
+  // duration.
+  function changed(leaving, keep) {
+    return (before, entry) => {
+      flourishes = [];
+      const old = leaving === null ? {} : leaving.objects;
+      const next = entry === null ? {} : entry.objects;
+      const both = (name) => Object.hasOwn(old, name) && Object.hasOwn(next, name);
+      const kept = new Set(keep.filter(both));
+      const maths = new Map(
+        [...kept]
+          .filter((name) => old[name].kind === "math" && next[name].kind === "math")
+          .map((name) => [name, [old[name].settings.value.tree, next[name].settings.value.tree]]),
+      );
+      change = {
+        start: time(),
+        duration_ms: theme.durations.change * 1000,
+        from: before.records,
+        kept,
+        maths,
+      };
+    };
   }
 
   const commands = {
@@ -435,18 +481,39 @@ export function createRuntime({
     hand: ({ dial }, stamp) => fire(stamp, { op: "hand", dial }),
     take: ({ dial }, stamp) => fire(stamp, { op: "take", dial }),
     draw({ additions }, stamp) {
-      const kinds = Object.values(additions).map((addition) => addition.kind);
-      if (!kinds.every((kind) => Object.hasOwn(blocks, kind))) return dropped("invalid");
+      if (!plain(additions)) return dropped("invalid");
+      const scene = current();
+      const taken = scene === null ? {} : scene.objects;
+      const drawable = Object.entries(additions).every(
+        ([name, addition]) =>
+          NAME.test(name) &&
+          !Object.hasOwn(taken, name) &&
+          plain(addition) &&
+          typeof addition.kind === "string" &&
+          Object.hasOwn(blocks, addition.kind),
+      );
+      if (!drawable) return dropped("invalid");
       return fire(stamp, { op: "draw", additions });
     },
     clear: ({ id }, stamp) => fire(stamp, { op: "clear", id }),
-    transition: (args, stamp) =>
-      fireScene(args.scene, stamp, (compiled) => ({
-        op: "transition",
-        scene_id: args.scene.scene_id,
-        scene: compiled,
-        ...(Object.hasOwn(args, "step") ? { step: args.step } : {}),
-      })),
+    transition(args, stamp) {
+      const { scene = null, keep = [] } = args;
+      if (!Array.isArray(keep) || !keep.every((name) => typeof name === "string")) {
+        return dropped("invalid");
+      }
+      const step = Object.hasOwn(args, "step") ? { step: args.step } : {};
+      const landed = changed(current(), keep);
+      if (scene === null) {
+        const blank = { op: "transition", scene_id: args.scene_id ?? null, scene: null, ...step };
+        return fire(stamp, { ...blank, entry: null }, (before) => landed(before, null));
+      }
+      return fireScene(
+        scene,
+        stamp,
+        (compiled) => ({ op: "transition", scene_id: scene.scene_id, scene: compiled, ...step }),
+        landed,
+      );
+    },
     attach({ epoch }) {
       book.attach(epoch);
       return done();

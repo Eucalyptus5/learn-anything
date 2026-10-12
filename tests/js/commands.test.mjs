@@ -1,0 +1,529 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+
+import { BLOCKS } from "../../client/motion/blocks.mjs";
+import { createLabelSolver } from "../../client/motion/labels.mjs";
+import { createRuntime } from "../../client/motion/runtime.mjs";
+import { fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import { classic } from "./vendor.mjs";
+
+function read(path) {
+  return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+}
+
+const THEME = read("../../tutor/motion/theme.json");
+const SCENES = new URL("./fixtures/scenes/", import.meta.url);
+const FIXTURES = Object.fromEntries(
+  readdirSync(SCENES)
+    .filter((name) => name.endsWith(".json"))
+    .sort()
+    .map((name) => [name.slice(0, -".json".length), read(new URL(name, SCENES))]),
+);
+const D3 = classic("d3.min.js", "d3");
+const DAGRE = classic("dagre.min.js", "dagre");
+const FRAME = 50;
+const SETTLE = 10000;
+const CHANGE = THEME.durations.change * 1000;
+const RESULT_KEYS = ["outcome", "position", "reason", "report"];
+const REPORT_KEYS = [
+  "dials",
+  "failed",
+  "labels",
+  "moved_labels",
+  "objects",
+  "positions",
+  "progress",
+  "regions",
+  "settled",
+  "smallest_text",
+  "step",
+];
+const SIDES = new Set(["left", "right", "above", "below"]);
+const TURN =
+  FIXTURES.dials.scene.steps
+    .flatMap((step) => step.stages.flat())
+    .find((plan) => plan.verb === "turn").duration_s * 1000;
+const EQ = FIXTURES.squares.scene.objects.find((object) => object.name === "eq");
+
+function mount() {
+  const surface = recordingSurface();
+  const clock = manualClock(FRAME);
+  const runtime = createRuntime({
+    surface,
+    clock,
+    typeset: fixedTypeset(),
+    theme: THEME,
+    labels: createLabelSolver({ d3: D3, theme: THEME }),
+    libs: { dagre: DAGRE, d3: D3 },
+  });
+  return { surface, clock, runtime };
+}
+
+function scene(name, version = 1) {
+  return { scene_id: name, version, data: FIXTURES[name].scene };
+}
+
+function loaded(name) {
+  const mounted = mount();
+  fired(mounted.runtime.load(scene(name)));
+  return mounted;
+}
+
+function addition(name, width = null) {
+  const object = { ...structuredClone(EQ), name };
+  if (width !== null) {
+    const atom = { kind: "atom", role: "ident", text: "x" };
+    object.settings.value.tree = { kind: "row", items: Array.from({ length: width }, () => atom) };
+  }
+  return { [name]: object };
+}
+
+function shaped(result) {
+  assert.deepEqual(Object.keys(result).sort(), RESULT_KEYS);
+  return result;
+}
+
+function fired(result) {
+  shaped(result);
+  assert.equal(result.outcome, "fired", JSON.stringify(result).slice(0, 400));
+  assert.equal(result.reason, null);
+  assertReport(result.report);
+  return result;
+}
+
+function failed(result, reason) {
+  shaped(result);
+  assert.equal(result.outcome, "failed", JSON.stringify(result).slice(0, 400));
+  assert.equal(result.reason, reason);
+  assertReport(result.report);
+  return result;
+}
+
+function dropped(result, reason) {
+  shaped(result);
+  assert.equal(result.outcome, "dropped", JSON.stringify(result).slice(0, 400));
+  assert.equal(result.reason, reason);
+  assert.equal(result.report, null);
+  return result;
+}
+
+function finite(value, path) {
+  assert.ok(Number.isFinite(value), `${path} is ${value}`);
+  assert.equal(Math.round(value * 1000) / 1000, value, `${path} is not rounded: ${value}`);
+}
+
+function between(value, low, high, path) {
+  finite(value, path);
+  assert.ok(value >= low && value <= high, `${path} ${value} is outside ${low}..${high}`);
+}
+
+function keys(object, expected, path) {
+  assert.ok(object !== null && typeof object === "object" && !Array.isArray(object), path);
+  assert.deepEqual(Object.keys(object).sort(), [...expected].sort(), path);
+}
+
+function text(value, most, path) {
+  assert.equal(typeof value, "string", path);
+  assert.ok(value.length <= most, `${path} is longer than ${most}`);
+}
+
+function pair(value, path) {
+  assert.ok(Array.isArray(value) && value.length === 2, path);
+  value.forEach((each, i) => finite(each, `${path}[${i}]`));
+}
+
+function box(value, path) {
+  keys(value, ["h", "w", "x", "y"], path);
+  finite(value.x, `${path}.x`);
+  finite(value.y, `${path}.y`);
+  between(value.w, 0, Infinity, `${path}.w`);
+  between(value.h, 0, Infinity, `${path}.h`);
+}
+
+function list(value, low, high, path) {
+  assert.ok(Array.isArray(value), path);
+  assert.ok(value.length >= low && value.length <= high, `${path} has ${value.length} items`);
+  return value;
+}
+
+function assertReport(report) {
+  keys(report, REPORT_KEYS, "report");
+  assert.ok(Number.isInteger(report.step) && report.step >= 0, `step ${report.step}`);
+  between(report.progress, 0, 1, "progress");
+  assert.equal(typeof report.settled, "boolean");
+  keys(report.dials, Object.keys(report.dials), "dials");
+  for (const [name, value] of Object.entries(report.dials)) {
+    if (!Array.isArray(value)) finite(value, `dials.${name}`);
+    else if (value.every((each) => typeof each === "string")) continue;
+    else value.forEach((each, i) => finite(each, `dials.${name}[${i}]`));
+  }
+  list(report.objects, 0, 160, "objects").forEach((object, i) => {
+    const path = `objects[${i}]`;
+    keys(object, ["box", "kind", "name", "opacity", "region", "visible"], path);
+    for (const key of ["name", "kind", "region"]) text(object[key], Infinity, `${path}.${key}`);
+    box(object.box, `${path}.box`);
+    assert.equal(typeof object.visible, "boolean", path);
+    between(object.opacity, 0, 1, `${path}.opacity`);
+  });
+  list(report.labels, 0, 160, "labels").forEach((label, i) => {
+    const path = `labels[${i}]`;
+    keys(label, ["box", "leader", "moved", "owner", "side", "size", "text"], path);
+    text(label.owner, Infinity, `${path}.owner`);
+    text(label.text, 400, `${path}.text`);
+    finite(label.size, `${path}.size`);
+    assert.ok(label.size > 0, `${path}.size`);
+    box(label.box, `${path}.box`);
+    assert.ok(SIDES.has(label.side), `${path}.side ${label.side}`);
+    between(label.moved, 0, Infinity, `${path}.moved`);
+    assert.equal(typeof label.leader, "boolean", path);
+  });
+  list(report.regions, 1, 3, "regions").forEach((region, i) => {
+    const path = `regions[${i}]`;
+    keys(region, ["box", "count", "crowding", "name"], path);
+    text(region.name, Infinity, `${path}.name`);
+    box(region.box, `${path}.box`);
+    assert.ok(Number.isInteger(region.count) && region.count >= 0, `${path}.count`);
+    between(region.crowding, 0, Infinity, `${path}.crowding`);
+  });
+  between(report.smallest_text, 0, Infinity, "smallest_text");
+  list(report.moved_labels, 0, Infinity, "moved_labels").forEach((owner, i) => {
+    text(owner, Infinity, `moved_labels[${i}]`);
+  });
+  if (report.positions !== null) {
+    const { axes, points, segments, curves } = report.positions;
+    keys(report.positions, ["axes", "curves", "points", "segments"], "positions");
+    for (const [name, frame] of Object.entries(axes)) {
+      keys(frame, ["origin", "scale"], `axes.${name}`);
+      pair(frame.origin, `axes.${name}.origin`);
+      pair(frame.scale, `axes.${name}.scale`);
+    }
+    for (const [name, at] of Object.entries(points)) pair(at, `points.${name}`);
+    for (const [name, ends] of Object.entries(segments)) {
+      list(ends, 2, 2, `segments.${name}`).forEach((end, i) => pair(end, `segments.${name}[${i}]`));
+    }
+    for (const [name, curve] of Object.entries(curves)) {
+      list(curve, 2, 64, `curves.${name}`).forEach((at, i) => pair(at, `curves.${name}[${i}]`));
+    }
+  }
+  if (report.failed !== null) text(report.failed, 200, "failed");
+}
+
+function settle(clock, runtime) {
+  let report = runtime.probe();
+  for (let frames = 0; !report.settled; frames += 1) {
+    assert.ok(frames < SETTLE / FRAME, "the motion never settled");
+    clock.advance(FRAME);
+    report = runtime.probe();
+  }
+  assertReport(report);
+  return report;
+}
+
+function held(surface, owner) {
+  return [...surface.records.keys()].filter((id) => id.startsWith(`${owner}:`));
+}
+
+function inside(inner, outer) {
+  return (
+    inner.x >= outer.x &&
+    inner.y >= outer.y &&
+    inner.x + inner.w <= outer.x + outer.w &&
+    inner.y + inner.h <= outer.y + outer.h
+  );
+}
+
+function apart(a, b) {
+  return a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+}
+
+function named(report, name) {
+  return report.objects.find((object) => object.name === name);
+}
+
+test("load reports every box, crowding, the smallest text, moved labels and positions", () => {
+  const { runtime } = mount();
+  const { report } = fired(runtime.load(scene("descent")));
+  const placed = FIXTURES.descent.scene.objects
+    .filter((object) => object.kind !== "iterate")
+    .map((object) => object.name);
+  assert.deepEqual(
+    report.objects.map((object) => object.name),
+    placed,
+  );
+  for (const object of report.objects) {
+    assert.ok(inside(object.box, report.regions[0].box), `${object.name} is off its region`);
+  }
+  assert.ok(report.labels.length > 0);
+  for (const label of report.labels) assert.ok(placed.includes(label.owner), label.owner);
+  assert.deepEqual(
+    report.regions.map((region) => region.name),
+    ["stage"],
+  );
+  assert.deepEqual(report.regions[0].box, THEME.boards.full.stage);
+  assert.equal(report.regions[0].count, placed.length);
+  assert.ok(report.regions[0].crowding > 0 && report.regions[0].crowding <= 1);
+  assert.ok(report.smallest_text >= THEME.stage.min_text, `${report.smallest_text}`);
+  assert.deepEqual(
+    report.moved_labels,
+    report.labels.filter((label) => label.leader).map((label) => label.owner),
+  );
+  assert.deepEqual(Object.keys(report.positions.axes), ["ax"]);
+  assert.deepEqual(Object.keys(report.positions.curves), ["f"]);
+  assert.deepEqual(Object.keys(report.positions.points), ["p"]);
+  assert.deepEqual(Object.keys(report.positions.segments), ["t"]);
+  assert.equal(report.failed, null);
+
+  const blank = mount().runtime.probe();
+  assertReport(blank);
+  assert.equal(blank.positions, null);
+});
+
+test("show jumps to a snapshot with a full report", () => {
+  const { runtime } = loaded("dials");
+  const { snapshots } = FIXTURES.dials.expected;
+  for (const n of [2, 0, 3]) {
+    const { report } = fired(runtime.show(n));
+    assert.equal(report.step, n);
+    assert.equal(report.settled, true);
+    assert.equal(report.progress, 1);
+    for (const [name, value] of Object.entries(snapshots[n])) {
+      assert.deepEqual(report.dials[name], value, name);
+    }
+  }
+  dropped(runtime.show(99), "range");
+});
+
+test("play runs a step and fits a timing with a full report", () => {
+  const { clause } = FIXTURES.motions.expected;
+  const [write] = FIXTURES.motions.scene.steps[clause - 1].stages.flat();
+  assert.equal(write.fit, "clause");
+  const audio_ms = 1.5 * write.duration_s * 1000;
+  const { clock, runtime } = loaded("motions");
+  fired(runtime.show(clause - 1));
+  const { report } = fired(runtime.play(clause, { audio_ms }));
+  assert.equal(report.step, clause);
+  assert.equal(report.settled, false);
+  assert.ok(report.progress < 1);
+  clock.advance(audio_ms - FRAME);
+  assert.equal(runtime.probe().settled, false);
+  clock.advance(FRAME);
+  const end = runtime.probe();
+  assertReport(end);
+  assert.equal(end.settled, true);
+  const shown = loaded("motions").runtime.show(clause).report;
+  assert.deepEqual(end.dials, shown.dials);
+  dropped(runtime.play(clause), "range");
+  dropped(runtime.play(clause + 1, { audio_ms: -1 }), "invalid");
+});
+
+test("set moves a live dial, refusing a dial that is not live or a value out of range", () => {
+  const { clock, runtime } = loaded("dials");
+  const { report } = fired(runtime.set("lr", 0.5));
+  assert.equal(report.settled, false);
+  assert.equal(settle(clock, runtime).dials.lr, 0.5);
+  const audio_ms = 1.5 * TURN;
+  fired(runtime.set("lr", 0.25, { audio_ms }));
+  clock.advance(audio_ms - FRAME);
+  assert.equal(runtime.probe().settled, false);
+  clock.advance(FRAME);
+  assert.equal(settle(clock, runtime).dials.lr, 0.25);
+  dropped(runtime.set("h", 1), "invalid");
+  dropped(runtime.set("nope", 1), "invalid");
+  dropped(runtime.set("lr", 5), "range");
+  dropped(runtime.set("lr", -1), "range");
+  assert.equal(runtime.probe().dials.lr, 0.25);
+});
+
+test("hand follows the book's ownership rules", () => {
+  const { runtime } = loaded("dials");
+  const { report } = fired(runtime.hand("lr"));
+  assert.equal(report.dials.lr, 0.1);
+  dropped(runtime.hand("lr"), "owned");
+  dropped(runtime.hand("h"), "invalid");
+  dropped(runtime.set("lr", 0.2), "owned");
+  dropped(runtime.play(1), "owned");
+  dropped(runtime.transition(scene("zoom"), []), "owned");
+  fired(runtime.show(0));
+  fired(runtime.take("lr"));
+  fired(runtime.hand("lr"));
+});
+
+test("take leaves the dial at its last validated value", () => {
+  const { clock, runtime } = loaded("dials");
+  fired(runtime.set("lr", 0.3));
+  settle(clock, runtime);
+  dropped(runtime.take("lr"), "invalid");
+  fired(runtime.hand("lr"));
+  dropped(runtime.set("lr", 0.6), "owned");
+  dropped(runtime.take("h"), "invalid");
+  const { report } = fired(runtime.take("lr"));
+  assert.equal(report.dials.lr, 0.3);
+  assert.equal(report.settled, true);
+  dropped(runtime.take("lr"), "invalid");
+  fired(runtime.set("lr", 0.6));
+  assert.equal(settle(clock, runtime).dials.lr, 0.6);
+});
+
+test("draw places an addition in free space and fails as layout when no region has room", () => {
+  const blank = mount();
+  const first = fired(blank.runtime.draw(addition("extra"))).report;
+  const drawn = named(first, "extra");
+  assert.equal(drawn.kind, "math");
+  assert.equal(drawn.region, "stage");
+  assert.equal(drawn.visible, true);
+  assert.equal(drawn.opacity, 1);
+  const stage = THEME.boards.full.stage;
+  assert.equal(drawn.box.x, stage.x + THEME.spacing[1]);
+  assert.equal(drawn.box.y, stage.y + THEME.spacing[1]);
+  assert.equal(first.positions, null);
+
+  const { clock, surface, runtime } = loaded("squares");
+  fired(runtime.show(1));
+  const { report } = fired(runtime.draw(addition("extra")));
+  const [region] = report.regions;
+  const eq = named(report, "eq");
+  const extra = named(report, "extra");
+  assert.ok(inside(extra.box, region.box));
+  assert.ok(apart(extra.box, eq.box), JSON.stringify([extra.box, eq.box]));
+  assert.equal(region.count, 2);
+  assert.ok(region.crowding <= 1);
+  clock.advance(FRAME);
+  assert.ok(held(surface, "extra").length > 0);
+  assert.ok(held(surface, "eq").length > 0);
+
+  const wide = addition("extra", 40);
+  assert.ok(named(fired(mount().runtime.draw(wide)).report, "extra").box.w > 0);
+  const full = loaded("dials");
+  fired(full.runtime.show(1));
+  fired(full.runtime.draw(addition("small")));
+  full.clock.advance(FRAME);
+  const before = [...full.surface.records.keys()];
+  const refused = failed(full.runtime.draw(wide), "layout").report;
+  assert.equal(refused.failed, "layout: no room for extra in stage");
+  assert.equal(named(refused, "extra"), undefined);
+  assert.equal(refused.dials.lr, FIXTURES.dials.expected.snapshots[1].lr);
+  full.clock.advance(SETTLE);
+  assert.deepEqual([...full.surface.records.keys()], before);
+  assert.equal(named(full.runtime.probe(), "extra"), undefined);
+
+  dropped(runtime.draw(addition("extra")), "invalid");
+  dropped(runtime.draw(addition("eq")), "invalid");
+  dropped(runtime.draw({ other: { kind: "nope" } }), "invalid");
+  dropped(runtime.draw({ "bad name": { kind: "math" } }), "invalid");
+  dropped(runtime.draw({ other: 3 }), "invalid");
+  dropped(runtime.draw(null), "invalid");
+  dropped(runtime.draw([]), "invalid");
+});
+
+test("clear removes a live drawing and refuses an unknown id", () => {
+  const { clock, surface, runtime } = loaded("squares");
+  fired(runtime.draw(addition("extra")));
+  clock.advance(FRAME);
+  assert.ok(held(surface, "extra").length > 0);
+  const { report } = fired(runtime.clear("extra"));
+  assert.equal(named(report, "extra"), undefined);
+  assert.equal(report.regions[0].count, 1);
+  clock.advance(FRAME);
+  assert.deepEqual(held(surface, "extra"), []);
+  dropped(runtime.clear("extra"), "invalid");
+  dropped(runtime.clear("eq"), "invalid");
+  dropped(runtime.clear(3), "invalid");
+});
+
+function transitioned({ keep, step = null, fresh }) {
+  const { clock, surface, runtime } = loaded("squares");
+  fired(runtime.show(1));
+  clock.advance(FRAME);
+  const before = held(surface, "eq");
+  assert.ok(before.length > 0);
+  fired(runtime.command("attach", { epoch: 1 }));
+  const { revision } = runtime.command("sync", {}).position;
+  const args = { scene: scene("squares_swapped"), keep, ...(step === null ? {} : { step }) };
+  const stamp = { epoch: 1, scene_id: "squares", revision };
+  const result = fired(runtime.command("transition", args, stamp));
+  assert.deepEqual(result.position, {
+    scene_id: "squares_swapped",
+    version: 1,
+    step: step ?? 0,
+    revision: revision + 1,
+  });
+  assert.equal(result.report.settled, false);
+  assert.equal(result.report.progress, 0);
+  const calls = surface.calls.length;
+  clock.advance(CHANGE / 2);
+  const middle = runtime.probe();
+  assert.equal(middle.settled, false);
+  assert.ok(middle.progress > 0 && middle.progress < 1, `${middle.progress}`);
+  const during = [...surface.records.keys()];
+  const end = settle(clock, runtime);
+  const after = held(surface, "eq");
+  assert.deepEqual(end, fresh);
+  assert.equal(runtime.probe().step, step ?? 0);
+  return { before, during, after, calls: surface.calls.slice(calls), surface };
+}
+
+test("a transition keeps the kept objects' surface ids and settles to a fresh load", () => {
+  const swapped = loaded("squares_swapped");
+  const atOne = fired(swapped.runtime.show(1)).report;
+  const kept = transitioned({ keep: ["eq"], step: 1, fresh: atOne });
+  const continuous = kept.before.filter((id) => kept.after.includes(id));
+  assert.ok(continuous.length > 0);
+  for (const id of continuous) {
+    assert.ok(kept.during.includes(id), id);
+    assert.ok(!kept.calls.some(([op, each]) => op === "drop" && each === id), id);
+  }
+  assert.ok(!kept.during.some((id) => id.startsWith("~")));
+
+  const left = transitioned({ keep: [], step: 1, fresh: atOne });
+  assert.ok(left.during.some((id) => id.startsWith("~eq:")));
+  for (const id of left.before) assert.ok(left.during.includes(`~${id}`), id);
+  assert.ok(![...left.surface.records.keys()].some((id) => id.startsWith("~")));
+
+  const atZero = loaded("squares_swapped").runtime.show(0).report;
+  transitioned({ keep: ["eq"], fresh: atZero });
+
+  const { clock, surface, runtime } = loaded("squares");
+  fired(runtime.show(1));
+  fired(runtime.draw(addition("extra")));
+  clock.advance(FRAME);
+  const { report } = fired(runtime.transition(null, ["eq"]));
+  assert.equal(report.settled, false);
+  const blank = settle(clock, runtime);
+  assert.deepEqual(blank.regions, [
+    { name: "stage", box: THEME.boards.full.stage, count: 0, crowding: 0 },
+  ]);
+  assert.deepEqual(blank.dials, {});
+  assert.deepEqual(blank.objects, []);
+  assert.deepEqual(blank.labels, []);
+  assert.equal(blank.positions, null);
+  assert.deepEqual([...surface.records.keys()], []);
+
+  dropped(runtime.transition(scene("squares"), "eq"), "invalid");
+  dropped(runtime.transition(scene("squares"), [3]), "invalid");
+  dropped(runtime.transition(scene("squares"), [], 2), "invalid");
+});
+
+test("a probe mid-motion is unsettled and after it settled", () => {
+  const { clock, runtime } = loaded("dials");
+  fired(runtime.play(1));
+  clock.advance(500);
+  const middle = runtime.probe();
+  assertReport(middle);
+  assert.equal(middle.settled, false);
+  assert.ok(middle.progress > 0 && middle.progress < 1, `${middle.progress}`);
+  const end = settle(clock, runtime);
+  assert.equal(end.progress, 1);
+  assert.equal(end.settled, true);
+
+  fired(runtime.transition(scene("zoom"), ["ax"]));
+  clock.advance(CHANGE / 4);
+  const changing = runtime.probe();
+  assertReport(changing);
+  assert.equal(changing.settled, false);
+  assert.ok(changing.progress > 0 && changing.progress < 1);
+  clock.advance(CHANGE);
+  const changed = runtime.probe();
+  assert.equal(changed.settled, true);
+  assert.equal(changed.progress, 1);
+});
