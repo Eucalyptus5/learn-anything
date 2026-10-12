@@ -1,0 +1,75 @@
+import { manualClock } from "../../client/motion/clock.mjs";
+
+export { manualClock };
+
+const EM = 1000;
+const ADVANCE = 0.6 * EM;
+const GLYPH = `M0 0H${ADVANCE}V${-EM}H0Z`;
+
+const CHILDREN = {
+  row: (node) => node.items,
+  scripts: (node) => [node.base, node.sub, node.sup].filter((child) => child != null),
+  frac: (node) => [node.num, node.den],
+  sqrt: (node) => [node.body],
+  accent: (node) => [node.body],
+  matrix: (node) => node.rows.flat(),
+  fence: (node) => [node.body],
+};
+
+const TEXT = {
+  atom: (node) => node.text,
+  symbol: () => "s",
+  text: (node) => node.text,
+  font: (node) => node.letter,
+};
+
+export function recordingSurface() {
+  const records = new Map();
+  const calls = [];
+  return {
+    records,
+    calls,
+    put(id, primitive) {
+      calls.push(["put", id]);
+      records.set(id, primitive);
+    },
+    drop(id) {
+      calls.push(["drop", id]);
+      records.delete(id);
+    },
+    present() {
+      calls.push(["present"]);
+    },
+    scheme(name) {
+      calls.push(["scheme", name]);
+    },
+  };
+}
+
+export function fixedTypeset() {
+  return (input) => {
+    if (input === null || typeof input !== "object" || Array.isArray(input)) {
+      return { error: "invalid" };
+    }
+    const glyphs = [];
+    let x = 0;
+    let count = 0;
+    function write(id, text) {
+      for (const character of text) {
+        if (character !== " ") glyphs.push({ id, d: GLYPH, x, y: 0 });
+        x += ADVANCE;
+      }
+    }
+    function walk(node) {
+      const id = `t${count}`;
+      count += 1;
+      if (Object.hasOwn(TEXT, node.kind)) write(id, TEXT[node.kind](node));
+      if (!Object.hasOwn(CHILDREN, node.kind)) return;
+      for (const child of CHILDREN[node.kind](node)) walk(child);
+    }
+    if (Object.hasOwn(input, "label")) write("t0", input.label);
+    else if (Object.hasOwn(input, "kind")) walk(input);
+    else return { error: "invalid" };
+    return { width: x, height: EM, depth: 0, glyphs };
+  };
+}

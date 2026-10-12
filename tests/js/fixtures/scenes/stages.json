@@ -1,0 +1,239 @@
+{
+ "expected": {
+  "delay_ms": 900
+ },
+ "scene": {
+  "board": "full",
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.drawn",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.opacity",
+    "owner": "ax",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.highlight",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.zoom",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": true,
+    "low": 0.0,
+    "name": "lr",
+    "owner": null,
+    "value": 0.1
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "f.drawn",
+    "owner": "f",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "f.opacity",
+    "owner": "f",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "f.highlight",
+    "owner": "f",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "f.ghost",
+    "owner": "f",
+    "value": 0.0
+   }
+  ],
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "axes",
+    "line": 1,
+    "major": false,
+    "name": "ax",
+    "pattern": null,
+    "props": [
+     "ax.drawn",
+     "ax.opacity",
+     "ax.highlight",
+     "ax.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "x": {
+      "high": 4.0,
+      "kind": "span",
+      "low": 0.0
+     },
+     "y": {
+      "high": 4.0,
+      "kind": "span",
+      "low": 0.0
+     }
+    }
+   },
+   {
+    "kind": "plot",
+    "line": 3,
+    "major": true,
+    "name": "f",
+    "pattern": null,
+    "props": [
+     "f.drawn",
+     "f.opacity",
+     "f.highlight",
+     "f.ghost"
+    ],
+    "region": "stage",
+    "settings": {
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "ax"
+     },
+     "value": {
+      "kind": "expr",
+      "params": [
+       "x"
+      ],
+      "tree": {
+       "kind": "binary",
+       "left": {
+        "id": "lr",
+        "kind": "name"
+       },
+       "op": "*",
+       "right": {
+        "id": "x",
+        "kind": "name"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "ax.drawn": 0.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "f.drawn": 0.0,
+    "f.ghost": 0.0,
+    "f.highlight": 0.0,
+    "f.opacity": 1.0,
+    "lr": 0.1
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "f.drawn": 1.0,
+    "f.ghost": 0.0,
+    "f.highlight": 0.0,
+    "f.opacity": 1.0,
+    "lr": 0.4
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "ax.drawn",
+         "to": 1.0
+        },
+        {
+         "dial": "f.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "ax",
+        "f"
+       ],
+       "verb": "draw"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "lr",
+         "to": 0.4
+        }
+       ],
+       "targets": [
+        "lr"
+       ],
+       "verb": "turn"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,179 @@
+import { compileScene } from "./compile.mjs";
+import { easer } from "./ease.mjs";
+import { layoutReport } from "./report.mjs";
+import { createBook } from "./state.mjs";
+
+const BLANK_BOARD = "full";
+
+function key(sceneId, version) {
+  return `${version}:${sceneId}`;
+}
+
+export function createRuntime({ surface, clock, typeset, theme }) {
+  const curve = easer(theme);
+  const manual = typeof clock.advance === "function";
+  const scenes = new Map();
+  const listeners = [];
+  let least = 1;
+  let running = 0;
+  let paused = false;
+  let dirty = false;
+  let moving = false;
+
+  // The book shows no records; values() eases each running record exactly once.
+  const book = createBook({
+    now: () => clock.now(),
+    ease(name, p) {
+      running += 1;
+      least = Math.min(least, p);
+      return curve(name, p);
+    },
+  });
+
+  function sample() {
+    least = 1;
+    running = 0;
+    const values = book.values();
+    return { values, progress: least, settled: running === 0 };
+  }
+
+  function current() {
+    const { scene_id, version } = book.position();
+    return scenes.get(key(scene_id, version)) ?? null;
+  }
+
+  function report(failed = null) {
+    const now = sample();
+    const scene = current();
+    const dials = now.values;
+    for (const [name, trace] of Object.entries(scene === null ? {} : scene.traces)) {
+      const at = Math.min(Math.max(Math.floor(dials[name]), 0), trace.length - 1);
+      dials[name] = [...trace[at]];
+    }
+    return layoutReport({
+      step: book.position().step,
+      progress: now.progress,
+      settled: now.settled,
+      dials,
+      board: theme.boards[scene === null ? BLANK_BOARD : scene.board],
+      blank: scene === null,
+      failed,
+    });
+  }
+
+  function emit(checkpoint) {
+    for (const callback of listeners) callback(checkpoint);
+  }
+
+  function frame() {
+    if (paused) return;
+    const { settled } = sample();
+    if (settled && !moving && !dirty) return;
+    surface.present();
+    dirty = false;
+    moving = !settled;
+    if (settled) emit(book.checkpoint());
+  }
+
+  function dropped(reason) {
+    return { outcome: "dropped", reason, position: book.position(), report: null };
+  }
+
+  function done() {
+    return { outcome: "fired", reason: null, position: book.position(), report: report() };
+  }
+
+  function fire(stamp, command, installed = () => {}) {
+    const result = book.fire(stamp, command);
+    if (result.outcome === "dropped") return { ...result, report: null };
+    dirty = true;
+    if (result.outcome === "fired") installed();
+    return { ...result, report: report(result.reason) };
+  }
+
+  function fireScene(scene, stamp, command) {
+    const result = compileScene(scene, theme);
+    if (!result.ok) return dropped("invalid");
+    return fire(stamp, command(result.compiled), () =>
+      scenes.set(key(scene.scene_id, scene.version), result),
+    );
+  }
+
+  const COMMANDS = {
+    load: ({ scene }, stamp) =>
+      fireScene(scene, stamp, (compiled) => ({ op: "load", scene: compiled })),
+    show: ({ step }, stamp) => fire(stamp, { op: "show", step }),
+    play: ({ step }, stamp) => fire(stamp, { op: "play", step }),
+    set({ dial, value }, stamp) {
+      const scene = current();
+      const turn = scene !== null && Object.hasOwn(scene.turns, dial) ? scene.turns[dial] : null;
+      return fire(stamp, {
+        op: "set",
+        dial,
+        value,
+        duration_ms: turn === null ? 0 : turn.duration_ms,
+        easing: turn === null ? "default" : turn.easing,
+      });
+    },
+    hand: ({ dial }, stamp) => fire(stamp, { op: "hand", dial }),
+    take: ({ dial }, stamp) => fire(stamp, { op: "take", dial }),
+    draw: ({ additions }, stamp) => fire(stamp, { op: "draw", additions }),
+    clear: ({ id }, stamp) => fire(stamp, { op: "clear", id }),
+    transition: (args, stamp) =>
+      fireScene(args.scene, stamp, (compiled) => ({
+        op: "transition",
+        scene_id: args.scene.scene_id,
+        scene: compiled,
+        ...(Object.hasOwn(args, "step") ? { step: args.step } : {}),
+      })),
+    attach({ epoch }) {
+      book.attach(epoch);
+      return done();
+    },
+    sync() {
+      book.sync();
+      return done();
+    },
+    tick({ ms }) {
+      if (!manual) return dropped("invalid");
+      clock.advance(ms);
+      return done();
+    },
+    probe: () => (manual ? done() : dropped("invalid")),
+  };
+
+  function command(op, args, stamp = null) {
+    if (typeof op !== "string" || !Object.hasOwn(COMMANDS, op)) return dropped("invalid");
+    return COMMANDS[op](args, stamp);
+  }
+
+  clock.onFrame(frame);
+
+  return {
+    load: (scene) => command("load", { scene }),
+    show: (step) => command("show", { step }),
+    play: (step, timing) => command("play", { step, timing }),
+    set: (dial, value, timing) => command("set", { dial, value, timing }),
+    hand: (dial) => command("hand", { dial }),
+    take: (dial) => command("take", { dial }),
+    draw: (additions) => command("draw", { additions }),
+    clear: (id) => command("clear", { id }),
+    transition: (scene, keep, ...step) =>
+      command("transition", step.length === 0 ? { scene, keep } : { scene, keep, step: step[0] }),
+    attach: (epoch) => command("attach", { epoch }),
+    sync: () => command("sync", {}),
+    pause() {
+      paused = true;
+      book.pause();
+    },
+    resume() {
+      paused = false;
+      book.resume();
+    },
+    probe: () => report(),
+    command,
+    onCheckpoint(callback) {
+      listeners.push(callback);
+    },
+  };
+}
