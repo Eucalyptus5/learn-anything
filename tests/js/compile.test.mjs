@@ -46,7 +46,13 @@ test("a scene compiles to the book's shape", () => {
   assert.equal(scene.steps.length, 3);
   assert.deepEqual(scene.steps[0], [
     { dial: "ax.drawn", to: 1, duration_ms: 900, delay_ms: 0, easing: "enter" },
-    { dial: "f.drawn", to: 1, duration_ms: 900, delay_ms: 0, easing: "enter" },
+    {
+      dial: "f.drawn",
+      to: 1,
+      duration_ms: 900,
+      delay_ms: THEME.durations.stagger * 900,
+      easing: "enter",
+    },
     { dial: "lr", to: 0.4, duration_ms: 1200, delay_ms: 0, easing: "standard" },
   ]);
   assert.deepEqual(scene.steps[1], [

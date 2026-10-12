@@ -1,0 +1,346 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { BLOCKS } from "../../client/motion/blocks.mjs";
+import { compileScene } from "../../client/motion/compile.mjs";
+import { createLabelSolver } from "../../client/motion/labels.mjs";
+import {
+  APPLIES,
+  EXTRA,
+  morphBox,
+  morphMath,
+  morphStroke,
+  resample,
+} from "../../client/motion/motions.mjs";
+import { createRuntime } from "../../client/motion/runtime.mjs";
+import { createTypeset } from "../../client/motion/typeset.mjs";
+import { fixedTypeset, manualClock, recordingSurface, standInBlocks } from "./doubles.mjs";
+import { classic, mathjax } from "./vendor.mjs";
+
+function read(path) {
+  return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+}
+
+const THEME = read("../../tutor/motion/theme.json");
+const CARDS = read("./fixtures/cards.json");
+const MOTIONS = read("./fixtures/scenes/motions.json");
+const PATTERNS = ["pattern_descent", "pattern_search", "pattern_flows"];
+const D3 = classic("d3.min.js", "d3");
+const DAGRE = classic("dagre.min.js", "dagre");
+const TYPESET = createTypeset(await mathjax());
+const FRAME = 1000 / 30;
+const SETTLE = 8000;
+const { joined, clause, pulse, turned } = MOTIONS.expected;
+
+function plans(scene, n) {
+  return scene.steps[n - 1].stages.flat();
+}
+
+function plan(scene, verb) {
+  return scene.steps.flatMap((step) => step.stages.flat()).find((each) => each.verb === verb);
+}
+
+function mount({ real = false, frame = FRAME, data = MOTIONS.scene, scene_id = "motions" } = {}) {
+  const surface = recordingSurface();
+  const clock = manualClock(frame);
+  const runtime = createRuntime({
+    surface,
+    clock,
+    typeset: real ? TYPESET : fixedTypeset(),
+    theme: THEME,
+    labels: createLabelSolver({ d3: D3, theme: THEME }),
+    libs: { dagre: DAGRE, d3: D3 },
+    ...(real ? {} : { blocks: standInBlocks() }),
+  });
+  const loaded = runtime.load({ scene_id, version: 1, data });
+  return { surface, clock, runtime, loaded };
+}
+
+function fired(result) {
+  assert.equal(result.outcome, "fired", JSON.stringify(result));
+  assert.equal(result.reason, null);
+  return result;
+}
+
+function close(actual, expected) {
+  assert.ok(Math.abs(actual - expected) <= 1e-9, `${actual} is not ${expected}`);
+}
+
+function settle(clock, runtime, frame = FRAME, each = () => {}) {
+  let report = runtime.probe();
+  for (let frames = 0; !report.settled; frames += 1) {
+    assert.ok(frames < SETTLE / frame, "the motion never settled");
+    clock.advance(frame);
+    each();
+    report = runtime.probe();
+  }
+  return report;
+}
+
+function settlesAt(clock, runtime, frame, ms) {
+  clock.advance(ms - frame);
+  assert.equal(runtime.probe().settled, false, `settled before ${ms}`);
+  clock.advance(frame);
+  const report = runtime.probe();
+  assert.equal(report.settled, true, `not settled at ${ms}`);
+  return report;
+}
+
+function held(surface, owner) {
+  return [...surface.records.keys()].filter((id) => id.startsWith(`${owner}:`));
+}
+
+function withoutStep(report) {
+  const { step, ...rest } = report;
+  return rest;
+}
+
+test("each motion applies only to the kinds its card lists", () => {
+  const cards = Object.entries(CARDS.motions);
+  assert.deepEqual(APPLIES, Object.fromEntries(cards.map(([verb, card]) => [verb, card.applies])));
+  assert.deepEqual(EXTRA, Object.fromEntries(cards.map(([verb, card]) => [verb, card.extra])));
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(BLOCKS).map(([kind, block]) => [kind, block.attach])),
+    Object.fromEntries(Object.entries(CARDS.blocks).map(([kind, card]) => [kind, card.attach])),
+  );
+  fired(mount().loaded);
+  const data = structuredClone(MOTIONS.scene);
+  const pop = data.steps[joined - 1].stages[1].find((each) => each.verb === "pop");
+  pop.targets = ["ax"];
+  pop.moves = [{ dial: "ax.opacity", to: 1 }];
+  const { loaded } = mount({ data });
+  assert.equal(loaded.outcome, "dropped");
+  assert.equal(loaded.reason, "invalid");
+  assert.equal(loaded.report, null);
+});
+
+test("joined motions start together, later stages wait, and targets stagger", () => {
+  const scene = { scene_id: "motions", version: 1, data: MOTIONS.scene };
+  const { compiled } = compileScene(scene, THEME);
+  const [[ax, f], [pop]] = MOTIONS.scene.steps[joined - 1].stages;
+  assert.deepEqual([ax.verb, f.verb, pop.verb], ["draw", "draw", "pop"]);
+  const delay = (dial) => compiled.steps[joined - 1].find((move) => move.dial === dial).delay_ms;
+  assert.equal(delay("ax.drawn"), 0);
+  assert.equal(delay("f.drawn"), 0);
+  const first = Math.max(ax.duration_s, f.duration_s) * 1000;
+  const lag = THEME.durations.stagger * pop.duration_s * 1000;
+  assert.deepEqual(pop.targets, ["a", "b", "c"]);
+  close(delay("a.opacity"), first);
+  close(delay("b.opacity"), first + lag);
+  close(delay("c.opacity"), first + 2 * lag);
+
+  const frame = 4;
+  const { clock, runtime } = mount({ frame });
+  fired(runtime.play(joined));
+  clock.advance(frame);
+  const started = runtime.probe().dials;
+  assert.ok(started["ax.drawn"] > 0 && started["f.drawn"] > 0);
+  clock.advance(first + lag / 2 - frame);
+  const between = runtime.probe().dials;
+  assert.ok(between["a.opacity"] > 0);
+  assert.equal(between["b.opacity"], 0);
+  assert.equal(between["c.opacity"], 0);
+  clock.advance(lag);
+  const later = runtime.probe().dials;
+  assert.ok(later["b.opacity"] > 0);
+  assert.equal(later["c.opacity"], 0);
+});
+
+test("a clause motion fits the chunk's audio within the speed bounds and ends where it would have", () => {
+  const [write] = plans(MOTIONS.scene, clause);
+  assert.equal(write.fit, "clause");
+  const D = write.duration_s * 1000;
+  const frame = 50;
+  const untimed = mount({ frame });
+  fired(untimed.runtime.show(clause - 1));
+  fired(untimed.runtime.play(clause));
+  const expected = settlesAt(untimed.clock, untimed.runtime, frame, D);
+  const { least, most } = THEME.speed;
+  for (const [audio_ms, ms] of [
+    [1.5 * D, 1.5 * D],
+    [10 * D, D / least],
+    [1, D / most],
+  ]) {
+    const { clock, runtime } = mount({ frame });
+    fired(runtime.show(clause - 1));
+    fired(runtime.play(clause, { audio_ms }));
+    assert.deepEqual(settlesAt(clock, runtime, frame, ms), expected);
+  }
+
+  const turn = plan(MOTIONS.scene, "turn");
+  assert.deepEqual(turn.targets, ["lr"]);
+  assert.equal(turn.fit, "clause");
+  const B = turn.duration_s * 1000;
+  const base = mount({ frame });
+  fired(base.runtime.set("lr", 0.5));
+  const set = settlesAt(base.clock, base.runtime, frame, B);
+  assert.equal(set.dials.lr, 0.5);
+  for (const [audio_ms, ms] of [
+    [1.5 * B, 1.5 * B],
+    [10 * B, B / least],
+    [1, B / most],
+  ]) {
+    const { clock, runtime } = mount({ frame });
+    fired(runtime.set("lr", 0.5, { audio_ms }));
+    assert.deepEqual(settlesAt(clock, runtime, frame, ms), set);
+  }
+
+  const [first, second] = MOTIONS.scene.steps[turned - 1].stages;
+  assert.ok(first.includes(turn));
+  const walk = second.find((each) => each.verb === "walk");
+  assert.equal(walk.fit, "theme");
+  const shifted = Math.max(1.5 * B, ...first.map((each) => each.duration_s * 1000));
+  const stretched = mount({ frame });
+  fired(stretched.runtime.show(turned - 1));
+  fired(stretched.runtime.play(turned, { audio_ms: 1.5 * B }));
+  stretched.clock.advance(shifted - frame);
+  assert.equal(stretched.runtime.probe().dials.k, 0);
+  stretched.clock.advance(2 * frame);
+  assert.ok(stretched.runtime.probe().dials.k > 0);
+  const end = shifted + Math.max(...second.map((each) => each.duration_s * 1000));
+  stretched.clock.advance(end - shifted - 2 * frame);
+  assert.equal(stretched.runtime.probe().settled, false);
+  stretched.clock.advance(frame);
+  const fitted = stretched.runtime.probe();
+  assert.equal(fitted.settled, true);
+  const plain = mount({ frame });
+  fired(plain.runtime.show(turned - 1));
+  fired(plain.runtime.play(turned));
+  assert.deepEqual(settle(plain.clock, plain.runtime, frame), fitted);
+
+  const { runtime } = mount();
+  for (const timing of [{ audio_ms: -1 }, { audio_ms: "slow" }, {}]) {
+    const result = runtime.play(1, timing);
+    assert.equal(result.outcome, "dropped");
+    assert.equal(result.reason, "invalid");
+  }
+});
+
+test("a flourish ends where it started and emits no checkpoint", () => {
+  const [swell] = plans(MOTIONS.scene, pulse);
+  assert.equal(swell.verb, "pulse");
+  assert.equal(swell.flourish, true);
+  assert.deepEqual(swell.moves, []);
+  const { surface, clock, runtime, loaded } = mount({ real: true });
+  fired(loaded);
+  fired(runtime.show(pulse - 1));
+  clock.advance(FRAME);
+  const before = structuredClone([...surface.records]);
+  assert.ok(held(surface, "eq").length > 0);
+  const checkpoints = [];
+  runtime.onCheckpoint((checkpoint) => checkpoints.push(checkpoint));
+  fired(runtime.play(pulse));
+  assert.equal(runtime.probe().settled, false);
+  clock.advance((swell.duration_s * 1000) / 2);
+  assert.equal(checkpoints.length, 0);
+  assert.equal(runtime.probe().settled, false);
+  const swollen = held(surface, "eq").filter(
+    (id) => JSON.stringify(surface.records.get(id)) !== JSON.stringify(new Map(before).get(id)),
+  );
+  assert.ok(swollen.length > 0);
+  settle(clock, runtime, FRAME, () => {
+    if (runtime.probe().settled) return;
+    assert.equal(checkpoints.length, 0);
+  });
+  clock.advance(FRAME);
+  assert.equal(checkpoints.length, 1);
+  assert.equal(checkpoints[0].step, pulse);
+  assert.deepEqual(structuredClone([...surface.records]), before);
+});
+
+test("enter motions end fully drawn and write reveals glyphs in order", () => {
+  const { surface, clock, runtime, loaded } = mount({ real: true });
+  fired(loaded);
+  clock.advance(FRAME);
+  fired(runtime.play(joined));
+  settle(clock, runtime);
+  clock.advance(FRAME);
+  const strokes = [...surface.records].filter(
+    ([id, record]) => record.kind === "stroke" && /^(ax|f):/.test(id),
+  );
+  assert.ok(strokes.length > 0);
+  for (const [id, record] of strokes) assert.equal(record.progress, 1, id);
+  for (const name of ["a", "b", "c"]) assert.ok(held(surface, name).length > 0, name);
+
+  const counts = [];
+  fired(runtime.play(clause));
+  settle(clock, runtime, FRAME, () => {
+    const put = held(surface, "eq")
+      .filter((id) => /^eq:g:\d+$/.test(id))
+      .map((id) => Number(id.slice("eq:g:".length)))
+      .sort((x, y) => x - y);
+    assert.deepEqual(
+      put,
+      put.map((_, n) => n),
+    );
+    counts.push(put.length);
+  });
+  clock.advance(FRAME);
+  const total = held(surface, "eq").filter((id) => /^eq:g:\d+$/.test(id)).length;
+  assert.ok(total > 1);
+  assert.ok(counts.some((count) => count > 0 && count < total));
+  assert.deepEqual(
+    counts,
+    [...counts].sort((x, y) => x - y),
+  );
+
+  fired(runtime.show(0));
+  clock.advance(FRAME);
+  for (const name of ["ax", "f", "a", "b", "c", "eq"]) assert.deepEqual(held(surface, name), []);
+});
+
+test("every first-slice pattern plays every step and each step changes the report", () => {
+  for (const name of PATTERNS) {
+    const fixture = read(`./fixtures/scenes/${name}.json`);
+    const { clock, runtime, loaded } = mount({ real: true, data: fixture.scene, scene_id: name });
+    fired(loaded);
+    let previous = withoutStep(loaded.report);
+    for (let n = 1; n <= fixture.scene.steps.length; n += 1) {
+      fired(runtime.play(n));
+      const report = settle(clock, runtime);
+      assert.equal(report.failed, null, `${name} step ${n}`);
+      assert.notDeepEqual(withoutStep(report), previous, `${name} step ${n}`);
+      previous = withoutStep(report);
+    }
+  }
+});
+
+test("transition morphs resample strokes, move matched terms and interpolate boxes", () => {
+  assert.deepEqual(resample([[0, 0], [4, 0]], 5), [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]);
+  const line = { kind: "stroke", points: [[0, 0], [4, 0]], opacity: 1, progress: 1 };
+  const bent = { ...line, points: [[0, 0], [2, 2], [4, 0]], opacity: 0 };
+  const mid = morphStroke(line, bent, 0.5);
+  assert.deepEqual(mid.points, [[0, 0], [2, 1], [4, 0]]);
+  assert.equal(mid.opacity, 0.5);
+  assert.deepEqual(morphStroke(line, bent, 1).points, bent.points);
+  assert.deepEqual(morphBox({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 20, w: 30, h: 10 }, 0.5), {
+    x: 5,
+    y: 10,
+    w: 20,
+    h: 10,
+  });
+
+  const atom = (text) => ({ kind: "atom", text, role: "ident" });
+  const from = { kind: "row", items: [atom("a"), atom("b")] };
+  const to = { kind: "row", items: [atom("b"), atom("c")] };
+  const glyph = (id, x) => ({ kind: "glyph", id, d: "M0 0", x, y: 0, scale: 1, opacity: 1 });
+  const old = [
+    { id: "eq:g:0", record: glyph("t1", 0) },
+    { id: "eq:g:1", record: glyph("t2", 10) },
+  ];
+  const next = [
+    { id: "eq:g:0", record: glyph("t1", 0) },
+    { id: "eq:g:1", record: glyph("t2", 10) },
+  ];
+  const morphed = Object.fromEntries(
+    morphMath({ tree: from, records: old }, { tree: to, records: next }, 0.25).map(
+      ({ id, record }) => [id, record],
+    ),
+  );
+  assert.deepEqual(Object.keys(morphed).sort(), ["eq:g:0", "eq:g:1", "eq:out:0"]);
+  assert.equal(morphed["eq:g:0"].x, 7.5);
+  assert.equal(morphed["eq:g:0"].opacity, 1);
+  assert.equal(morphed["eq:out:0"].opacity, 0.75);
+  assert.equal(morphed["eq:g:1"].opacity, 0.25);
+});

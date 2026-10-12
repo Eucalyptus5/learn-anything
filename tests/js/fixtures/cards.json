@@ -1,0 +1,136 @@
+{
+ "blocks": {
+  "axes": {
+   "attach": null
+  },
+  "containers": {
+   "attach": null
+  },
+  "dial": {
+   "attach": null
+  },
+  "flow": {
+   "attach": null
+  },
+  "graph": {
+   "attach": null
+  },
+  "iterate": {
+   "attach": null
+  },
+  "label": {
+   "attach": "on"
+  },
+  "math": {
+   "attach": null
+  },
+  "plot": {
+   "attach": null
+  },
+  "point": {
+   "attach": "on"
+  },
+  "queue": {
+   "attach": null
+  },
+  "tangent": {
+   "attach": "of"
+  }
+ },
+ "motions": {
+  "dequeue": {
+   "applies": [
+    "queue"
+   ],
+   "extra": "none"
+  },
+  "draw": {
+   "applies": [
+    "axes",
+    "plot",
+    "tangent",
+    "graph",
+    "queue",
+    "containers",
+    "flow"
+   ],
+   "extra": "none"
+  },
+  "enqueue": {
+   "applies": [
+    "queue"
+   ],
+   "extra": "item"
+  },
+  "ghost": {
+   "applies": [
+    "point",
+    "plot",
+    "tangent"
+   ],
+   "extra": "none"
+  },
+  "highlight": {
+   "applies": [
+    "axes",
+    "plot",
+    "point",
+    "tangent",
+    "label",
+    "math",
+    "graph",
+    "queue",
+    "containers",
+    "flow"
+   ],
+   "extra": "none"
+  },
+  "pop": {
+   "applies": [
+    "point"
+   ],
+   "extra": "none"
+  },
+  "pulse": {
+   "applies": [
+    "point",
+    "label",
+    "math"
+   ],
+   "extra": "none"
+  },
+  "turn": {
+   "applies": [
+    "dial"
+   ],
+   "extra": "none"
+  },
+  "visit": {
+   "applies": [
+    "graph"
+   ],
+   "extra": "node"
+  },
+  "walk": {
+   "applies": [
+    "dial"
+   ],
+   "extra": "none"
+  },
+  "write": {
+   "applies": [
+    "math",
+    "label"
+   ],
+   "extra": "none"
+  },
+  "zoom": {
+   "applies": [
+    "axes",
+    "graph",
+    "containers"
+   ],
+   "extra": "none"
+  }
+ }
+}

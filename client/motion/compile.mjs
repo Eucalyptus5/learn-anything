@@ -1,3 +1,5 @@
+import { checkMotions, fitDuration } from "./motions.mjs";
+
 function isList(value) {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
@@ -17,6 +19,44 @@ function moments(dial, snapshots) {
   return { trace, at };
 }
 
+function owner(targets, dial) {
+  const at = targets.findIndex((target) => dial === target || dial.startsWith(`${target}.`));
+  return Math.max(at, 0);
+}
+
+function timed(step, indexes, theme, timing) {
+  const moves = [];
+  const flourishes = [];
+  let delay = 0;
+  for (const stage of step.stages) {
+    let length = 0;
+    for (const plan of stage) {
+      const duration_ms = fitDuration(plan, timing, theme.speed);
+      const lag = theme.durations.stagger * duration_ms;
+      length = Math.max(length, duration_ms);
+      if (plan.flourish) {
+        plan.targets.forEach((target, i) => {
+          flourishes.push({ target, delay_ms: delay + i * lag, duration_ms, easing: plan.ease });
+          length = Math.max(length, i * lag + duration_ms);
+        });
+      }
+      for (const move of plan.moves) {
+        const offset = owner(plan.targets, move.dial) * lag;
+        moves.push({
+          dial: move.dial,
+          to: Object.hasOwn(indexes, move.dial) ? indexes[move.dial][step.n] : move.to,
+          duration_ms,
+          delay_ms: delay + offset,
+          easing: plan.ease,
+        });
+        length = Math.max(length, offset + duration_ms);
+      }
+    }
+    delay += length;
+  }
+  return { moves, flourishes };
+}
+
 export function compileScene(scene, theme) {
   const { data } = scene;
   if (!Object.hasOwn(theme.boards, data.board)) {
@@ -31,6 +71,8 @@ export function compileScene(scene, theme) {
   if (unknown !== undefined) {
     return { ok: false, detail: `${unknown.verb} has no easing ${unknown.ease}` };
   }
+  const refused = checkMotions(data);
+  if (refused !== null) return { ok: false, detail: refused };
   const dials = {};
   const traces = {};
   const indexes = {};
@@ -44,25 +86,7 @@ export function compileScene(scene, theme) {
       dials[dial.name] = { value: dial.value, low: dial.low, high: dial.high, live: dial.live };
     }
   }
-  const steps = data.steps.map((step) => {
-    const moves = [];
-    let delay = 0;
-    for (const stage of step.stages) {
-      for (const plan of stage) {
-        for (const move of plan.moves) {
-          moves.push({
-            dial: move.dial,
-            to: Object.hasOwn(indexes, move.dial) ? indexes[move.dial][step.n] : move.to,
-            duration_ms: plan.duration_s * 1000,
-            delay_ms: delay,
-            easing: plan.ease,
-          });
-        }
-      }
-      delay += Math.max(...stage.map((plan) => plan.duration_s * 1000));
-    }
-    return moves;
-  });
+  const steps = data.steps.map((step) => timed(step, indexes, theme, null));
   const turns = {};
   for (const plan of plans.filter((plan) => plan.verb === "turn")) {
     for (const { dial } of plan.moves) {
@@ -73,7 +97,13 @@ export function compileScene(scene, theme) {
   }
   return {
     ok: true,
-    compiled: { scene_id: scene.scene_id, version: scene.version, dials, steps },
+    compiled: {
+      scene_id: scene.scene_id,
+      version: scene.version,
+      dials,
+      steps: steps.map((step) => step.moves),
+    },
+    timed: (n, timing) => timed(data.steps[n - 1], indexes, theme, timing),
     objects: Object.fromEntries(data.objects.map((object) => [object.name, object])),
     traces,
     turns,

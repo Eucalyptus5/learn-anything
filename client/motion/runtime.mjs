@@ -6,6 +6,7 @@ import { Budget, evaluate, iterate } from "./evaluate.mjs";
 import { canonical, createGlyphCache } from "./glyphs.mjs";
 import { labelInputs, mixLabels } from "./labels.mjs";
 import { attached, layoutScene, mixLayout } from "./layout.mjs";
+import { fitDuration, scaled, swell } from "./motions.mjs";
 import { layoutReport } from "./report.mjs";
 import { createBook } from "./state.mjs";
 import { SurfaceFailure } from "./surface.mjs";
@@ -15,6 +16,15 @@ const EM = 1000;
 
 function key(sceneId, version) {
   return `${version}:${sceneId}`;
+}
+
+function fits(timing) {
+  return (
+    timing !== null &&
+    typeof timing === "object" &&
+    Number.isFinite(timing.audio_ms) &&
+    timing.audio_ms > 0
+  );
 }
 
 export function createRuntime({ surface, clock, typeset, theme, labels, libs, blocks = BLOCKS }) {
@@ -35,6 +45,13 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
   let failure = null;
   let start = null;
   let end = null;
+  let flourishes = [];
+  let pausedAt = null;
+  let pausedTotal = 0;
+
+  function time() {
+    return (pausedAt ?? clock.now()) - pausedTotal;
+  }
 
   // The book hides its records, so progress and settled come from values() easing each one once,
   // and the end of every motion comes from the targets its check is handed.
@@ -63,7 +80,10 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
     weight = 1;
     running = 0;
     const values = book.values();
-    return { values, progress: least, weight, settled: running === 0 };
+    const at = time();
+    flourishes = flourishes.filter((each) => at < each.start + each.duration_ms);
+    const still = running === 0;
+    return { values, progress: least, weight, still, settled: still && flourishes.length === 0 };
   }
 
   function current() {
@@ -181,6 +201,7 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
 
   function broken(reason) {
     book.fail("runtime");
+    flourishes = [];
     failure = reason;
     end = laidOut(current(), book.values(), book.live());
     dirty = true;
@@ -188,12 +209,29 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
   }
 
   function shown(now) {
-    if (now.settled) return end;
+    if (now.still) return end;
     const base = mixLayout(start, end, now.weight);
     const mixed = composed(current(), now.values, book.live(), base, (placed) =>
       mixLabels(start.labels, end.labels, now.weight, placed.objects),
     );
     return mixed.reason === "runtime" ? broken(mixed.failed) : mixed;
+  }
+
+  function swollen({ objects, records }) {
+    const at = time();
+    const boxes = new Map(objects.map((object) => [object.name, object.box]));
+    let out = records;
+    for (const { target, start: from, duration_ms, easing } of flourishes) {
+      if (!boxes.has(target)) continue;
+      const { x, y, w, h } = boxes.get(target);
+      const s = swell(curve(easing, (at - from) / duration_ms));
+      const prefix = `${target}:`;
+      out = out.map(({ id, record }) => ({
+        id,
+        record: id.startsWith(prefix) ? scaled(record, [x + w / 2, y + h / 2], s) : record,
+      }));
+    }
+    return out;
   }
 
   function paint(records) {
@@ -231,7 +269,7 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
     const { settled } = now;
     if (settled && !moving && !dirty) return;
     try {
-      paint(shown(now).records);
+      paint(swollen(shown(now)));
     } catch (error) {
       if (!(error instanceof SurfaceFailure)) throw error;
       broken(`runtime: ${error.message}`);
@@ -262,6 +300,7 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
       // shown before it a continuous start.
       if (sample().weight === 0) start = before;
     } else {
+      flourishes = [];
       end = laidOut(current(), book.values(), book.live());
     }
     const failed = ["layout", "runtime"].includes(result.reason) ? failure : result.reason;
@@ -280,24 +319,46 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
     });
     if (typed.some((each) => Object.hasOwn(each, "error"))) return dropped("invalid");
     const entry = { ...result, ghosts: ghostSources(result.data) };
-    return fire(stamp, { ...command(result.compiled), entry }, () =>
-      scenes.set(key(scene.scene_id, scene.version), entry),
-    );
+    return fire(stamp, { ...command(result.compiled), entry }, () => {
+      flourishes = [];
+      scenes.set(key(scene.scene_id, scene.version), entry);
+    });
   }
 
   const commands = {
     load: ({ scene }, stamp) =>
       fireScene(scene, stamp, (compiled) => ({ op: "load", scene: compiled })),
-    show: ({ step }, stamp) => fire(stamp, { op: "show", step }),
-    play: ({ step }, stamp) => fire(stamp, { op: "play", step }),
-    set({ dial, value }, stamp) {
+    show: ({ step }, stamp) =>
+      fire(stamp, { op: "show", step }, () => {
+        flourishes = [];
+      }),
+    play({ step, timing = null }, stamp) {
+      if (timing !== null && !fits(timing)) return dropped("invalid");
+      const scene = current();
+      const known =
+        scene !== null &&
+        Number.isInteger(step) &&
+        step >= 1 &&
+        step <= scene.compiled.steps.length;
+      if (!known) return fire(stamp, { op: "play", step });
+      const planned = scene.timed(step, timing);
+      return fire(stamp, { op: "play", step, moves: planned.moves }, () => {
+        const at = time();
+        for (const { target, delay_ms, duration_ms, easing } of planned.flourishes) {
+          flourishes.push({ target, start: at + delay_ms, duration_ms, easing });
+        }
+      });
+    },
+    set({ dial, value, timing = null }, stamp) {
+      if (timing !== null && !fits(timing)) return dropped("invalid");
       const scene = current();
       const turn = scene !== null && Object.hasOwn(scene.turns, dial) ? scene.turns[dial] : null;
+      const base = { fit: "clause", duration_s: turn === null ? 0 : turn.duration_ms / 1000 };
       return fire(stamp, {
         op: "set",
         dial,
         value,
-        duration_ms: turn === null ? 0 : turn.duration_ms,
+        duration_ms: fitDuration(base, timing, theme.speed),
         easing: turn === null ? "default" : turn.easing,
       });
     },
@@ -355,10 +416,13 @@ export function createRuntime({ surface, clock, typeset, theme, labels, libs, bl
     sync: () => command("sync", {}),
     pause() {
       paused = true;
+      pausedAt ??= clock.now();
       book.pause();
     },
     resume() {
       paused = false;
+      if (pausedAt !== null) pausedTotal += clock.now() - pausedAt;
+      pausedAt = null;
       book.resume();
     },
     probe: () => report(),

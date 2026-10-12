@@ -12,6 +12,7 @@ from tutor.motion.theme import THEME
 FIXTURES = Path(__file__).resolve().parent / "js" / "fixtures"
 SCENES = FIXTURES / "scenes"
 TEX = FIXTURES / "tex.json"
+CARDS = FIXTURES / "cards.json"
 
 SCRIPTS: dict[str, str] = {
     "dials": """ax = axes x 0..4 y 0..4
@@ -93,6 +94,44 @@ step 5: visit g, park; dequeue s_q then enqueue s_q, lake
 step 1: arrive w
 step 2: run w
 """,
+    "motions": """ax = axes x 0..4 y 0..4
+lr = dial 0.1 range 0..1 live
+k = dial 0 range 0..3 by 1
+f = plot "lr * x^2" on ax
+a = point on f at k
+b = point on f at 2
+c = point on f at 3
+eq = math "a^2 + b^2 = c^2"
+g = graph nodes [home, shop] edges [(home, shop)]
+q = queue items [home]
+step 1: draw ax; draw f then pop a, b, c
+step 2: write eq over clause
+step 3: pulse eq
+step 4: highlight a; turn lr to 0.4 over clause then ghost f; walk k
+step 5: draw g; draw q then visit g, shop; enqueue q, shop then dequeue q; zoom ax
+""",
+    "pattern_descent": """ax = axes x -3..3 y 0..9
+f = plot "x^2" on ax
+lr = dial 0.1 range 0.05..0.9 live
+use pattern curve_descent as d with curve f, grad "2*x", start 2.5, rate lr
+step 1: draw ax, f
+step 2: arrive d
+step 3: descend d over clause
+step 4: turn lr to 0.4
+""",
+    "pattern_search": "g = graph nodes [home, shop, park, lake]"
+    " edges [(home, shop), (home, park), (shop, lake)]\n"
+    """use pattern graph_search as s with graph g, start home
+step 1: draw g; arrive s
+step 2: begin s
+step 3: enqueue s_q, shop; enqueue s_q, park
+step 4: visit g, shop; dequeue s_q then enqueue s_q, lake
+step 5: visit g, park; dequeue s_q
+""",
+    "pattern_flows": """use pattern stocks_and_flows as w with capacity 60, start 24, inflow 8, outflow 6
+step 1: arrive w
+step 2: run w over clause
+""",
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -127,6 +166,10 @@ EXPECTED: dict[str, dict[str, object]] = {
     "descent": {"owners": ["t"], "turned": 0.4},
     "bfs": {"enqueued": 3, "entering": ["shop", "park"], "visited": ["home", "shop", "park"]},
     "water": {"capacity": 50, "over": 10},
+    "motions": {"joined": 1, "clause": 2, "pulse": 3, "turned": 4},
+    "pattern_descent": {"pattern": "curve_descent"},
+    "pattern_search": {"pattern": "graph_search"},
+    "pattern_flows": {"pattern": "stocks_and_flows"},
 }
 
 
@@ -151,11 +194,23 @@ def tex_fixture() -> str:
     return json.dumps(tables, indent=1, sort_keys=True) + "\n"
 
 
+def cards_fixture() -> str:
+    tables = {
+        "motions": {
+            verb: {"applies": card.applies, "extra": card.extra}
+            for verb, card in CATALOGUE.motions.items()
+        },
+        "blocks": {kind: {"attach": card.attach} for kind, card in CATALOGUE.blocks.items()},
+    }
+    return json.dumps(tables, indent=1, sort_keys=True) + "\n"
+
+
 def write_scene_fixtures() -> None:
     SCENES.mkdir(parents=True, exist_ok=True)
     for name in SCRIPTS:
         (SCENES / f"{name}.json").write_text(scene_fixture(name))
     TEX.write_text(tex_fixture())
+    CARDS.write_text(cards_fixture())
 
 
 @pytest.mark.parametrize("name", sorted(SCRIPTS))
@@ -169,3 +224,7 @@ def test_every_scene_fixture_comes_from_a_script() -> None:
 
 def test_the_tex_fixture_is_current() -> None:
     assert TEX.read_text() == tex_fixture()
+
+
+def test_the_cards_fixture_is_current() -> None:
+    assert CARDS.read_text() == cards_fixture()

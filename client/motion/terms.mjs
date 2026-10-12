@@ -3,7 +3,7 @@ import { children } from "./mathml.mjs";
 
 const GLYPHLESS = new Set(["row", "scripts"]);
 
-function groups(tree) {
+export function groups(tree) {
   const entries = [];
   function walk(node) {
     const entry = { id: `t${entries.length}`, kind: node.kind, key: canonical(node), end: 0 };

@@ -1,0 +1,345 @@
+{
+ "expected": {
+  "pattern": "stocks_and_flows"
+ },
+ "scene": {
+  "board": "full",
+  "dials": [
+   {
+    "by": 1.0,
+    "high": 10.0,
+    "live": true,
+    "low": 0.0,
+    "name": "w_t",
+    "owner": null,
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "w_jar.drawn",
+    "owner": "w_jar",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "w_jar.opacity",
+    "owner": "w_jar",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "w_jar.highlight",
+    "owner": "w_jar",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "w_jar.zoom",
+    "owner": "w_jar",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "w_fill.drawn",
+    "owner": "w_fill",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "w_fill.opacity",
+    "owner": "w_fill",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "w_fill.highlight",
+    "owner": "w_fill",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "w_drain.drawn",
+    "owner": "w_drain",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "w_drain.opacity",
+    "owner": "w_drain",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "w_drain.highlight",
+    "owner": "w_drain",
+    "value": 0.0
+   }
+  ],
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "containers",
+    "line": 1,
+    "major": true,
+    "name": "w_jar",
+    "pattern": "w",
+    "props": [
+     "w_jar.drawn",
+     "w_jar.opacity",
+     "w_jar.highlight",
+     "w_jar.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "capacity": {
+      "kind": "number",
+      "value": 60.0
+     },
+     "level": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "binary",
+       "left": {
+        "kind": "num",
+        "value": 24.0
+       },
+       "op": "+",
+       "right": {
+        "kind": "binary",
+        "left": {
+         "kind": "binary",
+         "left": {
+          "kind": "num",
+          "value": 8.0
+         },
+         "op": "-",
+         "right": {
+          "kind": "num",
+          "value": 6.0
+         }
+        },
+        "op": "*",
+        "right": {
+         "id": "w_t",
+         "kind": "name"
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "kind": "flow",
+    "line": 1,
+    "major": false,
+    "name": "w_fill",
+    "pattern": "w",
+    "props": [
+     "w_fill.drawn",
+     "w_fill.opacity",
+     "w_fill.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "into": {
+      "index": null,
+      "kind": "ref",
+      "name": "w_jar"
+     },
+     "rate": {
+      "kind": "number",
+      "value": 8.0
+     }
+    }
+   },
+   {
+    "kind": "flow",
+    "line": 1,
+    "major": false,
+    "name": "w_drain",
+    "pattern": "w",
+    "props": [
+     "w_drain.drawn",
+     "w_drain.opacity",
+     "w_drain.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "from": {
+      "index": null,
+      "kind": "ref",
+      "name": "w_jar"
+     },
+     "rate": {
+      "kind": "number",
+      "value": 6.0
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "w_drain.drawn": 0.0,
+    "w_drain.highlight": 0.0,
+    "w_drain.opacity": 1.0,
+    "w_fill.drawn": 0.0,
+    "w_fill.highlight": 0.0,
+    "w_fill.opacity": 1.0,
+    "w_jar.drawn": 0.0,
+    "w_jar.highlight": 0.0,
+    "w_jar.opacity": 1.0,
+    "w_jar.zoom": 0.0,
+    "w_t": 0.0
+   },
+   {
+    "w_drain.drawn": 1.0,
+    "w_drain.highlight": 0.0,
+    "w_drain.opacity": 1.0,
+    "w_fill.drawn": 1.0,
+    "w_fill.highlight": 0.0,
+    "w_fill.opacity": 1.0,
+    "w_jar.drawn": 1.0,
+    "w_jar.highlight": 0.0,
+    "w_jar.opacity": 1.0,
+    "w_jar.zoom": 0.0,
+    "w_t": 0.0
+   },
+   {
+    "w_drain.drawn": 1.0,
+    "w_drain.highlight": 0.0,
+    "w_drain.opacity": 1.0,
+    "w_fill.drawn": 1.0,
+    "w_fill.highlight": 0.0,
+    "w_fill.opacity": 1.0,
+    "w_jar.drawn": 1.0,
+    "w_jar.highlight": 0.0,
+    "w_jar.opacity": 1.0,
+    "w_jar.zoom": 0.0,
+    "w_t": 10.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 2,
+       "moves": [
+        {
+         "dial": "w_jar.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "w_jar"
+       ],
+       "verb": "draw"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 2,
+       "moves": [
+        {
+         "dial": "w_fill.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "w_fill"
+       ],
+       "verb": "draw"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 2,
+       "moves": [
+        {
+         "dial": "w_drain.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "w_drain"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "clause",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "w_t",
+         "to": 10.0
+        }
+       ],
+       "targets": [
+        "w_t"
+       ],
+       "verb": "walk"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

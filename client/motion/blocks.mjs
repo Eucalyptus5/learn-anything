@@ -17,6 +17,7 @@ function dressed(name, records, values, theme) {
   const drawn = values[`${name}.drawn`] ?? 1;
   const opacity = values[`${name}.opacity`] ?? 1;
   const highlight = values[`${name}.highlight`] ?? 0;
+  if (drawn <= 0 || opacity <= 0) return [];
   const glyphs = records.filter(({ record }) => record.kind === "glyph").length;
   let shown = Math.min(glyphs, Math.max(0, Math.ceil(drawn * glyphs - 1e-9)));
   const kept = [];

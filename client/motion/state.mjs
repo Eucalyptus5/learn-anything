@@ -146,10 +146,10 @@ export function createBook({ now, check = () => null, ease = (easing, p) => p })
   }
 
   const OPS = {
-    play({ step: n }) {
+    play({ step: n, moves }) {
       if (!Number.isInteger(n) || n <= step || n > count()) return "range";
       const jumped = scene === null ? [] : scene.steps.slice(step, n - 1).flat();
-      const moving = scene === null ? [] : scene.steps[n - 1];
+      const moving = scene === null ? [] : (moves ?? scene.steps[n - 1]);
       const targets = ends();
       for (const { dial, to } of [...jumped, ...moving]) targets.set(dial, copy(to));
       return {

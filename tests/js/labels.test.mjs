@@ -169,7 +169,7 @@ test("labels are solved once per endpoint and interpolated between", () => {
   const calls = labels.calls();
   assert.equal(runtime.play(1).outcome, "fired");
   const frames = [];
-  for (let n = 0; n < 30; n += 1) {
+  for (let n = 0; n < 40; n += 1) {
     clock.advance(FRAME);
     frames.push(runtime.probe());
   }
