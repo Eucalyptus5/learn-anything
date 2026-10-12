@@ -147,14 +147,14 @@ def answer_docs(args: DocsArgs, catalogue: Catalogue) -> str:
 def _check(script: str, catalogue: Catalogue, theme: Theme) -> str:
     parsed = parse_script(script)
     if isinstance(parsed, list):
-        return "\n".join(error.render() for error in parsed[:ERRORS_MAX])
+        return "\n".join(error.render() for error in parsed)
     scene, problems = compile_scene(parsed, catalogue, theme)
     ordered = sorted(problems, key=lambda problem: problem.severity != "error")
     lines = [problem.render() for problem in ordered[:ERRORS_MAX]]
     if scene is None:
         return "\n".join(lines)
-    dials = sum(1 for dial in scene.dials if dial.owner is None)
-    clean = f"clean: {len(scene.steps)} steps, {len(scene.objects)} objects, {dials} dials"
+    counts = f"{len(scene.steps)} steps, {len(scene.objects)} objects, {len(scene.dials)} dials"
+    clean = f"clean: {counts}"
     return "\n".join([clean, *lines])
 
 

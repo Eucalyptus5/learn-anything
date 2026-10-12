@@ -183,6 +183,7 @@ async def test_check_answers_clean_or_every_problem() -> None:
     unknown = await answer_check(ScriptArgs(script=DESCENT + "\nstep 4: dance ax\n"), CARDS, THEME)
 
     assert clean.startswith("clean: 3 steps")
+    assert clean == "clean: 3 steps, 6 objects, 16 dials"
     assert misspelt.startswith("line 3, column 14: ")
     assert "error, line 10" in unknown
     assert "dance" in unknown

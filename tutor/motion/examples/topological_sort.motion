@@ -2,7 +2,7 @@ board strip
 g = graph nodes [algebra, calculus, stats, physics, ml] edges [(algebra, calculus), (algebra, stats), (calculus, physics), (calculus, ml), (stats, ml)] label "prerequisites" in stage
 q = queue items [algebra] label "ready to take" in strip
 order = label "order so far: algebra, calculus, stats" on q
-step 1: draw g
+step 1: draw g; highlight g
 step 2: draw q
 step 3: dequeue q then visit g, algebra then enqueue q, calculus; enqueue q, stats
 step 4: dequeue q then visit g, calculus then enqueue q, physics
