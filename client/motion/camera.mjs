@@ -1,3 +1,5 @@
+import { legibility } from "./layout.mjs";
+
 const STILL = { scale: 1, x: 0, y: 0 };
 
 function union(boxes) {
@@ -71,8 +73,14 @@ export function frameLayout({ layout, values, theme }) {
       return [name, frameRegion({ region: box, active, zooms, theme })];
     }),
   );
+  const texts = layout.texts.map((text) => ({
+    ...text,
+    size: text.size * frames.get(text.region).scale,
+  }));
   return {
     ...layout,
+    texts,
+    ...legibility(texts, theme),
     objects: layout.objects.map((object) => {
       const { scale, x, y } = frames.get(object.region);
       const { box } = object;

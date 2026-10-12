@@ -121,3 +121,20 @@ test("the camera is computed per endpoint and interpolated", () => {
   assert.equal(label.owner, "f");
   assert.ok(label.box.y + label.box.h <= boxes(last).f.y, JSON.stringify(label.box));
 });
+
+test("the camera's scale counts toward the smallest text and can fail the layout", () => {
+  const legible = mount({ axes: { w: 1400, h: 740, texts: [27] } }).runtime.show(1);
+  assert.equal(legible.outcome, "fired", JSON.stringify(legible.report));
+  const scale = boxes(legible.report).ax.h / 740;
+  assert.ok(scale < 1, `${scale}`);
+  close(legible.report.smallest_text, 27 * scale);
+
+  const result = mount({ axes: { w: 1400, h: 740, texts: [25] } }).runtime.show(1);
+  assert.equal(result.outcome, "failed");
+  assert.equal(result.reason, "layout");
+  assert.equal(
+    result.report.failed,
+    `layout: region stage holds 2 objects, smallest text ${(25 * scale).toFixed(1)}`,
+  );
+  assert.ok(25 * scale < THEME.stage.min_text);
+});

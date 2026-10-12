@@ -73,7 +73,7 @@ export function layoutScene({ scene, values, live, theme, measure }) {
   );
   const boxes = new Map();
   const homes = new Map();
-  const texts = new Map();
+  const sized = new Map();
   const floors = new Map();
 
   function flowed(object, size, area) {
@@ -104,7 +104,7 @@ export function layoutScene({ scene, values, live, theme, measure }) {
       if (source === undefined && target === undefined) return;
       homes.set(object.name, homes.get(named(object, target === undefined ? "from" : "into")));
       boxes.set(object.name, arrow(source, target, reach));
-      texts.set(object.name, size.texts);
+      sized.set(object.name, size.texts);
       return;
     }
     const subject = Object.hasOwn(SUBJECT, object.kind)
@@ -116,7 +116,7 @@ export function layoutScene({ scene, values, live, theme, measure }) {
       boxes.set(object.name, flowed(object, size, areas.get(object.region)));
     }
     homes.set(object.name, object.region);
-    texts.set(object.name, size.texts);
+    sized.set(object.name, size.texts);
   }
 
   for (const object of objects) {
@@ -129,7 +129,7 @@ export function layoutScene({ scene, values, live, theme, measure }) {
   }
 
   const placed = objects.filter((object) => boxes.has(object.name));
-  let smallest = null;
+  const texts = [];
   const reported = regions.map(({ name, box: area }) => {
     const members = placed.filter((object) => homes.get(object.name) === name);
     const counted = members.filter((object) => object.kind !== "flow").length;
@@ -142,22 +142,16 @@ export function layoutScene({ scene, values, live, theme, measure }) {
             (Math.max(...extent.map(right)) - area.x + inset) / area.w,
           );
     const factor = crowding > 1 ? 1 / crowding : 1;
+    const sizes = members.flatMap((object) => sized.get(object.name) ?? []);
     for (const object of members) {
       boxes.set(object.name, shrunk(boxes.get(object.name), area, factor));
-      for (const size of texts.get(object.name) ?? []) {
-        if (smallest === null || size * factor < smallest.size) {
-          smallest = { size: size * factor, region: name, count: counted };
-        }
-      }
+    }
+    if (sizes.length > 0) {
+      texts.push({ region: name, count: counted, size: Math.min(...sizes) * factor });
     }
     return { name, box: { ...area }, count: counted, crowding };
   });
 
-  let failed = null;
-  if (smallest !== null && smallest.size < theme.stage.min_text) {
-    const { region, count, size } = smallest;
-    failed = `layout: region ${region} holds ${count} objects, smallest text ${size.toFixed(1)}`;
-  }
   return {
     objects: placed.map((object) => ({
       name: object.name,
@@ -166,9 +160,19 @@ export function layoutScene({ scene, values, live, theme, measure }) {
       box: boxes.get(object.name),
     })),
     regions: reported,
-    smallest_text: smallest === null ? 0 : smallest.size,
-    failed: failed === null ? null : failed.slice(0, FAILED_MAX),
+    texts,
+    ...legibility(texts, theme),
   };
+}
+
+export function legibility(texts, theme) {
+  if (texts.length === 0) return { smallest_text: 0, failed: null };
+  const { region, count, size } = texts.reduce((least, each) =>
+    each.size < least.size ? each : least,
+  );
+  if (size >= theme.stage.min_text) return { smallest_text: size, failed: null };
+  const failed = `layout: region ${region} holds ${count} objects, smallest text ${size.toFixed(1)}`;
+  return { smallest_text: size, failed: failed.slice(0, FAILED_MAX) };
 }
 
 export function mixLayout(from, to, t) {
