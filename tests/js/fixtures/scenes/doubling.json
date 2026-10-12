@@ -1,0 +1,248 @@
+{
+ "expected": {
+  "fadeIn": [
+   "t1"
+  ],
+  "fadeOut": [
+   "t2",
+   "t3"
+  ],
+  "leaves": {
+   "after": [
+    "t1",
+    "t2"
+   ],
+   "before": [
+    "t1",
+    "t2",
+    "t3"
+   ]
+  },
+  "moves": [
+   [
+    "t1",
+    "t2"
+   ]
+  ]
+ },
+ "scene": {
+  "board": "full",
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "before.drawn",
+    "owner": "before",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "before.opacity",
+    "owner": "before",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "before.highlight",
+    "owner": "before",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "after.drawn",
+    "owner": "after",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "after.opacity",
+    "owner": "after",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "after.highlight",
+    "owner": "after",
+    "value": 0.0
+   }
+  ],
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "math",
+    "line": 1,
+    "major": true,
+    "name": "before",
+    "pattern": null,
+    "props": [
+     "before.drawn",
+     "before.opacity",
+     "before.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "x"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "+"
+        },
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "x"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 2,
+    "major": true,
+    "name": "after",
+    "pattern": null,
+    "props": [
+     "after.drawn",
+     "after.opacity",
+     "after.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "before"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "2"
+        },
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "x"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "after.drawn": 0.0,
+    "after.highlight": 0.0,
+    "after.opacity": 1.0,
+    "before.drawn": 0.0,
+    "before.highlight": 0.0,
+    "before.opacity": 1.0
+   },
+   {
+    "after.drawn": 0.0,
+    "after.highlight": 0.0,
+    "after.opacity": 1.0,
+    "before.drawn": 1.0,
+    "before.highlight": 0.0,
+    "before.opacity": 1.0
+   },
+   {
+    "after.drawn": 1.0,
+    "after.highlight": 0.0,
+    "after.opacity": 1.0,
+    "before.drawn": 1.0,
+    "before.highlight": 0.0,
+    "before.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "before.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "before"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "after.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "after"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,195 @@
+{
+ "expected": {
+  "from_squares": {
+   "fadeIn": [],
+   "fadeOut": [],
+   "moves": [
+    [
+     "t9",
+     "t1"
+    ],
+    [
+     "t8",
+     "t4"
+    ],
+    [
+     "t1",
+     "t5"
+    ],
+    [
+     "t4",
+     "t8"
+    ],
+    [
+     "t5",
+     "t9"
+    ]
+   ]
+  },
+  "leaves": {
+   "eq": [
+    "t2",
+    "t3",
+    "t4",
+    "t6",
+    "t7",
+    "t8",
+    "t10",
+    "t11"
+   ]
+  }
+ },
+ "scene": {
+  "board": "full",
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "eq.drawn",
+    "owner": "eq",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "eq.opacity",
+    "owner": "eq",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "eq.highlight",
+    "owner": "eq",
+    "value": 0.0
+   }
+  ],
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "math",
+    "line": 1,
+    "major": true,
+    "name": "eq",
+    "pattern": null,
+    "props": [
+     "eq.drawn",
+     "eq.opacity",
+     "eq.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "base": {
+          "kind": "atom",
+          "role": "ident",
+          "text": "c"
+         },
+         "kind": "scripts",
+         "sub": null,
+         "sup": {
+          "kind": "atom",
+          "role": "number",
+          "text": "2"
+         }
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "base": {
+          "kind": "atom",
+          "role": "ident",
+          "text": "a"
+         },
+         "kind": "scripts",
+         "sub": null,
+         "sup": {
+          "kind": "atom",
+          "role": "number",
+          "text": "2"
+         }
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "+"
+        },
+        {
+         "base": {
+          "kind": "atom",
+          "role": "ident",
+          "text": "b"
+         },
+         "kind": "scripts",
+         "sub": null,
+         "sup": {
+          "kind": "atom",
+          "role": "number",
+          "text": "2"
+         }
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "eq.drawn": 0.0,
+    "eq.highlight": 0.0,
+    "eq.opacity": 1.0
+   },
+   {
+    "eq.drawn": 1.0,
+    "eq.highlight": 0.0,
+    "eq.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 2,
+       "moves": [
+        {
+         "dial": "eq.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "eq"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

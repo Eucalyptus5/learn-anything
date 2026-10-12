@@ -1,5 +1,6 @@
 import { compileScene } from "./compile.mjs";
 import { easer } from "./ease.mjs";
+import { createGlyphCache } from "./glyphs.mjs";
 import { layoutReport } from "./report.mjs";
 import { createBook } from "./state.mjs";
 
@@ -13,6 +14,7 @@ export function createRuntime({ surface, clock, typeset, theme }) {
   const curve = easer(theme);
   const manual = typeof clock.advance === "function";
   const scenes = new Map();
+  const glyphs = createGlyphCache(typeset);
   const listeners = [];
   let least = 1;
   let running = 0;
@@ -94,6 +96,10 @@ export function createRuntime({ surface, clock, typeset, theme }) {
   function fireScene(scene, stamp, command) {
     const result = compileScene(scene, theme);
     if (!result.ok) return dropped("invalid");
+    const typed = Object.values(result.objects)
+      .filter((object) => object.kind === "math")
+      .map((object) => glyphs.get(object.settings.value.tree));
+    if (typed.some((each) => Object.hasOwn(each, "error"))) return dropped("invalid");
     return fire(stamp, command(result.compiled), () =>
       scenes.set(key(scene.scene_id, scene.version), result),
     );

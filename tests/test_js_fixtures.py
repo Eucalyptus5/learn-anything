@@ -6,9 +6,12 @@ import pytest
 from tutor.motion.catalogue import CATALOGUE
 from tutor.motion.check import compile_scene
 from tutor.motion.language import parse_script
+from tutor.motion.tex import _ACCENTS, _ENVIRONMENTS, DELIMITERS, SYMBOLS
 from tutor.motion.theme import THEME
 
-SCENES = Path(__file__).resolve().parent / "js" / "fixtures" / "scenes"
+FIXTURES = Path(__file__).resolve().parent / "js" / "fixtures"
+SCENES = FIXTURES / "scenes"
+TEX = FIXTURES / "tex.json"
 
 SCRIPTS: dict[str, str] = {
     "dials": """ax = axes x 0..4 y 0..4
@@ -30,6 +33,17 @@ step 4: enqueue q, a
 lr = dial 0.1 range 0..1 live
 step 1: draw ax then turn lr to 0.4
 """,
+    "squares": """eq = math "a^2 + b^2 = c^2"
+step 1: write eq
+""",
+    "squares_swapped": """eq = math "c^2 = a^2 + b^2"
+step 1: write eq
+""",
+    "doubling": """before = math "x + x"
+after = math "2x" below before
+step 1: write before
+step 2: write after
+""",
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -43,6 +57,21 @@ EXPECTED: dict[str, dict[str, object]] = {
     },
     "queue": {"trace": [["a"], ["a", "b"], ["b"], [], ["a"]]},
     "stages": {"delay_ms": 900},
+    "squares": {"leaves": {"eq": ["t2", "t3", "t4", "t6", "t7", "t8", "t10", "t11"]}},
+    "squares_swapped": {
+        "leaves": {"eq": ["t2", "t3", "t4", "t6", "t7", "t8", "t10", "t11"]},
+        "from_squares": {
+            "moves": [["t9", "t1"], ["t8", "t4"], ["t1", "t5"], ["t4", "t8"], ["t5", "t9"]],
+            "fadeOut": [],
+            "fadeIn": [],
+        },
+    },
+    "doubling": {
+        "leaves": {"before": ["t1", "t2", "t3"], "after": ["t1", "t2"]},
+        "moves": [["t1", "t2"]],
+        "fadeOut": ["t2", "t3"],
+        "fadeIn": ["t1"],
+    },
 }
 
 
@@ -57,10 +86,21 @@ def scene_fixture(name: str) -> str:
     return json.dumps(dump, indent=1, sort_keys=True) + "\n"
 
 
+def tex_fixture() -> str:
+    tables = {
+        "accents": list(_ACCENTS),
+        "delimiters": sorted(DELIMITERS),
+        "environments": list(_ENVIRONMENTS),
+        "symbols": sorted(SYMBOLS),
+    }
+    return json.dumps(tables, indent=1, sort_keys=True) + "\n"
+
+
 def write_scene_fixtures() -> None:
     SCENES.mkdir(parents=True, exist_ok=True)
     for name in SCRIPTS:
         (SCENES / f"{name}.json").write_text(scene_fixture(name))
+    TEX.write_text(tex_fixture())
 
 
 @pytest.mark.parametrize("name", sorted(SCRIPTS))
@@ -70,3 +110,7 @@ def test_the_scene_fixture_is_current(name: str) -> None:
 
 def test_every_scene_fixture_comes_from_a_script() -> None:
     assert sorted(path.stem for path in SCENES.glob("*.json")) == sorted(SCRIPTS)
+
+
+def test_the_tex_fixture_is_current() -> None:
+    assert TEX.read_text() == tex_fixture()
