@@ -45,12 +45,29 @@ live_setting: key live_value
 ?live_value: value | source
 source: SOURCE
 
+expr: comparison
+?comparison: sum | sum COMPARE sum
+?sum: product | sum ADD product
+?product: unary | product MUL unary
+?unary: power | "-" unary -> negate
+?power: postfix | postfix "^" unary
+?postfix: atom | postfix "[" comparison "]" -> index
+?atom: UNUMBER -> num
+     | NAME -> name
+     | NAME "(" comparison ("," comparison)* ")" -> call
+     | "(" comparison ")"
+     | "(" comparison ("," comparison)+ ")" -> vector
+
 NAME: /[A-Za-z][A-Za-z0-9_]*/
 INT: /\d+/
 NUMBER: /-?\d+(\.\d+)?([eE][-+]?\d+)?/
 STRING: /"[^"\n]*"/
 SOURCE: /@[A-Za-z][A-Za-z0-9_]*/
 COMMENT: /#[^\n]*/
+COMPARE: "<=" | ">=" | "==" | "!=" | "<" | ">"
+ADD: "+" | "-"
+MUL: "*" | "/"
+UNUMBER: /\d+(\.\d+)?([eE][-+]?\d+)?/
 
 %ignore /[ \t]+/
 %ignore COMMENT

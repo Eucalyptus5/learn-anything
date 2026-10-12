@@ -239,7 +239,73 @@ class BoundRef(_Model):
     source: Literal["path", "symbol", "lines"]
 
 
-CheckedValue = Annotated[Number | Ref | Text | Span | Seq | BoundRef, Field(discriminator="kind")]
+class Num(_Model):
+    kind: Literal["num"] = "num"
+    value: Finite
+
+
+class Name(_Model):
+    kind: Literal["name"] = "name"
+    id: Ident
+
+
+class Unary(_Model):
+    kind: Literal["unary"] = "unary"
+    op: Literal["-"]
+    arg: "Expr"
+
+
+class Binary(_Model):
+    kind: Literal["binary"] = "binary"
+    op: Literal["+", "-", "*", "/", "^"]
+    left: "Expr"
+    right: "Expr"
+
+
+class Compare(_Model):
+    kind: Literal["compare"] = "compare"
+    op: Literal["<", "<=", ">", ">=", "==", "!="]
+    left: "Expr"
+    right: "Expr"
+
+
+class Call(_Model):
+    kind: Literal["call"] = "call"
+    fn: Ident
+    args: list["Expr"] = Field(min_length=1, max_length=8)
+
+
+class Index(_Model):
+    kind: Literal["index"] = "index"
+    target: "Expr"
+    at: "Expr"
+
+
+class Tuple(_Model):
+    kind: Literal["tuple"] = "tuple"
+    items: list["Expr"] = Field(min_length=2, max_length=4)
+
+
+Expr = Annotated[
+    Num | Name | Unary | Binary | Compare | Call | Index | Tuple, Field(discriminator="kind")
+]
+Unary.model_rebuild()
+Binary.model_rebuild()
+Compare.model_rebuild()
+Call.model_rebuild()
+Index.model_rebuild()
+Tuple.model_rebuild()
+
+
+class ExprValue(_Model):
+    kind: Literal["expr"] = "expr"
+    tree: Expr
+    params: list[Ident] = Field(max_length=3)
+
+
+CheckedValue = Annotated[
+    Number | Ref | Text | Span | Seq | ExprValue | BoundRef, Field(discriminator="kind")
+]
 
 
 class SceneObject(_Model):

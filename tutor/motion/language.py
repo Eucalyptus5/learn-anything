@@ -130,7 +130,7 @@ class _NamesEverywhere(PostLex):
 PARSER = Lark.open(
     "line.lark",
     rel_to=__file__,
-    start=["line", "tag"],
+    start=["line", "tag", "expr"],
     parser="lalr",
     lexer="contextual",
     postlex=_NamesEverywhere(),
@@ -506,10 +506,10 @@ def tree_depth(tree: Tree) -> int:
     return deepest
 
 
-def _nesting(text: str, cap: int, opens: str = "([", closes: str = ")]") -> int:
+def nesting(text: str, cap: int, opens: str = "([", closes: str = ")]") -> bool:
     depth = 0
     quoted = False
-    for column, char in enumerate(text, start=1):
+    for char in text:
         if char == '"':
             quoted = not quoted
         elif quoted:
@@ -517,13 +517,13 @@ def _nesting(text: str, cap: int, opens: str = "([", closes: str = ")]") -> int:
         elif char in opens:
             depth += 1
             if depth > cap:
-                return column
+                return True
         elif char in closes:
             depth = max(depth - 1, 0)
-    return 0
+    return False
 
 
-def _unexpected(error: UnexpectedInput) -> str:
+def unexpected(error: UnexpectedInput) -> str:
     if isinstance(error, UnexpectedCharacters):
         return f"unexpected character '{error.char}'"
     if isinstance(error, UnexpectedEOF) or error.token.type == "$END":
@@ -559,7 +559,7 @@ def _error(error: UnexpectedInput, text: str, line: int, start: str, shift: int)
     if label in table:
         problem, example, _ = table[label]
     else:
-        problem, example = _unexpected(error), _fallback(text, start)
+        problem, example = unexpected(error), _fallback(text, start)
     return LineError(line=line, column=column + shift, problem=problem, example=example)
 
 
@@ -572,11 +572,10 @@ def _invalid(error: ValidationError) -> str:
 
 
 def _parse(text: str, line: int, start: str, shift: int) -> Statement | Tag | LineError:
-    crossed = _nesting(text, NEST_MAX)
-    if crossed:
+    if nesting(text, NEST_MAX):
         return LineError(
             line=line,
-            column=crossed + shift,
+            column=1 + shift,
             problem=f"brackets nest at most {NEST_MAX} deep",
             example=_NEST_EXAMPLE,
         )

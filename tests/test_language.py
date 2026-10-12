@@ -354,6 +354,10 @@ def test_the_parser_is_one_lalr_instance_with_the_contextual_lexer() -> None:
     assert options.propagate_positions is True
 
 
+def test_the_parser_offers_the_expr_start() -> None:
+    assert "expr" in PARSER.options.start
+
+
 def test_the_setting_keys_are_the_key_rule_of_the_grammar() -> None:
     rule = re.search(r"^!key:.*(?:\n[ \t]+.*)*", GRAMMAR.read_text(), re.MULTILINE)
     assert rule is not None

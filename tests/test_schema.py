@@ -1,12 +1,14 @@
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
+from tutor.motion.expr import parse_expr
 from tutor.motion.schema import (
     LIST_MAX,
     BoundRef,
     Declaration,
     Dial,
     DialMove,
+    ExprValue,
     Motion,
     MotionPlan,
     Number,
@@ -122,6 +124,22 @@ def test_scene_data_round_trips_through_json() -> None:
     data = scene()
 
     assert SceneData.model_validate_json(data.model_dump_json()) == data
+
+
+def test_an_expression_setting_round_trips_in_scene_data() -> None:
+    value = ExprValue(tree=parse_expr("x^2 + 1"), params=["x"])
+    plot = SceneObject(
+        name="f",
+        kind="plot",
+        region="stage",
+        settings={"value": value},
+        props=["f.drawn"],
+        major=True,
+    )
+    data = scene(objects=[plot])
+
+    assert SceneData.model_validate_json(data.model_dump_json()) == data
+    assert data.objects[0].settings["value"] == value
 
 
 @pytest.mark.parametrize(
