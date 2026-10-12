@@ -1,0 +1,56 @@
+line: declaration | step | keep | use | board
+
+declaration: NAME "=" NAME value? item*
+?item: setting | flag
+setting: key value
+!flag: "live"
+!key: "on" | "of" | "at" | "between" | "to" | "from" | "into" | "in" | "below" | "above"
+    | "beside" | "left" | "right" | "align" | "x" | "y" | "z" | "color" | "size" | "label"
+    | "side" | "range" | "by" | "next" | "count" | "nodes" | "edges" | "items" | "capacity"
+    | "level" | "rate"
+
+step: "step" INT ":" stage ("then" stage)*
+stage: motion (";" motion)*
+motion: NAME (ref ("," ref)*)? modifier*
+?modifier: setting | clause
+clause: "over" "clause"
+
+keep: "keep" NAME ("," NAME)* "from" "previous"
+use: "use" "pattern" NAME "as" NAME ("with" fill ("," fill)*)?
+fill: NAME value
+board: "board" NAME
+
+?value: number | ref | text | span | tuple_value | list_value
+number: NUMBER
+ref: NAME ("[" (NAME | INT) "]")?
+text: STRING
+span: NUMBER ".." NUMBER
+tuple_value: "(" value ("," value)+ ")"
+list_value: "[" (value ("," value)*)? "]"
+
+tag: step_tag | scene_tag | set_tag | point_tag | look_tag | orbit_tag | hand_tag | take_tag
+   | draw_tag | clear_tag
+step_tag: "step" INT
+scene_tag: "scene" INT
+set_tag: "set" NAME live_value clause?
+point_tag: "point" NAME
+look_tag: "look" NAME
+orbit_tag: "orbit" NAME?
+hand_tag: "hand" NAME
+take_tag: "take" NAME
+clear_tag: "clear" NAME
+draw_tag: "draw" NAME "=" NAME live_value? live_item*
+?live_item: live_setting | flag
+live_setting: key live_value
+?live_value: value | source
+source: SOURCE
+
+NAME: /[A-Za-z][A-Za-z0-9_]*/
+INT: /\d+/
+NUMBER: /-?\d+(\.\d+)?([eE][-+]?\d+)?/
+STRING: /"[^"\n]*"/
+SOURCE: /@[A-Za-z][A-Za-z0-9_]*/
+COMMENT: /#[^\n]*/
+
+%ignore /[ \t]+/
+%ignore COMMENT

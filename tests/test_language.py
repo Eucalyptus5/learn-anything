@@ -1,0 +1,351 @@
+import re
+from pathlib import Path
+
+from lark import Tree
+
+from tutor.motion.language import (
+    DEPTH_MAX,
+    ERRORS_MAX,
+    NEST_MAX,
+    PARSER,
+    SCRIPT_MAX_CHARS,
+    SCRIPT_MAX_LINES,
+    SETTING_KEYS,
+    LineError,
+    parse_line,
+    parse_script,
+    parse_tag,
+    tree_depth,
+)
+from tutor.motion.schema import (
+    Board,
+    ClearTag,
+    Declaration,
+    DrawTag,
+    HandTag,
+    LookTag,
+    Number,
+    OrbitTag,
+    PointTag,
+    Ref,
+    SceneTag,
+    Script,
+    Seq,
+    SetTag,
+    SourceRefSlot,
+    Span,
+    StepLine,
+    StepTag,
+    TakeTag,
+    Text,
+)
+from tutor.tags import TAG_MAX_CHARS
+
+GRAMMAR = Path(__file__).resolve().parent.parent / "tutor" / "motion" / "line.lark"
+
+DESCENT = r"""
+board side
+# gradient descent on a parabola
+ax = axes x -3..3 y 0..9 in stage
+f = plot "x^2" on ax color primary
+lr = dial 0.3 range 0.05..0.9 live
+xs = iterate from 2.6 next "x - lr * 2*x" count 8
+k = dial 0 range 0..7 by 1
+p = point on f at xs[k] label "x_k"
+t = tangent of f at p
+rule = math "x_{k+1} = x_k - \eta f'(x_k)" in side
+step 1: draw ax; draw f
+step 2: pop p then write rule
+step 3: walk k over clause; sweep t"""
+
+
+def declaration(text: str) -> Declaration:
+    result = parse_line(text)
+    assert isinstance(result, Declaration), result
+    return result
+
+
+def step(text: str) -> StepLine:
+    result = parse_line(text)
+    assert isinstance(result, StepLine), result
+    return result
+
+
+def script(text: str) -> Script:
+    result = parse_script(text)
+    assert isinstance(result, Script), result
+    return result
+
+
+def errors(text: str) -> list[LineError]:
+    result = parse_script(text)
+    assert isinstance(result, list), result
+    return result
+
+
+def settings(decl: Declaration) -> dict:
+    return {setting.key: setting.value for setting in decl.settings}
+
+
+def verbs(line: StepLine) -> list[list[str]]:
+    return [[motion.verb for motion in stage] for stage in line.stages]
+
+
+def test_a_descent_script_parses_into_its_statements() -> None:
+    parsed = script(DESCENT)
+    decls = {decl.name: decl for decl in parsed.declarations}
+
+    assert parsed.board == Board(line=2, name="side")
+    assert [decl.name for decl in parsed.declarations] == [
+        "ax",
+        "f",
+        "lr",
+        "xs",
+        "k",
+        "p",
+        "t",
+        "rule",
+    ]
+    assert decls["ax"].kind == "axes"
+    assert decls["ax"].line == 4
+    assert settings(decls["ax"]) == {
+        "x": Span(low=-3, high=3),
+        "y": Span(low=0, high=9),
+        "in": Ref(name="stage"),
+    }
+    assert decls["f"].value == Text(text="x^2", line=5, column=10)
+    assert [setting.key for setting in decls["lr"].settings] == ["range", "live"]
+    assert decls["lr"].settings[1].value is None
+    assert decls["p"].settings[1].value == Ref(name="xs", index="k")
+    assert decls["rule"].value.text == r"x_{k+1} = x_k - \eta f'(x_k)"
+    assert [line.n for line in parsed.steps] == [1, 2, 3]
+    assert verbs(parsed.steps[1]) == [["pop"], ["write"]]
+    walk = parsed.steps[2].stages[0][0]
+    assert walk.verb == "walk"
+    assert walk.targets == [Ref(name="k")]
+    assert walk.clause is True
+
+
+def test_the_three_line_shapes_of_the_spec_parse() -> None:
+    assert declaration("p = point on L at xs[k]").kind == "point"
+
+    line = step("step 3: sweep tan; write rule over clause")
+    assert line.n == 3
+    assert verbs(line) == [["sweep", "write"]]
+    assert [motion.clause for motion in line.stages[0]] == [False, True]
+
+    assert parse_tag("set lr 0.9") == SetTag(dial="lr", value=Number(value=0.9))
+
+
+def test_whitespace_key_order_and_optional_quotes_vary_freely() -> None:
+    first = settings(declaration("p = point on L at xs[k] label x_k"))
+    second = settings(declaration('  p=point   at xs[k]   on L label "x_k"  '))
+
+    assert first["on"] == second["on"]
+    assert first["at"] == second["at"]
+    assert first["label"] == Ref(name="x_k")
+    assert isinstance(second["label"], Text)
+    assert second["label"].text == "x_k"
+
+
+def test_semicolons_join_motions_and_then_orders_the_groups() -> None:
+    line = step("step 1: draw ax; draw f then fade_in p; write rule then pulse p")
+
+    assert verbs(line) == [["draw", "draw"], ["fade_in", "write"], ["pulse"]]
+
+
+def test_numbers_ranges_lists_and_tuples_lex_apart() -> None:
+    found = settings(
+        declaration("g = graph nodes [a, b, c] edges [(a, b), (b, c)] x -3..3 y 0..9 size 1e-3")
+    )
+
+    assert found["x"] == Span(low=-3, high=3)
+    assert found["y"] == Span(low=0, high=9)
+    assert found["size"] == Number(value=0.001)
+    assert found["nodes"] == Seq(kind="list", items=[Ref(name="a"), Ref(name="b"), Ref(name="c")])
+    assert found["edges"].items[0] == Seq(kind="tuple", items=[Ref(name="a"), Ref(name="b")])
+
+
+def test_a_keyword_never_matches_the_start_of_a_longer_word() -> None:
+    for text, column in (
+        ('f = plot "x^2" onn ax', 16),
+        ("p = point on f at 1 sized 3", 21),
+        ("t = tangent of f colr primary", 18),
+    ):
+        result = parse_line(text)
+        assert isinstance(result, LineError), text
+        assert result.column == column, text
+
+
+def test_an_error_renders_its_line_and_column() -> None:
+    found = errors('ax = axes x -3..3 y 0..9\n\nf = plot "x^2" onn ax\nstep 1: draw f')
+
+    assert len(found) == 1
+    error = found[0]
+    assert (error.line, error.column) == (3, 16)
+    assert error.render() == f"line 3, column 16: {error.problem}. Example: {error.example}"
+
+
+def test_a_tag_error_counts_columns_from_the_opening_bracket() -> None:
+    result = parse_tag("sett lr 0.9")
+
+    assert isinstance(result, LineError)
+    assert (result.line, result.column) == (1, 2)
+
+
+def test_an_error_no_message_names_still_carries_a_working_example() -> None:
+    for text in ("= = =", "p = point on f at (1, 2", "step 1: draw f [", "keep , from previous"):
+        result = parse_line(text)
+        assert isinstance(result, LineError), text
+        assert result.problem, text
+        assert result.column >= 1, text
+        assert not isinstance(parse_line(result.example), LineError), text
+
+
+def test_every_bad_line_is_reported_at_once_up_to_the_cap() -> None:
+    found = errors("p =\nstep 1 draw p\nq = point on\nstep 1: draw q")
+    assert [error.line for error in found] == [1, 2, 3]
+
+    bad = "p ="
+    assert len(errors("\n".join([bad] * (ERRORS_MAX - 1)))) == ERRORS_MAX - 1
+    assert len(errors("\n".join([bad] * 40))) == ERRORS_MAX
+
+
+def test_blank_lines_comments_and_carriage_returns_are_skipped() -> None:
+    text = "\r\n# a comment\r\n  # note\r\nax = axes x -3..3 # trailing\r\n   \t\r\nstep 1: draw ax\r\n"
+
+    parsed = script(text)
+
+    assert [decl.name for decl in parsed.declarations] == ["ax"]
+
+
+def test_the_script_shape_is_checked_on_the_line_it_breaks() -> None:
+    six = "\n".join(f"step {n}: draw a" for n in range(1, 7))
+    for text, line, words in (
+        ("a = dial 1\nstep 1: draw a\nstep 3: draw a", 3, "out of order"),
+        ("a = dial 1\nstep 2: draw a", 2, "out of order"),
+        ("step 1: draw a\nb = dial 1", 2, "before the first step"),
+        ("a = dial 1\nboard side\nstep 1: draw a", 2, "board"),
+        ("keep a from previous\nkeep b from previous\nstep 1: draw a", 2, "keep"),
+        ("a = dial 1", 2, "at least one step"),
+        (six, 6, "at most 5"),
+    ):
+        found = errors(text)
+        assert len(found) == 1, text
+        assert found[0].line == line, text
+        assert words in found[0].problem, text
+        assert not isinstance(parse_line(found[0].example), LineError), text
+
+
+def test_a_source_reference_is_refused_in_a_script_and_kept_in_a_draw_tag() -> None:
+    refused = parse_line("p = point on f at @r1")
+    assert isinstance(refused, LineError)
+    assert refused.column == 19
+
+    tag = parse_tag("draw c = code of @r1")
+    assert isinstance(tag, DrawTag)
+    assert tag.declaration.settings[0].value == SourceRefSlot(id="r1")
+
+
+def test_every_tag_parses_into_its_model() -> None:
+    assert parse_tag("step 2") == StepTag(n=2)
+    assert parse_tag("scene 3") == SceneTag(n=3)
+    assert parse_tag("set lr 0.9 over clause") == SetTag(
+        dial="lr", value=Number(value=0.9), clause=True
+    )
+    assert parse_tag("set v (1, 2)") == SetTag(
+        dial="v", value=Seq(kind="tuple", items=[Number(value=1), Number(value=2)])
+    )
+    assert parse_tag("point p") == PointTag(target="p")
+    assert parse_tag("look ax") == LookTag(target="ax")
+    assert parse_tag("orbit") == OrbitTag(target=None)
+    assert parse_tag("hand lr") == HandTag(dial="lr")
+    assert parse_tag("take lr") == TakeTag(dial="lr")
+    assert parse_tag("clear q") == ClearTag(target="q")
+
+
+def test_a_draw_tag_carries_a_whole_declaration() -> None:
+    tag = parse_tag('draw q = point on f at 1.5 label "q"')
+
+    assert isinstance(tag, DrawTag)
+    assert tag.declaration.name == "q"
+    assert tag.declaration.kind == "point"
+    assert [setting.key for setting in tag.declaration.settings] == ["on", "at", "label"]
+
+
+def test_a_tag_over_the_character_cap_is_refused_before_parsing() -> None:
+    exact = "set lr " + "9" * (TAG_MAX_CHARS - len("set lr "))
+    assert len(exact) == TAG_MAX_CHARS
+    assert isinstance(parse_tag(exact), SetTag)
+
+    assert isinstance(parse_tag(exact + "9"), LineError)
+    longer = parse_tag(exact + "9" * 100)
+    assert isinstance(longer, LineError)
+    assert str(TAG_MAX_CHARS) in longer.problem
+
+
+def test_nesting_past_the_cap_is_refused_before_the_parser_and_the_transformer() -> None:
+    def nested(depth: int) -> str:
+        return "x = dial " + "[" * depth + "1" + "]" * depth
+
+    assert isinstance(parse_line(nested(NEST_MAX)), Declaration)
+    for depth in (NEST_MAX + 1, 5000):
+        result = parse_line(nested(depth))
+        assert isinstance(result, LineError), depth
+        assert "nest" in result.problem, depth
+
+    assert isinstance(parse_tag("set v " + "(" * 200), LineError)
+
+
+def test_tree_depth_walks_without_recursion() -> None:
+    tree = Tree("a", [])
+    for _ in range(5000):
+        tree = Tree("a", [tree])
+
+    assert tree_depth(tree) == 5001
+    assert DEPTH_MAX < 5001
+
+
+def test_a_script_over_the_character_cap_is_one_error() -> None:
+    line = "a = dial 1 range 0..9 #x"
+    assert len(line) == 24
+
+    found = errors("\n".join([line] * (SCRIPT_MAX_CHARS // 10)))
+
+    assert len(found) == 1
+    assert found[0].line == 0
+
+
+def test_a_script_of_exactly_the_line_cap_parses_and_one_more_line_is_one_error() -> None:
+    lines = ["# note"] * (SCRIPT_MAX_LINES - 2) + ["a = dial 1", "step 1: draw a"]
+    assert len(lines) == SCRIPT_MAX_LINES
+
+    assert isinstance(parse_script("\n".join(lines)), Script)
+    found = errors("\n".join(["# note", *lines]))
+    assert len(found) == 1
+    assert found[0].line == 0
+
+
+def test_a_number_that_is_not_finite_is_refused() -> None:
+    result = parse_line("d = dial 1e999")
+
+    assert isinstance(result, LineError)
+    assert "finite" in result.problem
+
+
+def test_the_parser_is_one_lalr_instance_with_the_contextual_lexer() -> None:
+    options = PARSER.options
+
+    assert options.parser == "lalr"
+    assert options.lexer == "contextual"
+    assert {"line", "tag"} <= set(options.start)
+    assert options.propagate_positions is True
+
+
+def test_the_setting_keys_are_the_key_rule_of_the_grammar() -> None:
+    rule = re.search(r"^!key:.*(?:\n[ \t]+.*)*", GRAMMAR.read_text(), re.MULTILINE)
+    assert rule is not None
+
+    assert set(re.findall(r'"([a-z]+)"', rule.group(0))) == SETTING_KEYS
+    for key in SETTING_KEYS:
+        assert isinstance(parse_line(f"a = thing {key} 1"), Declaration), key
