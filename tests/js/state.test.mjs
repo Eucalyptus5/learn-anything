@@ -475,3 +475,24 @@ test("a command fired while paused never becomes the rollback target", (t) => {
   book.fail("layout");
   assert.equal(book.position().step, 0);
 });
+
+test("live drawings handed in or out are copies", (t) => {
+  const book = start(t);
+  const additions = { g: { kind: "plot", at: [0, 0] } };
+  fired(fire(book, { op: "draw", additions }));
+  additions.g.kind = "arrow";
+  additions.g.at.push(1);
+  book.live().g.kind = "arrow";
+  book.checkpoint().live.g.at.push(1);
+  assert.deepEqual(book.live(), { g: { kind: "plot", at: [0, 0] } });
+});
+
+test("a drag on a dial a newer version made unlive is refused", (t) => {
+  const book = start(t);
+  fired(fire(book, { op: "hand", dial: "lr" }));
+  const unlive = { ...DESCENT, version: 2, dials: { ...DESCENT.dials, lr: { value: 0.1 } } };
+  fired(book.fire(null, { op: "load", scene: unlive }));
+  assert.equal(book.handed().dial, "lr");
+  assert.equal(book.drag("lr", 0.2, 1), false);
+  near(book.values(), { x: 2, lr: 0.1, drawn: 0 });
+});

@@ -203,7 +203,7 @@ export function createBook({ now, check = () => null, ease = (easing, p) => p })
       return {
         targets: ends(),
         apply() {
-          drawings = { ...drawings, ...additions };
+          drawings = { ...drawings, ...structuredClone(additions) };
         },
       };
     },
@@ -290,13 +290,13 @@ export function createBook({ now, check = () => null, ease = (easing, p) => p })
       return { dial: owner, owner_rev: ownerRev, pending: records.has(owner) };
     },
     live() {
-      return { ...drawings };
+      return structuredClone(drawings);
     },
     drag(dial, value, rev) {
       settle();
       if (owner === null || dial !== owner || rev !== ownerRev || records.has(dial)) return false;
-      const spec = scene.dials[dial];
-      if (!shaped(spec.value, value) || !inRange(spec, value)) return false;
+      const spec = liveDial(dial);
+      if (spec === null || !shaped(spec.value, value) || !inRange(spec, value)) return false;
       const values = present((name) => (name === dial ? copy(value) : current(name)));
       if (check(values, { op: "drag", dial, value }) !== null) return false;
       stored.set(dial, copy(value));
@@ -316,7 +316,7 @@ export function createBook({ now, check = () => null, ease = (easing, p) => p })
       return {
         ...position(),
         dials: plain(stored),
-        live: { ...drawings },
+        live: structuredClone(drawings),
         handed: owner,
         owner_rev: ownerRev,
       };
