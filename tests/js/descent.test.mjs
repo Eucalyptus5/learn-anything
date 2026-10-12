@@ -1,0 +1,289 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { easer } from "../../client/motion/ease.mjs";
+import { Budget, evaluate, iterate } from "../../client/motion/evaluate.mjs";
+import { createLabelSolver } from "../../client/motion/labels.mjs";
+import { createRuntime } from "../../client/motion/runtime.mjs";
+import { createTypeset } from "../../client/motion/typeset.mjs";
+import { manualClock, recordingSurface } from "./doubles.mjs";
+import { classic, mathjax } from "./vendor.mjs";
+
+function read(path) {
+  return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+}
+
+const THEME = read("../../tutor/motion/theme.json");
+const DESCENT = read("./fixtures/scenes/descent.json");
+const D3 = classic("d3.min.js", "d3");
+const TYPESET = createTypeset(await mathjax());
+const FRAME = 1000 / 30;
+const SETTLE = 3000;
+const OBJECTS = Object.fromEntries(DESCENT.scene.objects.map((object) => [object.name, object]));
+const F = OBJECTS.f.settings.value.tree;
+
+function mount() {
+  const clock = manualClock(FRAME);
+  const surface = recordingSurface();
+  const runtime = createRuntime({
+    surface,
+    clock,
+    typeset: TYPESET,
+    theme: THEME,
+    labels: createLabelSolver({ d3: D3, theme: THEME }),
+  });
+  const loaded = runtime.load({ scene_id: "descent", version: 1, data: DESCENT.scene });
+  assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
+  clock.advance(FRAME);
+  return { clock, surface, runtime, loaded: loaded.report };
+}
+
+function shown(runtime, clock, n) {
+  const result = runtime.show(n);
+  assert.equal(result.outcome, "fired", JSON.stringify(result));
+  clock.advance(FRAME);
+  return result.report;
+}
+
+function played(runtime, clock, fired) {
+  assert.equal(fired.outcome, "fired", JSON.stringify(fired));
+  const reports = [fired.report];
+  while (!reports.at(-1).settled) {
+    clock.advance(FRAME);
+    reports.push(runtime.probe());
+    assert.ok(reports.length < SETTLE / FRAME, "the motion never settled");
+  }
+  return reports;
+}
+
+function f(x) {
+  return evaluate(F, { x }, new Budget(THEME.caps.work));
+}
+
+function units({ origin, scale }, [x, y]) {
+  return [(x - origin[0]) / scale[0], (origin[1] - y) / scale[1]];
+}
+
+function stage({ origin, scale }, [x, y]) {
+  return [origin[0] + scale[0] * x, origin[1] - scale[1] * y];
+}
+
+function inked(record) {
+  if (record.kind === "stroke") return record.points;
+  if (record.kind === "dot") return [record.at];
+  const numbers = record.d.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/g).map(Number);
+  const points = [];
+  for (let i = 0; i < numbers.length; i += 2) {
+    points.push([record.x + record.scale * numbers[i], record.y + record.scale * numbers[i + 1]]);
+  }
+  return points;
+}
+
+function within(points, box, slack = 1e-9) {
+  for (const [x, y] of points) {
+    assert.ok(
+      x >= box.x - slack && x <= box.x + box.w + slack,
+      `x ${x} leaves ${JSON.stringify(box)}`,
+    );
+    assert.ok(
+      y >= box.y - slack && y <= box.y + box.h + slack,
+      `y ${y} leaves ${JSON.stringify(box)}`,
+    );
+  }
+}
+
+function owned(surface, prefix) {
+  return [...surface.records].filter(([id]) => id.startsWith(prefix));
+}
+
+function boxOf(report, name) {
+  return report.objects.find((object) => object.name === name).box;
+}
+
+function centre(box) {
+  return { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+}
+
+function slopeAt(x) {
+  const h = 1e-4 * Math.max(1, Math.abs(x));
+  return (f(x + h) - f(x - h)) / (2 * h);
+}
+
+function lists(lr) {
+  const { from, next, count } = OBJECTS.xs.settings;
+  return iterate(from.value, next.tree, count.value, { lr, k: 0 }, new Budget(THEME.caps.work));
+}
+
+test("axes draw their spans and ticks inside their region", () => {
+  const { clock, surface, runtime } = mount();
+  const report = shown(runtime, clock, 1);
+  const region = report.regions.find((each) => each.name === "stage").box;
+  const records = owned(surface, "ax:");
+  assert.ok(records.length > 0);
+  for (const [, record] of records) within(inked(record), region);
+  for (const axis of ["x", "y"]) {
+    const ticks = owned(surface, `ax:${axis}tick:`);
+    assert.ok(ticks.length >= 4 && ticks.length <= 8, `${axis}: ${ticks.length} ticks`);
+    assert.ok(owned(surface, `ax:${axis}low:`).length > 0);
+    assert.ok(owned(surface, `ax:${axis}high:`).length > 0);
+  }
+  const frame = report.positions.axes.ax;
+  const xs = surface.records.get("ax:xaxis").points.map((point) => units(frame, point)[0]);
+  const ys = surface.records.get("ax:yaxis").points.map((point) => units(frame, point)[1]);
+  const { x, y } = OBJECTS.ax.settings;
+  for (const [ends, span] of [
+    [xs, x],
+    [ys, y],
+  ]) {
+    assert.ok(Math.abs(Math.min(...ends) - span.low) <= 1e-9);
+    assert.ok(Math.abs(Math.max(...ends) - span.high) <= 1e-9);
+  }
+});
+
+test("every vertex of the plot satisfies y = f(x) and nothing leaves the axes", () => {
+  const { clock, surface, runtime } = mount();
+  const report = shown(runtime, clock, 1);
+  const frame = report.positions.axes.ax;
+  const pieces = owned(surface, "f:curve:");
+  assert.ok(pieces.length > 0);
+  const vertices = pieces.flatMap(([, record]) => record.points);
+  assert.ok(vertices.length <= THEME.caps.curve_samples, `${vertices.length} vertices`);
+  assert.ok(vertices.length >= THEME.caps.curve_samples / 2);
+  for (const vertex of vertices) {
+    const [x, y] = units(frame, vertex);
+    const expected = f(x);
+    assert.ok(Math.abs(y - expected) <= 1e-9 * Math.max(1, Math.abs(expected)), `${x}: ${y}`);
+  }
+  within(vertices, boxOf(report, "ax"));
+  for (const [, record] of pieces) assert.equal(record.progress, 1);
+  const curve = report.positions.curves.f;
+  assert.ok(curve.length >= 2 && curve.length <= 64);
+});
+
+test("a point stays on its curve at every frame", () => {
+  const { clock, runtime } = mount();
+  shown(runtime, clock, 3);
+  const reports = played(runtime, clock, runtime.play(4));
+  assert.ok(reports.length > 10);
+  const seen = new Set();
+  for (const report of reports) {
+    const frame = report.positions.axes.ax;
+    const point = report.positions.points.p;
+    const [x] = units(frame, point);
+    const [, y] = stage(frame, [x, f(x)]);
+    assert.ok(Math.abs(point[1] - y) <= THEME.geometry.tolerance, `${point} off the curve`);
+    seen.add(point.join());
+  }
+  assert.ok(seen.size > 10);
+});
+
+test("a tangent passes through its point with the curve's slope", () => {
+  const { clock, runtime, loaded } = mount();
+  const reports = [loaded];
+  for (let n = 1; n <= 3; n += 1) reports.push(shown(runtime, clock, n));
+  reports.push(...played(runtime, clock, runtime.play(4)));
+  for (const report of reports) {
+    const frame = report.positions.axes.ax;
+    const point = report.positions.points.p;
+    const [a, b] = report.positions.segments.t;
+    assert.ok(Math.abs((a[0] + b[0]) / 2 - point[0]) <= THEME.geometry.tolerance);
+    assert.ok(Math.abs((a[1] + b[1]) / 2 - point[1]) <= THEME.geometry.tolerance);
+    const [x1, y1] = units(frame, a);
+    const [x2, y2] = units(frame, b);
+    const expected = slopeAt(units(frame, point)[0]);
+    const slope = (y2 - y1) / (x2 - x1);
+    assert.ok(Math.abs(slope - expected) <= THEME.geometry.slope_tolerance, `${slope}`);
+    within([a, b], boxOf(report, "ax"));
+  }
+});
+
+test("an iterate list follows the dials it reads", () => {
+  const { clock, runtime } = mount();
+  const before = shown(runtime, clock, 4);
+  assert.deepEqual(before.dials.xs, lists(0.1));
+  const turned = DESCENT.expected.turned;
+  const reports = played(runtime, clock, runtime.set("lr", turned));
+  assert.ok(reports.length > 10);
+  for (const report of reports) assert.deepEqual(report.dials.xs, lists(report.dials.lr));
+  assert.equal(reports.at(-1).dials.lr, turned);
+  assert.deepEqual(reports.at(-1).dials.xs, lists(turned));
+  assert.notDeepEqual(reports.at(-1).dials.xs, before.dials.xs);
+  const jump = THEME.spacing[3];
+  const placed = (report) => [
+    report.positions.points.p,
+    ...report.dials.xs.map((x) => stage(report.positions.axes.ax, [x, f(x)])),
+  ];
+  for (let n = 1; n < reports.length; n += 1) {
+    const now = placed(reports[n]);
+    placed(reports[n - 1]).forEach(([x, y], i) => {
+      const moved = Math.hypot(now[i][0] - x, now[i][1] - y);
+      assert.ok(moved <= jump, `iterate ${i} jumped ${moved} at frame ${n}`);
+    });
+  }
+});
+
+test("a math block lays its glyphs inside its box", () => {
+  const { clock, surface, runtime } = mount();
+  const report = shown(runtime, clock, 3);
+  const glyphs = owned(surface, "rule:g:");
+  assert.equal(glyphs.length, TYPESET(OBJECTS.rule.settings.value.tree).glyphs.length);
+  for (const [, record] of glyphs) {
+    assert.equal(record.kind, "glyph");
+    within(inked(record), boxOf(report, "rule"));
+  }
+});
+
+test("load and settle reports carry the geometry check's positions", () => {
+  const { clock, runtime, loaded } = mount();
+  const reports = [loaded];
+  for (let n = 1; n <= DESCENT.scene.steps.length; n += 1) {
+    reports.push(played(runtime, clock, runtime.play(n)).at(-1));
+    reports.push(shown(runtime, clock, n));
+  }
+  for (const report of reports) {
+    const { axes, points, segments, curves } = report.positions;
+    const [ax, p, t, curve] = [axes.ax, points.p, segments.t, curves.f];
+    assert.ok([ax, p, t, curve].every((each) => each !== undefined), JSON.stringify(report));
+    assert.equal(ax.origin.length, 2);
+    assert.equal(ax.scale.length, 2);
+    assert.equal(p.length, 2);
+    assert.equal(t.length, 2);
+    assert.ok(curve.length >= 2 && curve.length <= 64);
+    for (const value of [ax.origin, ax.scale, p, ...t, ...curve].flat()) {
+      assert.ok(Number.isFinite(value));
+    }
+  }
+  assert.ok(reports.every((report) => report.settled));
+});
+
+test("a label sits on its subject's preferred side and moves with it", () => {
+  const { clock, runtime, loaded } = mount();
+  const label = (report) => report.labels.find((each) => each.text === "slope 0.73");
+  const first = label(loaded);
+  assert.deepEqual(
+    loaded.labels.map((each) => each.owner),
+    DESCENT.expected.owners,
+  );
+  assert.equal(first.side, "above");
+  assert.ok(first.box.y + first.box.h <= boxOf(loaded, "t").y);
+  const offset = (report) => {
+    const middle = centre(boxOf(report, "t"));
+    const { box } = label(report);
+    return { x: box.x - middle.x, y: box.y - middle.y };
+  };
+  const before = shown(runtime, clock, 3);
+  const reports = played(runtime, clock, runtime.play(4));
+  const after = reports.at(-1);
+  assert.notDeepEqual(centre(boxOf(before, "t")), centre(boxOf(after, "t")));
+  const [[walk]] = DESCENT.scene.steps[3].stages;
+  const curve = easer(THEME);
+  const [start, end] = [offset(before), offset(after)];
+  for (const report of reports) {
+    const t = report.settled ? 1 : curve(walk.ease, report.progress);
+    const now = offset(report);
+    assert.ok(Math.abs(now.x - (start.x + (end.x - start.x) * t)) <= 1e-9);
+    assert.ok(Math.abs(now.y - (start.y + (end.y - start.y) * t)) <= 1e-9);
+    assert.equal(label(report).owner, "t");
+  }
+});

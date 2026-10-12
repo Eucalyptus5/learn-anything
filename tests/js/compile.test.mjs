@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 import { compileScene } from "../../client/motion/compile.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
-import { fixedMeasure, fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import { fixedTypeset, manualClock, recordingSurface, standInBlocks } from "./doubles.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -27,7 +27,7 @@ function runtime() {
     clock: manualClock(),
     typeset: fixedTypeset(),
     theme: THEME,
-    measure: fixedMeasure(),
+    blocks: standInBlocks(),
   });
 }
 

@@ -5,7 +5,13 @@ import { readFileSync, readdirSync } from "node:fs";
 import { easer } from "../../client/motion/ease.mjs";
 import { createLabelSolver, PREFERRED_SIDE } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
-import { fixedMeasure, fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import {
+  fixedMeasure,
+  fixedTypeset,
+  manualClock,
+  recordingSurface,
+  standInBlocks,
+} from "./doubles.mjs";
 import { classic } from "./vendor.mjs";
 
 function read(path) {
@@ -27,7 +33,7 @@ function mount({ theme = THEME, measure = fixedMeasure() } = {}) {
     clock,
     typeset: fixedTypeset(),
     theme,
-    measure,
+    blocks: standInBlocks(measure),
     labels,
   });
   return { clock, labels, runtime };

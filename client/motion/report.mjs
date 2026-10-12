@@ -27,7 +27,7 @@ export function layoutReport({ step, progress, settled, dials, layout, blank, fa
     regions: layout.regions.map((region) => ({ ...region, box: { ...region.box } })),
     smallest_text: layout.smallest_text,
     moved_labels: layout.labels.filter((label) => label.leader).map((label) => label.owner),
-    positions: blank ? null : { axes: {}, points: {}, segments: {}, curves: {} },
+    positions: blank ? null : structuredClone(layout.positions),
     failed,
   };
 }

@@ -1,11 +1,14 @@
+import { BLOCKS, drawLabels, drawObjects, ghostSources } from "./blocks.mjs";
 import { frameLayout } from "./camera.mjs";
 import { compileScene } from "./compile.mjs";
 import { easer } from "./ease.mjs";
+import { Budget, evaluate, iterate } from "./evaluate.mjs";
 import { canonical, createGlyphCache } from "./glyphs.mjs";
 import { labelInputs, mixLabels } from "./labels.mjs";
-import { layoutScene, mixLayout } from "./layout.mjs";
+import { attached, layoutScene, mixLayout } from "./layout.mjs";
 import { layoutReport } from "./report.mjs";
 import { createBook } from "./state.mjs";
+import { SurfaceFailure } from "./surface.mjs";
 
 const BLANK = { board: "full", objects: [] };
 const EM = 1000;
@@ -14,11 +17,13 @@ function key(sceneId, version) {
   return `${version}:${sceneId}`;
 }
 
-export function createRuntime({ surface, clock, typeset, theme, measure, labels }) {
+export function createRuntime({ surface, clock, typeset, theme, labels, blocks = BLOCKS }) {
   const curve = easer(theme);
   const manual = typeof clock.advance === "function";
   const scenes = new Map();
   const glyphs = createGlyphCache(typeset);
+  const kit = { theme, glyphs, evaluate, iterate, Budget };
+  let held = new Set();
   const listeners = [];
   const solutions = new Map();
   let least = 1;
@@ -44,9 +49,9 @@ export function createRuntime({ surface, clock, typeset, theme, measure, labels 
     },
     check(values, command) {
       const laid = laidOut(command.entry ?? current(), values, liveAfter(command));
-      if (laid.failed !== null) {
+      if (laid.reason !== null) {
         failure = laid.failed;
-        return "layout";
+        return laid.reason;
       }
       end = laid;
       return null;
@@ -98,6 +103,61 @@ export function createRuntime({ surface, clock, typeset, theme, measure, labels 
     return solutions.get(endpoint);
   }
 
+  function measure(object, values) {
+    return blocks[object.kind].measure(object, { ...kit, values });
+  }
+
+  function scoped(scene) {
+    const traces = scene === null ? {} : scene.traces;
+    return (values) =>
+      Object.fromEntries(
+        Object.entries(values).filter(
+          ([name]) => !name.includes(".") && !Object.hasOwn(traces, name),
+        ),
+      );
+  }
+
+  function additions(live) {
+    return Object.entries(live).map(([name, addition]) => ({
+      ...addition,
+      name,
+      settings: addition.settings ?? {},
+    }));
+  }
+
+  function crashed(detail) {
+    return { failed: `runtime: ${detail}`, reason: "runtime" };
+  }
+
+  // Attached objects take their boxes from what they drew at this frame, and labels are solved or
+  // mixed against those boxes, so a label follows its subject rather than the subject's endpoints.
+  function composed(scene, values, live, layout, lettered) {
+    const data = scene === null ? BLANK : scene.data;
+    const objects = [...data.objects, ...additions(live)];
+    const drawn = drawObjects({
+      objects,
+      values,
+      scope: scoped(scene),
+      boxes: layout.objects.map((object) => [object.name, object.box]),
+      ghosts: scene === null ? {} : scene.ghosts,
+      kit,
+      blocks,
+    });
+    if (Object.hasOwn(drawn, "error")) return crashed(drawn.error);
+    const placed = attached(layout, drawn.boxes);
+    const solved = lettered(placed);
+    const named = drawLabels({ objects, labels: solved, values, kit, blocks });
+    if (Object.hasOwn(named, "error")) return crashed(named.error);
+    return {
+      ...attached(placed, named.boxes),
+      labels: solved,
+      positions: drawn.positions,
+      computed: drawn.dials,
+      records: [...drawn.records, ...named.records],
+      reason: layout.failed === null ? null : "layout",
+    };
+  }
+
   function laidOut(scene, values, live) {
     const data = scene === null ? BLANK : scene.data;
     const dials = lists(values, scene);
@@ -106,25 +166,48 @@ export function createRuntime({ surface, clock, typeset, theme, measure, labels 
       values: dials,
       theme,
     });
-    const inputs = labelInputs({ scene: data, live, layout, extent });
-    return { ...layout, labels: solved(scene, values, live, inputs) };
+    return composed(scene, values, live, layout, (placed) =>
+      solved(scene, values, live, labelInputs({ scene: data, live, layout: placed, extent })),
+    );
+  }
+
+  function broken(reason) {
+    book.fail("runtime");
+    failure = reason;
+    end = laidOut(current(), book.values(), book.live());
+    dirty = true;
+    return end;
   }
 
   function shown(now) {
     if (now.settled) return end;
-    const layout = mixLayout(start, end, now.weight);
-    return { ...layout, labels: mixLabels(start.labels, end.labels, now.weight, layout.objects) };
+    const base = mixLayout(start, end, now.weight);
+    const mixed = composed(current(), now.values, book.live(), base, (placed) =>
+      mixLabels(start.labels, end.labels, now.weight, placed.objects),
+    );
+    return mixed.reason === "runtime" ? broken(mixed.failed) : mixed;
+  }
+
+  function paint(records) {
+    const next = new Set();
+    for (const { id, record } of records) {
+      surface.put(id, record);
+      next.add(id);
+    }
+    for (const id of held) if (!next.has(id)) surface.drop(id);
+    held = next;
   }
 
   function report(failed = null) {
     const now = sample();
     const scene = current();
+    const layout = shown(now);
     return layoutReport({
       step: book.position().step,
       progress: now.progress,
       settled: now.settled,
-      dials: lists(now.values, scene),
-      layout: shown(now),
+      dials: { ...lists(now.values, scene), ...layout.computed },
+      layout,
       blank: scene === null,
       failed,
     });
@@ -136,8 +219,16 @@ export function createRuntime({ surface, clock, typeset, theme, measure, labels 
 
   function frame() {
     if (paused) return;
-    const { settled } = sample();
+    const now = sample();
+    const { settled } = now;
     if (settled && !moving && !dirty) return;
+    try {
+      paint(shown(now).records);
+    } catch (error) {
+      if (!(error instanceof SurfaceFailure)) throw error;
+      broken(`runtime: ${error.message}`);
+      return;
+    }
     surface.present();
     dirty = false;
     moving = !settled;
@@ -165,20 +256,24 @@ export function createRuntime({ surface, clock, typeset, theme, measure, labels 
     } else {
       end = laidOut(current(), book.values(), book.live());
     }
-    return { ...result, report: report(result.reason === "layout" ? failure : result.reason) };
+    const failed = ["layout", "runtime"].includes(result.reason) ? failure : result.reason;
+    return { ...result, report: report(failed) };
   }
 
   function fireScene(scene, stamp, command) {
     const result = compileScene(scene, theme);
     if (!result.ok) return dropped("invalid");
-    const typed = Object.values(result.objects).flatMap((object) => {
+    const objects = Object.values(result.objects);
+    if (objects.some((object) => !Object.hasOwn(blocks, object.kind))) return dropped("invalid");
+    const typed = objects.flatMap((object) => {
       if (object.kind === "math") return [glyphs.get(object.settings.value.tree)];
       const text = object.kind === "label" ? object.settings.value : object.settings.label;
       return text === undefined ? [] : [glyphs.get({ label: text.text })];
     });
     if (typed.some((each) => Object.hasOwn(each, "error"))) return dropped("invalid");
-    return fire(stamp, { ...command(result.compiled), entry: result }, () =>
-      scenes.set(key(scene.scene_id, scene.version), result),
+    const entry = { ...result, ghosts: ghostSources(result.data) };
+    return fire(stamp, { ...command(result.compiled), entry }, () =>
+      scenes.set(key(scene.scene_id, scene.version), entry),
     );
   }
 
@@ -200,7 +295,11 @@ export function createRuntime({ surface, clock, typeset, theme, measure, labels 
     },
     hand: ({ dial }, stamp) => fire(stamp, { op: "hand", dial }),
     take: ({ dial }, stamp) => fire(stamp, { op: "take", dial }),
-    draw: ({ additions }, stamp) => fire(stamp, { op: "draw", additions }),
+    draw({ additions }, stamp) {
+      const kinds = Object.values(additions).map((addition) => addition.kind);
+      if (!kinds.every((kind) => Object.hasOwn(blocks, kind))) return dropped("invalid");
+      return fire(stamp, { op: "draw", additions });
+    },
     clear: ({ id }, stamp) => fire(stamp, { op: "clear", id }),
     transition: (args, stamp) =>
       fireScene(args.scene, stamp, (compiled) => ({

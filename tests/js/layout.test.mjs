@@ -6,7 +6,13 @@ import { easer } from "../../client/motion/ease.mjs";
 import { layoutScene } from "../../client/motion/layout.mjs";
 import { layoutReport } from "../../client/motion/report.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
-import { fixedMeasure, fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import {
+  fixedMeasure,
+  fixedTypeset,
+  manualClock,
+  recordingSurface,
+  standInBlocks,
+} from "./doubles.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -31,7 +37,7 @@ function mount(measure) {
     clock: manualClock(1000 / 30),
     typeset: fixedTypeset(),
     theme: THEME,
-    measure,
+    blocks: standInBlocks(measure),
   });
 }
 
@@ -113,7 +119,7 @@ function midDequeue() {
     clock,
     typeset: fixedTypeset(),
     theme: THEME,
-    measure: byItems,
+    blocks: standInBlocks(byItems),
   });
   runtime.load({ scene_id: "queue", version: 1, data: QUEUE.scene });
   assert.equal(boxes(runtime.show(1).report).q.w, 200);

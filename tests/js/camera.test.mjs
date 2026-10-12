@@ -7,7 +7,13 @@ import { easer } from "../../client/motion/ease.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { layoutScene } from "../../client/motion/layout.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
-import { fixedMeasure, fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import {
+  fixedMeasure,
+  fixedTypeset,
+  manualClock,
+  recordingSurface,
+  standInBlocks,
+} from "./doubles.mjs";
 import { classic } from "./vendor.mjs";
 
 function read(path) {
@@ -29,7 +35,7 @@ function mount(sizes) {
     clock,
     typeset: fixedTypeset(),
     theme: THEME,
-    measure: fixedMeasure(sizes),
+    blocks: standInBlocks(fixedMeasure(sizes)),
     labels: createLabelSolver({ d3: D3, theme: THEME }),
   });
   const loaded = runtime.load({ scene_id: "zoom", version: 1, data: ZOOM.scene });

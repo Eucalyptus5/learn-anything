@@ -25,8 +25,27 @@ const TEXT = {
 
 const NATURAL = { w: 240, h: 120, texts: [30] };
 
+const ATTACH = { point: "on", tangent: "of", label: "on" };
+const KINDS = [
+  ...["axes", "plot", "dial", "iterate", "point", "tangent", "label", "math"],
+  ...["graph", "queue", "containers", "flow"],
+];
+
 export function fixedMeasure(sizes = {}) {
   return (object) => structuredClone(sizes[object.kind] ?? NATURAL);
+}
+
+export function standInBlocks(measure = fixedMeasure()) {
+  return Object.fromEntries(
+    KINDS.map((kind) => [
+      kind,
+      {
+        attach: ATTACH[kind] ?? null,
+        measure: (object, ctx) => measure(object, ctx.values),
+        draw: () => ({ records: [], positions: {}, labels: [], dials: {} }),
+      },
+    ]),
+  );
 }
 
 export function recordingSurface() {

@@ -1,0 +1,271 @@
+import { glyphRecords } from "./glyphs.mjs";
+
+const EM = 1000;
+const ASPECT = 16 / 10;
+const NICE = [1, 2, 5];
+const TICKS = [4, 8];
+const DIGITS = 3;
+const CURVE_POINTS = 64;
+const TANGENT = 0.35;
+
+function empty(extra = {}) {
+  return { records: [], positions: {}, labels: [], dials: {}, ...extra };
+}
+
+function failed(object) {
+  return { error: `${object.name} could not be evaluated` };
+}
+
+function role(object, fallback) {
+  return Object.hasOwn(object.settings, "color") ? object.settings.color.name : fallback;
+}
+
+function number(tree, env, ctx) {
+  const value = ctx.evaluate(tree, env, new ctx.Budget(ctx.theme.caps.work));
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function stage({ origin, scale }, [x, y]) {
+  return [origin[0] + scale[0] * x, origin[1] - scale[1] * y];
+}
+
+function stroke(points, width, color) {
+  return { kind: "stroke", points, width, role: color, opacity: 1, progress: 1, closed: false };
+}
+
+function lettering(result, prefix, at, size, color) {
+  return glyphRecords(result, { ...at, size, role: color, opacity: 1, reveal: 1 }).map(
+    ({ record }, n) => ({ id: `${prefix}:${n}`, record }),
+  );
+}
+
+function ticks(low, high) {
+  const magnitude = 10 ** Math.floor(Math.log10(high - low));
+  const steps = [magnitude / 10, magnitude, magnitude * 10].flatMap((base) =>
+    NICE.map((nice) => base * nice),
+  );
+  const values = (step) => {
+    const first = Math.ceil(low / step - 1e-9);
+    const last = Math.floor(high / step + 1e-9);
+    return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => (first + i) * step);
+  };
+  const [fewest, most] = TICKS;
+  const fitting = steps.find((step) => {
+    const count = values(step).length;
+    return count >= fewest && count <= most;
+  });
+  return values(fitting ?? steps.find((step) => values(step).length <= most));
+}
+
+function crossing(span) {
+  return span.low <= 0 && span.high >= 0 ? 0 : span.low;
+}
+
+const axes = {
+  attach: null,
+  measure: (object, ctx) => ({ w: 0, h: 0, texts: [ctx.theme.text.small], aspect: ASPECT }),
+  draw(object, ctx) {
+    const { x, y } = object.settings;
+    const { box, theme } = ctx;
+    const [tick, inset] = theme.spacing;
+    const sx = (box.w - 2 * inset) / (x.high - x.low);
+    const sy = (box.h - 2 * inset) / (y.high - y.low);
+    const frame = {
+      origin: [box.x + inset - sx * x.low, box.y + box.h - inset + sy * y.low],
+      scale: [sx, sy],
+    };
+    const [x0, y0] = [crossing(x), crossing(y)];
+    const name = object.name;
+    const line = (from, to) => stroke([stage(frame, from), stage(frame, to)], "thin", "muted");
+    const records = [
+      { id: `${name}:xaxis`, record: line([x.low, y0], [x.high, y0]) },
+      { id: `${name}:yaxis`, record: line([x0, y.low], [x0, y.high]) },
+    ];
+    const [ax, ay] = stage(frame, [x0, y0]);
+    ticks(x.low, x.high).forEach((value, n) => {
+      const [at] = stage(frame, [value, y0]);
+      const points = [
+        [at, ay - tick / 2],
+        [at, ay + tick / 2],
+      ];
+      records.push({ id: `${name}:xtick:${n}`, record: stroke(points, "thin", "muted") });
+    });
+    ticks(y.low, y.high).forEach((value, n) => {
+      const [, at] = stage(frame, [x0, value]);
+      const points = [
+        [ax - tick / 2, at],
+        [ax + tick / 2, at],
+      ];
+      records.push({ id: `${name}:ytick:${n}`, record: stroke(points, "thin", "muted") });
+    });
+    const size = theme.text.small;
+    const scale = size / EM;
+    const ends = [
+      ["xlow", x.low, (w, h) => [stage(frame, [x.low, y0])[0], ay - tick - h]],
+      ["xhigh", x.high, (w, h) => [stage(frame, [x.high, y0])[0] - w, ay - tick - h]],
+      ["ylow", y.low, (w, h) => [ax + tick, stage(frame, [x0, y.low])[1] - tick - h]],
+      ["yhigh", y.high, () => [ax + tick, stage(frame, [x0, y.high])[1]]],
+    ];
+    for (const [part, value, place] of ends) {
+      const result = ctx.glyphs.get({ label: String(Number(value.toPrecision(DIGITS))) });
+      if (Object.hasOwn(result, "error")) return failed(object);
+      const [left, top] = place(result.width * scale, (result.height + result.depth) * scale);
+      records.push(...lettering(result, `${name}:${part}`, { x: left, y: top }, size, "muted"));
+    }
+    return empty({ records, positions: { axes: { [name]: frame } } });
+  },
+};
+
+function resampled(points) {
+  if (points.length <= CURVE_POINTS) return points;
+  return Array.from(
+    { length: CURVE_POINTS },
+    (_, i) => points[Math.round((i * (points.length - 1)) / (CURVE_POINTS - 1))],
+  );
+}
+
+const plot = {
+  attach: null,
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw(object, ctx) {
+    const on = object.settings.on.name;
+    const frame = ctx.positions.axes[on];
+    const range = ctx.objects.get(on).settings;
+    const span = Object.hasOwn(object.settings, "x") ? object.settings.x : range.x;
+    const samples = ctx.theme.caps.curve_samples;
+    const pieces = [[]];
+    for (let i = 0; i < samples; i += 1) {
+      const x = span.low + ((span.high - span.low) * i) / (samples - 1);
+      const y = number(object.settings.value.tree, { ...ctx.env, x }, ctx);
+      if (y === null) return failed(object);
+      const inside = x >= range.x.low && x <= range.x.high && y >= range.y.low && y <= range.y.high;
+      if (inside) pieces.at(-1).push(stage(frame, [x, y]));
+      else if (pieces.at(-1).length > 0) pieces.push([]);
+    }
+    const drawn = pieces.filter((piece) => piece.length >= 2);
+    const color = role(object, "primary");
+    const records = drawn.map((points, n) => ({
+      id: `${object.name}:curve:${n}`,
+      record: stroke(points, "regular", color),
+    }));
+    const curve = resampled(drawn.flat());
+    const curves = curve.length >= 2 ? { [object.name]: curve } : {};
+    return empty({ records, positions: { curves } });
+  },
+};
+
+function onCurve(plotted, x, ctx) {
+  return number(plotted.settings.value.tree, { ...ctx.env, x }, ctx);
+}
+
+const point = {
+  attach: "on",
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw(object, ctx) {
+    const plotted = ctx.objects.get(object.settings.on.name);
+    const x = number(object.settings.at.tree, ctx.env, ctx);
+    const y = x === null ? null : onCurve(plotted, x, ctx);
+    if (y === null) return failed(object);
+    const at = stage(ctx.positions.axes[plotted.settings.on.name], [x, y]);
+    const record = { kind: "dot", at, size: "regular", role: role(object, "accent"), opacity: 1 };
+    return empty({
+      records: [{ id: `${object.name}:dot`, record }],
+      positions: { points: { [object.name]: at } },
+    });
+  },
+};
+
+function reach(at, direction, box) {
+  let most = Infinity;
+  for (const axis of [0, 1]) {
+    const step = Math.abs(direction[axis]);
+    if (step === 0) continue;
+    const [low, high] = axis === 0 ? [box.x, box.x + box.w] : [box.y, box.y + box.h];
+    most = Math.min(most, (at[axis] - low) / step, (high - at[axis]) / step);
+  }
+  return Math.max(0, most);
+}
+
+const tangent = {
+  attach: "of",
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw(object, ctx) {
+    const plotted = ctx.objects.get(object.settings.of.name);
+    const touching = ctx.objects.get(object.settings.at.name);
+    const on = plotted.settings.on.name;
+    const x = number(touching.settings.at.tree, ctx.env, ctx);
+    if (x === null) return failed(object);
+    const h = 1e-4 * Math.max(1, Math.abs(x));
+    const [y, up, down] = [x, x + h, x - h].map((each) => onCurve(plotted, each, ctx));
+    if ([y, up, down].includes(null)) return failed(object);
+    const slope = (up - down) / (2 * h);
+    const frame = ctx.positions.axes[on];
+    const at = stage(frame, [x, y]);
+    const [dx, dy] = [frame.scale[0], -frame.scale[1] * slope];
+    const length = Math.hypot(dx, dy);
+    const direction = [dx / length, dy / length];
+    const box = ctx.boxes.get(on);
+    const r = Math.min((TANGENT * box.w) / 2, reach(at, direction, box));
+    const ends = [-r, r].map((t) => [at[0] + t * direction[0], at[1] + t * direction[1]]);
+    if (!ends.flat().every(Number.isFinite)) return failed(object);
+    return empty({
+      records: [
+        { id: `${object.name}:line`, record: stroke(ends, "regular", role(object, "accent")) },
+      ],
+      positions: { segments: { [object.name]: ends } },
+    });
+  },
+};
+
+const label = {
+  attach: "on",
+  measure: (object, ctx) => ({ w: 0, h: 0, texts: [ctx.theme.text.body] }),
+  draw(object, ctx) {
+    const result = ctx.glyphs.get({ label: object.settings.value.text });
+    if (Object.hasOwn(result, "error")) return failed(object);
+    const at = { x: ctx.box.x, y: ctx.box.y };
+    const color = role(object, "primary");
+    const records = lettering(result, `${object.name}:g`, at, ctx.theme.text.body, color);
+    return empty({ records });
+  },
+};
+
+const iterate = {
+  attach: null,
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  env(object, ctx) {
+    const { from, next, count } = object.settings;
+    const budget = new ctx.Budget(ctx.theme.caps.work);
+    const list = ctx.iterate(from.value, next.tree, count.value, ctx.env, budget, next.params[0]);
+    return Array.isArray(list) && list.every(Number.isFinite) ? list : null;
+  },
+  draw: (object, ctx) => empty({ dials: { [object.name]: [...ctx.env[object.name]] } }),
+};
+
+const dial = {
+  attach: null,
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw: () => empty(),
+};
+
+const math = {
+  attach: null,
+  measure(object, ctx) {
+    const result = ctx.glyphs.get(object.settings.value.tree);
+    const size = ctx.theme.text.math;
+    if (Object.hasOwn(result, "error")) return { w: 0, h: 0, texts: [size] };
+    const scale = size / EM;
+    return { w: result.width * scale, h: (result.height + result.depth) * scale, texts: [size] };
+  },
+  draw(object, ctx) {
+    const result = ctx.glyphs.get(object.settings.value.tree);
+    if (Object.hasOwn(result, "error")) return failed(object);
+    const { box } = ctx;
+    const scale = Math.min(box.w / result.width, box.h / (result.height + result.depth));
+    const at = { x: box.x, y: box.y };
+    const records = lettering(result, `${object.name}:g`, at, scale * EM, role(object, "primary"));
+    return empty({ records });
+  },
+};
+
+export const DESCENT = { axes, plot, point, tangent, label, iterate, dial, math };

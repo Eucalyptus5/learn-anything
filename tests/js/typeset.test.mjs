@@ -6,7 +6,7 @@ import { createGlyphCache, glyphRecords } from "../../client/motion/glyphs.mjs";
 import { children } from "../../client/motion/mathml.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
-import { fixedMeasure, fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import { fixedTypeset, manualClock, recordingSurface, standInBlocks } from "./doubles.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -33,7 +33,7 @@ function mount(typeset) {
     clock,
     typeset,
     theme: THEME,
-    measure: fixedMeasure(),
+    blocks: standInBlocks(),
   });
   return { clock, runtime };
 }

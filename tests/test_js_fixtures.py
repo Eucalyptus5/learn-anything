@@ -65,6 +65,21 @@ f = plot "x^2 / 4" on ax label "f"
 step 1: draw ax, f
 step 2: zoom ax
 """,
+    "descent": r"""ax = axes x -3..3 y 0..9
+f = plot "x^2" on ax
+lr = dial 0.1 range 0.05..0.9 live
+xs = iterate from 2.5 next "x - lr * 2*x" count 8
+k = dial 0 range 0..7 by 1
+p = point on f at xs[k]
+t = tangent of f at p
+slope = label "slope 0.73" on t
+rule = math "x_{k+1} = x_k - \eta f'(x_k)"
+step 1: draw ax, f
+step 2: pop p; draw t
+step 3: write slope, rule
+step 4: walk k
+step 5: turn lr to 0.4
+""",
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -96,6 +111,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "layout": {"order": ["ax", "g", "q", "eq"]},
     "labels": {"owners": ["a", "b", "c", "t"]},
     "zoom": {"visible": ["ax", "f"]},
+    "descent": {"owners": ["t"], "turned": 0.4},
 }
 
 

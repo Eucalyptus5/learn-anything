@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { liveClock } from "../../client/motion/clock.mjs";
 import { easer } from "../../client/motion/ease.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
-import { fixedMeasure, fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import { fixedTypeset, manualClock, recordingSurface, standInBlocks } from "./doubles.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -30,7 +30,7 @@ function mount(theme = THEME) {
     clock,
     typeset: fixedTypeset(),
     theme,
-    measure: fixedMeasure(),
+    blocks: standInBlocks(),
   });
   return { surface, clock, runtime };
 }
@@ -254,7 +254,7 @@ test("tick and probe are refused on a live clock and an unknown op is invalid", 
     clock,
     typeset: fixedTypeset(),
     theme: THEME,
-    measure: fixedMeasure(),
+    blocks: standInBlocks(),
   });
   dropped(runtime.command("tick", { ms: 100 }, null), "invalid");
   dropped(runtime.command("probe", {}, null), "invalid");

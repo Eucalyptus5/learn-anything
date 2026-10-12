@@ -6,7 +6,7 @@ import { canvasPainter } from "../../client/motion/painter.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { regionBoxes, stageFit } from "../../client/motion/stage.mjs";
 import { createSurface } from "../../client/motion/surface.mjs";
-import { fixedMeasure, fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import { fixedTypeset, manualClock, recordingSurface, standInBlocks } from "./doubles.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -35,7 +35,7 @@ function placed(width, height) {
     clock,
     typeset: fixedTypeset(),
     theme: THEME,
-    measure: fixedMeasure(),
+    blocks: standInBlocks(),
   });
   assert.equal(runtime.load({ scene_id: "layout", version: 1, data: LAYOUT.scene }).outcome, "fired");
   assert.equal(runtime.show(2).outcome, "fired");
@@ -92,7 +92,7 @@ test("each board tiles the stage inside its gutters", () => {
     clock: manualClock(FRAME),
     typeset: fixedTypeset(),
     theme: THEME,
-    measure: fixedMeasure(),
+    blocks: standInBlocks(),
   });
   const result = runtime.load({ scene_id: "layout", version: 1, data: strayed });
   assert.equal(result.outcome, "dropped");
