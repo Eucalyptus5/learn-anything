@@ -1,7 +1,9 @@
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from difflib import get_close_matches
+from typing import Protocol
 
 from pydantic import BaseModel, ValidationError
 
@@ -15,6 +17,7 @@ from tutor.motion.catalogue import (
     SettingSpec,
     cut,
 )
+from tutor.motion.composition import composition_problems
 from tutor.motion.expr import (
     CONSTANTS,
     FUNCTIONS,
@@ -34,29 +37,42 @@ from tutor.motion.schema import (
     MOVES_MAX,
     OBJECTS_MAX,
     SCENE_DATA_MAX_BYTES,
+    BoundRef,
     CheckedValue,
+    ClearTag,
     Declaration,
     Dial,
     DialMove,
     DialValue,
+    DrawTag,
     Expr,
     ExprValue,
+    HandTag,
     Index,
+    LookTag,
     Motion,
     MotionPlan,
     Name,
     Num,
     Number,
+    OrbitTag,
+    PointTag,
     Problem,
     Ref,
     SceneData,
     SceneObject,
     SceneStep,
+    SceneTag,
     Script,
     Seq,
+    SetTag,
     Setting,
+    SourceRefSlot,
     Span,
     StepLine,
+    StepTag,
+    Tag,
+    TakeTag,
     Text,
     TexText,
     TexValue,
@@ -109,16 +125,34 @@ _EVAL_WORDS = {
 }
 
 
+class TagState(Protocol):
+    scene: SceneData | None
+    dials: Mapping[str, DialValue]
+    handed: str | None
+    drawn: Mapping[str, SceneObject]
+
+
+class RefBinder(Protocol):
+    def bind(self, slot: SourceRefSlot) -> BoundRef | None: ...
+
+
 @dataclass
 class _Known:
     catalogue: Catalogue
     theme: Theme
     regions: list[str]
     reserved: frozenset[str]
+    refs: RefBinder | None = None
     kinds: dict[str, str] = field(default_factory=dict)
     places: dict[str, tuple[int, int]] = field(default_factory=dict)
     dials: dict[str, Dial] = field(default_factory=dict)
     objects: dict[str, SceneObject] = field(default_factory=dict)
+
+
+def _reserved(theme: Theme) -> frozenset[str]:
+    every_region = {region for regions in theme.boards.values() for region in regions}
+    reserved = every_region | set(theme.roles) | FUNCTIONS.keys() | CONSTANTS.keys()
+    return frozenset(reserved | SETTING_KEYS | FLAGS | _STATEMENT_WORDS)
 
 
 def _problem(
@@ -313,6 +347,26 @@ def _convert(
     kind = spec.type
     word = _word(value)
     caps = known.theme.caps
+    if isinstance(value, SourceRefSlot) and kind != "source":
+        takes = f"one of {', '.join(_SIDES)}" if kind == "side" else SLOT_VALUES[kind][1]
+        message = f"{spec.key} takes {takes}; a source reference such as @{value.id} fills only a "
+        message += "source setting"
+        return [_problem("setting_type", line, column, message, example)]
+    if kind == "source":
+        if not isinstance(value, SourceRefSlot):
+            message = (
+                f"{spec.key} takes a source reference such as @r1 from this turn's tool results"
+            )
+            return [_problem("setting_type", line, column, message, example)]
+        bound = known.refs.bind(value) if known.refs else None
+        if bound is None:
+            message = f"@{value.id} is no tool result of this turn; cite an id this turn returned"
+            return [_problem("source_unbound", line, column, message, example)]
+        if spec.kinds and bound.source not in spec.kinds:
+            message = f"{spec.key} takes a {' or '.join(spec.kinds)} reference; @{value.id} is a "
+            message += bound.source
+            return [_problem("setting_type", line, column, message, example)]
+        return bound
     if kind == "expr":
         return _expression(value, spec, line, column, scope, known, example)
     if kind == "tex" and isinstance(value, Text):
@@ -370,9 +424,6 @@ def _convert(
         return [_problem("unknown_role", line, column, message, example)]
     if kind == "side" and word in _SIDES:
         return value
-    if kind == "source":
-        message = f"{spec.key} takes a source, written only inside a <draw ...> tag"
-        return [_problem("setting_type", line, column, message, example)]
     takes = f"one of {', '.join(_SIDES)}" if kind == "side" else SLOT_VALUES[kind][1]
     if kind == "number" and spec.dial:
         takes += " or a number dial"
@@ -885,17 +936,26 @@ def compile_scene(
         message = f"there is no board {board}; the boards are {', '.join(theme.boards)}"
         line = script.board.line if script.board else 0
         return None, [_problem("unknown_board", line, 1, message, "board side")]
-    every_region = {region for regions in theme.boards.values() for region in regions}
-    reserved = every_region | set(theme.roles) | FUNCTIONS.keys() | CONSTANTS.keys()
     known = _Known(
         catalogue=catalogue,
         theme=theme,
         regions=list(theme.boards[board]),
-        reserved=frozenset(reserved | SETTING_KEYS | FLAGS | _STATEMENT_WORDS),
+        reserved=_reserved(theme),
     )
     problems: list[Problem] = []
     for declaration, scope in expanded.declarations:
-        result = _declare(declaration, scope, known)
+        card = catalogue.block(declaration.kind)
+        if card is not None and card.live_only:
+            message = (
+                f"{declaration.kind} takes a source reference and is drawn only live; "
+                "a prepared scene cannot use it"
+            )
+            line, column = declaration.line, declaration.column
+            result: tuple[SceneObject | None, list[Dial]] | list[Problem] = [
+                _problem("source_unbound", line, column, message)
+            ]
+        else:
+            result = _declare(declaration, scope, known)
         known.kinds.setdefault(declaration.name, declaration.kind)
         known.places.setdefault(declaration.name, (declaration.line, declaration.column))
         if isinstance(result, list):
@@ -947,8 +1007,141 @@ def compile_scene(
         )
         problems.append(_problem("scene_too_large", 0, 0, message))
         return None, problems
+    problems += composition_problems(scene, catalogue, theme)
+    problems.sort(key=lambda problem: problem.line)
+    if any(problem.severity == "error" for problem in problems):
+        return None, problems
     return scene, problems
 
 
 def quick_check(script: Script, catalogue: Catalogue, theme: Theme) -> list[Problem]:
     return compile_scene(script, catalogue, theme)[1]
+
+
+def _drawing(
+    declaration: Declaration,
+    live: TagState,
+    catalogue: Catalogue,
+    theme: Theme,
+    refs: RefBinder | None = None,
+) -> SceneObject | Problem:
+    name, kind = declaration.name, declaration.kind
+    line, column = declaration.line, declaration.column
+    scene = live.scene
+    objects = [*(scene.objects if scene else []), *live.drawn.values()]
+    dials = scene.dials if scene else []
+    if name in {o.name for o in objects} | {d.name for d in dials}:
+        message = f"{name} is already on the board; draw under another name or clear it first"
+        return _problem("duplicate_name", line, column, message)
+    card = catalogue.block(kind)
+    if card is None or not card.live_drawable:
+        drawable = sorted(
+            k for k, c in catalogue.blocks.items() if c.live_drawable and catalogue.block(k)
+        )
+        message = f"a {kind} is not drawn live; the drawable kinds are {', '.join(drawable)}"
+        return _problem("not_drawable", line, column, message)
+    known = _Known(
+        catalogue=catalogue,
+        theme=theme,
+        regions=list(scene.regions if scene else theme.boards["full"]),
+        reserved=_reserved(theme),
+        refs=refs,
+    )
+    for scene_object in objects:
+        known.kinds[scene_object.name] = scene_object.kind
+        known.objects[scene_object.name] = scene_object
+    for dial in dials:
+        known.dials[dial.name] = dial
+        if dial.owner is None:
+            known.kinds[dial.name] = "dial"
+    result = _declare(declaration, None, known)
+    return result[0]
+
+
+def _tag_problem(code: str, message: str, example: str = "") -> Problem:
+    return _problem(code, 1, 1, message, example)
+
+
+def _dial_problem(tag: SetTag | HandTag, live: TagState) -> Problem | Dial:
+    if live.scene is None:
+        message = f"the board is blank and has no dial {tag.dial}; draw on it instead"
+        return _tag_problem("blank_board", message, '<draw m = math "a + b">')
+    dials = {d.name: d for d in live.scene.dials if d.owner is None}
+    turnable = ", ".join(name for name, d in dials.items() if d.live) or "none"
+    dial = dials.get(tag.dial)
+    if dial is None:
+        message = f"there is no dial {tag.dial}; the live dials are {turnable}"
+        return _tag_problem("unknown_dial", message)
+    if not dial.live:
+        message = (
+            f"{tag.dial} is not live, so only the steps move it; the live dials are {turnable}"
+        )
+        return _tag_problem("not_live", message)
+    return dial
+
+
+def check_tag(
+    tag: Tag,
+    live: TagState,
+    catalogue: Catalogue,
+    theme: Theme,
+    refs: RefBinder | None = None,
+) -> Problem | None:
+    scene = live.scene
+    objects = [*(scene.objects if scene else []), *live.drawn.values()]
+    on_board = [o.name for o in objects]
+    if isinstance(tag, StepTag | SceneTag):
+        return None
+    if isinstance(tag, SetTag | HandTag):
+        dial = _dial_problem(tag, live)
+        if isinstance(dial, Problem):
+            return dial
+        if isinstance(tag, HandTag):
+            if not isinstance(dial.value, float):
+                message = f"{tag.dial} holds several numbers; hand over a single number dial"
+                return _tag_problem("setting_type", message)
+            if live.handed is not None:
+                message = f"the learner already holds {live.handed}; take it back first"
+                return _tag_problem("owned", message, f"<take {live.handed}>")
+            return None
+        if live.handed == tag.dial:
+            message = f"the learner holds {tag.dial}; take it back before setting it"
+            return _tag_problem("owned", message, f"<take {tag.dial}>")
+        value = tag.value
+        if isinstance(dial.value, float):
+            levels = [value.value] if isinstance(value, Number) else None
+            takes = "a number"
+        else:
+            items = value.items if isinstance(value, Seq) and value.kind == "tuple" else []
+            numbers = [item.value for item in items if isinstance(item, Number)]
+            levels = numbers if len(numbers) == len(items) == len(dial.value) else None
+            takes = f"a tuple of {len(dial.value)} numbers"
+        if levels is None:
+            return _tag_problem("setting_type", f"{tag.dial} takes {takes}")
+        if any(not dial.low <= level <= dial.high for level in levels):
+            message = f"{tag.dial} runs {dial.low:g} to {dial.high:g}; set it inside that range"
+            return _tag_problem("out_of_range", message)
+        return None
+    if isinstance(tag, PointTag | LookTag | OrbitTag) and tag.target is not None:
+        if tag.target not in on_board:
+            message = (
+                f"{tag.target} is not on the board; the objects are {', '.join(on_board) or 'none'}"
+            )
+            return _tag_problem("unknown_name", message)
+        objects = [o for o in objects if o.name == tag.target]
+    if isinstance(tag, OrbitTag) and not any("z" in o.settings for o in objects):
+        message = "nothing on the board is 3D, so there is nothing to orbit; point at an object"
+        return _tag_problem("no_3d", message)
+    if isinstance(tag, TakeTag) and live.handed != tag.dial:
+        held = f"the learner holds {live.handed}" if live.handed else "the learner holds no dial"
+        return _tag_problem("not_handed", f"{tag.dial} was never handed over; {held}")
+    if isinstance(tag, DrawTag):
+        drawn = _drawing(tag.declaration, live, catalogue, theme, refs)
+        return drawn if isinstance(drawn, Problem) else None
+    if isinstance(tag, ClearTag) and tag.target not in live.drawn:
+        drawings = ", ".join(live.drawn) or "none"
+        message = (
+            f"{tag.target} is not a live drawing, so it cannot be cleared; drawings: {drawings}"
+        )
+        return _tag_problem("not_a_drawing", message)
+    return None

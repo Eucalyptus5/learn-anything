@@ -1,11 +1,22 @@
+from dataclasses import dataclass, field
+
 import pytest
 
-from tests.motion_fakes import BFS, CARDS, DESCENT
+from tests.motion_fakes import BFS, CARDS, DESCENT, DOT, block, spec
 from tutor.motion.catalogue import Catalogue, load_catalogue
-from tutor.motion.check import compile_scene, quick_check, source_problems
+from tutor.motion.check import check_tag, compile_scene, quick_check, source_problems
 from tutor.motion.expr import names
-from tutor.motion.language import parse_script
-from tutor.motion.schema import DialMove, Problem, SceneData, Script
+from tutor.motion.language import LineError, parse_script, parse_tag
+from tutor.motion.schema import (
+    BoundRef,
+    DialMove,
+    DialValue,
+    Problem,
+    SceneData,
+    SceneObject,
+    Script,
+    SourceRefSlot,
+)
 from tutor.motion.theme import THEME
 
 BASE = 'ax = axes x -3..3 y 0..9\nf = plot "x^2" on ax\n'
@@ -258,3 +269,122 @@ def test_source_shaped_text_is_refused(text: str) -> None:
 )
 def test_concept_text_passes(text: str) -> None:
     assert source_problems(text, 1, 1) == []
+
+
+@dataclass
+class Live:
+    scene: SceneData | None
+    dials: dict[str, DialValue]
+    handed: str | None = None
+    drawn: dict[str, SceneObject] = field(default_factory=dict)
+
+
+def live(handed: str | None = None, drawn: dict[str, SceneObject] | None = None) -> Live:
+    scene, _ = compiled(DESCENT)
+    assert scene is not None
+    dials = {dial.name: dial.value for dial in scene.dials}
+    return Live(scene=scene, dials=dials, handed=handed, drawn=drawn or {})
+
+
+EXCERPT = block(
+    "excerpt",
+    "text",
+    "c = excerpt of @r1",
+    props=DOT,
+    live_drawable=True,
+    settings=[spec("of", "source", kinds=["lines"], required=True)],
+)
+SOURCE_CARDS = CARDS.model_copy(update={"blocks": {**CARDS.blocks, "excerpt": EXCERPT}})
+
+
+@dataclass
+class Binder:
+    source: str = "lines"
+
+    def bind(self, slot: SourceRefSlot) -> BoundRef | None:
+        return BoundRef(id=slot.id, source=self.source) if slot.id == "r1" else None
+
+
+def tag_code(
+    text: str, state: Live, cards: Catalogue = CARDS, refs: Binder | None = None
+) -> str | None:
+    tag = parse_tag(text)
+    assert not isinstance(tag, LineError), tag
+    problem = check_tag(tag, state, cards, THEME, refs)
+    if problem is None:
+        return None
+    assert (problem.severity, problem.line) == ("error", 1)
+    assert problem.message
+    return problem.code
+
+
+TAGS = [
+    ("set lr 0.5", None),
+    ("set lr 0.5 over clause", None),
+    ("set lr 2", "out_of_range"),
+    ("set d_k 3", "not_live"),
+    ("set mu 1", "unknown_dial"),
+    ("point d_p", None),
+    ("point zz", "unknown_name"),
+    ("look ax", None),
+    ("hand lr", None),
+    ("take lr", "not_handed"),
+    ("orbit", "no_3d"),
+    ("draw q = point on f at 1.5", None),
+    ("draw q = tangent of f at d_p", "not_drawable"),
+    ("draw f = point on f at 1", "duplicate_name"),
+    ("draw q = point on f at @r1", "setting_type"),
+    ("draw q = point on zz at 1", "unknown_name"),
+    ("clear q", "not_a_drawing"),
+    ("step 2", None),
+    ("scene 2", None),
+]
+
+
+@pytest.mark.parametrize(("text", "code"), TAGS, ids=[case[0] for case in TAGS])
+def test_a_tag_is_checked_against_the_live_view(text: str, code: str | None) -> None:
+    assert tag_code(text, live()) == code
+
+
+def test_a_handed_dial_refuses_set_and_a_second_hand_and_accepts_take() -> None:
+    state = live(handed="lr")
+    assert tag_code("set lr 0.5", state) == "owned"
+    assert tag_code("hand lr", state) == "owned"
+    assert tag_code("take lr", state) is None
+
+
+def test_the_blank_board_takes_drawings_and_nothing_that_needs_a_scene() -> None:
+    blank = Live(scene=None, dials={})
+    assert tag_code("set lr 0.5", blank) == "blank_board"
+    assert tag_code("orbit", blank) == "no_3d"
+    assert tag_code('draw q = math "a + b"', blank) is None
+
+
+def test_a_drawing_already_sent_can_be_pointed_at_and_cleared() -> None:
+    q = SceneObject(
+        name="q", kind="point", region="stage", settings={}, props=["q.opacity"], major=False
+    )
+    state = live(drawn={"q": q})
+    assert tag_code("point q", state) is None
+    assert tag_code("clear q", state) is None
+    assert tag_code("draw q = point on f at 1", state) == "duplicate_name"
+
+
+def test_a_source_setting_is_refused_in_a_prepared_scene() -> None:
+    _, problems = compiled(BASE + "c = excerpt of f\nstep 1: draw ax", SOURCE_CARDS)
+    assert problems[0].code == "source_unbound"
+
+
+def test_a_source_slot_needs_a_binder_that_knows_its_id() -> None:
+    state = live()
+    assert tag_code("draw c = excerpt of @r1", state, SOURCE_CARDS) == "source_unbound"
+    assert tag_code("draw c = excerpt of @r1", state, SOURCE_CARDS, Binder()) is None
+    assert tag_code("draw c = excerpt of @r2", state, SOURCE_CARDS, Binder()) == "source_unbound"
+
+
+def test_a_bound_source_must_be_a_kind_the_setting_takes() -> None:
+    state = live()
+    assert tag_code("draw c = excerpt of @r1", state, SOURCE_CARDS, Binder("path")) == (
+        "setting_type"
+    )
+    assert tag_code("draw c = excerpt of @r1", state, SOURCE_CARDS, Binder("lines")) is None

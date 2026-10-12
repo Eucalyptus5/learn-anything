@@ -505,7 +505,7 @@ class SceneData(_Model):
 
 class Problem(_Model):
     severity: Literal["error", "warning"]
-    code: str = Field(pattern=r"^[a-z_]{1,40}$")
+    code: str = Field(pattern=r"^[a-z0-9_]{1,40}$")
     line: int = Field(ge=0)
     column: int = Field(ge=0)
     message: str = Field(min_length=1, max_length=300)

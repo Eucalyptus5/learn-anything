@@ -59,7 +59,18 @@ def _moves(name: str, to: float | str) -> list[MoveSpec]:
     return [MoveSpec(target="prop", prop=name, to=to)]
 
 
-KINDS = ["axes", "plot", "point", "tangent", "math", "graph", "queue", "containers", "flow"]
+KINDS = [
+    "axes",
+    "plot",
+    "point",
+    "tangent",
+    "math",
+    "graph",
+    "queue",
+    "containers",
+    "flow",
+    "callout",
+]
 
 _BLOCKS = [
     block(
@@ -109,6 +120,15 @@ _BLOCKS = [
             spec("at", "ref", kinds=["point"], required=True),
             spec("color", "role"),
         ],
+    ),
+    block(
+        "callout",
+        "attached",
+        'c = callout "the minimum" of p',
+        props=DOT,
+        attach="of",
+        value=spec("value", "text", required=True),
+        settings=[spec("of", "ref", required=True)],
     ),
     block(
         "iterate",
@@ -190,7 +210,7 @@ _MOTIONS = [
         moves=_moves("drawn", 1.0),
     ),
     motion("write", "enter", ["math"], "step 1: write m", moves=_moves("drawn", 1.0)),
-    motion("pop", "enter", ["point"], "step 1: pop p", moves=_moves("opacity", 1.0)),
+    motion("pop", "enter", ["point", "callout"], "step 1: pop p", moves=_moves("opacity", 1.0)),
     motion("sweep", "enter", ["tangent"], "step 1: sweep t", moves=_moves("drawn", 1.0)),
     motion("fade_out", "exit", KINDS, "step 2: fade_out p", moves=_moves("opacity", 0.0)),
     motion("highlight", "emphasis", KINDS, "step 2: highlight p", moves=_moves("highlight", 1.0)),

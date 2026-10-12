@@ -1,0 +1,174 @@
+from collections import Counter
+
+from tutor.motion.catalogue import Catalogue, cut
+from tutor.motion.expr import names
+from tutor.motion.schema import (
+    CheckedValue,
+    DialValue,
+    ExprValue,
+    Problem,
+    Ref,
+    SceneData,
+    SceneObject,
+    Seq,
+    Text,
+    Value,
+)
+from tutor.motion.theme import Composition, Theme
+
+_SHOWN = ("drawn", "opacity")
+_MESSAGE_MAX = 220
+
+
+def _problem(severity: str, code: str, line: int, message: str) -> Problem:
+    return Problem(
+        severity=severity,
+        code=code,
+        line=line,
+        column=1 if line else 0,
+        message=cut(message, _MESSAGE_MAX),
+    )
+
+
+def _shown_props(scene_object: SceneObject) -> list[str]:
+    return [
+        p for p in (f"{scene_object.name}.{prop}" for prop in _SHOWN) if p in scene_object.props
+    ]
+
+
+def _visible(scene_object: SceneObject, snapshot: dict[str, DialValue]) -> bool:
+    props = _shown_props(scene_object)
+    return bool(props) and all(snapshot[prop] > 0 for prop in props)
+
+
+def _named(value: CheckedValue | Value) -> set[str]:
+    if isinstance(value, ExprValue):
+        return names(value.tree)
+    if isinstance(value, Ref):
+        return {value.name} | ({value.index} if isinstance(value.index, str) else set())
+    if isinstance(value, Seq):
+        return set().union(*(_named(item) for item in value.items))
+    return set()
+
+
+def _reads(scene: SceneData) -> dict[str, set[str]]:
+    dials = {dial.name for dial in scene.dials if dial.owner is None}
+    reads: dict[str, set[str]] = {}
+    for scene_object in scene.objects:
+        named = set().union(*(_named(value) for value in scene_object.settings.values()))
+        reads[scene_object.name] = (named & dials).union(
+            *(reads[name] for name in named if name in reads)
+        )
+    return reads
+
+
+def _labels(scene_object: SceneObject, catalogue: Catalogue) -> list[Text]:
+    texts = [scene_object.settings.get("label")]
+    if catalogue.blocks[scene_object.kind].attach == "of":
+        texts.append(scene_object.settings.get("value"))
+    return [text for text in texts if isinstance(text, Text)]
+
+
+def _accent(scene_object: SceneObject) -> bool:
+    color = scene_object.settings.get("color")
+    return isinstance(color, Ref) and color.name == "accent"
+
+
+def _object_problems(scene: SceneData, catalogue: Catalogue, limits: Composition) -> list[Problem]:
+    problems = []
+    crowd: Counter[str] = Counter()
+    for scene_object in scene.objects:
+        name, line = scene_object.name, scene_object.line
+        for text in _labels(scene_object, catalogue):
+            size = len(text.text)
+            if size > limits.label_chars:
+                severity = "error" if size > 2 * limits.label_chars else "warning"
+                message = (
+                    f"{name}'s text has {size} characters; keep a label to {limits.label_chars} "
+                    "and say the rest aloud"
+                )
+                problems.append(_problem(severity, "label_long", line, message))
+        if not _shown_props(scene_object):
+            continue
+        crowd[scene_object.region] += 1
+        if crowd[scene_object.region] == limits.objects_per_region + 1:
+            message = (
+                f"{name} puts more than {limits.objects_per_region} objects in region "
+                f"{scene_object.region}; move some to another region or a later scene"
+            )
+            problems.append(_problem("error", "crowded_region", line, message))
+    return problems
+
+
+def _step_problems(
+    n: int,
+    scene: SceneData,
+    catalogue: Catalogue,
+    limits: Composition,
+    reads: dict[str, set[str]],
+    shown: list[set[str]],
+) -> list[Problem]:
+    problems = []
+    plans = [plan for stage in scene.steps[n - 1].stages for plan in stage]
+    line = plans[0].line
+    before, after = scene.snapshots[n - 1], scene.snapshots[n]
+    objects = [o for o in scene.objects if o.name in shown[n]]
+    entering = [o.name for o in objects if o.major and o.name not in shown[n - 1]]
+    if len(entering) > limits.new_major_per_step:
+        message = (
+            f"step {n} brings in {', '.join(entering)}; bring in at most "
+            f"{limits.new_major_per_step} major object a step and move the rest to a later step"
+        )
+        problems.append(_problem("error", "one_idea", line, message))
+    focus = [o.name for o in objects if after.get(f"{o.name}.highlight", 0) > 0 or _accent(o)]
+    if len(focus) > limits.accent_focus:
+        message = (
+            f"step {n} ends with {', '.join(focus)} all in focus; keep {limits.accent_focus} "
+            "highlighted or accent object at a time"
+        )
+        problems.append(_problem("error", "accent_focus", line, message))
+    seen = shown[n - 1] | shown[n]
+    props = [prop for o in scene.objects if o.name in seen for prop in o.props]
+    dials = [dial for name in seen for dial in reads[name]]
+    if all(before[name] == after[name] for name in props + dials):
+        if any(plan.flourish for plan in plans):
+            message = f"step {n} only flourishes; pair the flourish with a change it points at"
+            problems.append(_problem("warning", "flourish_only", line, message))
+        else:
+            message = f"step {n} changes nothing on the board; move something or drop the step"
+            problems.append(_problem("error", "no_change", line, message))
+    for o in objects:
+        subject = o.settings.get("of")
+        if (
+            catalogue.blocks[o.kind].attach == "of"
+            and isinstance(subject, Ref)
+            and subject.name in reads
+            and subject.name not in shown[n]
+        ):
+            message = (
+                f"{o.name} is shown at the end of step {n} while {subject.name} is hidden; "
+                f"hide {o.name} with it"
+            )
+            problems.append(_problem("warning", "subject_hidden", line, message))
+    if len(plans) > limits.moves_per_step:
+        message = (
+            f"step {n} has {len(plans)} motions; keep a step to {limits.moves_per_step} "
+            "and split the rest into another step"
+        )
+        problems.append(_problem("warning", "busy_step", line, message))
+    return problems
+
+
+def composition_problems(scene: SceneData, catalogue: Catalogue, theme: Theme) -> list[Problem]:
+    limits = theme.composition
+    reads = _reads(scene)
+    shown = [{o.name for o in scene.objects if _visible(o, s)} for s in scene.snapshots]
+    problems = _object_problems(scene, catalogue, limits)
+    for n in range(1, len(scene.steps) + 1):
+        problems += _step_problems(n, scene, catalogue, limits, reads, shown)
+    read = set().union(*reads.values())
+    for dial in scene.dials:
+        if dial.live and dial.name not in read:
+            message = f"the live dial {dial.name} moves nothing; have an object read it or drop it"
+            problems.append(_problem("warning", "unused_live", 0, message))
+    return problems
