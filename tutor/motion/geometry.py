@@ -1,4 +1,5 @@
 import contextlib
+import itertools
 import math
 
 from tutor.motion.catalogue import CATALOGUE, cut
@@ -154,6 +155,30 @@ def _outside(inner: Box, outer: Box) -> float:
     )
 
 
+def _crosses(start: Point, end: Point, box: Box) -> bool:
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    low, high = 0.0, 1.0
+    for p, q in (
+        (-dx, start[0] - box.x),
+        (dx, box.x + box.w - start[0]),
+        (-dy, start[1] - box.y),
+        (dy, box.y + box.h - start[1]),
+    ):
+        if p == 0 and q < 0:
+            return False
+        if p < 0:
+            low = max(low, q / p)
+        if p > 0:
+            high = min(high, q / p)
+    if low > high:
+        return False
+    # A chord through a convex box's interior has its midpoint inside, so a segment that only
+    # grazes an edge or a corner is told apart from one that passes through.
+    t = (low + high) / 2
+    x, y = start[0] + t * dx, start[1] + t * dy
+    return box.x < x < box.x + box.w and box.y < y < box.y + box.h
+
+
 def _apart(a: Box, b: Box) -> float:
     dx = max(0.0, b.x - (a.x + a.w), a.x - (b.x + b.w))
     dy = max(0.0, b.y - (a.y + a.h), a.y - (b.y + b.h))
@@ -188,6 +213,8 @@ def _sample_problems(
         problems += [_problem("geometry", scene_object.line, message) for message in found]
     regions = {region.name: region.box for region in sample.regions}
     for each in shown.values():
+        if each.kind == "label":
+            continue
         if each.region not in regions:
             message = f"{each.name} sits in region {each.region}, which {where} does not lay out"
             problems.append(_problem("outside_region", line(each.name), message))
@@ -201,18 +228,45 @@ def _sample_problems(
             problems.append(_problem("outside_region", line(each.name), message))
     if not sample.settled:
         return problems
+    lines = [
+        (name, pair)
+        for name, points in positions.curves.items()
+        if name in shown
+        for pair in itertools.pairwise(points)
+    ]
+    lines += [(name, pair) for name, pair in positions.segments.items() if name in shown]
     labels = [label for label in sample.labels if label.owner in shown]
     for i, label in enumerate(labels):
+        owner = label.owner
+        region = shown[owner].region
+        if region not in regions:
+            message = (
+                f"the label of {owner} sits in region {region}, which {where} does not lay out"
+            )
+            problems.append(_problem("outside_region", line(owner), message))
+        else:
+            over = _outside(label.box, regions[region])
+            if over > g.tolerance:
+                message = (
+                    f"the label of {owner} reaches {over:.1f} past region {region} at {where}; "
+                    f"the tolerance is {g.tolerance:g}"
+                )
+                problems.append(_problem("outside_region", line(owner), message))
         for other in labels[i + 1 :]:
             a, b = label.box, other.box
-            across = min(a.x + a.w, b.x + b.w) - max(a.x, b.x)
-            down = min(a.y + a.h, b.y + b.h) - max(a.y, b.y)
-            if across > g.label_gap and down > g.label_gap:
+            gap = max(b.x - (a.x + a.w), a.x - (b.x + b.w), b.y - (a.y + a.h), a.y - (b.y + b.h))
+            if gap < g.label_gap - g.tolerance:
                 message = (
-                    f"the labels of {label.owner} and {other.owner} overlap by {across:.1f} "
-                    f"across and {down:.1f} down at {where}; the gap allowed is {g.label_gap:g}"
+                    f"the labels of {owner} and {other.owner} are {gap:.1f} apart at {where}; "
+                    f"they need {g.label_gap:g}"
                 )
-                problems.append(_problem("label_overlap", line(label.owner), message))
+                problems.append(_problem("label_overlap", line(owner), message))
+        a, t = label.box, g.tolerance
+        inner = Box(x=a.x + t, y=a.y + t, w=max(0.0, a.w - 2 * t), h=max(0.0, a.h - 2 * t))
+        crossed = dict.fromkeys(name for name, pair in lines if _crosses(*pair, inner))
+        for name in crossed:
+            message = f"the label of {owner} sits on {name}'s line at {where}"
+            problems.append(_problem("label_on_curve", line(owner), message))
         far = _apart(label.box, shown[label.owner].box)
         if far > g.leader_distance and not label.leader:
             message = (

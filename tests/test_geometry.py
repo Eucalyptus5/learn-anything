@@ -2,6 +2,7 @@ from collections.abc import Callable
 from typing import Any
 
 from tests.motion_fakes import CARDS, box, report
+from tutor.motion.catalogue import CATALOGUE
 from tutor.motion.check import compile_scene
 from tutor.motion.geometry import geometry_problems
 from tutor.motion.language import parse_script
@@ -24,6 +25,16 @@ k = dial 0 range 0..7 by 1
 p = point on f at xs[k]
 step 1: draw ax; draw f; pop p
 step 2: walk k
+"""
+
+TIP = """ax = axes x -3..3 y 0..9
+f = plot "x^2" on ax
+p = point on f at 1.5 label "start"
+t = tangent of f at p
+tip = label "slope" on t
+step 1: draw ax; draw f
+step 2: pop p then draw t
+step 3: write tip
 """
 
 AXES = {"ax": AxesFrame(origin=(800, 700), scale=(100, 60))}
@@ -159,3 +170,60 @@ def test_hidden_objects_are_not_judged() -> None:
         hidden={"p": P, "t": T},
     )
     assert codes(scene_of(GEO), [sample]) == []
+
+
+def caption(owner: str, at: Any) -> LabelReport:
+    return label(owner, "start", at, moved=300, leader=True)
+
+
+def test_a_caption_past_its_owners_region_fails() -> None:
+    scene = scene_of(GEO)
+    problems = geometry_problems(scene, [end(labels=[caption("p", box(1530, 540, 80, 34))])])
+    assert [problem.code for problem in problems] == ["outside_region"]
+    assert "p" in problems[0].message and "step 2" in problems[0].message
+    assert codes(scene, [end(labels=[caption("p", box(1400, 540, 80, 34))])]) == []
+
+
+def test_a_label_object_outside_its_region_is_reported_once() -> None:
+    script = parse_script(TIP)
+    assert isinstance(script, Script), script
+    scene, problems = compile_scene(script, CATALOGUE.with_drafts(), THEME)
+    assert scene is not None, problems
+    far = box(1590, 400, 80, 34)
+    shown = {"ax": AX, "f": F, "p": P, "t": T, "tip": ("label", "stage", far)}
+    tip = label("t", "slope", far, moved=300, leader=True)
+    sample = end(shown=shown, labels=[tip]).model_copy(update={"step": 3})
+    assert codes(scene, [sample]) == ["outside_region"]
+
+
+def test_labels_closer_than_the_label_gap_fail() -> None:
+    scene = scene_of(GEO)
+    p = caption("p", box(1100, 300, 80, 34))
+    near = [p, caption("t", box(1186.4, 300, 80, 34))]
+    clear = [p, caption("t", box(1186.6, 300, 80, 34))]
+    assert codes(scene, [end(labels=near)]) == ["label_overlap"]
+    assert codes(scene, [end(labels=clear)]) == []
+
+
+def test_a_label_over_a_drawn_curve_fails() -> None:
+    scene = scene_of(GEO)
+    problems = geometry_problems(scene, [end(labels=[caption("p", box(900, 600, 80, 34))])])
+    assert {problem.code for problem in problems} == {"label_on_curve"}
+    assert all("p" in problem.message for problem in problems)
+    assert codes(scene, [end(labels=[caption("p", box(1100, 600, 80, 34))])]) == []
+
+
+def test_only_shown_lines_count() -> None:
+    scene = scene_of(GEO)
+    labels = [caption("p", box(905, 630, 10, 10))]
+    assert codes(scene, [end(labels=labels)]) == ["label_on_curve"]
+    hidden = end(labels=labels, shown={"ax": AX, "f": F, "p": P}, hidden={"t": T})
+    assert codes(scene, [hidden]) == []
+
+
+def test_label_rules_wait_for_a_settled_sample() -> None:
+    scene = scene_of(GEO)
+    moving = {"settled": False, "progress": 0.5}
+    past = end(labels=[caption("p", box(1530, 540, 80, 34))], **moving)
+    over = end(labels=[caption("p", box(900, 600, 80, 34))], **moving)
+    assert not {"outside_region", "label_on_curve"} & set(codes(scene, [past, over]))
