@@ -1,16 +1,19 @@
 import re
 from pathlib import Path
 
+import pytest
 from lark import Tree
 
 from tutor.motion.language import (
     DEPTH_MAX,
     ERRORS_MAX,
+    MESSAGES,
     NEST_MAX,
     PARSER,
     SCRIPT_MAX_CHARS,
     SCRIPT_MAX_LINES,
     SETTING_KEYS,
+    TAG_MESSAGES,
     LineError,
     parse_line,
     parse_script,
@@ -358,3 +361,46 @@ def test_the_setting_keys_are_the_key_rule_of_the_grammar() -> None:
     assert set(re.findall(r'"([a-z]+)"', rule.group(0))) == SETTING_KEYS
     for key in SETTING_KEYS:
         assert isinstance(parse_line(f"a = thing {key} 1"), Declaration), key
+
+
+@pytest.mark.parametrize("label", sorted(MESSAGES))
+def test_every_message_is_what_its_bad_lines_produce_and_its_example_parses(label: str) -> None:
+    message = MESSAGES[label]
+
+    assert message.bad
+    for text in message.bad:
+        result = parse_line(text)
+        assert isinstance(result, LineError), text
+        assert (result.problem, result.example) == (message.problem, message.example), text
+    assert not isinstance(parse_line(message.example), LineError)
+
+
+@pytest.mark.parametrize("label", sorted(TAG_MESSAGES))
+def test_every_tag_message_is_what_its_bad_tags_produce_and_its_example_parses(label: str) -> None:
+    message = TAG_MESSAGES[label]
+
+    assert message.bad
+    for text in message.bad:
+        result = parse_tag(text)
+        assert isinstance(result, LineError), text
+        assert (result.problem, result.example) == (message.problem, message.example), text
+    assert message.example.startswith("<")
+    assert message.example.endswith(">")
+    assert not isinstance(parse_tag(message.example[1:-1]), LineError)
+
+
+def test_an_error_names_its_line_and_column() -> None:
+    message = MESSAGES["unknown_setting"]
+
+    found = errors('ax = axes x -3..3 y 0..9\n\nf = plot "x^2" onn ax\nstep 1: draw f')
+
+    assert found == [LineError(line=3, column=16, problem=message.problem, example=message.example)]
+    assert found[0].render() == f"line 3, column 16: {message.problem}. Example: {message.example}"
+
+
+def test_a_source_reference_in_a_script_names_the_live_tags() -> None:
+    result = parse_line("p = point on f at @r1")
+
+    assert isinstance(result, LineError)
+    assert result.column == 19
+    assert result.problem == MESSAGES["source_in_script"].problem

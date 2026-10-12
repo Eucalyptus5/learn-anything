@@ -1,6 +1,17 @@
 from collections.abc import Iterator
+from functools import partial
+from typing import NamedTuple
 
-from lark import Lark, Token, Transformer, Tree, UnexpectedCharacters, UnexpectedEOF, v_args
+from lark import (
+    Lark,
+    Token,
+    Transformer,
+    Tree,
+    UnexpectedCharacters,
+    UnexpectedEOF,
+    UnexpectedToken,
+    v_args,
+)
 from lark.exceptions import UnexpectedInput, VisitError
 from lark.lark import PostLex
 from lark.tree import Meta
@@ -126,6 +137,201 @@ PARSER = Lark.open(
     propagate_positions=True,
     maybe_placeholders=False,
 )
+
+
+class Message(NamedTuple):
+    problem: str
+    example: str
+    bad: tuple[str, ...]
+
+
+MESSAGES: dict[str, Message] = {
+    "source_in_script": Message(
+        "a source slot such as @r1 is written only inside a <draw ...> tag",
+        "c = code of r1",
+        ("p = point on f at @r1", "c = code of @r2", "c = code of @r1", "c = code @r1"),
+    ),
+    "quote_unclosed": Message(
+        "quoted text closes on the same line",
+        'f = plot "x^2" on ax',
+        ('f = plot "x^2 on ax', 'm = math "a + b'),
+    ),
+    "missing_equals": Message(
+        "a declaration is name = kind ...; a statement starts with step, keep, use or board",
+        "p = point on f at 1.5",
+        ("p point on f", "ax axes x -3..3", "step1: draw f", "draw f", 'f plot "x^2"'),
+    ),
+    "missing_kind": Message(
+        "after = comes the block kind, a bare word such as point or plot",
+        "p = point on f at 1.5",
+        ("p =", "p = 3", 'p = "x^2"', "p = (a, b)", 'p = "x"'),
+    ),
+    "expression_unquoted": Message(
+        "an expression goes in double quotes",
+        'xs = iterate from 2.6 next "x - lr * 2*x" count 8',
+        ("f = plot x^2 on ax", "xs = iterate from 2.6 next x - lr * 2*x count 8"),
+    ),
+    "unknown_setting": Message(
+        "this word is not a setting key; a value is followed by a key from the list (on of at "
+        "between to from into in below above beside left right align x y z color size label "
+        "side range by next count nodes edges items capacity level rate), the flag live, a "
+        "comma between targets, or the end of the line",
+        "p = point on f at 1.5 label p",
+        (
+            'f = plot "x^2" onn ax',
+            "p = point on f at 1 sized 3",
+            "t = tangent of f colr primary",
+            "ax = axes x -3..3 colour primary",
+            "p = point on f att 1",
+            "p = point at 1.5 lable x",
+            'f = plot "x^2" on ax colr primary',
+            "a = axes x -3..3 why 0..9",
+            "s = segment between (a, b) colour primary",
+            "g = graph nodes [a, b] edgs [(a, b)]",
+            "lr = dial 0.1 live rnge 1",
+        ),
+    ),
+    "missing_value": Message(
+        "a setting key needs a value after it: a name, a number, a range a..b, a tuple (a, b), "
+        'a list [a, b] or "quoted text"',
+        "p = point on f at 1.5",
+        (
+            "p = point on",
+            "p = point on f at",
+            "p = point at ,",
+            "a = axes x =",
+            "a = axes x",
+            'f = plot "x^2" on ax color',
+            "lr = dial 0.3 range",
+        ),
+    ),
+    "range_shape": Message(
+        "a range is two numbers joined by .., such as -3..3",
+        "ax = axes x -3..3 y 0..9",
+        (
+            "a = axes x -3..",
+            "a = axes x 0..b",
+            "lr = dial 0.1 range 0..high",
+            "lr = dial 0.3 range 0.05..",
+            "ax = axes x -3.. y 0..9",
+        ),
+    ),
+    "list_shape": Message(
+        "list items and tuple values are joined by commas; a list closes with ], and a tuple "
+        "holds two or more values and closes with )",
+        "g = graph nodes [a, b, c] edges [(a, b), (b, c)]",
+        (
+            "g = graph nodes [a b c]",
+            "g = graph nodes [a, b",
+            "g = graph nodes [a,]",
+            "s = segment between (a)",
+            "s = segment at (1 2)",
+            "g = graph edges [(a b)]",
+        ),
+    ),
+    "index_shape": Message(
+        "an index is one name or one whole number, as in xs[k] or xs[3]; arithmetic belongs in "
+        "a quoted expression",
+        "p = point on f at xs[k]",
+        ("p = point at xs[k+1]", "p = point at xs[]", "p = point at xs[1.5]"),
+    ),
+    "step_shape": Message(
+        "a step is written step n: followed by its motions",
+        "step 1: draw f",
+        ("step: draw f", "step one: draw f", "step 1 draw f", "step 1. draw f"),
+    ),
+    "missing_motion": Message(
+        "a motion is missing: after :, ; or then comes a motion such as draw f",
+        "step 1: draw ax; draw f then pop p",
+        ("step 1:", "step 1: draw f;", "step 1: draw f then", "step 1: ; draw f", "step 2: ;"),
+    ),
+    "targets_shape": Message(
+        "a motion's targets are joined by commas, and a setting starts with a key",
+        "step 1: visit g, a",
+        ("step 1: visit g a", "step 1: draw f g", "step 1: move p 2"),
+    ),
+    "over_clause": Message(
+        "over is always followed by clause: over clause",
+        "step 3: walk k over clause",
+        (
+            "step 1: walk k over",
+            "step 1: walk k over speech",
+            "step 1: write rule over 2",
+            "step 1: write rule over voice",
+        ),
+    ),
+    "keep_shape": Message(
+        "keep is written keep a, b from previous",
+        "keep L, ax from previous",
+        (
+            "keep",
+            "keep a, b",
+            "keep a b from previous",
+            "keep a, b from",
+            "keep a from last",
+            "keep from previous",
+        ),
+    ),
+    "use_shape": Message(
+        "a pattern is used as use pattern name as instance with slot value, slot value",
+        "use pattern curve_descent as d with curve f, start 2.6",
+        (
+            "use curve_descent as d",
+            "use pattern curve_descent d",
+            "use pattern curve_descent as",
+            "use pattern curve_descent as d curve f",
+            "use pattern curve_descent",
+        ),
+    ),
+    "fill_shape": Message(
+        "each slot after with needs a value, and slots are joined by commas",
+        "use pattern curve_descent as d with curve f, start 2.6",
+        (
+            "use pattern p as d with curve",
+            "use pattern p as d with",
+            "use pattern p as d with curve f,",
+            "use pattern p as d with curve f start 2",
+        ),
+    ),
+    "board_shape": Message(
+        "board is followed by one board name, such as side",
+        "board side",
+        ("board", "board 2", 'board "side"', "board side full", "board side stage"),
+    ),
+}
+TAG_MESSAGES: dict[str, Message] = {
+    "unknown_tag": Message(
+        "a tag starts with one of step, scene, set, point, look, orbit, hand, take, draw or clear",
+        "<set lr 0.9>",
+        ("sett lr 0.9", "show p", "lr 0.9", "2", "move p", "highlight f"),
+    ),
+    "set_shape": Message(
+        "set is written <set dial value>, optionally followed by over clause",
+        "<set lr 0.9>",
+        ("set lr", "set", "set 0.9", "set lr over clause"),
+    ),
+    "over_clause": Message(
+        "over is always followed by clause: <set lr 0.9 over clause>",
+        "<set lr 0.9 over clause>",
+        ("set lr 0.9 over", "set lr 0.9 over speech"),
+    ),
+    "needs_name": Message(
+        "this tag names one object or dial",
+        "<point p>",
+        ("point", "look", "hand", "take", "clear", "point 3"),
+    ),
+    "needs_number": Message(
+        "step and scene tags take a whole number",
+        "<step 2>",
+        ("step", "step two", "scene x", "scene"),
+    ),
+    "draw_shape": Message(
+        "draw is written <draw name = kind ...>, like a declaration",
+        "<draw q = point on f at 1.5>",
+        ("draw q point on f", "draw q =", "draw = point", "draw"),
+    ),
+}
+_SHORTCUTS = ("quote_unclosed", "source_in_script")
 
 
 class LineError(BaseModel):
@@ -333,14 +539,28 @@ def _fallback(text: str, start: str) -> str:
     return _LINE_EXAMPLES.get(word, _LINE_EXAMPLE)
 
 
+def _label(error: UnexpectedInput, start: str, table: dict[str, Message]) -> str | None:
+    if isinstance(error, UnexpectedCharacters) and error.char == '"':
+        return "quote_unclosed"
+    if isinstance(error, UnexpectedToken) and error.token.type == "SOURCE":
+        return "source_in_script"
+    return error.match_examples(
+        partial(PARSER.parse, start=start),
+        {label: message.bad for label, message in table.items() if label not in _SHORTCUTS},
+        token_type_match_fallback=True,
+        use_accepts=False,
+    )
+
+
 def _error(error: UnexpectedInput, text: str, line: int, start: str, shift: int) -> LineError:
     column = error.column if isinstance(error.column, int) and error.column > 0 else len(text) + 1
-    return LineError(
-        line=line,
-        column=column + shift,
-        problem=_unexpected(error),
-        example=_fallback(text, start),
-    )
+    table = TAG_MESSAGES if start == "tag" else MESSAGES
+    label = _label(error, start, table)
+    if label in table:
+        problem, example, _ = table[label]
+    else:
+        problem, example = _unexpected(error), _fallback(text, start)
+    return LineError(line=line, column=column + shift, problem=problem, example=example)
 
 
 def _invalid(error: ValidationError) -> str:
