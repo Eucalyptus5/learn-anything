@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
 import { easer } from "../../client/motion/ease.mjs";
-import { createLabelSolver, PREFERRED_SIDE } from "../../client/motion/labels.mjs";
+import { createLabelSolver, mixLabels, PREFERRED_SIDE } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import {
   fixedMeasure,
@@ -12,7 +12,6 @@ import {
   recordingSurface,
   standInBlocks,
 } from "./doubles.mjs";
-import { classic } from "./vendor.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -20,15 +19,17 @@ function read(path) {
 
 const THEME = read("../../tutor/motion/theme.json");
 const LABELS = read("./fixtures/scenes/labels.json");
+const REVEAL = read("./fixtures/scenes/reveal.json");
 const SCENES = new URL("./fixtures/scenes/", import.meta.url);
-const D3 = classic("d3.min.js", "d3");
 const FRAME = 1000 / 30;
 const SETTLE = 8000;
 const GAP = THEME.spacing[0];
+const CLEAR = THEME.geometry.label_gap;
+const STAGE = { x: 64, y: 64, w: 1472, h: 772 };
 
 function mount({ theme = THEME, measure = fixedMeasure() } = {}) {
   const clock = manualClock(FRAME);
-  const labels = createLabelSolver({ d3: D3, theme });
+  const labels = createLabelSolver({ theme });
   const surface = recordingSurface();
   const runtime = createRuntime({
     surface,
@@ -71,7 +72,7 @@ function along(actual, start, end, [low, high]) {
 
 test("a label starts on its preferred side and moves only when it collides", () => {
   const anchor = { x: 400, y: 300, w: 40, h: 40 };
-  const solver = createLabelSolver({ d3: D3, theme: THEME });
+  const solver = createLabelSolver({ theme: THEME });
   const [lone] = solver.solve(
     [
       {
@@ -83,9 +84,11 @@ test("a label starts on its preferred side and moves only when it collides", () 
         anchor,
         side: PREFERRED_SIDE.point,
         through: ["f", "ax"],
+        bound: STAGE,
       },
     ],
     [{ name: "p", box: anchor }],
+    [],
   );
   assert.equal(lone.side, "right");
   assert.equal(lone.box.x, anchor.x + anchor.w + GAP);
@@ -177,7 +180,22 @@ test("a label moved past the leader distance draws a thin muted leader from its 
   assert.ok([...distant.surface.records.keys()].every((id) => !id.endsWith(":leader")));
 });
 
-test("no two labels overlap at any step end of any fixture scene", () => {
+function apart(a, b) {
+  const across = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
+  const down = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
+  return Math.max(across, down);
+}
+
+function inside(box, area, slack = 0) {
+  return (
+    box.x >= area.x - slack &&
+    box.y >= area.y - slack &&
+    box.x + box.w <= area.x + area.w + slack &&
+    box.y + box.h <= area.y + area.h + slack
+  );
+}
+
+test("every label keeps the label gap and stays in its owner's region at every step end of every fixture scene", () => {
   const names = readdirSync(SCENES).filter((name) => name.endsWith(".json"));
   assert.ok(names.includes("labels.json"));
   for (const name of names) {
@@ -185,15 +203,176 @@ test("no two labels overlap at any step end of any fixture scene", () => {
     const { runtime } = mount();
     load(runtime, scene, name);
     for (let n = 0; n <= scene.steps.length; n += 1) {
-      const { labels } = runtime.show(n).report;
-      if (name === "labels.json") assert.equal(labels.length, 4);
+      const report = runtime.show(n).report;
+      const { labels } = report;
+      if (name === "labels.json") assert.equal(labels.length, [0, 3, 4][n]);
+      const regions = new Map(report.regions.map((region) => [region.name, region.box]));
+      const owners = new Map(report.objects.map((object) => [object.name, object.region]));
       labels.forEach((label, i) => {
+        const where = `${name} step ${n}: ${label.owner}`;
+        assert.ok(inside(label.box, regions.get(owners.get(label.owner)), 2e-3), where);
         for (const other of labels.slice(i + 1)) {
-          assert.ok(!overlaps(label.box, other.box), `${name} step ${n}: ${label.owner}`);
+          assert.ok(apart(label.box, other.box) >= CLEAR - 2e-3, `${where} and ${other.owner}`);
         }
       });
     }
   }
+});
+
+function item(owner, anchor, w, h, side, bound = STAGE) {
+  return { owner, text: owner, size: 30, w, h, anchor, side, through: [], bound };
+}
+
+test("a blocked label takes the nearest free spot, not a push along its side", () => {
+  const anchor = { x: 100, y: 100, w: 20, h: 20 };
+  const solver = createLabelSolver({ theme: THEME });
+  const [placed] = solver.solve(
+    [item("p", anchor, 60, 30, "right")],
+    [
+      { name: "p", box: anchor },
+      { name: "wall", box: { x: 120, y: 60, w: 100, h: 60 } },
+    ],
+    [],
+  );
+  assert.deepEqual(placed.box, { x: 128, y: 127, w: 60, h: 30 });
+  assert.equal(placed.moved, 32);
+  assert.equal(placed.leader, false);
+});
+
+const WIDE = item("a", { x: 100, y: 100, w: 20, h: 20 }, 568, 34, "right");
+const SMALL = item("b", { x: 300, y: 130, w: 20, h: 20 }, 60, 30, "right");
+
+function widePair() {
+  const solver = createLabelSolver({ theme: THEME });
+  return solver.solve(
+    [WIDE, SMALL],
+    [
+      { name: "a", box: WIDE.anchor },
+      { name: "b", box: SMALL.anchor },
+    ],
+    [],
+  );
+}
+
+test("a wide label does not fling a small one", () => {
+  const [a, b] = widePair();
+  assert.deepEqual(a.box, { x: 128, y: 93, w: 568, h: 34 });
+  assert.equal(a.moved, 0);
+  assert.deepEqual(b.box, { x: 328, y: 141, w: 60, h: 30 });
+  assert.equal(b.moved, 16);
+});
+
+test("labels keep the label gap between them", () => {
+  const [a, b] = widePair();
+  assert.ok(apart(a.box, b.box) >= CLEAR, JSON.stringify([a.box, b.box]));
+});
+
+test("a label stays inside its owner's region", () => {
+  const anchor = { x: 700, y: 820, w: 40, h: 16 };
+  const solver = createLabelSolver({ theme: THEME });
+  const [placed] = solver.solve(
+    [item("p", anchor, 60, 30, "below")],
+    [{ name: "p", box: anchor }],
+    [],
+  );
+  assert.deepEqual(placed.box, { x: 690, y: 788, w: 60, h: 30 });
+  assert.ok(inside(placed.box, STAGE));
+  assert.equal(placed.moved, 56);
+  assert.equal(placed.leader, true);
+});
+
+function meets([a, b], box) {
+  let [low, high] = [0, 1];
+  const d = [b[0] - a[0], b[1] - a[1]];
+  const sides = [
+    [-d[0], a[0] - box.x],
+    [d[0], box.x + box.w - a[0]],
+    [-d[1], a[1] - box.y],
+    [d[1], box.y + box.h - a[1]],
+  ];
+  for (const [p, q] of sides) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else if (p < 0) low = Math.max(low, q / p);
+    else high = Math.min(high, q / p);
+  }
+  if (low > high) return false;
+  const t = (low + high) / 2;
+  const [x, y] = [a[0] + t * d[0], a[1] + t * d[1]];
+  return x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h;
+}
+
+test("a label never sits within the label gap of a drawn line", () => {
+  const anchor = { x: 100, y: 100, w: 20, h: 20 };
+  const line = { name: "f", points: [[120, 80], [220, 140]] };
+  const solver = createLabelSolver({ theme: THEME });
+  const [placed] = solver.solve(
+    [item("p", anchor, 60, 30, "right")],
+    [{ name: "p", box: anchor }],
+    [line],
+  );
+  const { x, y, w, h } = placed.box;
+  const grown = { x: x - CLEAR, y: y - CLEAR, w: w + 2 * CLEAR, h: h + 2 * CLEAR };
+  for (let n = 1; n < line.points.length; n += 1) {
+    assert.ok(!meets([line.points[n - 1], line.points[n]], grown), JSON.stringify(placed.box));
+  }
+  assert.ok(inside(placed.box, STAGE));
+  assert.ok(placed.moved > 0);
+});
+
+test("with no free spot a label is clamped into its region and keeps the overlap", () => {
+  const anchor = { x: 10, y: 10, w: 10, h: 10 };
+  const bound = { x: 0, y: 0, w: 100, h: 50 };
+  const solver = createLabelSolver({ theme: THEME });
+  const [placed] = solver.solve(
+    [item("p", anchor, 60, 30, "right", bound)],
+    [
+      { name: "p", box: anchor },
+      { name: "full", box: { x: 0, y: 0, w: 100, h: 50 } },
+    ],
+    [],
+  );
+  assert.deepEqual(placed.box, { x: 28, y: 0, w: 60, h: 30 });
+});
+
+test("hidden labels and hidden objects take no part at a step end", () => {
+  const { runtime } = mount();
+  load(runtime, REVEAL.scene, "reveal");
+  const first = runtime.show(1).report;
+  assert.deepEqual(
+    first.labels.map((label) => label.owner),
+    ["j"],
+  );
+  assert.equal(first.labels[0].moved, 0);
+  const second = runtime.show(2).report;
+  assert.deepEqual(
+    second.labels.map((label) => label.owner),
+    ["j", "k"],
+  );
+  const [j, k] = second.labels;
+  assert.ok(j.moved > 0);
+  assert.ok(!overlaps(j.box, boxes(second).k), JSON.stringify([j.box, boxes(second).k]));
+  assert.ok(!overlaps(j.box, k.box));
+  const stage = second.regions.find((region) => region.name === "stage").box;
+  for (const label of second.labels) assert.ok(inside(label.box, stage), label.owner);
+});
+
+test("a label leaving with its owner keeps its offset until it is gone", () => {
+  const leaving = {
+    owner: "a",
+    text: "a",
+    size: 30,
+    box: { x: 20, y: 10, w: 18, h: 30 },
+    side: "right",
+    moved: 0,
+    leader: false,
+    offset: { x: 10, y: 0 },
+  };
+  const subject = { name: "a", box: { x: 0, y: 0, w: 20, h: 20 } };
+  const [label] = mixLabels([leaving], [], 0.5, [subject]);
+  assert.equal(label.owner, "a");
+  assert.equal(label.box.x, 20);
+  assert.equal(label.box.y, 10);
 });
 
 function growing(object, values) {
@@ -201,15 +380,21 @@ function growing(object, values) {
   return { w: 300 + 300 * values[`${object.name}.drawn`], h: 300, texts: [24] };
 }
 
+const SHOWN = structuredClone(LABELS.scene);
+for (const dial of SHOWN.dials) {
+  if (dial.name === "ax.drawn") dial.value = 0.25;
+  if (["a.opacity", "b.opacity", "c.opacity"].includes(dial.name)) dial.value = 1;
+}
+
 test("labels are solved once per endpoint and interpolated between", () => {
   const first = mount({ measure: growing });
   const second = mount({ measure: growing });
-  load(first.runtime);
-  load(second.runtime);
+  load(first.runtime, SHOWN);
+  load(second.runtime, SHOWN);
   assert.deepEqual(first.runtime.show(1).report.labels, second.runtime.show(1).report.labels);
 
   const { clock, labels, runtime } = mount({ measure: growing });
-  const before = load(runtime).report;
+  const before = load(runtime, SHOWN).report;
   const calls = labels.calls();
   assert.equal(runtime.play(1).outcome, "fired");
   const frames = [];
@@ -230,7 +415,7 @@ test("labels are solved once per endpoint and interpolated between", () => {
   const t = [middle.progress - 5e-4, middle.progress + 5e-4].map((p) =>
     curve(draw.ease, Math.min(Math.max(p, 0), 1)),
   );
-  const owners = LABELS.expected.owners;
+  const owners = ["a", "b", "c"];
   assert.ok(owners.some((owner) => offset(before, owner).x !== offset(after, owner).x));
   for (const owner of owners) {
     const start = offset(before, owner);

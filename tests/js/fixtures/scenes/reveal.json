@@ -1,0 +1,254 @@
+{
+ "expected": {
+  "owners": [
+   "j",
+   "k"
+  ]
+ },
+ "scene": {
+  "board": "full",
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "j.drawn",
+    "owner": "j",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "j.opacity",
+    "owner": "j",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "j.highlight",
+    "owner": "j",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "j.zoom",
+    "owner": "j",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "k.drawn",
+    "owner": "k",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "k.opacity",
+    "owner": "k",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "k.highlight",
+    "owner": "k",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "k.zoom",
+    "owner": "k",
+    "value": 0.0
+   }
+  ],
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "containers",
+    "line": 1,
+    "major": true,
+    "name": "j",
+    "pattern": null,
+    "props": [
+     "j.drawn",
+     "j.opacity",
+     "j.highlight",
+     "j.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "capacity": {
+      "kind": "number",
+      "value": 10.0
+     },
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "stage"
+     },
+     "label": {
+      "column": 42,
+      "kind": "text",
+      "line": 1,
+      "text": "first"
+     },
+     "level": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "num",
+       "value": 5.0
+      }
+     }
+    }
+   },
+   {
+    "kind": "containers",
+    "line": 2,
+    "major": true,
+    "name": "k",
+    "pattern": null,
+    "props": [
+     "k.drawn",
+     "k.opacity",
+     "k.highlight",
+     "k.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "j"
+     },
+     "capacity": {
+      "kind": "number",
+      "value": 10.0
+     },
+     "label": {
+      "column": 42,
+      "kind": "text",
+      "line": 2,
+      "text": "second"
+     },
+     "level": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "num",
+       "value": 5.0
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "j.drawn": 0.0,
+    "j.highlight": 0.0,
+    "j.opacity": 1.0,
+    "j.zoom": 0.0,
+    "k.drawn": 0.0,
+    "k.highlight": 0.0,
+    "k.opacity": 1.0,
+    "k.zoom": 0.0
+   },
+   {
+    "j.drawn": 1.0,
+    "j.highlight": 0.0,
+    "j.opacity": 1.0,
+    "j.zoom": 0.0,
+    "k.drawn": 0.0,
+    "k.highlight": 0.0,
+    "k.opacity": 1.0,
+    "k.zoom": 0.0
+   },
+   {
+    "j.drawn": 1.0,
+    "j.highlight": 0.0,
+    "j.opacity": 1.0,
+    "j.zoom": 0.0,
+    "k.drawn": 1.0,
+    "k.highlight": 0.0,
+    "k.opacity": 1.0,
+    "k.zoom": 0.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "j.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "j"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "k.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "k"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

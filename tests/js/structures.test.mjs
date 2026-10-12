@@ -32,7 +32,7 @@ function mount(scene = structuredClone(BFS.scene)) {
     clock,
     typeset: TYPESET,
     theme: THEME,
-    labels: createLabelSolver({ d3: D3, theme: THEME }),
+    labels: createLabelSolver({ theme: THEME }),
     libs: { dagre: DAGRE, d3: D3 },
   });
   const loaded = runtime.load({ scene_id: "bfs", version: 1, data: scene });

@@ -8,7 +8,7 @@ import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
 import { manualClock, recordingSurface } from "./doubles.mjs";
-import { classic, mathjax } from "./vendor.mjs";
+import { mathjax } from "./vendor.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -17,7 +17,6 @@ function read(path) {
 const THEME = read("../../tutor/motion/theme.json");
 const DESCENT = read("./fixtures/scenes/descent.json");
 const ZOOM = read("./fixtures/scenes/zoom.json");
-const D3 = classic("d3.min.js", "d3");
 const TYPESET = createTypeset(await mathjax());
 const FRAME = 1000 / 30;
 const SETTLE = 3000;
@@ -33,7 +32,7 @@ function mount(scene = DESCENT.scene, scene_id = "descent") {
     clock,
     typeset: TYPESET,
     theme: THEME,
-    labels: createLabelSolver({ d3: D3, theme: THEME }),
+    labels: createLabelSolver({ theme: THEME }),
   });
   const loaded = runtime.load({ scene_id, version: 1, data: scene });
   assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
@@ -274,19 +273,20 @@ test("load and settle reports carry the geometry check's positions", () => {
 test("a label sits on its subject's preferred side and moves with it", () => {
   const { clock, runtime, loaded } = mount();
   const label = (report) => report.labels.find((each) => each.text === "slope 0.73");
-  const first = label(loaded);
+  assert.deepEqual(loaded.labels, []);
+  const before = shown(runtime, clock, 3);
+  const first = label(before);
   assert.deepEqual(
-    loaded.labels.map((each) => each.owner),
+    before.labels.map((each) => each.owner),
     DESCENT.expected.owners,
   );
   assert.equal(first.side, "above");
-  assert.ok(first.box.y + first.box.h <= boxOf(loaded, "t").y);
+  assert.ok(first.box.y + first.box.h <= boxOf(before, "t").y);
   const offset = (report) => {
     const middle = centre(boxOf(report, "t"));
     const { box } = label(report);
     return { x: box.x - middle.x, y: box.y - middle.y };
   };
-  const before = shown(runtime, clock, 3);
   const reports = played(runtime, clock, runtime.play(4));
   const after = reports.at(-1);
   assert.notDeepEqual(centre(boxOf(before, "t")), centre(boxOf(after, "t")));

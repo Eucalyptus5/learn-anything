@@ -1,10 +1,5 @@
 import { caption } from "./systems.mjs";
 
-const LABEL_SEED = 1;
-const LABEL_TICKS = 120;
-const PULL = 0.2;
-const PUSHES = 64;
-
 export const PREFERRED_SIDE = {
   point: "right",
   tangent: "above",
@@ -65,7 +60,11 @@ function chain(objects, name) {
   return through;
 }
 
-export function labelInputs({ scene, live, values, layout, extent }) {
+function seen(name, values) {
+  return (values[`${name}.opacity`] ?? 1) > 0 && (values[`${name}.drawn`] ?? 1) > 0;
+}
+
+export function labelInputs({ scene, live, values, layout, positions, extent }) {
   const additions = Object.entries(live).map(([name, addition]) => ({
     ...addition,
     name,
@@ -73,82 +72,126 @@ export function labelInputs({ scene, live, values, layout, extent }) {
   }));
   const objects = [...scene.objects, ...additions];
   const byName = new Map(objects.map((object) => [object.name, object]));
-  const boxes = new Map(layout.objects.map((object) => [object.name, object.box]));
+  const laid = new Map(layout.objects.map((object) => [object.name, object]));
+  const regions = new Map(layout.regions.map((region) => [region.name, region.box]));
   const items = [];
   for (const object of objects) {
     const marked = object.kind === "label";
     const text = marked ? object.settings.value : caption(object, values);
     const owner = marked ? named(object, "on") : object.name;
-    if (text === undefined || !boxes.has(owner)) continue;
+    if (text === undefined || !laid.has(owner) || !seen(object.name, values)) continue;
     const measured = extent(text.text);
     if (measured === null) continue;
     items.push({
       owner,
       text: text.text,
       ...measured,
-      anchor: boxes.get(owner),
+      anchor: laid.get(owner).box,
       side: PREFERRED_SIDE[byName.get(owner).kind] ?? "below",
       through: chain(byName, owner),
+      bound: regions.get(laid.get(owner).region),
     });
   }
+  const lines = ["curves", "segments"]
+    .flatMap((key) => Object.entries(positions[key]))
+    .filter(([name]) => seen(name, values))
+    .map(([name, points]) => ({ name, points }));
+  const lined = new Set(lines.map((line) => line.name));
   const obstacles = layout.objects
-    .filter((object) => object.kind !== "label")
+    .filter((object) => object.kind !== "label" && !lined.has(object.name))
+    .filter((object) => seen(object.name, values))
     .map(({ name, box }) => ({ name, box }));
-  return { items, obstacles };
+  return { items, obstacles, lines };
 }
 
-export function createLabelSolver({ d3, theme }) {
+function apart(a, b, gap) {
+  return (
+    b.x - (a.x + a.w) >= gap ||
+    a.x - (b.x + b.w) >= gap ||
+    b.y - (a.y + a.h) >= gap ||
+    a.y - (b.y + b.h) >= gap
+  );
+}
+
+function crosses([a, b], box) {
+  const d = [b[0] - a[0], b[1] - a[1]];
+  let [low, high] = [0, 1];
+  const sides = [
+    [-d[0], a[0] - box.x],
+    [d[0], box.x + box.w - a[0]],
+    [-d[1], a[1] - box.y],
+    [d[1], box.y + box.h - a[1]],
+  ];
+  for (const [p, q] of sides) {
+    if (p === 0 && q < 0) return false;
+    if (p < 0) low = Math.max(low, q / p);
+    if (p > 0) high = Math.min(high, q / p);
+  }
+  if (low > high) return false;
+  // A chord through a convex box's interior has its midpoint inside, so a segment that only
+  // grazes an edge or a corner is told apart from one that passes through.
+  const t = (low + high) / 2;
+  const [x, y] = [a[0] + t * d[0], a[1] + t * d[1]];
+  return x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h;
+}
+
+function steps(from, low, high, step) {
+  const first = Math.ceil((low - from) / step);
+  const last = Math.floor((high - from) / step);
+  return Array.from({ length: Math.max(0, last - first + 1) }, (_, n) => first + n);
+}
+
+function clamped(at, low, size, room) {
+  if (size > room) return low;
+  return Math.min(Math.max(at, low), low + room - size);
+}
+
+export function createLabelSolver({ theme }) {
   let count = 0;
-  const gap = theme.spacing[0];
-  const margin = theme.geometry.label_gap;
+  const step = theme.spacing[0];
+  const gap = theme.geometry.label_gap;
 
-  function solve(items, obstacles) {
+  function solve(items, obstacles, lines) {
     count += 1;
-    const related = new Set(items.flatMap((item) => [item.owner, ...item.through]));
-    const starts = items.map((item) => spot(item.anchor, item.side, item.w, item.h, gap));
-    const nodes = items.map((item, i) => {
-      const x = starts[i].x + item.w / 2;
-      const y = starts[i].y + item.h / 2;
-      return { x, y, goal: { x, y }, r: Math.hypot(item.w, item.h) / 2 + margin };
-    });
-    const fixed = obstacles
-      .filter((obstacle) => !related.has(obstacle.name))
-      .map(({ box }) => {
-        const { x, y } = centre(box);
-        return { x, y, fx: x, fy: y, goal: { x, y }, r: Math.hypot(box.w, box.h) / 2 + margin };
-      });
-    const simulation = d3
-      .forceSimulation([...nodes, ...fixed])
-      .randomSource(d3.randomLcg(LABEL_SEED))
-      .force("collide", d3.forceCollide((node) => node.r))
-      .force("x", d3.forceX((node) => node.goal.x).strength(PULL))
-      .force("y", d3.forceY((node) => node.goal.y).strength(PULL));
-    simulation.stop();
-    simulation.tick(LABEL_TICKS);
-
+    const segments = lines.flatMap(({ points }) =>
+      points.slice(1).map((point, n) => [points[n], point]),
+    );
     const placed = [];
-    items.forEach((item, i) => {
-      const node = nodes[i];
-      // The box keeps its start corner plus the node's displacement, so an unmoved label sits
-      // exactly on its preferred spot instead of a rounding away from it.
-      const box = {
-        x: starts[i].x + (node.x - node.goal.x),
-        y: starts[i].y + (node.y - node.goal.y),
+    for (const item of items) {
+      const start = spot(item.anchor, item.side, item.w, item.h, step);
+      const { bound } = item;
+      const blocks = obstacles
+        .filter((obstacle) => !item.through.includes(obstacle.name))
+        .map((obstacle) => obstacle.box);
+      const [ux, uy] = AWAY[item.side];
+      const across = steps(start.x, bound.x, bound.x + bound.w - item.w, step);
+      const down = steps(start.y, bound.y, bound.y + bound.h - item.h, step);
+      const candidates = across
+        .flatMap((i) => down.map((j) => ({ i, j, far: i * i + j * j, along: i * ux + j * uy })))
+        .sort((a, b) => a.far - b.far || b.along - a.along || a.j - b.j || a.i - b.i);
+      const free = (box) => {
+        const grown = { x: box.x - gap, y: box.y - gap, w: box.w + 2 * gap, h: box.h + 2 * gap };
+        return (
+          placed.every((label) => apart(box, label.box, gap)) &&
+          !blocks.some((other) => overlaps(box, other)) &&
+          !segments.some((segment) => crosses(segment, grown))
+        );
+      };
+      let box = null;
+      for (const { i, j } of candidates) {
+        const candidate = { x: start.x + i * step, y: start.y + j * step, w: item.w, h: item.h };
+        if (free(candidate)) {
+          box = candidate;
+          break;
+        }
+      }
+      box ??= {
+        x: clamped(start.x, bound.x, item.w, bound.w),
+        y: clamped(start.y, bound.y, item.h, bound.h),
         w: item.w,
         h: item.h,
       };
-      const [ux, uy] = AWAY[item.side];
-      const clear = [
-        ...placed.map((label) => label.box),
-        ...obstacles
-          .filter((obstacle) => !item.through.includes(obstacle.name))
-          .map((obstacle) => obstacle.box),
-      ];
-      for (let n = 0; n < PUSHES && clear.some((other) => overlaps(box, other)); n += 1) {
-        box.x += ux * gap;
-        box.y += uy * gap;
-      }
-      const moved = Math.hypot(box.x - starts[i].x, box.y - starts[i].y);
+      const moved = Math.hypot(box.x - start.x, box.y - start.y);
       const subject = centre(item.anchor);
       placed.push({
         owner: item.owner,
@@ -160,7 +203,7 @@ export function createLabelSolver({ d3, theme }) {
         leader: moved > theme.geometry.leader_distance,
         offset: { x: box.x - subject.x, y: box.y - subject.y },
       });
-    });
+    }
     return placed;
   }
 
@@ -173,15 +216,23 @@ function pairing(label) {
 
 export function mixLabels(from, to, t, objects) {
   const before = new Map(from.map((label) => [pairing(label), label]));
+  const after = new Set(to.map(pairing));
   const boxes = new Map(objects.map((object) => [object.name, object.box]));
-  return to.map((label) => {
+  const placed = (label, offset) => {
+    const subject = centre(boxes.get(label.owner));
+    const { w, h } = label.box;
+    return { ...label, box: { x: subject.x + offset.x, y: subject.y + offset.y, w, h }, offset };
+  };
+  const mixed = to.map((label) => {
     const start = before.get(pairing(label));
     const offset =
       start === undefined
         ? label.offset
         : { x: mix(start.offset.x, label.offset.x, t), y: mix(start.offset.y, label.offset.y, t) };
-    const subject = centre(boxes.get(label.owner));
-    const { w, h } = label.box;
-    return { ...label, box: { x: subject.x + offset.x, y: subject.y + offset.y, w, h }, offset };
+    return placed(label, offset);
   });
+  const leaving = from
+    .filter((label) => !after.has(pairing(label)) && boxes.has(label.owner))
+    .map((label) => placed(label, label.offset));
+  return [...mixed, ...leaving];
 }

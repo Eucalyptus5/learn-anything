@@ -29,7 +29,7 @@ function sampled(name, data) {
     clock,
     typeset: fixedTypeset(),
     theme: THEME,
-    labels: createLabelSolver({ d3: D3, theme: THEME }),
+    labels: createLabelSolver({ theme: THEME }),
     libs: { dagre: DAGRE, d3: D3 },
   });
   const settle = () => {

@@ -49,7 +49,7 @@ function mount({ real = false, frame = FRAME, data = MOTIONS.scene, scene_id = "
     clock,
     typeset: real ? TYPESET : fixedTypeset(),
     theme: THEME,
-    labels: createLabelSolver({ d3: D3, theme: THEME }),
+    labels: createLabelSolver({ theme: THEME }),
     libs: { dagre: DAGRE, d3: D3 },
     ...(real ? {} : { blocks: standInBlocks() }),
   });

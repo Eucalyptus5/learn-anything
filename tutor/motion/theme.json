@@ -83,7 +83,7 @@
     "tolerance": 1.5,
     "slope_tolerance": 0.02,
     "restore_tolerance": 0.01,
-    "label_gap": 0.0,
+    "label_gap": 8.0,
     "leader_distance": 48,
     "motion_samples": 5
   }

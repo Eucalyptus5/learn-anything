@@ -60,7 +60,7 @@ function mount(blocks = undefined) {
     clock,
     typeset: fixedTypeset(),
     theme: THEME,
-    labels: createLabelSolver({ d3: D3, theme: THEME }),
+    labels: createLabelSolver({ theme: THEME }),
     libs: { dagre: DAGRE, d3: D3 },
     ...(blocks === undefined ? {} : { blocks }),
   });
@@ -263,8 +263,7 @@ test("load reports every box, crowding, the smallest text, moved labels and posi
   for (const object of report.objects) {
     assert.ok(inside(object.box, report.regions[0].box), `${object.name} is off its region`);
   }
-  assert.ok(report.labels.length > 0);
-  for (const label of report.labels) assert.ok(placed.includes(label.owner), label.owner);
+  assert.deepEqual(report.labels, []);
   assert.deepEqual(
     report.regions.map((region) => region.name),
     ["stage"],
@@ -273,9 +272,12 @@ test("load reports every box, crowding, the smallest text, moved labels and posi
   assert.equal(report.regions[0].count, placed.length);
   assert.ok(report.regions[0].crowding > 0 && report.regions[0].crowding <= 1);
   assert.ok(report.smallest_text >= THEME.stage.min_text, `${report.smallest_text}`);
+  const written = fired(runtime.show(3)).report;
+  assert.ok(written.labels.length > 0);
+  for (const label of written.labels) assert.ok(placed.includes(label.owner), label.owner);
   assert.deepEqual(
-    report.moved_labels,
-    report.labels.filter((label) => label.leader).map((label) => label.owner),
+    written.moved_labels,
+    written.labels.filter((label) => label.leader).map((label) => label.owner),
   );
   assert.deepEqual(Object.keys(report.positions.axes), ["ax"]);
   assert.deepEqual(Object.keys(report.positions.curves), ["f"]);

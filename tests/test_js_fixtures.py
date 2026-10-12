@@ -151,6 +151,11 @@ step 1: draw g
 step 2: draw q
 step 3: write m
 """,
+    "reveal": """j = containers capacity 10 level 5 label "first" in stage
+k = containers capacity 10 level 5 label "second" below j
+step 1: draw j
+step 2: draw k
+""",
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -192,6 +197,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "domain": {"broken": 0},
     "crowd": {"crowded": 40},
     "centre": {"regions": {"g": "stage", "m": "stage", "q": "strip"}},
+    "reveal": {"owners": ["j", "k"]},
 }
 
 

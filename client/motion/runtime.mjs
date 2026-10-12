@@ -165,11 +165,11 @@ export function createRuntime({
     return { size, w: (result.width * size) / EM, h: ((result.height + result.depth) * size) / EM };
   }
 
-  function solved(scene, values, live, { items, obstacles }) {
+  function solved(scene, values, live, { items, obstacles, lines }) {
     if (items.length === 0) return [];
     const position = scene === null ? null : key(scene.compiled.scene_id, scene.compiled.version);
     const endpoint = canonical([position, values, live]);
-    if (!solutions.has(endpoint)) solutions.set(endpoint, labels.solve(items, obstacles));
+    if (!solutions.has(endpoint)) solutions.set(endpoint, labels.solve(items, obstacles, lines));
     return solutions.get(endpoint);
   }
 
@@ -216,7 +216,7 @@ export function createRuntime({
     });
     if (Object.hasOwn(drawn, "error")) return crashed(drawn.error);
     const placed = attached(layout, drawn.boxes);
-    const solved = lettered(placed);
+    const solved = lettered(placed, drawn.positions);
     const subjects = new Map(placed.objects.map((object) => [object.name, object.box]));
     const named = drawLabels({ objects, labels: solved, subjects, values, kit, blocks });
     if (Object.hasOwn(named, "error")) return crashed(named.error);
@@ -238,12 +238,12 @@ export function createRuntime({
     const arranged = layoutScene({ scene: data, values: dials, live, theme, measure });
     if (arranged.unplaced !== null) return { failed: arranged.unplaced, reason: "layout" };
     const layout = frameLayout({ layout: arranged, values: dials, theme });
-    return composed(scene, values, live, layout, (placed) =>
+    return composed(scene, values, live, layout, (placed, positions) =>
       solved(
         scene,
         values,
         live,
-        labelInputs({ scene: data, live, values, layout: placed, extent }),
+        labelInputs({ scene: data, live, values, layout: placed, positions, extent }),
       ),
     );
   }

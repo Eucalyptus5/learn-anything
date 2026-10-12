@@ -14,7 +14,6 @@ import {
   recordingSurface,
   standInBlocks,
 } from "./doubles.mjs";
-import { classic } from "./vendor.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -22,7 +21,6 @@ function read(path) {
 
 const THEME = read("../../tutor/motion/theme.json");
 const ZOOM = read("./fixtures/scenes/zoom.json");
-const D3 = classic("d3.min.js", "d3");
 const FRAME = 1000 / 30;
 const PAD = THEME.spacing[3];
 const ROUNDED = 1e-3;
@@ -37,7 +35,7 @@ function mount(sizes) {
     typeset: fixedTypeset(),
     theme: THEME,
     blocks: standInBlocks(fixedMeasure(sizes)),
-    labels: createLabelSolver({ d3: D3, theme: THEME }),
+    labels: createLabelSolver({ theme: THEME }),
   });
   const loaded = runtime.load({ scene_id: "zoom", version: 1, data: ZOOM.scene });
   assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));

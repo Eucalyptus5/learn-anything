@@ -81,7 +81,7 @@ export function mountRuntime(container, { clock, theme, scheme }, parts = realPa
       clock: tracked,
       typeset: made.typeset,
       theme,
-      labels: createLabelSolver({ d3: made.libs.d3, theme }),
+      labels: createLabelSolver({ theme }),
       libs: made.libs,
     });
     return { made, runtime };
