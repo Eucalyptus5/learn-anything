@@ -15,7 +15,7 @@ from tutor.transport import Connection, negotiate
 CLIENT_ROOT = Path(__file__).resolve().parent.parent / "client"
 HOST = "127.0.0.1"
 CONNECTIONS = web.AppKey("connections", set[Connection])
-MOTION_MODULES = ("evaluate.mjs",)
+MOTION_MODULES: tuple[str, ...] = ("evaluate.mjs",)
 CORS = {"Access-Control-Allow-Origin": "*"}
 
 logger = logging.getLogger(__name__)
