@@ -1,0 +1,44 @@
+start: row
+row: item*
+?item: base | scripted
+scripted: base sub sup? | base sup sub?
+sub: "_" script_arg
+sup: "^" script_arg
+?script_arg: group | letter | digit | symbol | escaped
+?base: group | letter | digit | op | prime | symbol | escaped | frac | sqrt | accent | text
+     | font | matrix | fence
+group: "{" row "}"
+letter: LETTER
+digit: DIGIT
+op: OP
+prime: "'"
+symbol: MACRO
+escaped: ESCAPED
+frac: FRAC group group
+sqrt: SQRT group
+accent: ACCENT (group | letter | symbol)
+text: TEXT "{" RAW? "}"
+font: FONT "{" LETTER "}"
+matrix: BEGIN mrow (ROWSEP mrow)* END
+mrow: row ("&" row)*
+fence: LEFT DELIM row RIGHT DELIM
+
+LETTER: /[A-Za-z]/
+DIGIT: /\d+(\.\d+)?/
+OP: /[-+=<>()\[\]|,.\/!:;*]/
+FRAC.2: /\\frac(?![A-Za-z])/
+SQRT.2: /\\sqrt(?![A-Za-z])/
+ACCENT.2: /\\(hat|bar|dot|ddot|tilde|vec)(?![A-Za-z])/
+TEXT.2: /\\(text|mathrm)(?![A-Za-z])/
+FONT.2: /\\(mathbb|mathcal)(?![A-Za-z])/
+BEGIN.2: /\\begin\{[a-z]+\}/
+END.2: /\\end\{[a-z]+\}/
+LEFT.2: /\\left(?![A-Za-z])/
+RIGHT.2: /\\right(?![A-Za-z])/
+ROWSEP.2: /\\\\/
+ESCAPED.2: /\\[,;{}|]|\\quad(?![A-Za-z])/
+MACRO: /\\[A-Za-z]+/
+DELIM: /[()\[\]|.]|\\[{}]/
+RAW.3: /[^{}\\]+/
+
+%ignore /[ \t]+/

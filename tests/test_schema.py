@@ -25,8 +25,10 @@ from tutor.motion.schema import (
     StepLine,
     Tag,
     Text,
+    TexValue,
     Use,
 )
+from tutor.motion.tex import parse_tex
 
 TAG = TypeAdapter(Tag)
 
@@ -140,6 +142,22 @@ def test_an_expression_setting_round_trips_in_scene_data() -> None:
 
     assert SceneData.model_validate_json(data.model_dump_json()) == data
     assert data.objects[0].settings["value"] == value
+
+
+def test_a_tex_setting_round_trips_in_scene_data() -> None:
+    value = TexValue(tree=parse_tex(r"\frac{\sigma^2}{n} \leq \mathbb{E}\left[ x_k \right]"))
+    plot = SceneObject(
+        name="f",
+        kind="plot",
+        region="stage",
+        settings={"label": value},
+        props=["f.drawn"],
+        major=True,
+    )
+    data = scene(objects=[plot])
+
+    assert SceneData.model_validate_json(data.model_dump_json()) == data
+    assert data.objects[0].settings["label"] == value
 
 
 @pytest.mark.parametrize(

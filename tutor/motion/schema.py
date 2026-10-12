@@ -303,8 +303,104 @@ class ExprValue(_Model):
     params: list[Ident] = Field(max_length=3)
 
 
+class TexRow(_Model):
+    kind: Literal["row"] = "row"
+    items: list["TexNode"] = Field(max_length=120)
+
+
+class TexAtom(_Model):
+    kind: Literal["atom"] = "atom"
+    text: str = Field(min_length=1, max_length=12)
+    role: Literal["ident", "number", "op"]
+
+
+class TexSymbol(_Model):
+    kind: Literal["symbol"] = "symbol"
+    name: str = Field(pattern=r"^[A-Za-z]{1,16}$|^[,;{}|]$")
+
+
+class TexScripts(_Model):
+    kind: Literal["scripts"] = "scripts"
+    base: "TexNode"
+    sub: "TexNode | None" = None
+    sup: "TexNode | None" = None
+
+
+class TexFrac(_Model):
+    kind: Literal["frac"] = "frac"
+    num: TexRow
+    den: TexRow
+
+
+class TexSqrt(_Model):
+    kind: Literal["sqrt"] = "sqrt"
+    body: TexRow
+
+
+class TexAccent(_Model):
+    kind: Literal["accent"] = "accent"
+    accent: Literal["hat", "bar", "dot", "ddot", "tilde", "vec"]
+    body: "TexNode"
+
+
+class TexText(_Model):
+    kind: Literal["text"] = "text"
+    text: str = Field(max_length=80)
+    style: Literal["text", "mathrm"]
+
+
+class TexFont(_Model):
+    kind: Literal["font"] = "font"
+    font: Literal["mathbb", "mathcal"]
+    letter: str = Field(pattern=r"^[A-Za-z]$")
+
+
+class TexMatrix(_Model):
+    kind: Literal["matrix"] = "matrix"
+    env: Literal["pmatrix", "bmatrix"]
+    rows: list[Annotated[list[TexRow], Field(min_length=1, max_length=6)]] = Field(
+        min_length=1, max_length=6
+    )
+
+
+class TexFence(_Model):
+    kind: Literal["fence"] = "fence"
+    open: str = Field(pattern=r"^([()\[\]|.]|\\[{}])$")
+    close: str = Field(pattern=r"^([()\[\]|.]|\\[{}])$")
+    body: TexRow
+
+
+TexNode = Annotated[
+    TexRow
+    | TexAtom
+    | TexSymbol
+    | TexScripts
+    | TexFrac
+    | TexSqrt
+    | TexAccent
+    | TexText
+    | TexFont
+    | TexMatrix
+    | TexFence,
+    Field(discriminator="kind"),
+]
+TexRow.model_rebuild()
+TexScripts.model_rebuild()
+TexFrac.model_rebuild()
+TexSqrt.model_rebuild()
+TexAccent.model_rebuild()
+TexMatrix.model_rebuild()
+TexFence.model_rebuild()
+
+
+class TexValue(_Model):
+    kind: Literal["tex"] = "tex"
+    tree: TexNode
+
+
 CheckedValue = Annotated[
-    Number | Ref | Text | Span | Seq | ExprValue | BoundRef, Field(discriminator="kind")
+    Number | Ref | Text | Span | Seq | ExprValue | TexValue | BoundRef,
+    Field(discriminator="kind"),
 ]
 
 
