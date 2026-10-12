@@ -23,6 +23,12 @@ const TEXT = {
   font: (node) => node.letter,
 };
 
+const NATURAL = { w: 240, h: 120, texts: [30] };
+
+export function fixedMeasure(sizes = {}) {
+  return (object) => structuredClone(sizes[object.kind] ?? NATURAL);
+}
+
 export function recordingSurface() {
   const records = new Map();
   const calls = [];

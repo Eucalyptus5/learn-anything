@@ -1,18 +1,23 @@
-export function layoutReport({ step, progress, settled, dials, board, blank, failed }) {
+function seen(name, dials) {
+  const opacity = dials[`${name}.opacity`] ?? 1;
+  const drawn = dials[`${name}.drawn`] ?? 1;
+  return { visible: opacity > 0 && drawn > 0, opacity };
+}
+
+export function layoutReport({ step, progress, settled, dials, layout, blank, failed }) {
   return {
     step,
     progress,
     settled,
     dials,
-    objects: [],
-    labels: [],
-    regions: Object.entries(board).map(([name, { x, y, w, h }]) => ({
-      name,
-      box: { x, y, w, h },
-      count: 0,
-      crowding: 0,
+    objects: layout.objects.map((object) => ({
+      ...object,
+      box: { ...object.box },
+      ...seen(object.name, dials),
     })),
-    smallest_text: 0,
+    labels: [],
+    regions: layout.regions.map((region) => ({ ...region, box: { ...region.box } })),
+    smallest_text: layout.smallest_text,
     moved_labels: [],
     positions: blank ? null : { axes: {}, points: {}, segments: {}, curves: {} },
     failed,

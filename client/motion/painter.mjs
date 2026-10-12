@@ -1,3 +1,5 @@
+import { stageFit } from "./stage.mjs";
+
 export function canvasPainter(canvas, theme) {
   const context = canvas.getContext("2d");
 
@@ -11,16 +13,8 @@ export function canvasPainter(canvas, theme) {
       reset();
       context.fillStyle = color;
       context.fillRect(0, 0, canvas.width, canvas.height);
-      const { width, height } = theme.stage;
-      const scale = Math.min(canvas.width / width, canvas.height / height);
-      context.setTransform(
-        scale,
-        0,
-        0,
-        scale,
-        (canvas.width - width * scale) / 2,
-        (canvas.height - height * scale) / 2,
-      );
+      const { scale, x, y } = stageFit(canvas, theme);
+      context.setTransform(scale, 0, 0, scale, x, y);
     },
     path(d, style) {
       const shape = new Path2D(d);

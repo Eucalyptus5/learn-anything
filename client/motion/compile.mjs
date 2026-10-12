@@ -22,6 +22,10 @@ export function compileScene(scene, theme) {
   if (!Object.hasOwn(theme.boards, data.board)) {
     return { ok: false, detail: `there is no board ${data.board}` };
   }
+  const stray = data.regions.find((region) => !Object.hasOwn(theme.boards[data.board], region));
+  if (stray !== undefined) {
+    return { ok: false, detail: `board ${data.board} has no region ${stray}` };
+  }
   const plans = data.steps.flatMap((step) => step.stages.flat());
   const unknown = plans.find((plan) => !Object.hasOwn(theme.easings, plan.ease));
   if (unknown !== undefined) {
@@ -73,6 +77,6 @@ export function compileScene(scene, theme) {
     objects: Object.fromEntries(data.objects.map((object) => [object.name, object])),
     traces,
     turns,
-    board: data.board,
+    data,
   };
 }

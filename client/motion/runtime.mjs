@@ -1,42 +1,60 @@
 import { compileScene } from "./compile.mjs";
 import { easer } from "./ease.mjs";
 import { createGlyphCache } from "./glyphs.mjs";
+import { layoutScene, mixLayout } from "./layout.mjs";
 import { layoutReport } from "./report.mjs";
 import { createBook } from "./state.mjs";
 
-const BLANK_BOARD = "full";
+const BLANK = { board: "full", objects: [] };
 
 function key(sceneId, version) {
   return `${version}:${sceneId}`;
 }
 
-export function createRuntime({ surface, clock, typeset, theme }) {
+export function createRuntime({ surface, clock, typeset, theme, measure }) {
   const curve = easer(theme);
   const manual = typeof clock.advance === "function";
   const scenes = new Map();
   const glyphs = createGlyphCache(typeset);
   const listeners = [];
   let least = 1;
+  let weight = 1;
   let running = 0;
   let paused = false;
   let dirty = false;
   let moving = false;
+  let failure = null;
+  let start = null;
+  let end = null;
 
-  // The book hides its records, so progress and settled come from values() easing each one once.
+  // The book hides its records, so progress and settled come from values() easing each one once,
+  // and the end of every motion comes from the targets its check is handed.
   const book = createBook({
     now: () => clock.now(),
     ease(name, p) {
       running += 1;
       least = Math.min(least, p);
-      return curve(name, p);
+      const eased = curve(name, p);
+      weight = Math.min(weight, eased);
+      return eased;
+    },
+    check(values, command) {
+      const laid = laidOut(command.entry ?? current(), values, liveAfter(command));
+      if (laid.failed !== null) {
+        failure = laid.failed;
+        return "layout";
+      }
+      end = laid;
+      return null;
     },
   });
 
   function sample() {
     least = 1;
+    weight = 1;
     running = 0;
     const values = book.values();
-    return { values, progress: least, settled: running === 0 };
+    return { values, progress: least, weight, settled: running === 0 };
   }
 
   function current() {
@@ -44,20 +62,46 @@ export function createRuntime({ surface, clock, typeset, theme }) {
     return scenes.get(key(scene_id, version)) ?? null;
   }
 
-  function report(failed = null) {
-    const now = sample();
-    const scene = current();
-    const dials = now.values;
+  function lists(values, scene) {
+    const dials = { ...values };
     for (const [name, trace] of Object.entries(scene === null ? {} : scene.traces)) {
       const at = Math.min(Math.max(Math.floor(dials[name]), 0), trace.length - 1);
       dials[name] = [...trace[at]];
     }
+    return dials;
+  }
+
+  function liveAfter(command) {
+    if (command.op === "transition") return {};
+    const live = book.live();
+    if (command.op === "draw") return { ...live, ...command.additions };
+    if (command.op === "clear") delete live[command.id];
+    return live;
+  }
+
+  function laidOut(scene, values, live) {
+    return layoutScene({
+      scene: scene === null ? BLANK : scene.data,
+      values: lists(values, scene),
+      live,
+      theme,
+      measure,
+    });
+  }
+
+  function shown(now) {
+    return now.settled ? end : mixLayout(start, end, now.weight);
+  }
+
+  function report(failed = null) {
+    const now = sample();
+    const scene = current();
     return layoutReport({
       step: book.position().step,
       progress: now.progress,
       settled: now.settled,
-      dials,
-      board: theme.boards[scene === null ? BLANK_BOARD : scene.board],
+      dials: lists(now.values, scene),
+      layout: shown(now),
       blank: scene === null,
       failed,
     });
@@ -86,11 +130,17 @@ export function createRuntime({ surface, clock, typeset, theme }) {
   }
 
   function fire(stamp, command, installed = () => {}) {
+    const before = shown(sample());
     const result = book.fire(stamp, command);
     if (result.outcome === "dropped") return { ...result, report: null };
     dirty = true;
-    if (result.outcome === "fired") installed();
-    return { ...result, report: report(result.reason) };
+    if (result.outcome === "fired") {
+      installed();
+      start = before;
+    } else {
+      end = laidOut(current(), book.values(), book.live());
+    }
+    return { ...result, report: report(result.reason === "layout" ? failure : result.reason) };
   }
 
   function fireScene(scene, stamp, command) {
@@ -100,7 +150,7 @@ export function createRuntime({ surface, clock, typeset, theme }) {
       .filter((object) => object.kind === "math")
       .map((object) => glyphs.get(object.settings.value.tree));
     if (typed.some((each) => Object.hasOwn(each, "error"))) return dropped("invalid");
-    return fire(stamp, command(result.compiled), () =>
+    return fire(stamp, { ...command(result.compiled), entry: result }, () =>
       scenes.set(key(scene.scene_id, scene.version), result),
     );
   }
@@ -153,6 +203,7 @@ export function createRuntime({ surface, clock, typeset, theme }) {
     return commands[op](args, stamp);
   }
 
+  end = laidOut(null, {}, {});
   clock.onFrame(frame);
 
   return {

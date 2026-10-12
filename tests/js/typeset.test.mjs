@@ -6,7 +6,7 @@ import { createGlyphCache, glyphRecords } from "../../client/motion/glyphs.mjs";
 import { children } from "../../client/motion/mathml.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
-import { fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import { fixedMeasure, fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -28,7 +28,13 @@ function counting(typeset) {
 
 function mount(typeset) {
   const clock = manualClock(1000 / 30);
-  const runtime = createRuntime({ surface: recordingSurface(), clock, typeset, theme: THEME });
+  const runtime = createRuntime({
+    surface: recordingSurface(),
+    clock,
+    typeset,
+    theme: THEME,
+    measure: fixedMeasure(),
+  });
   return { clock, runtime };
 }
 

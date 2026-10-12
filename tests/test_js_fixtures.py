@@ -44,6 +44,13 @@ after = math "2x" below before
 step 1: write before
 step 2: write after
 """,
+    "layout": """ax = axes x 0..4 y 0..4
+g = graph nodes [a, b, c] edges [(a, b), (b, c)] below ax
+q = queue items [a] beside g
+eq = math "a^2 + b^2 = c^2"
+step 1: draw ax, g, q
+step 2: write eq
+""",
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -72,6 +79,7 @@ EXPECTED: dict[str, dict[str, object]] = {
         "fadeOut": ["t2", "t3"],
         "fadeIn": ["t1"],
     },
+    "layout": {"order": ["ax", "g", "q", "eq"]},
 }
 
 
