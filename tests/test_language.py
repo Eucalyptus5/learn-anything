@@ -300,6 +300,15 @@ def test_nesting_past_the_cap_is_refused_before_the_parser_and_the_transformer()
     assert isinstance(parse_tag("set v " + "(" * 200), LineError)
 
 
+def test_a_nesting_error_sits_at_the_bracket_that_crosses_the_cap() -> None:
+    text = "x = dial " + "[" * (NEST_MAX + 1) + "1" + "]" * (NEST_MAX + 1)
+
+    result = parse_line(text)
+
+    assert isinstance(result, LineError)
+    assert result.column == len("x = dial ") + NEST_MAX + 1
+
+
 def test_tree_depth_walks_without_recursion() -> None:
     tree = Tree("a", [])
     for _ in range(5000):

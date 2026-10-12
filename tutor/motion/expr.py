@@ -48,6 +48,7 @@ FUNCTIONS: dict[str, tuple[int, int]] = {
 CONSTANTS: dict[str, float] = {"pi": math.pi, "e": math.e}
 
 _NEST_MAX = 8
+_NAME_SHOWN = 40
 _EXAMPLE = "x - lr * 2*x"
 _ARITHMETIC = {"+": operator.add, "-": operator.sub, "*": operator.mul}
 _COMPARE = {
@@ -132,7 +133,8 @@ class _Build(Transformer):
         if fn not in FUNCTIONS:
             nearest = difflib.get_close_matches(fn, FUNCTIONS, n=1)
             raise _Refused(
-                f"{fn} is not a listed function", f"{nearest[0]}(x)" if nearest else "sin(x)"
+                f"{fn[:_NAME_SHOWN]} is not a listed function",
+                f"{nearest[0]}(x)" if nearest else "sin(x)",
             )
         low, high = FUNCTIONS[fn]
         if not low <= len(args) <= high:

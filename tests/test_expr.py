@@ -93,6 +93,14 @@ def test_a_bad_expression_is_a_line_error_with_a_working_example(text: str, word
     assert not isinstance(parse_expr(result.example), LineError), result.example
 
 
+@pytest.mark.parametrize("text", ["a" * 300 + "(1)", "a" * 300 + " + 1"], ids=["call", "name"])
+def test_a_long_name_is_a_bounded_line_error(text: str) -> None:
+    result = parse_expr(text)
+
+    assert isinstance(result, LineError)
+    assert len(result.problem) <= 300
+
+
 def test_an_expression_of_exactly_the_character_cap_parses() -> None:
     exact = "0." + "1" * (EXPR_MAX_CHARS - 2)
     assert len(exact) == EXPR_MAX_CHARS

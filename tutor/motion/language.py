@@ -506,10 +506,10 @@ def tree_depth(tree: Tree) -> int:
     return deepest
 
 
-def nesting(text: str, cap: int, opens: str = "([", closes: str = ")]") -> bool:
+def _crossing(text: str, cap: int, opens: str, closes: str) -> int:
     depth = 0
     quoted = False
-    for char in text:
+    for column, char in enumerate(text, start=1):
         if char == '"':
             quoted = not quoted
         elif quoted:
@@ -517,10 +517,14 @@ def nesting(text: str, cap: int, opens: str = "([", closes: str = ")]") -> bool:
         elif char in opens:
             depth += 1
             if depth > cap:
-                return True
+                return column
         elif char in closes:
             depth = max(depth - 1, 0)
-    return False
+    return 0
+
+
+def nesting(text: str, cap: int, opens: str = "([", closes: str = ")]") -> bool:
+    return _crossing(text, cap, opens, closes) > 0
 
 
 def unexpected(error: UnexpectedInput) -> str:
@@ -572,10 +576,11 @@ def _invalid(error: ValidationError) -> str:
 
 
 def _parse(text: str, line: int, start: str, shift: int) -> Statement | Tag | LineError:
-    if nesting(text, NEST_MAX):
+    crossed = _crossing(text, NEST_MAX, "([", ")]")
+    if crossed:
         return LineError(
             line=line,
-            column=1 + shift,
+            column=crossed + shift,
             problem=f"brackets nest at most {NEST_MAX} deep",
             example=_NEST_EXAMPLE,
         )
