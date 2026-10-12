@@ -1,3 +1,4 @@
+import { frameLayout } from "./camera.mjs";
 import { compileScene } from "./compile.mjs";
 import { easer } from "./ease.mjs";
 import { canonical, createGlyphCache } from "./glyphs.mjs";
@@ -99,7 +100,12 @@ export function createRuntime({ surface, clock, typeset, theme, measure, labels 
 
   function laidOut(scene, values, live) {
     const data = scene === null ? BLANK : scene.data;
-    const layout = layoutScene({ scene: data, values: lists(values, scene), live, theme, measure });
+    const dials = lists(values, scene);
+    const layout = frameLayout({
+      layout: layoutScene({ scene: data, values: dials, live, theme, measure }),
+      values: dials,
+      theme,
+    });
     const inputs = labelInputs({ scene: data, live, layout, extent });
     return { ...layout, labels: solved(scene, values, live, inputs) };
   }

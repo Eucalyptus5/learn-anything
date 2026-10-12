@@ -60,6 +60,11 @@ t = tangent of f at b label "slope"
 step 1: draw ax, f; pop a, b, c
 step 2: draw t
 """,
+    "zoom": """ax = axes x 0..4 y 0..4
+f = plot "x^2 / 4" on ax label "f"
+step 1: draw ax, f
+step 2: zoom ax
+""",
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -90,6 +95,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     },
     "layout": {"order": ["ax", "g", "q", "eq"]},
     "labels": {"owners": ["a", "b", "c", "t"]},
+    "zoom": {"visible": ["ax", "f"]},
 }
 
 

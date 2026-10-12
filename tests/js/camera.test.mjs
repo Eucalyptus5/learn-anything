@@ -1,0 +1,123 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { frameRegion } from "../../client/motion/camera.mjs";
+import { easer } from "../../client/motion/ease.mjs";
+import { createLabelSolver } from "../../client/motion/labels.mjs";
+import { layoutScene } from "../../client/motion/layout.mjs";
+import { createRuntime } from "../../client/motion/runtime.mjs";
+import { fixedMeasure, fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import { classic } from "./vendor.mjs";
+
+function read(path) {
+  return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+}
+
+const THEME = read("../../tutor/motion/theme.json");
+const ZOOM = read("./fixtures/scenes/zoom.json");
+const D3 = classic("d3.min.js", "d3");
+const FRAME = 1000 / 30;
+const PAD = THEME.spacing[3];
+const STAGE = THEME.boards.full.stage;
+const FITTING = { w: (STAGE.w - 2 * PAD) / 2, h: (STAGE.h - 2 * PAD) / 2, texts: [24] };
+
+function mount(sizes) {
+  const clock = manualClock(FRAME);
+  const runtime = createRuntime({
+    surface: recordingSurface(),
+    clock,
+    typeset: fixedTypeset(),
+    theme: THEME,
+    measure: fixedMeasure(sizes),
+    labels: createLabelSolver({ d3: D3, theme: THEME }),
+  });
+  const loaded = runtime.load({ scene_id: "zoom", version: 1, data: ZOOM.scene });
+  assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
+  return { clock, runtime };
+}
+
+function boxes(report) {
+  return Object.fromEntries(report.objects.map((object) => [object.name, object.box]));
+}
+
+function inside(box, region) {
+  return (
+    box.x >= region.x &&
+    box.y >= region.y &&
+    box.x + box.w <= region.x + region.w &&
+    box.y + box.h <= region.y + region.h
+  );
+}
+
+function close(actual, expected) {
+  assert.ok(Math.abs(actual - expected) <= 1e-9, `${actual} is not ${expected}`);
+}
+
+test("the camera frames every active object inside the region", () => {
+  const { runtime } = mount({ axes: FITTING });
+  for (const n of [0, 1]) {
+    const report = runtime.show(n).report;
+    const visible = report.objects.filter((object) => object.visible);
+    if (n === 1) assert.deepEqual(visible.map((object) => object.name), ZOOM.expected.visible);
+    for (const object of visible) {
+      assert.ok(inside(object.box, STAGE), `${n} ${object.name} ${JSON.stringify(object.box)}`);
+    }
+  }
+
+  const lone = { x: 200, y: 200, w: 100, h: 50 };
+  const still = frameRegion({ region: STAGE, active: [lone], zooms: [], theme: THEME });
+  assert.deepEqual(still, { scale: 1, x: 0, y: 0 });
+  const wide = { x: STAGE.x, y: 300, w: STAGE.w, h: 100 };
+  const shrunk = frameRegion({ region: STAGE, active: [wide], zooms: [], theme: THEME });
+  close(shrunk.scale, STAGE.w / (STAGE.w + 2 * PAD));
+
+  const huge = { w: STAGE.w, h: STAGE.h, texts: [30] };
+  const crowded = mount({ axes: huge }).runtime.show(1).report;
+  const natural = layoutScene({
+    scene: ZOOM.scene,
+    values: ZOOM.scene.snapshots[1],
+    live: {},
+    theme: THEME,
+    measure: fixedMeasure({ axes: huge }),
+  }).objects.find((object) => object.name === "ax").box;
+  const { ax, f } = boxes(crowded);
+  assert.ok(ax.h < natural.h && ax.w < natural.w, JSON.stringify([ax, natural]));
+  close(ax.w / ax.h, natural.w / natural.h);
+  close(ax.h + 2 * PAD * (ax.h / natural.h), STAGE.h);
+  assert.ok(inside(ax, STAGE), JSON.stringify(ax));
+  assert.deepEqual(f, ax);
+});
+
+test("the camera is computed per endpoint and interpolated", () => {
+  const { clock, runtime } = mount({ axes: FITTING });
+  const before = boxes(runtime.show(1).report).ax;
+  assert.equal(runtime.play(2).outcome, "fired");
+  const frames = [];
+  for (let n = 0; n < 60; n += 1) {
+    clock.advance(FRAME);
+    frames.push(runtime.probe());
+  }
+  const last = frames.at(-1);
+  assert.equal(last.settled, true);
+  const after = boxes(last).ax;
+  assert.deepEqual(after, boxes(mount({ axes: FITTING }).runtime.show(2).report).ax);
+
+  const middle = frames.find((report) => report.progress >= 0.5);
+  assert.equal(middle.settled, false);
+  const [[zoom]] = ZOOM.scene.steps[1].stages;
+  const t = easer(THEME)(zoom.ease, middle.progress);
+  const now = boxes(middle).ax;
+  for (const key of ["x", "y", "w", "h"]) {
+    assert.notEqual(before[key], after[key]);
+    close(now[key], before[key] + (after[key] - before[key]) * t);
+  }
+
+  close(after.x, STAGE.x + PAD);
+  close(after.y, STAGE.y + PAD);
+  close(after.w, STAGE.w - 2 * PAD);
+  close(after.h, STAGE.h - 2 * PAD);
+  const [label] = last.labels;
+  assert.equal(label.owner, "f");
+  assert.ok(label.box.y + label.box.h <= boxes(last).f.y, JSON.stringify(label.box));
+});

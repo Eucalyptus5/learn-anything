@@ -1,0 +1,85 @@
+const STILL = { scale: 1, x: 0, y: 0 };
+
+function union(boxes) {
+  const left = Math.min(...boxes.map((box) => box.x));
+  const top = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.w));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.h));
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+function clamp(value, low, high) {
+  return Math.min(Math.max(value, low), high);
+}
+
+function mix(a, b, t) {
+  return a + (b - a) * t;
+}
+
+// Scaling about the region's top left, as layout's crowding does, and clamping only the bare
+// content keeps the frame still for any content layout already fitted; the padding decides only
+// whether to scale.
+function automatic(region, active, pad) {
+  if (active.length === 0) return STILL;
+  const content = union(active);
+  const scale = Math.min(1, region.w / (content.w + 2 * pad), region.h / (content.h + 2 * pad));
+  const left = content.x * scale + region.x * (1 - scale);
+  const top = content.y * scale + region.y * (1 - scale);
+  return {
+    scale,
+    x: clamp(left, region.x, region.x + region.w - content.w * scale) - content.x * scale,
+    y: clamp(top, region.y, region.y + region.h - content.h * scale) - content.y * scale,
+  };
+}
+
+function filling(region, box, pad) {
+  const scale = Math.min((region.w - 2 * pad) / box.w, (region.h - 2 * pad) / box.h);
+  return {
+    scale,
+    x: region.x + region.w / 2 - (box.x + box.w / 2) * scale,
+    y: region.y + region.h / 2 - (box.y + box.h / 2) * scale,
+  };
+}
+
+export function frameRegion({ region, active, zooms, theme }) {
+  const pad = theme.spacing[3];
+  const frame = automatic(region, active, pad);
+  if (zooms.length === 0) return frame;
+  const strongest = zooms.reduce((best, each) => (each.z > best.z ? each : best));
+  const target = filling(region, strongest.box, pad);
+  return {
+    scale: mix(frame.scale, target.scale, strongest.z),
+    x: mix(frame.x, target.x, strongest.z),
+    y: mix(frame.y, target.y, strongest.z),
+  };
+}
+
+function seen(name, values) {
+  return (values[`${name}.opacity`] ?? 1) > 0 && (values[`${name}.drawn`] ?? 1) > 0;
+}
+
+export function frameLayout({ layout, values, theme }) {
+  const frames = new Map(
+    layout.regions.map(({ name, box }) => {
+      const members = layout.objects.filter((object) => object.region === name);
+      const zooms = members
+        .filter((object) => (values[`${object.name}.zoom`] ?? 0) > 0)
+        .map((object) => ({ box: object.box, z: values[`${object.name}.zoom`] }));
+      const active = members
+        .filter((object) => seen(object.name, values))
+        .map((object) => object.box);
+      return [name, frameRegion({ region: box, active, zooms, theme })];
+    }),
+  );
+  return {
+    ...layout,
+    objects: layout.objects.map((object) => {
+      const { scale, x, y } = frames.get(object.region);
+      const { box } = object;
+      return {
+        ...object,
+        box: { x: box.x * scale + x, y: box.y * scale + y, w: box.w * scale, h: box.h * scale },
+      };
+    }),
+  };
+}
