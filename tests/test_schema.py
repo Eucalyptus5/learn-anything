@@ -2,16 +2,28 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from tutor.motion.schema import (
+    LIST_MAX,
+    BoundRef,
     Declaration,
+    Dial,
+    DialMove,
     Motion,
+    MotionPlan,
     Number,
+    Problem,
     Ref,
+    SceneData,
+    SceneObject,
+    SceneStep,
     Script,
     Seq,
     SetTag,
+    Setting,
+    SourceRefSlot,
     StepLine,
     Tag,
     Text,
+    Use,
 )
 
 TAG = TypeAdapter(Tag)
@@ -70,3 +82,174 @@ def test_a_script_holds_one_to_five_steps_and_quoted_text_is_capped() -> None:
         Script(board=None, keep=None, uses=[], declarations=[], steps=[])
     with pytest.raises(ValidationError):
         Text(text="a" * 401)
+
+
+LR = Dial(name="lr", value=0.3, low=0.05, high=0.9, live=True)
+DRAWN = Dial(name="f.drawn", value=0.0, low=0.0, high=1.0, owner="f")
+PLOT = SceneObject(
+    name="f", kind="plot", region="stage", settings={}, props=["f.drawn"], major=True
+)
+
+
+def draw(target: str, dial: str) -> MotionPlan:
+    return MotionPlan(
+        verb="draw",
+        family="enter",
+        targets=[target],
+        moves=[DialMove(dial=dial, to=1.0)],
+        flourish=False,
+        fit="theme",
+        duration_s=0.9,
+        ease="enter",
+    )
+
+
+def scene(**changes: object) -> SceneData:
+    fields = {
+        "format": "motion/1",
+        "board": "full",
+        "regions": ["stage"],
+        "keep": [],
+        "dials": [LR, DRAWN],
+        "objects": [PLOT],
+        "steps": [SceneStep(n=1, stages=[[draw("f", "f.drawn")]])],
+        "snapshots": [{"lr": 0.3, "f.drawn": 0.0}, {"lr": 0.3, "f.drawn": 1.0}],
+    }
+    return SceneData(**(fields | changes))
+
+
+def test_scene_data_round_trips_through_json() -> None:
+    data = scene()
+
+    assert SceneData.model_validate_json(data.model_dump_json()) == data
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"steps": [SceneStep(n=1, stages=[[draw("f", "f.opacity")]])]},
+        {"snapshots": [{"lr": 0.3, "f.drawn": 0.0}]},
+        {"snapshots": [{"lr": 0.3, "f.drawn": 0.0}, {"lr": 0.3}]},
+        {"snapshots": [{"lr": 0.3, "f.drawn": 0.0}, {"lr": 0.3, "f.drawn": 1.0, "k": 0.0}]},
+        {"dials": [LR, LR, DRAWN]},
+        {"objects": [PLOT.model_copy(update={"region": "side"})]},
+        {"objects": [PLOT.model_copy(update={"props": ["f.drawn", "f.shown"]})]},
+        {"keep": ["g"]},
+        {"steps": [SceneStep(n=2, stages=[[draw("f", "f.drawn")]])]},
+        {"format": "motion/2"},
+    ],
+)
+def test_scene_data_refuses_what_does_not_add_up(changes: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        scene(**changes)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"name": "lr", "value": 0.3, "live": True},
+        {"name": "lr", "value": 1.2, "low": 0.0, "high": 1.0},
+        {"name": "lr", "value": 0.5, "low": 1.0, "high": 0.0},
+        {"name": "v", "value": [1.0], "low": -3.0, "high": 3.0},
+        {"name": "v", "value": [1.0, 2.0, 3.0, 4.0], "low": -3.0, "high": 3.0},
+        {"name": "v", "value": [1.0, 5.0], "low": -3.0, "high": 3.0},
+        {"name": "q", "value": ["a", "b"], "live": True},
+        {"name": "q", "value": ["n"] * (LIST_MAX + 1)},
+        {"name": "f.drawn", "value": 0.0, "low": 0.0, "high": 1.0, "owner": "f", "live": True},
+        {"name": "lr", "value": 0.3, "low": 0.0, "high": 1.0, "by": 0.0},
+        {"name": "f..drawn", "value": 0.0, "low": 0.0, "high": 1.0},
+        {"name": "x", "value": 0.5},
+        {"name": "v", "value": [1.0, 2.0]},
+        {"name": "q", "value": [], "low": 0.0, "high": 1.0},
+    ],
+)
+def test_a_dial_refuses_what_its_range_or_its_kind_rules_out(fields: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        Dial(**fields)
+
+
+def test_a_live_vector_and_a_list_dial_are_valid() -> None:
+    assert Dial(name="v", value=[1.0, -2.0], low=-3.0, high=3.0, live=True).live
+    assert Dial(name="q", value=["a", "b"]).value == ["a", "b"]
+    assert Dial(name="g.visited", value=[], owner="g").value == []
+
+
+def test_scene_data_refuses_a_bound_source_reference() -> None:
+    code = PLOT.model_copy(update={"settings": {"of": BoundRef(id="r1", source="lines")}})
+    held = SceneObject.model_validate(code.model_dump())
+
+    assert held.settings["of"] == BoundRef(id="r1", source="lines")
+    with pytest.raises(ValidationError):
+        scene(objects=[held])
+    with pytest.raises(ValidationError):
+        BoundRef(id="r1", source="file")
+
+
+def script_with(
+    declarations: tuple[Declaration, ...] = (),
+    uses: tuple[Use, ...] = (),
+    motion: Motion | None = None,
+) -> Script:
+    motion = motion or Motion(verb="draw", targets=[Ref(name="f")])
+    return Script(
+        board=None,
+        keep=None,
+        uses=list(uses),
+        declarations=list(declarations),
+        steps=[StepLine(n=1, stages=[[motion]])],
+    )
+
+
+def test_a_script_refuses_a_source_reference_anywhere() -> None:
+    slot = SourceRefSlot(id="r1")
+    nested = Seq(kind="list", items=[Seq(kind="tuple", items=[Number(value=1), slot])])
+    places = [
+        {"declarations": (Declaration(name="c", kind="code", value=slot),)},
+        {
+            "declarations": (
+                Declaration(name="p", kind="point", settings=[Setting(key="at", value=slot)]),
+            )
+        },
+        {
+            "declarations": (
+                Declaration(name="g", kind="graph", settings=[Setting(key="items", value=nested)]),
+            )
+        },
+        {
+            "uses": (
+                Use(pattern="curve_descent", name="d", slots=[Setting(key="curve", value=slot)]),
+            )
+        },
+        {
+            "motion": Motion(
+                verb="turn", targets=[Ref(name="lr")], settings=[Setting(key="to", value=slot)]
+            )
+        },
+    ]
+
+    assert script_with().steps[0].n == 1
+    for place in places:
+        with pytest.raises(ValidationError):
+            script_with(**place)
+
+
+def test_a_problem_renders_like_a_line_error() -> None:
+    error = Problem(
+        severity="error",
+        code="unknown_kind",
+        line=3,
+        column=5,
+        message="no block named plt",
+        example='f = plot "x^2" on ax',
+    )
+    warning = Problem(
+        severity="warning", code="label_long", line=2, column=1, message="the label is long"
+    )
+
+    assert (
+        error.render()
+        == 'error, line 3, column 5: no block named plt. Example: f = plot "x^2" on ax'
+    )
+    assert warning.render() == "warning, line 2, column 1: the label is long"
+    with pytest.raises(ValidationError):
+        Problem(severity="error", code="Bad-Code", line=1, column=1, message="m")

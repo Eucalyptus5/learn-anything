@@ -1,8 +1,9 @@
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 NAME = r"^[A-Za-z][A-Za-z0-9_]{0,31}$"
+LIST_MAX = 32
 
 Ident = Annotated[str, Field(pattern=NAME)]
 Finite = Annotated[float, Field(allow_inf_nan=False)]
@@ -107,6 +108,23 @@ class Script(_Model):
     declarations: list[Declaration] = Field(max_length=64)
     steps: list[StepLine] = Field(min_length=1, max_length=5)
 
+    @model_validator(mode="after")
+    def _no_source_reference(self) -> Self:
+        settings = [s for d in self.declarations for s in d.settings]
+        settings += [s for u in self.uses for s in u.slots]
+        settings += [
+            s for step in self.steps for stage in step.stages for m in stage for s in m.settings
+        ]
+        values = [d.value for d in self.declarations] + [s.value for s in settings]
+        stack = [value for value in values if value is not None]
+        while stack:
+            value = stack.pop()
+            if value.kind == "slot":
+                raise ValueError("source references belong only in live drawings")
+            if isinstance(value, Seq):
+                stack.extend(value.items)
+        return self
+
 
 class StepTag(_Model):
     kind: Literal["step"] = "step"
@@ -173,3 +191,156 @@ Tag = Annotated[
     | ClearTag,
     Field(discriminator="kind"),
 ]
+
+
+Family = Literal["enter", "exit", "emphasis", "change", "camera", "compare"]
+DialNumber = Annotated[float, Field(strict=True, allow_inf_nan=False)]
+DialValue = DialNumber | list[DialNumber] | list[str]
+
+
+class Dial(_Model):
+    name: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,31}(\.[a-z][a-z0-9_]{0,15})?$")
+    value: DialValue
+    low: Finite | None = None
+    high: Finite | None = None
+    by: Finite | None = Field(default=None, gt=0)
+    live: bool = False
+    owner: str | None = None
+
+    @model_validator(mode="after")
+    def _fits_its_kind(self) -> Self:
+        if (self.low is None) != (self.high is None):
+            raise ValueError("low and high come together")
+        ranged = self.low is not None
+        if ranged and self.low >= self.high:
+            raise ValueError("low must be below high")
+        if self.live and self.owner is not None:
+            raise ValueError("a property dial is never live")
+        value = self.value
+        if isinstance(value, list) and all(isinstance(item, str) for item in value):
+            if len(value) > LIST_MAX:
+                raise ValueError(f"a list dial holds at most {LIST_MAX} names")
+            if ranged or self.live:
+                raise ValueError("a list dial has no range and is never live")
+            return self
+        components = value if isinstance(value, list) else [value]
+        if isinstance(value, list) and len(value) not in (2, 3):
+            raise ValueError("a vector dial holds 2 or 3 numbers")
+        if not ranged:
+            raise ValueError("a number or vector dial needs low and high")
+        if any(not self.low <= c <= self.high for c in components):
+            raise ValueError("the value lies outside low and high")
+        return self
+
+
+class BoundRef(_Model):
+    kind: Literal["bound"] = "bound"
+    id: Ident
+    source: Literal["path", "symbol", "lines"]
+
+
+CheckedValue = Annotated[Number | Ref | Text | Span | Seq | BoundRef, Field(discriminator="kind")]
+
+
+class SceneObject(_Model):
+    name: Ident
+    kind: str
+    region: str
+    settings: dict[str, CheckedValue]
+    props: list[str] = Field(max_length=8)
+    major: bool
+    pattern: str | None = None
+    line: int = 0
+
+    @model_validator(mode="after")
+    def _owns_its_props(self) -> Self:
+        if len(set(self.props)) != len(self.props):
+            raise ValueError("props repeat")
+        if any(not prop.startswith(f"{self.name}.") for prop in self.props):
+            raise ValueError(f"every prop starts with {self.name}.")
+        return self
+
+
+class DialMove(_Model):
+    dial: str
+    to: DialValue
+
+
+class MotionPlan(_Model):
+    verb: str
+    family: Family
+    targets: list[str] = Field(max_length=8)
+    moves: list[DialMove] = Field(max_length=16)
+    flourish: bool
+    fit: Literal["theme", "clause"]
+    duration_s: float = Field(gt=0, allow_inf_nan=False)
+    ease: str
+    line: int = 0
+
+
+class SceneStep(_Model):
+    n: int = Field(ge=1, le=5)
+    stages: list[Annotated[list[MotionPlan], Field(min_length=1, max_length=8)]] = Field(
+        min_length=1, max_length=4
+    )
+
+
+class SceneData(_Model):
+    format: Literal["motion/1"]
+    board: str
+    regions: list[str] = Field(min_length=1, max_length=3)
+    keep: list[str]
+    dials: list[Dial] = Field(max_length=96)
+    objects: list[SceneObject] = Field(min_length=1, max_length=48)
+    steps: list[SceneStep] = Field(min_length=1, max_length=5)
+    snapshots: list[dict[str, DialValue]]
+
+    @model_validator(mode="after")
+    def _adds_up(self) -> Self:
+        dials = {dial.name: dial for dial in self.dials}
+        if len(dials) != len(self.dials):
+            raise ValueError("dial names repeat")
+        objects = {o.name for o in self.objects}
+        if len(objects) != len(self.objects):
+            raise ValueError("object names repeat")
+        for o in self.objects:
+            if o.region not in self.regions:
+                raise ValueError(f"{o.name} sits in an undeclared region {o.region}")
+            for prop in o.props:
+                if prop not in dials or dials[prop].owner != o.name:
+                    raise ValueError(f"{prop} is not a dial {o.name} owns")
+        if any(name not in objects for name in self.keep):
+            raise ValueError("keep names an undeclared object")
+        if [step.n for step in self.steps] != list(range(1, len(self.steps) + 1)):
+            raise ValueError("steps are numbered 1 to n in order")
+        for step in self.steps:
+            for stage in step.stages:
+                for plan in stage:
+                    for move in plan.moves:
+                        if move.dial not in dials:
+                            raise ValueError(f"{move.dial} is not a declared dial")
+        if len(self.snapshots) != len(self.steps) + 1:
+            raise ValueError("one snapshot per step end plus the start")
+        if any(snapshot.keys() != dials.keys() for snapshot in self.snapshots):
+            raise ValueError("every snapshot holds every dial")
+        stack = [value for o in self.objects for value in o.settings.values()]
+        while stack:
+            value = stack.pop()
+            if value.kind in ("bound", "slot"):
+                raise ValueError("source references belong only in live drawings")
+            if isinstance(value, Seq):
+                stack.extend(value.items)
+        return self
+
+
+class Problem(_Model):
+    severity: Literal["error", "warning"]
+    code: str = Field(pattern=r"^[a-z_]{1,40}$")
+    line: int = Field(ge=0)
+    column: int = Field(ge=0)
+    message: str = Field(min_length=1, max_length=300)
+    example: str = Field(default="", max_length=200)
+
+    def render(self) -> str:
+        text = f"{self.severity}, line {self.line}, column {self.column}: {self.message}"
+        return f"{text}. Example: {self.example}" if self.example else text
