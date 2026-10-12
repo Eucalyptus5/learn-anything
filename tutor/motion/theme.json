@@ -1,0 +1,90 @@
+{
+  "stage": {"width": 1600, "height": 900, "min_text": 24, "min_width_px": 800},
+  "roles": ["primary", "accent", "muted", "highlight", "warning"],
+  "colors": {
+    "light": {
+      "primary": "#17181b",
+      "accent": "#0e7c73",
+      "muted": "#9a9ea6",
+      "highlight": "#b7791f",
+      "warning": "#c2410c",
+      "stage": "#f7f7f8"
+    },
+    "dark": {
+      "primary": "#ebeae6",
+      "accent": "#63d3c4",
+      "muted": "#6e737c",
+      "highlight": "#e0b25a",
+      "warning": "#f0845c",
+      "stage": "#17181c"
+    }
+  },
+  "widths": {"thin": 2, "regular": 4, "bold": 7},
+  "text": {"small": 24, "body": 30, "title": 42, "math": 34},
+  "spacing": [8, 16, 24, 40, 64],
+  "easings": {
+    "standard": [0.4, 0, 0.2, 1],
+    "enter": [0, 0, 0.2, 1],
+    "exit": [0.4, 0, 1, 1],
+    "linear": [0, 0, 1, 1]
+  },
+  "durations": {
+    "enter": 0.9,
+    "exit": 0.6,
+    "emphasis": 0.6,
+    "change": 1.2,
+    "camera": 1.4,
+    "compare": 1.0,
+    "flourish": 0.6,
+    "stagger": 0.08
+  },
+  "speed": {"least": 0.5, "most": 2.0},
+  "boards": {
+    "full": {
+      "stage": {"x": 64, "y": 64, "w": 1472, "h": 772}
+    },
+    "side": {
+      "stage": {"x": 64, "y": 64, "w": 976, "h": 772},
+      "side": {"x": 1080, "y": 64, "w": 456, "h": 772}
+    },
+    "compare": {
+      "left": {"x": 64, "y": 64, "w": 716, "h": 772},
+      "right": {"x": 820, "y": 64, "w": 716, "h": 772}
+    },
+    "strip": {
+      "stage": {"x": 64, "y": 64, "w": 1472, "h": 560},
+      "strip": {"x": 64, "y": 664, "w": 1472, "h": 172}
+    },
+    "code": {
+      "code": {"x": 64, "y": 64, "w": 640, "h": 772},
+      "stage": {"x": 744, "y": 64, "w": 792, "h": 772}
+    }
+  },
+  "composition": {
+    "status": "first values, set at checkpoint E",
+    "new_major_per_step": 1,
+    "accent_focus": 1,
+    "label_chars": 28,
+    "objects_per_region": 8,
+    "moves_per_step": 8
+  },
+  "caps": {
+    "expr_chars": 400,
+    "expr_nodes": 160,
+    "expr_depth": 24,
+    "list_length": 32,
+    "iterate_count": 64,
+    "curve_samples": 256,
+    "surface_samples": 48,
+    "work": 400000,
+    "tex_chars": 400
+  },
+  "geometry": {
+    "tolerance": 1.5,
+    "slope_tolerance": 0.02,
+    "restore_tolerance": 0.01,
+    "label_gap": 0.0,
+    "leader_distance": 48,
+    "motion_samples": 5
+  }
+}
