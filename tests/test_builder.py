@@ -1,28 +1,35 @@
 import hashlib
+import os
 import re
 import threading
+from pathlib import Path
 
 import pytest
 
-from tests.motion_fakes import CARDS, DESCENT
+from tests.motion_fakes import CARDS, DESCENT, canned_look, report
 from tutor.lesson import Scene, Step
 from tutor.motion import builder
 from tutor.motion.builder import (
     BUILDER_TOOLS,
     EXAMPLES,
     GRAMMAR,
+    LOOK_DIRS_MAX,
     RULES,
     DocsArgs,
     ScriptArgs,
     answer_check,
     answer_docs,
+    answer_look,
     builder_prompt,
+    fresh_look_dir,
     prompt_hash,
 )
 from tutor.motion.catalogue import CATALOGUE
 from tutor.motion.check import compile_scene
 from tutor.motion.expr import FUNCTIONS
 from tutor.motion.language import SETTING_KEYS, LineError, parse_line, parse_script, parse_tag
+from tutor.motion.look import LookConfig, LookResult, LookSamples, look_text
+from tutor.motion.schema import SceneData, Script
 from tutor.motion.theme import THEME
 
 SCENE = Scene(
@@ -202,3 +209,101 @@ async def test_check_runs_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) ->
 
     assert len(threads) == 1
     assert threads[0] is not threading.main_thread()
+
+
+def descent() -> SceneData:
+    script = parse_script(DESCENT)
+    assert isinstance(script, Script), script
+    scene, problems = compile_scene(script, CARDS, THEME)
+    assert scene is not None, problems
+    return scene
+
+
+def look_config(tmp_path: Path) -> LookConfig:
+    return LookConfig(chrome="/nonexistent/chrome", timeout_s=30.0, out=tmp_path / "look")
+
+
+def canned(scene: SceneData) -> LookResult:
+    return canned_look(scene, [report(n, {}) for n in range(1, len(scene.steps) + 1)])
+
+
+async def test_answer_look_returns_the_look_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = descent()
+    result = canned(scene)
+    calls = []
+
+    async def fake(scene: SceneData, *, samples: LookSamples, config: LookConfig) -> LookResult:
+        calls.append((scene, samples, config))
+        return result
+
+    monkeypatch.setattr(builder, "look", fake)
+
+    reply = await answer_look(ScriptArgs(script=DESCENT), CARDS, THEME, look_config(tmp_path))
+
+    assert reply == look_text(scene, result)
+    [(seen, samples, config)] = calls
+    assert seen == scene
+    assert samples == LookSamples(motion=1, variants=[])
+    assert config.out.parent == tmp_path / "look"
+    assert config.out.name.startswith("look-")
+    assert config.out.is_dir()
+
+
+async def test_a_script_with_an_error_never_starts_a_look(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = ScriptArgs(script=DESCENT + "\nstep 4: dance ax\n")
+    calls = []
+
+    async def fake(*args: object, **kwargs: object) -> LookResult:
+        calls.append(args)
+        return canned(descent())
+
+    monkeypatch.setattr(builder, "look", fake)
+
+    reply = await answer_look(script, CARDS, THEME, look_config(tmp_path))
+
+    assert reply == await answer_check(script, CARDS, THEME)
+    assert "dance" in reply
+    assert calls == []
+
+
+async def test_look_text_runs_off_the_event_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    threads = []
+
+    async def fake(scene: SceneData, **kwargs: object) -> LookResult:
+        return canned(scene)
+
+    def described(scene: SceneData, result: LookResult) -> str:
+        threads.append(threading.current_thread())
+        return "described"
+
+    monkeypatch.setattr(builder, "look", fake)
+    monkeypatch.setattr(builder, "look_text", described)
+
+    reply = await answer_look(ScriptArgs(script=DESCENT), CARDS, THEME, look_config(tmp_path))
+
+    assert reply == "described"
+    assert len(threads) == 1
+    assert threads[0] is not threading.main_thread()
+
+
+def test_a_fresh_look_directory_keeps_only_the_newest(tmp_path: Path) -> None:
+    root = tmp_path / "look"
+    root.mkdir()
+    for n in range(LOOK_DIRS_MAX):
+        old = root / f"look-{n:03d}"
+        old.mkdir()
+        os.utime(old, (n, n))
+
+    fresh = fresh_look_dir(root)
+
+    left = sorted(path.name for path in root.iterdir())
+    assert len(left) == LOOK_DIRS_MAX
+    assert fresh.parent == root
+    assert fresh.name in left
+    assert "look-000" not in left

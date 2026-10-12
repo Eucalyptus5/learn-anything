@@ -121,6 +121,21 @@ def test_scene_rounds_defaults_and_bounds(tmp_path: Path) -> None:
             Settings(_env_file=_write(tmp_path, f"r{rounds}.env", f"{key}SCENE_ROUNDS={rounds}\n"))
 
 
+def test_the_look_settings_have_their_defaults(tmp_path: Path) -> None:
+    cfg = Settings(_env_file=_write(tmp_path, "look.env", f"REASONING_API_KEY={FAKE_KEY}\n"))
+
+    assert cfg.look_timeout_s == 120.0
+    assert cfg.look_dir == "scratch/look"
+    assert cfg.look_chrome == "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+
+
+def test_a_zero_look_timeout_is_refused(tmp_path: Path) -> None:
+    body = f"REASONING_API_KEY={FAKE_KEY}\nLOOK_TIMEOUT_S=0\n"
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=_write(tmp_path, "zero.env", body))
+
+
 async def test_key_absent_from_the_error_text(tmp_path: Path) -> None:
     exc = await _rejected_call(tmp_path)
 

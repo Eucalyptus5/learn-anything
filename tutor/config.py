@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     planner_max_tokens: int = Field(default=22000, gt=0)
     planner_timeout_s: float = Field(default=300.0, gt=0)
     signaling_port: int = 8080
+    look_chrome: str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    look_timeout_s: float = Field(default=120.0, gt=0)
+    look_dir: str = "scratch/look"
 
 
 @lru_cache(maxsize=1)

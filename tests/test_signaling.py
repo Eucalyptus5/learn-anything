@@ -24,6 +24,7 @@ CUES = "export function createCues() {}\n"
 VISUAL_CHECK = "<!doctype html><title>visual check</title><div id=canvas></div>"
 SCENE_REVIEW = "<!doctype html><title>scene review</title><div id=canvas></div>"
 BENCH_MERMAID = "<!doctype html><title>mermaid bench</title><div id=canvas></div>"
+LOOK = "<!doctype html><title>look</title><div id=container></div>"
 VENDOR = "globalThis.mermaid = {};\n"
 SECOND = "export const second = true;\n"
 THEME = '{"stage": [16, 9]}'
@@ -69,6 +70,7 @@ async def client(tmp_path: Path) -> AsyncIterator[TestClient]:
     (tmp_path / "visual_check.html").write_text(VISUAL_CHECK)
     (tmp_path / "scene_review.html").write_text(SCENE_REVIEW)
     (tmp_path / "bench_mermaid.html").write_text(BENCH_MERMAID)
+    (tmp_path / "look.html").write_text(LOOK)
     (tmp_path / "vendor").mkdir()
     (tmp_path / "vendor" / "mermaid.min.js").write_text(VENDOR)
     test_client = TestClient(TestServer(create_app(tmp_path)))
@@ -299,6 +301,48 @@ def test_the_module_list_is_exactly_the_runtime_modules_on_disk() -> None:
 
 def test_the_theme_route_reads_the_library_theme() -> None:
     assert signaling.THEME_PATH is theme.THEME_PATH
+
+
+async def test_the_learner_app_never_serves_the_look_page(client: TestClient) -> None:
+    response = await client.get("/look.html")
+
+    assert response.status == 404
+
+
+async def test_the_look_app_serves_only_the_look_routes(tmp_path: Path) -> None:
+    (tmp_path / "look.html").write_text(LOOK)
+    (tmp_path / "index.html").write_text(INDEX)
+    (tmp_path / "client.js").write_text(SCRIPT)
+    (tmp_path / "motion").mkdir()
+    for name in signaling.MOTION_MODULES:
+        (tmp_path / "motion" / name).write_text(f"export const name = {name!r};\n")
+    (tmp_path / "vendor").mkdir()
+    (tmp_path / "vendor" / "lib.mjs").write_text(SCRIPT)
+    look_client = TestClient(TestServer(create_app(tmp_path, look=True)))
+    await look_client.start_server()
+    try:
+        page = await look_client.get("/look.html")
+        assert page.status == 200
+        assert await page.text() == LOOK
+        table = await look_client.get("/motion/theme.json")
+        assert table.status == 200
+        assert table.headers["Content-Type"].split(";")[0] == "application/json"
+        assert table.headers["Access-Control-Allow-Origin"] == "*"
+        for name in signaling.MOTION_MODULES:
+            module = await look_client.get(f"/motion/{name}")
+            assert module.status == 200, name
+            assert await module.text() == f"export const name = {name!r};\n"
+            assert module.headers["Content-Type"].split(";")[0] == "text/javascript"
+            assert module.headers["Access-Control-Allow-Origin"] == "*"
+        vendor = await look_client.get("/vendor/lib.mjs")
+        assert vendor.status == 200
+        assert vendor.headers["Content-Type"].split(";")[0] == "text/javascript"
+        for path in ["/", "/client.js"]:
+            assert (await look_client.get(path)).status == 404, path
+        offer = await look_client.post("/offer", data="{}", headers=JSON_HEADERS)
+        assert offer.status == 404
+    finally:
+        await look_client.close()
 
 
 async def test_an_offer_is_answered_with_a_gathered_answer(client: TestClient) -> None:

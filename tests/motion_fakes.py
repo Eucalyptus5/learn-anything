@@ -9,6 +9,7 @@ from tutor.motion.catalogue import (
     PropSpec,
     SettingSpec,
 )
+from tutor.motion.look import LookResult, RestoreLook, StepLook
 from tutor.motion.report import (
     Box,
     LabelReport,
@@ -17,7 +18,7 @@ from tutor.motion.report import (
     Positions,
     RegionReport,
 )
-from tutor.motion.schema import DialValue
+from tutor.motion.schema import DialValue, SceneData
 from tutor.motion.theme import THEME
 
 
@@ -368,3 +369,33 @@ def report(
         positions=positions,
         failed=None,
     )
+
+
+def canned_look(scene: SceneData, ends: list[LayoutReport]) -> LookResult:
+    return LookResult(
+        opening=ends[0],
+        steps=[
+            StepLook(n=n, samples=[end], end=end, screenshot=f"{n}.png")
+            for n, end in enumerate(ends, start=1)
+        ],
+        restore=[RestoreLook(n=n, show=end) for n, end in enumerate(ends, start=1)],
+        variants=[],
+        errors=[],
+        ms=0,
+    )
+
+
+FAKE_CHILD = """import json
+import os
+import sys
+from pathlib import Path
+
+request = json.loads(sys.stdin.read())
+out = Path(request["config"]["out"])
+(out / "request.json").write_text(json.dumps(request))
+(out / "environ.json").write_text(json.dumps(sorted(os.environ)))
+text = Path(sys.argv[1]).read_text()
+if text:
+    print(text)
+sys.exit(int(sys.argv[2]))
+"""

@@ -1,5 +1,7 @@
 import asyncio
 import hashlib
+import shutil
+import tempfile
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -8,6 +10,8 @@ from tutor.lesson import Scene
 from tutor.motion.catalogue import Catalogue
 from tutor.motion.check import compile_scene
 from tutor.motion.language import ERRORS_MAX, SCRIPT_MAX_CHARS, parse_script
+from tutor.motion.look import LookConfig, LookSamples, look, look_text
+from tutor.motion.schema import SceneData
 from tutor.motion.theme import Theme
 from tutor.prompt import TurnPrompt
 from tutor.visuals import StepLine
@@ -16,6 +20,7 @@ DOCS_TOOL = "docs"
 CHECK_TOOL = "check"
 LOOK_TOOL = "look"
 SUBMIT_TOOL = "submit"
+LOOK_DIRS_MAX = 200
 
 _HERE = Path(__file__).parent
 GRAMMAR = (_HERE / "grammar.md").read_text(encoding="ascii").strip()
@@ -144,13 +149,19 @@ def answer_docs(args: DocsArgs, catalogue: Catalogue) -> str:
     return catalogue.docs(args.kind)
 
 
-def _check(script: str, catalogue: Catalogue, theme: Theme) -> str:
+def _compiled(
+    script: str, catalogue: Catalogue, theme: Theme
+) -> tuple[SceneData | None, list[str]]:
     parsed = parse_script(script)
     if isinstance(parsed, list):
-        return "\n".join(error.render() for error in parsed)
+        return None, [error.render() for error in parsed]
     scene, problems = compile_scene(parsed, catalogue, theme)
     ordered = sorted(problems, key=lambda problem: problem.severity != "error")
-    lines = [problem.render() for problem in ordered[:ERRORS_MAX]]
+    return scene, [problem.render() for problem in ordered[:ERRORS_MAX]]
+
+
+def _check(script: str, catalogue: Catalogue, theme: Theme) -> str:
+    scene, lines = _compiled(script, catalogue, theme)
     if scene is None:
         return "\n".join(lines)
     counts = f"{len(scene.steps)} steps, {len(scene.objects)} objects, {len(scene.dials)} dials"
@@ -160,3 +171,27 @@ def _check(script: str, catalogue: Catalogue, theme: Theme) -> str:
 
 async def answer_check(args: ScriptArgs, catalogue: Catalogue, theme: Theme) -> str:
     return await asyncio.to_thread(_check, args.script, catalogue, theme)
+
+
+def fresh_look_dir(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    fresh = Path(tempfile.mkdtemp(prefix="look-", dir=root))
+    looks = sorted(root.glob("look-*"), key=lambda path: path.stat().st_mtime, reverse=True)
+    for stale in looks[LOOK_DIRS_MAX:]:
+        shutil.rmtree(stale)
+    return fresh
+
+
+async def answer_look(
+    args: ScriptArgs, catalogue: Catalogue, theme: Theme, config: LookConfig
+) -> str:
+    scene, lines = await asyncio.to_thread(_compiled, args.script, catalogue, theme)
+    if scene is None:
+        return "\n".join(lines)
+    out = await asyncio.to_thread(fresh_look_dir, config.out)
+    result = await look(
+        scene,
+        samples=LookSamples(motion=1, variants=[]),
+        config=config.model_copy(update={"out": out}),
+    )
+    return await asyncio.to_thread(look_text, scene, result)

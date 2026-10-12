@@ -95,6 +95,8 @@ def _allowed_origins(request: web.Request) -> set[str]:
 def create_app(
     client_root: Path = CLIENT_ROOT,
     on_connection: Callable[[Connection, SessionRequest], None] | None = None,
+    *,
+    look: bool = False,
 ) -> web.Application:
     app = web.Application()
     app[CONNECTIONS] = set()
@@ -129,6 +131,9 @@ def create_app(
 
     async def bench_mermaid(request: web.Request) -> web.FileResponse:
         return web.FileResponse(client_root / "bench_mermaid.html")
+
+    async def look_page(request: web.Request) -> web.FileResponse:
+        return web.FileResponse(client_root / "look.html")
 
     async def vendor(request: web.Request) -> web.FileResponse:
         root = (client_root / "vendor").resolve()
@@ -190,19 +195,22 @@ def create_app(
         logger.info("offer_answered live=%d", len(request.app[CONNECTIONS]))
         return web.json_response({"sdp": answer.sdp, "type": answer.type})
 
-    app.router.add_get("/", index)
-    app.router.add_get("/client.js", script)
-    app.router.add_get("/frame.html", frame)
-    app.router.add_get("/visuals.js", visuals)
-    app.router.add_get("/cues.js", cues)
-    app.router.add_get("/lesson.js", lesson)
-    app.router.add_get("/visual_check.html", visual_check)
-    app.router.add_get("/scene_review.html", scene_review)
-    app.router.add_get("/bench_mermaid.html", bench_mermaid)
+    if look:
+        app.router.add_get("/look.html", look_page)
+    else:
+        app.router.add_get("/", index)
+        app.router.add_get("/client.js", script)
+        app.router.add_get("/frame.html", frame)
+        app.router.add_get("/visuals.js", visuals)
+        app.router.add_get("/cues.js", cues)
+        app.router.add_get("/lesson.js", lesson)
+        app.router.add_get("/visual_check.html", visual_check)
+        app.router.add_get("/scene_review.html", scene_review)
+        app.router.add_get("/bench_mermaid.html", bench_mermaid)
+        app.router.add_post("/offer", offer)
     app.router.add_get("/vendor/{path:.+}", vendor)
     for name in MOTION_MODULES:
         app.router.add_get(f"/motion/{name}", motion_module(client_root / "motion" / name))
     app.router.add_get("/motion/theme.json", motion_theme)
-    app.router.add_post("/offer", offer)
     app.on_shutdown.append(_close_connections)
     return app
