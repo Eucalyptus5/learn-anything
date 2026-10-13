@@ -364,6 +364,7 @@ async def test_build_loop_hands_the_scene_model_to_the_builder_only(tmp_path: Pa
     assert loop._cfg.builder == builder_settings(cfg)
     assert loop._cfg.builder.model == "draw-1"
     assert cfg.reasoning_model == voice != "draw-1"
+    assert "draw-1" not in loop._cfg.model_dump(exclude={"builder"}).values()
 
 
 async def test_build_loop_builds_through_the_library_unless_handed_a_build(tmp_path: Path) -> None:
