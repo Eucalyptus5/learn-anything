@@ -2,6 +2,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
+from tutor.motion.schema import SceneData
 from tutor.tools.models import Position
 from tutor.tools.provenance import TurnRegistry
 from tutor.transport import Connection
@@ -203,31 +204,14 @@ class LessonCheckpoint(BaseModel):
     revision: int = Field(ge=0)
 
 
-class ScenePush(BaseModel):
+class LessonScene(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    type: Literal["scene.push"] = "scene.push"
+    type: Literal["lesson.scene"] = "lesson.scene"
     scene_id: str = Field(pattern=SCENE_ID)
-    title: str = Field(max_length=80)
-    html: str = Field(min_length=1, max_length=200000)
-    steps: list[StepLine] = Field(min_length=1, max_length=8)
-
-
-class SceneShow(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    type: Literal["scene.show"] = "scene.show"
-    scene_id: str = Field(pattern=SCENE_ID)
-    at: int = Field(ge=1)
-
-
-class SceneStep(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    type: Literal["scene.step"] = "scene.step"
-    scene_id: str = Field(pattern=SCENE_ID)
-    n: int = Field(ge=1)
-    lead_ms: int = Field(ge=0)
+    version: int = Field(ge=1)
+    data: SceneData
+    say: list[StepLine] = Field(min_length=3, max_length=5)
 
 
 ChannelPayload = Annotated[
@@ -238,9 +222,7 @@ ChannelPayload = Annotated[
     | TurnState
     | Caption
     | LearnerText
-    | ScenePush
-    | SceneShow
-    | SceneStep
+    | LessonScene
     | LessonAttach
     | LessonCue
     | LessonSync
@@ -268,18 +250,8 @@ class SayMessage(BaseModel):
         return value.strip() if isinstance(value, str) else value
 
 
-class SceneReady(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    type: Literal["scene.ready"] = "scene.ready"
-    scene_id: str = Field(pattern=SCENE_ID)
-    ok: bool
-    steps: int = Field(ge=0, le=8)
-    error: str = Field(max_length=500)
-
-
 ClientMessage = Annotated[
-    ThemeMessage | SayMessage | SceneReady | LessonAck | LessonSynced | LessonCheckpoint,
+    ThemeMessage | SayMessage | LessonAck | LessonSynced | LessonCheckpoint,
     Field(discriminator="type"),
 ]
 CLIENT_MESSAGE = TypeAdapter(ClientMessage)

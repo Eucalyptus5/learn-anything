@@ -172,12 +172,10 @@ async def test_the_visual_check_harness_is_served(client: TestClient) -> None:
     assert await harness.text() == VISUAL_CHECK
 
 
-async def test_the_lesson_helper_is_served(client: TestClient) -> None:
-    helper = await client.get("/lesson.js")
-
-    assert helper.status == 200
-    assert await helper.text() == LESSON
-    assert "Content-Security-Policy" not in helper.headers
+async def test_the_html_scene_helper_and_review_page_are_not_served(client: TestClient) -> None:
+    for path in ("/lesson.js", "/scene_review.html"):
+        response = await client.get(path)
+        assert response.status == 404, path
 
 
 async def test_the_cue_scheduler_is_served_as_a_script_with_no_policy(client: TestClient) -> None:
@@ -185,12 +183,6 @@ async def test_the_cue_scheduler_is_served_as_a_script_with_no_policy(client: Te
     assert response.status == 200
     assert await response.text() == CUES
     assert "Content-Security-Policy" not in response.headers
-
-
-async def test_the_scene_review_page_is_served(client: TestClient) -> None:
-    page = await client.get("/scene_review.html")
-    assert page.status == 200
-    assert await page.text() == SCENE_REVIEW
 
 
 async def test_the_mermaid_benchmark_is_served(client: TestClient) -> None:

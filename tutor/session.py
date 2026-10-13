@@ -22,7 +22,17 @@ from tutor.lesson import (
     ScriptChunk,
     lesson_block,
 )
-from tutor.planner import EMPTY_REPLY, NO_TOOL_CALL, POSITION_REFUSED, plan_prompt, run_planner
+from tutor.motion.builder import EMPTY_REPLY as EMPTY_REPLY_SCENE
+from tutor.motion.builder import NO_TOOL_CALL as NO_TOOL_CALL_SCENE
+from tutor.motion.builder import BuilderSettings, build_scene
+from tutor.planner import (
+    EMPTY_REPLY,
+    NO_TOOL_CALL,
+    POSITION_REFUSED,
+    named_paths,
+    plan_prompt,
+    run_planner,
+)
 from tutor.prompt import (
     SEARCH_CODE_TOOL,
     Message,
@@ -43,9 +53,6 @@ from tutor.reply import (
     live_text,
     read_label,
 )
-from tutor.scene import EMPTY_REPLY as EMPTY_REPLY_SCENE
-from tutor.scene import NO_TOOL_CALL as NO_TOOL_CALL_SCENE
-from tutor.scene import draft_paths, planned_scene_prompt, run_scene_build
 from tutor.script import write_script
 from tutor.speech import Chunk, OnPlay, Speaker
 from tutor.tags import Marker, RawTag, TagSplitter, tag_name
@@ -62,12 +69,11 @@ from tutor.visuals import (
     LessonAttach,
     LessonCheckpoint,
     LessonCue,
+    LessonScene,
     LessonStatePush,
     LessonSync,
     LessonSynced,
     SceneCue,
-    ScenePush,
-    SceneReady,
     ThemeMessage,
     TurnState,
     VisualChannel,
@@ -76,6 +82,7 @@ from tutor.visuals import (
 logger = logging.getLogger(__name__)
 
 SearchCall = Callable[[str, Sequence[str], Path, SearchBudget], Awaitable[SearchResult]]
+BuildFn = Callable[..., Awaitable[BuiltScene | str]]
 
 
 class Flush(NamedTuple):
@@ -91,7 +98,6 @@ TURN_TOOLS: list[dict[str, object]] = [SEARCH_CODE_TOOL, *VOICE_VISUAL_TOOLS]
 VISUAL_TOOL_NAMES = frozenset(tool["function"]["name"] for tool in VOICE_VISUAL_TOOLS)
 SPOKEN_DEPTH = 32
 BAD_ARGUMENTS = "search_code takes a query string and a non-empty list of glob strings"
-NO_REPORT = "the page sent no report"
 LESSON_SYNC_TIMEOUT_S = 5.0  # a control bound on the page's answer, not a measured latency
 PLANNER_TIMEOUT = "planner: error: timeout"
 PLANNER_CALL_FAILED = "planner: error: call failed"
@@ -107,9 +113,11 @@ PLANNER_REASONS = (
 SCENE_REASONS = (
     (NO_TOOL_CALL_SCENE, "prose"),
     (EMPTY_REPLY_SCENE, "empty"),
-    ("scene: error: unexpected tool", "unexpected_tool"),
     ("scene: error: truncated", "cap"),
-    ("scene: error: arguments", "arguments"),
+    ("scene: error: no admitted submit", "rounds"),
+    ("scene: error: rejected twice", "rejected_twice"),
+    ("scene: error: spent the", "budget"),
+    ("scene: error: timed out", "timeout"),
 )
 DRAFT_POSITION = "write no file path, symbol or line number; the scene is concept content only"
 
@@ -195,11 +203,7 @@ class TurnLoopConfig(BaseModel):
     stage_gap_ms: int = Field(default=2000, gt=0)
     tool_round_max_tokens: int = Field(default=2000, gt=0)
     history_turns: int = Field(default=10, ge=0)
-    scene_model: str = ""
-    scene_effort: str = "high"
-    scene_max_tokens: int = Field(default=128000, gt=0)
-    scene_timeout_s: float = Field(default=600.0, gt=0)
-    scene_ready_timeout_s: float = Field(default=20.0, gt=0)
+    builder: BuilderSettings
     speculative_reasoning: bool = False
     planned: bool = True
     planner_model: str = "muse-spark-1.3-contributor"
@@ -239,6 +243,8 @@ class TurnLoop:
         registry: TurnRegistry,
         clock: Callable[[], float] = time.perf_counter,
         pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        *,
+        build: BuildFn = build_scene,
     ) -> None:
         self._cfg = cfg
         self._source = source
@@ -250,6 +256,7 @@ class TurnLoop:
         self._registry = registry
         self._clock = clock
         self._pace = pace
+        self._build_scene = build
         self._transcript = Transcript(cfg.history_turns)
         self._turns: set[asyncio.Task[None]] = set()
         self._drains: dict[str, asyncio.Task[None]] = {}
@@ -260,9 +267,7 @@ class TurnLoop:
         self._played: dict[str, Played] = {}
         self._speculations: dict[str, Speculation] = {}
         self._results: dict[str, list[SearchResult]] = {}
-        self._ready: dict[str, asyncio.Future[SceneReady]] = {}
         self._chunk_id = 0
-        self._theme = "light"
         self._dispatched = 0
         self._lesson = LessonState()
         self._epoch = 1
@@ -299,15 +304,7 @@ class TurnLoop:
             )
             return
         if isinstance(message, ThemeMessage):
-            self._theme = message.theme
             logger.debug("session.theme theme=%s", message.theme)
-            return
-        if isinstance(message, SceneReady):
-            waiting = self._ready.get(message.scene_id)
-            if waiting is None or waiting.done():
-                logger.info("scene.ready_unexpected scene_id=%s", message.scene_id)
-                return
-            waiting.set_result(message)
             return
         if isinstance(message, LessonAck):
             self._on_ack(message)
@@ -1358,38 +1355,33 @@ class TurnLoop:
 
     async def _attempt(self, scene: Scene, error: str) -> tuple[str, str] | None:
         plan = self._lesson.plan
-        prompt = planned_scene_prompt(self._cfg.subject, plan.profile, scene, self._theme, error)
-        try:
-            async with asyncio.timeout(self._cfg.scene_timeout_s):
-                draft = await run_scene_build(
-                    self._reasoning,
-                    prompt,
-                    self._cfg.scene_max_tokens,
-                    self._cfg.scene_effort,
-                    model=self._cfg.scene_model or None,
-                )
-        except TimeoutError:
-            return "timeout", ""
-        if isinstance(draft, str):
-            return _scene_reason(draft), draft.removeprefix("scene: error: ")
-        if len(draft.steps) != len(scene.steps):
+        ids = [each.id for each in plan.scenes]
+        position = ids.index(scene.id)
+        previous = self._lesson.built.get(ids[position - 1]) if position else None
+        built = await self._build_scene(
+            self._reasoning,
+            self._cfg.subject,
+            plan.profile,
+            scene,
+            previous,
+            error,
+            settings=self._cfg.builder,
+        )
+        if isinstance(built, str):
+            return _scene_reason(built), built.removeprefix("scene: error: ")
+        if len(built.say) != len(scene.steps):
             return "count", (
                 f"write exactly {len(scene.steps)} say lines, one per step; "
-                f"the draft had {len(draft.steps)}"
+                f"the draft had {len(built.say)}"
             )
-        if await asyncio.to_thread(draft_paths, draft):
+        if await asyncio.to_thread(named_paths, built.say):
             return "position", DRAFT_POSITION
         await self._wait_for_the_slot(scene)
-        push = ScenePush(scene_id=scene.id, title=scene.title, html=draft.html, steps=draft.steps)
-        ready = await self._check(scene.id, push)
-        if ready.error == NO_REPORT:
-            return "no_report", ""
-        if not ready.ok:
-            return "check", ready.error
-        self._lesson.built[scene.id] = BuiltScene(
-            scene_id=scene.id, version=1, say=list(draft.steps), html=draft.html
+        await self._visuals.push(
+            LessonScene(scene_id=scene.id, version=built.version, data=built.data, say=built.say)
         )
-        logger.info("scene.built scene_id=%s steps=%d", scene.id, len(draft.steps))
+        self._lesson.built[scene.id] = built
+        logger.info("scene.built scene_id=%s steps=%d", scene.id, len(built.say))
         self._release_build_waits()
         return None
 
@@ -1406,18 +1398,6 @@ class TurnLoop:
                 logged = True
             self._lesson_changed.clear()
             await self._lesson_changed.wait()
-
-    async def _check(self, scene_id: str, push: ScenePush) -> SceneReady:
-        waiting: asyncio.Future[SceneReady] = asyncio.get_running_loop().create_future()
-        self._ready[scene_id] = waiting
-        try:
-            await self._visuals.push(push)
-            async with asyncio.timeout(self._cfg.scene_ready_timeout_s):
-                return await waiting
-        except TimeoutError:
-            return SceneReady(scene_id=scene_id, ok=False, steps=0, error=NO_REPORT)
-        finally:
-            self._ready.pop(scene_id, None)
 
     async def _answer(self, turn_id: str, call: TurnChunk) -> str:
         if call.tool_name in VISUAL_TOOL_NAMES:

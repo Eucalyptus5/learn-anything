@@ -335,7 +335,7 @@
   }
   .canvas iframe.landing { opacity: 0; transform: translateY(10px); }
   .canvas iframe.leaving { opacity: 0; pointer-events: none; }
-  .canvas iframe.checking { opacity: 0; pointer-events: none; transform: translateY(10px); }
+  .canvas > canvas { grid-row: 2; grid-column: 1; min-height: 0; }
   .canvas .highlight { grid-row: 3; font: 12px/1.6 var(--mono); color: var(--ink-3); }
   .canvas .highlight:empty { display: none; }
 
@@ -500,7 +500,6 @@
     .bars i { animation: none; height: 60%; }
     .canvas iframe { transition: none; }
     .canvas iframe.landing { opacity: 1; transform: none; }
-    .canvas iframe.checking { opacity: 0; }
     .lesson li[data-status="building"]::before { animation: none; }
   }
 </style>

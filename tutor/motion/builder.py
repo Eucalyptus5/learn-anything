@@ -10,7 +10,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from tutor.config import Settings
-from tutor.lesson import Scene
+from tutor.lesson import BuiltScene, Scene
 from tutor.motion.admit import PROBLEM_MAX_CHARS, PROBLEMS_MAX, AdmitFn, Rejection, admit
 from tutor.motion.catalogue import CATALOGUE, Catalogue, cut
 from tutor.motion.check import compile_scene
@@ -445,3 +445,25 @@ async def run_build(
             )
     except TimeoutError:
         return _failed("timeout", f"scene: error: timed out after {settings.timeout_s}s")
+
+
+async def build_scene(
+    reasoning: ReasoningClient,
+    subject: str,
+    profile: str,
+    scene: Scene,
+    previous: BuiltScene | None,
+    error: str = "",
+    *,
+    settings: BuilderSettings,
+    version: int = 1,
+) -> BuiltScene | str:
+    script, data = (None, None) if previous is None else (previous.script, previous.data)
+    result = await run_build(
+        reasoning, subject, profile, scene, script, data, error, settings=settings
+    )
+    if isinstance(result, str):
+        return result
+    return BuiltScene(
+        scene_id=scene.id, version=version, say=result.say, script=result.script, data=result.data
+    )

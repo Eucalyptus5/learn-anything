@@ -20,11 +20,11 @@ from tutor.config import Settings
 from tutor.cost import TurnUsage, UsageLedger
 from tutor.input_path import EndOfTurn, SpeechStarted
 from tutor.lesson import OPENING_TEXT, Cursor, LessonState, ScriptChunk, Step
+from tutor.motion.builder import BUILDER_TOOLS, build_scene, builder_settings
 from tutor.planner import PLAN_TOOL, PLAN_TOOLS
 from tutor.prompt import Message, TurnPrompt
 from tutor.reasoning import TurnChunk
 from tutor.reply import LIVE_PROMPT
-from tutor.scene import SCENE_TOOL, SCENE_TOOLS, SceneDraft, planned_scene_prompt
 from tutor.script import SCRIPT_PROMPT, SCRIPT_TOOL
 from tutor.session import TurnLoopConfig
 from tutor.signaling import SessionRequest
@@ -250,7 +250,7 @@ async def test_a_visual_stream_is_attributed_to_the_visual_ledger() -> None:
     reasoning = bench_turn.MeteredReasoning(ScriptedReasoning([stream]))
     record = reasoning.begin()
 
-    metered = reasoning.start_turn(PROMPT, tools=SCENE_TOOLS, max_tokens=10, tool_choice="required")
+    metered = reasoning.start_turn(PROMPT, tools=BUILDER_TOOLS, max_tokens=10, tool_choice="auto")
     chunks = [chunk async for chunk in metered]
 
     assert chunks == [call]
@@ -592,10 +592,11 @@ def test_the_harness_imports_nothing_from_the_brief_or_the_phase_machine() -> No
 
 
 async def test_the_report_counts_the_scene_builds_in_the_visual_ledger(capsys) -> None:
-    call = TurnChunk(kind="tool_call", text="{}", tool_call_id="c", tool_name=SCENE_TOOL)
+    name = BUILDER_TOOLS[0]["function"]["name"]
+    call = TurnChunk(kind="tool_call", text="{}", tool_call_id="c", tool_name=name)
     stream = ScriptedStream([call], usage=TurnUsage(prompt_tokens=30, completion_tokens=40))
     reasoning = bench_turn.MeteredReasoning(ScriptedReasoning([stream]))
-    async for _ in reasoning.start_turn(PROMPT, tools=SCENE_TOOLS, tool_choice="required"):
+    async for _ in reasoning.start_turn(PROMPT, tools=BUILDER_TOOLS, tool_choice="auto"):
         pass
     cfg = Settings(_env_file=None, reasoning_api_base="http://x", reasoning_api_key="k")
     sample = bench_turn.Sample(
@@ -617,6 +618,8 @@ async def test_the_report_counts_the_scene_builds_in_the_visual_ledger(capsys) -
     (voice,) = [line for line in lines if line.startswith("voice turns=")]
     assert voice.startswith("voice turns=0 ")
     assert any(line.startswith("turns=1 ") for line in lines)
+    assert any("it records each lesson.scene, fires each lesson.cue" in line for line in lines)
+    assert not any("scene.push" in line or "scene.ready" in line for line in lines)
 
 
 STATE = LessonState()
@@ -1168,16 +1171,14 @@ def test_replay_reaches_each_target_and_refuses_a_bad_setup() -> None:
         bench_turn.replay(LESSON, short)
 
 
-async def test_the_plan_and_stub_builds_never_reach_the_model() -> None:
+async def test_the_plan_never_reaches_the_model() -> None:
     measured = ScriptedStream(
         _spoken("The real reply."), usage=TurnUsage(prompt_tokens=5, completion_tokens=3)
     )
     inner = ScriptedReasoning([measured])
-    reasoning = bench_turn.MeteredReasoning(inner, plan=LESSON, stub_scenes=True)
-    build = planned_scene_prompt("PPO", LESSON.profile, LESSON.scenes[1], "light")
+    reasoning = bench_turn.MeteredReasoning(inner, plan=LESSON)
 
     plan = [c async for c in reasoning.start_turn(PROMPT, tools=PLAN_TOOLS, tool_choice="required")]
-    stub = [c async for c in reasoning.start_turn(build, tools=SCENE_TOOLS, tool_choice="required")]
     real = [c.text async for c in reasoning.start_turn(PROMPT)]
 
     assert plan == [
@@ -1188,12 +1189,42 @@ async def test_the_plan_and_stub_builds_never_reach_the_model() -> None:
             tool_name=PLAN_TOOL,
         )
     ]
-    (drafted,) = stub
-    assert drafted.tool_name == SCENE_TOOL and len(json.loads(drafted.text)["steps"]) == 3
     assert real == ["The real reply."]
     assert inner.prompts == [PROMPT]
     assert reasoning.ledger.turns == 1 and reasoning.ledgers["voice"].turns == 1
     assert reasoning.ledgers["planner"].turns == 0 and reasoning.ledgers["visual"].turns == 0
+
+
+async def test_stub_builds_reach_the_page_as_lesson_scenes_and_never_the_model() -> None:
+    inner = ScriptedReasoning([])
+    bench = bench_turn.Bench.boot(
+        CFG, _models(), inner, REQUEST, True, LESSON, True, scripts=SCRIPTS
+    )
+    page, first = bench.transport, LESSON.scenes[0]
+    try:
+        assert bench._loop._build_scene is bench_turn.stub_build
+        await asyncio.wait_for(
+            page.wait_frames(lambda: bench_turn.first_scene_checked(page.checks, LESSON)),
+            HANG_GUARD_S,
+        )
+        built = bench.lesson.built[first.id]
+    finally:
+        await bench.aclose()
+
+    assert inner.prompts == []
+    assert bench.reasoning.ledgers["visual"].turns == 0
+    assert page.checks[0][1] == first.id
+    assert built.say == [step.show for step in first.steps]
+    assert len(built.data.steps) == len(first.steps)
+    assert not page.simulated["ready"]
+
+
+async def test_a_real_run_builds_through_the_library() -> None:
+    bench = bench_turn.Bench.boot(CFG, _models(), ScriptedReasoning([]), REQUEST, False)
+    try:
+        assert bench._loop._build_scene is build_scene
+    finally:
+        await bench.aclose()
 
 
 def test_metering_is_armed_before_the_loop_runs() -> None:
@@ -1209,10 +1240,25 @@ def test_the_loop_plans_exactly_with_a_plan_file_or_the_connect_run() -> None:
     assert "planned=planned" in inspect.getsource(bench_turn.Bench.boot)
 
 
-def test_connect_times_scene_one_by_the_plans_first_scene_id() -> None:
-    checks = [(1.0, "clip", True), (2.0, "ratio", False), (3.0, "ratio", True)]
+def test_connect_times_scene_one_by_the_plans_first_lesson_scene() -> None:
+    checks = [(1.0, "clip"), (2.0, "clip"), (3.0, "ratio"), (4.0, "ratio")]
     assert bench_turn.first_scene_checked(checks, LESSON) == 3.0
     assert bench_turn.first_scene_checked(checks[:2], LESSON) is None
+
+
+async def test_the_page_records_each_lesson_scene_and_answers_none() -> None:
+    page = bench_turn.BenchTransport(bench_turn.TaggedSynth(bench_turn.SilentSynth()))
+    heard: list[dict[str, object]] = []
+    page.on_json(heard.append)
+    try:
+        for scene_id in ("ratio", "clip"):
+            await page.send_json({"type": "lesson.scene", "scene_id": scene_id, "version": 1})
+    finally:
+        await page.close()
+
+    assert [scene_id for _, scene_id in page.checks] == ["ratio", "clip"]
+    assert page.checks[0][0] <= page.checks[1][0]
+    assert heard == [] and page.simulated == Counter()
 
 
 def test_the_connect_report_keeps_a_sample_at_its_bound_with_its_nulls(capsys) -> None:
@@ -1229,13 +1275,14 @@ def test_the_connect_report_keeps_a_sample_at_its_bound_with_its_nulls(capsys) -
     bench_turn.report_connect(cfg, samples, 420.0)
 
     lines = capsys.readouterr().out.splitlines()
-    assert any("builder=interim-html" in line and "simulated page" in line for line in lines)
+    assert any("builder=library" in line and "simulated page" in line for line in lines)
+    assert not any("interim" in line or "HTML" in line for line in lines)
     assert (
         "connect to first outbound synthesized audio frame: observed 1 missing 1 "
         "median=2000ms p95=2000ms max=2000ms"
     ) in lines
     assert (
-        "connect to scene checked (interim HTML builder, simulated page): observed 1 missing 1 "
+        "connect to scene checked (library builder, simulated page): observed 1 missing 1 "
         "median=40000ms p95=40000ms max=40000ms"
     ) in lines
     assert "plan valid 1/2" in lines
@@ -1277,13 +1324,18 @@ def test_the_parser_refuses_combinations_that_would_mislabel_a_measurement(
         bench_turn.parse_args(flags)
 
 
-def test_a_stub_scene_has_the_count_the_planned_prompt_asks_for() -> None:
+async def test_a_stub_build_has_one_step_per_planned_step() -> None:
     for count in (3, 4, 5):
-        prompt = TurnPrompt(
-            system="s", user_text=f"Steps, in this order, exactly {count}, one say line each:"
+        steps = [Step(show=f"Show {n}") for n in range(1, count + 1)]
+        scene = LESSON.scenes[1].model_copy(update={"steps": steps})
+
+        built = await bench_turn.stub_build(
+            None, "PPO", LESSON.profile, scene, None, settings=STUB_SETTINGS, version=2
         )
-        body = json.loads(bench_turn.stub_scene(prompt).text)
-        assert len(body["steps"]) == count and body["html"]
+
+        assert (built.scene_id, built.version) == (scene.id, 2)
+        assert len(built.say) == len(built.data.steps) == count
+        assert built.script
 
 
 REPORTED = bench_turn.Sample(
@@ -1447,23 +1499,25 @@ def test_the_as_seen_verdict_comes_just_before_the_strict_verdict(
     assert lines[-2:] == verdicts
 
 
-def test_a_stub_scene_says_the_planned_prompts_show_lines() -> None:
-    steps = [*LESSON.scenes[1].steps[:2], Step(show="x" * 300)]
+async def test_a_stub_build_says_the_planned_show_lines() -> None:
+    steps = [*LESSON.scenes[1].steps[:2], Step(show="x" * 300), Step(show="")]
     scene = LESSON.scenes[1].model_copy(update={"steps": steps})
-    prompt = planned_scene_prompt("PPO", LESSON.profile, scene, "light", "write 3 say lines")
 
-    body = json.loads(bench_turn.stub_scene(prompt).text)
+    built = await bench_turn.stub_build(
+        None, "PPO", LESSON.profile, scene, None, "write 4 say lines", settings=STUB_SETTINGS
+    )
 
-    assert body["steps"] == [
+    assert built.say == [
         "The ratio axis from 0.5 to 2.0",
         "The clip band at 0.8 and 1.2",
         "x" * bench_turn.SAY_LINE_CHARS,
+        "Step 4",
     ]
-    SceneDraft.model_validate(body)
 
 
 CFG = Settings(_env_file=None, reasoning_api_base="http://x", reasoning_api_key="k")
 REQUEST = SessionRequest(subject="PPO")
+STUB_SETTINGS = builder_settings(CFG)
 
 
 def _models() -> Models:
@@ -1698,10 +1752,10 @@ async def test_the_connect_bound_counts_two_script_attempts(
     assert await bench_turn.run_connect(CFG, args, _models(), None, REQUEST) == 0
 
     script_s = TurnLoopConfig.model_fields["script_timeout_s"].default
-    before = 2 * CFG.planner_timeout_s + CFG.scene_timeout_s + bench_turn.SCENE_READY_TIMEOUT_S
-    bound = before + 2 * script_s + 60
+    bound = 2 * CFG.planner_timeout_s + builder_settings(CFG).timeout_s + 2 * script_s + 60
     assert bounds == [bound] * (bench_turn.WARMUP + 1)
     assert f"bound_s={bound:g}" in capsys.readouterr().out
+    assert not hasattr(bench_turn, "SCENE_READY_TIMEOUT_S")
 
 
 async def test_run_fixture_scores_a_scripted_split_case(

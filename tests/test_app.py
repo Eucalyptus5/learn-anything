@@ -13,21 +13,16 @@ import pytest
 from tests.fakes import FakeSynthesizer, FakeTransport
 from tests.test_input_path import CANONICAL, FakeVad, scripted_frames
 from tests.test_session import (
-    LESSON,
     SPOKEN_DELTAS,
     STARTING_FROM,
     FakeReasoning,
-    ScriptedSource,
-    draft_call,
-    line_seen,
-    planned_call,
-    script_call,
     spoken_chunks,
 )
 from tutor import app
 from tutor.app import Models, Sessions, build_loop
 from tutor.config import Settings
 from tutor.input_path import EndOfTurn, InputEvent, InputPath
+from tutor.motion.builder import build_scene, builder_settings
 from tutor.prompt import LESSON_PROMPT
 from tutor.session import TurnLoop
 from tutor.signaling import SessionRequest
@@ -359,34 +354,30 @@ async def test_build_loop_plans_by_default_with_the_planner_settings(tmp_path: P
 
 
 async def test_build_loop_hands_the_scene_model_to_the_builder_only(tmp_path: Path) -> None:
+    voice = settings_for(tmp_path).reasoning_model
     cfg = settings_for(tmp_path, SCENE_MODEL="draw-1")
-    log: list[tuple[str, object]] = []
-    reasoning = FakeReasoning(
-        log,
-        [],
-        asyncio.Event(),
-        turns=[spoken_chunks(["go_on"])],
-        plans=[planned_call(LESSON)],
-        visual=[draft_call(3)],
-        visual_finish="tool_calls",
-        scripts=[script_call("ratio")],
-    )
+    reasoning = FakeReasoning([], [], asyncio.Event())
     request = SessionRequest(subject="PPO", starting_from=STARTING_FROM)
-    first = asyncio.Event()
-    stop = asyncio.Event()
-    source = ScriptedSource([first, EndOfTurn(text="go on"), stop])
-    loop = build_loop(cfg, fake_models(), reasoning, source, FakeTransport(), request)
 
-    with line_seen("turn.spoken turn_id=turn-1") as opened:
-        running = asyncio.create_task(loop.run())
-        await asyncio.wait_for(opened.wait(), HANG_GUARD_S)
-    first.set()
-    await asyncio.wait_for(reasoning.visual_started.wait(), HANG_GUARD_S)
-    await asyncio.wait_for(reasoning.started.wait(), HANG_GUARD_S)
-    stop.set()
-    await asyncio.wait_for(running, HANG_GUARD_S)
-    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+    loop = build_loop(cfg, fake_models(), reasoning, EndOfTurnSource([]), FakeTransport(), request)
 
-    assert set(reasoning.build_models) == {"draw-1"}
-    assert reasoning.models == [None]
-    assert set(reasoning.script_models) == {"muse-spark-1.3-contributor"}
+    assert loop._cfg.builder == builder_settings(cfg)
+    assert loop._cfg.builder.model == "draw-1"
+    assert cfg.reasoning_model == voice != "draw-1"
+
+
+async def test_build_loop_builds_through_the_library_unless_handed_a_build(tmp_path: Path) -> None:
+    cfg = settings_for(tmp_path)
+    reasoning = FakeReasoning([], [], asyncio.Event())
+    request = SessionRequest(subject="PPO")
+
+    async def stub(*_: object, **__: object) -> str:
+        return "scene: error: stub"
+
+    real = build_loop(cfg, fake_models(), reasoning, EndOfTurnSource([]), FakeTransport(), request)
+    stubbed = build_loop(
+        cfg, fake_models(), reasoning, EndOfTurnSource([]), FakeTransport(), request, build=stub
+    )
+
+    assert real._build_scene is build_scene
+    assert stubbed._build_scene is stub

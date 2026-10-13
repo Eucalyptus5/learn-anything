@@ -1,3 +1,5 @@
+import { mountRuntime } from "./motion/host.mjs";
+
 const KINDS = new Set(["flowchart", "sequence"]);
 const STATES = new Set(["listening", "thinking", "speaking"]);
 const SCENE_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -10,9 +12,7 @@ const KEYS = {
   "state": ["type", "seq", "state", "interrupted"],
   "caption": ["type", "seq", "turn_id", "text", "lead_ms"],
   "transcript": ["type", "seq", "turn_id", "text"],
-  "scene.push": ["type", "seq", "scene_id", "title", "html", "steps"],
-  "scene.show": ["type", "seq", "scene_id", "at"],
-  "scene.step": ["type", "seq", "scene_id", "n", "lead_ms"],
+  "lesson.scene": ["type", "seq", "scene_id", "version", "data", "say"],
   "lesson.attach": ["type", "seq", "epoch"],
   "lesson.cue": ["type", "seq", "epoch", "barrier", "cue_id", "chunk_id", "scene_id", "revision", "lead_ms", "audio_ms", "tag"],
   "lesson.sync": ["type", "seq", "epoch", "barrier"],
@@ -20,24 +20,28 @@ const KEYS = {
 };
 const CAPS = { id: 64, source: 8000, html: 64000, path: 4096, title: 80, turn_id: 32 };
 const TEXT_CAPS = { caption: 2000, transcript: 4000 };
-const SCENE_HTML_CAP = 200000;
+const SCENE_DATA_CAP = 120000;
 const STEP_CAP = 120;
-const STEPS_MAX = 8;
+const SAY_MIN = 3;
 const STEP_MAX = 5;
 const SCENES_MAX = 12;
-const ERROR_CAP = 500;
 const FADE_MS = 450;
 const listeners = new Map();
 const history = [];
+const scenes = new Map();
 
 let canvas = null;
 let frame = null;
 let highlight = null;
 let app = null;
-let checking = null;
 let loaded = Promise.resolve();
 let lastSeq = 0;
 let themeSeq = 0;
+let table = null;
+let scheme = "light";
+let runtime = null;
+let shown = null;
+let at = null;
 
 function reject(reason) {
   console.warn("visual payload rejected: " + reason);
@@ -57,11 +61,11 @@ function sceneId(value) {
   return typeof value === "string" && SCENE_ID.test(value);
 }
 
-function stepList(value) {
+function sayList(value) {
   return (
     Array.isArray(value) &&
-    value.length >= 1 &&
-    value.length <= STEPS_MAX &&
+    value.length >= SAY_MIN &&
+    value.length <= STEP_MAX &&
     value.every((say) => typeof say === "string" && say !== "" && [...say].length <= STEP_CAP)
   );
 }
@@ -70,8 +74,12 @@ function nonNegative(value) {
   return Number.isInteger(value) && value >= 0;
 }
 
+function plainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function exactKeys(value, expected) {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  if (!plainObject(value)) return false;
   const keys = Object.keys(value);
   return keys.length === expected.length && expected.every((key) => keys.includes(key));
 }
@@ -139,22 +147,14 @@ export function validate(payload) {
       if (!cappedString(payload, "turn_id")) return reject("bad turn_id");
       if (!cappedString(payload, "text", TEXT_CAPS.transcript)) return reject("bad text");
       return true;
-    case "scene.push":
+    case "lesson.scene":
       if (!sceneId(payload.scene_id)) return reject("bad scene_id");
-      if (!cappedString(payload, "title")) return reject("bad title");
-      if (!cappedString(payload, "html", SCENE_HTML_CAP) || payload.html === "") {
-        return reject("bad html");
+      if (!positiveInteger(payload.version)) return reject("bad version");
+      if (!sayList(payload.say)) return reject("bad say");
+      if (!plainObject(payload.data) || payload.data.format !== "motion/1") {
+        return reject("bad data");
       }
-      if (!stepList(payload.steps)) return reject("bad steps");
-      return true;
-    case "scene.show":
-      if (!sceneId(payload.scene_id)) return reject("bad scene_id");
-      if (!positiveInteger(payload.at)) return reject("bad at");
-      return true;
-    case "scene.step":
-      if (!sceneId(payload.scene_id)) return reject("bad scene_id");
-      if (!positiveInteger(payload.n)) return reject("bad n");
-      if (!Number.isInteger(payload.lead_ms) || payload.lead_ms < 0) return reject("bad lead_ms");
+      if (JSON.stringify(payload.data).length > SCENE_DATA_CAP) return reject("data too long");
       return true;
     case "lesson.attach":
       if (!positiveInteger(payload.epoch)) return reject("bad epoch");
@@ -207,21 +207,86 @@ export function mount(root) {
   highlight = document.createElement("div");
   highlight.className = "highlight";
   canvas.append(frame, highlight);
+  scheme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  fetch("/motion/theme.json")
+    .then((response) => response.json())
+    .then((json) => {
+      table = json;
+      mountStage();
+    })
+    .catch((error) => console.warn("motion theme did not load: " + error));
+}
+
+function drive(name, args) {
+  if (runtime === null) return;
+  runtime.command(name, args).then(
+    (answer) => {
+      if (Object.hasOwn(answer, "error")) {
+        console.warn("runtime dropped " + name + ": " + answer.error);
+      }
+    },
+    (error) => console.warn("runtime failed on " + name + ": " + error),
+  );
+}
+
+function mountStage() {
+  if (table === null) return;
+  runtime?.dispose().catch((error) => console.warn("runtime failed on dispose: " + error));
+  runtime = mountRuntime(canvas, { clock: "live", theme: table, scheme });
+  if (shown === null) return;
+  drive("load", { scene: shown });
+  drive("show", { step: at.step });
+}
+
+function enter(scene, step) {
+  shown = scene;
+  drive("transition", { scene, keep: [] });
+  drive("show", { step });
+}
+
+function blankStage() {
+  shown = null;
+  drive("transition", { scene: null, keep: [] });
+}
+
+function store(payload) {
+  const held = scenes.get(payload.scene_id);
+  if (held !== undefined && held.version >= payload.version) return;
+  const scene = { scene_id: payload.scene_id, version: payload.version, data: payload.data };
+  scenes.set(scene.scene_id, scene);
+  if (at === null || at.scene_id !== scene.scene_id) return;
+  if (shown === null) {
+    enter(scene, at.step);
+    return;
+  }
+  shown = scene;
+  drive("load", { scene });
+}
+
+export function place(sceneId, step, entering) {
+  at = { scene_id: sceneId, step };
+  const scene = scenes.get(sceneId);
+  if (scene === undefined) {
+    if (entering) blankStage();
+  } else if (entering || shown !== scene) {
+    enter(scene, step);
+  } else {
+    drive("show", { step });
+  }
+}
+
+export function shownVersion(sceneId) {
+  return shown !== null && shown.scene_id === sceneId ? shown.version : 0;
 }
 
 function post(message) {
   loaded = loaded.then(() => frame.contentWindow.postMessage(message, "*"));
 }
 
-function dropChecking() {
-  if (checking !== null) checking.frame.remove();
-  checking = null;
-}
-
 function unmountApp() {
   app = null;
   for (const gone of canvas.querySelectorAll("iframe")) {
-    if (gone !== frame && (checking === null || gone !== checking.frame)) gone.remove();
+    if (gone !== frame) gone.remove();
   }
   frame.hidden = false;
 }
@@ -249,27 +314,6 @@ function render(payload) {
   mountApp(element);
 }
 
-function check(payload) {
-  dropChecking();
-  const element = sandboxedFrame();
-  element.classList.add("checking");
-  element.srcdoc = payload.html;
-  canvas.append(element);
-  checking = { payload, frame: element };
-}
-
-function promote(at) {
-  const { payload, frame: element } = checking;
-  checking = null;
-  element.classList.add("landing");
-  element.classList.remove("checking");
-  requestAnimationFrame(() => element.classList.remove("landing"));
-  mountApp(element);
-  history.push({ payload, title: payload.title });
-  announce(history.length - 1);
-  if (at > 1) stepScene(at);
-}
-
 function announce(current) {
   listeners.get("history")?.(history.map((h, i) => ({ i, title: h.title })), current);
 }
@@ -294,18 +338,8 @@ export function receive(payload) {
       highlight.textContent =
         payload.path + ":" + payload.start_line + "-" + payload.end_line;
       break;
-    case "scene.push":
-      check(payload);
-      break;
-    case "scene.show":
-      if (checking === null || checking.payload.scene_id !== payload.scene_id) {
-        reject("no checked scene " + payload.scene_id);
-        break;
-      }
-      promote(payload.at);
-      break;
-    case "scene.step":
-      listeners.get("step")?.(payload);
+    case "lesson.scene":
+      store(payload);
       break;
     case "lesson.attach":
       listeners.get("attach")?.(payload);
@@ -327,14 +361,6 @@ export function receive(payload) {
   }
 }
 
-export function stepScene(n) {
-  if (app === null) return;
-  const target = app;
-  target.ready.then(() => {
-    if (target === app) target.contentWindow.postMessage({ step: n }, "*");
-  });
-}
-
 export function show(i) {
   render(history[i].payload);
   announce(i);
@@ -344,49 +370,20 @@ export function entries() {
   return history.map((h) => ({ title: h.title, payload: h.payload }));
 }
 
-export function blank() {
-  unmountApp();
-  post({ seq: 0, clear: true });
-}
-
-export function land(sceneId, at) {
-  if (checking === null || !checking.reported || checking.payload.scene_id !== sceneId) {
-    return false;
-  }
-  promote(at);
-  return true;
-}
-
 export function theme(name) {
   post({ seq: ++themeSeq, theme: name });
+  scheme = name;
+  mountStage();
 }
 
 export function reset() {
   lastSeq = 0;
   history.length = 0;
-  dropChecking();
+  scenes.clear();
+  at = null;
+  blankStage();
   unmountApp();
   highlight.textContent = "";
   post({ seq: 0, clear: true });
   announce(-1);
 }
-
-window.addEventListener("message", (event) => {
-  if (checking === null || event.source !== checking.frame.contentWindow) return;
-  const m = event.data;
-  if (typeof m !== "object" || m === null || m.type !== "scene.ready") return;
-  if (!Number.isInteger(m.steps) || !Number.isFinite(m.width) || !Number.isFinite(m.height)) return;
-  if (typeof m.error !== "string") return;
-  if (checking.reported) return;
-  checking.reported = true;
-  const { payload } = checking;
-  let error = m.error.slice(0, ERROR_CAP);
-  const counted = m.steps === payload.steps.length;
-  const sized = m.width > 0 && m.height > 0;
-  if (error === "" && !counted) error = "reported " + m.steps + " steps, pushed " + payload.steps.length;
-  if (error === "" && !sized) error = "root has no size " + Math.round(m.width) + "x" + Math.round(m.height);
-  const ok = error === "";
-  const steps = Math.min(Math.max(m.steps, 0), STEPS_MAX);
-  if (!ok) dropChecking();
-  listeners.get("ready")?.({ scene_id: payload.scene_id, ok, steps, error });
-});

@@ -9,9 +9,10 @@ from aiohttp import web
 from tutor import signaling
 from tutor.config import Settings, settings
 from tutor.input_path import InputPath
+from tutor.motion.builder import build_scene, builder_settings
 from tutor.prompt import LESSON_PROMPT
 from tutor.reasoning import ReasoningClient
-from tutor.session import TurnLoop, TurnLoopConfig
+from tutor.session import BuildFn, TurnLoop, TurnLoopConfig
 from tutor.signaling import SessionRequest
 from tutor.speech import Speaker
 from tutor.stt import FINAL_CPU_THREADS, PARTIAL_CPU_THREADS, Transcriber, load_whisper
@@ -54,6 +55,7 @@ def build_loop(
     transport: Connection,
     request: SessionRequest,
     planned: bool = True,
+    build: BuildFn = build_scene,
 ) -> TurnLoop:
     speaker = Speaker(models.synth, transport)
     loop_cfg = TurnLoopConfig(
@@ -62,17 +64,16 @@ def build_loop(
         starting_from=request.starting_from,
         root=request.folder,
         history_turns=cfg.history_turns,
-        scene_model=cfg.scene_model,
-        scene_effort=cfg.scene_effort,
-        scene_max_tokens=cfg.scene_max_tokens,
-        scene_timeout_s=cfg.scene_timeout_s,
+        builder=builder_settings(cfg),
         planned=planned,
         planner_model=cfg.planner_model,
         planner_effort=cfg.planner_effort,
         planner_max_tokens=cfg.planner_max_tokens,
         planner_timeout_s=cfg.planner_timeout_s,
     )
-    return TurnLoop(loop_cfg, source, search, speaker, transport, reasoning, TurnRegistry())
+    return TurnLoop(
+        loop_cfg, source, search, speaker, transport, reasoning, TurnRegistry(), build=build
+    )
 
 
 class Sessions:

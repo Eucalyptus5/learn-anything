@@ -7,12 +7,10 @@ from tutor.signaling import CLIENT_ROOT
 CLIENT = CLIENT_ROOT / "client.js"
 VISUALS = CLIENT_ROOT / "visuals.js"
 FRAME = CLIENT_ROOT / "frame.html"
-LESSON = CLIENT_ROOT / "lesson.js"
 INDEX = CLIENT_ROOT / "index.html"
 VISUAL_CHECK = CLIENT_ROOT / "visual_check.html"
-SCENE_REVIEW = CLIENT_ROOT / "scene_review.html"
 CUES = CLIENT_ROOT / "cues.js"
-GUARDED = [CLIENT, VISUALS, FRAME, LESSON, CUES]
+GUARDED = [CLIENT, VISUALS, FRAME, CUES]
 HOST_POLICY = {
     "default-src": ["'none'"],
     "script-src": ["'self'", "'unsafe-inline'"],
@@ -63,7 +61,7 @@ def test_frame_creation_never_sets_allow_same_origin() -> None:
 
 
 def test_no_innerhtml_assignment() -> None:
-    for path in (CLIENT, VISUALS, LESSON):
+    for path in (CLIENT, VISUALS):
         assert not re.search(r"\.innerHTML\s*=", path.read_text()), path.name
 
 
@@ -91,7 +89,7 @@ def test_the_theme_is_sent_on_open_and_on_change() -> None:
 
 
 def test_captions_and_transcript_use_text_content_only() -> None:
-    for path in (CLIENT, VISUALS, LESSON, CUES):
+    for path in (CLIENT, VISUALS, CUES):
         for sink in HTML_SINKS:
             assert not sink.search(path.read_text()), (path.name, sink.pattern)
     client = CLIENT.read_text()
@@ -144,12 +142,12 @@ def test_a_second_connect_reopens_the_channel_for_seq_reset() -> None:
 
 
 def test_the_host_policy_is_exactly_the_pinned_directive_set() -> None:
-    for path in (INDEX, VISUAL_CHECK, SCENE_REVIEW):
+    for path in (INDEX, VISUAL_CHECK):
         assert host_policy(path.read_text()) == HOST_POLICY, path.name
 
 
 def test_the_host_policy_precedes_every_script_and_style() -> None:
-    for path in (INDEX, VISUAL_CHECK, SCENE_REVIEW):
+    for path in (INDEX, VISUAL_CHECK):
         text = path.read_text()
         at = text.index('http-equiv="Content-Security-Policy"')
         assert at < text.index("<style"), path.name
@@ -169,9 +167,9 @@ def test_the_validator_names_every_channel_payload_type() -> None:
     assert '"state": ["type", "seq", "state", "interrupted"]' in keys[1]
     assert '"caption": ["type", "seq", "turn_id", "text", "lead_ms"]' in keys[1]
     assert '"visual.pending"' not in keys[1]
-    assert '"scene.push": ["type", "seq", "scene_id", "title", "html", "steps"]' in keys[1]
-    assert '"scene.show": ["type", "seq", "scene_id", "at"]' in keys[1]
-    assert '"scene.step": ["type", "seq", "scene_id", "n", "lead_ms"]' in keys[1]
+    assert '"lesson.scene": ["type", "seq", "scene_id", "version", "data", "say"]' in keys[1]
+    for gone in ("scene.push", "scene.show", "scene.step"):
+        assert f'"{gone}"' not in keys[1], gone
 
 
 def test_the_validator_checks_the_lead_and_the_interrupted_flag() -> None:
@@ -319,92 +317,6 @@ def test_every_push_on_the_check_page_carries_a_title() -> None:
         assert "title:" in literal, literal
     for name in ('"title of 81"', '"app.push missing title"', '"diagram.push missing title"'):
         assert name in hostile[1], name
-
-
-def test_the_lesson_helper_reaches_nothing_outside_its_frame_but_its_one_report() -> None:
-    text = LESSON.read_text()
-    for pattern in (
-        r"\btop\.",
-        r"fetch\(",
-        r"XMLHttpRequest",
-        r"WebSocket",
-        r"import\(",
-        r"document\.cookie",
-        r"localStorage",
-        r"\.srcdoc",
-        r"opener",
-    ):
-        assert not re.search(pattern, text), pattern
-    assert text.count("postMessage(") == 1
-    assert len(re.findall(r"\bparent\b", text)) == 1
-    report = re.search(r"function report\(steps, root\) \{(.*?)\n  \}", text, re.DOTALL)
-    assert report is not None
-    assert "if (reported) return;" in report[1]
-    assert (
-        'window.parent.postMessage(\n      { type: "scene.ready", steps, width: box.width, '
-        'height: box.height, error },\n      "*",\n    );'
-    ) in report[1]
-    assert "window.lesson = Object.freeze({ scene })" in text
-    assert "grid-template-columns: 1fr 220px" in text
-    assert "prefers-reduced-motion" in text
-    assert "REPORT_MS = 5000" in text
-    assert "error.slice(0, 500)" in text or "String(message).slice(0, 500)" in text
-    assert "setTimeout" in text and "requestAnimationFrame" in text
-    for gone in ("FIRST_MS", "BEAT_MS", "BEAT_PER_CHAR_MS", "BEAT_CAP_MS", "FADE_MS", "DRAW_MS"):
-        assert gone not in text, gone
-    assert "lesson.steps" not in text and "function steps(" not in text
-    assert len(text.splitlines()) < 170
-
-
-def test_the_lesson_helper_takes_only_an_integer_step_in_range() -> None:
-    text = LESSON.read_text()
-    listener = re.search(
-        r'window\.addEventListener\("message", \(event\) => \{(.*?)\n  \}\);', text, re.DOTALL
-    )
-    assert listener is not None
-    assert "Number.isInteger(m.step)" in listener[1]
-    assert "m.step < 1 || m.step > current.steps.length" in listener[1]
-    assert "go(m.step)" in listener[1]
-    assert "event.source" not in listener[1] and "origin" not in listener[1]
-    assert text.count('addEventListener("message"') == 1
-
-
-def test_the_lesson_helper_demands_a_label_per_step() -> None:
-    text = LESSON.read_text()
-    register = re.search(r"function register\(spec\) \{(.*?)\n  \}", text, re.DOTALL)
-    assert register is not None
-    assert 'throw new Error("lesson.scene was called twice")' in register[1]
-    assert 'typeof timeline.tweenTo !== "function"' in register[1]
-    assert "timeline.labels" in register[1]
-    assert "timeline.pause().seek(label(1))" in register[1]
-    assert "mark(1)" in register[1]
-
-
-def test_the_lesson_helper_never_reports_while_the_page_is_hidden() -> None:
-    text = LESSON.read_text()
-    fallback = re.search(r"function fallback\(\) \{(.*?)\n  \}", text, re.DOTALL)
-    assert fallback is not None
-    assert 'if (document.visibilityState === "hidden") {' in fallback[1]
-    assert (
-        'document.addEventListener("visibilitychange", () => setTimeout(fallback, REPORT_MS), '
-        "{ once: true });"
-    ) in fallback[1]
-    assert fallback[1].index('visibilityState === "hidden"') < fallback[1].index("report(")
-    assert "setTimeout(fallback, REPORT_MS);" in text
-    assert text.count("visibilitychange") == 1
-
-
-def test_the_check_page_narrates_one_scene_through_the_helper() -> None:
-    text = VISUAL_CHECK.read_text()
-    scene = re.search(r"const sceneHtml = `(.*?)`;", text, re.DOTALL)
-    assert scene is not None
-    assert '<script src="/lesson.js"><\\/script>' in scene[1]
-    assert '<script src="/vendor/gsap.min.js"><\\/script>' in scene[1]
-    assert "gsap.timeline({ paused: true })" in scene[1]
-    for n in (1, 2, 3):
-        assert f'addLabel("step-{n}")' in scene[1]
-    assert "lesson.scene({" in scene[1]
-    assert '"scene: ok"' in text
 
 
 def test_the_check_page_loads_gsap_in_the_sandbox() -> None:
@@ -571,165 +483,174 @@ process.stdout.write(JSON.stringify({
     assert "labels.get(edgeId(path.id))" in flowchart[1]
 
 
-def test_a_scene_is_checked_in_a_hidden_frame_and_shown_only_for_its_id() -> None:
+def test_the_page_runs_scene_data_in_the_runtime_with_no_checking_frame() -> None:
     visuals = VISUALS.read_text()
+    assert visuals.startswith(HOST_IMPORT + "\n")
+    calls = re.findall(r"mountRuntime\((.*?)\);", visuals)
+    assert len(calls) == 1
+    assert 'clock: "live"' in calls[0]
+    mount = re.search(r"export function mount\(root\) \{(.*?)\n\}", visuals, re.DOTALL)
+    assert mount is not None
+    assert 'fetch("/motion/theme.json")' in mount[1]
+    assert visuals.count("fetch(") == 1
     assert len(re.findall(r'createElement\("iframe"\)', visuals)) == 1
-    check = re.search(r"function check\(payload\) \{(.*?)\n\}", visuals, re.DOTALL)
-    promote = re.search(r"function promote\(at\) \{(.*?)\n\}", visuals, re.DOTALL)
-    receive = re.search(r"export function receive\(payload\) \{(.*?)\n\}", visuals, re.DOTALL)
-    reset = re.search(r"export function reset\(\) \{(.*?)\n\}", visuals, re.DOTALL)
-    assert check is not None and promote is not None and receive is not None and reset is not None
-    assert "dropChecking()" in check[1]
-    assert 'classList.add("checking")' in check[1]
-    assert "checking = { payload, frame: element }" in check[1]
-    assert 'classList.add("landing")' in promote[1]
-    assert 'classList.remove("checking")' in promote[1]
-    assert 'requestAnimationFrame(() => element.classList.remove("landing"))' in promote[1]
-    assert "mountApp(element)" in promote[1]
-    assert "history.push({ payload, title: payload.title })" in promote[1]
-    show = re.search(r'case "scene\.show":(.*?)case "scene\.step":', receive[1], re.DOTALL)
-    assert show is not None
-    assert "checking.payload.scene_id !== payload.scene_id" in show[1]
-    assert "promote(payload.at)" in show[1]
-    assert re.search(r'case "scene\.push":\s*check\(payload\);', receive[1])
-    assert re.search(r'case "scene\.step":\s*listeners\.get\("step"\)\?\.\(payload\);', receive[1])
-    assert "dropChecking()" in reset[1]
+    assert "checking" not in visuals
+    assert "scene.ready" not in visuals
+    assert 'addEventListener("message"' not in visuals
+    for gone in ("blank", "land", "stepScene"):
+        assert not re.search(rf"export function {gone}\(", visuals), gone
     index = INDEX.read_text()
-    assert (
-        ".canvas iframe.checking { opacity: 0; pointer-events: none; transform: translateY(10px); }"
-        in index
-    )
+    assert "checking" not in index
     assert ".canvas iframe.leaving" in index
     assert "grid-template-rows: auto minmax(0, 1fr) auto" in index
+    for gone in ("lesson.js", "scene_review.html"):
+        assert not (CLIENT_ROOT / gone).exists(), gone
 
 
-def test_the_ready_report_is_taken_from_the_checking_frame_only_and_compared_to_the_push() -> None:
-    visuals = VISUALS.read_text()
-    listener = re.search(
-        r'window\.addEventListener\("message", \(event\) => \{(.*?)\n\}\);', visuals, re.DOTALL
-    )
-    assert listener is not None
-    assert "checking === null || event.source !== checking.frame.contentWindow" in listener[1]
-    assert 'm.type !== "scene.ready"' in listener[1]
-    assert "Number.isInteger(m.steps)" in listener[1]
-    assert "Number.isFinite(m.width)" in listener[1] and "Number.isFinite(m.height)" in listener[1]
-    assert 'typeof m.error !== "string"' in listener[1]
-    assert "m.error.slice(0, ERROR_CAP)" in listener[1]
-    assert "m.steps === payload.steps.length" in listener[1]
-    assert "m.width > 0 && m.height > 0" in listener[1]
-    assert '"reported " + m.steps + " steps, pushed " + payload.steps.length' in listener[1]
-    assert '"root has no size " + Math.round(m.width) + "x" + Math.round(m.height)' in listener[1]
-    assert 'const ok = error === "";' in listener[1]
-    assert "if (checking.reported) return;\n  checking.reported = true;" in listener[1]
-    assert "if (!ok) dropChecking();" in listener[1]
-    dropped = listener[1].index("if (!ok) dropChecking();")
-    assert dropped < listener[1].index('listeners.get("ready")?.(')
-    assert 'listeners.get("ready")?.(' in listener[1]
-    assert "const ERROR_CAP = 500;" in visuals
-    assert visuals.count('addEventListener("message"') == 1
-    for sink in HTML_SINKS:
-        assert not sink.search(listener[1]), sink.pattern
-
-
-def test_a_step_is_held_for_its_lead_and_reaches_the_frame_only_through_step_scene() -> None:
+def test_lesson_scene_is_registered_and_the_scene_relays_are_gone() -> None:
     client = CLIENT.read_text()
-    handler = re.search(r'onPayload\("step", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
-    assert handler is not None
-    assert "setTimeout(" in handler[1]
-    assert "payload.lead_ms)" in handler[1]
-    assert "held.add(timer)" in handler[1]
-    assert "stepScene(payload.n)" in handler[1]
-    assert "postMessage" not in client
-    for kind in ("scene.push", "scene.show", "scene.step"):
-        assert f'onJson("{kind}", receive)' in client, kind
-    assert "postMessage" not in CUES.read_text()
-    ready = re.search(r'onPayload\("ready", \(report\) => \{(.*?)\n\}\);', client, re.DOTALL)
-    assert ready is not None
-    assert 'sendJson({ type: "scene.ready", ...report })' in ready[1]
-    assert 'channel.readyState === "open"' in ready[1]
     visuals = VISUALS.read_text()
-    step = re.search(r"export function stepScene\(n\) \{(.*?)\n\}", visuals, re.DOTALL)
-    assert step is not None
-    assert 'target.contentWindow.postMessage({ step: n }, "*")' in step[1]
-    assert "if (target === app)" in step[1]
-    assert visuals.count("postMessage(") == 2
+    assert 'onJson("lesson.scene", receive)' in client
+    for kind in ("scene.push", "scene.show", "scene.step", "scene.ready"):
+        assert kind not in client, kind
+        assert kind not in visuals, kind
+    for name in ("ready", "step"):
+        assert f'onPayload("{name}"' not in client, name
+    assert "postMessage" not in client
+    assert "postMessage" not in CUES.read_text()
+    assert visuals.count("postMessage(") == 1
     assert 'frame.contentWindow.postMessage(message, "*")' in visuals
+    receive = re.search(r"export function receive\(payload\) \{(.*?)\n\}", visuals, re.DOTALL)
+    assert receive is not None
+    assert re.search(r'case "lesson\.scene":\s*store\(payload\);', receive[1])
 
 
-def test_the_validator_checks_the_scene_id_the_steps_and_the_counts() -> None:
+def test_the_lesson_scene_validator_checks_the_id_version_say_and_data() -> None:
     visuals = VISUALS.read_text()
     validate = re.search(r"export function validate\(payload\) \{(.*?)\n\}", visuals, re.DOTALL)
     assert validate is not None
-    assert "const SCENE_ID = /^[a-z][a-z0-9-]{0,31}$/;" in visuals
-    push = re.search(r'case "scene\.push":(.*?)return true;', validate[1], re.DOTALL)
-    show = re.search(r'case "scene\.show":(.*?)return true;', validate[1], re.DOTALL)
-    step = re.search(r'case "scene\.step":(.*?)return true;', validate[1], re.DOTALL)
-    assert push is not None and show is not None and step is not None
-    assert "sceneId(payload.scene_id)" in push[1] and "stepList(payload.steps)" in push[1]
-    assert 'cappedString(payload, "html", SCENE_HTML_CAP)' in push[1]
-    assert 'payload.html === ""' in push[1]
-    assert "positiveInteger(payload.at)" in show[1]
-    assert "positiveInteger(payload.n)" in step[1]
-    assert "payload.lead_ms < 0" in step[1]
-    assert "const SCENE_HTML_CAP = 200000;" in visuals
-    assert "const STEP_CAP = 120;" in visuals and "const STEPS_MAX = 8;" in visuals
+    case = re.search(r'case "lesson\.scene":(.*?)return true;', validate[1], re.DOTALL)
+    assert case is not None
+    for check in (
+        "sceneId(payload.scene_id)",
+        "positiveInteger(payload.version)",
+        "sayList(payload.say)",
+        "plainObject(payload.data)",
+        'payload.data.format !== "motion/1"',
+        "JSON.stringify(payload.data).length > SCENE_DATA_CAP",
+    ):
+        assert check in case[1], check
+    assert "const SCENE_DATA_CAP = 120000;" in visuals
+    assert "const STEP_CAP = 120;" in visuals
+    assert "const SAY_MIN = 3;" in visuals and "const STEP_MAX = 5;" in visuals
+    for gone in ("SCENE_HTML_CAP", "STEPS_MAX", "ERROR_CAP", "stepList"):
+        assert gone not in visuals, gone
 
 
-def test_the_check_page_probes_the_scene_payloads_and_a_broken_scene() -> None:
+def test_the_check_page_probes_the_lesson_scene_rules() -> None:
     text = VISUAL_CHECK.read_text()
     good = re.search(r"const good = \[(.*?)\n\];", text, re.DOTALL)
     hostile = re.search(r"const hostile = \[(.*?)\n\];", text, re.DOTALL)
     assert good is not None and hostile is not None
-    for name in ('"scene.push"', '"scene.show"', '"scene.step"'):
-        assert name in good[1], name
+    assert '"lesson.scene"' in good[1]
     for name in (
-        '"scene.push scene_id Bad"',
-        '"scene.push html of 200001"',
-        '"scene.push empty html"',
-        '"scene.push nine steps"',
-        '"scene.push step of 121"',
-        '"scene.push no steps"',
-        '"scene.show at 0"',
-        '"scene.step n 0"',
-        '"scene.step lead_ms -1"',
+        '"lesson.scene scene_id Bad"',
+        '"lesson.scene version 0"',
+        '"lesson.scene version 1.5"',
+        '"lesson.scene two lines"',
+        '"lesson.scene six lines"',
+        '"lesson.scene line of 121"',
+        '"lesson.scene empty line"',
+        '"lesson.scene format motion/2"',
+        '"lesson.scene data array"',
+        '"lesson.scene data of 120001"',
+        '"lesson.scene missing say"',
     ):
         assert name in hostile[1], name
-    assert len(re.findall(r'receive\(\{ type: "scene\.push"', text)) == 2
-    assert 'receive({ type: "scene.show", seq: 105, scene_id: "check-scene", at: 1 })' in text
-    assert "stepScene(2)" in text and "stepScene(3)" in text
-    assert 'onPayload("ready", (report) => {' in text
-    assert '"scene: ok"' in text and '"broken scene: reported"' in text
-    assert "const brokenHtml" in text
+    for gone in (
+        "/lesson.js",
+        "scene.push",
+        "scene.show",
+        "scene.step",
+        "stepScene",
+        "sceneHtml",
+        "brokenHtml",
+        "checking",
+        'onPayload("ready"',
+    ):
+        assert gone not in text, gone
     assert re.search(r"#log \{[^}]*max-height: 10rem; overflow: auto; \}", text)
+    out = run_visuals(
+        f"const good = [{good[1]}\n];\nconst hostile = [{hostile[1]}\n];\n"
+        "report({ good: good.filter(([, p]) => !validate(p)).map(([n]) => n), "
+        "hostile: hostile.filter(([, p]) => validate(p)).map(([n]) => n) });"
+    )
+    assert out == {"good": [], "hostile": []}
 
 
-def test_the_review_page_reads_files_locally_and_checks_them_through_the_host() -> None:
-    text = SCENE_REVIEW.read_text()
-    assert (
-        'import { mount, onPayload, receive, reset, show, stepScene } from "/visuals.js";' in text
+HOST_IMPORT = 'import { mountRuntime } from "./motion/host.mjs";'
+VISUALS_HARNESS = """
+const fetched = [];
+const mounts = [];
+const commands = [];
+console.warn = () => {};
+function fakeElement() {
+  return {
+    classList: { add() {}, remove() {} },
+    contentWindow: { postMessage() {} },
+    setAttribute() {},
+    addEventListener() {},
+    append() {},
+    remove() {},
+    querySelectorAll: () => [],
+  };
+}
+globalThis.document = { createElement: fakeElement };
+globalThis.matchMedia = () => ({ matches: false });
+globalThis.fetch = async (url) => {
+  fetched.push(url);
+  return { json: async () => ({ table: url }) };
+};
+function mountRuntime(container, { clock, theme, scheme }) {
+  const at = mounts.length;
+  mounts.push({ clock, theme, scheme });
+  return {
+    command: async (name, args) => {
+      commands.push([at, name, args]);
+      return {};
+    },
+    dispose: async () => {
+      commands.push([at, "dispose", null]);
+    },
+  };
+}
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+const report = (value) => console.log(JSON.stringify(value));
+function scene(scene_id, version, seq) {
+  return {
+    type: "lesson.scene", seq, scene_id, version,
+    data: { format: "motion/1", board: "single", version }, say: ["one", "two", "three"],
+  };
+}
+"""
+
+
+def run_visuals(probe: str) -> object:
+    text = VISUALS.read_text()
+    assert text.startswith(HOST_IMPORT)
+    source = VISUALS_HARNESS + text.removeprefix(HOST_IMPORT) + probe
+    run = subprocess.run(
+        ["node", "--input-type=module", "-e", source], capture_output=True, text=True, check=True
     )
-    assert '<input id="files" type="file" multiple accept=".html,.json">' in text
-    assert "new FileReader()" in text or ".text()" in text
-    for banned in ("fetch(", "XMLHttpRequest", "WebSocket", "srcdoc", "innerHTML", "eval("):
-        assert banned not in text, banned
-    assert 'receive({ type: "scene.push"' in text
-    assert 'receive({ type: "scene.show"' in text
-    assert 'onPayload("ready", (report) => {' in text
-    assert 'onPayload("history", (items, currentIndex) => {' in text
-    assert "stepScene(n)" in text
-    assert "passed " in text and "of " in text
-    assert "const REPORT_WAIT_MS = 20000;" in text
-    advance = re.search(r"function next\(\) \{(.*?)\n\}", text, re.DOTALL)
-    ready = re.search(r'onPayload\("ready", \(report\) => \{(.*?)\n\}\);', text, re.DOTALL)
-    assert advance is not None and ready is not None
-    assert "timer = setTimeout(" in advance[1] and "REPORT_WAIT_MS)" in advance[1]
-    assert '": no report, skipped"' in advance[1] and "next();" in advance[1]
-    assert "clearTimeout(timer)" in ready[1]
-    change = re.search(
-        r'addEventListener\("change", async \(event\) => \{(.*?)\n\}\);', text, re.DOTALL
-    )
-    assert change is not None
-    assert "clearTimeout(timer)" in change[1] and "reset();" in change[1]
+    return json.loads(run.stdout)
+
+
+def held(scene_id: str, version: int) -> dict[str, object]:
+    return {
+        "scene_id": scene_id,
+        "version": version,
+        "data": {"format": "motion/1", "board": "single", "version": version},
+    }
 
 
 CUE_HARNESS = """
@@ -1001,7 +922,8 @@ def test_every_lesson_payload_reaches_its_listener_through_all_three_layers() ->
 def test_the_page_holds_cues_in_the_scheduler_and_every_drop_trigger_acks() -> None:
     client = CLIENT.read_text()
     assert client.startswith(
-        'import { blank, entries, land, mount, onPayload, receive, reset, show, stepScene, theme } from "/visuals.js";\n'
+        "import { entries, mount, onPayload, place, receive, reset, show, shownVersion, theme } "
+        'from "/visuals.js";\n'
         'import { createCues } from "/cues.js";'
     )
     drop = re.search(r"function dropHeld\(\) \{(.*?)\n\}", client, re.DOTALL)
@@ -1023,25 +945,72 @@ def test_the_page_holds_cues_in_the_scheduler_and_every_drop_trigger_acks() -> N
 
 
 def test_a_checked_scene_lands_when_its_cue_fires_or_late_at_the_pages_step() -> None:
-    visuals = VISUALS.read_text()
     client = CLIENT.read_text()
-    land = re.search(r"export function land\(sceneId, at\) \{(.*?)\n\}", visuals, re.DOTALL)
-    assert land is not None
-    assert "checking.reported" in land[1]
-    assert "checking.payload.scene_id !== sceneId" in land[1]
-    assert "promote(at)" in land[1]
     show = re.search(
         r"function showPosition\(\{ scene_id, step, tag \}\) \{(.*?)\n\}", client, re.DOTALL
     )
     assert show is not None
-    assert "land(scene_id, 1)" in show[1] and "blank()" in show[1]
-    assert "stepScene(step)" in show[1]
-    ready = re.search(r'onPayload\("ready", \(report\) => \{(.*?)\n\}\);', client, re.DOTALL)
-    assert ready is not None
-    assert "cues.position()" in ready[1] and "land(scene_id, step)" in ready[1]
-    assert 'sendJson({ type: "scene.ready", ...report })' in ready[1]
-    assert "version: (sceneId) =>" in client
-    assert visuals.count("postMessage(") == 2
+    assert 'place(scene_id, step, tag.kind === "scene")' in show[1]
+    assert "version: (sceneId) => shownVersion(sceneId)" in client
+    out = run_visuals("""
+mount(fakeElement());
+await flush();
+receive(scene("ratio", 1, 1));
+place("ratio", 1, true);
+place("ratio", 2, false);
+place("clip", 1, true);
+place("clip", 2, false);
+const blankVersion = shownVersion("clip");
+receive(scene("clip", 1, 2));
+report({ fetched, mounts, commands, versions: [blankVersion, shownVersion("clip"), shownVersion("ratio")] });
+""")
+    assert out == {
+        "fetched": ["/motion/theme.json"],
+        "mounts": [{"clock": "live", "theme": {"table": "/motion/theme.json"}, "scheme": "light"}],
+        "commands": [
+            [0, "transition", {"scene": held("ratio", 1), "keep": []}],
+            [0, "show", {"step": 1}],
+            [0, "show", {"step": 2}],
+            [0, "transition", {"scene": None, "keep": []}],
+            [0, "transition", {"scene": held("clip", 1), "keep": []}],
+            [0, "show", {"step": 2}],
+        ],
+        "versions": [0, 1, 0],
+    }
+
+
+def test_a_newer_version_loads_in_place_and_a_theme_change_remounts_at_the_step() -> None:
+    out = run_visuals("""
+mount(fakeElement());
+receive(scene("ratio", 1, 1));
+place("ratio", 2, true);
+const unmounted = commands.length;
+await flush();
+receive(scene("ratio", 2, 2));
+receive(scene("ratio", 1, 3));
+receive(scene("ratio", 2, 4));
+const newer = shownVersion("ratio");
+theme("dark");
+reset();
+const cleared = shownVersion("ratio");
+place("ratio", 1, true);
+report({ unmounted, schemes: mounts.map((m) => m.scheme), commands, versions: [newer, cleared] });
+""")
+    assert out == {
+        "unmounted": 0,
+        "schemes": ["light", "dark"],
+        "commands": [
+            [0, "load", {"scene": held("ratio", 1)}],
+            [0, "show", {"step": 2}],
+            [0, "load", {"scene": held("ratio", 2)}],
+            [0, "dispose", None],
+            [1, "load", {"scene": held("ratio", 2)}],
+            [1, "show", {"step": 2}],
+            [1, "transition", {"scene": None, "keep": []}],
+            [1, "transition", {"scene": None, "keep": []}],
+        ],
+        "versions": [2, 0],
+    }
 
 
 def test_the_lesson_list_sits_above_the_visuals_strip_and_is_written_as_text() -> None:

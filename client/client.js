@@ -1,4 +1,4 @@
-import { blank, entries, land, mount, onPayload, receive, reset, show, stepScene, theme } from "/visuals.js";
+import { entries, mount, onPayload, place, receive, reset, show, shownVersion, theme } from "/visuals.js";
 import { createCues } from "/cues.js";
 
 const app = document.querySelector(".app");
@@ -56,7 +56,6 @@ let replyTurn = "";
 let currentTitle = "";
 let pendingState = null;
 let rows = [];
-let shown = null;
 
 const cues = createCues({
   setTimer: (run, ms) => setTimeout(run, ms),
@@ -65,7 +64,7 @@ const cues = createCues({
     if (channel !== null && channel.readyState === "open") sendJson(message);
   },
   apply: (position) => showPosition(position),
-  version: (sceneId) => (sceneId !== null && sceneId === shown ? 1 : 0),
+  version: (sceneId) => shownVersion(sceneId),
 });
 
 function render() {
@@ -148,7 +147,6 @@ function begin() {
   thread.replaceChildren();
   turns.length = 0;
   rows = [];
-  shown = null;
   lessonList.replaceChildren();
   lessonHead.hidden = true;
   canvas.classList.add("preparing");
@@ -413,25 +411,6 @@ onPayload("transcript", (payload) => {
   thread.scrollTop = thread.scrollHeight;
 });
 
-onPayload("ready", (report) => {
-  if (channel !== null && channel.readyState === "open") {
-    sendJson({ type: "scene.ready", ...report });
-  }
-  const { scene_id, step } = cues.position();
-  if (report.ok && report.scene_id === scene_id && shown !== scene_id && land(scene_id, step)) {
-    shown = scene_id;
-  }
-});
-
-onPayload("step", (payload) => {
-  const timer = setTimeout(() => {
-    held.delete(timer);
-    stepScene(payload.n);
-    if (held.size === 0 && pendingState !== null) applyState(pendingState);
-  }, payload.lead_ms);
-  held.add(timer);
-});
-
 onPayload("attach", (payload) => {
   cues.attach(payload.epoch);
 });
@@ -453,12 +432,9 @@ function markCurrent() {
 }
 
 function showPosition({ scene_id, step, tag }) {
+  place(scene_id, step, tag.kind === "scene");
   if (tag.kind === "scene") {
-    shown = land(scene_id, 1) ? scene_id : null;
-    if (shown === null) blank();
     canvasTitle.textContent = rows.find((row) => row.id === scene_id)?.title ?? "";
-  } else if (shown === scene_id) {
-    stepScene(step);
   }
   markCurrent();
 }
@@ -506,9 +482,7 @@ onJson("app.push", receive);
 onJson("state", receive);
 onJson("caption", receive);
 onJson("transcript", receive);
-onJson("scene.push", receive);
-onJson("scene.show", receive);
-onJson("scene.step", receive);
+onJson("lesson.scene", receive);
 onJson("lesson.attach", receive);
 onJson("lesson.cue", receive);
 onJson("lesson.sync", receive);

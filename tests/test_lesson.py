@@ -1,7 +1,9 @@
 import logging
 
 import pytest
+from pydantic import ValidationError
 
+from tests.motion_fakes import DESCENT, descent_data
 from tutor.lesson import (
     LESSON_DONE,
     NO_PLAN,
@@ -19,10 +21,16 @@ from tutor.lesson import (
     rerun_conflict,
     splice_rerun,
 )
+from tutor.motion.language import SCRIPT_MAX_CHARS
 from tutor.visuals import LessonAck, LessonCheckpoint, LessonSynced, SceneCue, StepCue
 
 STEP = {"show": "The ratio axis from 0.5 to 2.0", "ask": ""}
 ASKING = {"show": "The clip band at 0.8 and 1.2", "ask": "Where does the band sit?"}
+SAY = ["The axes and the bowl.", "The start point and the rule.", "The walk down."]
+
+
+def built_scene(scene_id: str, say: list[str]) -> BuiltScene:
+    return BuiltScene(scene_id=scene_id, version=1, say=say, script=DESCENT, data=descent_data())
 
 
 def scene(n: int = 1, steps: int = 3) -> dict[str, object]:
@@ -132,23 +140,29 @@ def test_the_cursor_starts_at_nothing_and_never_goes_negative() -> None:
         Cursor(scene=0, step=-1)
 
 
-def test_a_built_scene_holds_its_version_and_the_say_lines_the_builder_wrote() -> None:
-    built = BuiltScene(scene_id="scene-1", version=1, say=["a", "b", "c"], html="<p>x</p>")
-    assert built.say == ["a", "b", "c"] and built.version == 1
-    good = {"scene_id": "scene-1", "version": 1, "say": ["a", "b", "c"], "html": "x"}
+def test_a_built_scene_holds_the_checked_data_its_script_and_one_say_line_per_step() -> None:
+    data = descent_data()
+    built = BuiltScene(scene_id="descent", version=1, say=SAY, script=DESCENT, data=data)
+
+    assert BuiltScene.model_validate_json(built.model_dump_json()) == built
+    assert built.say == SAY and built.version == 1 and built.data == data
+    good = built.model_dump()
     for body in (
         {**good, "scene_id": "Bad"},
         {**good, "version": 0},
-        {**good, "say": ["a", "b"]},
+        {**good, "say": SAY[:2]},
+        {**good, "say": [*SAY, "The next step down."]},
         {**good, "say": ["a"] * 6},
-        {**good, "say": ["a", "", "c"]},
-        {**good, "say": ["a", "b", "c" * 121]},
-        {**good, "html": ""},
-        {**good, "html": "x" * 200001},
-        {**good, "steps": ["a", "b", "c"]},
+        {**good, "say": [SAY[0], "", SAY[2]]},
+        {**good, "say": [SAY[0], SAY[1], "c" * 121]},
+        {**good, "script": ""},
+        {**good, "script": "x" * (SCRIPT_MAX_CHARS + 1)},
+        {**good, "html": "<p>x</p>"},
+        {**good, "steps": SAY},
+        {key: value for key, value in good.items() if key != "data"},
         {key: value for key, value in good.items() if key != "version"},
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValidationError):
             BuiltScene.model_validate(body)
 
 
@@ -561,9 +575,7 @@ def test_statuses_follow_the_acknowledged_position() -> None:
     assert current is None
     state.committed.add("scene-1")
     assert state.statuses()[0][0].status == "building"
-    state.built["scene-1"] = BuiltScene(
-        scene_id="scene-1", version=1, say=["a", "b", "c"], html="<p>x</p>"
-    )
+    state.built["scene-1"] = built_scene("scene-1", ["a", "b", "c"])
     assert state.statuses()[0][0].status == "built"
     state.committed.add("scene-2")
     state.failed.add("scene-2")
@@ -629,9 +641,7 @@ def test_the_lesson_block_is_no_plan_or_the_close() -> None:
     state.opened = True
     assert state.scene_tag(1) is None and state.step_tag(2) is None
     blocks.append(lesson_block(state))
-    state.built["scene-1"] = BuiltScene(
-        scene_id="scene-1", version=1, say=["The axes", "The curve", "The band"], html="<p>x</p>"
-    )
+    state.built["scene-1"] = built_scene("scene-1", ["The axes", "The curve", "The band"])
     state.failed.add("scene-2")
     assert state.step_tag(3) is None and state.scene_tag(2) is None
     blocks.append(lesson_block(state))

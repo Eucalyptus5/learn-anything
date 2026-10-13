@@ -502,6 +502,7 @@ class ScriptedStream:
         self._hang = hang
         self.finish_reason = finish_reason
         self.usage = usage
+        self.first_chunk_ms: int | None = None
         self.closed = False
 
     async def __aiter__(self) -> AsyncIterator[TurnChunk]:
@@ -570,6 +571,14 @@ class FakeAdmit:
 
 def tiny() -> SceneData:
     script = parse_script(TINY)
+    assert isinstance(script, Script), script
+    scene, problems = compile_scene(script, CARDS, THEME)
+    assert scene is not None, problems
+    return scene
+
+
+def descent_data() -> SceneData:
+    script = parse_script(DESCENT)
     assert isinstance(script, Script), script
     scene, problems = compile_scene(script, CARDS, THEME)
     assert scene is not None, problems

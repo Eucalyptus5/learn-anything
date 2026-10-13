@@ -3,6 +3,8 @@ from typing import NamedTuple, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from tutor.motion.language import SCRIPT_MAX_CHARS
+from tutor.motion.schema import SceneData
 from tutor.visuals import (
     SCENE_ID,
     LessonAck,
@@ -102,7 +104,14 @@ class BuiltScene(BaseModel):
     scene_id: str = Field(pattern=SCENE_ID)
     version: int = Field(ge=1)
     say: list[StepLine] = Field(min_length=3, max_length=5)
-    html: str = Field(min_length=1, max_length=200000)
+    script: str = Field(min_length=1, max_length=SCRIPT_MAX_CHARS)
+    data: SceneData
+
+    @model_validator(mode="after")
+    def _one_line_per_step(self) -> Self:
+        if len(self.say) != len(self.data.steps):
+            raise ValueError("the say lines and the steps differ in count")
+        return self
 
 
 def rerun_conflict(old: LessonPlan, new: LessonPlan, protected: int) -> str | None:

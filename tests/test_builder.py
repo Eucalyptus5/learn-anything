@@ -19,12 +19,14 @@ from tests.motion_fakes import (
     ScriptedReasoning,
     call,
     canned_look,
+    descent_data,
     report,
     settings,
     submit,
     tiny,
 )
 from tutor.config import Settings
+from tutor.lesson import BuiltScene
 from tutor.motion import builder
 from tutor.motion.admit import Rejection
 from tutor.motion.builder import (
@@ -39,6 +41,7 @@ from tutor.motion.builder import (
     answer_check,
     answer_docs,
     answer_look,
+    build_scene,
     builder_prompt,
     builder_settings,
     fresh_look_dir,
@@ -50,7 +53,7 @@ from tutor.motion.check import compile_scene
 from tutor.motion.expr import FUNCTIONS
 from tutor.motion.language import SETTING_KEYS, LineError, parse_line, parse_script, parse_tag
 from tutor.motion.look import LookConfig, LookResult, LookSamples, look_text
-from tutor.motion.schema import SceneData, Script
+from tutor.motion.schema import SceneData
 from tutor.motion.theme import THEME
 
 
@@ -221,14 +224,6 @@ async def test_check_runs_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) ->
     assert threads[0] is not threading.main_thread()
 
 
-def descent() -> SceneData:
-    script = parse_script(DESCENT)
-    assert isinstance(script, Script), script
-    scene, problems = compile_scene(script, CARDS, THEME)
-    assert scene is not None, problems
-    return scene
-
-
 def look_config(tmp_path: Path) -> LookConfig:
     return LookConfig(chrome="/nonexistent/chrome", timeout_s=30.0, out=tmp_path / "look")
 
@@ -240,7 +235,7 @@ def canned(scene: SceneData) -> LookResult:
 async def test_answer_look_returns_the_look_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    scene = descent()
+    scene = descent_data()
     result = canned(scene)
     calls = []
 
@@ -269,7 +264,7 @@ async def test_a_script_with_an_error_never_starts_a_look(
 
     async def fake(*args: object, **kwargs: object) -> LookResult:
         calls.append(args)
-        return canned(descent())
+        return canned(descent_data())
 
     monkeypatch.setattr(builder, "look", fake)
 
@@ -562,6 +557,71 @@ async def test_the_previous_scene_reaches_the_prompt_and_admission(tmp_path: Pat
     assert "Previous scene's script:\n" + TINY in reasoning.prompts[0].user_text
     [(_, _, previous)] = admit.calls
     assert previous == data
+
+
+async def test_build_scene_wraps_an_admitted_build_into_a_built_scene(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = descent_data()
+    record: list[tuple[str | None, SceneData | None, str]] = []
+
+    async def fake_run_build(
+        reasoning: object,
+        subject: str,
+        profile: str,
+        scene: object,
+        previous_script: str | None,
+        previous: SceneData | None,
+        error: str = "",
+        **kwargs: object,
+    ) -> Admitted:
+        record.append((previous_script, previous, error))
+        return Admitted(
+            script=DESCENT,
+            data=data,
+            say=SAY,
+            rounds=3,
+            tools={"submit": 1},
+            rejections=0,
+            output_tokens=900,
+        )
+
+    monkeypatch.setattr(builder, "run_build", fake_run_build)
+    before = BuiltScene(scene_id="axes", version=1, say=SAY, script=DESCENT, data=data)
+
+    built = await build_scene(
+        object(), "GD", "p", SCENE, before, "retry this", settings=settings(tmp_path), version=2
+    )
+
+    assert SCENE.id == "descent"
+    assert built == BuiltScene(scene_id="descent", version=2, say=SAY, script=DESCENT, data=data)
+    assert record == [(DESCENT, data, "retry this")]
+
+
+async def test_build_scene_passes_an_error_string_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str | None, SceneData | None]] = []
+
+    async def fake_run_build(
+        reasoning: object,
+        subject: str,
+        profile: str,
+        scene: object,
+        previous_script: str | None,
+        previous: SceneData | None,
+        error: str = "",
+        **kwargs: object,
+    ) -> str:
+        calls.append((previous_script, previous))
+        return "scene: error: rejected twice: x"
+
+    monkeypatch.setattr(builder, "run_build", fake_run_build)
+
+    result = await build_scene(object(), "GD", "p", SCENE, None, settings=settings(tmp_path))
+
+    assert result == "scene: error: rejected twice: x"
+    assert calls == [(None, None)]
 
 
 def env_file(tmp_path: Path, extra: str = "") -> Path:

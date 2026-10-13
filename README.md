@@ -40,16 +40,21 @@ prepared chunks that follow. When the next scene's narration is still being writ
 it; when that script failed, the tutor says the next part is not ready and the script writer tries
 the scene again. Code, not the voice, puts each picture cue at the start of its chunk; the page
 fires it on that chunk's timer and acknowledges it, so a barge-in resumes from what the page
-actually showed. Scenes build one ahead of the page from the plan's own step lines, for now with the
-earlier HTML builder: one document animated with GSAP that may draw with the vendored plotly, KaTeX,
-p5, d3 or mermaid, checked in a hidden frame on the page. The opening waits up to 60 s for scene one
-to build or fail before it speaks. A scene that is still not built when its narration starts, or
-whose build failed, leaves an empty board under its title while its narration plays, until the scene
-lands. Every picture renders only inside a sandboxed iframe with no network and no bridge to the
-host page. The planner runs again after the learner's first turn and at every scene boundary, keeps
-every scene up to the last one whose build or script has started or that the page is showing, and
-rewrites only the scenes after it. Without a plan, or once the last scene is done, a turn is one
-streamed voice call built from the last ten turns.
+actually showed. Scenes build one ahead of the page from the plan's own step lines. A builder call
+writes each scene as typed blocks in a small checked language, and code compiles the script into
+scene data. Admission then lays the scene out in a separate headless Chrome and checks that every
+step restores to where playing it ends and that the geometry holds; only an admitted scene reaches
+the page. The page runs that checked scene data in the motion runtime and never runs model code. No
+block in the catalogue is approved yet, so for now a build has no blocks to use and every scene
+shows an empty board. The opening waits up to 60 s for scene one to build or fail before it speaks.
+A scene that is still not built when its narration starts, or whose build failed, leaves an empty
+board under its title while its narration plays, until the scene lands. The motion runtime draws in
+the host page for now; a sandboxed stage frame for it comes later. Diagrams and small apps render
+only inside a sandboxed iframe with no network and no bridge to the host page. The planner runs
+again after the learner's first turn and at every scene boundary, keeps every scene up to the last
+one whose build or script has started or that the page is showing, and rewrites only the scenes
+after it. Without a plan, or once the last scene is done, a turn is one streamed voice call built
+from the last ten turns.
 
 In folder mode, when a turn takes the voice call, the model gets a `search_code` tool. A gate
 between the model's text and the synthesizer withholds any clause that names a file path, symbol
@@ -111,8 +116,6 @@ with the machine deep in swap. The sample count is stated with each figure.
   folder mode misses it at the median.
 - Tested only on arm64 macOS with Chrome. The browser's echo cancellation is relied on and has
   not been checked by a listener with the real page.
-- The scene document inside the drawing frame paints its own background, white in the light
-  theme, so the drawing still reads as a white panel on the stage's grey.
 - The visual history in the page is unbounded, and a theme flip does not re-render a diagram
   already on screen.
 
@@ -144,7 +147,9 @@ uv run python scripts/fetch_client_assets.py
 ```
 
 downloads sha256-pinned tarballs and files from the npm registry and jsdelivr into
-`client/vendor/`. ripgrep and node have to be on `PATH`. Then:
+`client/vendor/`. ripgrep and node have to be on `PATH`, and Google Chrome has to be installed:
+admission runs it headless to lay out each scene, from `LOOK_CHROME` in `.env`, by default the
+standard path under `/Applications`. Then:
 
 ```
 uv run tutor
@@ -160,13 +165,13 @@ uv run pytest -q
 uv run ruff format && uv run ruff check
 ```
 
-1338 tests in about ten seconds. Every model is a fake in the suite; ripgrep is real and runs
-against `tests/data/fixture_repo`, and node runs the page's cue scheduler and the diagram frame's
-id parsing. No test sleeps or asserts a wall-clock latency. Timing lives in `scripts/bench_*.py`,
-run on purpose, and each prints its sample count.
+2012 tests. Every model is a fake in the suite; ripgrep is real and runs against
+`tests/data/fixture_repo`, and node runs the motion runtime's tests, the page's cue scheduler, its
+scene driving and the diagram frame's id parsing. No test sleeps or asserts a wall-clock latency.
+Timing lives in `scripts/bench_*.py`, run on purpose, and each prints its sample count.
 
 ## Layout
 
-`tutor/` is the package and `tests/` mirrors it. `client/` holds the page, the two frames and
-the vendored libraries. `scripts/` holds the fetchers and the benchmark harnesses. `models/`,
-`captures/` and `.env` stay local.
+`tutor/` is the package and `tests/` mirrors it. `client/` holds the page, the diagram frame, the
+motion runtime and the vendored libraries. `scripts/` holds the fetchers and the benchmark
+harnesses. `models/`, `captures/` and `.env` stay local.
