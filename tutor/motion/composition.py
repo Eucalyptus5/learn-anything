@@ -1,7 +1,9 @@
+import math
 from collections import Counter
 
 from tutor.motion.catalogue import Catalogue, cut
 from tutor.motion.expr import names
+from tutor.motion.report import Box, LayoutReport
 from tutor.motion.schema import (
     CheckedValue,
     DialValue,
@@ -172,4 +174,61 @@ def composition_problems(scene: SceneData, catalogue: Catalogue, theme: Theme) -
         if dial.live and dial.name not in read:
             message = f"the live dial {dial.name} moves nothing; have an object read it or drop it"
             problems.append(_problem("warning", "unused_live", 0, message))
+    return problems
+
+
+def _apart(a: Box, b: Box) -> float:
+    dx = max(0.0, b.x - (a.x + a.w), a.x - (b.x + b.w))
+    dy = max(0.0, b.y - (a.y + a.h), a.y - (b.y + b.h))
+    return math.hypot(dx, dy)
+
+
+def layout_composition_problems(
+    scene: SceneData, ends: list[LayoutReport], theme: Theme
+) -> list[Problem]:
+    reach = theme.geometry.leader_distance
+    objects = {scene_object.name: scene_object for scene_object in scene.objects}
+
+    def line(name: str) -> int:
+        return objects[name].line if name in objects else 0
+
+    problems = []
+    for end in ends:
+        n = end.step
+        for region in end.regions:
+            if region.crowding > 1.0:
+                message = (
+                    f"region {region.name} is crowded to {region.crowding:.2f} at the end of "
+                    f"step {n}; move something to another region or a later step"
+                )
+                problems.append(_problem("error", "crowded", 0, message))
+        if end.smallest_text < theme.stage.min_text:
+            region = max(end.regions, key=lambda each: each.crowding)
+            count = f"{region.count} object" + ("" if region.count == 1 else "s")
+            message = (
+                f"region {region.name} holds {count} at the end of step {n} and its text "
+                f"shrinks to {end.smallest_text:g}, under the minimum {theme.stage.min_text:g}; "
+                "move something to another region or a later scene"
+            )
+            problems.append(_problem("error", "text_too_small", 0, message))
+        for label in end.labels:
+            if label.moved > reach:
+                message = (
+                    f"{label.owner}'s label moved {label.moved:.0f} from its place at the end "
+                    f"of step {n}, past {reach:g}; make room beside {label.owner}"
+                )
+                problems.append(_problem("warning", "label_far", line(label.owner), message))
+        shown = {each.name: each.box for each in end.objects if each.visible}
+        led = {label.owner for label in end.labels if label.leader}
+        for name, at in shown.items():
+            subject = objects[name].settings.get("of") if name in objects else None
+            if not isinstance(subject, Ref) or subject.name not in shown or name in led:
+                continue
+            far = _apart(at, shown[subject.name])
+            if far > reach:
+                message = (
+                    f"{name} sits {far:.0f} from {subject.name} at the end of step {n} with no "
+                    f"leader, past {reach:g}; keep it beside what it points at"
+                )
+                problems.append(_problem("warning", "subject_moved", line(name), message))
     return problems

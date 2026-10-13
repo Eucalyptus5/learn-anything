@@ -4,13 +4,20 @@ import pytest
 
 from tests.motion_fakes import BFS, CARDS, DESCENT, DOT, block, spec
 from tutor.motion.catalogue import Catalogue, load_catalogue
-from tutor.motion.check import check_tag, compile_scene, quick_check, source_problems
+from tutor.motion.check import (
+    check_tag,
+    compile_drawing,
+    compile_scene,
+    quick_check,
+    source_problems,
+)
 from tutor.motion.expr import names
 from tutor.motion.language import LineError, parse_script, parse_tag
 from tutor.motion.schema import (
     BoundRef,
     DialMove,
     DialValue,
+    DrawTag,
     Problem,
     SceneData,
     SceneObject,
@@ -394,3 +401,14 @@ def test_a_dial_is_never_drawn_even_when_its_card_says_so() -> None:
     dial = CARDS.blocks["dial"].model_copy(update={"live_drawable": True})
     cards = CARDS.model_copy(update={"blocks": {**CARDS.blocks, "dial": dial}})
     assert tag_code("draw w = dial 0.5 range 0..1", live(), cards) == "not_drawable"
+
+
+def test_compile_drawing_is_the_draw_tags_declaration_step() -> None:
+    tag = parse_tag("draw c = excerpt of @r1")
+    assert isinstance(tag, DrawTag), tag
+    drawn = compile_drawing(tag.declaration, live(), SOURCE_CARDS, THEME, Binder())
+    assert isinstance(drawn, SceneObject), drawn
+    assert drawn.settings["of"] == BoundRef(id="r1", source="lines")
+    unbound = compile_drawing(tag.declaration, live(), SOURCE_CARDS, THEME)
+    assert isinstance(unbound, Problem)
+    assert unbound.code == "source_unbound"

@@ -1,0 +1,216 @@
+import threading
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.motion_fakes import AX_BOX, CARDS, DESCENT, TINY, FakeLook, block, box, report
+from tutor.motion import admit as admit_module
+from tutor.motion.admit import Rejection, admit, look_samples
+from tutor.motion.catalogue import Catalogue
+from tutor.motion.check import compile_scene
+from tutor.motion.language import parse_script
+from tutor.motion.look import LookConfig
+from tutor.motion.report import AxesFrame, Positions
+from tutor.motion.schema import SceneData, Script
+from tutor.motion.theme import THEME
+
+AX = ("axes", "stage", AX_BOX)
+F = ("plot", "stage", box(500, 160, 600, 540))
+P = ("point", "stage", box(940, 555, 20, 20))
+SAY = ["The axes and the bowl.", "The start point."]
+FRAME = {"ax": AxesFrame(origin=(800, 700), scale=(100, 60))}
+BOWL = [(800.0 + 100 * x, 700.0 - 60 * x * x) for x in range(-2, 3)]
+SEEN = Positions(axes=FRAME, points={}, segments={}, curves={"f": BOWL})
+AT_P = Positions(axes=FRAME, points={"p": (950, 565)}, segments={}, curves={"f": BOWL})
+SHOWN = {"ax": AX, "f": F, "p": P}
+ENDS = [report(1, {"ax": AX, "f": F}, positions=SEEN), report(2, SHOWN, positions=AT_P)]
+LIVE = "lr = dial 0.5 range 0.1..0.9 live\n" + TINY.replace("at 1.5", 'at "1 + lr"')
+
+
+def parsed(text: str) -> Script:
+    script = parse_script(text)
+    assert isinstance(script, Script), script
+    return script
+
+
+def scene_of(text: str) -> SceneData:
+    scene, problems = compile_scene(parsed(text), CARDS, THEME)
+    assert scene is not None, problems
+    return scene
+
+
+async def admitted(
+    tmp_path: Path,
+    fake: FakeLook,
+    text: str = TINY,
+    say: list[str] = SAY,
+    previous: SceneData | None = None,
+    catalogue: Catalogue = CARDS,
+) -> SceneData | Rejection:
+    return await admit(
+        parsed(text),
+        say,
+        previous,
+        config=LookConfig(chrome="/nonexistent/chrome", timeout_s=30, out=tmp_path),
+        catalogue=catalogue,
+        theme=THEME,
+        look_fn=fake,
+    )
+
+
+def rejected(result: SceneData | Rejection, item: int) -> str:
+    assert isinstance(result, Rejection), result
+    assert result.item == item, result.render()
+    return result.render()
+
+
+async def test_a_scene_that_passes_every_item_is_admitted_as_its_data(tmp_path: Path) -> None:
+    fake = FakeLook(ENDS)
+    result = await admitted(tmp_path, fake)
+    assert isinstance(result, SceneData), result
+    assert [o.name for o in result.objects] == ["ax", "f", "p"]
+    assert [asked.motion for asked in fake.asked] == [THEME.geometry.motion_samples]
+
+
+async def test_item_1_a_script_the_check_refuses(tmp_path: Path) -> None:
+    result = await admitted(tmp_path, FakeLook(ENDS), text=TINY.replace("pop p", "dance p"))
+    assert "dance" in rejected(result, 1)
+
+
+async def test_item_3_the_say_lines_number_the_steps(tmp_path: Path) -> None:
+    rejected(await admitted(tmp_path, FakeLook(ENDS), say=SAY[:1]), 3)
+
+
+async def test_item_3_a_say_line_that_names_a_path_is_refused_before_the_look(
+    tmp_path: Path,
+) -> None:
+    fake = FakeLook(ENDS)
+    result = await admitted(tmp_path, fake, say=[SAY[0], "Open tutor/motion/admit.py here."])
+    rejected(result, 3)
+    assert fake.asked == []
+
+
+async def test_item_6_no_custom_piece_in_a_learner_scene(tmp_path: Path) -> None:
+    custom = block("custom", "control", 'c = custom "(x, y)"')
+    cards = CARDS.model_copy(update={"blocks": {**CARDS.blocks, "custom": custom}})
+    text = TINY.replace("step 1", "c = custom\nstep 1")
+    rejected(await admitted(tmp_path, FakeLook(ENDS), text=text, catalogue=cards), 6)
+
+
+async def test_keep_needs_a_previous_scene_that_has_the_name(tmp_path: Path) -> None:
+    kept = "keep ax from previous\n" + TINY
+    rejected(await admitted(tmp_path, FakeLook(ENDS), text=kept), 1)
+    previous = scene_of(TINY)
+    result = await admitted(tmp_path, FakeLook(ENDS), text=kept, previous=previous)
+    assert isinstance(result, SceneData), result
+    first = previous.model_copy(update={"objects": previous.objects[:1]})
+    keep_f = "keep f from previous\n" + TINY
+    rejected(await admitted(tmp_path, FakeLook(ENDS), text=keep_f, previous=first), 1)
+
+
+async def test_a_look_check_that_fails_rejects_under_item_2(tmp_path: Path) -> None:
+    fake = FakeLook([], errors=["the look check timed out after 120s"])
+    assert "timed out" in rejected(await admitted(tmp_path, fake), 2)
+
+
+async def test_item_4_show_must_equal_play_through(tmp_path: Path) -> None:
+    moved = report(2, SHOWN | {"p": ("point", "stage", box(960, 555, 20, 20))}, positions=AT_P)
+    result = await admitted(tmp_path, FakeLook(ENDS, restore=[ENDS[0], moved]))
+    assert "show(2) and play(1..2) differ" in rejected(result, 4)
+
+
+async def test_item_4_dial_snapshots_must_match(tmp_path: Path) -> None:
+    turned = report(2, SHOWN, positions=AT_P, dials={"p.opacity": 0.5})
+    rejected(await admitted(tmp_path, FakeLook(ENDS, restore=[ENDS[0], turned])), 4)
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        report(2, SHOWN, positions=AT_P, crowding=1.2),
+        report(2, SHOWN, positions=AT_P, smallest=THEME.stage.min_text - 1),
+        report(2, {"ax": AX, "f": F}, positions=SEEN),
+    ],
+    ids=["crowding", "small_text", "no_change"],
+)
+async def test_item_2_crowding_small_text_and_a_step_that_changes_nothing(
+    tmp_path: Path, end: Any
+) -> None:
+    rejected(await admitted(tmp_path, FakeLook([ENDS[0], end])), 2)
+
+
+async def test_a_flourish_seen_mid_step_is_a_visible_change(tmp_path: Path) -> None:
+    still = report(2, {"ax": AX, "f": F}, positions=SEEN)
+    pulsing = {"ax": AX, "f": ("plot", "stage", box(495, 155, 610, 550))}
+    mid = report(2, pulsing, progress=0.5, settled=False, positions=SEEN)
+    fake = FakeLook([ENDS[0], still], samples=[[], [mid]])
+    result = await admitted(tmp_path, fake, text=TINY.replace("pop p", "pulse f"))
+    assert isinstance(result, SceneData), result
+
+
+async def test_item_5_geometry_across_the_samples(tmp_path: Path) -> None:
+    off = Positions(axes=FRAME, points={"p": (950, 500)}, segments={}, curves={})
+    sample = report(2, SHOWN, progress=0.5, settled=False, positions=off)
+    rejected(await admitted(tmp_path, FakeLook(ENDS, samples=[[], [sample]])), 5)
+
+
+async def test_item_5_a_sample_without_positions_rejects(tmp_path: Path) -> None:
+    sample = report(2, SHOWN, progress=0.5, settled=False)
+    result = await admitted(tmp_path, FakeLook(ENDS, samples=[[], [sample]]))
+    assert "no positions reported at step 2, progress 0.50" in rejected(result, 5)
+
+
+def test_item_7_each_live_dial_at_its_ends_and_middle_and_room_made() -> None:
+    samples = look_samples(scene_of(DESCENT), CARDS, THEME)
+    variants = samples.variants
+    assert [variant.name for variant in variants] == ["lr low", "lr middle", "lr high", "room"]
+    assert [variant.dials for variant in variants[:3]] == [{"lr": 0.05}, {"lr": 0.475}, {"lr": 0.9}]
+    room = variants[3].room
+    assert room is not None
+    assert room.kind == "math"
+
+
+async def test_item_7_a_variant_that_crowds_the_stage_rejects(tmp_path: Path) -> None:
+    crowded = report(1, {"ax": AX, "f": F}, positions=SEEN, crowding=1.4)
+    fake = FakeLook(ENDS, variant_ends={"lr high": [crowded, ENDS[1]]})
+    assert "lr high" in rejected(await admitted(tmp_path, fake, text=LIVE), 7)
+
+
+async def test_item_7_a_failed_room_draw_warns_until_room_is_made(tmp_path: Path) -> None:
+    failed = ENDS[1].model_copy(update={"failed": "no room in stage"})
+    fake = FakeLook(ENDS, variant_ends={"room": [ENDS[0], failed]})
+    result = await admitted(tmp_path, fake)
+    assert isinstance(result, SceneData), result
+
+
+async def test_item_7_a_failed_live_dial_variant_rejects(tmp_path: Path) -> None:
+    failed = ENDS[1].model_copy(update={"failed": "the joint check refused lr 0.9"})
+    fake = FakeLook(ENDS, variant_ends={"lr high": [ENDS[0], failed]})
+    assert "lr high" in rejected(await admitted(tmp_path, fake, text=LIVE), 7)
+
+
+async def test_the_python_steps_run_off_the_event_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    on_main: list[bool] = []
+    real = admit_module.geometry_problems
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        on_main.append(threading.current_thread() is threading.main_thread())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(admit_module, "geometry_problems", spy)
+    assert isinstance(await admitted(tmp_path, FakeLook(ENDS)), SceneData)
+    assert on_main
+    assert not any(on_main)
+
+
+def test_a_rejection_renders_its_item_and_problems() -> None:
+    rejection = Rejection(
+        item=4, problems=["show(2) and play(1..2) differ: p box x 960.0 against 940.0"]
+    )
+    assert rejection.render() == (
+        "Admission item 4 (restore) failed:\n"
+        "- show(2) and play(1..2) differ: p box x 960.0 against 940.0"
+    )

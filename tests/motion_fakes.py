@@ -9,7 +9,14 @@ from tutor.motion.catalogue import (
     PropSpec,
     SettingSpec,
 )
-from tutor.motion.look import LookResult, RestoreLook, StepLook
+from tutor.motion.look import (
+    LookConfig,
+    LookResult,
+    LookSamples,
+    RestoreLook,
+    StepLook,
+    VariantLook,
+)
 from tutor.motion.report import (
     Box,
     LabelReport,
@@ -334,6 +341,9 @@ def box(x: float, y: float, w: float = 40.0, h: float = 30.0) -> Box:
     return Box(x=x, y=y, w=w, h=h)
 
 
+AX_BOX = box(64, 64, 1472, 772)
+
+
 def report(
     step: int,
     shown: Placed,
@@ -393,6 +403,44 @@ def canned_look(scene: SceneData, ends: list[LayoutReport]) -> LookResult:
         errors=[],
         ms=0,
     )
+
+
+class FakeLook:
+    def __init__(
+        self,
+        ends: list[LayoutReport],
+        *,
+        restore: list[LayoutReport] | None = None,
+        samples: list[list[LayoutReport]] | None = None,
+        variant_ends: dict[str, list[LayoutReport]] | None = None,
+        errors: list[str] | None = None,
+    ) -> None:
+        self.ends = ends
+        self.restore = ends if restore is None else restore
+        self.samples = [[] for _ in ends] if samples is None else samples
+        self.variant_ends = variant_ends or {}
+        self.errors = errors or []
+        self.asked: list[LookSamples] = []
+
+    async def __call__(
+        self, scene: SceneData, *, samples: LookSamples, config: LookConfig
+    ) -> LookResult:
+        self.asked.append(samples)
+        played = zip(self.ends, self.samples, strict=True)
+        return LookResult(
+            opening=report(0, {}),
+            steps=[
+                StepLook(n=n, samples=seen, end=end, screenshot=None)
+                for n, (end, seen) in enumerate(played, start=1)
+            ],
+            restore=[RestoreLook(n=n, show=show) for n, show in enumerate(self.restore, start=1)],
+            variants=[
+                VariantLook(name=variant.name, ends=self.variant_ends.get(variant.name, self.ends))
+                for variant in samples.variants
+            ],
+            errors=self.errors,
+            ms=5,
+        )
 
 
 FAKE_CHILD = """import json

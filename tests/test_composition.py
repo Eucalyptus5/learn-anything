@@ -1,7 +1,9 @@
-from tests.motion_fakes import CARDS
+from tests.motion_fakes import AX_BOX, CARDS, TINY, box, report
 from tutor.motion.check import compile_scene
+from tutor.motion.composition import layout_composition_problems
 from tutor.motion.language import parse_script
-from tutor.motion.schema import Script
+from tutor.motion.report import LabelReport
+from tutor.motion.schema import SceneData, Script
 from tutor.motion.theme import THEME
 
 BASE = 'ax = axes x -3..3 y 0..9\nf = plot "x^2" on ax\n'
@@ -100,3 +102,40 @@ def test_a_busy_step_warns() -> None:
     motions = ["highlight f"] * (LIMITS.moves_per_step + 1)
     stages = " then ".join("; ".join(motions[i : i + 8]) for i in range(0, len(motions), 8))
     assert "busy_step" in codes(FIRST, "step 2: " + stages)["warning"]
+
+
+AX = ("axes", "stage", AX_BOX)
+
+
+def tiny() -> SceneData:
+    script = parse_script(TINY)
+    assert isinstance(script, Script), script
+    scene, problems = compile_scene(script, CARDS, THEME)
+    assert scene is not None, problems
+    return scene
+
+
+def test_crowding_over_one_and_text_under_the_minimum_are_errors() -> None:
+    crowded = layout_composition_problems(tiny(), [report(1, {"ax": AX}, crowding=1.1)], THEME)
+    assert "crowded" in [p.code for p in crowded if p.severity == "error"]
+    small = report(1, {"ax": AX}, smallest=THEME.stage.min_text - 2)
+    first = layout_composition_problems(tiny(), [small], THEME)[0]
+    assert (first.severity, first.code) == ("error", "text_too_small")
+    assert "stage" in first.message
+    assert "1 object" in first.message
+
+
+def test_a_label_moved_past_the_leader_distance_warns() -> None:
+    label = LabelReport(
+        owner="p",
+        text="start",
+        size=30,
+        box=box(1300, 200, 80, 34),
+        side="right",
+        moved=THEME.geometry.leader_distance + 1,
+        leader=True,
+    )
+    shown = {"ax": AX, "f": ("plot", "stage", box(500, 160, 600, 540))}
+    shown["p"] = ("point", "stage", box(940, 555, 20, 20))
+    found = layout_composition_problems(tiny(), [report(2, shown, labels=[label])], THEME)
+    assert [(p.severity, p.code) for p in found] == [("warning", "label_far")]

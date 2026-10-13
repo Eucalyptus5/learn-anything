@@ -1028,7 +1028,7 @@ def quick_check(script: Script, catalogue: Catalogue, theme: Theme) -> list[Prob
     return compile_scene(script, catalogue, theme)[1]
 
 
-def _drawing(
+def compile_drawing(
     declaration: Declaration,
     live: TagState,
     catalogue: Catalogue,
@@ -1156,7 +1156,7 @@ def check_tag(
         held = f"the learner holds {live.handed}" if live.handed else "the learner holds no dial"
         return _tag_problem("not_handed", f"{tag.dial} was never handed over; {held}")
     if isinstance(tag, DrawTag):
-        drawn = _drawing(tag.declaration, live, catalogue, theme, refs)
+        drawn = compile_drawing(tag.declaration, live, catalogue, theme, refs)
         return drawn if isinstance(drawn, Problem) else None
     if isinstance(tag, ClearTag) and tag.target not in live.drawn:
         drawings = ", ".join(live.drawn) or "none"
