@@ -28,7 +28,10 @@ const SCENES_MAX = 12;
 const FADE_MS = 450;
 const listeners = new Map();
 const history = [];
-const scenes = new Map();
+let mounted = null;
+export const staged = new Promise((resolve) => {
+  mounted = resolve;
+});
 
 let canvas = null;
 let frame = null;
@@ -37,11 +40,8 @@ let app = null;
 let loaded = Promise.resolve();
 let lastSeq = 0;
 let themeSeq = 0;
-let table = null;
 let scheme = "light";
 let runtime = null;
-let shown = null;
-let at = null;
 
 function reject(reason) {
   console.warn("visual payload rejected: " + reason);
@@ -210,73 +210,11 @@ export function mount(root) {
   scheme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   fetch("/motion/theme.json")
     .then((response) => response.json())
-    .then((json) => {
-      table = json;
-      mountStage();
+    .then((table) => {
+      runtime = mountRuntime(canvas, { clock: "live", theme: table, scheme });
+      mounted(runtime);
     })
     .catch((error) => console.warn("motion theme did not load: " + error));
-}
-
-function drive(name, args) {
-  if (runtime === null) return;
-  runtime.command(name, args).then(
-    (answer) => {
-      if (Object.hasOwn(answer, "error")) {
-        console.warn("runtime dropped " + name + ": " + answer.error);
-      }
-    },
-    (error) => console.warn("runtime failed on " + name + ": " + error),
-  );
-}
-
-function mountStage() {
-  if (table === null) return;
-  runtime?.dispose().catch((error) => console.warn("runtime failed on dispose: " + error));
-  runtime = mountRuntime(canvas, { clock: "live", theme: table, scheme });
-  if (shown === null) return;
-  drive("load", { scene: shown });
-  drive("show", { step: at.step });
-}
-
-function enter(scene, step) {
-  shown = scene;
-  drive("transition", { scene, keep: [] });
-  drive("show", { step });
-}
-
-function blankStage() {
-  shown = null;
-  drive("transition", { scene: null, keep: [] });
-}
-
-function store(payload) {
-  const held = scenes.get(payload.scene_id);
-  if (held !== undefined && held.version >= payload.version) return;
-  const scene = { scene_id: payload.scene_id, version: payload.version, data: payload.data };
-  scenes.set(scene.scene_id, scene);
-  if (at === null || at.scene_id !== scene.scene_id) return;
-  if (shown === null) {
-    enter(scene, at.step);
-    return;
-  }
-  shown = scene;
-  drive("load", { scene });
-}
-
-export function place(sceneId, step, entering) {
-  at = { scene_id: sceneId, step };
-  const scene = scenes.get(sceneId);
-  if (scene === undefined) {
-    if (entering) blankStage();
-  } else if (entering || shown !== scene) {
-    enter(scene, step);
-  } else {
-    drive("show", { step });
-  }
-}
-
-export function shownVersion(sceneId) {
-  return shown !== null && shown.scene_id === sceneId ? shown.version : 0;
 }
 
 function post(message) {
@@ -339,7 +277,7 @@ export function receive(payload) {
         payload.path + ":" + payload.start_line + "-" + payload.end_line;
       break;
     case "lesson.scene":
-      store(payload);
+      listeners.get("scene")?.(payload);
       break;
     case "lesson.attach":
       listeners.get("attach")?.(payload);
@@ -373,15 +311,12 @@ export function entries() {
 export function theme(name) {
   post({ seq: ++themeSeq, theme: name });
   scheme = name;
-  mountStage();
+  runtime?.scheme(name);
 }
 
 export function reset() {
   lastSeq = 0;
   history.length = 0;
-  scenes.clear();
-  at = null;
-  blankStage();
   unmountApp();
   highlight.textContent = "";
   post({ seq: 0, clear: true });

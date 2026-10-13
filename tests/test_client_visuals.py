@@ -554,7 +554,9 @@ def test_lesson_scene_is_registered_and_the_scene_relays_are_gone() -> None:
     assert 'frame.contentWindow.postMessage(message, "*")' in visuals
     receive = re.search(r"export function receive\(payload\) \{(.*?)\n\}", visuals, re.DOTALL)
     assert receive is not None
-    assert re.search(r'case "lesson\.scene":\s*store\(payload\);', receive[1])
+    assert re.search(
+        r'case "lesson\.scene":\s*listeners\.get\("scene"\)\?\.\(payload\);', receive[1]
+    )
 
 
 def test_the_lesson_scene_validator_checks_the_id_version_say_and_data() -> None:
@@ -643,27 +645,28 @@ globalThis.fetch = async (url) => {
   fetched.push(url);
   return { json: async () => ({ table: url }) };
 };
+const runtimes = [];
 function mountRuntime(container, { clock, theme, scheme }) {
   const at = mounts.length;
   mounts.push({ clock, theme, scheme });
-  return {
+  const runtime = {
     command: async (name, args) => {
       commands.push([at, name, args]);
       return {};
+    },
+    scheme: async (name) => {
+      commands.push([at, "scheme", name]);
+      return null;
     },
     dispose: async () => {
       commands.push([at, "dispose", null]);
     },
   };
+  runtimes.push(runtime);
+  return runtime;
 }
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const report = (value) => console.log(JSON.stringify(value));
-function scene(scene_id, version, seq) {
-  return {
-    type: "lesson.scene", seq, scene_id, version,
-    data: { format: "motion/1", board: "single", version }, say: ["one", "two", "three"],
-  };
-}
 """
 
 
@@ -677,19 +680,12 @@ def run_visuals(probe: str) -> object:
     return json.loads(run.stdout)
 
 
-def held(scene_id: str, version: int) -> dict[str, object]:
-    return {
-        "scene_id": scene_id,
-        "version": version,
-        "data": {"format": "motion/1", "board": "single", "version": version},
-    }
-
-
 CUE_HARNESS = """
 const timers = new Map();
 let nextTimer = 0;
-const sent = [];
-const applied = [];
+const fired = [];
+const dropped = [];
+const notes = [];
 const cues = createCues({
   setTimer: (run, ms) => {
     nextTimer += 1;
@@ -697,9 +693,8 @@ const cues = createCues({
     return nextTimer;
   },
   clearTimer: (id) => timers.delete(id),
-  send: (message) => sent.push(message),
-  apply: (position) => applied.push(position),
-  version: () => 0,
+  fire: (cue) => fired.push(cue.cue_id),
+  drop: (cue, reason) => dropped.push([cue.cue_id, reason]),
 });
 function elapse(id) {
   const timer = timers.get(id);
@@ -718,8 +713,8 @@ const OPEN = { kind: "scene", n: 1, scene_id: "ratio" };
 
 def run_cues(probe: str) -> dict[str, object]:
     report = (
-        "\nconsole.log(JSON.stringify({ sent, applied, held: cues.held(), "
-        "timers: [...timers.keys()], position: cues.position() }));"
+        "\nconsole.log(JSON.stringify({ fired, dropped, held: cues.held(), "
+        "timers: [...timers.keys()], notes, api: Object.keys(cues).sort() }));"
     )
     source = CUES.read_text() + CUE_HARNESS + probe + report
     run = subprocess.run(
@@ -728,50 +723,21 @@ def run_cues(probe: str) -> dict[str, object]:
     return json.loads(run.stdout)
 
 
-def ack(
-    cue_id: int,
-    outcome: str,
-    reason: str | None,
-    scene: str | None,
-    step: int,
-    revision: int,
-    barrier: int = 0,
-) -> dict[str, object]:
-    return {
-        "type": "lesson.ack",
-        "epoch": 1,
-        "barrier": barrier,
-        "cue_id": cue_id,
-        "outcome": outcome,
-        "reason": reason,
-        "scene_id": scene,
-        "step": step,
-        "revision": revision,
-    }
-
-
-def test_a_cue_fires_at_its_lead_acks_its_position_and_the_settled_page_checkpoints() -> None:
+def test_a_cue_goes_to_fire_at_its_lead_and_the_scheduler_sends_nothing() -> None:
     out = run_cues("""
 cues.attach(1);
 cues.hold(cue({ cue_id: 1, tag: OPEN }));
-cues.hold(cue({ cue_id: 2, chunk_id: 2, scene_id: "ratio", revision: 1, tag: { kind: "step", n: 2 } }));
+cues.hold(cue({ cue_id: 2, chunk_id: 2, lead_ms: 900, scene_id: "ratio", revision: 1, tag: { kind: "step", n: 2 } }));
+notes.push([...timers.values()].map((timer) => timer.ms), [...fired]);
 elapse(1);
+notes.push([...fired]);
 elapse(2);
 """)
-    assert out["sent"] == [
-        ack(1, "fired", None, "ratio", 1, 1),
-        ack(2, "fired", None, "ratio", 2, 2),
-        {
-            "type": "lesson.checkpoint",
-            "epoch": 1,
-            "scene_id": "ratio",
-            "version": 0,
-            "step": 2,
-            "revision": 2,
-        },
-    ]
-    assert [(p["scene_id"], p["step"]) for p in out["applied"]] == [("ratio", 1), ("ratio", 2)]
+    assert out["notes"] == [[400, 900], [], [1]]
+    assert out["fired"] == [1, 2]
+    assert out["dropped"] == []
     assert out["held"] == [] and out["timers"] == []
+    assert out["api"] == ["attach", "drop", "held", "hold", "sync"]
 
 
 def test_a_later_timer_fires_the_earlier_held_cue_first() -> None:
@@ -781,75 +747,41 @@ cues.hold(cue({ cue_id: 1, lead_ms: 900, tag: OPEN }));
 cues.hold(cue({ cue_id: 2, lead_ms: 300, scene_id: "ratio", revision: 1, tag: { kind: "step", n: 2 } }));
 elapse(2);
 """)
-    assert [(m["cue_id"], m["outcome"]) for m in out["sent"] if m["type"] == "lesson.ack"] == [
-        (1, "fired"),
-        (2, "fired"),
-    ]
+    assert out["fired"] == [1, 2]
+    assert out["dropped"] == []
     assert out["timers"] == []
 
 
-def test_a_cue_the_page_cannot_take_is_dropped_with_its_reason() -> None:
+def test_a_cue_from_an_earlier_barrier_is_dropped_stale_barrier_and_never_fired() -> None:
     out = run_cues("""
 cues.attach(1);
-cues.hold(cue({ cue_id: 1, epoch: 2, tag: OPEN }));
-cues.hold(cue({ cue_id: 2, barrier: 1, tag: OPEN }));
+cues.hold(cue({ cue_id: 1, barrier: 1, tag: OPEN }));
+cues.hold(cue({ cue_id: 2, epoch: 2, tag: OPEN }));
 cues.hold(cue({ cue_id: 3, revision: 4, tag: OPEN }));
-cues.hold(cue({ cue_id: 4, tag: OPEN }));
-cues.hold(cue({ cue_id: 5, scene_id: "clip", revision: 1, tag: { kind: "step", n: 2 } }));
-cues.hold(cue({ cue_id: 6, scene_id: "ratio", revision: 1, tag: { kind: "step", n: 1 } }));
-elapse(6);
+elapse(3);
 """)
-    acks = [
-        (m["cue_id"], m["outcome"], m["reason"]) for m in out["sent"] if m["type"] == "lesson.ack"
-    ]
-    assert acks == [
-        (1, "dropped", "stale_epoch"),
-        (2, "dropped", "stale_barrier"),
-        (3, "dropped", "stale_revision"),
-        (4, "fired", None),
-        (5, "dropped", "stale_revision"),
-        (6, "dropped", "range"),
-    ]
-    assert out["position"] == {"scene_id": "ratio", "step": 1, "revision": 1}
+    assert out["dropped"] == [[1, "stale_barrier"]]
+    assert out["fired"] == [2, 3]
+    assert out["held"] == [] and out["timers"] == []
 
 
-def test_a_sync_drops_every_held_cue_then_reports_the_page_and_adopts_the_barrier() -> None:
+def test_a_sync_drops_every_held_cue_and_adopts_the_barrier() -> None:
     out = run_cues("""
 cues.attach(1);
 cues.hold(cue({ cue_id: 1, tag: OPEN }));
 elapse(1);
 cues.hold(cue({ cue_id: 2, scene_id: "ratio", revision: 1, tag: { kind: "step", n: 2 } }));
 cues.hold(cue({ cue_id: 3, scene_id: "ratio", revision: 2, tag: { kind: "step", n: 3 } }));
-cues.sync({ epoch: 2, barrier: 1 });
-cues.sync({ epoch: 1, barrier: 1 });
+notes.push(cues.sync({ epoch: 2, barrier: 1 }), [...dropped], cues.held());
+notes.push(cues.sync({ epoch: 1, barrier: 1 }));
 cues.hold(cue({ cue_id: 4, scene_id: "ratio", revision: 1, tag: { kind: "step", n: 2 } }));
 cues.hold(cue({ cue_id: 5, barrier: 1, scene_id: "ratio", revision: 1, tag: { kind: "step", n: 2 } }));
 elapse(5);
 """)
-    assert [m["type"] for m in out["sent"]] == [
-        "lesson.ack",
-        "lesson.checkpoint",
-        "lesson.ack",
-        "lesson.ack",
-        "lesson.synced",
-        "lesson.ack",
-        "lesson.ack",
-        "lesson.checkpoint",
-    ]
-    assert out["sent"][2] == ack(2, "dropped", "barrier", "ratio", 1, 1)
-    assert out["sent"][3] == ack(3, "dropped", "barrier", "ratio", 1, 1)
-    assert out["sent"][4] == {
-        "type": "lesson.synced",
-        "epoch": 1,
-        "barrier": 1,
-        "scene_id": "ratio",
-        "step": 1,
-        "revision": 1,
-        "last_cue": 1,
-    }
-    assert out["sent"][5] == ack(4, "dropped", "stale_barrier", "ratio", 1, 1)
-    assert out["sent"][6] == ack(5, "fired", None, "ratio", 2, 2, barrier=1)
-    assert out["timers"] == []
+    assert out["notes"] == [False, [], [2, 3], True]
+    assert out["dropped"] == [[2, "barrier"], [3, "barrier"], [4, "stale_barrier"]]
+    assert out["fired"] == [1, 5]
+    assert out["held"] == [] and out["timers"] == []
 
 
 def test_a_drop_acks_every_held_cue_and_an_attach_starts_the_page_clean() -> None:
@@ -857,60 +789,20 @@ def test_a_drop_acks_every_held_cue_and_an_attach_starts_the_page_clean() -> Non
 cues.attach(1);
 cues.hold(cue({ cue_id: 1, tag: OPEN }));
 elapse(1);
-cues.hold(cue({ cue_id: 2, scene_id: "ratio", revision: 1, tag: { kind: "step", n: 2 } }));
-cues.drop("barrier");
-cues.attach(2);
-""")
-    assert out["sent"][-1] == ack(2, "dropped", "barrier", "ratio", 1, 1)
-    assert out["held"] == [] and out["timers"] == []
-    assert out["position"] == {"scene_id": None, "step": 0, "revision": 0}
-
-
-def test_after_a_restore_every_cue_is_refused_until_the_next_sync() -> None:
-    out = run_cues("""
-cues.attach(1);
-cues.hold(cue({ cue_id: 1, tag: OPEN }));
-elapse(1);
-cues.hold(cue({ cue_id: 2, scene_id: "ratio", revision: 1, tag: { kind: "step", n: 2 } }));
-elapse(2);
-cues.restore({ scene_id: "ratio", step: 1, revision: 2 });
-cues.hold(cue({ cue_id: 3, scene_id: "ratio", revision: 2, tag: { kind: "step", n: 2 } }));
-elapse(3);
 cues.sync({ epoch: 1, barrier: 1 });
-cues.hold(cue({ cue_id: 4, barrier: 1, scene_id: "ratio", revision: 2, tag: { kind: "step", n: 2 } }));
-elapse(4);
+cues.hold(cue({ cue_id: 2, barrier: 1, scene_id: "ratio", revision: 1, tag: { kind: "step", n: 2 } }));
+cues.hold(cue({ cue_id: 3, barrier: 1, scene_id: "ratio", revision: 1, tag: { kind: "step", n: 3 } }));
+cues.drop("barrier");
+cues.hold(cue({ cue_id: 4, barrier: 1, scene_id: "ratio", revision: 1, tag: { kind: "step", n: 2 } }));
+cues.attach(2);
+notes.push(cues.sync({ epoch: 1, barrier: 2 }));
+cues.hold(cue({ cue_id: 5, epoch: 2, tag: OPEN }));
+elapse(5);
 """)
-    assert [m["type"] for m in out["sent"]] == [
-        "lesson.ack",
-        "lesson.checkpoint",
-        "lesson.ack",
-        "lesson.checkpoint",
-        "lesson.checkpoint",
-        "lesson.ack",
-        "lesson.synced",
-        "lesson.ack",
-        "lesson.checkpoint",
-    ]
-    assert out["sent"][4] == {
-        "type": "lesson.checkpoint",
-        "epoch": 1,
-        "scene_id": "ratio",
-        "version": 0,
-        "step": 1,
-        "revision": 2,
-    }
-    assert out["sent"][5] == ack(3, "dropped", "stale_revision", "ratio", 1, 2)
-    assert out["sent"][6] == {
-        "type": "lesson.synced",
-        "epoch": 1,
-        "barrier": 1,
-        "scene_id": "ratio",
-        "step": 1,
-        "revision": 2,
-        "last_cue": 2,
-    }
-    assert out["sent"][7] == ack(4, "fired", None, "ratio", 2, 3, barrier=1)
-    assert out["timers"] == []
+    assert out["dropped"] == [[2, "barrier"], [3, "barrier"], [4, "barrier"]]
+    assert out["fired"] == [1, 5]
+    assert out["notes"] == [False]
+    assert out["held"] == [] and out["timers"] == []
 
 
 def test_every_lesson_payload_reaches_its_listener_through_all_three_layers() -> None:
@@ -954,9 +846,11 @@ def test_every_lesson_payload_reaches_its_listener_through_all_three_layers() ->
 def test_the_page_holds_cues_in_the_scheduler_and_every_drop_trigger_acks() -> None:
     client = CLIENT.read_text()
     assert client.startswith(
-        "import { entries, mount, onPayload, place, receive, reset, show, shownVersion, theme } "
+        "import { entries, mount, onPayload, receive, reset, show, staged, theme } "
         'from "/visuals.js";\n'
-        'import { createCues } from "/cues.js";'
+        'import { createCues } from "/cues.js";\n'
+        "import { ackFor, checkpointFor, createScenes, cueCommand, landing } "
+        'from "/motion/host.mjs";\n'
     )
     drop = re.search(r"function dropHeld\(\) \{(.*?)\n\}", client, re.DOTALL)
     assert drop is not None and 'cues.drop("barrier")' in drop[1]
@@ -969,79 +863,106 @@ def test_the_page_holds_cues_in_the_scheduler_and_every_drop_trigger_acks() -> N
             rf'onPayload\("{name}", \(payload\) => \{{(.*?)\n\}}\);', client, re.DOTALL
         )
         assert handler is not None and call in handler[1], name
-    send = re.search(r"send: \(message\) => \{(.*?)\},", client, re.DOTALL)
+    fire = re.search(r"\n  fire: \(cue\) => \{(.*?)\n  \},", client, re.DOTALL)
+    assert fire is not None
+    for call in ("cueCommand(cue, scenes)", "runtime.cue(", "ackFor(cue, result, position)"):
+        assert call in fire[1], call
+    drop_cue = re.search(r"\n  drop: \(cue, reason\) => \{(.*?)\n  \},", client, re.DOTALL)
+    assert drop_cue is not None
+    assert "ackFor(cue, " in drop_cue[1]
+    assert 'outcome: "dropped", reason, position: null, report: null' in drop_cue[1]
+    send = re.search(r"function sendLesson\(message\) \{(.*?)\n\}", client, re.DOTALL)
     assert send is not None and 'channel.readyState === "open"' in send[1]
     cues = CUES.read_text()
-    for banned in ("document", "window", "setTimeout", "postMessage", "innerHTML"):
+    for banned in ("document", "window", "setTimeout", "postMessage", "innerHTML", "send"):
         assert banned not in cues, banned
+    for gone in ("restore", "revision", "lesson.checkpoint", "lesson.synced", "lesson.ack"):
+        assert gone not in cues, gone
 
 
-def test_a_checked_scene_lands_when_its_cue_fires_or_late_at_the_pages_step() -> None:
+def test_every_lesson_message_leaves_on_one_chain_in_the_order_of_its_cause() -> None:
     client = CLIENT.read_text()
-    show = re.search(
-        r"function showPosition\(\{ scene_id, step, tag \}\) \{(.*?)\n\}", client, re.DOTALL
+    after = re.search(r"function after\(run\) \{(.*?)\n\}", client, re.DOTALL)
+    assert after is not None and "chain = chain.then(run)" in after[1]
+    fire = re.search(r"\n  fire: \(cue\) => \{(.*?)\n  \},", client, re.DOTALL)
+    assert fire is not None
+    body = fire[1]
+    assert body.index("runtime.cue(") < body.index("after(") < body.index("ackFor(")
+    assert body.index("ackFor(") < body.index(
+        "if (result.position !== null) moved(result.position)"
     )
-    assert show is not None
-    assert 'place(scene_id, step, tag.kind === "scene")' in show[1]
-    assert "version: (sceneId) => shownVersion(sceneId)" in client
+    assert 'if (result.outcome === "fired") lastCue = cue.cue_id' in body
+    drop = re.search(r"\n  drop: \(cue, reason\) => \{(.*?)\n  \},", client, re.DOTALL)
+    assert drop is not None and drop[1].index("after(") < drop[1].index("sendLesson(")
+    sync = re.search(r'onPayload\("sync", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
+    assert sync is not None
+    body = sync[1]
+    assert "if (!cues.sync(payload)) return;" in body
+    assert body.index('.cue("sync", {}, null)') < body.index("after(")
+    assert body.index("after(") < body.index('type: "lesson.synced"')
+    assert "last_cue: lastCue" in body
+    checkpoint = re.search(
+        r"runtime\.onCheckpoint\(\(checkpoint\) =>(.*?)\n  \);", client, re.DOTALL
+    )
+    assert checkpoint is not None
+    body = checkpoint[1]
+    assert body.index("after(") < body.index("moved(checkpoint)")
+    assert body.index("moved(checkpoint)") < body.index("checkpointFor(epoch, checkpoint)")
+    scene = re.search(r'onPayload\("scene", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
+    assert scene is not None
+    body = scene[1]
+    assert body.index("scenes.put(payload)") < body.index("after(")
+    assert body.index("after(") < body.index("landing(payload, position)")
+    attach = re.search(r'onPayload\("attach", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
+    assert attach is not None
+    body = attach[1]
+    assert body.index("cues.attach(payload.epoch)") < body.index(
+        '.cue("attach", { epoch: payload.epoch }, null)'
+    )
+    for reset in ("epoch = payload.epoch", "position = UNPLACED", "lastCue = 0"):
+        assert reset in body, reset
+    assert "const UNPLACED = { scene_id: null, version: 0, step: 0, revision: 0 };" in client
+    assert client.count("sendLesson(") == 5
+    for gone in ("showPosition", "shownVersion", "apply: (", "version: (", "send: ("):
+        assert gone not in client, gone
+    assert not re.search(r"\bplace\(", client)
+
+
+def test_a_new_scene_sets_the_canvas_title_and_marks_the_lesson_list() -> None:
+    client = CLIENT.read_text()
+    moved = re.search(r"function moved\(next\) \{(.*?)\n\}", client, re.DOTALL)
+    assert moved is not None
+    body = moved[1]
+    assert "next.scene_id !== position.scene_id" in body
+    assert body.index("position = ") < body.index("canvasTitle.textContent = ")
+    assert "markCurrent()" in body
+    mark = re.search(r"function markCurrent\(\) \{(.*?)\n\}", client, re.DOTALL)
+    assert mark is not None and "position.scene_id" in mark[1]
+
+
+def test_the_stage_mounts_once_and_a_scheme_switch_never_remounts() -> None:
+    visuals = VISUALS.read_text()
+    assert len(re.findall(r"mountRuntime\(", visuals)) == 1
+    theme = re.search(r"export function theme\(name\) \{(.*?)\n\}", visuals, re.DOTALL)
+    assert theme is not None and "runtime?.scheme(name)" in theme[1]
+    for gone in ("dispose(", "drive(", "shown", '"show"', '"transition"'):
+        assert gone not in visuals, gone
+    assert not re.search(r"^(const|let) (scenes|at)\b", visuals, re.MULTILINE)
+    assert not re.search(r"export function place\(", visuals)
     out = run_visuals("""
 mount(fakeElement());
+theme("dark");
 await flush();
-receive(scene("ratio", 1, 1));
-place("ratio", 1, true);
-place("ratio", 2, false);
-place("clip", 1, true);
-place("clip", 2, false);
-const blankVersion = shownVersion("clip");
-receive(scene("clip", 1, 2));
-report({ fetched, mounts, commands, versions: [blankVersion, shownVersion("clip"), shownVersion("ratio")] });
+const resolved = await staged;
+theme("light");
+reset();
+report({ fetched, mounts, commands, same: resolved === runtimes[0] });
 """)
     assert out == {
         "fetched": ["/motion/theme.json"],
-        "mounts": [{"clock": "live", "theme": {"table": "/motion/theme.json"}, "scheme": "light"}],
-        "commands": [
-            [0, "transition", {"scene": held("ratio", 1), "keep": []}],
-            [0, "show", {"step": 1}],
-            [0, "show", {"step": 2}],
-            [0, "transition", {"scene": None, "keep": []}],
-            [0, "transition", {"scene": held("clip", 1), "keep": []}],
-            [0, "show", {"step": 2}],
-        ],
-        "versions": [0, 1, 0],
-    }
-
-
-def test_a_newer_version_loads_in_place_and_a_theme_change_remounts_at_the_step() -> None:
-    out = run_visuals("""
-mount(fakeElement());
-receive(scene("ratio", 1, 1));
-place("ratio", 2, true);
-const unmounted = commands.length;
-await flush();
-receive(scene("ratio", 2, 2));
-receive(scene("ratio", 1, 3));
-receive(scene("ratio", 2, 4));
-const newer = shownVersion("ratio");
-theme("dark");
-reset();
-const cleared = shownVersion("ratio");
-place("ratio", 1, true);
-report({ unmounted, schemes: mounts.map((m) => m.scheme), commands, versions: [newer, cleared] });
-""")
-    assert out == {
-        "unmounted": 0,
-        "schemes": ["light", "dark"],
-        "commands": [
-            [0, "load", {"scene": held("ratio", 1)}],
-            [0, "show", {"step": 2}],
-            [0, "load", {"scene": held("ratio", 2)}],
-            [0, "dispose", None],
-            [1, "load", {"scene": held("ratio", 2)}],
-            [1, "show", {"step": 2}],
-            [1, "transition", {"scene": None, "keep": []}],
-            [1, "transition", {"scene": None, "keep": []}],
-        ],
-        "versions": [2, 0],
+        "mounts": [{"clock": "live", "theme": {"table": "/motion/theme.json"}, "scheme": "dark"}],
+        "commands": [[0, "scheme", "light"]],
+        "same": True,
     }
 
 
@@ -1053,7 +974,8 @@ def test_the_lesson_list_sits_above_the_visuals_strip_and_is_written_as_text() -
     assert lesson is not None
     assert "item.textContent = scene.title" in lesson[1]
     assert "item.dataset.status = scene.status" in lesson[1]
-    assert "cues.position().scene_id" in lesson[1]
+    assert "position.scene_id" in lesson[1]
+    assert "cues.position(" not in client
     assert '"Preparing a lesson on " + card.subject' in client
     sheet = re.search(r"<style>(.*?)</style>", index, re.DOTALL)
     assert sheet is not None

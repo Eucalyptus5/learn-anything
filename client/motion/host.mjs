@@ -90,3 +90,52 @@ export function mountRuntime(container, { clock, theme, scheme }) {
     },
   };
 }
+
+export function createScenes() {
+  const held = new Map();
+  return {
+    put(payload) {
+      const kept = held.get(payload.scene_id);
+      if (kept !== undefined && kept.version >= payload.version) return false;
+      const { scene_id, version, data } = payload;
+      held.set(scene_id, { scene_id, version, data });
+      return true;
+    },
+    get: (sceneId) => held.get(sceneId) ?? null,
+  };
+}
+
+export function cueCommand(cue, scenes) {
+  const stamp = { epoch: cue.epoch, scene_id: cue.scene_id, revision: cue.revision };
+  if (cue.tag.kind === "step") {
+    return { op: "play", args: { step: cue.tag.n, timing: { audio_ms: cue.audio_ms } }, stamp };
+  }
+  const scene = scenes.get(cue.tag.scene_id);
+  const keep = scene === null ? [] : scene.data.keep;
+  return { op: "transition", args: { scene_id: cue.tag.scene_id, scene, keep, step: 1 }, stamp };
+}
+
+export function landing(payload, position) {
+  if (payload.scene_id !== position.scene_id || payload.version <= position.version) return null;
+  const { scene_id, version, data } = payload;
+  return { op: "load", args: { scene: { scene_id, version, data } }, stamp: null };
+}
+
+export function ackFor(cue, result, last) {
+  const { scene_id, step, revision } = result.position ?? last;
+  return {
+    type: "lesson.ack",
+    epoch: cue.epoch,
+    barrier: cue.barrier,
+    cue_id: cue.cue_id,
+    outcome: result.outcome,
+    reason: result.reason,
+    scene_id,
+    step,
+    revision,
+  };
+}
+
+export function checkpointFor(epoch, { scene_id, version, step, revision }) {
+  return { type: "lesson.checkpoint", epoch, scene_id, version, step, revision };
+}

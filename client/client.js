@@ -1,5 +1,6 @@
-import { entries, mount, onPayload, place, receive, reset, show, shownVersion, theme } from "/visuals.js";
+import { entries, mount, onPayload, receive, reset, show, staged, theme } from "/visuals.js";
 import { createCues } from "/cues.js";
+import { ackFor, checkpointFor, createScenes, cueCommand, landing } from "/motion/host.mjs";
 
 const app = document.querySelector(".app");
 const welcome = document.querySelector(".welcome");
@@ -31,6 +32,7 @@ const drawer = document.querySelector(".drawer");
 const thread = drawer.querySelector(".thread");
 const audioEl = document.getElementById("tutor");
 const dark = matchMedia("(prefers-color-scheme: dark)");
+const UNPLACED = { scene_id: null, version: 0, step: 0, revision: 0 };
 
 const handlers = new Map();
 const openHandlers = [];
@@ -56,16 +58,47 @@ let replyTurn = "";
 let currentTitle = "";
 let pendingState = null;
 let rows = [];
+let scenes = createScenes();
+let epoch = 0;
+let position = UNPLACED;
+let lastCue = 0;
+let chain = Promise.resolve();
+
+function after(run) {
+  chain = chain.then(run).catch((error) => console.warn("lesson message failed: " + error));
+}
+
+function sendLesson(message) {
+  if (channel !== null && channel.readyState === "open") sendJson(message);
+}
 
 const cues = createCues({
   setTimer: (run, ms) => setTimeout(run, ms),
   clearTimer: (timer) => clearTimeout(timer),
-  send: (message) => {
-    if (channel !== null && channel.readyState === "open") sendJson(message);
+  fire: (cue) => {
+    const { op, args, stamp } = cueCommand(cue, scenes);
+    const answered = staged.then((runtime) => runtime.cue(op, args, stamp));
+    after(async () => {
+      const result = await answered;
+      sendLesson(ackFor(cue, result, position));
+      if (result.position !== null) moved(result.position);
+      if (result.outcome === "fired") lastCue = cue.cue_id;
+    });
   },
-  apply: (position) => showPosition(position),
-  version: (sceneId) => shownVersion(sceneId),
+  drop: (cue, reason) => {
+    const result = { outcome: "dropped", reason, position: null, report: null };
+    after(() => sendLesson(ackFor(cue, result, position)));
+  },
 });
+
+staged.then((runtime) =>
+  runtime.onCheckpoint((checkpoint) =>
+    after(() => {
+      moved(checkpoint);
+      sendLesson(checkpointFor(epoch, checkpoint));
+    }),
+  ),
+);
 
 function render() {
   debug.textContent = [
@@ -412,7 +445,14 @@ onPayload("transcript", (payload) => {
 });
 
 onPayload("attach", (payload) => {
+  scenes = createScenes();
   cues.attach(payload.epoch);
+  staged.then((runtime) => runtime.cue("attach", { epoch: payload.epoch }, null));
+  after(() => {
+    epoch = payload.epoch;
+    position = UNPLACED;
+    lastCue = 0;
+  });
 });
 
 onPayload("cue", (payload) => {
@@ -420,28 +460,52 @@ onPayload("cue", (payload) => {
 });
 
 onPayload("sync", (payload) => {
-  cues.sync(payload);
+  if (!cues.sync(payload)) return;
+  const synced = staged.then((runtime) => runtime.cue("sync", {}, null));
+  after(async () => {
+    const result = await synced;
+    const { scene_id, step, revision } = result.position ?? position;
+    sendLesson({
+      type: "lesson.synced",
+      epoch,
+      barrier: payload.barrier,
+      scene_id,
+      step,
+      revision,
+      last_cue: lastCue,
+    });
+  });
+});
+
+onPayload("scene", (payload) => {
+  if (!scenes.put(payload)) return;
+  after(() => {
+    const command = landing(payload, position);
+    if (command === null) return;
+    staged.then((runtime) => runtime.cue(command.op, command.args, command.stamp));
+  });
 });
 
 function markCurrent() {
-  const current = cues.position().scene_id;
+  const current = position.scene_id;
   for (const item of lessonList.children) {
     if (item.dataset.id === current) item.setAttribute("aria-current", "step");
     else item.removeAttribute("aria-current");
   }
 }
 
-function showPosition({ scene_id, step, tag }) {
-  place(scene_id, step, tag.kind === "scene");
-  if (tag.kind === "scene") {
-    canvasTitle.textContent = rows.find((row) => row.id === scene_id)?.title ?? "";
-  }
+function moved(next) {
+  const entered = next.scene_id !== position.scene_id;
+  const { scene_id, version, step, revision } = next;
+  position = { scene_id, version, step, revision };
+  if (!entered) return;
+  canvasTitle.textContent = rows.find((row) => row.id === scene_id)?.title ?? "";
   markCurrent();
 }
 
 onPayload("lesson", (payload) => {
   rows = payload.scenes;
-  const current = cues.position().scene_id ?? payload.current;
+  const current = position.scene_id ?? payload.current;
   lessonList.replaceChildren(
     ...rows.map((scene) => {
       const item = document.createElement("li");

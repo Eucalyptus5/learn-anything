@@ -2,7 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 
-import { mountRuntime } from "../../client/motion/host.mjs";
+import {
+  ackFor,
+  checkpointFor,
+  createScenes,
+  cueCommand,
+  landing,
+  mountRuntime,
+} from "../../client/motion/host.mjs";
 
 const STAGE_DOCUMENT =
   '<!doctype html><meta charset="utf-8"><body><script type="module" src="/motion/page.mjs"></script></body>';
@@ -297,6 +304,144 @@ test("host.mjs and its imports touch no browser global at import", () => {
   });
   assert.deepEqual(JSON.parse(output), {
     touched: [],
-    exports: ["STAGE_DOCUMENT", "mountRuntime"],
+    exports: [
+      "STAGE_DOCUMENT",
+      "ackFor",
+      "checkpointFor",
+      "createScenes",
+      "cueCommand",
+      "landing",
+      "mountRuntime",
+    ],
+  });
+});
+
+const DATA = { keep: ["ax"] };
+const CUE_STAMP = { epoch: 2, scene_id: "descent", revision: 5 };
+
+function cue(tag) {
+  return {
+    type: "lesson.cue",
+    seq: 1,
+    epoch: 2,
+    barrier: 3,
+    cue_id: 9,
+    chunk_id: 14,
+    scene_id: "descent",
+    revision: 5,
+    lead_ms: 120,
+    audio_ms: 1800,
+    tag,
+  };
+}
+
+function built(id, version, data = DATA) {
+  return { type: "lesson.scene", seq: 1, scene_id: id, version, data, say: ["a", "b", "c"] };
+}
+
+test("a step cue becomes a stamped play carrying its chunk's audio length", () => {
+  assert.deepEqual(cueCommand(cue({ kind: "step", n: 3 }), createScenes()), {
+    op: "play",
+    args: { step: 3, timing: { audio_ms: 1800 } },
+    stamp: CUE_STAMP,
+  });
+});
+
+test("a scene cue becomes a transition to the cached scene with its kept objects, landing on step 1", () => {
+  const scenes = createScenes();
+  scenes.put(built("bfs", 1));
+  assert.deepEqual(cueCommand(cue({ kind: "scene", n: 2, scene_id: "bfs" }), scenes), {
+    op: "transition",
+    args: {
+      scene_id: "bfs",
+      scene: { scene_id: "bfs", version: 1, data: DATA },
+      keep: ["ax"],
+      step: 1,
+    },
+    stamp: CUE_STAMP,
+  });
+});
+
+test("a scene cue for a scene not yet built becomes a transition to the blank board at step 1", () => {
+  assert.deepEqual(cueCommand(cue({ kind: "scene", n: 2, scene_id: "bfs" }), createScenes()), {
+    op: "transition",
+    args: { scene_id: "bfs", scene: null, keep: [], step: 1 },
+    stamp: CUE_STAMP,
+  });
+});
+
+test("the cache keeps the newest version of each scene and nothing else", () => {
+  const scenes = createScenes();
+  const first = [2, 1, 2].map((version) => scenes.put(built("bfs", version)));
+  assert.deepEqual(first, [true, false, false]);
+  assert.equal(scenes.get("bfs").version, 2);
+  assert.equal(scenes.put(built("bfs", 3)), true);
+  assert.equal(scenes.get("bfs").version, 3);
+  assert.equal(scenes.get("water"), null);
+  assert.equal(scenes.get("__proto__"), null);
+});
+
+test("a newer version of the scene being taught lands as an unstamped load", () => {
+  const position = { scene_id: "bfs", version: 0, step: 2, revision: 7 };
+  assert.deepEqual(landing(built("bfs", 1), position), {
+    op: "load",
+    args: { scene: { scene_id: "bfs", version: 1, data: DATA } },
+    stamp: null,
+  });
+  assert.equal(landing(built("bfs", 1), { ...position, version: 1 }), null);
+  assert.equal(landing(built("water", 1), position), null);
+});
+
+test("an ack carries the cue's identity and the runtime's outcome and position", () => {
+  const position = { scene_id: "descent", version: 1, step: 2, revision: 5 };
+  const result = { outcome: "failed", reason: "runtime", position, report: REPORT };
+  const last = { scene_id: null, version: 0, step: 0, revision: 0 };
+  assert.deepEqual(ackFor(cue({ kind: "step", n: 2 }), result, last), {
+    type: "lesson.ack",
+    epoch: 2,
+    barrier: 3,
+    cue_id: 9,
+    outcome: "failed",
+    reason: "runtime",
+    scene_id: "descent",
+    step: 2,
+    revision: 5,
+  });
+});
+
+test("an ack for a refused command without a position uses the last known one", () => {
+  const result = { outcome: "dropped", reason: "invalid", position: null, report: null };
+  const last = { scene_id: "descent", version: 1, step: 1, revision: 5 };
+  assert.deepEqual(ackFor(cue({ kind: "step", n: 2 }), result, last), {
+    type: "lesson.ack",
+    epoch: 2,
+    barrier: 3,
+    cue_id: 9,
+    outcome: "dropped",
+    reason: "invalid",
+    scene_id: "descent",
+    step: 1,
+    revision: 5,
+  });
+});
+
+test("a checkpoint from the frame becomes the lesson checkpoint the session reads", () => {
+  const checkpoint = {
+    scene_id: "bfs",
+    version: 1,
+    step: 2,
+    revision: 7,
+    dials: { k: 2 },
+    live: {},
+    handed: null,
+    owner_rev: 0,
+  };
+  assert.deepEqual(checkpointFor(2, checkpoint), {
+    type: "lesson.checkpoint",
+    epoch: 2,
+    scene_id: "bfs",
+    version: 1,
+    step: 2,
+    revision: 7,
   });
 });
