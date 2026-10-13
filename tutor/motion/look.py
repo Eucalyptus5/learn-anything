@@ -15,7 +15,7 @@ from aiohttp import web
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from tutor.motion.report import LayoutReport, describe, read_report
-from tutor.motion.schema import DialValue, SceneData, SceneObject
+from tutor.motion.schema import CustomTable, DialValue, SceneData, SceneObject
 from tutor.motion.theme import THEME
 from tutor.signaling import CLIENT_ROOT, HOST, create_app
 
@@ -117,6 +117,7 @@ class LookResult(_Model):
     variants: list[VariantLook]
     errors: list[Error] = Field(max_length=ERRORS_MAX)
     ms: int = Field(ge=0)
+    tables: dict[str, CustomTable] = Field(default_factory=dict)
 
 
 class LookRequest(_Model):

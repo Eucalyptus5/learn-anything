@@ -35,7 +35,7 @@ from tutor.motion.report import (
     Positions,
     RegionReport,
 )
-from tutor.motion.schema import DialValue, SceneData, Script
+from tutor.motion.schema import CustomTable, DialValue, SceneData, Script
 from tutor.motion.theme import THEME
 from tutor.prompt import TurnPrompt
 from tutor.reasoning import TurnChunk
@@ -241,11 +241,24 @@ _BLOCKS = [
     ),
 ]
 
+CUSTOM = block(
+    "custom",
+    "control",
+    'w = custom reads [t] size (4, 2) code "(d) => []"',
+    major=True,
+    experimental=True,
+    settings=[
+        spec("reads", "list", required=True),
+        spec("size", "tuple", required=True),
+        spec("code", "text", required=True),
+    ],
+)
+
 _MOTIONS = [
     motion(
         "draw",
         "enter",
-        ["axes", "plot", "graph", "queue", "containers", "flow"],
+        ["axes", "plot", "graph", "queue", "containers", "flow", "custom"],
         "step 1: draw ax",
         moves=_moves("drawn", 1.0),
     ),
@@ -317,7 +330,7 @@ _DESCENT_PATTERN = PatternCard(
 )
 
 CARDS = Catalogue(
-    blocks={card.kind: card for card in _BLOCKS},
+    blocks={card.kind: card for card in [*_BLOCKS, CUSTOM]},
     motions={card.verb: card for card in _MOTIONS},
     patterns={_DESCENT_PATTERN.name: _DESCENT_PATTERN},
 )
@@ -426,12 +439,14 @@ class FakeLook:
         samples: list[list[LayoutReport]] | None = None,
         variant_ends: dict[str, list[LayoutReport]] | None = None,
         errors: list[str] | None = None,
+        tables: dict[str, CustomTable] | None = None,
     ) -> None:
         self.ends = ends
         self.restore = ends if restore is None else restore
         self.samples = [[] for _ in ends] if samples is None else samples
         self.variant_ends = variant_ends or {}
         self.errors = errors or []
+        self.tables = tables or {}
         self.asked: list[LookSamples] = []
 
     async def __call__(
@@ -452,6 +467,7 @@ class FakeLook:
             ],
             errors=self.errors,
             ms=5,
+            tables=self.tables,
         )
 
 
@@ -553,6 +569,7 @@ class FakeAdmit:
         self._results = list(results)
         self.calls: list[tuple[Script, list[str], SceneData | None]] = []
         self.configs: list[LookConfig] = []
+        self.allowed: list[bool] = []
 
     async def __call__(
         self,
@@ -563,9 +580,11 @@ class FakeAdmit:
         config: LookConfig,
         catalogue: object,
         theme: object,
+        allow_custom: bool,
     ) -> SceneData | Rejection:
         self.calls.append((script, say, previous))
         self.configs.append(config)
+        self.allowed.append(allow_custom)
         return self._results.pop(0)
 
 

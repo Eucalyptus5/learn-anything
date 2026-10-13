@@ -1,6 +1,9 @@
+import math
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from tutor.motion.theme import THEME
 
 NAME = r"^[A-Za-z][A-Za-z0-9_]{0,31}$"
 LIST_MAX = 32
@@ -455,6 +458,41 @@ class SceneStep(_Model):
     )
 
 
+class CustomTable(_Model):
+    dials: list[Ident] = Field(min_length=1, max_length=2)
+    grid: list[list[Finite]]
+    frames: list[list[dict[str, object]]]
+
+    @model_validator(mode="after")
+    def _one_frame_per_grid_point(self) -> Self:
+        if len(self.grid) != len(self.dials):
+            raise ValueError("the grid holds one axis per dial")
+        if len(self.frames) != math.prod(len(axis) for axis in self.grid):
+            raise ValueError("the table holds one frame per grid point")
+        pending: list[object] = list(self.frames)
+        while pending:
+            item = pending.pop()
+            if isinstance(item, float) and not math.isfinite(item):
+                raise ValueError("every number in a table is finite")
+            if isinstance(item, dict):
+                pending.extend(item.values())
+            elif isinstance(item, list | tuple):
+                pending.extend(item)
+        return self
+
+
+class CustomBlock(_Model):
+    kind: Literal["custom"] = "custom"
+    name: Ident
+    reads: list[Ident] = Field(min_length=1, max_length=2)
+    size: tuple[
+        Annotated[float, Field(gt=0, allow_inf_nan=False)],
+        Annotated[float, Field(gt=0, allow_inf_nan=False)],
+    ]
+    code: str = Field(min_length=1, max_length=THEME.custom.max_code_chars)
+    table: CustomTable | None = None
+
+
 class SceneData(_Model):
     format: Literal["motion/1"]
     board: str
@@ -464,6 +502,8 @@ class SceneData(_Model):
     objects: list[SceneObject] = Field(min_length=1, max_length=OBJECTS_MAX)
     steps: list[SceneStep] = Field(min_length=1, max_length=5)
     snapshots: list[dict[str, DialValue]]
+    experimental: bool = False
+    custom: list[CustomBlock] = Field(default_factory=list, max_length=1)
 
     @model_validator(mode="after")
     def _adds_up(self) -> Self:
@@ -479,6 +519,14 @@ class SceneData(_Model):
             for prop in o.props:
                 if prop not in dials or dials[prop].owner != o.name:
                     raise ValueError(f"{prop} is not a dial {o.name} owns")
+        pieces = [o.name for o in self.objects if o.kind == "custom"]
+        if pieces != [piece.name for piece in self.custom]:
+            raise ValueError("every custom object has its piece in custom, and only those")
+        if self.custom and not self.experimental:
+            raise ValueError("a scene with a custom piece is experimental")
+        for piece in self.custom:
+            if any(name not in dials or dials[name].owner is not None for name in piece.reads):
+                raise ValueError(f"{piece.name} reads a dial the scene does not declare")
         if any(name not in objects for name in self.keep):
             raise ValueError("keep names an undeclared object")
         if [step.n for step in self.steps] != list(range(1, len(self.steps) + 1)):

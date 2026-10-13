@@ -40,6 +40,7 @@ from tutor.motion.schema import (
     BoundRef,
     CheckedValue,
     ClearTag,
+    CustomBlock,
     Declaration,
     Dial,
     DialMove,
@@ -946,6 +947,37 @@ def _prepared(
     return [_problem("source_unbound", declaration.line, declaration.column, message)]
 
 
+def _custom(
+    declaration: Declaration, scene_object: SceneObject, known: _Known
+) -> CustomBlock | list[Problem]:
+    name, line, column = declaration.name, declaration.line, declaration.column
+    example = _example(known, "custom")
+    reads, size, code = (scene_object.settings[key] for key in ("reads", "size", "code"))
+    problems = []
+    if not 1 <= len(reads.items) <= 2:
+        message = f"{name} reads {len(reads.items)} dials; a custom piece reads one or two"
+        problems.append(_problem("custom_reads", line, column, message, example))
+    words = [_word(item) for item in reads.items]
+    for word in words:
+        dial = known.dials.get(word) if word else None
+        if dial is None or not isinstance(dial.value, float):
+            message = f"{name} reads {word}, which is not a number dial declared before it"
+            if word is None:
+                message = f"{name} reads a value that is not a dial; reads takes [t, a]"
+            problems.append(_problem("unknown_name", line, column, message, example))
+    widths = [item.value for item in size.items if isinstance(item, Number) and item.value > 0]
+    if len(widths) != 2 or len(size.items) != 2:
+        message = f"{name}'s size is its width and height, two positive numbers such as (4, 2)"
+        problems.append(_problem("custom_size", line, column, message, example))
+    cap = known.theme.custom.max_code_chars
+    if not 1 <= len(code.text) <= cap:
+        message = f"{name}'s code has {len(code.text)} characters; it holds 1 to {cap}"
+        problems.append(_problem("over_cap", line, column, message, example))
+    if problems:
+        return problems
+    return CustomBlock(name=name, reads=words, size=(widths[0], widths[1]), code=code.text)
+
+
 def compile_scene(
     script: Script, catalogue: Catalogue, theme: Theme
 ) -> tuple[SceneData | None, list[Problem]]:
@@ -964,7 +996,12 @@ def compile_scene(
         reserved=_reserved(theme),
     )
     problems: list[Problem] = []
+    pieces: list[CustomBlock] = []
     for declaration, scope in expanded.declarations:
+        if declaration.kind == "custom" and "custom" in known.kinds.values():
+            message = f"{declaration.name} is a second custom piece; a scene holds one custom piece"
+            place = (declaration.line, declaration.column)
+            problems.append(_problem("custom_twice", *place, message))
         result = _prepared(declaration, scope, known)
         known.kinds.setdefault(declaration.name, declaration.kind)
         known.places.setdefault(declaration.name, (declaration.line, declaration.column))
@@ -972,6 +1009,12 @@ def compile_scene(
             problems += result
             continue
         scene_object, dials = result
+        if scene_object is not None and scene_object.kind == "custom":
+            piece = _custom(declaration, scene_object, known)
+            if isinstance(piece, list):
+                problems += piece
+                continue
+            pieces.append(piece)
         if scene_object is not None:
             known.objects[scene_object.name] = scene_object
         known.dials.update((dial.name, dial) for dial in dials)
@@ -1009,6 +1052,8 @@ def compile_scene(
         objects=list(known.objects.values()),
         steps=steps,
         snapshots=snapshots,
+        experimental=bool(pieces),
+        custom=pieces,
     )
     weight = len(scene.model_dump_json().encode())
     if weight > SCENE_DATA_MAX_BYTES:

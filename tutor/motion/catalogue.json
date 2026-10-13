@@ -688,6 +688,56 @@
       "card": "flow: an arrow that carries a rate into a container, out of one, or from one to another.\n\nSettings:\n- into (ref to containers): the container it fills.\n- from (ref to containers): the container it drains. Give into, from, or both.\n- rate (number, required): the amount per unit of time, or a dial that sets it.\n- label (text): a caption on the arrow, such as \"6 per hour\".\n\nAttaches to nothing; it names its containers.\nMotions: draw strokes it in, highlight brightens it.",
       "example": "fill = flow into jar rate 6 label \"6 per hour\"",
       "approved": false
+    },
+    "custom": {
+      "kind": "custom",
+      "family": "control",
+      "summary": "an experimental piece drawn by a small JavaScript function of one or two dials",
+      "value": null,
+      "settings": [
+        {
+          "key": "reads",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "size",
+          "type": "tuple",
+          "required": true
+        },
+        {
+          "key": "code",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "custom: an experimental piece drawn by a small JavaScript function. It is offered only in experiments and never reaches a lesson.\n\nThe function takes the dials it reads as d, such as d.t, and returns a list of strokes and fills in the piece's own units, such as { kind: 'stroke', role: 'primary', points: [[0, 0], [4, d.t]] }. It returns no text.\n\nSettings:\n- reads (list, required): the one or two number dials the function reads, such as [t, a].\n- size (tuple, required): its preferred width and height, two positive numbers, such as (4, 2). The layout places it like any block.\n- code (text, required): the function in double quotes, at most 400 characters; use single quotes inside it.\n\nA scene holds at most one, and it is never drawn live.\nMotions: draw strokes it in.",
+      "example": "w = custom reads [t] size (4, 2) code \"(d) => [{ kind: 'stroke', role: 'primary', points: [[0, 0], [4, d.t]] }]\"",
+      "approved": false,
+      "experimental": true
     }
   },
   "motions": {
@@ -702,7 +752,8 @@
         "graph",
         "queue",
         "containers",
-        "flow"
+        "flow",
+        "custom"
       ],
       "settings": [],
       "moves": [

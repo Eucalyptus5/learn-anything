@@ -1,10 +1,13 @@
+import hashlib
+import logging
 import threading
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.motion_fakes import AX_BOX, CARDS, DESCENT, TINY, FakeLook, block, box, report
+from tests.motion_fakes import AX_BOX, CARDS, DESCENT, TINY, FakeLook, box, report
+from tests.test_check import CODE, CUSTOM_SCENE
 from tutor.motion import admit as admit_module
 from tutor.motion.admit import Rejection, admit, look_samples
 from tutor.motion.catalogue import Catalogue
@@ -12,7 +15,7 @@ from tutor.motion.check import compile_scene
 from tutor.motion.language import parse_script
 from tutor.motion.look import LookConfig
 from tutor.motion.report import AxesFrame, LayoutReport, Positions
-from tutor.motion.schema import SceneData, Script
+from tutor.motion.schema import CustomTable, SceneData, Script
 from tutor.motion.theme import THEME
 
 AX = ("axes", "stage", AX_BOX)
@@ -26,12 +29,20 @@ AT_P = Positions(axes=FRAME, points={"p": (950, 565)}, segments={}, curves={"f":
 SHOWN = {"ax": AX, "f": F, "p": P}
 ENDS = [report(1, {"ax": AX, "f": F}, positions=SEEN), report(2, SHOWN, positions=AT_P)]
 LIVE = "lr = dial 0.5 range 0.1..0.9 live\n" + TINY.replace("at 1.5", 'at "1 + lr"')
+STROKE = {"kind": "stroke", "role": "primary", "points": [[0, 0], [4, 1]]}
+TABLE = CustomTable(dials=["t", "a"], grid=[[0.0, 1.0], [0.0, 2.0]], frames=[[STROKE]] * 4)
+WAVE_END = [report(1, {"wave": ("custom", "stage", box(400, 300, 400, 200))})]
+SAY_ONE = ["The wave."]
 
 
 def parsed(text: str) -> Script:
     script = parse_script(text)
     assert isinstance(script, Script), script
     return script
+
+
+def config(tmp_path: Path) -> LookConfig:
+    return LookConfig(chrome="/nonexistent/chrome", timeout_s=30, out=tmp_path)
 
 
 def scene_of(text: str) -> SceneData:
@@ -52,7 +63,7 @@ async def admitted(
         parsed(text),
         list(say),
         previous,
-        config=LookConfig(chrome="/nonexistent/chrome", timeout_s=30, out=tmp_path),
+        config=config(tmp_path),
         catalogue=catalogue,
         theme=THEME,
         look_fn=fake,
@@ -92,10 +103,59 @@ async def test_item_3_a_say_line_that_names_a_path_is_refused_before_the_look(
 
 
 async def test_item_6_no_custom_piece_in_a_learner_scene(tmp_path: Path) -> None:
-    custom = block("custom", "control", 'c = custom "(x, y)"')
-    cards = CARDS.model_copy(update={"blocks": {**CARDS.blocks, "custom": custom}})
-    text = TINY.replace("step 1", "c = custom\nstep 1")
-    rejected(await admitted(tmp_path, FakeLook(ENDS), text=text, catalogue=cards), 6)
+    fake = FakeLook(WAVE_END)
+    say = tuple(SAY_ONE)
+    cards = CARDS.with_custom()
+    rejected(await admitted(tmp_path, fake, text=CUSTOM_SCENE, say=say, catalogue=cards), 6)
+    assert fake.asked == []
+
+
+async def custom_admit(
+    tmp_path: Path, allow_custom: bool, tables: dict[str, CustomTable] | None = None
+) -> SceneData | Rejection:
+    return await admit(
+        parsed(CUSTOM_SCENE),
+        SAY_ONE,
+        None,
+        config=config(tmp_path),
+        catalogue=CARDS.with_custom(),
+        theme=THEME,
+        look_fn=FakeLook(WAVE_END, tables={"wave": TABLE} if tables is None else tables),
+        allow_custom=allow_custom,
+    )
+
+
+async def test_admission_refuses_a_custom_piece_unless_allowed(tmp_path: Path) -> None:
+    assert "wave" in rejected(await custom_admit(tmp_path, False), 6)
+    result = await custom_admit(tmp_path, True)
+    assert isinstance(result, SceneData), result
+    assert result.experimental
+    assert [piece.name for piece in result.custom] == ["wave"]
+    assert result.custom[0].table == TABLE
+
+
+async def test_an_allowed_custom_piece_without_its_table_is_refused(tmp_path: Path) -> None:
+    assert "wave" in rejected(await custom_admit(tmp_path, True, tables={}), 6)
+
+
+async def test_custom_code_is_stored_as_text_and_round_trips_unchanged(tmp_path: Path) -> None:
+    result = await custom_admit(tmp_path, True)
+    assert isinstance(result, SceneData), result
+    assert result.custom[0].code == CODE
+    again = SceneData.model_validate(result.model_dump(mode="json"))
+    assert again.custom[0].code == CODE
+    assert again == result
+
+
+async def test_every_custom_use_is_logged_without_its_code(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    assert isinstance(await custom_admit(tmp_path, True), SceneData)
+    used = [r.getMessage() for r in caplog.records if "custom.used" in r.getMessage()]
+    digest = hashlib.sha256(CODE.encode()).hexdigest()
+    assert used == [f"custom.used sha256={digest} chars={len(CODE)}"]
+    assert not any(CODE in r.getMessage() for r in caplog.records)
 
 
 async def test_keep_needs_a_previous_scene_that_has_the_name(tmp_path: Path) -> None:

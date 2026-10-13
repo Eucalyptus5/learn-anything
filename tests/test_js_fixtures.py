@@ -223,12 +223,13 @@ def tex_fixture() -> str:
 
 
 def cards_fixture() -> str:
+    library = {kind: card for kind, card in CATALOGUE.blocks.items() if not card.experimental}
     tables = {
         "motions": {
-            verb: {"applies": card.applies, "extra": card.extra}
+            verb: {"applies": [k for k in card.applies if k in library], "extra": card.extra}
             for verb, card in CATALOGUE.motions.items()
         },
-        "blocks": {kind: {"attach": card.attach} for kind, card in CATALOGUE.blocks.items()},
+        "blocks": {kind: {"attach": card.attach} for kind, card in library.items()},
     }
     return json.dumps(tables, indent=1, sort_keys=True) + "\n"
 

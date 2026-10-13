@@ -33,7 +33,7 @@ from tutor.motion.look import (
     unframe,
 )
 from tutor.motion.report import LayoutReport
-from tutor.motion.schema import SceneData, Script
+from tutor.motion.schema import CustomTable, SceneData, Script
 from tutor.motion.theme import THEME
 from tutor.signaling import CLIENT_ROOT
 
@@ -542,3 +542,24 @@ def test_the_look_page_mounts_through_the_host_api_and_nothing_else() -> None:
         "import(",
     ]:
         assert banned not in text, banned
+
+
+def test_look_result_tables_default_empty_and_validate() -> None:
+    empty = {"opening": None, "steps": [], "restore": [], "variants": [], "errors": [], "ms": 0}
+    stroke = {"kind": "stroke", "points": [[0, 0], [4, 1]]}
+    table = {"dials": ["t"], "grid": [[0.0, 0.5, 1.0]], "frames": [[stroke]] * 3}
+
+    assert LookResult.model_validate(empty).tables == {}
+    result = LookResult.model_validate(empty | {"tables": {"wave": table}})
+    assert result.tables == {"wave": CustomTable.model_validate(table)}
+    infinite = {**stroke, "points": [[0, 0], [4, float("inf")]]}
+    for bad in (
+        {**table, "frames": [[stroke]] * 2},
+        {**table, "frames": [[stroke], [stroke], [infinite]]},
+        {**table, "grid": [[0.0, float("nan"), 1.0]]},
+        {**table, "dials": []},
+        {**table, "dials": ["t", "a", "b"]},
+        {**table, "extra": 1},
+    ):
+        with pytest.raises(ValidationError):
+            LookResult.model_validate(empty | {"tables": {"wave": bad}})

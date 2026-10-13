@@ -25,6 +25,7 @@ from tests.motion_fakes import (
     submit,
     tiny,
 )
+from tests.test_check import CUSTOM_SCENE
 from tutor.config import Settings
 from tutor.lesson import BuiltScene
 from tutor.motion import builder
@@ -322,6 +323,7 @@ async def build(
     previous: SceneData | None = None,
     rounds: int = 6,
     timeout_s: float = 600,
+    **options: bool,
 ) -> Admitted | str:
     return await run_build(
         reasoning,
@@ -334,6 +336,7 @@ async def build(
         catalogue=CARDS,
         theme=THEME,
         admit_fn=admit,
+        **options,
     )
 
 
@@ -370,6 +373,31 @@ async def test_docs_and_check_then_an_admitted_submit_is_the_build(tmp_path: Pat
     [config] = admit.configs
     assert config.out.parent == tmp_path
     assert config.out.name.startswith("look-")
+
+
+async def test_the_builder_offers_custom_pieces_only_when_allowed(tmp_path: Path) -> None:
+    [custom_line] = [
+        line for line in CARDS.with_custom().index_lines() if line.startswith("block custom ")
+    ]
+    asked = [call("docs", kind="custom"), call("check", script=CUSTOM_SCENE)]
+
+    allowed = ScriptedReasoning([Round(asked), Round([submit()])])
+    admit = FakeAdmit([tiny()])
+    assert isinstance(await build(allowed, tmp_path, admit, allow_custom=True), Admitted)
+    assert custom_line in allowed.prompts[0].system
+    docs, check = replies(allowed, 1)
+    assert docs == CARDS.with_custom().docs("custom")
+    assert check.startswith("clean: 1 steps")
+    assert admit.allowed == [True]
+
+    plain = ScriptedReasoning([Round(asked), Round([submit()])])
+    admit = FakeAdmit([tiny()])
+    assert isinstance(await build(plain, tmp_path, admit), Admitted)
+    assert "block custom " not in plain.prompts[0].system
+    docs, check = replies(plain, 1)
+    assert docs.startswith("no card named custom")
+    assert "custom" in check and not check.startswith("clean")
+    assert admit.allowed == [False]
 
 
 async def test_the_token_cap_is_the_whole_build(tmp_path: Path) -> None:

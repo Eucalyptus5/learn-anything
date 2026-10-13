@@ -86,5 +86,12 @@
     "label_gap": 8.0,
     "leader_distance": 48,
     "motion_samples": 5
+  },
+  "custom": {
+    "max_code_chars": 400,
+    "max_points": 2000,
+    "call_ms": 50,
+    "grid": 9,
+    "max_numbers": 200000
   }
 }

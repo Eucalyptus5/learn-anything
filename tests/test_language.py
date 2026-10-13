@@ -376,6 +376,17 @@ def test_the_setting_keys_are_the_key_rule_of_the_grammar() -> None:
         assert isinstance(parse_line(f"a = thing {key} 1"), Declaration), key
 
 
+def test_reads_and_code_are_setting_keys_the_grammar_summary_names() -> None:
+    summary = GRAMMAR.with_name("grammar.md").read_text()
+    line = parse_line('w = custom reads [t, a] size (4, 2) code "(d) => []"')
+
+    assert {"reads", "code"} <= SETTING_KEYS
+    assert {"reads", "code"} <= set(re.findall(r"[a-z]+", summary))
+    assert isinstance(line, Declaration)
+    assert [s.key for s in line.settings] == ["reads", "size", "code"]
+    assert isinstance(parse_line('m = math "a" in code'), Declaration)
+
+
 @pytest.mark.parametrize("label", sorted(MESSAGES))
 def test_every_message_is_what_its_bad_lines_produce_and_its_example_parses(label: str) -> None:
     message = MESSAGES[label]

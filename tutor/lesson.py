@@ -113,6 +113,12 @@ class BuiltScene(BaseModel):
             raise ValueError("the say lines and the steps differ in count")
         return self
 
+    @model_validator(mode="after")
+    def _never_experimental(self) -> Self:
+        if self.data.experimental:
+            raise ValueError("an experimental scene never reaches a learner")
+        return self
+
 
 def rerun_conflict(old: LessonPlan, new: LessonPlan, protected: int) -> str | None:
     if len(new.scenes) < protected:

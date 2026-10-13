@@ -166,6 +166,15 @@ def test_a_built_scene_holds_the_checked_data_its_script_and_one_say_line_per_st
             BuiltScene.model_validate(body)
 
 
+def test_a_built_scene_never_carries_experimental_data() -> None:
+    data = descent_data().model_copy(update={"experimental": True})
+    with pytest.raises(ValidationError):
+        BuiltScene(scene_id="descent", version=1, say=SAY, script=DESCENT, data=data)
+    good = built_scene("descent", SAY).model_dump(mode="json")
+    with pytest.raises(ValidationError):
+        BuiltScene.model_validate({**good, "data": {**good["data"], "experimental": True}})
+
+
 def test_the_opening_text_is_fixed() -> None:
     assert OPENING_TEXT == "(the lesson begins)" and OPENING_TEXT.isascii()
 

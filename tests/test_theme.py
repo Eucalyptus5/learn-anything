@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from tutor.motion.schema import Text
 from tutor.motion.theme import THEME, THEME_PATH, Rect, load_theme
 
 ROLES = ["primary", "accent", "muted", "highlight", "warning"]
@@ -71,6 +72,25 @@ def test_the_caps_bound_every_kind_of_work() -> None:
     assert caps.list_length <= 32
     assert caps.iterate_count <= 64
     assert caps.work >= caps.expr_nodes * caps.curve_samples
+
+
+def test_the_escape_hatch_limits_exist(tmp_path: Path) -> None:
+    limits = THEME.custom
+    assert limits.model_dump() == {
+        "max_code_chars": 400,
+        "max_points": 2000,
+        "call_ms": 50,
+        "grid": 9,
+        "max_numbers": 200000,
+    }
+    assert Text(text="x" * limits.max_code_chars).text
+    for bad in ({"max_code_chars": 401}, {"max_code_chars": 0}, {"call_ms": 0}):
+        data = json.loads(THEME_PATH.read_text())
+        data["custom"] |= bad
+        path = tmp_path / "theme.json"
+        path.write_text(json.dumps(data))
+        with pytest.raises(ValidationError):
+            load_theme(path)
 
 
 def test_the_theme_refuses_an_unknown_key(tmp_path: Path) -> None:

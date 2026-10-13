@@ -1,4 +1,6 @@
+import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pytest
 
@@ -24,7 +26,7 @@ from tutor.motion.schema import (
     Script,
     SourceRefSlot,
 )
-from tutor.motion.theme import THEME
+from tutor.motion.theme import THEME, Theme
 
 BASE = 'ax = axes x -3..3 y 0..9\nf = plot "x^2" on ax\n'
 STEP = "\nstep 1: draw ax"
@@ -412,3 +414,68 @@ def test_compile_drawing_is_the_draw_tags_declaration_step() -> None:
     unbound = compile_drawing(tag.declaration, live(), SOURCE_CARDS, THEME)
     assert isinstance(unbound, Problem)
     assert unbound.code == "source_unbound"
+
+
+CODE = "(d) => [{ kind: 'stroke', role: 'primary', points: [[0, 0], [4, d.a]] }]"
+CUSTOM_LINE = f'wave = custom reads [t, a] size (4, 2) code "{CODE}"'
+CUSTOM_SCENE = f"""t = dial 0 range 0..1
+a = dial 1 range 0..2
+{CUSTOM_LINE}
+step 1: draw wave
+"""
+MOTION = Path(__file__).resolve().parent.parent / "tutor" / "motion"
+
+
+def _errors(text: str, theme: Theme = THEME) -> list[str]:
+    found = quick_check(parsed(text), CARDS.with_custom(), theme)
+    return [p.render() for p in found if p.severity == "error"]
+
+
+def test_the_shared_custom_scene_is_clean() -> None:
+    assert _errors(CUSTOM_SCENE) == []
+
+
+def test_a_custom_block_is_unknown_unless_custom_pieces_are_offered() -> None:
+    found = quick_check(parsed(CUSTOM_SCENE), CARDS, THEME)
+    assert "unknown_kind" in [p.code for p in found if p.severity == "error"]
+
+
+def test_a_custom_block_reads_at_most_two_dials() -> None:
+    found = _errors(CUSTOM_SCENE.replace("reads [t, a]", "reads [t, a, t]"))
+    assert any("wave" in error and "two" in error for error in found), found
+
+
+def test_a_custom_block_declares_a_positive_preferred_size() -> None:
+    found = _errors(CUSTOM_SCENE.replace("size (4, 2)", "size (4, 0)"))
+    assert any("size" in error for error in found), found
+
+
+def test_a_custom_block_reads_only_declared_dials() -> None:
+    found = _errors(CUSTOM_SCENE.replace("reads [t, a]", "reads [zeta]"))
+    assert any("zeta" in error for error in found), found
+
+
+def test_a_scene_holds_at_most_one_custom_piece() -> None:
+    second = CUSTOM_LINE.replace("wave =", "wave2 =")
+    found = _errors(CUSTOM_SCENE.replace("step 1:", f"{second}\nstep 1:"))
+    assert any("one custom" in error for error in found), found
+
+
+def test_custom_code_over_the_theme_cap_is_a_problem() -> None:
+    limits = THEME.custom.model_copy(update={"max_code_chars": 40})
+    found = _errors(CUSTOM_SCENE, THEME.model_copy(update={"custom": limits}))
+    assert any("code" in error for error in found), found
+
+
+def test_a_custom_piece_is_never_a_live_tag() -> None:
+    tag = parse_tag(f'draw wave = custom reads [a] size (4, 2) code "{CODE}"')
+    assert isinstance(tag, DrawTag), tag
+    problem = check_tag(tag, Live(scene=None, dials={}), CARDS.with_custom(), THEME)
+    assert problem is not None
+    assert problem.code == "not_drawable"
+
+
+def test_the_library_never_executes_text() -> None:
+    pattern = re.compile(r"(?<![\w.])(?:exec|eval|compile)\s*\(|\bimportlib\b")
+    for path in sorted(MOTION.glob("*.py")):
+        assert pattern.search(path.read_text()) is None, path.name

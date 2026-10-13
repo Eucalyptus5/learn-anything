@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from tests.motion_fakes import BFS, CARDS, DESCENT, DOT, block, prop, spec
+from tests.motion_fakes import BFS, CARDS, CUSTOM, DESCENT, DOT, block, prop, spec
 from tutor.motion import catalogue
 from tutor.motion.catalogue import (
     CATALOGUE,
@@ -74,7 +74,9 @@ def script(text: str) -> Script:
 
 
 def test_the_shipped_catalogue_holds_the_first_slice() -> None:
-    assert sorted(CATALOGUE.blocks) == sorted(FIRST_SLICE)
+    library = [kind for kind, card in CATALOGUE.blocks.items() if not card.experimental]
+    assert sorted(library) == sorted(FIRST_SLICE)
+    assert [kind for kind, card in CATALOGUE.blocks.items() if card.experimental] == ["custom"]
     assert sorted(CATALOGUE.motions) == sorted(FIRST_MOTIONS)
     assert sorted(CATALOGUE.patterns) == sorted(FIRST_PATTERNS)
     cards = [*CATALOGUE.blocks.values(), *CATALOGUE.motions.values(), *CATALOGUE.patterns.values()]
@@ -139,7 +141,8 @@ def test_an_unapproved_entry_is_absent_until_drafts_are_allowed() -> None:
 
 def test_the_index_is_one_line_per_approved_entry() -> None:
     lines = CARDS.index_lines()
-    assert len(lines) == len(CARDS.blocks) + len(CARDS.motions) + len(CARDS.patterns)
+    blocks = sum(not card.experimental for card in CARDS.blocks.values())
+    assert len(lines) == blocks + len(CARDS.motions) + len(CARDS.patterns)
     for line in lines:
         assert "\n" not in line
         assert len(line) <= 200
@@ -154,6 +157,24 @@ def test_the_index_is_one_line_per_approved_entry() -> None:
     assert kinds == sorted(kinds)
     assert lines[0].startswith("block ")
     assert lines[-1].startswith("pattern ")
+
+
+def test_an_experimental_card_is_hidden_until_custom_pieces_are_offered() -> None:
+    for approved in (True, False):
+        custom = CUSTOM.model_copy(update={"approved": approved})
+        cards = CARDS.model_copy(update={"blocks": {**CARDS.blocks, "custom": custom}})
+        for hidden in (cards, cards.with_drafts()):
+            assert hidden.block("custom") is None
+            assert hidden.docs("custom").startswith("no card named custom")
+            assert not any("custom" in line for line in hidden.index_lines())
+        offered = cards.with_drafts().with_custom()
+        assert offered.custom and not cards.custom
+        assert offered.block("custom") == custom
+        assert offered.docs("custom") == f"{custom.card}\n\nExample: {custom.example}"
+        assert any(line.startswith("block custom ") for line in offered.index_lines())
+        assert (cards.with_custom().block("custom") is None) is not approved
+    assert CATALOGUE.with_drafts().block("custom") is None
+    assert CATALOGUE.with_drafts().with_custom().block("custom") == CATALOGUE.blocks["custom"]
 
 
 def test_an_index_line_over_the_cap_is_cut_with_an_ellipsis() -> None:

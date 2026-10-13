@@ -276,6 +276,7 @@ async def _submit(
     catalogue: Catalogue,
     theme: Theme,
     admit_fn: AdmitFn,
+    allow_custom: bool,
 ) -> SceneData | Rejection:
     parsed = await asyncio.to_thread(parse_script, args.script)
     if isinstance(parsed, list):
@@ -289,6 +290,7 @@ async def _submit(
         config=settings.look.model_copy(update={"out": out}),
         catalogue=catalogue,
         theme=theme,
+        allow_custom=allow_custom,
     )
 
 
@@ -330,6 +332,7 @@ async def _build(
     catalogue: Catalogue,
     theme: Theme,
     admit_fn: AdmitFn,
+    allow_custom: bool,
     start: float,
 ) -> Admitted | str:
     left = settings.max_tokens
@@ -386,7 +389,9 @@ async def _build(
             elif isinstance(args, ScriptArgs):
                 answer = await answer_look(args, catalogue, theme, settings.look)
             else:
-                answer = await _submit(args, previous, settings, catalogue, theme, admit_fn)
+                answer = await _submit(
+                    args, previous, settings, catalogue, theme, admit_fn, allow_custom
+                )
                 if isinstance(answer, Rejection):
                     rejections += 1
                     logger.info("builder.rejected item=%d count=%d", answer.item, rejections)
@@ -435,13 +440,23 @@ async def run_build(
     catalogue: Catalogue = CATALOGUE,
     theme: Theme = THEME,
     admit_fn: AdmitFn = admit,
+    allow_custom: bool = False,
 ) -> Admitted | str:
     start = time.perf_counter()
+    catalogue = catalogue.with_custom() if allow_custom else catalogue
     prompt = builder_prompt(subject, profile, scene, previous_script, catalogue, theme, error)
     try:
         async with asyncio.timeout(settings.timeout_s):
             return await _build(
-                reasoning, prompt, previous, settings, catalogue, theme, admit_fn, start
+                reasoning,
+                prompt,
+                previous,
+                settings,
+                catalogue,
+                theme,
+                admit_fn,
+                allow_custom,
+                start,
             )
     except TimeoutError:
         return _failed("timeout", f"scene: error: timed out after {settings.timeout_s}s")

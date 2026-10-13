@@ -19,6 +19,7 @@
  },
  "scene": {
   "board": "full",
+  "custom": [],
   "dials": [
    {
     "by": null,
@@ -59,6 +60,7 @@
     ]
    }
   ],
+  "experimental": false,
   "format": "motion/1",
   "keep": [],
   "objects": [

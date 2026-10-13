@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import logging
 from collections.abc import Awaitable, Callable, Container
 from dataclasses import dataclass, field
@@ -282,6 +283,7 @@ async def admit(
     catalogue: Catalogue = CATALOGUE,
     theme: Theme = THEME,
     look_fn: Callable[..., Awaitable[LookResult]] = look,
+    allow_custom: bool = False,
 ) -> SceneData | Rejection:
     scene, problems = await asyncio.to_thread(compile_scene, script, catalogue, theme)
     found = [problem.render() for problem in problems if problem.severity == "error"]
@@ -311,7 +313,7 @@ async def admit(
     if found:
         return _rejected(3, found)
     custom = [o.name for o in scene.objects if o.kind == "custom"]
-    if custom:
+    if custom and not allow_custom:
         return _rejected(
             6,
             [
@@ -319,6 +321,9 @@ async def admit(
                 for name in custom
             ],
         )
+    for piece in scene.custom:
+        digest = hashlib.sha256(piece.code.encode()).hexdigest()
+        logger.info("custom.used sha256=%s chars=%d", digest, len(piece.code))
     samples = await asyncio.to_thread(look_samples, scene, catalogue, theme)
     result = await look_fn(scene, samples=samples, config=config)
     found = list(result.errors)
@@ -332,9 +337,17 @@ async def admit(
     ]
     if found:
         return _rejected(2, found)
+    missing = [piece.name for piece in scene.custom if piece.name not in result.tables]
+    if missing:
+        return _rejected(
+            6, [f"{name}: the look check built no table for this custom piece" for name in missing]
+        )
     rejection, warnings = await asyncio.to_thread(_checked, scene, samples, result, theme)
     if rejection is not None:
         return rejection
+    if scene.custom:
+        pieces = [p.model_copy(update={"table": result.tables[p.name]}) for p in scene.custom]
+        scene = scene.model_copy(update={"custom": pieces})
     warnings += [problem.render() for problem in problems if problem.severity == "warning"]
     logger.info(
         "admit.admitted steps=%d warnings=%d look_ms=%d", len(scene.steps), len(warnings), result.ms

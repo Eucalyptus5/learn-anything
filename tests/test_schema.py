@@ -5,6 +5,7 @@ from tutor.motion.expr import parse_expr
 from tutor.motion.schema import (
     LIST_MAX,
     BoundRef,
+    CustomBlock,
     Declaration,
     Dial,
     DialMove,
@@ -178,6 +179,57 @@ def test_a_tex_setting_round_trips_in_scene_data() -> None:
     ],
 )
 def test_scene_data_refuses_what_does_not_add_up(changes: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        scene(**changes)
+
+
+WAVE = SceneObject(name="w", kind="custom", region="stage", settings={}, props=[], major=True)
+PIECE = CustomBlock(name="w", reads=["lr"], size=(4, 2), code="(d) => []")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"size": (4, 0)},
+        {"size": (4, float("inf"))},
+        {"code": ""},
+        {"code": "x" * 401},
+        {"reads": []},
+        {"reads": ["lr", "a", "b"]},
+        {"name": "2w"},
+        {"run": True},
+    ],
+)
+def test_a_custom_piece_is_bounded_text(bad: dict[str, object]) -> None:
+    assert (PIECE.kind, PIECE.table) == ("custom", None)
+    with pytest.raises(ValidationError):
+        CustomBlock.model_validate(PIECE.model_dump() | bad)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"objects": [PLOT, WAVE], "custom": [PIECE]},
+        {"objects": [PLOT, WAVE], "experimental": True},
+        {"objects": [PLOT], "custom": [PIECE], "experimental": True},
+        {
+            "objects": [PLOT, WAVE, WAVE.model_copy(update={"name": "v"})],
+            "custom": [PIECE, PIECE.model_copy(update={"name": "v"})],
+            "experimental": True,
+        },
+        {
+            "objects": [PLOT, WAVE],
+            "custom": [PIECE.model_copy(update={"reads": ["zeta"]})],
+            "experimental": True,
+        },
+    ],
+)
+def test_scene_data_holds_one_custom_piece_only_when_experimental(
+    changes: dict[str, object],
+) -> None:
+    data = scene(objects=[PLOT, WAVE], custom=[PIECE], experimental=True)
+    assert SceneData.model_validate_json(data.model_dump_json()) == data
+    assert (scene().experimental, scene().custom) == (False, [])
     with pytest.raises(ValidationError):
         scene(**changes)
 

@@ -85,6 +85,8 @@ SETTING_KEYS = frozenset(
         "capacity",
         "level",
         "rate",
+        "reads",
+        "code",
     }
 )
 FLAGS = frozenset({"live"})

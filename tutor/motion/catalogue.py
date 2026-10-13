@@ -127,6 +127,7 @@ class BlockCard(_Model):
     card: CardText
     example: str
     approved: bool
+    experimental: bool = False
 
     @property
     def live_only(self) -> bool:
@@ -224,6 +225,7 @@ class Catalogue(_Model):
     motions: dict[str, MotionCard]
     patterns: dict[str, PatternCard]
     drafts: bool = False
+    custom: bool = False
 
     @model_validator(mode="after")
     def _keyed_by_name(self) -> Self:
@@ -236,7 +238,9 @@ class Catalogue(_Model):
 
     def block(self, kind: str) -> BlockCard | None:
         card = self.blocks.get(kind)
-        return card if card is not None and (card.approved or self.drafts) else None
+        if card is None or (card.experimental and not self.custom):
+            return None
+        return card if card.approved or self.drafts else None
 
     def motion(self, verb: str) -> MotionCard | None:
         card = self.motions.get(verb)
@@ -248,6 +252,9 @@ class Catalogue(_Model):
 
     def with_drafts(self) -> Self:
         return self.model_copy(update={"drafts": True})
+
+    def with_custom(self) -> Self:
+        return self.model_copy(update={"custom": True})
 
     def _offered_blocks(self) -> list[BlockCard]:
         return [
@@ -292,8 +299,10 @@ class Catalogue(_Model):
             if card.settings:
                 parts.append(f"settings: {_settings_line(card.settings)}")
             lines.append(". ".join(parts))
+        hidden = set() if self.custom else {k for k, c in self.blocks.items() if c.experimental}
         for card in self._offered_motions():
-            summary, applies = card.summary.rstrip("."), ", ".join(card.applies)
+            applies = ", ".join(kind for kind in card.applies if kind not in hidden)
+            summary = card.summary.rstrip(".")
             lines.append(f"motion {card.verb} ({card.family}): {summary}. applies to: {applies}")
         for card in self._offered_patterns():
             lines.append(

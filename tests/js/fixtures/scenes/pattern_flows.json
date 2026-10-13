@@ -4,6 +4,7 @@
  },
  "scene": {
   "board": "full",
+  "custom": [],
   "dials": [
    {
     "by": 1.0,
@@ -105,6 +106,7 @@
     "value": 0.0
    }
   ],
+  "experimental": false,
   "format": "motion/1",
   "keep": [],
   "objects": [

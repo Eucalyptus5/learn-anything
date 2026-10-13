@@ -62,6 +62,14 @@ class GeometrySpec(_Model):
     motion_samples: int
 
 
+class CustomLimits(_Model):
+    max_code_chars: int = Field(ge=1, le=400)
+    max_points: Count
+    call_ms: Count
+    grid: Count
+    max_numbers: Count
+
+
 class Theme(_Model):
     stage: Stage
     roles: list[str]
@@ -76,6 +84,7 @@ class Theme(_Model):
     composition: Composition
     caps: WorkCaps
     geometry: GeometrySpec
+    custom: CustomLimits
 
 
 def load_theme(path: Path = THEME_PATH) -> Theme:
