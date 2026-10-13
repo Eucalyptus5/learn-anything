@@ -11,7 +11,7 @@ function reported(result) {
   return result.report === null ? { error: result.reason } : result.report;
 }
 
-export function mountRuntime(container, { clock, theme, scheme }) {
+export function mountRuntime(container, { clock, theme, scheme, custom = false }) {
   const doc = container.ownerDocument;
   const win = doc.defaultView;
   const frame = doc.createElement("iframe");
@@ -57,7 +57,8 @@ export function mountRuntime(container, { clock, theme, scheme }) {
     "load",
     () => {
       if (disposed) return;
-      post({ type: "motion.mount", clock, theme, scheme });
+      const mount = { type: "motion.mount", clock, theme, scheme };
+      post(custom ? { ...mount, custom: true } : mount);
       for (const message of queue) post(message);
       queue = null;
     },
@@ -77,6 +78,7 @@ export function mountRuntime(container, { clock, theme, scheme }) {
       send("tick", { ms }, null, (result) => (result.report === null ? reported(result) : null)),
     probe: () => command("probe", {}),
     scheme: (name) => send("scheme", { scheme: name }, null, () => null),
+    tables: (pieces) => send("tables", { pieces }, null, (result) => result),
     onCheckpoint(callback) {
       callbacks.push(callback);
     },

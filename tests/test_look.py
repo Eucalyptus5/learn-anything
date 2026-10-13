@@ -11,7 +11,8 @@ import pytest
 from pydantic import ValidationError
 
 from tests.motion_fakes import CARDS, FAKE_CHILD, TINY, canned_look, report
-from tests.test_client_visuals import HOST_POLICY, host_policy
+from tests.test_check import CODE, CUSTOM_SCENE
+from tests.test_client_visuals import HOST_POLICY, POLICY_META, VISUALS
 from tests.test_report import AX, F
 from tutor.motion import look as look_module
 from tutor.motion.check import compile_scene
@@ -40,6 +41,7 @@ from tutor.signaling import CLIENT_ROOT
 SAMPLES = LookSamples(motion=3, variants=[])
 BLOCKED = [sys.executable, "-c", "import os\nread, _ = os.pipe()\nos.read(read, 1)"]
 LOOK_PAGE = CLIENT_ROOT / "look.html"
+STAGE_PAGE = CLIENT_ROOT / "motion" / "page.mjs"
 LOOK_SOURCE = Path(look_module.__file__)
 OUTER_BOUND_S = 30.0
 # macOS adds the first to every process, and a Python child coerces the C locale by setting the
@@ -55,6 +57,14 @@ def tiny() -> SceneData:
     return scene
 
 
+def wave() -> SceneData:
+    script = parse_script(CUSTOM_SCENE)
+    assert isinstance(script, Script), script
+    scene, problems = compile_scene(script, CARDS.with_custom(), THEME)
+    assert scene is not None, problems
+    return scene
+
+
 def config(tmp_path: Path, timeout_s: float = 30.0) -> LookConfig:
     return LookConfig(chrome="/nonexistent/chrome", timeout_s=timeout_s, out=tmp_path / "look")
 
@@ -66,9 +76,10 @@ def child(tmp_path: Path, result: LookResult | str, exit_code: int = 0) -> list[
 
 
 class FakePage:
-    def __init__(self, scene: SceneData, broken_at: str = "") -> None:
+    def __init__(self, scene: SceneData, broken_at: str = "", tables: object = None) -> None:
         self.scene = scene.model_dump(mode="json")
         self.broken_at = broken_at
+        self.tables = tables
         self.calls: list[tuple[str, tuple[object, ...]]] = []
         self.shots: list[Path] = []
 
@@ -78,6 +89,8 @@ class FakePage:
             assert args == (self.scene,)
         if name == self.broken_at:
             return {"nonsense": True}
+        if name == "tables":
+            return self.tables
         step = args[0] if name in ("play", "show") else 0
         assert isinstance(step, int)
         end = report(step, {"ax": AX, "f": F}).model_dump(mode="json")
@@ -268,6 +281,76 @@ async def test_a_malformed_report_stops_the_plan_with_an_error(tmp_path: Path) -
     assert "malformed" in result.errors[0]
 
 
+STROKE = {"kind": "stroke", "role": "primary", "points": [[0, 0], [4, 1]]}
+WAVE_TABLE = {"dials": ["t", "a"], "grid": [[0.0, 1.0], [0.0, 2.0]], "frames": [[STROKE]] * 4}
+
+
+async def test_a_custom_scene_builds_its_tables_first_and_plays_with_them(tmp_path: Path) -> None:
+    scene = wave()
+    piece = scene.custom[0]
+    table = CustomTable.model_validate(WAVE_TABLE)
+    tabled = scene.model_copy(update={"custom": [piece.model_copy(update={"table": table})]})
+    answer = {"tables": {"wave": WAVE_TABLE}, "failures": {}}
+    page = FakePage(tabled, tables=answer)
+
+    result = await run_plan(page, scene, SAMPLES, tmp_path / "shots")
+
+    assert page.calls[0] == (
+        "tables",
+        (
+            [
+                {
+                    "name": "wave",
+                    "reads": ["t", "a"],
+                    "ranges": {"t": [0.0, 1.0], "a": [0.0, 2.0]},
+                    "size": [4.0, 2.0],
+                    "code": CODE,
+                }
+            ],
+        ),
+    )
+    assert [name for name, _ in page.calls[1:3]] == ["load", "play"]
+    assert result.tables == {"wave": table}
+    assert result.errors == []
+    assert result.opening is not None
+
+
+async def test_a_custom_piece_that_builds_no_table_is_an_error(tmp_path: Path) -> None:
+    scene = wave()
+    page = FakePage(scene, tables={"tables": {}, "failures": {"wave": "time"}})
+
+    result = await run_plan(page, scene, SAMPLES, tmp_path / "shots")
+
+    assert result.tables == {}
+    assert any("wave" in error and "time" in error for error in result.errors), result.errors
+    assert page.calls[0][0] == "tables"
+
+
+async def test_a_malformed_tables_answer_stops_the_plan_with_an_error(tmp_path: Path) -> None:
+    scene = wave()
+    for answer in (
+        None,
+        {"error": "disposed"},
+        {"tables": {"wave": {"dials": []}}, "failures": {}},
+    ):
+        page = FakePage(scene, tables=answer)
+
+        result = await run_plan(page, scene, SAMPLES, tmp_path / "shots")
+
+        assert [name for name, _ in page.calls] == ["tables"], answer
+        assert "tables" in result.errors[0], result.errors
+        assert result.tables == {}
+
+
+async def test_a_scene_without_a_custom_piece_builds_no_tables(tmp_path: Path) -> None:
+    scene = tiny()
+    page = FakePage(scene)
+
+    await run_plan(page, scene, SAMPLES, tmp_path / "shots")
+
+    assert "tables" not in [name for name, _ in page.calls]
+
+
 async def test_look_text_is_descriptions_and_findings_and_never_a_path(tmp_path: Path) -> None:
     scene = tiny()
     result = await run_plan(FakePage(scene), scene, SAMPLES, tmp_path / "shots")
@@ -302,6 +385,8 @@ def test_the_child_log_carries_the_lines_the_escape_probe_reads() -> None:
     for line in [
         '"look.fetch.failed url=%s"',
         '"look.worker.request url=%s method=%s"',
+        '"look.fetch.unavailable url=%s"',
+        '"look.worker.blocked url=%s reason=%s"',
         'getLogger("look.serve")',
         '"%(name)s %(message)s"',
     ]:
@@ -331,11 +416,15 @@ async def pipe_pair() -> tuple[Cdp, FakeChrome]:
     return cdp, FakeChrome(asked, event_write)
 
 
-def attached(session: str, kind: str) -> dict[str, object]:
+def attached(session: str, kind: str, url: str = "") -> dict[str, object]:
     return {
         "method": "Target.attachedToTarget",
         "sessionId": "page",
-        "params": {"sessionId": session, "targetInfo": {"type": kind}, "waitingForDebugger": True},
+        "params": {
+            "sessionId": session,
+            "targetInfo": {"type": kind, "url": url},
+            "waitingForDebugger": True,
+        },
     }
 
 
@@ -377,7 +466,7 @@ async def test_a_paused_worker_request_is_failed_and_logged(
             {
                 "method": "Network.requestWillBeSent",
                 "sessionId": "w1",
-                "params": {"request": {"url": url, "method": "GET"}},
+                "params": {"requestId": "n1", "request": {"url": url, "method": "GET"}},
             }
         )
         chrome.tell(
@@ -402,13 +491,113 @@ async def test_a_paused_worker_request_is_failed_and_logged(
     os.close(chrome.event_write)
 
 
+async def test_a_worker_request_the_browser_blocks_is_logged_with_its_reason(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    cdp, chrome = await pipe_pair()
+    blocked = "http://203.0.113.1/x.mjs"
+    unreachable = "http://127.0.0.1:43117/motion/state.mjs"
+    async with asyncio.timeout(OUTER_BOUND_S):
+        chrome.tell(attached("w1", "worker"))
+        for _ in range(4):
+            chrome.tell({"id": (await chrome.next())["id"], "result": {}})
+        for request, url in [("r1", blocked), ("r2", unreachable)]:
+            chrome.tell(
+                {
+                    "method": "Network.requestWillBeSent",
+                    "sessionId": "w1",
+                    "params": {"requestId": request, "request": {"url": url, "method": "GET"}},
+                }
+            )
+        for request, failure in [
+            ("r1", {"errorText": "", "blockedReason": "csp"}),
+            ("r2", {"errorText": "net::ERR_CONNECTION_REFUSED"}),
+        ]:
+            chrome.tell(
+                {
+                    "method": "Network.loadingFailed",
+                    "sessionId": "w1",
+                    "params": {"requestId": request, **failure},
+                }
+            )
+        later = asyncio.create_task(cdp.send("Browser.getVersion"))
+        chrome.tell({"id": (await chrome.next())["id"], "result": {}})
+        await later
+
+    assert f"look.worker.blocked url={blocked} reason=csp" in caplog.text
+    assert caplog.text.count("look.worker.blocked") == 1
+    os.close(chrome.event_write)
+
+
 GONE = "Session with given id not found."
+
+
+async def test_a_worker_that_refuses_interception_is_logged_and_still_resumed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    cdp, chrome = await pipe_pair()
+    url = "blob:http://127.0.0.1:43117/5f0c"
+    async with asyncio.timeout(OUTER_BOUND_S):
+        chrome.tell(attached("w1", "worker", url))
+        seen = []
+        for _ in range(4):
+            asked = await chrome.next()
+            seen.append((asked["method"], asked.get("sessionId")))
+            if asked["method"] == "Fetch.enable":
+                refused = {"code": -32601, "message": "'Fetch.enable' wasn't found"}
+                chrome.tell({"id": asked["id"], "error": refused})
+            else:
+                chrome.tell({"id": asked["id"], "result": {}})
+        later = asyncio.create_task(cdp.send("Browser.getVersion"))
+        chrome.tell({"id": (await chrome.next())["id"], "result": {}})
+        await later
+
+    assert seen == [
+        ("Network.enable", "w1"),
+        ("Fetch.enable", "w1"),
+        ("Target.setAutoAttach", "w1"),
+        ("Runtime.runIfWaitingForDebugger", "w1"),
+    ]
+    assert caplog.text.count("look.fetch.unavailable") == 1
+    assert f"look.fetch.unavailable url={url}" in caplog.text
+    assert cdp.errors == []
+    os.close(chrome.event_write)
+
+
+async def test_a_stage_frame_auto_attaches_its_workers_without_interception() -> None:
+    cdp, chrome = await pipe_pair()
+    async with asyncio.timeout(OUTER_BOUND_S):
+        chrome.tell(attached("f1", "iframe"))
+        seen = []
+        for _ in range(2):
+            asked = await chrome.next()
+            seen.append((asked["method"], asked.get("sessionId"), asked["params"]))
+            chrome.tell({"id": asked["id"], "result": {}})
+        later = asyncio.create_task(cdp.send("Browser.getVersion"))
+        chrome.tell({"id": (await chrome.next())["id"], "result": {}})
+        await later
+
+    assert seen == [
+        (
+            "Target.setAutoAttach",
+            "f1",
+            {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True},
+        ),
+        ("Runtime.runIfWaitingForDebugger", "f1", {}),
+    ]
+    assert cdp.errors == []
+    os.close(chrome.event_write)
 
 
 async def resumed_then_refused(detach: bool) -> list[str]:
     cdp, chrome = await pipe_pair()
     async with asyncio.timeout(OUTER_BOUND_S):
         chrome.tell(attached("f1", "iframe"))
+        attaching = await chrome.next()
+        assert (attaching["method"], attaching["sessionId"]) == ("Target.setAutoAttach", "f1")
+        chrome.tell({"id": attaching["id"], "result": {}})
         resuming = await chrome.next()
         if detach:
             chrome.tell(
@@ -515,13 +704,30 @@ def test_the_look_page_fills_the_viewport_only_on_a_live_clock() -> None:
     assert "container.dataset.clock = clock;" in text
 
 
-def test_the_look_page_policy_is_the_host_policy_with_connect_none() -> None:
+def test_the_look_page_policy_is_the_host_policy_with_connect_none_and_blob_workers() -> None:
     text = LOOK_PAGE.read_text()
     first = re.search(r"<meta[^>]*>", text)
+    metas = POLICY_META.findall(text)
 
     assert first is not None
     assert first.group(0).startswith('<meta http-equiv="Content-Security-Policy"')
-    assert host_policy(text) == HOST_POLICY | {"connect-src": ["'none'"]}
+    assert len(metas) == 1
+    directives = [part.split() for part in metas[0].split(";") if part.strip()]
+    policy = {name: sources for name, *sources in directives}
+    assert len(policy) == len(directives)
+    assert policy == HOST_POLICY | {"connect-src": ["'none'"], "worker-src": ["blob:"]}
+
+
+def test_only_the_look_page_mounts_a_custom_stage_and_the_stage_never_imports_dynamically() -> None:
+    text = LOOK_PAGE.read_text()
+    mounts = re.findall(r"mountRuntime\(container, \{([^}]*)\}\)", text)
+
+    assert len(mounts) == 2
+    assert all("custom: true" in each for each in mounts), mounts
+    assert "tables: (pieces) => runtime.tables(pieces)" in text
+    assert "import(" not in STAGE_PAGE.read_text()
+    assert 'import { admitTable } from "./custom.mjs";' in STAGE_PAGE.read_text()
+    assert "custom" not in VISUALS.read_text()
 
 
 def test_the_look_page_mounts_through_the_host_api_and_nothing_else() -> None:

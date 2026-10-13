@@ -4,6 +4,8 @@ const SCENE_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const CLOCKS = ["live", "manual"];
 const SCHEMES = ["light", "dark"];
 const MOUNT_KEYS = ["type", "clock", "theme", "scheme"];
+const PIECE_KEYS = ["name", "reads", "ranges", "size", "code"];
+const PIECES_MAX = 1;
 const COMMAND_KEYS = ["type", "id", "op", "args", "stamp"];
 const STAMP_KEYS = ["epoch", "scene_id", "revision"];
 const DRAWN_MAX = 16;
@@ -106,6 +108,32 @@ const OPS = {
     keyed(args, ["scheme"]) && SCHEMES.includes(args.scheme) && stamp === null,
 };
 
+function pair(value, accepts) {
+  return Array.isArray(value) && value.length === 2 && value.every(accepts);
+}
+
+function ranged(value) {
+  return pair(value, finite) && value[0] < value[1];
+}
+
+function piece(value, cap) {
+  return (
+    keyed(value, PIECE_KEYS) &&
+    named(value.name) &&
+    Array.isArray(value.reads) &&
+    value.reads.length >= 1 &&
+    value.reads.length <= 2 &&
+    value.reads.every(named) &&
+    new Set(value.reads).size === value.reads.length &&
+    keyed(value.ranges, value.reads) &&
+    value.reads.every((dial) => ranged(value.ranges[dial])) &&
+    pair(value.size, (side) => finite(side) && side > 0) &&
+    typeof value.code === "string" &&
+    value.code.length >= 1 &&
+    value.code.length <= cap
+  );
+}
+
 function stamped(stamp) {
   if (stamp === null) return true;
   return (
@@ -128,16 +156,21 @@ function valid({ op, args, stamp }) {
 
 function mountable(data) {
   return (
-    keyed(data, MOUNT_KEYS) &&
+    keyed(data, MOUNT_KEYS, ["custom"]) &&
     CLOCKS.includes(data.clock) &&
     plain(data.theme) &&
-    SCHEMES.includes(data.scheme)
+    SCHEMES.includes(data.scheme) &&
+    (!Object.hasOwn(data, "custom") ||
+      (data.custom === true &&
+        plain(data.theme.custom) &&
+        positive(data.theme.custom.max_code_chars)))
   );
 }
 
 export function start(win, build) {
   let runtime = null;
   let held = null;
+  let cap = null;
 
   function post(message) {
     win.parent.postMessage(message, "*");
@@ -151,13 +184,36 @@ export function start(win, build) {
 
   function mount(data) {
     if (runtime !== null || !mountable(data)) return;
-    runtime = build({ clock: data.clock, theme: data.theme, scheme: data.scheme });
+    const custom = data.custom === true ? { custom: true } : {};
+    if (data.custom === true) cap = data.theme.custom.max_code_chars;
+    runtime = build({ clock: data.clock, theme: data.theme, scheme: data.scheme, ...custom });
     runtime.onCheckpoint(checkpointed);
+  }
+
+  function tabled({ args, stamp }) {
+    return (
+      cap !== null &&
+      stamp === null &&
+      keyed(args, ["pieces"]) &&
+      Array.isArray(args.pieces) &&
+      args.pieces.length <= PIECES_MAX &&
+      args.pieces.every((each) => piece(each, cap))
+    );
+  }
+
+  function tables(id, args) {
+    const failures = Object.fromEntries(args.pieces.map(({ name }) => [name, "crash"]));
+    Promise.resolve(runtime.command("tables", args, null)).then(
+      (result) => post({ type: "motion.result", id, result }),
+      () => post({ type: "motion.result", id, result: { tables: {}, failures } }),
+    );
   }
 
   function command(data) {
     if (!positive(data.id)) return;
-    const accepted = runtime !== null && keyed(data, COMMAND_KEYS) && valid(data);
+    const shaped = runtime !== null && keyed(data, COMMAND_KEYS);
+    if (shaped && data.op === "tables" && tabled(data)) return tables(data.id, data.args);
+    const accepted = shaped && valid(data);
     held = [];
     const result = accepted ? runtime.command(data.op, data.args, data.stamp) : INVALID;
     const after = held;

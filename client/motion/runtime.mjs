@@ -211,6 +211,7 @@ export function createRuntime({
       scope: scoped(scene),
       boxes: layout.objects.map((object) => [object.name, object.box]),
       ghosts: scene === null ? {} : scene.ghosts,
+      custom: data.custom ?? [],
       kit,
       blocks,
     });
@@ -403,6 +404,10 @@ export function createRuntime({
     if (!result.ok) return dropped("invalid");
     const objects = Object.values(result.objects);
     if (objects.some((object) => !Object.hasOwn(blocks, object.kind))) return dropped("invalid");
+    const tabled = (result.data.custom ?? []).filter((piece) => plain(piece.table));
+    const untabled = (object) =>
+      object.kind === "custom" && !tabled.some((piece) => piece.name === object.name);
+    if (objects.some(untabled)) return dropped("invalid");
     const typed = objects.flatMap((object) => {
       if (object.kind === "math") return [glyphs.get(object.settings.value.tree)];
       const text = object.kind === "label" ? object.settings.value : object.settings.label;

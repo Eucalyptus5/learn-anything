@@ -8,6 +8,19 @@ const RESULT = { outcome: "fired", reason: null, position: { scene_id: null, ver
 const INVALID = { outcome: "dropped", reason: "invalid", position: null, report: null };
 const MOUNT = { type: "motion.mount", clock: "manual", theme: { roles: ["primary"] }, scheme: "light" };
 const SET_CHECKPOINT = { scene_id: null, version: 0, step: 1, revision: 2 };
+const CUSTOM_THEME = { roles: ["primary"], custom: { max_code_chars: 40 } };
+const CUSTOM_MOUNT = { ...MOUNT, theme: CUSTOM_THEME, custom: true };
+const PIECE = {
+  name: "wave",
+  reads: ["t", "a"],
+  ranges: { t: [0, 1], a: [0, 2] },
+  size: [4, 2],
+  code: "(d) => []",
+};
+const BUILT = {
+  tables: { wave: { dials: ["a"], grid: [[0, 1]], frames: [[], []] } },
+  failures: {},
+};
 
 function fakeWindow() {
   const listeners = [];
@@ -29,7 +42,7 @@ function fakeWindow() {
   };
 }
 
-function fakeRuntime() {
+function fakeRuntime(tables) {
   const calls = [];
   const callbacks = [];
   const emit = (checkpoint) => {
@@ -39,6 +52,7 @@ function fakeRuntime() {
     calls,
     command(op, args, stamp) {
       calls.push([op, args, stamp]);
+      if (op === "tables") return tables();
       if (op === "set") emit(SET_CHECKPOINT);
       return RESULT;
     },
@@ -49,9 +63,9 @@ function fakeRuntime() {
   };
 }
 
-function started({ mount = MOUNT } = {}) {
+function started({ mount = MOUNT, tables = () => Promise.resolve(BUILT) } = {}) {
   const win = fakeWindow();
-  const runtime = fakeRuntime();
+  const runtime = fakeRuntime(tables);
   const built = [];
   start(win, (options) => {
     built.push(options);
@@ -67,6 +81,18 @@ function command(op, args, stamp = STAMP, id = 7) {
 
 function from(win, data) {
   win.dispatch({ source: win.parent, data });
+}
+
+function flush() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+function deferred() {
+  let settle;
+  const promise = new Promise((resolve, reject) => {
+    settle = { resolve, reject };
+  });
+  return { promise, ...settle };
 }
 
 test("the frame registers exactly one message listener", () => {
@@ -240,5 +266,145 @@ test("a settled checkpoint is posted to the parent and nowhere else", () => {
   runtime.settle(checkpoint);
   assert.deepEqual(win.posted, [
     { message: { type: "motion.checkpoint", checkpoint }, origin: "*" },
+  ]);
+});
+
+test("the mount accepts an optional custom: true and passes it to build", () => {
+  const { built } = started({ mount: CUSTOM_MOUNT });
+  assert.deepEqual(built, [
+    { clock: "manual", theme: CUSTOM_THEME, scheme: "light", custom: true },
+  ]);
+  const malformed = [
+    { ...CUSTOM_MOUNT, custom: false },
+    { ...CUSTOM_MOUNT, custom: "true" },
+    { ...CUSTOM_MOUNT, custom: 1 },
+    { ...CUSTOM_MOUNT, theme: MOUNT.theme },
+    { ...CUSTOM_MOUNT, theme: { ...CUSTOM_THEME, custom: { max_code_chars: 0 } } },
+  ];
+  for (const mount of malformed) {
+    assert.deepEqual(started({ mount }).built, [], JSON.stringify(mount));
+  }
+});
+
+test("tables is invalid unless the frame was mounted with custom: true", async () => {
+  const { win, runtime } = started();
+  from(win, command("tables", { pieces: [PIECE] }, null));
+  await flush();
+  assert.deepEqual(runtime.calls, []);
+  assert.deepEqual(win.posted, [
+    { message: { type: "motion.result", id: 7, result: INVALID }, origin: "*" },
+  ]);
+});
+
+test("tables on a custom mount runs with valid pieces and refuses malformed ones", async () => {
+  const valid = [[], [PIECE], [{ ...PIECE, reads: ["a"], ranges: { a: [-1, 1] } }]];
+  for (const pieces of valid) {
+    const { win, runtime } = started({ mount: CUSTOM_MOUNT });
+    from(win, command("tables", { pieces }, null));
+    await flush();
+    assert.deepEqual(runtime.calls, [["tables", { pieces }, null]], JSON.stringify(pieces));
+    assert.deepEqual(win.posted, [
+      { message: { type: "motion.result", id: 7, result: BUILT }, origin: "*" },
+    ]);
+  }
+  const without = (key) => Object.fromEntries(Object.entries(PIECE).filter(([k]) => k !== key));
+  const malformed = [
+    command("tables", { pieces: [PIECE] }),
+    command("tables", { pieces: [PIECE], extra: 1 }, null),
+    command("tables", {}, null),
+    command("tables", { pieces: PIECE }, null),
+    command("tables", { pieces: [PIECE, { ...PIECE, name: "wave2" }] }, null),
+    ...[
+      { ...PIECE, extra: 1 },
+      without("code"),
+      without("ranges"),
+      null,
+      [],
+      { ...PIECE, name: "no spaces" },
+      { ...PIECE, name: 7 },
+      { ...PIECE, reads: [] },
+      { ...PIECE, reads: ["t", "a", "b"], ranges: { t: [0, 1], a: [0, 2], b: [0, 1] } },
+      { ...PIECE, reads: ["t", 3] },
+      { ...PIECE, reads: "t" },
+      { ...PIECE, reads: ["t", "t"], ranges: { t: [0, 1] } },
+      { ...PIECE, ranges: { t: [0, 1] } },
+      { ...PIECE, ranges: { t: [0, 1], a: [0, 2], b: [0, 1] } },
+      { ...PIECE, ranges: { t: [1, 1], a: [0, 2] } },
+      { ...PIECE, ranges: { t: [2, 1], a: [0, 2] } },
+      { ...PIECE, ranges: { t: [0, Infinity], a: [0, 2] } },
+      { ...PIECE, ranges: { t: [0, NaN], a: [0, 2] } },
+      { ...PIECE, ranges: { t: [0, 1, 2], a: [0, 2] } },
+      { ...PIECE, ranges: { t: ["0", 1], a: [0, 2] } },
+      { ...PIECE, size: [4] },
+      { ...PIECE, size: [4, 0] },
+      { ...PIECE, size: [-4, 2] },
+      { ...PIECE, size: [4, Infinity] },
+      { ...PIECE, size: [4, 2, 1] },
+      { ...PIECE, code: "" },
+      { ...PIECE, code: "x".repeat(41) },
+      { ...PIECE, code: 7 },
+    ].map((piece) => command("tables", { pieces: [piece] }, null)),
+  ];
+  for (const message of malformed) {
+    const { win, runtime } = started({ mount: CUSTOM_MOUNT });
+    from(win, message);
+    await flush();
+    assert.deepEqual(runtime.calls, [], JSON.stringify(message));
+    assert.deepEqual(
+      win.posted,
+      [{ message: { type: "motion.result", id: 7, result: INVALID }, origin: "*" }],
+      JSON.stringify(message),
+    );
+  }
+  const longest = { ...PIECE, code: "x".repeat(40) };
+  const { win, runtime } = started({ mount: CUSTOM_MOUNT });
+  from(win, command("tables", { pieces: [longest] }, null));
+  assert.deepEqual(runtime.calls, [["tables", { pieces: [longest] }, null]]);
+  await flush();
+  assert.equal(win.posted.length, 1);
+});
+
+test("tables is answered once after its promise settles; other ops answer at once", async () => {
+  const pending = deferred();
+  const { win, runtime } = started({ mount: CUSTOM_MOUNT, tables: () => pending.promise });
+  from(win, command("tables", { pieces: [PIECE] }, null, 3));
+  from(win, command("set", { dial: "lr", value: 0.5 }, STAMP, 4));
+  assert.deepEqual(
+    win.posted.map(({ message }) => [message.type, message.id ?? null]),
+    [
+      ["motion.result", 4],
+      ["motion.checkpoint", null],
+    ],
+  );
+  await flush();
+  assert.equal(win.posted.length, 2);
+  pending.resolve(BUILT);
+  await flush();
+  pending.resolve({ tables: {}, failures: {} });
+  await flush();
+  assert.deepEqual(win.posted.slice(2), [
+    { message: { type: "motion.result", id: 3, result: BUILT }, origin: "*" },
+  ]);
+  assert.deepEqual(
+    runtime.calls.map(([op]) => op),
+    ["tables", "set"],
+  );
+});
+
+test("a rejected tables is answered with a crash for each piece", async () => {
+  const pending = deferred();
+  const { win } = started({ mount: CUSTOM_MOUNT, tables: () => pending.promise });
+  from(win, command("tables", { pieces: [PIECE] }, null));
+  pending.reject(new Error("the worker would not start"));
+  await flush();
+  assert.deepEqual(win.posted, [
+    {
+      message: {
+        type: "motion.result",
+        id: 7,
+        result: { tables: {}, failures: { wave: "crash" } },
+      },
+      origin: "*",
+    },
   ]);
 });

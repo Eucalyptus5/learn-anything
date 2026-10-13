@@ -1,5 +1,5 @@
 <!doctype html>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; img-src 'self' data:; font-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; worker-src blob:; img-src 'self' data:; font-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
 <meta charset="utf-8">
 <title>look</title>
 <style>
@@ -51,13 +51,13 @@ function mount(table, mode = "manual") {
   theme = table;
   clock = mode;
   container.dataset.clock = clock;
-  runtime = mountRuntime(container, { clock, theme, scheme: "light" });
+  runtime = mountRuntime(container, { clock, theme, scheme: "light", custom: true });
   return null;
 }
 
 async function load(scene) {
   await runtime.dispose();
-  runtime = mountRuntime(container, { clock, theme, scheme: "light" });
+  runtime = mountRuntime(container, { clock, theme, scheme: "light", custom: true });
   return command("load", { scene: { scene_id: "look", version: 1, data: scene } });
 }
 
@@ -82,5 +82,5 @@ async function show(n, variant) {
   return failed ?? (await settled(n, 1)).end;
 }
 
-window.look = { mount, load, play, show };
+window.look = { mount, load, play, show, tables: (pieces) => runtime.tables(pieces) };
 </script>

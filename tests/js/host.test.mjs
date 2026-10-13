@@ -282,6 +282,29 @@ test("dispose removes the frame and its listener and answers every pending comma
   assert.deepEqual(await runtime.command("show", { step: 1 }), { error: "disposed" });
 });
 
+test("a custom mount puts custom: true in the mount message", () => {
+  const { frame } = mounted({ ...OPTIONS, custom: true });
+  frame.fire("load");
+  assert.deepEqual(messages(frame), [{ ...MOUNT, custom: true }]);
+});
+
+test("tables posts the tables op unstamped and resolves to its tables and failures", async () => {
+  const { frame, runtime, win } = mounted({ ...OPTIONS, custom: true });
+  frame.fire("load");
+  const pieces = [{ name: "wave", reads: ["a"], ranges: { a: [0, 2] }, size: [4, 2], code: "x" }];
+  const asked = runtime.tables(pieces);
+  assert.deepEqual(messages(frame)[1], {
+    type: "motion.command",
+    id: 1,
+    op: "tables",
+    args: { pieces },
+    stamp: null,
+  });
+  const result = { tables: {}, failures: { wave: "time" } };
+  answer(win, frame, 1, result);
+  assert.deepEqual(await asked, result);
+});
+
 test("host.mjs and its imports touch no browser global at import", () => {
   const names = ["window", "document", "devicePixelRatio", "MathJax", "requestAnimationFrame"];
   const host = new URL("../../client/motion/host.mjs", import.meta.url).href;

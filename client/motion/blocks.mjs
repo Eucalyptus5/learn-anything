@@ -1,4 +1,5 @@
 import { DESCENT } from "./descent.mjs";
+import { PIECES } from "./piece.mjs";
 import { radius } from "./primitives.mjs";
 import { STRUCTURES } from "./structures.mjs";
 import { SYSTEMS } from "./systems.mjs";
@@ -6,7 +7,7 @@ import { SYSTEMS } from "./systems.mjs";
 const GHOST = 0.35;
 const GHOSTED = ".ghost";
 
-export const BLOCKS = { ...DESCENT, ...STRUCTURES, ...SYSTEMS };
+export const BLOCKS = { ...DESCENT, ...STRUCTURES, ...SYSTEMS, ...PIECES };
 
 function heavier(width, theme) {
   const order = Object.keys(theme.widths).sort((a, b) => theme.widths[a] - theme.widths[b]);
@@ -90,11 +91,21 @@ export function ghostSources(data) {
   return sources;
 }
 
-export function drawObjects({ objects, values, traces, scope, boxes, ghosts, kit, blocks }) {
+export function drawObjects({
+  objects,
+  values,
+  traces,
+  scope,
+  boxes,
+  ghosts,
+  custom,
+  kit,
+  blocks,
+}) {
   const named = new Map(objects.map((object) => [object.name, object]));
   const placed = new Map(boxes);
   const positions = { axes: {}, points: {}, segments: {}, curves: {} };
-  const shared = { ...kit, values, traces, objects: named, boxes: placed, positions };
+  const shared = { ...kit, values, traces, objects: named, boxes: placed, positions, custom };
   const bound = bind(objects, scope(values), shared, blocks);
   if (Object.hasOwn(bound, "error")) return bound;
   const records = [];

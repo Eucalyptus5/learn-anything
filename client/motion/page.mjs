@@ -1,4 +1,5 @@
 import { liveClock, manualClock } from "./clock.mjs";
+import { admitTable } from "./custom.mjs";
 import { start } from "./frame.mjs";
 import { createLabelSolver } from "./labels.mjs";
 import { librariesFrom, mathjaxConfig } from "./libs.mjs";
@@ -54,7 +55,29 @@ for (const mathml of WARM) await window.MathJax.mathml2svgPromise(mathml);
 const libs = librariesFrom(window);
 if (Object.hasOwn(libs, "error")) throw new Error(`${libs.error} is not on the page`);
 
-function build({ clock, theme, scheme }) {
+function spawn(text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
+  const worker = new Worker(url);
+  URL.revokeObjectURL(url);
+  return worker;
+}
+
+const timers = {
+  setTimeout: (callback, ms) => window.setTimeout(callback, ms),
+  clearTimeout: (handle) => window.clearTimeout(handle),
+};
+
+async function tables(pieces, theme) {
+  const built = { tables: {}, failures: {} };
+  for (const piece of pieces) {
+    const result = await admitTable(piece, { spawn, theme, timers });
+    if (result.ok) built.tables[piece.name] = result.table;
+    else built.failures[piece.name] = result.reason;
+  }
+  return built;
+}
+
+function build({ clock, theme, scheme, custom = false }) {
   const canvas = document.createElement("canvas");
   Object.assign(canvas.style, {
     display: "block",
@@ -79,7 +102,7 @@ function build({ clock, theme, scheme }) {
   new ResizeObserver(() => {
     if (fitted()) surface.present();
   }).observe(canvas);
-  return createRuntime({
+  const runtime = createRuntime({
     surface,
     clock: clock === "live" ? liveClock(window) : manualClock(),
     typeset: createTypeset(libs.mathjax),
@@ -87,6 +110,12 @@ function build({ clock, theme, scheme }) {
     labels: createLabelSolver({ theme }),
     libs,
   });
+  if (!custom) return runtime;
+  return {
+    ...runtime,
+    command: (op, args, stamp) =>
+      op === "tables" ? tables(args.pieces, theme) : runtime.command(op, args, stamp),
+  };
 }
 
 start(window, build);

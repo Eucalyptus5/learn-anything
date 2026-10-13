@@ -3,7 +3,7 @@ import { groups, matchTerms } from "./terms.mjs";
 const SWELL = 0.15;
 
 export const APPLIES = {
-  draw: ["axes", "plot", "tangent", "graph", "queue", "containers", "flow"],
+  draw: ["axes", "plot", "tangent", "graph", "queue", "containers", "flow", "custom"],
   write: ["math", "label"],
   pop: ["point"],
   highlight: [

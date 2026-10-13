@@ -120,6 +120,11 @@ class LookResult(_Model):
     tables: dict[str, CustomTable] = Field(default_factory=dict)
 
 
+class _Tables(_Model):
+    tables: dict[str, CustomTable]
+    failures: dict[str, Error]
+
+
 class LookRequest(_Model):
     scene: SceneData
     samples: LookSamples
@@ -257,14 +262,47 @@ async def _played(page: LookPage, n: int, count: int) -> tuple[list[LayoutReport
     return played, _checked(raw.get("end"), "play", n)
 
 
+async def _tables(page: LookPage, scene: SceneData) -> tuple[dict[str, CustomTable], list[str]]:
+    dials = {dial.name: dial for dial in scene.dials}
+    pieces = [
+        {
+            "name": piece.name,
+            "reads": piece.reads,
+            "ranges": {name: [dials[name].low, dials[name].high] for name in piece.reads},
+            "size": list(piece.size),
+            "code": piece.code,
+        }
+        for piece in scene.custom
+    ]
+    try:
+        answer = _Tables.model_validate(await page.call("tables", pieces))
+    except ValidationError as error:
+        raise RuntimeError(
+            f"the runtime sent a malformed tables answer: {error.errors()[0]['msg']}"
+        ) from None
+    failures = [
+        f"the custom piece {name} built no table: {reason}"[:ERROR_MAX_CHARS]
+        for name, reason in answer.failures.items()
+    ]
+    return answer.tables, failures
+
+
 async def run_plan(
     page: LookPage, scene: SceneData, samples: LookSamples, shots: Path
 ) -> LookResult:
     start = time.perf_counter()
-    data = scene.model_dump(mode="json")
     steps = range(1, len(scene.steps) + 1)
     result = LookResult(opening=None, steps=[], restore=[], variants=[], errors=[], ms=0)
     try:
+        if scene.custom:
+            result.tables, failures = await _tables(page, scene)
+            result.errors.extend(failures)
+            pieces = [
+                piece.model_copy(update={"table": result.tables.get(piece.name)})
+                for piece in scene.custom
+            ]
+            scene = scene.model_copy(update={"custom": pieces})
+        data = scene.model_dump(mode="json")
         result.opening = _checked(await page.call("load", data), "load", 0)
         for n in steps:
             played, end = await _played(page, n, samples.motion)
@@ -334,6 +372,7 @@ class Cdp:
         self._next = 0
         self._calls: dict[int, tuple[str, asyncio.Future[dict[str, Any]]]] = {}
         self._workers: set[str] = set()
+        self._requests: dict[tuple[str, str], str] = {}
         self._detached: set[str] = set()
         self._tasks: set[asyncio.Task[None]] = set()
         self._closed = False
@@ -407,7 +446,12 @@ class Cdp:
             self._spawn(self._fail(params, session))
         elif method == "Network.requestWillBeSent" and session in self._workers:
             request = params["request"]
+            self._requests[session, params["requestId"]] = request["url"]
             logger.info("look.worker.request url=%s method=%s", request["url"], request["method"])
+        elif method == "Network.loadingFailed" and session in self._workers:
+            url = self._requests.pop((session, params["requestId"]), None)
+            if params.get("blockedReason"):
+                logger.info("look.worker.blocked url=%s reason=%s", url, params["blockedReason"])
         elif session is None or session != self.page_session:
             return
         elif method == "Page.loadEventFired":
@@ -432,10 +476,17 @@ class Cdp:
     async def _attached(self, params: dict[str, Any]) -> None:
         session = params["sessionId"]
         try:
-            if params["targetInfo"]["type"] in WORKER_TYPES:
+            kind = params["targetInfo"]["type"]
+            if kind in WORKER_TYPES:
                 self._workers.add(session)
                 await self.send("Network.enable", {}, session)
-                await self.send("Fetch.enable", {"patterns": [{"urlPattern": "*"}]}, session)
+                try:
+                    await self.send("Fetch.enable", {"patterns": [{"urlPattern": "*"}]}, session)
+                except RuntimeError:
+                    logger.info("look.fetch.unavailable url=%s", params["targetInfo"].get("url"))
+                await self.send("Target.setAutoAttach", AUTO_ATTACH, session)
+            elif kind == "iframe":
+                # Fetch stays off: the stage frame loads its own /motion/ and /vendor/ scripts.
                 await self.send("Target.setAutoAttach", AUTO_ATTACH, session)
             await self.send("Runtime.runIfWaitingForDebugger", {}, session)
         except RuntimeError:

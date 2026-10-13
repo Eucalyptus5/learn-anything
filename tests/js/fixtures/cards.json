@@ -6,6 +6,9 @@
   "containers": {
    "attach": null
   },
+  "custom": {
+   "attach": null
+  },
   "dial": {
    "attach": null
   },
@@ -52,7 +55,8 @@
     "graph",
     "queue",
     "containers",
-    "flow"
+    "flow",
+    "custom"
    ],
    "extra": "none"
   },
