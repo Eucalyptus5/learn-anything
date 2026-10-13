@@ -376,47 +376,46 @@ async def _build(
             name = call.tool_name or ""
             tools[name] = tools.get(name, 0) + 1
             args = _arguments(name, call.text)
+            answer: str | SceneData | Rejection
             if isinstance(args, str):
-                reply = args
+                answer = args
             elif isinstance(args, DocsArgs):
-                reply = answer_docs(args, catalogue)
+                answer = answer_docs(args, catalogue)
             elif isinstance(args, ScriptArgs) and name == CHECK_TOOL:
-                reply = await answer_check(args, catalogue, theme)
+                answer = await answer_check(args, catalogue, theme)
             elif isinstance(args, ScriptArgs):
-                reply = await answer_look(args, catalogue, theme, settings.look)
+                answer = await answer_look(args, catalogue, theme, settings.look)
             else:
-                result = await _submit(args, previous, settings, catalogue, theme, admit_fn)
-                if isinstance(result, SceneData):
-                    logger.info("builder.tool round=%d tool=%s ms=%d", n, name, _ms(began))
-                    logger.info(
-                        "builder.admitted rounds=%d tokens=%d rejections=%d ms=%d",
-                        n,
-                        spent,
-                        rejections,
-                        _ms(start),
-                    )
-                    return Admitted(
-                        script=args.script,
-                        data=result,
-                        say=args.say,
-                        rounds=n,
-                        tools=tools,
-                        rejections=rejections,
-                        output_tokens=spent,
-                    )
-                rejections += 1
-                logger.info("builder.rejected item=%d count=%d", result.item, rejections)
-                if rejections > 1:
-                    logger.info("builder.tool round=%d tool=%s ms=%d", n, name, _ms(began))
-                    return _failed(
-                        "rejected_twice", f"scene: error: rejected twice: {result.render()}"
-                    )
-                reply = (
-                    f"{result.render()}\nFix it and submit again. "
+                answer = await _submit(args, previous, settings, catalogue, theme, admit_fn)
+                if isinstance(answer, Rejection):
+                    rejections += 1
+                    logger.info("builder.rejected item=%d count=%d", answer.item, rejections)
+            logger.info("builder.tool round=%d tool=%s ms=%d", n, name, _ms(began))
+            if isinstance(answer, SceneData):
+                logger.info(
+                    "builder.admitted rounds=%d tokens=%d rejections=%d ms=%d",
+                    n,
+                    spent,
+                    rejections,
+                    _ms(start),
+                )
+                return Admitted(
+                    script=args.script,
+                    data=answer,
+                    say=args.say,
+                    rounds=n,
+                    tools=tools,
+                    rejections=rejections,
+                    output_tokens=spent,
+                )
+            if isinstance(answer, Rejection) and rejections > 1:
+                return _failed("rejected_twice", f"scene: error: rejected twice: {answer.render()}")
+            if isinstance(answer, Rejection):
+                answer = (
+                    f"{answer.render()}\nFix it and submit again. "
                     "One more rejection ends the build."
                 )
-            replies.append(cut(reply, REPLY_MAX_CHARS))
-            logger.info("builder.tool round=%d tool=%s ms=%d", n, name, _ms(began))
+            replies.append(cut(answer, REPLY_MAX_CHARS))
         exchange = _exchanged(exchange, calls, replies)
         if left <= 0:
             return _failed("budget", f"scene: error: spent the {settings.max_tokens} output tokens")

@@ -1,5 +1,13 @@
-from typing import Any
+import asyncio
+import json
+from collections.abc import AsyncIterator, Sequence
+from pathlib import Path
+from typing import Any, NamedTuple
 
+from tutor.cost import TurnUsage
+from tutor.lesson import Scene, Step
+from tutor.motion.admit import Rejection
+from tutor.motion.builder import BuilderSettings
 from tutor.motion.catalogue import (
     BlockCard,
     Catalogue,
@@ -9,6 +17,8 @@ from tutor.motion.catalogue import (
     PropSpec,
     SettingSpec,
 )
+from tutor.motion.check import compile_scene
+from tutor.motion.language import parse_script
 from tutor.motion.look import (
     LookConfig,
     LookResult,
@@ -25,8 +35,10 @@ from tutor.motion.report import (
     Positions,
     RegionReport,
 )
-from tutor.motion.schema import DialValue, SceneData
+from tutor.motion.schema import DialValue, SceneData, Script
 from tutor.motion.theme import THEME
+from tutor.prompt import TurnPrompt
+from tutor.reasoning import TurnChunk
 
 
 def spec(key: str, kind: str, **extra: Any) -> SettingSpec:
@@ -457,3 +469,127 @@ if text:
     print(text)
 sys.exit(int(sys.argv[2]))
 """
+
+
+SCENE = Scene(
+    id="descent",
+    title="Stepping down the bowl",
+    show="gradient descent on x squared from 2.6 at a rate the learner can turn",
+    steps=[
+        Step(show="the axes and the parabola"),
+        Step(show="the start point and the update rule"),
+        Step(show="the point walking down, one step per iterate"),
+    ],
+)
+
+SAY = ["The axes and the bowl.", "The start point.", "The first step down."]
+MODEL = "muse-spark-1.3-contributor"
+
+
+class Round(NamedTuple):
+    calls: list[tuple[str, str]]
+    tokens: int = 500
+    finish: str = "tool_calls"
+    prose: str = ""
+    hang: bool = False
+
+
+class ScriptedStream:
+    def __init__(
+        self, chunks: list[TurnChunk], finish_reason: str, usage: TurnUsage, hang: bool
+    ) -> None:
+        self._chunks = chunks
+        self._hang = hang
+        self.finish_reason = finish_reason
+        self.usage = usage
+        self.closed = False
+
+    async def __aiter__(self) -> AsyncIterator[TurnChunk]:
+        try:
+            if self._hang:
+                await asyncio.Event().wait()
+            for chunk in self._chunks:
+                yield chunk
+        finally:
+            self.closed = True
+
+
+class ScriptedReasoning:
+    def __init__(self, rounds: list[Round]) -> None:
+        self._rounds = rounds
+        self.prompts: list[TurnPrompt] = []
+        self.max_tokens: list[int | None] = []
+        self.settings: list[tuple[object, ...]] = []
+        self.streams: list[ScriptedStream] = []
+
+    def start_turn(
+        self,
+        prompt: TurnPrompt,
+        tools: Sequence[dict] | None = None,
+        effort: str | None = None,
+        max_tokens: int | None = None,
+        tool_choice: str | None = None,
+        model: str | None = None,
+    ) -> ScriptedStream:
+        n = len(self.prompts) + 1
+        scripted = self._rounds[n - 1]
+        self.prompts.append(prompt)
+        self.max_tokens.append(max_tokens)
+        self.settings.append((tools, effort, tool_choice, model))
+        chunks = [TurnChunk(kind="spoken", text=scripted.prose)] if scripted.prose else []
+        chunks += [
+            TurnChunk(kind="tool_call", text=text, tool_call_id=f"call-{n}-{i}", tool_name=name)
+            for i, (name, text) in enumerate(scripted.calls, start=1)
+        ]
+        usage = TurnUsage(prompt_tokens=1000, completion_tokens=scripted.tokens)
+        stream = ScriptedStream(chunks, scripted.finish, usage, scripted.hang)
+        self.streams.append(stream)
+        return stream
+
+
+class FakeAdmit:
+    def __init__(self, results: list[SceneData | Rejection]) -> None:
+        self._results = list(results)
+        self.calls: list[tuple[Script, list[str], SceneData | None]] = []
+        self.configs: list[LookConfig] = []
+
+    async def __call__(
+        self,
+        script: Script,
+        say: list[str],
+        previous: SceneData | None,
+        *,
+        config: LookConfig,
+        catalogue: object,
+        theme: object,
+    ) -> SceneData | Rejection:
+        self.calls.append((script, say, previous))
+        self.configs.append(config)
+        return self._results.pop(0)
+
+
+def tiny() -> SceneData:
+    script = parse_script(TINY)
+    assert isinstance(script, Script), script
+    scene, problems = compile_scene(script, CARDS, THEME)
+    assert scene is not None, problems
+    return scene
+
+
+def settings(tmp_path: Path, rounds: int = 6, timeout_s: float = 600) -> BuilderSettings:
+    return BuilderSettings(
+        model=MODEL,
+        effort="high",
+        max_tokens=128000,
+        rounds=rounds,
+        timeout_s=timeout_s,
+        look=LookConfig(chrome="/nonexistent/chrome", timeout_s=60, out=tmp_path),
+    )
+
+
+def call(name: str, **body: object) -> tuple[str, str]:
+    return name, json.dumps(body)
+
+
+def submit(script: str = TINY, say: list[str] | None = None) -> tuple[str, str]:
+    return call("submit", script=script, say=SAY if say is None else say)

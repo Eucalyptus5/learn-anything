@@ -38,15 +38,6 @@ DRAFTS_UNDER_CRITERIA = (
     "--drafts is for smoke runs; a run under --criteria uses approved cards only"
 )
 PINNED = {"model", "effort", "max_tokens", "rounds", "timeout_s"}
-OUTCOMES = {
-    "scene: error: truncated": "truncated",
-    builder.NO_TOOL_CALL: "no_tool_call",
-    builder.EMPTY_REPLY: "empty",
-    "scene: error: rejected twice": "rejected_twice",
-    "scene: error: spent the": "budget",
-    "scene: error: timed out": "timeout",
-    "scene: error: no admitted submit": "rounds",
-}
 
 
 class Case(BaseModel):
@@ -76,6 +67,7 @@ class Tally(logging.Handler):
         self.rounds = 0
         self.tools: Counter[str] = Counter()
         self.rejections = 0
+        self.failed = "error"
 
     def emit(self, record: logging.LogRecord) -> None:
         if record.msg.startswith("builder.round "):
@@ -84,6 +76,8 @@ class Tally(logging.Handler):
             self.tools[record.args[1]] += 1
         elif record.msg.startswith("builder.rejected "):
             self.rejections = record.args[1]
+        elif record.msg.startswith("builder.failed "):
+            self.failed = record.args[0]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -167,10 +161,6 @@ async def one_build(
         run.mkdir(parents=True, exist_ok=True)
         (run / "script.motion").write_text(result.script)
         (run / "scene.json").write_text(result.data.model_dump_json())
-        outcome = "admitted"
-    else:
-        found = [reason for prefix, reason in OUTCOMES.items() if result.startswith(prefix)]
-        outcome = found[0] if found else "error"
     return BuildSample(
         scene_id=case.scene.id,
         n=n,
@@ -181,7 +171,7 @@ async def one_build(
         rejections=tally.rejections,
         output_tokens=usage.completion_tokens,
         cost_usd=turn_cost_usd(usage),
-        outcome=outcome,
+        outcome="admitted" if admitted else tally.failed,
     )
 
 

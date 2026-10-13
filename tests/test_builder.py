@@ -1,19 +1,30 @@
 import hashlib
-import json
 import logging
 import os
 import re
 import threading
-from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
-from typing import NamedTuple
 
 import pytest
 
-from tests.motion_fakes import CARDS, DESCENT, TINY, canned_look, report
+from tests.motion_fakes import (
+    CARDS,
+    DESCENT,
+    MODEL,
+    SAY,
+    SCENE,
+    TINY,
+    FakeAdmit,
+    Round,
+    ScriptedReasoning,
+    call,
+    canned_look,
+    report,
+    settings,
+    submit,
+    tiny,
+)
 from tutor.config import Settings
-from tutor.cost import TurnUsage
-from tutor.lesson import Scene, Step
 from tutor.motion import builder
 from tutor.motion.admit import Rejection
 from tutor.motion.builder import (
@@ -23,7 +34,6 @@ from tutor.motion.builder import (
     LOOK_DIRS_MAX,
     RULES,
     Admitted,
-    BuilderSettings,
     DocsArgs,
     ScriptArgs,
     answer_check,
@@ -42,19 +52,6 @@ from tutor.motion.language import SETTING_KEYS, LineError, parse_line, parse_scr
 from tutor.motion.look import LookConfig, LookResult, LookSamples, look_text
 from tutor.motion.schema import SceneData, Script
 from tutor.motion.theme import THEME
-from tutor.prompt import TurnPrompt
-from tutor.reasoning import TurnChunk
-
-SCENE = Scene(
-    id="descent",
-    title="Stepping down the bowl",
-    show="gradient descent on x squared from 2.6 at a rate the learner can turn",
-    steps=[
-        Step(show="the axes and the parabola"),
-        Step(show="the start point and the update rule"),
-        Step(show="the point walking down, one step per iterate"),
-    ],
-)
 
 
 def titles(value: object) -> list[object]:
@@ -322,106 +319,6 @@ def test_a_fresh_look_directory_keeps_only_the_newest(tmp_path: Path) -> None:
     assert "look-000" not in left
 
 
-SAY = ["The axes and the bowl.", "The start point.", "The first step down."]
-MODEL = "muse-spark-1.3-contributor"
-
-
-class Round(NamedTuple):
-    calls: list[tuple[str, str]]
-    tokens: int = 500
-    finish: str = "tool_calls"
-    prose: str = ""
-
-
-class ScriptedStream:
-    def __init__(self, chunks: list[TurnChunk], finish_reason: str, usage: TurnUsage) -> None:
-        self._chunks = chunks
-        self.finish_reason = finish_reason
-        self.usage = usage
-
-    async def __aiter__(self) -> AsyncIterator[TurnChunk]:
-        for chunk in self._chunks:
-            yield chunk
-
-
-class ScriptedReasoning:
-    def __init__(self, rounds: list[Round]) -> None:
-        self._rounds = rounds
-        self.prompts: list[TurnPrompt] = []
-        self.max_tokens: list[int | None] = []
-        self.settings: list[tuple[object, ...]] = []
-
-    def start_turn(
-        self,
-        prompt: TurnPrompt,
-        tools: Sequence[dict] | None = None,
-        effort: str | None = None,
-        max_tokens: int | None = None,
-        tool_choice: str | None = None,
-        model: str | None = None,
-    ) -> ScriptedStream:
-        n = len(self.prompts) + 1
-        scripted = self._rounds[n - 1]
-        self.prompts.append(prompt)
-        self.max_tokens.append(max_tokens)
-        self.settings.append((tools, effort, tool_choice, model))
-        chunks = [TurnChunk(kind="spoken", text=scripted.prose)] if scripted.prose else []
-        chunks += [
-            TurnChunk(kind="tool_call", text=text, tool_call_id=f"call-{n}-{i}", tool_name=name)
-            for i, (name, text) in enumerate(scripted.calls, start=1)
-        ]
-        usage = TurnUsage(prompt_tokens=1000, completion_tokens=scripted.tokens)
-        return ScriptedStream(chunks, scripted.finish, usage)
-
-
-class FakeAdmit:
-    def __init__(self, results: list[SceneData | Rejection]) -> None:
-        self._results = list(results)
-        self.calls: list[tuple[Script, list[str], SceneData | None]] = []
-        self.configs: list[LookConfig] = []
-
-    async def __call__(
-        self,
-        script: Script,
-        say: list[str],
-        previous: SceneData | None,
-        *,
-        config: LookConfig,
-        catalogue: object,
-        theme: object,
-    ) -> SceneData | Rejection:
-        self.calls.append((script, say, previous))
-        self.configs.append(config)
-        return self._results.pop(0)
-
-
-def tiny() -> SceneData:
-    script = parse_script(TINY)
-    assert isinstance(script, Script), script
-    scene, problems = compile_scene(script, CARDS, THEME)
-    assert scene is not None, problems
-    return scene
-
-
-def settings(tmp_path: Path, rounds: int = 6) -> BuilderSettings:
-    return BuilderSettings(
-        model=MODEL,
-        effort="high",
-        max_tokens=128000,
-        rounds=rounds,
-        timeout_s=600,
-        look=LookConfig(chrome="/nonexistent/chrome", timeout_s=60, out=tmp_path),
-    )
-
-
-def call(name: str, **body: object) -> tuple[str, str]:
-    return name, json.dumps(body)
-
-
-def submit(script: str = TINY, say: list[str] | None = None) -> tuple[str, str]:
-    return call("submit", script=script, say=SAY if say is None else say)
-
-
 async def build(
     reasoning: ScriptedReasoning,
     tmp_path: Path,
@@ -429,6 +326,7 @@ async def build(
     previous_script: str | None = None,
     previous: SceneData | None = None,
     rounds: int = 6,
+    timeout_s: float = 600,
 ) -> Admitted | str:
     return await run_build(
         reasoning,
@@ -437,7 +335,7 @@ async def build(
         SCENE,
         previous_script,
         previous,
-        settings=settings(tmp_path, rounds),
+        settings=settings(tmp_path, rounds, timeout_s),
         catalogue=CARDS,
         theme=THEME,
         admit_fn=admit,
@@ -595,6 +493,27 @@ async def test_each_failure_is_an_error_string_and_one_log_line(
     logged = messages(caplog)
     assert len([m for m in logged if "builder.failed reason=" in m]) == 1
     assert len([m for m in logged if m.startswith("builder.round ")]) == len(rounds)
+
+
+async def test_a_build_past_its_timeout_ends_the_round_in_flight(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    reasoning = ScriptedReasoning(
+        [Round([call("check", script=TINY)]), Round([submit()], hang=True)]
+    )
+
+    with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
+        result = await build(reasoning, tmp_path, FakeAdmit([]), timeout_s=0.05)
+
+    assert result == "scene: error: timed out after 0.05s"
+    logged = messages(caplog)
+    assert [m for m in logged if m.startswith("builder.failed ")] == [
+        "builder.failed reason=timeout"
+    ]
+    assert [m for m in logged if m.startswith("builder.round ")] == [
+        "builder.round n=1 calls=1 tokens=500 finish=tool_calls"
+    ]
+    assert [stream.closed for stream in reasoning.streams] == [True, True]
 
 
 async def test_the_logs_carry_counts_and_never_script_or_say_text(

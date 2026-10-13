@@ -3,10 +3,11 @@ import importlib.util
 import json
 from pathlib import Path
 
-from tests.motion_fakes import CARDS, TINY
-from tests.test_builder import (
+from tests.motion_fakes import (
+    CARDS,
     MODEL,
     SCENE,
+    TINY,
     FakeAdmit,
     Round,
     ScriptedReasoning,
@@ -163,3 +164,22 @@ async def test_a_failed_build_keeps_its_counts_and_no_time(tmp_path: Path) -> No
 
     assert (sample.admitted, sample.build_ms, sample.outcome) == (False, None, "empty")
     assert (sample.rounds, sample.tools, sample.output_tokens) == (2, {"docs": 1}, 1000)
+
+
+async def test_a_timed_out_build_is_its_own_outcome(tmp_path: Path) -> None:
+    inner = ScriptedReasoning([Round([submit()], hang=True)])
+    case = bench_build.Case(subject="Gradient descent", profile="Knows derivatives.", scene=SCENE)
+
+    sample = await bench_build.one_build(
+        bench_build.MeteredReasoning(inner),
+        case,
+        0,
+        settings(tmp_path, timeout_s=0.05),
+        CARDS,
+        tmp_path / "out",
+        admit_fn=FakeAdmit([]),
+    )
+
+    assert (sample.admitted, sample.build_ms, sample.outcome) == (False, None, "timeout")
+    assert sample.rounds == 0
+    assert inner.streams[0].closed
