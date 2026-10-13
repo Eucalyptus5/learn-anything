@@ -66,3 +66,21 @@ test("d3 is used only for collision", () => {
     }
   }
 });
+
+test("only page.mjs creates script elements, each beside one of its literal vendor paths", () => {
+  assert.deepEqual(holding("createElement(\"script\")", "createElement('script')"), ["page.mjs"]);
+  const source = MODULES["page.mjs"];
+  const created = source.match(/createElement\(\s*["'`]script["'`]\s*\)/g);
+  const beside = [...source.matchAll(/createElement\("script"\),\s*"(\/vendor\/[^"]+)"/g)];
+  assert.equal(beside.length, created.length);
+  assert.deepEqual(
+    beside.map((match) => match[1]),
+    [
+      "/vendor/mathjax/svg/dynamic/double-struck.js",
+      "/vendor/mathjax/svg/dynamic/script.js",
+      "/vendor/mathjax/mml-svg.js",
+      "/vendor/dagre.min.js",
+      "/vendor/d3.min.js",
+    ],
+  );
+});

@@ -49,12 +49,12 @@ block in the catalogue is approved yet, so for now a build has no blocks to use 
 shows an empty board. The opening waits up to 60 s for scene one to build or fail before it speaks.
 A scene that is still not built when its narration starts, or whose build failed, leaves an empty
 board under its title while its narration plays, until the scene lands. The motion runtime draws in
-the host page for now; a sandboxed stage frame for it comes later. Diagrams and small apps render
-only inside a sandboxed iframe with no network and no bridge to the host page. The planner runs
-again after the learner's first turn and at every scene boundary, keeps every scene up to the last
-one whose build or script has started or that the page is showing, and rewrites only the scenes
-after it. Without a plan, or once the last scene is done, a turn is one streamed voice call built
-from the last ten turns.
+a sandboxed stage frame, which receives only checked scene data and never runs model code. Diagrams
+and small apps render only inside a sandboxed iframe with no network and no bridge to the host page.
+The planner runs again after the learner's first turn and at every scene boundary, keeps every scene
+up to the last one whose build or script has started or that the page is showing, and rewrites only
+the scenes after it. Without a plan, or once the last scene is done, a turn is one streamed voice
+call built from the last ten turns.
 
 In folder mode, when a turn takes the voice call, the model gets a `search_code` tool. A gate
 between the model's text and the synthesizer withholds any clause that names a file path, symbol

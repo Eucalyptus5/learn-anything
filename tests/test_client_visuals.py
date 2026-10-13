@@ -10,7 +10,9 @@ FRAME = CLIENT_ROOT / "frame.html"
 INDEX = CLIENT_ROOT / "index.html"
 VISUAL_CHECK = CLIENT_ROOT / "visual_check.html"
 CUES = CLIENT_ROOT / "cues.js"
-GUARDED = [CLIENT, VISUALS, FRAME, CUES]
+MOTION = sorted((CLIENT_ROOT / "motion").glob("*.mjs"))
+HOST = CLIENT_ROOT / "motion" / "host.mjs"
+GUARDED = [CLIENT, VISUALS, FRAME, CUES, *MOTION]
 HOST_POLICY = {
     "default-src": ["'none'"],
     "script-src": ["'self'", "'unsafe-inline'"],
@@ -48,6 +50,36 @@ def test_sandbox_attribute_is_exactly_allow_scripts() -> None:
     for name, text in texts.items():
         assert ".sandbox.add(" not in text, name
         assert ".sandbox =" not in text, name
+
+
+def test_the_stage_frame_is_one_sandboxed_frame_with_a_fixed_document() -> None:
+    host = HOST.read_text()
+    assert len(re.findall(r'createElement\("iframe"\)', host)) == 1
+    assert host.count('setAttribute("sandbox", "allow-scripts")') == 1
+    assert len(re.findall(r'setAttribute\("sandbox"', host)) == 1
+    assert 'setAttribute("allow", "")' in host
+    assert 'setAttribute("referrerpolicy", "no-referrer")' in host
+    for banned in ("allow-same-origin", ".sandbox.add(", ".sandbox ="):
+        assert banned not in host, banned
+    stage = re.findall(r"STAGE_DOCUMENT\s*=\s*(.*?);\n", host, re.DOTALL)
+    assert len(stage) == 1
+    assert re.fullmatch(r"\s*'[^'\n]*'\s*", stage[0]), stage[0]
+    assert "${" not in stage[0]
+    assert "frame.srcdoc = STAGE_DOCUMENT;" in host
+    assert re.findall(r"([\w.]+)\.postMessage\(", host) == ["frame.contentWindow"]
+
+
+def test_only_the_stage_bootstrap_creates_scripts_and_no_motion_module_fetches() -> None:
+    for path in MOTION:
+        text = path.read_text()
+        for banned in ("import(", "fetch(", "XMLHttpRequest"):
+            assert banned not in text, (path.name, banned)
+        scripts = re.findall(r"createElement\(\s*[\"'`]script[\"'`]\s*\)", text)
+        if path.name != "page.mjs":
+            assert scripts == [], path.name
+            continue
+        beside = re.findall(r'createElement\("script"\),\s*"/vendor/[^"]+"', text)
+        assert len(scripts) == len(beside) > 0
 
 
 def test_no_eval_or_function_constructor_in_client_sources() -> None:

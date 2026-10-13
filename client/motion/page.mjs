@@ -1,0 +1,92 @@
+import { liveClock, manualClock } from "./clock.mjs";
+import { start } from "./frame.mjs";
+import { createLabelSolver } from "./labels.mjs";
+import { librariesFrom, mathjaxConfig } from "./libs.mjs";
+import { canvasPainter } from "./painter.mjs";
+import { createRuntime } from "./runtime.mjs";
+import { createSurface } from "./surface.mjs";
+import { createTypeset } from "./typeset.mjs";
+
+const WARM = ["double-struck", "script"].map(
+  (variant) => `<math><mi mathvariant="${variant}">R</mi></math>`,
+);
+
+function loaded(script, src) {
+  script.src = src;
+  script.async = false;
+  const done = new Promise((resolve, reject) => {
+    script.addEventListener("load", resolve, { once: true });
+    script.addEventListener("error", () => reject(new Error(`${src} did not load`)), {
+      once: true,
+    });
+  });
+  document.head.append(script);
+  return done;
+}
+
+// MathJax asks for a font range by a path under its own root; only the two vendored ranges are
+// answered, each by its literal route, so the loader never builds a URL from what it is handed.
+function requireRange(path) {
+  if (path.endsWith("svg/dynamic/double-struck.js")) {
+    return loaded(
+      document.createElement("script"),
+      "/vendor/mathjax/svg/dynamic/double-struck.js",
+    ).then(() => ({}));
+  }
+  if (path.endsWith("svg/dynamic/script.js")) {
+    return loaded(
+      document.createElement("script"),
+      "/vendor/mathjax/svg/dynamic/script.js",
+    ).then(() => ({}));
+  }
+  return Promise.reject(new Error(`${path} is not a vendored range`));
+}
+
+window.MathJax = mathjaxConfig(requireRange);
+await Promise.all([
+  loaded(document.createElement("script"), "/vendor/mathjax/mml-svg.js"),
+  loaded(document.createElement("script"), "/vendor/dagre.min.js"),
+  loaded(document.createElement("script"), "/vendor/d3.min.js"),
+]);
+await window.MathJax.startup.promise;
+// Typesetting is synchronous and cannot wait for a range, so each one is loaded and warmed here.
+for (const mathml of WARM) await window.MathJax.mathml2svgPromise(mathml);
+const libs = librariesFrom(window);
+if (Object.hasOwn(libs, "error")) throw new Error(`${libs.error} is not on the page`);
+
+function build({ clock, theme, scheme }) {
+  const canvas = document.createElement("canvas");
+  Object.assign(canvas.style, {
+    display: "block",
+    position: "fixed",
+    left: "0",
+    top: "0",
+    width: "100%",
+    height: "100%",
+  });
+  document.body.append(canvas);
+  function fitted() {
+    const ratio = window.devicePixelRatio;
+    const width = Math.round(canvas.clientWidth * ratio);
+    const height = Math.round(canvas.clientHeight * ratio);
+    if (canvas.width === width && canvas.height === height) return false;
+    canvas.width = width;
+    canvas.height = height;
+    return true;
+  }
+  fitted();
+  const surface = createSurface({ painter: canvasPainter(canvas, theme), theme, scheme });
+  new ResizeObserver(() => {
+    if (fitted()) surface.present();
+  }).observe(canvas);
+  return createRuntime({
+    surface,
+    clock: clock === "live" ? liveClock(window) : manualClock(),
+    typeset: createTypeset(libs.mathjax),
+    theme,
+    labels: createLabelSolver({ theme }),
+    libs,
+  });
+}
+
+start(window, build);

@@ -402,6 +402,41 @@ async def test_a_paused_worker_request_is_failed_and_logged(
     os.close(chrome.event_write)
 
 
+GONE = "Session with given id not found."
+
+
+async def resumed_then_refused(detach: bool) -> list[str]:
+    cdp, chrome = await pipe_pair()
+    async with asyncio.timeout(OUTER_BOUND_S):
+        chrome.tell(attached("f1", "iframe"))
+        resuming = await chrome.next()
+        if detach:
+            chrome.tell(
+                {
+                    "method": "Target.detachedFromTarget",
+                    "sessionId": "page",
+                    "params": {"sessionId": "f1", "targetId": "t1"},
+                }
+            )
+        chrome.tell({"id": resuming["id"], "error": {"message": GONE}})
+        later = asyncio.create_task(cdp.send("Browser.getVersion"))
+        chrome.tell({"id": (await chrome.next())["id"], "result": {}})
+        await later
+    assert (resuming["method"], resuming["sessionId"]) == ("Runtime.runIfWaitingForDebugger", "f1")
+    os.close(chrome.event_write)
+    return cdp.errors
+
+
+async def test_a_frame_that_detaches_before_its_resume_answers_is_no_error() -> None:
+    assert await resumed_then_refused(detach=True) == []
+
+
+async def test_a_refused_resume_on_a_session_still_attached_is_reported() -> None:
+    assert await resumed_then_refused(detach=False) == [
+        f"the look check lost a worker event: Runtime.runIfWaitingForDebugger failed: {GONE}"
+    ]
+
+
 async def test_a_page_call_sends_data_and_raises_what_the_page_throws() -> None:
     cdp, chrome = await pipe_pair()
     cdp.page_session = "page"

@@ -269,3 +269,19 @@ test("tick and probe are refused on a live clock and an unknown op is invalid", 
   assert.deepEqual(ticked.report.dials, snapshots[1]);
   assert.deepEqual(fired(manual.runtime.command("probe", {}, null)).report, ticked.report);
 });
+
+test("a scheme command re-presents in the other colours and leaves the book as it was", () => {
+  const { clock, surface, runtime } = loaded();
+  const played = fired(runtime.play(1));
+  clock.advance(T / 2);
+  const before = runtime.probe();
+  const calls = surface.calls.length;
+  const changed = fired(runtime.command("scheme", { scheme: "dark" }, null));
+  assert.deepEqual(surface.calls.slice(calls), [["scheme", "dark"], ["present"]]);
+  assert.deepEqual(changed.position, played.position);
+  assert.deepEqual(changed.report, before);
+  assert.deepEqual(runtime.probe(), before);
+  clock.advance(T);
+  assert.deepEqual(runtime.probe().dials, snapshots[1]);
+  assert.deepEqual(fired(runtime.command("sync", {}, null)).position, played.position);
+});

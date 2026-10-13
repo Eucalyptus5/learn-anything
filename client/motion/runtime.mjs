@@ -529,6 +529,11 @@ export function createRuntime({
       return done();
     },
     probe: () => (manual ? done() : dropped("invalid")),
+    scheme({ scheme }) {
+      surface.scheme(scheme);
+      surface.present();
+      return done();
+    },
   };
 
   function command(op, args, stamp = null) {

@@ -333,6 +333,7 @@ class Cdp:
         self._next = 0
         self._calls: dict[int, tuple[str, asyncio.Future[dict[str, Any]]]] = {}
         self._workers: set[str] = set()
+        self._detached: set[str] = set()
         self._tasks: set[asyncio.Task[None]] = set()
         self._closed = False
         self._pumping = asyncio.create_task(self._pump())
@@ -399,6 +400,8 @@ class Cdp:
         session = message.get("sessionId")
         if method == "Target.attachedToTarget":
             self._spawn(self._attached(params))
+        elif method == "Target.detachedFromTarget":
+            self._detached.add(params["sessionId"])
         elif method == "Fetch.requestPaused":
             self._spawn(self._fail(params, session))
         elif method == "Network.requestWillBeSent" and session in self._workers:
@@ -423,14 +426,20 @@ class Cdp:
         if not task.cancelled() and (exception := task.exception()) is not None:
             self.error(f"the look check lost a worker event: {exception}")
 
+    # The pipe is ordered, so a target's detach is dispatched before the error answering any
+    # command sent to it afterwards; a stage frame disposed as soon as it attaches ends this way.
     async def _attached(self, params: dict[str, Any]) -> None:
         session = params["sessionId"]
-        if params["targetInfo"]["type"] in WORKER_TYPES:
-            self._workers.add(session)
-            await self.send("Network.enable", {}, session)
-            await self.send("Fetch.enable", {"patterns": [{"urlPattern": "*"}]}, session)
-            await self.send("Target.setAutoAttach", AUTO_ATTACH, session)
-        await self.send("Runtime.runIfWaitingForDebugger", {}, session)
+        try:
+            if params["targetInfo"]["type"] in WORKER_TYPES:
+                self._workers.add(session)
+                await self.send("Network.enable", {}, session)
+                await self.send("Fetch.enable", {"patterns": [{"urlPattern": "*"}]}, session)
+                await self.send("Target.setAutoAttach", AUTO_ATTACH, session)
+            await self.send("Runtime.runIfWaitingForDebugger", {}, session)
+        except RuntimeError:
+            if session not in self._detached:
+                raise
 
     async def _fail(self, params: dict[str, Any], session: str | None) -> None:
         failure = {"requestId": params["requestId"], "errorReason": "BlockedByClient"}
