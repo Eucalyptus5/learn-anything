@@ -282,7 +282,6 @@ async def admit(
     catalogue: Catalogue = CATALOGUE,
     theme: Theme = THEME,
     look_fn: Callable[..., Awaitable[LookResult]] = look,
-    allow_custom: bool = False,
 ) -> SceneData | Rejection:
     scene, problems = await asyncio.to_thread(compile_scene, script, catalogue, theme)
     found = [problem.render() for problem in problems if problem.severity == "error"]

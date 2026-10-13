@@ -11,14 +11,14 @@ from tutor.motion.catalogue import Catalogue
 from tutor.motion.check import compile_scene
 from tutor.motion.language import parse_script
 from tutor.motion.look import LookConfig
-from tutor.motion.report import AxesFrame, Positions
+from tutor.motion.report import AxesFrame, LayoutReport, Positions
 from tutor.motion.schema import SceneData, Script
 from tutor.motion.theme import THEME
 
 AX = ("axes", "stage", AX_BOX)
 F = ("plot", "stage", box(500, 160, 600, 540))
 P = ("point", "stage", box(940, 555, 20, 20))
-SAY = ["The axes and the bowl.", "The start point."]
+SAY = ("The axes and the bowl.", "The start point.")
 FRAME = {"ax": AxesFrame(origin=(800, 700), scale=(100, 60))}
 BOWL = [(800.0 + 100 * x, 700.0 - 60 * x * x) for x in range(-2, 3)]
 SEEN = Positions(axes=FRAME, points={}, segments={}, curves={"f": BOWL})
@@ -44,13 +44,13 @@ async def admitted(
     tmp_path: Path,
     fake: FakeLook,
     text: str = TINY,
-    say: list[str] = SAY,
+    say: tuple[str, ...] = SAY,
     previous: SceneData | None = None,
     catalogue: Catalogue = CARDS,
 ) -> SceneData | Rejection:
     return await admit(
         parsed(text),
-        say,
+        list(say),
         previous,
         config=LookConfig(chrome="/nonexistent/chrome", timeout_s=30, out=tmp_path),
         catalogue=catalogue,
@@ -86,7 +86,7 @@ async def test_item_3_a_say_line_that_names_a_path_is_refused_before_the_look(
     tmp_path: Path,
 ) -> None:
     fake = FakeLook(ENDS)
-    result = await admitted(tmp_path, fake, say=[SAY[0], "Open tutor/motion/admit.py here."])
+    result = await admitted(tmp_path, fake, say=(SAY[0], "Open tutor/motion/admit.py here."))
     rejected(result, 3)
     assert fake.asked == []
 
@@ -135,7 +135,7 @@ async def test_item_4_dial_snapshots_must_match(tmp_path: Path) -> None:
     ids=["crowding", "small_text", "no_change"],
 )
 async def test_item_2_crowding_small_text_and_a_step_that_changes_nothing(
-    tmp_path: Path, end: Any
+    tmp_path: Path, end: LayoutReport
 ) -> None:
     rejected(await admitted(tmp_path, FakeLook([ENDS[0], end])), 2)
 

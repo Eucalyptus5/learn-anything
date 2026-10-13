@@ -9,6 +9,7 @@ from tutor.motion.theme import THEME
 BASE = 'ax = axes x -3..3 y 0..9\nf = plot "x^2" on ax\n'
 FIRST = "step 1: draw ax; draw f"
 LIMITS = THEME.composition
+AX = ("axes", "stage", AX_BOX)
 
 
 def codes(*lines: str, base: str = BASE) -> dict[str, list[str]]:
@@ -19,6 +20,14 @@ def codes(*lines: str, base: str = BASE) -> dict[str, list[str]]:
     for problem in problems:
         found[problem.severity].append(problem.code)
     return found
+
+
+def tiny() -> SceneData:
+    script = parse_script(TINY)
+    assert isinstance(script, Script), script
+    scene, problems = compile_scene(script, CARDS, THEME)
+    assert scene is not None, problems
+    return scene
 
 
 def test_two_new_major_objects_in_one_step_is_an_error() -> None:
@@ -102,17 +111,6 @@ def test_a_busy_step_warns() -> None:
     motions = ["highlight f"] * (LIMITS.moves_per_step + 1)
     stages = " then ".join("; ".join(motions[i : i + 8]) for i in range(0, len(motions), 8))
     assert "busy_step" in codes(FIRST, "step 2: " + stages)["warning"]
-
-
-AX = ("axes", "stage", AX_BOX)
-
-
-def tiny() -> SceneData:
-    script = parse_script(TINY)
-    assert isinstance(script, Script), script
-    scene, problems = compile_scene(script, CARDS, THEME)
-    assert scene is not None, problems
-    return scene
 
 
 def test_crowding_over_one_and_text_under_the_minimum_are_errors() -> None:
