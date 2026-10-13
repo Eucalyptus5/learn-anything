@@ -433,6 +433,8 @@ async def test_a_submit_with_two_say_lines_never_reaches_admission(tmp_path: Pat
     assert isinstance(result, Admitted)
     assert result.rejections == 0
     assert [say for _, say, _ in admit.calls] == [SAY]
+    [reply] = replies(reasoning, 1)
+    assert reply.startswith("say: ")
 
 
 async def test_bad_arguments_and_unknown_tools_are_answered_and_the_loop_goes_on(
@@ -499,7 +501,7 @@ async def test_a_build_past_its_timeout_ends_the_round_in_flight(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     reasoning = ScriptedReasoning(
-        [Round([call("check", script=TINY)]), Round([submit()], hang=True)]
+        [Round([call("docs", kind="plot")]), Round([submit()], hang=True)]
     )
 
     with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
