@@ -297,6 +297,9 @@ async def run_plan(
         if scene.custom:
             result.tables, failures = await _tables(page, scene)
             result.errors.extend(failures)
+            if failures:
+                result.ms = _ms(start)
+                return result
             pieces = [
                 piece.model_copy(update={"table": result.tables.get(piece.name)})
                 for piece in scene.custom
@@ -448,6 +451,8 @@ class Cdp:
             request = params["request"]
             self._requests[session, params["requestId"]] = request["url"]
             logger.info("look.worker.request url=%s method=%s", request["url"], request["method"])
+        elif method == "Network.loadingFinished" and session in self._workers:
+            self._requests.pop((session, params["requestId"]), None)
         elif method == "Network.loadingFailed" and session in self._workers:
             url = self._requests.pop((session, params["requestId"]), None)
             if params.get("blockedReason"):

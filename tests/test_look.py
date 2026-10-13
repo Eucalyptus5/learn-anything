@@ -324,6 +324,9 @@ async def test_a_custom_piece_that_builds_no_table_is_an_error(tmp_path: Path) -
     assert result.tables == {}
     assert any("wave" in error and "time" in error for error in result.errors), result.errors
     assert page.calls[0][0] == "tables"
+    assert result.errors == ["the custom piece wave built no table: time"]
+    assert [name for name, _ in page.calls] == ["tables"]
+    assert result.opening is None
 
 
 async def test_a_malformed_tables_answer_stops_the_plan_with_an_error(tmp_path: Path) -> None:
@@ -527,6 +530,31 @@ async def test_a_worker_request_the_browser_blocks_is_logged_with_its_reason(
 
     assert f"look.worker.blocked url={blocked} reason=csp" in caplog.text
     assert caplog.text.count("look.worker.blocked") == 1
+    os.close(chrome.event_write)
+
+
+async def test_a_finished_worker_request_is_forgotten(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    cdp, chrome = await pipe_pair()
+    url = "http://127.0.0.1:43117/motion/state.mjs"
+    async with asyncio.timeout(OUTER_BOUND_S):
+        chrome.tell(attached("w1", "worker"))
+        for _ in range(4):
+            chrome.tell({"id": (await chrome.next())["id"], "result": {}})
+        for method, params in [
+            ("Network.requestWillBeSent", {"request": {"url": url, "method": "GET"}}),
+            ("Network.loadingFinished", {"encodedDataLength": 10}),
+            ("Network.loadingFailed", {"errorText": "", "blockedReason": "csp"}),
+        ]:
+            chrome.tell(
+                {"method": method, "sessionId": "w1", "params": {"requestId": "r1", **params}}
+            )
+        later = asyncio.create_task(cdp.send("Browser.getVersion"))
+        chrome.tell({"id": (await chrome.next())["id"], "result": {}})
+        await later
+
+    assert f"look.worker.request url={url} method=GET" in caplog.text
+    assert f"look.worker.blocked url={url}" not in caplog.text
     os.close(chrome.event_write)
 
 
