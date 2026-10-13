@@ -1,28 +1,39 @@
 import hashlib
+import json
+import logging
 import os
 import re
 import threading
+from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
-from tests.motion_fakes import CARDS, DESCENT, canned_look, report
+from tests.motion_fakes import CARDS, DESCENT, TINY, canned_look, report
+from tutor.config import Settings
+from tutor.cost import TurnUsage
 from tutor.lesson import Scene, Step
 from tutor.motion import builder
+from tutor.motion.admit import Rejection
 from tutor.motion.builder import (
     BUILDER_TOOLS,
     EXAMPLES,
     GRAMMAR,
     LOOK_DIRS_MAX,
     RULES,
+    Admitted,
+    BuilderSettings,
     DocsArgs,
     ScriptArgs,
     answer_check,
     answer_docs,
     answer_look,
     builder_prompt,
+    builder_settings,
     fresh_look_dir,
     prompt_hash,
+    run_build,
 )
 from tutor.motion.catalogue import CATALOGUE
 from tutor.motion.check import compile_scene
@@ -31,6 +42,8 @@ from tutor.motion.language import SETTING_KEYS, LineError, parse_line, parse_scr
 from tutor.motion.look import LookConfig, LookResult, LookSamples, look_text
 from tutor.motion.schema import SceneData, Script
 from tutor.motion.theme import THEME
+from tutor.prompt import TurnPrompt
+from tutor.reasoning import TurnChunk
 
 SCENE = Scene(
     id="descent",
@@ -307,3 +320,349 @@ def test_a_fresh_look_directory_keeps_only_the_newest(tmp_path: Path) -> None:
     assert fresh.parent == root
     assert fresh.name in left
     assert "look-000" not in left
+
+
+SAY = ["The axes and the bowl.", "The start point.", "The first step down."]
+MODEL = "muse-spark-1.3-contributor"
+
+
+class Round(NamedTuple):
+    calls: list[tuple[str, str]]
+    tokens: int = 500
+    finish: str = "tool_calls"
+    prose: str = ""
+
+
+class ScriptedStream:
+    def __init__(self, chunks: list[TurnChunk], finish_reason: str, usage: TurnUsage) -> None:
+        self._chunks = chunks
+        self.finish_reason = finish_reason
+        self.usage = usage
+
+    async def __aiter__(self) -> AsyncIterator[TurnChunk]:
+        for chunk in self._chunks:
+            yield chunk
+
+
+class ScriptedReasoning:
+    def __init__(self, rounds: list[Round]) -> None:
+        self._rounds = rounds
+        self.prompts: list[TurnPrompt] = []
+        self.max_tokens: list[int | None] = []
+        self.settings: list[tuple[object, ...]] = []
+
+    def start_turn(
+        self,
+        prompt: TurnPrompt,
+        tools: Sequence[dict] | None = None,
+        effort: str | None = None,
+        max_tokens: int | None = None,
+        tool_choice: str | None = None,
+        model: str | None = None,
+    ) -> ScriptedStream:
+        n = len(self.prompts) + 1
+        scripted = self._rounds[n - 1]
+        self.prompts.append(prompt)
+        self.max_tokens.append(max_tokens)
+        self.settings.append((tools, effort, tool_choice, model))
+        chunks = [TurnChunk(kind="spoken", text=scripted.prose)] if scripted.prose else []
+        chunks += [
+            TurnChunk(kind="tool_call", text=text, tool_call_id=f"call-{n}-{i}", tool_name=name)
+            for i, (name, text) in enumerate(scripted.calls, start=1)
+        ]
+        usage = TurnUsage(prompt_tokens=1000, completion_tokens=scripted.tokens)
+        return ScriptedStream(chunks, scripted.finish, usage)
+
+
+class FakeAdmit:
+    def __init__(self, results: list[SceneData | Rejection]) -> None:
+        self._results = list(results)
+        self.calls: list[tuple[Script, list[str], SceneData | None]] = []
+        self.configs: list[LookConfig] = []
+
+    async def __call__(
+        self,
+        script: Script,
+        say: list[str],
+        previous: SceneData | None,
+        *,
+        config: LookConfig,
+        catalogue: object,
+        theme: object,
+    ) -> SceneData | Rejection:
+        self.calls.append((script, say, previous))
+        self.configs.append(config)
+        return self._results.pop(0)
+
+
+def tiny() -> SceneData:
+    script = parse_script(TINY)
+    assert isinstance(script, Script), script
+    scene, problems = compile_scene(script, CARDS, THEME)
+    assert scene is not None, problems
+    return scene
+
+
+def settings(tmp_path: Path, rounds: int = 6) -> BuilderSettings:
+    return BuilderSettings(
+        model=MODEL,
+        effort="high",
+        max_tokens=128000,
+        rounds=rounds,
+        timeout_s=600,
+        look=LookConfig(chrome="/nonexistent/chrome", timeout_s=60, out=tmp_path),
+    )
+
+
+def call(name: str, **body: object) -> tuple[str, str]:
+    return name, json.dumps(body)
+
+
+def submit(script: str = TINY, say: list[str] | None = None) -> tuple[str, str]:
+    return call("submit", script=script, say=SAY if say is None else say)
+
+
+async def build(
+    reasoning: ScriptedReasoning,
+    tmp_path: Path,
+    admit: FakeAdmit,
+    previous_script: str | None = None,
+    previous: SceneData | None = None,
+    rounds: int = 6,
+) -> Admitted | str:
+    return await run_build(
+        reasoning,
+        "Gradient descent",
+        "Knows derivatives.",
+        SCENE,
+        previous_script,
+        previous,
+        settings=settings(tmp_path, rounds),
+        catalogue=CARDS,
+        theme=THEME,
+        admit_fn=admit,
+    )
+
+
+def replies(reasoning: ScriptedReasoning, n: int) -> list[str]:
+    return [m.content for m in reasoning.prompts[n].tool_exchange if m.role == "tool"]
+
+
+async def test_docs_and_check_then_an_admitted_submit_is_the_build(tmp_path: Path) -> None:
+    data = tiny()
+    reasoning = ScriptedReasoning(
+        [Round([call("docs", kind="plot"), call("check", script=TINY)]), Round([submit()])]
+    )
+    admit = FakeAdmit([data])
+
+    result = await build(reasoning, tmp_path, admit)
+
+    assert isinstance(result, Admitted)
+    assert (result.script, result.say, result.rounds, result.rejections) == (TINY, SAY, 2, 0)
+    assert result.data == data
+    assert result.tools == {"docs": 1, "check": 1, "submit": 1}
+    assert result.output_tokens == 1000
+    first, second = reasoning.prompts
+    assert first.tool_exchange == []
+    asked, *answered = second.tool_exchange
+    assert (asked.role, asked.content) == ("assistant", "")
+    assert [c.function.name for c in asked.tool_calls] == ["docs", "check"]
+    assert [m.role for m in answered] == ["tool", "tool"]
+    assert [m.tool_call_id for m in answered] == [c.id for c in asked.tool_calls]
+    assert answered[0].content == CARDS.docs("plot")
+    assert answered[1].content.startswith("clean: 2 steps")
+    assert reasoning.settings == [(BUILDER_TOOLS, "high", "auto", MODEL)] * 2
+    [(script, say, previous)] = admit.calls
+    assert (script, say, previous) == (parse_script(TINY), SAY, None)
+    [config] = admit.configs
+    assert config.out.parent == tmp_path
+    assert config.out.name.startswith("look-")
+
+
+async def test_the_token_cap_is_the_whole_build(tmp_path: Path) -> None:
+    reasoning = ScriptedReasoning([Round([call("check", script=TINY)]), Round([submit()])])
+
+    result = await build(reasoning, tmp_path, FakeAdmit([tiny()]))
+
+    assert isinstance(result, Admitted)
+    assert reasoning.max_tokens == [128000, 127500]
+
+
+async def test_one_rejection_goes_back_and_a_second_ends_the_build(tmp_path: Path) -> None:
+    first = Rejection(item=2, problems=["step 2 shows no visible change on the board"])
+    second = Rejection(item=5, problems=["p sits outside the axes at step 2"])
+    reasoning = ScriptedReasoning([Round([submit()]), Round([submit()])])
+
+    result = await build(reasoning, tmp_path, FakeAdmit([first, second]))
+
+    assert result == f"scene: error: rejected twice: {second.render()}"
+    [reply] = replies(reasoning, 1)
+    assert first.render() in reply
+    assert "One more rejection ends the build" in reply
+
+
+async def test_an_admission_after_one_rejection_counts_the_repair(tmp_path: Path) -> None:
+    rejection = Rejection(item=2, problems=["step 2 shows no visible change on the board"])
+    reasoning = ScriptedReasoning([Round([submit()]), Round([submit()])])
+
+    result = await build(reasoning, tmp_path, FakeAdmit([rejection, tiny()]))
+
+    assert isinstance(result, Admitted)
+    assert result.rejections == 1
+
+
+async def test_a_submit_that_does_not_parse_is_a_rejection_without_admission(
+    tmp_path: Path,
+) -> None:
+    reasoning = ScriptedReasoning([Round([submit(script="p =")]), Round([submit()])])
+    admit = FakeAdmit([tiny()])
+
+    result = await build(reasoning, tmp_path, admit)
+
+    assert isinstance(result, Admitted)
+    assert result.rejections == 1
+    assert len(admit.calls) == 1
+    [reply] = replies(reasoning, 1)
+    assert "line 1" in reply
+
+
+async def test_a_submit_with_two_say_lines_never_reaches_admission(tmp_path: Path) -> None:
+    reasoning = ScriptedReasoning([Round([submit(say=SAY[:2])]), Round([submit()])])
+    admit = FakeAdmit([tiny()])
+
+    result = await build(reasoning, tmp_path, admit)
+
+    assert isinstance(result, Admitted)
+    assert result.rejections == 0
+    assert [say for _, say, _ in admit.calls] == [SAY]
+
+
+async def test_bad_arguments_and_unknown_tools_are_answered_and_the_loop_goes_on(
+    tmp_path: Path,
+) -> None:
+    reasoning = ScriptedReasoning(
+        [Round([("check", "{not json"), call("draw", what="ax")]), Round([submit()])]
+    )
+
+    result = await build(reasoning, tmp_path, FakeAdmit([tiny()]))
+
+    assert isinstance(result, Admitted)
+    bad, unknown = replies(reasoning, 1)
+    assert "not valid JSON" in bad
+    assert "unknown tool draw" in unknown
+
+
+def messages(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [record.getMessage() for record in caplog.records]
+
+
+@pytest.mark.parametrize(
+    ("rounds", "limit", "expected"),
+    [
+        (
+            [Round([call("docs", kind="plot")]), Round([call("docs", kind="plot")])],
+            2,
+            "scene: error: no admitted submit in 2 rounds",
+        ),
+        (
+            [Round([submit()], finish="length")],
+            6,
+            "scene: error: truncated at 128000 output tokens",
+        ),
+        ([Round([], finish="stop", prose="Here is the scene.")], 6, "scene: error: no tool call"),
+        ([Round([], finish="stop")], 6, "scene: error: empty reply"),
+        (
+            [Round([call("check", script=TINY)], tokens=128000)],
+            6,
+            "scene: error: spent the 128000 output tokens",
+        ),
+    ],
+    ids=["rounds", "truncated", "no_tool_call", "empty", "budget"],
+)
+async def test_each_failure_is_an_error_string_and_one_log_line(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    rounds: list[Round],
+    limit: int,
+    expected: str,
+) -> None:
+    reasoning = ScriptedReasoning(rounds)
+
+    with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
+        result = await build(reasoning, tmp_path, FakeAdmit([]), rounds=limit)
+
+    assert result == expected
+    logged = messages(caplog)
+    assert len([m for m in logged if "builder.failed reason=" in m]) == 1
+    assert len([m for m in logged if m.startswith("builder.round ")]) == len(rounds)
+
+
+async def test_the_logs_carry_counts_and_never_script_or_say_text(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    reasoning = ScriptedReasoning([Round([call("check", script=TINY)]), Round([submit()])])
+
+    with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
+        result = await build(reasoning, tmp_path, FakeAdmit([tiny()]))
+
+    assert isinstance(result, Admitted)
+    logged = messages(caplog)
+    assert "builder.round n=1 calls=1 tokens=500 finish=tool_calls" in logged
+    assert "builder.round n=2 calls=1 tokens=500 finish=tool_calls" in logged
+    assert any(m.startswith("builder.admitted ") for m in logged)
+    assert not [m for m in logged if "x^2" in m or "bowl" in m]
+
+
+async def test_each_tool_call_logs_one_tool_line(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    reasoning = ScriptedReasoning(
+        [Round([call("docs", kind="plot"), call("check", script=TINY)]), Round([submit()])]
+    )
+
+    with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
+        await build(reasoning, tmp_path, FakeAdmit([tiny()]))
+
+    tools = [m for m in messages(caplog) if m.startswith("builder.tool ")]
+    assert len(tools) == 3
+    assert tools[0].startswith("builder.tool round=1 tool=docs ms=")
+    assert tools[1].startswith("builder.tool round=1 tool=check ms=")
+    assert tools[2].startswith("builder.tool round=2 tool=submit ms=")
+
+
+async def test_the_previous_scene_reaches_the_prompt_and_admission(tmp_path: Path) -> None:
+    data = tiny()
+    reasoning = ScriptedReasoning([Round([submit()])])
+    admit = FakeAdmit([data])
+
+    result = await build(reasoning, tmp_path, admit, previous_script=TINY, previous=data)
+
+    assert isinstance(result, Admitted)
+    assert "Previous scene's script:\n" + TINY in reasoning.prompts[0].user_text
+    [(_, _, previous)] = admit.calls
+    assert previous == data
+
+
+def env_file(tmp_path: Path, extra: str = "") -> Path:
+    path = tmp_path / "builder.env"
+    path.write_text(
+        "REASONING_API_BASE=https://reasoning.invalid/v1\n"
+        "REASONING_API_KEY=sk-test-not-a-real-key\n" + extra
+    )
+    return path
+
+
+def test_builder_settings_come_from_the_configuration(tmp_path: Path) -> None:
+    path = env_file(tmp_path, f"SCENE_MODEL={MODEL}\nSCENE_ROUNDS=9\nLOOK_DIR=/tmp/looks\n")
+
+    found = builder_settings(Settings(_env_file=path))
+
+    assert (found.model, found.rounds, found.max_tokens) == (MODEL, 9, 128000)
+    assert found.look.out == Path("/tmp/looks")
+    assert found.look.timeout_s == 120.0
+
+
+def test_a_relative_look_dir_resolves_against_the_repo_root(tmp_path: Path) -> None:
+    found = builder_settings(Settings(_env_file=env_file(tmp_path)))
+
+    assert found.look.out == Path(builder.__file__).resolve().parents[2] / "scratch" / "look"

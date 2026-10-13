@@ -436,6 +436,10 @@ class MeteredStream:
     def first_chunk_ms(self) -> int | None:
         return self._inner.first_chunk_ms
 
+    @property
+    def usage(self) -> TurnUsage | None:
+        return self._inner.usage
+
     async def __aiter__(self) -> AsyncIterator[TurnChunk]:
         record = self._record
         voice = self._kind == "voice"
