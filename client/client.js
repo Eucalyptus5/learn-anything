@@ -450,7 +450,7 @@ onPayload("attach", (payload) => {
   staged.then((runtime) => runtime.cue("attach", { epoch: payload.epoch }, null));
   after(() => {
     epoch = payload.epoch;
-    position = UNPLACED;
+    moved(UNPLACED);
     lastCue = 0;
   });
 });

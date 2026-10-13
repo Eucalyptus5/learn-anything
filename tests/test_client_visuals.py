@@ -919,8 +919,10 @@ def test_every_lesson_message_leaves_on_one_chain_in_the_order_of_its_cause() ->
     assert body.index("cues.attach(payload.epoch)") < body.index(
         '.cue("attach", { epoch: payload.epoch }, null)'
     )
-    for reset in ("epoch = payload.epoch", "position = UNPLACED", "lastCue = 0"):
+    for reset in ("epoch = payload.epoch", "moved(UNPLACED)", "lastCue = 0"):
         assert reset in body, reset
+    assert body.index("after(") < body.index("moved(UNPLACED)")
+    assert "position = UNPLACED" not in body
     assert "const UNPLACED = { scene_id: null, version: 0, step: 0, revision: 0 };" in client
     assert client.count("sendLesson(") == 5
     for gone in ("showPosition", "shownVersion", "apply: (", "version: (", "send: ("):
