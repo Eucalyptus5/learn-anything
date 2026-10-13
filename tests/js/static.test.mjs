@@ -9,6 +9,8 @@ const MODULES = Object.fromEntries(
     .map((name) => [name, readFileSync(new URL(name, MOTION), "utf8")]),
 );
 
+const SHADOWED = "fetch, XMLHttpRequest, WebSocket, EventSource, importScripts, indexedDB, caches";
+
 function holding(...needles) {
   return Object.entries(MODULES)
     .filter(([, source]) => needles.some((needle) => source.includes(needle)))
@@ -39,7 +41,14 @@ test("the MathJax configuration always caches no font", () => {
 });
 
 test("no module fetches, loads fonts or imports dynamically", () => {
-  assert.deepEqual(holding("@font-face", "fetch(", "XMLHttpRequest", "import("), []);
+  const custom = MODULES["custom.mjs"];
+  assert.equal(custom.split(SHADOWED).length, 2);
+  const sources = { ...MODULES, "custom.mjs": custom.replace(SHADOWED, "") };
+  const needles = ["@font-face", "fetch(", "XMLHttpRequest", "import("];
+  const hits = Object.entries(sources).filter(([, source]) =>
+    needles.some((needle) => source.includes(needle)),
+  );
+  assert.deepEqual(hits.map(([name]) => name), []);
 });
 
 test("only the painter draws, and it draws no text", () => {

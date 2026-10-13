@@ -12,6 +12,7 @@ VISUAL_CHECK = CLIENT_ROOT / "visual_check.html"
 CUES = CLIENT_ROOT / "cues.js"
 MOTION = sorted((CLIENT_ROOT / "motion").glob("*.mjs"))
 HOST = CLIENT_ROOT / "motion" / "host.mjs"
+SHADOWED = "fetch, XMLHttpRequest, WebSocket, EventSource, importScripts, indexedDB, caches"
 GUARDED = [CLIENT, VISUALS, FRAME, CUES, *MOTION]
 HOST_POLICY = {
     "default-src": ["'none'"],
@@ -72,6 +73,9 @@ def test_the_stage_frame_is_one_sandboxed_frame_with_a_fixed_document() -> None:
 def test_only_the_stage_bootstrap_creates_scripts_and_no_motion_module_fetches() -> None:
     for path in MOTION:
         text = path.read_text()
+        if path.name == "custom.mjs":
+            assert text.count(SHADOWED) == 1
+            text = text.replace(SHADOWED, "")
         for banned in ("import(", "fetch(", "XMLHttpRequest"):
             assert banned not in text, (path.name, banned)
         scripts = re.findall(r"createElement\(\s*[\"'`]script[\"'`]\s*\)", text)
