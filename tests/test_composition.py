@@ -58,6 +58,17 @@ def test_a_long_label_warns_and_a_very_long_one_is_an_error() -> None:
     assert "label_long" in labelled(2 * LIMITS.label_chars + 1)["error"]
 
 
+def test_a_long_label_set_on_a_subject_warns_and_a_very_long_one_is_an_error() -> None:
+    def labelled(n: int) -> dict[str, list[str]]:
+        return codes(f's = label "{"a" * n}" on f', FIRST)
+
+    long = labelled(LIMITS.label_chars + 1)
+    assert "label_long" in long["warning"]
+    assert long["error"] == []
+    assert "label_long" in labelled(2 * LIMITS.label_chars + 1)["error"]
+    assert "label_long" not in labelled(LIMITS.label_chars)["warning"]
+
+
 def test_more_objects_in_a_region_than_the_limit_is_an_error() -> None:
     plots = [f'g{i} = plot "x + {i}" on ax' for i in range(LIMITS.objects_per_region)]
     assert "crowded_region" in codes(*plots, "step 1: draw ax")["error"]
@@ -69,6 +80,16 @@ def test_a_callout_shown_while_its_subject_is_hidden_warns() -> None:
     assert "subject_hidden" in shown["warning"]
     never = codes(*head, "step 2: highlight f", "step 3: fade_out p")
     assert "subject_hidden" not in never["warning"]
+
+
+def test_a_label_set_on_a_hidden_subject_warns_and_a_point_on_one_does_not() -> None:
+    head = ['s = label "slope" on f', FIRST]
+    shown = codes(*head, "step 2: write s", "step 3: fade_out f")
+    assert "subject_hidden" in shown["warning"]
+    never = codes(*head, "step 2: highlight f", "step 3: fade_out f")
+    assert "subject_hidden" not in never["warning"]
+    point = codes("p = point on f at 1", FIRST + "; pop p", "step 2: fade_out f")
+    assert "subject_hidden" not in point["warning"]
 
 
 def test_a_live_dial_nothing_reads_warns() -> None:

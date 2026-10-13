@@ -64,7 +64,7 @@ def _reads(scene: SceneData) -> dict[str, set[str]]:
 
 def _labels(scene_object: SceneObject, catalogue: Catalogue) -> list[Text]:
     texts = [scene_object.settings.get("label")]
-    if catalogue.blocks[scene_object.kind].attach == "of":
+    if catalogue.blocks[scene_object.kind].attach in ("on", "of"):
         texts.append(scene_object.settings.get("value"))
     return [text for text in texts if isinstance(text, Text)]
 
@@ -139,13 +139,13 @@ def _step_problems(
             message = f"step {n} changes nothing on the board; move something or drop the step"
             problems.append(_problem("error", "no_change", line, message))
     for o in objects:
-        subject = o.settings.get("of")
-        if (
-            catalogue.blocks[o.kind].attach == "of"
-            and isinstance(subject, Ref)
-            and subject.name in declared
-            and subject.name not in shown[n]
-        ):
+        attach = catalogue.blocks[o.kind].attach
+        if attach not in ("on", "of"):
+            continue
+        if attach == "on" and not isinstance(o.settings.get("value"), Text):
+            continue
+        subject = o.settings.get(attach)
+        if isinstance(subject, Ref) and subject.name in declared and subject.name not in shown[n]:
             message = (
                 f"{o.name} is shown at the end of step {n} while {subject.name} is hidden; "
                 f"hide {o.name} with it"

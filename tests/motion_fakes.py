@@ -81,6 +81,7 @@ KINDS = [
     "containers",
     "flow",
     "callout",
+    "label",
 ]
 
 _BLOCKS = [
@@ -140,6 +141,15 @@ _BLOCKS = [
         attach="of",
         value=spec("value", "text", required=True),
         settings=[spec("of", "ref", required=True)],
+    ),
+    block(
+        "label",
+        "attached",
+        'slope = label "slope 0.73" on t',
+        attach="on",
+        live_drawable=True,
+        value=spec("value", "text", required=True),
+        settings=[spec("on", "ref", required=True), spec("color", "role")],
     ),
     block(
         "iterate",
@@ -220,7 +230,7 @@ _MOTIONS = [
         "step 1: draw ax",
         moves=_moves("drawn", 1.0),
     ),
-    motion("write", "enter", ["math"], "step 1: write m", moves=_moves("drawn", 1.0)),
+    motion("write", "enter", ["math", "label"], "step 1: write m", moves=_moves("drawn", 1.0)),
     motion("pop", "enter", ["point", "callout"], "step 1: pop p", moves=_moves("opacity", 1.0)),
     motion("sweep", "enter", ["tangent"], "step 1: sweep t", moves=_moves("drawn", 1.0)),
     motion("fade_out", "exit", KINDS, "step 2: fade_out p", moves=_moves("opacity", 0.0)),
