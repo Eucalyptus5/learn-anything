@@ -61,10 +61,13 @@ t = tangent of f at b label "slope"
 step 1: draw ax, f; pop a, b, c
 step 2: draw t
 """,
-    "zoom": """ax = axes x 0..4 y 0..4
+    "zoom": """board side
+ax = axes x 0..4 y 0..4 in stage
 f = plot "x^2 / 4" on ax label "f"
+g = graph nodes [a, b, c] edges [(a, b), (b, c)] label "g" in side
 step 1: draw ax, f
-step 2: zoom ax
+step 2: draw g
+step 3: zoom g
 """,
     "descent": r"""ax = axes x -3..3 y 0..9
 f = plot "x^2" on ax
@@ -108,7 +111,7 @@ step 1: draw ax; draw f then pop a, b, c
 step 2: write eq over clause
 step 3: pulse eq
 step 4: highlight a; turn lr to 0.4 over clause then ghost f; walk k
-step 5: draw g; draw q then visit g, shop; enqueue q, shop then dequeue q; zoom ax
+step 5: draw g; draw q then visit g, shop; enqueue q, shop then dequeue q; pulse eq
 """,
     "pattern_descent": """ax = axes x -3..3 y 0..9
 f = plot "x^2" on ax
@@ -161,6 +164,13 @@ k = containers capacity 10 level 5 label "second" below j
 step 1: draw j
 step 2: draw k
 """,
+    "tank": """board side
+jar = containers capacity 100 level 40 label "tank" in side
+fill = flow into jar rate 6 label "in"
+drain = flow from jar rate 2 label "out"
+step 1: draw jar; draw fill; draw drain
+step 2: zoom jar
+""",
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -204,6 +214,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "centre": {"regions": {"g": "stage", "m": "stage", "q": "strip"}},
     "reveal": {"owners": ["j", "k"]},
     "zoomed": {"zoomed": "g"},
+    "tank": {"group": ["jar", "fill", "drain"]},
 }
 
 

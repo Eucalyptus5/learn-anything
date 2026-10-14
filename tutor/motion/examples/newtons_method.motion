@@ -12,4 +12,4 @@ step 1: draw ax; draw f
 step 2: pop p then draw t over clause
 step 3: write rule over clause; write tip; pulse p
 step 4: ghost p then walk k over clause
-step 5: zoom ax over clause then write root
+step 5: pulse p then write root over clause

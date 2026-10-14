@@ -21,11 +21,16 @@ function read(path) {
 
 const THEME = read("../../tutor/motion/theme.json");
 const ZOOM = read("./fixtures/scenes/zoom.json");
+const TANK = read("./fixtures/scenes/tank.json");
 const FRAME = 1000 / 30;
 const PAD = THEME.spacing[3];
 const ROUNDED = 1e-3;
 const STAGE = THEME.boards.full.stage;
-const FITTING = { w: (STAGE.w - 2 * PAD) / 2, h: (STAGE.h - 2 * PAD) / 2, texts: [24] };
+const BOARD = THEME.boards.side;
+const SIZES = {
+  axes: { w: (BOARD.stage.w - 2 * PAD) / 2, h: (BOARD.stage.h - 2 * PAD) / 2, texts: [24] },
+  graph: { w: (BOARD.side.w - 2 * PAD) / 2, h: (BOARD.side.h - 2 * PAD) / 2, texts: [24] },
+};
 
 function mount(sizes) {
   const clock = manualClock(FRAME);
@@ -60,13 +65,14 @@ function close(actual, expected, tolerance = 1e-9) {
 }
 
 test("the camera frames every active object inside the region", () => {
-  const { runtime } = mount({ axes: FITTING });
-  for (const n of [0, 1]) {
+  const { runtime } = mount(SIZES);
+  for (const n of [0, 1, 2, 3]) {
     const report = runtime.show(n).report;
     const visible = report.objects.filter((object) => object.visible);
     if (n === 1) assert.deepEqual(visible.map((object) => object.name), ZOOM.expected.visible);
     for (const object of visible) {
-      assert.ok(inside(object.box, STAGE), `${n} ${object.name} ${JSON.stringify(object.box)}`);
+      const off = `${n} ${object.name} ${JSON.stringify(object.box)}`;
+      assert.ok(inside(object.box, BOARD[object.region]), off);
     }
   }
 
@@ -77,7 +83,7 @@ test("the camera frames every active object inside the region", () => {
   const shrunk = frameRegion({ region: STAGE, active: [wide], zooms: [], theme: THEME });
   close(shrunk.scale, STAGE.w / (STAGE.w + 2 * PAD));
 
-  const huge = { w: STAGE.w, h: STAGE.h, texts: [30] };
+  const huge = { w: BOARD.stage.w, h: BOARD.stage.h, texts: [30] };
   const crowded = mount({ axes: huge }).runtime.show(1).report;
   const natural = layoutScene({
     scene: ZOOM.scene,
@@ -89,15 +95,16 @@ test("the camera frames every active object inside the region", () => {
   const { ax, f } = boxes(crowded);
   assert.ok(ax.h < natural.h && ax.w < natural.w, JSON.stringify([ax, natural]));
   close(ax.w / ax.h, natural.w / natural.h, ROUNDED);
-  close(ax.h + 2 * PAD * (ax.h / natural.h), STAGE.h, ROUNDED);
-  assert.ok(inside(ax, STAGE), JSON.stringify(ax));
+  close(ax.h + 2 * PAD * (ax.h / natural.h), BOARD.stage.h, ROUNDED);
+  assert.ok(inside(ax, BOARD.stage), JSON.stringify(ax));
   assert.deepEqual(f, ax);
 });
 
 test("the camera is computed per endpoint and interpolated", () => {
-  const { clock, runtime } = mount({ axes: FITTING });
-  const before = boxes(runtime.show(1).report).ax;
-  assert.equal(runtime.play(2).outcome, "fired");
+  const { clock, runtime } = mount(SIZES);
+  const shown = boxes(runtime.show(2).report);
+  const before = shown.g;
+  assert.equal(runtime.play(3).outcome, "fired");
   const frames = [];
   for (let n = 0; n < 60; n += 1) {
     clock.advance(FRAME);
@@ -105,37 +112,37 @@ test("the camera is computed per endpoint and interpolated", () => {
   }
   const last = frames.at(-1);
   assert.equal(last.settled, true);
-  const after = boxes(last).ax;
-  assert.deepEqual(after, boxes(mount({ axes: FITTING }).runtime.show(2).report).ax);
+  const after = boxes(last).g;
+  assert.deepEqual(after, boxes(mount(SIZES).runtime.show(3).report).g);
 
   const at = frames.findIndex((report) => report.progress >= 0.5);
   const middle = frames[at];
   assert.equal(middle.settled, false);
-  const [[zoom]] = ZOOM.scene.steps[1].stages;
+  const [[zoom]] = ZOOM.scene.steps[2].stages;
   const t = easer(THEME)(zoom.ease, ((at + 1) * FRAME) / (zoom.duration_s * 1000));
-  const now = boxes(middle).ax;
+  const now = boxes(middle).g;
   for (const key of ["x", "y", "w", "h"]) {
     assert.notEqual(before[key], after[key]);
     close(now[key], before[key] + (after[key] - before[key]) * t, ROUNDED);
   }
 
-  close(after.x, STAGE.x + PAD, ROUNDED);
-  close(after.y, STAGE.y + PAD, ROUNDED);
-  close(after.w, STAGE.w - 2 * PAD, ROUNDED);
-  close(after.h, STAGE.h - 2 * PAD, ROUNDED);
-  const [label] = last.labels;
-  assert.equal(label.owner, "f");
-  assert.ok(label.box.y + label.box.h <= boxes(last).f.y, JSON.stringify(label.box));
+  close(after.x, BOARD.side.x + PAD, ROUNDED);
+  close(after.y, BOARD.side.y + PAD, ROUNDED);
+  close(after.w, BOARD.side.w - 2 * PAD, ROUNDED);
+  close(after.h, BOARD.side.h - 2 * PAD, ROUNDED);
+  assert.deepEqual(boxes(last).ax, shown.ax);
+  const label = last.labels.find((each) => each.owner === "g");
+  assert.ok(label.box.y >= after.y + after.h, JSON.stringify(label.box));
 });
 
 test("the camera's scale counts toward the smallest text and can fail the layout", () => {
-  const legible = mount({ axes: { w: 1400, h: 740, texts: [27] } }).runtime.show(1);
+  const legible = mount({ axes: { w: 900, h: 740, texts: [27] } }).runtime.show(1);
   assert.equal(legible.outcome, "fired", JSON.stringify(legible.report));
   const scale = boxes(legible.report).ax.h / 740;
   assert.ok(scale < 1, `${scale}`);
   close(legible.report.smallest_text, 27 * scale, ROUNDED);
 
-  const result = mount({ axes: { w: 1400, h: 740, texts: [25] } }).runtime.show(1);
+  const result = mount({ axes: { w: 900, h: 740, texts: [25] } }).runtime.show(1);
   assert.equal(result.outcome, "failed");
   assert.equal(result.reason, "layout");
   assert.equal(
@@ -151,4 +158,25 @@ test("an overflowing region is scaled about its content's centre", () => {
   const frame = frameRegion({ region, active: [box], zooms: [], theme: THEME });
   close(frame.scale, 1472 / 1500);
   close(box.x * frame.scale + frame.x + (box.w * frame.scale) / 2, 800);
+});
+
+test("a zoom fills the region with its block and what attaches to it", () => {
+  const runtime = createRuntime({
+    surface: recordingSurface(),
+    clock: manualClock(FRAME),
+    typeset: fixedTypeset(),
+    theme: THEME,
+    labels: createLabelSolver({ theme: THEME }),
+  });
+  assert.equal(runtime.load({ scene_id: "tank", version: 1, data: TANK.scene }).outcome, "fired");
+  const { report } = runtime.show(2);
+  const region = THEME.boards.side.side;
+  const placed = boxes(report);
+  for (const name of TANK.expected.group) {
+    const box = placed[name];
+    const off = `${name} ${JSON.stringify(box)}`;
+    assert.ok(box.x >= region.x - 1e-6 && box.y >= region.y - 1e-6, off);
+    assert.ok(box.x + box.w <= region.x + region.w + 1e-6, off);
+    assert.ok(box.y + box.h <= region.y + region.h + 1e-6, off);
+  }
 });

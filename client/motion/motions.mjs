@@ -24,7 +24,7 @@ export const APPLIES = {
   visit: ["graph"],
   enqueue: ["queue"],
   dequeue: ["queue"],
-  zoom: ["axes", "graph", "containers"],
+  zoom: ["graph", "containers"],
   ghost: ["point", "plot", "tangent"],
 };
 

@@ -8,7 +8,7 @@ import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
 import { manualClock, recordingSurface } from "./doubles.mjs";
-import { mathjax } from "./vendor.mjs";
+import { classic, mathjax } from "./vendor.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -18,6 +18,7 @@ const THEME = read("../../tutor/motion/theme.json");
 const DESCENT = read("./fixtures/scenes/descent.json");
 const ZOOM = read("./fixtures/scenes/zoom.json");
 const TYPESET = createTypeset(await mathjax());
+const LIBS = { d3: classic("d3.min.js", "d3"), dagre: classic("dagre.min.js", "dagre") };
 const FRAME = 1000 / 30;
 const SETTLE = 3000;
 const ROUNDED = 1e-3;
@@ -33,6 +34,7 @@ function mount(scene = DESCENT.scene, scene_id = "descent") {
     typeset: TYPESET,
     theme: THEME,
     labels: createLabelSolver({ theme: THEME }),
+    libs: LIBS,
   });
   const loaded = runtime.load({ scene_id, version: 1, data: scene });
   assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));

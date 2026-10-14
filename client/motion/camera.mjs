@@ -1,6 +1,7 @@
 import { legibility } from "./layout.mjs";
 
 const STILL = { scale: 1, x: 0, y: 0 };
+const ATTACH = ["on", "of", "into", "from", "between"];
 
 function union(boxes) {
   const left = Math.min(...boxes.map((box) => box.x));
@@ -56,17 +57,41 @@ export function frameRegion({ region, active, zooms, theme }) {
   };
 }
 
+function anchors(object) {
+  return ATTACH.filter((key) => Object.hasOwn(object.settings, key))
+    .flatMap((key) => object.settings[key].items ?? [object.settings[key]])
+    .filter((value) => value.kind === "ref")
+    .map((value) => value.name);
+}
+
+function groupOf(anchored, name) {
+  const group = new Set([name]);
+  let joining = [name];
+  while (joining.length > 0) {
+    joining = [...anchored]
+      .filter(([each, names]) => !group.has(each) && names.some((other) => group.has(other)))
+      .map(([each]) => each);
+    for (const each of joining) group.add(each);
+  }
+  return group;
+}
+
 function seen(name, values) {
   return (values[`${name}.opacity`] ?? 1) > 0 && (values[`${name}.drawn`] ?? 1) > 0;
 }
 
-export function frameLayout({ layout, values, theme }) {
+export function frameLayout({ layout, values, theme, objects }) {
+  const anchored = new Map(objects.map((object) => [object.name, anchors(object)]));
   const frames = new Map(
     layout.regions.map(({ name, box }) => {
       const members = layout.objects.filter((object) => object.region === name);
       const zooms = members
         .filter((object) => (values[`${object.name}.zoom`] ?? 0) > 0)
-        .map((object) => ({ box: object.box, z: values[`${object.name}.zoom`] }));
+        .map((object) => {
+          const group = groupOf(anchored, object.name);
+          const boxes = members.filter((each) => group.has(each.name)).map((each) => each.box);
+          return { box: union(boxes), z: values[`${object.name}.zoom`] };
+        });
       const active = members
         .filter((object) => seen(object.name, values))
         .map((object) => object.box);

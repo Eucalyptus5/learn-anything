@@ -792,7 +792,7 @@
     "ax.drawn": 1.0,
     "ax.highlight": 0.0,
     "ax.opacity": 1.0,
-    "ax.zoom": 1.0,
+    "ax.zoom": 0.0,
     "b.ghost": 0.0,
     "b.highlight": 0.0,
     "b.opacity": 1.0,
@@ -1131,22 +1131,17 @@
        "verb": "dequeue"
       },
       {
-       "duration_s": 1.4,
+       "duration_s": 0.6,
        "ease": "standard",
-       "family": "camera",
+       "family": "emphasis",
        "fit": "theme",
-       "flourish": false,
+       "flourish": true,
        "line": 15,
-       "moves": [
-        {
-         "dial": "ax.zoom",
-         "to": 1.0
-        }
-       ],
+       "moves": [],
        "targets": [
-        "ax"
+        "eq"
        ],
-       "verb": "zoom"
+       "verb": "pulse"
       }
      ]
     ]

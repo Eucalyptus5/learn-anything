@@ -100,6 +100,7 @@ _STATEMENT_WORDS = frozenset(
     ]
 )
 _SIDES = ("left", "right", "above", "below")
+_ATTACH_KEYS = ("on", "of", "into", "from", "between")
 _MESSAGE_MAX = 220
 _EXAMPLE_MAX = 120
 _SHOWN_MAX = 40
@@ -848,6 +849,38 @@ def _moves(
     return moves
 
 
+def _anchors(scene_object: SceneObject) -> set[str]:
+    values = [scene_object.settings.get(key) for key in _ATTACH_KEYS]
+    items = [item for v in values for item in (v.items if isinstance(v, Seq) else [v])]
+    return {item.name for item in items if isinstance(item, Ref)}
+
+
+def _attached(objects: dict[str, SceneObject], name: str) -> set[str]:
+    group = {name}
+    joining = {name}
+    while joining:
+        joining = {o.name for o in objects.values() if o.name not in group and _anchors(o) & group}
+        group |= joining
+    return group
+
+
+def _shared(motion: Motion, known: _Known, example: str) -> list[Problem]:
+    target = known.objects.get(motion.targets[0].name)
+    if target is None:
+        return []
+    group = _attached(known.objects, target.name)
+    others = [
+        o.name for o in known.objects.values() if o.region == target.region and o.name not in group
+    ]
+    if not others:
+        return []
+    message = (
+        f"zoom {target.name} fills region {target.region}, which also holds "
+        f"{', '.join(others)}; move them to another region or drop the zoom"
+    )
+    return [_problem("zoom_shared", motion.line, motion.column, message, example)]
+
+
 def _motion(
     motion: Motion, known: _Known, running: dict[str, DialValue]
 ) -> MotionPlan | list[Problem]:
@@ -880,6 +913,8 @@ def _motion(
                 f"{verb} applies to {', '.join(card.applies)}; {target.name} is of kind {kind}"
             )
             return [_problem("wrong_target", line, column, message, example)]
+    if verb == "zoom" and (shared := _shared(motion, known, example)):
+        return shared
     owner = known.objects.get(targets[0].name)
     if card.extra == "node" and owner is not None:
         nodes = owner.settings.get("nodes")

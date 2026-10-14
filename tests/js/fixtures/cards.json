@@ -130,7 +130,6 @@
   },
   "zoom": {
    "applies": [
-    "axes",
     "graph",
     "containers"
    ],

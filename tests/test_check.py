@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from tests.motion_fakes import BFS, CARDS, DESCENT, DOT, block, spec
-from tutor.motion.catalogue import Catalogue, load_catalogue
+from tutor.motion.catalogue import CATALOGUE, Catalogue, load_catalogue
 from tutor.motion.check import (
     check_tag,
     compile_drawing,
@@ -214,6 +214,39 @@ def test_a_shipped_dial_needs_a_range_only_for_a_number() -> None:
     first = compiled(BASE + "d = dial 0.5" + STEP, cards)[1][0]
     assert first.code == "dial_range"
     assert compiled(BASE + "d = dial [a, b]" + STEP, cards)[1] == []
+
+
+def test_zoom_applies_to_graph_and_containers_only() -> None:
+    text = "ax = axes x -3..3 y 0..9 in stage\nstep 1: draw ax\nstep 2: zoom ax"
+    problems = compiled(text, CATALOGUE.with_drafts())[1]
+    assert [p.code for p in problems] == ["wrong_target"]
+    assert "zoom" in problems[0].message
+    assert "axes" in problems[0].message
+
+
+def test_a_zoom_needs_its_region_to_itself() -> None:
+    cards = CATALOGUE.with_drafts()
+    graph = "g = graph nodes [a, b, c] edges [(a, b), (b, c)] in stage\n"
+    steps = "step 1: draw g\nstep 2: write m\nstep 3: zoom g"
+    _, problems = compiled(graph + 'm = math "x + 1" below g\n' + steps, cards)
+    assert [(p.code, p.line) for p in problems] == [("zoom_shared", 5)]
+    assert problems[0].message == (
+        "zoom g fills region stage, which also holds m; "
+        "move them to another region or drop the zoom"
+    )
+    side = compiled("board side\n" + graph + 'm = math "x + 1" in side\n' + steps, cards)
+    assert side[0] is not None
+    assert side[1] == []
+    tank = (
+        'jar = containers capacity 100 level "40" in stage\n'
+        "fill = flow into jar rate 6\n"
+        "drain = flow from jar rate 2\n"
+        "step 1: draw jar; draw fill; draw drain\n"
+        "step 2: zoom jar"
+    )
+    flows = compiled(tank, cards)
+    assert flows[0] is not None
+    assert flows[1] == []
 
 
 def test_a_tex_problem_carries_the_card_example() -> None:

@@ -66,7 +66,7 @@
       "attach": null,
       "major": false,
       "live_drawable": false,
-      "card": "axes: a pair of 2D axes with ticks, the space that plots, points and tangents sit on.\n\nSettings:\n- x (span, required): the x range shown, such as -3..3.\n- y (span, required): the y range shown, such as 0..9.\n- label (text): a caption for the axes.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a plot names the axes it sits on with on.\nMotions: draw strokes it in, highlight brightens it, zoom moves the camera in on it.",
+      "card": "axes: a pair of 2D axes with ticks, the space that plots, points and tangents sit on.\n\nSettings:\n- x (span, required): the x range shown, such as -3..3.\n- y (span, required): the y range shown, such as 0..9.\n- label (text): a caption for the axes.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a plot names the axes it sits on with on.\nMotions: draw strokes it in, highlight brightens it.",
       "example": "ax = axes x -6..6 y -1.5..1.5",
       "approved": false
     },
@@ -973,7 +973,6 @@
       "family": "camera",
       "summary": "moves the camera in on a block",
       "applies": [
-        "axes",
         "graph",
         "containers"
       ],
@@ -987,8 +986,8 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "zoom: moves the camera in until the block fills the view, and it stays there. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, graph and containers.",
-      "example": "step 3: zoom ax over clause",
+      "card": "zoom: moves the camera in until the block fills the view, and it stays there. Add over clause to fit it to the sentence it starts.\n\nApplies to graph and containers.",
+      "example": "step 3: zoom g over clause",
       "approved": false
     },
     "ghost": {
