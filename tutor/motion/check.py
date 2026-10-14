@@ -870,7 +870,9 @@ def _shared(motion: Motion, known: _Known, example: str) -> list[Problem]:
         return []
     group = _attached(known.objects, target.name)
     others = [
-        o.name for o in known.objects.values() if o.region == target.region and o.name not in group
+        o.name
+        for o in known.objects.values()
+        if o.region == target.region and o.name not in group and o.kind != "iterate"
     ]
     if not others:
         return []

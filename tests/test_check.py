@@ -249,6 +249,18 @@ def test_a_zoom_needs_its_region_to_itself() -> None:
     assert flows[1] == []
 
 
+def test_a_zoom_ignores_an_iterate_in_its_region() -> None:
+    text = (
+        "g = graph nodes [a, b, c] edges [(a, b), (b, c)] in stage\n"
+        'xs = iterate from 9.5 next "x - 1" count 10\n'
+        "step 1: draw g\n"
+        "step 2: zoom g"
+    )
+    scene, problems = compiled(text, CATALOGUE.with_drafts())
+    assert scene is not None
+    assert problems == []
+
+
 def test_a_tex_problem_carries_the_card_example() -> None:
     first = errors(BASE + r'm = math "\foo"' + STEP)[0]
     assert (first.code, first.example) == ("tex", CARDS.blocks["math"].example)
