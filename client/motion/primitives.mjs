@@ -103,5 +103,5 @@ export function pathData(points, closed) {
 }
 
 export function radius(size, theme) {
-  return 2 * theme.widths[size];
+  return 2.5 * theme.widths[size];
 }

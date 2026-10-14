@@ -4,7 +4,7 @@ import { radius } from "./primitives.mjs";
 import { STRUCTURES } from "./structures.mjs";
 import { SYSTEMS } from "./systems.mjs";
 
-const GHOST = 0.35;
+const GHOST = 0.6;
 const GHOSTED = ".ghost";
 
 export const BLOCKS = { ...DESCENT, ...STRUCTURES, ...SYSTEMS, ...PIECES };
@@ -137,7 +137,7 @@ export function drawObjects({
       records.push(
         ...faded.records.map(({ record }, n) => ({
           id: `${object.name}:ghost:${n}`,
-          record: { ...record, role: "muted", opacity: GHOST * ghost },
+          record: { ...record, opacity: GHOST * ghost },
         })),
       );
     }

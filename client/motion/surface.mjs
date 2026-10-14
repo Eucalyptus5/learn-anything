@@ -40,10 +40,13 @@ export function createSurface({ painter, theme, scheme = "light" }) {
       painter.path(pathData(record.points, true), { fill: color, opacity: record.opacity });
     },
     dot(record, color) {
-      painter.path(pathData(circle(record.at, radius(record.size, theme)), true), {
-        fill: color,
+      const r = radius(record.size, theme);
+      // A stage-coloured rim parts the dot from the curve it sits on.
+      painter.path(pathData(circle(record.at, r + theme.widths.thin), true), {
+        fill: colors.stage,
         opacity: record.opacity,
       });
+      painter.path(pathData(circle(record.at, r), true), { fill: color, opacity: record.opacity });
     },
     glyph(record, color) {
       painter.path(record.d, {

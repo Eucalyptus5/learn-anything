@@ -25,6 +25,7 @@ function read(path) {
 const THEME = read("../../tutor/motion/theme.json");
 const CARDS = read("./fixtures/cards.json");
 const MOTIONS = read("./fixtures/scenes/motions.json");
+const GHOSTED = read("./fixtures/scenes/ghost.json");
 const PATTERNS = ["pattern_descent", "pattern_search", "pattern_flows"];
 const D3 = classic("d3.min.js", "d3");
 const DAGRE = classic("dagre.min.js", "dagre");
@@ -316,6 +317,44 @@ test("every first-slice pattern plays every step and each step changes the repor
       previous = withoutStep(report);
     }
   }
+});
+
+test("a ghost copy keeps its source's role at a clear opacity apart from the live object", () => {
+  const { ghosted } = GHOSTED.expected;
+  const [copy, turn] = plans(GHOSTED.scene, ghosted);
+  assert.equal(copy.verb, "ghost");
+  assert.equal(turn.verb, "turn");
+  const { surface, clock, runtime, loaded } = mount({
+    real: true,
+    data: GHOSTED.scene,
+    scene_id: "ghost",
+  });
+  fired(loaded);
+  fired(runtime.show(ghosted - 1));
+  clock.advance(FRAME);
+  const live = surface.records.get("p:dot");
+  assert.equal(live.role, "highlight");
+  assert.deepEqual(held(surface, "p"), ["p:dot"]);
+
+  fired(runtime.play(ghosted));
+  clock.advance((copy.duration_s * 1000) / 2);
+  const halfway = runtime.probe().dials["p.ghost"];
+  assert.ok(halfway > 0 && halfway < 1, `${halfway}`);
+  const fading = surface.records.get("p:ghost:0").opacity;
+  assert.ok(Math.abs(fading - 0.6 * halfway) < 1e-3, `${fading} at ghost ${halfway}`);
+
+  settle(clock, runtime);
+  clock.advance(FRAME);
+  const ghost = surface.records.get("p:ghost:0");
+  const moved = surface.records.get("p:dot");
+  assert.deepEqual(held(surface, "p").sort(), ["p:dot", "p:ghost:0"]);
+  assert.equal(ghost.kind, "dot");
+  assert.equal(ghost.role, live.role);
+  assert.equal(ghost.size, live.size);
+  assert.equal(ghost.opacity, 0.6);
+  assert.equal(moved.opacity, 1);
+  assert.deepEqual(ghost.at, live.at);
+  assert.ok(moved.at[0] > ghost.at[0] + 100, `${moved.at} ${ghost.at}`);
 });
 
 test("transition morphs resample strokes, move matched terms and interpolate boxes", () => {

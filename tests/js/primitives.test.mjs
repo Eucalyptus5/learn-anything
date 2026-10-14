@@ -183,14 +183,18 @@ test("widths and dot radii come from the theme's named sizes", () => {
   surface.put("line", stroke({ width: "bold" }));
   surface.put("dot", dot({ size: "regular" }));
   surface.present();
-  const [[, , line], [, d, filled]] = paths(painter);
+  const [[, , line], [, ring, edge], [, d, filled]] = paths(painter);
   assert.equal(line.width, 7);
   assert.equal(filled.fill, THEME.colors.light.accent);
   const corners = vertices(d);
   assert.equal(corners.length, 32);
   assert.match(d, /Z$/);
   for (const [x, y] of corners) {
-    assert.ok(Math.abs(Math.hypot(x - 100, y - 50) - 8) < 1e-2, `${x} ${y}`);
+    assert.ok(Math.abs(Math.hypot(x - 100, y - 50) - 10) < 1e-2, `${x} ${y}`);
+  }
+  assert.equal(edge.fill, THEME.colors.light.stage);
+  for (const [x, y] of vertices(ring)) {
+    assert.ok(Math.abs(Math.hypot(x - 100, y - 50) - 12) < 1e-2, `${x} ${y}`);
   }
 
   const wider = structuredClone(THEME);
@@ -202,6 +206,16 @@ test("widths and dot radii come from the theme's named sizes", () => {
 
   assert.equal(checkRecord(stroke({ width: "huge" }), THEME), "shape");
   assert.equal(checkRecord(dot({ size: "huge" }), THEME), "shape");
+});
+
+test("a faded dot fades its stage-coloured edge with it in either scheme", () => {
+  const { painter, surface } = mount();
+  surface.put("dot", dot({ opacity: 0.6, role: "highlight" }));
+  surface.scheme("dark");
+  surface.present();
+  const [[, , edge], [, , filled]] = paths(painter);
+  assert.deepEqual(edge, { fill: THEME.colors.dark.stage, opacity: 0.6 });
+  assert.deepEqual(filled, { fill: THEME.colors.dark.highlight, opacity: 0.6 });
 });
 
 test("a glyph record carries an id and path data and never text", () => {

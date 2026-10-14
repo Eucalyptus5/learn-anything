@@ -188,6 +188,15 @@ drain = flow from jar rate 2 label "out"
 step 1: draw jar; draw fill; draw drain
 step 2: zoom jar
 """,
+    "ghost": """board full
+ax = axes x -3..3 y -1..9
+f = plot "x^2" on ax color primary
+a = dial -2 range -2.5..2.5
+p = point on f at a color highlight
+step 1: draw ax; draw f
+step 2: pop p
+step 3: ghost p then turn a to 1
+""",
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -235,6 +244,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "reveal": {"owners": ["j", "k"]},
     "zoomed": {"zoomed": "g"},
     "tank": {"group": ["jar", "fill", "drain"]},
+    "ghost": {"ghosted": 3},
 }
 
 
