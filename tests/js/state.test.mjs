@@ -496,3 +496,27 @@ test("a drag on a dial a newer version made unlive is refused", (t) => {
   assert.equal(book.drag("lr", 0.2, 1), false);
   near(book.values(), { x: 2, lr: 0.1, drawn: 0 });
 });
+
+test("a move queued behind another on its dial starts where that one ends", (t) => {
+  const QUEUED = {
+    ...DESCENT,
+    scene_id: "queued",
+    steps: [
+      [
+        { dial: "x", to: 1, duration_ms: 1000, delay_ms: 0, easing: "linear" },
+        { dial: "x", to: 3, duration_ms: 1000, delay_ms: 1000, easing: "linear" },
+      ],
+    ],
+  };
+  const book = start(t);
+  fired(fire(book, transition("queued", QUEUED)));
+  fired(fire(book, play(1)));
+  t.mock.timers.tick(500);
+  near(book.values(), { x: 1.5, lr: 0.1, drawn: 0 });
+  t.mock.timers.tick(500);
+  near(book.values(), { x: 1, lr: 0.1, drawn: 0 });
+  t.mock.timers.tick(500);
+  near(book.values(), { x: 2, lr: 0.1, drawn: 0 });
+  t.mock.timers.tick(500);
+  near(book.values(), { x: 3, lr: 0.1, drawn: 0 });
+});

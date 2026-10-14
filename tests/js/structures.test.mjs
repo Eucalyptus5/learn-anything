@@ -14,6 +14,7 @@ function read(path) {
 
 const THEME = read("../../tutor/motion/theme.json");
 const BFS = read("./fixtures/scenes/bfs.json");
+const VISIT = read("./fixtures/scenes/visit.json");
 const D3 = classic("d3.min.js", "d3");
 const DAGRE = classic("dagre.min.js", "dagre");
 const TYPESET = createTypeset(await mathjax());
@@ -237,6 +238,26 @@ test("the visit order highlights exactly the visited nodes at each moment", () =
     assert.deepEqual([...lit].sort(), [...report.dials["g.visited"]].sort(), `show(${n})`);
   }
   assert.deepEqual(runtime.probe().dials["g.visited"], BFS.expected.visited);
+});
+
+test("a visit joined by then fills its node before the nodes of the next stage", () => {
+  const { clock, surface, runtime } = mount(structuredClone(VISIT.scene));
+  const fill = (node) => surface.records.get(`g:visit:${node}`).opacity;
+  const [[first], [second]] = VISIT.scene.steps[2].stages;
+  shown(runtime, clock, 3);
+  const full = fill("home");
+  assert.ok(full > 0);
+  shown(runtime, clock, 2);
+  assert.equal(runtime.play(3).outcome, "fired");
+  clock.advance((first.duration_s * 1000) / 2);
+  assert.ok(fill("shop") > 0 && fill("shop") < full, `shop ${fill("shop")}`);
+  for (const node of ["park", "school"]) assert.equal(fill(node), 0, node);
+  clock.advance((first.duration_s * 1000) / 2 + (second.duration_s * 1000) / 2);
+  assert.equal(fill("shop"), full);
+  for (const node of ["park", "school"]) {
+    assert.ok(fill(node) > 0 && fill(node) < full, `${node} ${fill(node)}`);
+  }
+  assert.equal(fill("gym"), 0);
 });
 
 test("a queue shows its items in order with no overlap, and enqueue and dequeue move between moments", () => {

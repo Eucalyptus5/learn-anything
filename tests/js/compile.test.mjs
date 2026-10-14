@@ -14,6 +14,7 @@ const THEME = read("../../tutor/motion/theme.json");
 const DIALS = read("./fixtures/scenes/dials.json");
 const QUEUE = read("./fixtures/scenes/queue.json");
 const STAGES = read("./fixtures/scenes/stages.json");
+const VISIT = read("./fixtures/scenes/visit.json");
 
 function compiled(fixture, scene_id) {
   const result = compileScene({ scene_id, version: 1, data: fixture.scene }, THEME);
@@ -115,4 +116,19 @@ test("a later stage starts when the stage before it ends", () => {
   assert.equal(turned[0].delay_ms, drawn[0].duration_ms);
   assert.equal(turned[0].delay_ms, STAGES.expected.delay_ms);
   assert.equal(turned[0].duration_ms, turn.duration_s * 1000);
+});
+
+test("a list dial gains a moment per stage, so a visit joined by then lands before the next", () => {
+  const { compiled: scene, traces } = compiled(VISIT, "visit");
+  assert.deepEqual(traces["g.visited"], VISIT.expected.trace);
+  const [[shop], [park]] = VISIT.scene.steps[2].stages;
+  const moves = scene.steps[2].filter((move) => move.dial === "g.visited");
+  assert.deepEqual(
+    moves.map(({ to, delay_ms }) => ({ to, delay_ms })),
+    [
+      { to: 2, delay_ms: 0 },
+      { to: 3, delay_ms: shop.duration_s * 1000 },
+    ],
+  );
+  assert.equal(moves[1].duration_ms, park.duration_s * 1000);
 });

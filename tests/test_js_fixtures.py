@@ -93,6 +93,12 @@ step 3: enqueue s_q, shop; enqueue s_q, park
 step 4: visit g, shop; dequeue s_q then enqueue s_q, school
 step 5: visit g, park; dequeue s_q then enqueue s_q, lake
 """,
+    "visit": "g = graph nodes [home, shop, park, school, gym]"
+    " edges [(home, shop), (shop, park), (shop, school), (school, gym)]\n"
+    """step 1: draw g
+step 2: visit g, home
+step 3: visit g, shop then visit g, park; visit g, school
+""",
     "water": """use pattern stocks_and_flows as w with capacity 100, start 40, inflow 6, outflow 2
 step 1: arrive w
 step 2: run w
@@ -204,6 +210,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "zoom": {"visible": ["ax", "f"]},
     "descent": {"owners": ["t"], "turned": 0.4},
     "bfs": {"enqueued": 3, "entering": ["shop", "park"], "visited": ["home", "shop", "park"]},
+    "visit": {"trace": [[], ["home"], ["home", "shop"], ["home", "shop", "park", "school"]]},
     "water": {"capacity": 50, "over": 10},
     "motions": {"joined": 1, "clause": 2, "pulse": 3, "turned": 4},
     "pattern_descent": {"pattern": "curve_descent"},

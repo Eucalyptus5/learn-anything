@@ -8,14 +8,15 @@ function same(a, b) {
   return a.length === b.length && a.every((item, i) => item === b[i]);
 }
 
-function moments(dial, snapshots) {
+function moments(dial, steps) {
   const trace = [dial.value];
-  const at = [0];
-  for (let n = 1; n < snapshots.length; n += 1) {
-    const value = snapshots[n][dial.name];
-    if (!same(value, snapshots[n - 1][dial.name])) trace.push(value);
-    at.push(trace.length - 1);
-  }
+  const at = steps.map((step) =>
+    step.stages.map((stage) => {
+      const moved = stage.flatMap((plan) => plan.moves).filter((move) => move.dial === dial.name);
+      if (moved.length > 0 && !same(moved.at(-1).to, trace.at(-1))) trace.push(moved.at(-1).to);
+      return trace.length - 1;
+    }),
+  );
   return { trace, at };
 }
 
@@ -28,8 +29,9 @@ function timed(step, indexes, theme, timing) {
   const moves = [];
   const flourishes = [];
   let delay = 0;
-  for (const stage of step.stages) {
+  for (const [k, stage] of step.stages.entries()) {
     let length = 0;
+    const listed = new Set();
     for (const plan of stage) {
       const duration_ms = fitDuration(plan, timing, theme.speed);
       const lag = theme.durations.stagger * duration_ms;
@@ -41,10 +43,13 @@ function timed(step, indexes, theme, timing) {
         });
       }
       for (const move of plan.moves) {
+        const list = Object.hasOwn(indexes, move.dial);
+        if (list && listed.has(move.dial)) continue;
+        if (list) listed.add(move.dial);
         const offset = owner(plan.targets, move.dial) * lag;
         moves.push({
           dial: move.dial,
-          to: Object.hasOwn(indexes, move.dial) ? indexes[move.dial][step.n] : move.to,
+          to: list ? indexes[move.dial][step.n - 1][k] : move.to,
           duration_ms,
           delay_ms: delay + offset,
           easing: plan.ease,
@@ -78,7 +83,7 @@ export function compileScene(scene, theme) {
   const indexes = {};
   for (const dial of data.dials) {
     if (isList(dial.value)) {
-      const { trace, at } = moments(dial, data.snapshots);
+      const { trace, at } = moments(dial, data.steps);
       traces[dial.name] = trace;
       indexes[dial.name] = at;
       dials[dial.name] = { value: 0, low: 0, high: trace.length - 1, live: false };
