@@ -23,12 +23,37 @@ function rateOf(object, values) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function written(rate) {
+  return String(Number(rate.toPrecision(DIGITS)));
+}
+
 export function caption(object, values) {
   if (object.kind !== "flow" || Object.hasOwn(object.settings, "label")) {
     return object.settings.label;
   }
   const rate = rateOf(object, values);
-  return rate === null ? undefined : { text: String(Number(rate.toPrecision(DIGITS))) };
+  return rate === null ? undefined : { text: written(rate) };
+}
+
+// A rate on a dial is measured at its range's ends, never at its value, so turning the dial moves
+// nothing; a caption in between that runs wider overhangs the arrow's free end, not the container.
+function captions(object, dials) {
+  if (Object.hasOwn(object.settings, "label")) return [object.settings.label.text];
+  const { rate } = object.settings;
+  if (rate.kind !== "ref") return [written(rate.value)];
+  const dial = dials[rate.name];
+  return dial === undefined ? [] : [written(dial.low), written(dial.high)];
+}
+
+export function flowRoom(theme) {
+  return theme.spacing[1] + Math.max(...Object.values(theme.widths)) / 2;
+}
+
+export function flowHang(object) {
+  if (object.kind !== "flow") return null;
+  const into = Object.hasOwn(object.settings, "into");
+  if (into === Object.hasOwn(object.settings, "from")) return null;
+  return into ? "right" : "left";
 }
 
 const containers = {
@@ -63,19 +88,17 @@ const containers = {
   },
 };
 
-// The arrow is long enough to carry its label clear of the container at either end, with room
-// for half of a highlight's heavier stroke, as a queue cell does.
+// The arrow carries its label with the label's room on the container side and spacing[0] past
+// its far end, so a region squeezed by the camera loses the free end's room, never the container's.
 const flow = {
   attach: null,
   measure(object, ctx) {
     const { theme } = ctx;
-    const text = caption(object, ctx.values);
-    const typeset = text === undefined ? null : ctx.glyphs.get({ label: text.text });
-    if (typeset === null || Object.hasOwn(typeset, "error")) {
-      return { w: theme.spacing[4], h: 0, texts: [] };
-    }
-    const around = 2 * theme.spacing[1] + Math.max(...Object.values(theme.widths));
-    const w = (typeset.width * theme.text.body) / EM + around;
+    const widths = captions(object, ctx.dials)
+      .map((text) => ctx.glyphs.get({ label: text }))
+      .filter((typeset) => !Object.hasOwn(typeset, "error"))
+      .map((typeset) => (typeset.width * theme.text.body) / EM);
+    const w = Math.max(0, ...widths) + flowRoom(theme) + theme.spacing[0];
     return { w: Math.max(theme.spacing[4], w), h: 0, texts: [] };
   },
   draw(object, ctx) {

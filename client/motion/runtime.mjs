@@ -180,7 +180,9 @@ export function createRuntime({
 
   function measuring(scene) {
     const traces = scene === null ? {} : scene.traces;
-    return (object, values) => blocks[object.kind].measure(object, { ...kit, values, traces });
+    const dials = scene === null ? {} : scene.compiled.dials;
+    return (object, values) =>
+      blocks[object.kind].measure(object, { ...kit, values, traces, dials });
   }
 
   function scoped(scene) {

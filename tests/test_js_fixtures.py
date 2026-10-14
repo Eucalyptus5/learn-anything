@@ -105,6 +105,11 @@ drain = flow from jar rate 2 label "2 per hour"
 step 1: draw jar
 step 2: draw fill then draw drain
 """,
+    "rated": """c = dial 2 range 0.6..2.5 by 0.05 live
+jar = containers capacity 100 level 40
+fill = flow into jar rate c
+step 1: draw jar; draw fill
+""",
     "water": """use pattern stocks_and_flows as w with capacity 100, start 40, inflow 6, outflow 2
 step 1: arrive w
 step 2: run w
@@ -218,6 +223,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "bfs": {"enqueued": 3, "entering": ["shop", "park"], "visited": ["home", "shop", "park"]},
     "visit": {"trace": [[], ["home"], ["home", "shop"], ["home", "shop", "park", "school"]]},
     "flow": {"labels": ["2 per hour", "6 per hour"]},
+    "rated": {"turned": 2.35},
     "water": {"capacity": 50, "over": 10},
     "motions": {"joined": 1, "clause": 2, "pulse": 3, "turned": 4},
     "pattern_descent": {"pattern": "curve_descent"},

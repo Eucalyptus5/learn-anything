@@ -1,0 +1,211 @@
+{
+ "expected": {
+  "turned": 2.35
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": 0.05,
+    "high": 2.5,
+    "live": true,
+    "low": 0.6,
+    "name": "c",
+    "owner": null,
+    "value": 2.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "jar.drawn",
+    "owner": "jar",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "jar.opacity",
+    "owner": "jar",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "jar.highlight",
+    "owner": "jar",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "jar.zoom",
+    "owner": "jar",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "fill.drawn",
+    "owner": "fill",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "fill.opacity",
+    "owner": "fill",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "fill.highlight",
+    "owner": "fill",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "containers",
+    "line": 2,
+    "major": true,
+    "name": "jar",
+    "pattern": null,
+    "props": [
+     "jar.drawn",
+     "jar.opacity",
+     "jar.highlight",
+     "jar.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "capacity": {
+      "kind": "number",
+      "value": 100.0
+     },
+     "level": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "num",
+       "value": 40.0
+      }
+     }
+    }
+   },
+   {
+    "kind": "flow",
+    "line": 3,
+    "major": false,
+    "name": "fill",
+    "pattern": null,
+    "props": [
+     "fill.drawn",
+     "fill.opacity",
+     "fill.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "into": {
+      "index": null,
+      "kind": "ref",
+      "name": "jar"
+     },
+     "rate": {
+      "index": null,
+      "kind": "ref",
+      "name": "c"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "c": 2.0,
+    "fill.drawn": 0.0,
+    "fill.highlight": 0.0,
+    "fill.opacity": 1.0,
+    "jar.drawn": 0.0,
+    "jar.highlight": 0.0,
+    "jar.opacity": 1.0,
+    "jar.zoom": 0.0
+   },
+   {
+    "c": 2.0,
+    "fill.drawn": 1.0,
+    "fill.highlight": 0.0,
+    "fill.opacity": 1.0,
+    "jar.drawn": 1.0,
+    "jar.highlight": 0.0,
+    "jar.opacity": 1.0,
+    "jar.zoom": 0.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "jar.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "jar"
+       ],
+       "verb": "draw"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "fill.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "fill"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

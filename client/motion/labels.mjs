@@ -1,4 +1,4 @@
-import { caption } from "./systems.mjs";
+import { caption, flowHang, flowRoom } from "./systems.mjs";
 
 export const PREFERRED_SIDE = {
   point: "right",
@@ -31,12 +31,16 @@ function overlaps(a, b) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-function spot(anchor, side, w, h, gap) {
+// A hung label sits centred unless that brings it within `room` of the anchor's hung end.
+function spot(anchor, side, w, h, gap, hang, room) {
   const middle = centre(anchor);
   if (side === "right") return { x: anchor.x + anchor.w + gap, y: middle.y - h / 2 };
   if (side === "left") return { x: anchor.x - gap - w, y: middle.y - h / 2 };
-  if (side === "above") return { x: middle.x - w / 2, y: anchor.y - gap - h };
-  return { x: middle.x - w / 2, y: anchor.y + anchor.h + gap };
+  let x = middle.x - w / 2;
+  if (hang === "right") x = Math.min(x, anchor.x + anchor.w - room - w);
+  if (hang === "left") x = Math.max(x, anchor.x + room);
+  if (side === "above") return { x, y: anchor.y - gap - h };
+  return { x, y: anchor.y + anchor.h + gap };
 }
 
 function sideOf(box, anchor) {
@@ -88,6 +92,7 @@ export function labelInputs({ scene, live, values, layout, positions, extent }) 
       ...measured,
       anchor: laid.get(owner).box,
       side: PREFERRED_SIDE[byName.get(owner).kind] ?? "below",
+      hang: flowHang(byName.get(owner)),
       through: chain(byName, owner),
       bound: regions.get(laid.get(owner).region),
     });
@@ -157,6 +162,7 @@ export function createLabelSolver({ theme }) {
   const step = theme.spacing[0];
   const gap = theme.geometry.label_gap;
   const reach = theme.geometry.leader_distance;
+  const room = flowRoom(theme);
 
   function solve(items, obstacles, lines) {
     count += 1;
@@ -165,7 +171,7 @@ export function createLabelSolver({ theme }) {
     );
     const placed = [];
     for (const item of items) {
-      const start = spot(item.anchor, item.side, item.w, item.h, step);
+      const start = spot(item.anchor, item.side, item.w, item.h, step, item.hang, room);
       const { bound } = item;
       const blocks = obstacles
         .filter((obstacle) => !item.through.includes(obstacle.name))

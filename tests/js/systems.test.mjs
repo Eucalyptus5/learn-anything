@@ -16,6 +16,7 @@ function read(path) {
 const THEME = read("../../tutor/motion/theme.json");
 const WATER = read("./fixtures/scenes/water.json");
 const FLOW = read("./fixtures/scenes/flow.json");
+const RATED = read("./fixtures/scenes/rated.json");
 const D3 = classic("d3.min.js", "d3");
 const DAGRE = classic("dagre.min.js", "dagre");
 const TYPESET = createTypeset(await mathjax());
@@ -226,6 +227,23 @@ test("a flow label keeps clear space from every container stroke and every arrow
       assert.deepEqual(labels.map((label) => label.text).sort(), FLOW.expected.labels);
     }
   }
+});
+
+test("an unlabelled flow on a live dial keeps its arrow and its container when the dial is set", () => {
+  const { clock, surface, runtime } = mount(RATED.scene, "rated");
+  const before = shown(runtime, clock, 1);
+  const shaft = () => surface.records.get("fill:shaft").points.map((point) => [...point]);
+  const drawn = shaft();
+  const reports = played(runtime, clock, runtime.set("c", RATED.expected.turned));
+  const after = reports.at(-1);
+  assert.equal(after.dials["fill.rate"], RATED.expected.turned);
+  assert.deepEqual(boxOf(after, "jar"), boxOf(before, "jar"));
+  assert.deepEqual(boxOf(after, "fill"), boxOf(before, "fill"));
+  assert.deepEqual(shaft(), drawn);
+  assert.deepEqual(
+    after.labels.filter((label) => label.owner === "fill").map((label) => label.text),
+    [String(RATED.expected.turned)],
+  );
 });
 
 test("reports carry each level and rate as property dials", () => {

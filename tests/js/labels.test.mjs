@@ -263,6 +263,26 @@ test("a label pushed past the leader distance from its subject gets a leader", (
   assert.equal(placed.leader, true);
 });
 
+test("an outside flow's label keeps its room from the container end, centred when it can be", () => {
+  const room = THEME.spacing[1] + Math.max(...Object.values(THEME.widths)) / 2;
+  const solver = createLabelSolver({ theme: THEME });
+  const short = { x: 400, y: 300, w: 40, h: 16 };
+  const long = { x: 400, y: 300, w: 400, h: 16 };
+  const [into, from, wide] = solver.solve(
+    [
+      { ...item("in", short, 100, 30, "above"), hang: "right" },
+      { ...item("out", { ...short, y: 500 }, 100, 30, "above"), hang: "left" },
+      { ...item("long", { ...long, y: 700 }, 100, 30, "above"), hang: "right" },
+    ],
+    [],
+    [],
+  );
+  assert.deepEqual(into.box, { x: 440 - room - 100, y: 262, w: 100, h: 30 });
+  assert.deepEqual(from.box, { x: 400 + room, y: 462, w: 100, h: 30 });
+  assert.deepEqual(wide.box, { x: 550, y: 662, w: 100, h: 30 });
+  for (const placed of [into, from, wide]) assert.equal(placed.moved, 0);
+});
+
 const WIDE = item("a", { x: 100, y: 100, w: 20, h: 20 }, 568, 34, "right");
 const SMALL = item("b", { x: 300, y: 130, w: 20, h: 20 }, 60, 30, "right");
 
