@@ -123,6 +123,15 @@ def test_crowding_over_one_and_text_under_the_minimum_are_errors() -> None:
     assert "1 object" in first.message
 
 
+def test_an_end_with_no_text_is_not_too_small() -> None:
+    def found(smallest: float | None) -> list[str]:
+        end = report(1, {"ax": AX}, smallest=smallest)
+        return [p.code for p in layout_composition_problems(tiny(), [end], THEME)]
+
+    assert "text_too_small" not in found(None)
+    assert "text_too_small" in found(THEME.stage.min_text - 2)
+
+
 def test_a_label_moved_past_the_leader_distance_warns() -> None:
     label = LabelReport(
         owner="p",

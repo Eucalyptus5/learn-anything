@@ -314,7 +314,7 @@ export function attached(layout, boxes) {
 }
 
 export function legibility(texts, theme) {
-  if (texts.length === 0) return { smallest_text: 0, failed: null };
+  if (texts.length === 0) return { smallest_text: null, failed: null };
   const { region, count, size } = texts.reduce((least, each) =>
     each.size < least.size ? each : least,
   );
@@ -343,7 +343,10 @@ export function mixLayout(from, to, t) {
       ...region,
       crowding: mix(crowded.get(region.name) ?? region.crowding, region.crowding, t),
     })),
-    smallest_text: mix(from.smallest_text, to.smallest_text, t),
+    smallest_text:
+      from.smallest_text === null || to.smallest_text === null
+        ? to.smallest_text
+        : mix(from.smallest_text, to.smallest_text, t),
     failed: to.failed,
   };
 }

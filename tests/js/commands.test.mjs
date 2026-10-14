@@ -193,7 +193,7 @@ function assertReport(report) {
     assert.ok(Number.isInteger(region.count) && region.count >= 0, `${path}.count`);
     between(region.crowding, 0, Infinity, `${path}.crowding`);
   });
-  between(report.smallest_text, 0, Infinity, "smallest_text");
+  if (report.smallest_text !== null) between(report.smallest_text, 0, Infinity, "smallest_text");
   const owners = new Set(report.labels.map((label) => label.owner));
   list(report.moved_labels, 0, Infinity, "moved_labels").forEach((owner, i) => {
     text(owner, Infinity, `moved_labels[${i}]`);

@@ -160,8 +160,10 @@ def _differences(n: int, show: LayoutReport, played: LayoutReport, tolerance: fl
         theirs, ours = shown_regions.get(name), seen_regions.get(name)
         if theirs is None or ours is None or abs(theirs - ours) > tolerance:
             differ(f"region {name} crowding", theirs, ours)
-    if abs(show.smallest_text - played.smallest_text) > tolerance:
-        differ("smallest text", show.smallest_text, played.smallest_text)
+    theirs, ours = show.smallest_text, played.smallest_text
+    apart = theirs != ours if theirs is None or ours is None else abs(theirs - ours) > tolerance
+    if apart:
+        differ("smallest text", theirs, ours)
     if set(show.moved_labels) != set(played.moved_labels):
         differ("moved labels", sorted(show.moved_labels), sorted(played.moved_labels))
     return found

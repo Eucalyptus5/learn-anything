@@ -7,9 +7,10 @@ from typing import Any
 
 import pytest
 
-from tests.motion_fakes import CARDS, DESCENT, TINY, box, report
+from tests.motion_fakes import CARDS, DESCENT, TINY, box, canned_look, report
 from tutor.motion.check import compile_scene
 from tutor.motion.language import parse_script
+from tutor.motion.look import look_text
 from tutor.motion.report import (
     AxesFrame,
     LabelReport,
@@ -77,6 +78,16 @@ def test_a_malformed_report_is_refused_with_its_first_problem(
     change(raw)
     refused = read_report(raw)
     assert isinstance(refused, str) and refused
+
+
+def test_smallest_text_may_be_null() -> None:
+    raw = base() | {"smallest_text": None}
+    assert read_report(raw) == LayoutReport.model_validate(raw)
+    ends = [report(1, {"ax": AX, "f": F}), report(2, {"ax": AX, "f": F, "p": P}, smallest=None)]
+    scene = scene_of(TINY)
+    text = look_text(scene, canned_look(scene, ends))
+    assert "Smallest text 30; crowding: stage 0.20." in text
+    assert "Smallest text none; crowding: stage 0.20." in text
 
 
 def test_something_that_is_not_a_report_is_refused() -> None:

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { easer } from "../../client/motion/ease.mjs";
-import { layoutScene } from "../../client/motion/layout.mjs";
+import { layoutScene, legibility, mixLayout } from "../../client/motion/layout.mjs";
 import { layoutReport } from "../../client/motion/report.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
@@ -25,6 +25,7 @@ const THEME = read("../../tutor/motion/theme.json");
 const LAYOUT = read("./fixtures/scenes/layout.json");
 const QUEUE = read("./fixtures/scenes/queue.json");
 const CENTRE = read("./fixtures/scenes/centre.json");
+const REVEAL = read("./fixtures/scenes/reveal.json");
 const D3 = classic("d3.min.js", "d3");
 const DAGRE = classic("dagre.min.js", "dagre");
 const TYPESET = createTypeset(await mathjax());
@@ -393,4 +394,23 @@ test("a live drawing lands in free space beside centred content", () => {
     assert.ok(clear, `${other.name} ${JSON.stringify([other.box, added.box])}`);
   }
   assert.deepEqual(boxes(drawn.report).g, before);
+});
+
+test("a region whose blocks hold no text reports no smallest text", () => {
+  const runtime = createRuntime({
+    surface: recordingSurface(),
+    clock: manualClock(1000 / 30),
+    typeset: TYPESET,
+    theme: THEME,
+    labels: createLabelSolver({ theme: THEME }),
+  });
+  const loaded = runtime.load({ scene_id: "reveal", version: 1, data: REVEAL.scene });
+  assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
+  const report = runtime.show(2).report;
+  assert.equal(report.labels.length, 2);
+  assert.equal(report.smallest_text, null);
+  assert.equal(report.failed, null);
+  assert.deepEqual(legibility([], THEME), { smallest_text: null, failed: null });
+  const empty = { objects: [], regions: [], smallest_text: null, failed: null };
+  assert.equal(mixLayout(empty, { ...empty, smallest_text: 30 }, 0.5).smallest_text, 30);
 });

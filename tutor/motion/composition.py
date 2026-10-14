@@ -202,7 +202,7 @@ def layout_composition_problems(
                     f"step {n}; move something to another region or a later step"
                 )
                 problems.append(_problem("error", "crowded", 0, message))
-        if end.smallest_text < theme.stage.min_text:
+        if end.smallest_text is not None and end.smallest_text < theme.stage.min_text:
             region = max(end.regions, key=lambda each: each.crowding)
             count = f"{region.count} object" + ("" if region.count == 1 else "s")
             message = (

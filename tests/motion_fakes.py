@@ -379,7 +379,7 @@ def report(
     positions: Positions | None = None,
     progress: float = 1.0,
     settled: bool = True,
-    smallest: float = 30.0,
+    smallest: float | None = 30.0,
     crowding: float = 0.2,
     moved: list[str] | None = None,
     hidden: Placed | None = None,

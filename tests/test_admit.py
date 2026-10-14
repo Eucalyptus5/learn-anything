@@ -185,6 +185,18 @@ async def test_item_4_dial_snapshots_must_match(tmp_path: Path) -> None:
     rejected(await admitted(tmp_path, FakeLook(ENDS, restore=[ENDS[0], turned])), 4)
 
 
+async def test_restore_compares_a_missing_smallest_text(tmp_path: Path) -> None:
+    blank = [
+        report(1, {"ax": AX, "f": F}, positions=SEEN, smallest=None),
+        report(2, SHOWN, positions=AT_P, smallest=None),
+    ]
+    result = await admitted(tmp_path, FakeLook(blank))
+    assert isinstance(result, SceneData), result
+    ends = [ENDS[0], report(2, SHOWN, positions=AT_P, smallest=24)]
+    restore = [ENDS[0], report(2, SHOWN, positions=AT_P, smallest=None)]
+    assert "smallest text" in rejected(await admitted(tmp_path, FakeLook(ends, restore=restore)), 4)
+
+
 @pytest.mark.parametrize(
     "end",
     [

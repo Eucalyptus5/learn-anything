@@ -71,7 +71,7 @@ class LayoutReport(_Model):
     objects: list[ObjectReport] = Field(max_length=ITEMS_MAX)
     labels: list[LabelReport] = Field(max_length=ITEMS_MAX)
     regions: list[RegionReport] = Field(min_length=1, max_length=3)
-    smallest_text: Size
+    smallest_text: Size | None
     moved_labels: list[str]
     positions: Positions | None
     failed: str | None = Field(max_length=200)
@@ -176,7 +176,8 @@ def _describe(scene: SceneData, report: LayoutReport) -> str:
     if own:
         lines.append(f"Dials: {', '.join(own)}.")
     crowding = ", ".join(f"{region.name} {region.crowding:.2f}" for region in report.regions)
-    lines.append(f"Smallest text {report.smallest_text:.0f}; crowding: {crowding}.")
+    smallest = "none" if report.smallest_text is None else f"{report.smallest_text:.0f}"
+    lines.append(f"Smallest text {smallest}; crowding: {crowding}.")
     if report.failed is not None:
         lines.append(f"The runtime failed here: {report.failed}.")
     return "\n".join(lines)
