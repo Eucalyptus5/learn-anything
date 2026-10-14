@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +11,27 @@ from tutor.constants import FRAME_SAMPLES
 from tutor.vad import CONTEXT_SAMPLES, STATE_SHAPE, SileroVad
 
 MODEL_PATH = Path("silero_vad.onnx")
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+RECORD_ORT_IMPORTS = """
+import os
+import sys
+
+
+class Recorder:
+    seen = []
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "onnxruntime":
+            self.seen.append(os.environ.get("ORT_DISABLE_TELEMETRY"))
+        return None
+
+
+recorder = Recorder()
+sys.meta_path.insert(0, recorder)
+import tutor.vad
+print(recorder.seen)
+"""
 
 
 class FakeSession:
@@ -107,3 +131,18 @@ def test_int16_frame_scales_to_unit_float(monkeypatch: pytest.MonkeyPatch) -> No
     assert x[0, CONTEXT_SAMPLES + 2] == 32767 / 32768
     assert isinstance(probability, float)
     assert probability == 1 / 8.0
+
+
+def test_onnxruntime_is_first_imported_with_its_telemetry_off() -> None:
+    env = {key: value for key, value in os.environ.items() if key != "ORT_DISABLE_TELEMETRY"}
+
+    result = subprocess.run(
+        [sys.executable, "-c", RECORD_ORT_IMPORTS],
+        cwd=REPO_ROOT,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.stdout.strip() == "['1']"
