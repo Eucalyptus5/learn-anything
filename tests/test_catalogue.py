@@ -224,6 +224,15 @@ def test_docs_returns_the_card_or_names_the_nearest() -> None:
     assert catalogue.index_lines() == CATALOGUE.index_lines()
 
 
+def test_cards_text_is_every_offered_card_in_index_order() -> None:
+    drafts = CATALOGUE.with_drafts()
+    kinds = [line.split(" ")[1].rstrip(":") for line in drafts.index_lines()]
+
+    assert len(kinds) == 27
+    assert drafts.cards_text() == "\n\n".join(drafts.docs(kind) for kind in kinds)
+    assert CATALOGUE.cards_text() == ""
+
+
 def test_a_pattern_expands_into_ordinary_declarations_and_motions() -> None:
     expanded = CARDS.expand(script(DESCENT))
     assert isinstance(expanded, Expanded)

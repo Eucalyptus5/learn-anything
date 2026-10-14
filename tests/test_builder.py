@@ -15,6 +15,7 @@ from tests.motion_fakes import (
     SCENE,
     TINY,
     FakeAdmit,
+    FakeLook,
     Round,
     ScriptedReasoning,
     call,
@@ -25,22 +26,24 @@ from tests.motion_fakes import (
     submit,
     tiny,
 )
+from tests.test_admit import AX, ENDS, LIVE, SEEN, F
 from tests.test_check import CUSTOM_SCENE
 from tutor.config import Settings
 from tutor.lesson import BuiltScene
 from tutor.motion import builder
-from tutor.motion.admit import Rejection
+from tutor.motion.admit import Rejection, look_samples
 from tutor.motion.builder import (
     BUILDER_TOOLS,
+    CLEAN_NEXT,
     EXAMPLES,
     GRAMMAR,
     LOOK_DIRS_MAX,
+    LOOK_PASS,
+    LOOK_REFUSED,
     RULES,
     Admitted,
-    DocsArgs,
     ScriptArgs,
     answer_check,
-    answer_docs,
     answer_look,
     build_scene,
     builder_prompt,
@@ -118,6 +121,11 @@ def test_the_prompt_is_the_rules_grammar_index_and_examples_then_the_planned_sce
         assert line in prompt.system
     for text in EXAMPLES.values():
         assert text in prompt.system
+    cards = "Cards:\n" + CARDS.cards_text()
+    first_example = prompt.system.index(next(iter(EXAMPLES.values())))
+    assert CARDS.cards_text()
+    assert prompt.system.index(CARDS.index_lines()[-1]) < prompt.system.index(cards)
+    assert prompt.system.index(cards) + len(cards) < first_example
     for part in [
         "Subject: Gradient descent",
         "Profile: Knows derivatives.",
@@ -151,12 +159,14 @@ def test_the_rules_say_regions_roles_and_one_say_line_per_step() -> None:
         "colour roles",
         "one say line per step",
         "in math, not in labels",
-        "docs",
+        "card",
         "check",
         "look",
         "submit",
     ]:
         assert phrase in RULES
+    assert "docs" not in RULES
+    assert RULES.isascii()
 
 
 def test_the_prompt_hash_covers_the_fixed_prompt_text_only() -> None:
@@ -176,22 +186,20 @@ def test_the_prompt_hash_covers_the_fixed_prompt_text_only() -> None:
     assert prompt_hash() == hashlib.sha256(fixed.encode()).hexdigest()
     for line in CARDS.index_lines():
         assert line not in fixed
+    for line in CARDS.index_lines():
+        assert CARDS.docs(line.split(" ")[1].rstrip(":")) not in fixed
 
 
-def test_the_four_tools_are_forced_schemas_without_titles() -> None:
+def test_the_three_tools_are_forced_schemas_without_titles() -> None:
     names = [tool["function"]["name"] for tool in BUILDER_TOOLS]
-    submit = BUILDER_TOOLS[3]["function"]["parameters"]
+    submit = BUILDER_TOOLS[2]["function"]["parameters"]
 
-    assert names == ["docs", "check", "look", "submit"]
+    assert names == ["check", "look", "submit"]
     assert titles(BUILDER_TOOLS) == []
     assert submit["required"] == ["script", "say"]
     assert submit["additionalProperties"] is False
     assert submit["properties"]["say"]["minItems"] == 3
     assert submit["properties"]["say"]["maxItems"] == 5
-
-
-def test_docs_answers_with_the_card() -> None:
-    assert answer_docs(DocsArgs(kind="plot"), CARDS) == CARDS.docs("plot")
 
 
 async def test_check_answers_clean_or_every_problem() -> None:
@@ -204,10 +212,12 @@ async def test_check_answers_clean_or_every_problem() -> None:
     unknown = await answer_check(ScriptArgs(script=DESCENT + "\nstep 4: dance ax\n"), CARDS, THEME)
 
     assert clean.startswith("clean: 3 steps")
-    assert clean == "clean: 3 steps, 6 objects, 16 dials"
+    assert clean == "clean: 3 steps, 6 objects, 16 dials\n" + CLEAN_NEXT
+    assert clean.endswith(CLEAN_NEXT)
     assert misspelt.startswith("line 3, column 14: ")
     assert "error, line 10" in unknown
     assert "dance" in unknown
+    assert CLEAN_NEXT not in misspelt + unknown
 
 
 async def test_check_runs_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -233,7 +243,7 @@ def canned(scene: SceneData) -> LookResult:
     return canned_look(scene, [report(n, {}) for n in range(1, len(scene.steps) + 1)])
 
 
-async def test_answer_look_returns_the_look_text(
+async def test_answer_look_returns_the_look_text_and_the_verdict(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     scene = descent_data()
@@ -248,10 +258,12 @@ async def test_answer_look_returns_the_look_text(
 
     reply = await answer_look(ScriptArgs(script=DESCENT), CARDS, THEME, look_config(tmp_path))
 
-    assert reply == look_text(scene, result)
+    assert reply.startswith(look_text(scene, result) + "\n\n")
+    assert LOOK_REFUSED + "\nAdmission item 2" in reply
+    assert "step 1 shows no visible change" in reply
     [(seen, samples, config)] = calls
     assert seen == scene
-    assert samples == LookSamples(motion=1, variants=[])
+    assert samples == look_samples(scene, CARDS, THEME)
     assert config.out.parent == tmp_path / "look"
     assert config.out.name.startswith("look-")
     assert config.out.is_dir()
@@ -276,7 +288,7 @@ async def test_a_script_with_an_error_never_starts_a_look(
     assert calls == []
 
 
-async def test_look_text_runs_off_the_event_loop(
+async def test_look_text_and_the_verdict_run_off_the_event_loop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     threads = []
@@ -288,14 +300,57 @@ async def test_look_text_runs_off_the_event_loop(
         threads.append(threading.current_thread())
         return "described"
 
+    def judged(*args: object) -> tuple[None, list[str]]:
+        threads.append(threading.current_thread())
+        return None, []
+
     monkeypatch.setattr(builder, "look", fake)
     monkeypatch.setattr(builder, "look_text", described)
+    monkeypatch.setattr(builder, "admission_problems", judged)
 
     reply = await answer_look(ScriptArgs(script=DESCENT), CARDS, THEME, look_config(tmp_path))
 
-    assert reply == "described"
-    assert len(threads) == 1
-    assert threads[0] is not threading.main_thread()
+    assert reply == "described\n\n" + LOOK_PASS
+    assert len(threads) == 2
+    assert threading.main_thread() not in threads
+
+
+async def test_look_reports_what_admission_would_say(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    passing = FakeLook(ENDS)
+    monkeypatch.setattr(builder, "look", passing)
+
+    reply = await answer_look(ScriptArgs(script=TINY), CARDS, THEME, look_config(tmp_path))
+
+    assert reply.endswith("\n\n" + LOOK_PASS)
+    crowded = report(1, {"ax": AX, "f": F}, positions=SEEN, crowding=1.4)
+    refusing = FakeLook(ENDS, variant_ends={"lr high": [crowded, ENDS[1]]})
+    monkeypatch.setattr(builder, "look", refusing)
+
+    with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
+        reply = await answer_look(ScriptArgs(script=LIVE), CARDS, THEME, look_config(tmp_path))
+
+    assert LOOK_REFUSED + "\nAdmission item 7" in reply
+    assert "lr high" in reply
+    scene, _ = compile_scene(parse_script(LIVE), CARDS, THEME)
+    assert scene is not None
+    assert refusing.asked == [look_samples(scene, CARDS, THEME)]
+    assert any(variant.name == "lr high" for variant in refusing.asked[0].variants)
+    assert not [m for m in messages(caplog) if "builder.rejected" in m]
+
+
+async def test_a_look_that_fails_is_refused_under_item_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(builder, "look", FakeLook([], errors=["the look check timed out"]))
+
+    reply = await answer_look(ScriptArgs(script=TINY), CARDS, THEME, look_config(tmp_path))
+
+    assert LOOK_REFUSED + "\nAdmission item 2" in reply
+    assert "- the look check timed out" in reply
+    assert "- the look check reported no end for step 1" in reply
+    assert not reply.endswith(LOOK_PASS)
 
 
 def test_a_fresh_look_directory_keeps_only_the_newest(tmp_path: Path) -> None:
@@ -344,11 +399,9 @@ def replies(reasoning: ScriptedReasoning, n: int) -> list[str]:
     return [m.content for m in reasoning.prompts[n].tool_exchange if m.role == "tool"]
 
 
-async def test_docs_and_check_then_an_admitted_submit_is_the_build(tmp_path: Path) -> None:
+async def test_a_check_then_an_admitted_submit_is_the_build(tmp_path: Path) -> None:
     data = tiny()
-    reasoning = ScriptedReasoning(
-        [Round([call("docs", kind="plot"), call("check", script=TINY)]), Round([submit()])]
-    )
+    reasoning = ScriptedReasoning([Round([call("check", script=TINY)]), Round([submit()])])
     admit = FakeAdmit([data])
 
     result = await build(reasoning, tmp_path, admit)
@@ -356,17 +409,17 @@ async def test_docs_and_check_then_an_admitted_submit_is_the_build(tmp_path: Pat
     assert isinstance(result, Admitted)
     assert (result.script, result.say, result.rounds, result.rejections) == (TINY, SAY, 2, 0)
     assert result.data == data
-    assert result.tools == {"docs": 1, "check": 1, "submit": 1}
+    assert result.tools == {"check": 1, "submit": 1}
     assert result.output_tokens == 1000
     first, second = reasoning.prompts
     assert first.tool_exchange == []
     asked, *answered = second.tool_exchange
     assert (asked.role, asked.content) == ("assistant", "")
-    assert [c.function.name for c in asked.tool_calls] == ["docs", "check"]
-    assert [m.role for m in answered] == ["tool", "tool"]
+    assert [c.function.name for c in asked.tool_calls] == ["check"]
+    assert [m.role for m in answered] == ["tool"]
     assert [m.tool_call_id for m in answered] == [c.id for c in asked.tool_calls]
-    assert answered[0].content == CARDS.docs("plot")
-    assert answered[1].content.startswith("clean: 2 steps")
+    assert answered[0].content.startswith("clean: 2 steps")
+    assert answered[0].content.endswith(CLEAN_NEXT)
     assert reasoning.settings == [(BUILDER_TOOLS, "high", "auto", MODEL)] * 2
     [(script, say, previous)] = admit.calls
     assert (script, say, previous) == (parse_script(TINY), SAY, None)
@@ -379,14 +432,15 @@ async def test_the_builder_offers_custom_pieces_only_when_allowed(tmp_path: Path
     [custom_line] = [
         line for line in CARDS.with_custom().index_lines() if line.startswith("block custom ")
     ]
-    asked = [call("docs", kind="custom"), call("check", script=CUSTOM_SCENE)]
+    card = CARDS.with_custom().docs("custom")
+    asked = [call("check", script=CUSTOM_SCENE)]
 
     allowed = ScriptedReasoning([Round(asked), Round([submit()])])
     admit = FakeAdmit([tiny()])
     assert isinstance(await build(allowed, tmp_path, admit, allow_custom=True), Admitted)
     assert custom_line in allowed.prompts[0].system
-    docs, check = replies(allowed, 1)
-    assert docs == CARDS.with_custom().docs("custom")
+    assert card in allowed.prompts[0].system
+    [check] = replies(allowed, 1)
     assert check.startswith("clean: 1 steps")
     assert admit.allowed == [True]
 
@@ -394,8 +448,8 @@ async def test_the_builder_offers_custom_pieces_only_when_allowed(tmp_path: Path
     admit = FakeAdmit([tiny()])
     assert isinstance(await build(plain, tmp_path, admit), Admitted)
     assert "block custom " not in plain.prompts[0].system
-    docs, check = replies(plain, 1)
-    assert docs.startswith("no card named custom")
+    assert card not in plain.prompts[0].system
+    [check] = replies(plain, 1)
     assert "custom" in check and not check.startswith("clean")
     assert admit.allowed == [False]
 
@@ -475,6 +529,16 @@ async def test_bad_arguments_and_unknown_tools_are_answered_and_the_loop_goes_on
     assert "unknown tool draw" in unknown
 
 
+async def test_a_docs_call_gets_the_unknown_tool_reply(tmp_path: Path) -> None:
+    reasoning = ScriptedReasoning([Round([call("docs", kind="plot")]), Round([submit()])])
+
+    result = await build(reasoning, tmp_path, FakeAdmit([tiny()]))
+
+    assert isinstance(result, Admitted)
+    [reply] = replies(reasoning, 1)
+    assert reply == "unknown tool docs; the tools are check, look and submit"
+
+
 def messages(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [record.getMessage() for record in caplog.records]
 
@@ -483,7 +547,7 @@ def messages(caplog: pytest.LogCaptureFixture) -> list[str]:
     ("rounds", "limit", "expected"),
     [
         (
-            [Round([call("docs", kind="plot")]), Round([call("docs", kind="plot")])],
+            [Round([call("check", script=TINY)]), Round([call("check", script=TINY)])],
             2,
             "scene: error: no admitted submit in 2 rounds",
         ),
@@ -524,7 +588,7 @@ async def test_a_build_past_its_timeout_ends_the_round_in_flight(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     reasoning = ScriptedReasoning(
-        [Round([call("docs", kind="plot")]), Round([submit()], hang=True)]
+        [Round([call("check", script=TINY)]), Round([submit()], hang=True)]
     )
 
     with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
@@ -561,7 +625,7 @@ async def test_each_tool_call_logs_one_tool_line(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     reasoning = ScriptedReasoning(
-        [Round([call("docs", kind="plot"), call("check", script=TINY)]), Round([submit()])]
+        [Round([call("check", script=TINY), call("check", script=TINY)]), Round([submit()])]
     )
 
     with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
@@ -569,7 +633,7 @@ async def test_each_tool_call_logs_one_tool_line(
 
     tools = [m for m in messages(caplog) if m.startswith("builder.tool ")]
     assert len(tools) == 3
-    assert tools[0].startswith("builder.tool round=1 tool=docs ms=")
+    assert tools[0].startswith("builder.tool round=1 tool=check ms=")
     assert tools[1].startswith("builder.tool round=1 tool=check ms=")
     assert tools[2].startswith("builder.tool round=2 tool=submit ms=")
 

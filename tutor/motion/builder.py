@@ -11,23 +11,34 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from tutor.config import Settings
 from tutor.lesson import BuiltScene, Scene
-from tutor.motion.admit import PROBLEM_MAX_CHARS, PROBLEMS_MAX, AdmitFn, Rejection, admit
+from tutor.motion.admit import (
+    PROBLEM_MAX_CHARS,
+    PROBLEMS_MAX,
+    AdmitFn,
+    Rejection,
+    admission_problems,
+    admit,
+    incomplete_look,
+    look_samples,
+)
 from tutor.motion.catalogue import CATALOGUE, Catalogue, cut
 from tutor.motion.check import compile_scene
 from tutor.motion.language import ERRORS_MAX, SCRIPT_MAX_CHARS, parse_script
-from tutor.motion.look import LookConfig, LookSamples, look, look_text
+from tutor.motion.look import LookConfig, LookResult, LookSamples, look, look_text
 from tutor.motion.schema import SceneData
 from tutor.motion.theme import THEME, Theme
 from tutor.prompt import Message, ToolCall, ToolCallFunction, TurnPrompt
 from tutor.reasoning import ReasoningClient, TurnChunk
 from tutor.visuals import StepLine
 
-DOCS_TOOL = "docs"
 CHECK_TOOL = "check"
 LOOK_TOOL = "look"
 SUBMIT_TOOL = "submit"
 LOOK_DIRS_MAX = 200
 REPLY_MAX_CHARS = 8000
+LOOK_PASS = "Admission: submit would pass."
+LOOK_REFUSED = "Admission: submit would be refused."
+CLEAN_NEXT = "Next: run look, then submit."
 NO_TOOL_CALL = "scene: error: no tool call"
 EMPTY_REPLY = "scene: error: empty reply"
 NOT_JSON = "the arguments are not valid JSON; send one JSON object with the fields the tool lists"
@@ -55,19 +66,13 @@ Rules:
 - Teach the concept only: no file paths, code names or line numbers anywhere in the scene.
 - Write derivatives and ratios in math, not in labels: a label such as dy/dx reads as a path
   and is refused.
-- Work in a loop: draft the whole script, run check on it, fix every problem, run look,
-  compare each step's description with its show line, fix what differs, then call submit once
-  with the script and the say lines.
-- docs with a kind gives the full card of a block, motion or pattern; read it before using
-  one the index leaves unclear."""
+- Work in a loop: draft the whole script, run check until it is clean, run look once, fix
+  anything it says submit would refuse or any step whose description differs from its show
+  line, then call submit with the script and the say lines.
+- Every card the catalogue offers is printed under Cards; read a card before using its block,
+  motion or pattern."""
 
 _EXAMPLE_BLOCKS = [f"Example ({name}):\n{text}" for name, text in EXAMPLES.items()]
-
-
-class DocsArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    kind: str = Field(min_length=1, max_length=40)
 
 
 class ScriptArgs(BaseModel):
@@ -103,7 +108,6 @@ def _tool(name: str, description: str, model: type[BaseModel]) -> dict[str, obje
 
 
 BUILDER_TOOLS: list[dict[str, object]] = [
-    _tool(DOCS_TOOL, "Return the full card of one block, motion or pattern.", DocsArgs),
     _tool(
         CHECK_TOOL,
         "Run the quick check on a whole script. Returns clean or every problem with its line "
@@ -113,7 +117,7 @@ BUILDER_TOOLS: list[dict[str, object]] = [
     _tool(
         LOOK_TOOL,
         "Lay the script out in the real runtime and return, as text, the end state of every "
-        "step and any layout problem.",
+        "step, any layout problem and whether submit would pass admission.",
         ScriptArgs,
     ),
     _tool(
@@ -134,7 +138,8 @@ def builder_prompt(
     error: str = "",
 ) -> TurnPrompt:
     index = "Catalogue:\n" + "\n".join(catalogue.index_lines())
-    system = "\n\n".join([RULES, GRAMMAR, index, *_EXAMPLE_BLOCKS])
+    cards = "Cards:\n" + catalogue.cards_text()
+    system = "\n\n".join([RULES, GRAMMAR, index, cards, *_EXAMPLE_BLOCKS])
     n = len(scene.steps)
     lines = [
         f"Subject: {subject}",
@@ -158,10 +163,6 @@ def prompt_hash() -> str:
     return hashlib.sha256(fixed.encode()).hexdigest()
 
 
-def answer_docs(args: DocsArgs, catalogue: Catalogue) -> str:
-    return catalogue.docs(args.kind)
-
-
 def _compiled(
     script: str, catalogue: Catalogue, theme: Theme
 ) -> tuple[SceneData | None, list[str]]:
@@ -179,7 +180,7 @@ def _check(script: str, catalogue: Catalogue, theme: Theme) -> str:
         return "\n".join(lines)
     counts = f"{len(scene.steps)} steps, {len(scene.objects)} objects, {len(scene.dials)} dials"
     clean = f"clean: {counts}"
-    return "\n".join([clean, *lines])
+    return "\n".join([clean, *lines, CLEAN_NEXT])
 
 
 async def answer_check(args: ScriptArgs, catalogue: Catalogue, theme: Theme) -> str:
@@ -195,19 +196,24 @@ def fresh_look_dir(root: Path) -> Path:
     return fresh
 
 
+def _looked(scene: SceneData, samples: LookSamples, result: LookResult, theme: Theme) -> str:
+    rejection = incomplete_look(scene, result)
+    if rejection is None:
+        rejection, _ = admission_problems(scene, samples, result, theme)
+    verdict = LOOK_PASS if rejection is None else f"{LOOK_REFUSED}\n{rejection.render()}"
+    return f"{look_text(scene, result)}\n\n{verdict}"
+
+
 async def answer_look(
     args: ScriptArgs, catalogue: Catalogue, theme: Theme, config: LookConfig
 ) -> str:
     scene, lines = await asyncio.to_thread(_compiled, args.script, catalogue, theme)
     if scene is None:
         return "\n".join(lines)
+    samples = await asyncio.to_thread(look_samples, scene, catalogue, theme)
     out = await asyncio.to_thread(fresh_look_dir, config.out)
-    result = await look(
-        scene,
-        samples=LookSamples(motion=1, variants=[]),
-        config=config.model_copy(update={"out": out}),
-    )
-    return await asyncio.to_thread(look_text, scene, result)
+    result = await look(scene, samples=samples, config=config.model_copy(update={"out": out}))
+    return await asyncio.to_thread(_looked, scene, samples, result, theme)
 
 
 class BuilderSettings(BaseModel):
@@ -247,7 +253,6 @@ class Admitted(BaseModel):
 
 
 TOOL_ARGS: dict[str, type[BaseModel]] = {
-    DOCS_TOOL: DocsArgs,
     CHECK_TOOL: ScriptArgs,
     LOOK_TOOL: ScriptArgs,
     SUBMIT_TOOL: SubmitArgs,
@@ -256,7 +261,7 @@ TOOL_ARGS: dict[str, type[BaseModel]] = {
 
 def _arguments(name: str, text: str) -> BaseModel | str:
     if name not in TOOL_ARGS:
-        return f"unknown tool {name}; the tools are docs, check, look and submit"
+        return f"unknown tool {name}; the tools are check, look and submit"
     try:
         body = json.loads(text)
     except (ValueError, RecursionError):
@@ -382,8 +387,6 @@ async def _build(
             answer: str | SceneData | Rejection
             if isinstance(args, str):
                 answer = args
-            elif isinstance(args, DocsArgs):
-                answer = answer_docs(args, catalogue)
             elif isinstance(args, ScriptArgs) and name == CHECK_TOOL:
                 answer = await answer_check(args, catalogue, theme)
             elif isinstance(args, ScriptArgs):

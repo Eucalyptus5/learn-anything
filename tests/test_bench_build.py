@@ -149,7 +149,7 @@ async def test_one_build_meters_every_round_and_writes_the_admitted_scene(tmp_pa
 
 
 async def test_a_failed_build_keeps_its_counts_and_no_time(tmp_path: Path) -> None:
-    inner = ScriptedReasoning([Round([call("docs", kind="plot")]), Round([], finish="stop")])
+    inner = ScriptedReasoning([Round([call("check", script=TINY)]), Round([], finish="stop")])
     case = bench_build.Case(subject="Gradient descent", profile="Knows derivatives.", scene=SCENE)
 
     sample = await bench_build.one_build(
@@ -163,7 +163,7 @@ async def test_a_failed_build_keeps_its_counts_and_no_time(tmp_path: Path) -> No
     )
 
     assert (sample.admitted, sample.build_ms, sample.outcome) == (False, None, "empty")
-    assert (sample.rounds, sample.tools, sample.output_tokens) == (2, {"docs": 1}, 1000)
+    assert (sample.rounds, sample.tools, sample.output_tokens) == (2, {"check": 1}, 1000)
 
 
 async def test_a_timed_out_build_is_its_own_outcome(tmp_path: Path) -> None:

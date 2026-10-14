@@ -273,20 +273,26 @@ class Catalogue(_Model):
             card for name, card in sorted(self.patterns.items()) if self.pattern(name) is not None
         ]
 
+    def _offered_names(self) -> list[str]:
+        names = [c.kind for c in self._offered_blocks()]
+        names += [c.verb for c in self._offered_motions()]
+        return names + [c.name for c in self._offered_patterns()]
+
     def docs(self, kind: str) -> str:
         block = self.block(kind)
         card = block if block is not None and not block.live_only else None
         card = card or self.motion(kind) or self.pattern(kind)
         if card is not None:
             return f"{card.card}\n\nExample: {card.example}"
-        blocks, motions = self._offered_blocks(), self._offered_motions()
-        names = [c.kind for c in blocks] + [c.verb for c in motions]
-        names += [c.name for c in self._offered_patterns()]
-        nearest = get_close_matches(kind, names, n=1)
+        nearest = get_close_matches(kind, self._offered_names(), n=1)
         if nearest:
             return f"no card named {kind}; the nearest is {nearest[0]}"
-        families = sorted({c.family for c in blocks} | {c.family for c in motions})
+        offered = [*self._offered_blocks(), *self._offered_motions()]
+        families = sorted({c.family for c in offered})
         return f"no card named {kind}; the families are {', '.join(families)}"
+
+    def cards_text(self) -> str:
+        return "\n\n".join(self.docs(kind) for kind in self._offered_names())
 
     def index_lines(self) -> list[str]:
         lines = []

@@ -250,6 +250,19 @@ def _variant_problems(
     return problems, warnings
 
 
+def incomplete_look(scene: SceneData, result: LookResult) -> Rejection | None:
+    found = list(result.errors)
+    if result.opening is None:
+        found.append("the look check reported no opening state")
+    done = {step.n for step in result.steps}
+    found += [
+        f"the look check reported no end for step {n}"
+        for n in range(1, len(scene.steps) + 1)
+        if n not in done
+    ]
+    return _rejected(2, found) if found else None
+
+
 def admission_problems(
     scene: SceneData, samples: LookSamples, result: LookResult, theme: Theme
 ) -> tuple[Rejection | None, list[str]]:
@@ -343,17 +356,9 @@ async def admit(
         logger.info("custom.used sha256=%s chars=%d", digest, len(piece.code))
     samples = await asyncio.to_thread(look_samples, scene, catalogue, theme)
     result = await look_fn(scene, samples=samples, config=config)
-    found = list(result.errors)
-    if result.opening is None:
-        found.append("the look check reported no opening state")
-    done = {step.n for step in result.steps}
-    found += [
-        f"the look check reported no end for step {n}"
-        for n in range(1, len(scene.steps) + 1)
-        if n not in done
-    ]
-    if found:
-        return _rejected(2, found)
+    incomplete = incomplete_look(scene, result)
+    if incomplete is not None:
+        return incomplete
     missing = [piece.name for piece in scene.custom if piece.name not in result.tables]
     if missing:
         return _rejected(
