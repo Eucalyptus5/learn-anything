@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -8,6 +11,27 @@ from tutor import stt
 from tutor.stt import FINAL_CPU_THREADS, PARTIAL_CPU_THREADS, Transcriber, load_whisper
 
 MODEL_DIR = Path("models/whisper")
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+RECORD_HF_IMPORTS = """
+import os
+import sys
+
+
+class Recorder:
+    seen = []
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "huggingface_hub":
+            self.seen.append(os.environ.get("HF_HUB_OFFLINE"))
+        return None
+
+
+recorder = Recorder()
+sys.meta_path.insert(0, recorder)
+import tutor.stt
+print(recorder.seen)
+"""
 
 
 class FakeWhisperModel:
@@ -82,3 +106,18 @@ def test_load_whisper_pins_the_thread_count_and_the_local_weights(
         "local_files_only": True,
     }
     assert partial.kwargs["cpu_threads"] == PARTIAL_CPU_THREADS
+
+
+def test_huggingface_hub_is_first_imported_offline() -> None:
+    env = {key: value for key, value in os.environ.items() if key != "HF_HUB_OFFLINE"}
+
+    result = subprocess.run(
+        [sys.executable, "-c", RECORD_HF_IMPORTS],
+        cwd=REPO_ROOT,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.stdout.strip() == "['1']"
