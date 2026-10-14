@@ -1,0 +1,259 @@
+{
+ "expected": {
+  "caption": "places in town"
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.drawn",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.opacity",
+    "owner": "g",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.highlight",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": null,
+    "live": false,
+    "low": null,
+    "name": "g.visited",
+    "owner": "g",
+    "value": []
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.zoom",
+    "owner": "g",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "graph",
+    "line": 2,
+    "major": true,
+    "name": "g",
+    "pattern": null,
+    "props": [
+     "g.drawn",
+     "g.opacity",
+     "g.highlight",
+     "g.visited",
+     "g.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "edges": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "home"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "shop"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "shop"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "park"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "shop"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "school"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "school"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "gym"
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 121,
+      "kind": "text",
+      "line": 2,
+      "text": "places in town"
+     },
+     "nodes": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "home"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "shop"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "park"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "school"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "gym"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "g.drawn": 0.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0
+   },
+   {
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0
+   },
+   {
+    "g.drawn": 1.0,
+    "g.highlight": 1.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "g.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "g"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "g.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "g"
+       ],
+       "verb": "highlight"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

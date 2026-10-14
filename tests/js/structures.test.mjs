@@ -15,6 +15,8 @@ function read(path) {
 const THEME = read("../../tutor/motion/theme.json");
 const BFS = read("./fixtures/scenes/bfs.json");
 const VISIT = read("./fixtures/scenes/visit.json");
+const TOWN = read("./fixtures/scenes/town.json");
+const REVEAL = read("./fixtures/scenes/reveal.json");
 const D3 = classic("d3.min.js", "d3");
 const DAGRE = classic("dagre.min.js", "dagre");
 const TYPESET = createTypeset(await mathjax());
@@ -258,6 +260,46 @@ test("a visit joined by then fills its node before the nodes of the next stage",
     assert.ok(fill(node) > 0 && fill(node) < full, `${node} ${fill(node)}`);
   }
   assert.equal(fill("gym"), 0);
+});
+
+function centreX(box) {
+  return box.x + box.w / 2;
+}
+
+function inside(box, area) {
+  return (
+    box.x >= area.x - 1e-6 &&
+    box.y >= area.y - 1e-6 &&
+    box.x + box.w <= area.x + area.w + 1e-6 &&
+    box.y + box.h <= area.y + area.h + 1e-6
+  );
+}
+
+test("a graph's caption is centred on the graph and clear of its nodes", () => {
+  const { clock, runtime } = mount(structuredClone(TOWN.scene));
+  const report = settled(runtime, clock, 1);
+  const [caption] = report.labels;
+  assert.equal(caption.text, TOWN.expected.caption);
+  const graph = report.objects.find((object) => object.name === "g");
+  const off = centreX(caption.box) - centreX(graph.box);
+  assert.ok(Math.abs(off) <= 1, `the caption sits ${off} off the graph's centre`);
+  for (const [node, box] of Object.entries(nodes(report))) {
+    const gap = caption.box.y - (box.y + box.h);
+    assert.ok(gap >= THEME.spacing[3] - 1e-6, `the caption sits ${gap} below ${node}`);
+  }
+  assert.equal(caption.leader, false);
+  const region = report.regions.find((each) => each.name === graph.region).box;
+  assert.ok(inside(caption.box, region), JSON.stringify([caption.box, region]));
+});
+
+test("a container's caption still starts one spacing step below it", () => {
+  const { clock, runtime } = mount(structuredClone(REVEAL.scene));
+  const report = shown(runtime, clock, 1);
+  const label = report.labels.find((each) => each.owner === "j");
+  const owner = report.objects.find((object) => object.name === "j").box;
+  assert.equal(label.moved, 0);
+  assert.ok(Math.abs(label.box.y - (owner.y + owner.h) - THEME.spacing[0]) <= 1e-6);
+  assert.ok(Math.abs(centreX(label.box) - centreX(owner)) <= 1e-6);
 });
 
 test("a queue shows its items in order with no overlap, and enqueue and dequeue move between moments", () => {

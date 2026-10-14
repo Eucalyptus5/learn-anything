@@ -12,6 +12,9 @@ export const PREFERRED_SIDE = {
   flow: "above",
 };
 
+// A graph's lowest rank can sit off centre, and a caption at the usual gap reads as that node's.
+const CLEARANCE = { graph: 3 };
+
 const AWAY = { right: [1, 0], left: [-1, 0], above: [0, -1], below: [0, 1] };
 const ATTACH = { point: "on", tangent: "of", plot: "on", label: "on" };
 
@@ -86,12 +89,14 @@ export function labelInputs({ scene, live, values, layout, positions, extent }) 
     if (text === undefined || !laid.has(owner) || !seen(object.name, values)) continue;
     const measured = extent(text.text);
     if (measured === null) continue;
+    const { kind } = byName.get(owner);
     items.push({
       owner,
       text: text.text,
       ...measured,
       anchor: laid.get(owner).box,
-      side: PREFERRED_SIDE[byName.get(owner).kind] ?? "below",
+      kind,
+      side: PREFERRED_SIDE[kind] ?? "below",
       hang: flowHang(byName.get(owner)),
       through: chain(byName, owner),
       bound: regions.get(laid.get(owner).region),
@@ -171,7 +176,8 @@ export function createLabelSolver({ theme }) {
     );
     const placed = [];
     for (const item of items) {
-      const start = spot(item.anchor, item.side, item.w, item.h, step, item.hang, room);
+      const clear = theme.spacing[CLEARANCE[item.kind] ?? 0];
+      const start = spot(item.anchor, item.side, item.w, item.h, clear, item.hang, room);
       const { bound } = item;
       const blocks = obstacles
         .filter((obstacle) => !item.through.includes(obstacle.name))

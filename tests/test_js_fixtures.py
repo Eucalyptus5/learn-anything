@@ -99,6 +99,13 @@ step 5: visit g, park; dequeue s_q then enqueue s_q, lake
 step 2: visit g, home
 step 3: visit g, shop then visit g, park; visit g, school
 """,
+    "town": "board full\n"
+    "g = graph nodes [home, shop, park, school, gym]"
+    " edges [(home, shop), (shop, park), (shop, school), (school, gym)]"
+    ' label "places in town"\n'
+    """step 1: draw g
+step 2: highlight g
+""",
     "flow": """jar = containers capacity 100 level 40 label "water tank"
 fill = flow into jar rate 6 label "6 per hour"
 drain = flow from jar rate 2 label "2 per hour"
@@ -231,6 +238,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "descent": {"owners": ["t"], "turned": 0.4},
     "bfs": {"enqueued": 3, "entering": ["shop", "park"], "visited": ["home", "shop", "park"]},
     "visit": {"trace": [[], ["home"], ["home", "shop"], ["home", "shop", "park", "school"]]},
+    "town": {"caption": "places in town"},
     "flow": {"labels": ["2 per hour", "6 per hour"]},
     "rated": {"turned": 2.35},
     "water": {"capacity": 50, "over": 10},
