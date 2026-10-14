@@ -81,10 +81,10 @@ export function createRuntime({
   // and the end of every motion comes from the targets its check is handed.
   const book = createBook({
     now,
-    ease(name, p) {
+    ease(name, p, steps) {
       running += 1;
       least = Math.min(least, p);
-      const eased = curve(name, p);
+      const eased = curve(name, p, steps);
       weight = Math.min(weight, eased);
       return eased;
     },

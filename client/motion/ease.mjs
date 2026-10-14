@@ -28,10 +28,13 @@ function solve(x1, x2, p) {
 }
 
 export function easer(theme) {
-  return (name, p) => {
+  return (name, p, steps = 1) => {
     const [x1, y1, x2, y2] = theme.easings[name === "default" ? "standard" : name];
     const q = Math.min(Math.max(p, 0), 1);
     if (q === 0 || q === 1) return q;
-    return curve(y1, y2, solve(x1, x2, q));
+    const at = q * steps;
+    const done = Math.min(Math.floor(at), steps - 1);
+    const part = at - done;
+    return (done + (part === 0 ? 0 : curve(y1, y2, solve(x1, x2, part)))) / steps;
   };
 }

@@ -718,6 +718,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "ax",
         "f"
@@ -744,6 +745,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "p"
        ],
@@ -762,6 +764,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "t"
        ],
@@ -791,6 +794,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "slope",
         "rule"
@@ -805,7 +809,7 @@
     "stages": [
      [
       {
-       "duration_s": 1.2,
+       "duration_s": 6.3,
        "ease": "standard",
        "family": "change",
        "fit": "theme",
@@ -817,6 +821,7 @@
          "to": 7.0
         }
        ],
+       "steps": 7,
        "targets": [
         "k"
        ],
@@ -842,6 +847,7 @@
          "to": 0.4
         }
        ],
+       "steps": 1,
        "targets": [
         "lr"
        ],

@@ -180,6 +180,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "jar"
        ],
@@ -198,6 +199,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "fill"
        ],

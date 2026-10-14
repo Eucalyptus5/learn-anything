@@ -46,18 +46,19 @@ test("a scene compiles to the book's shape", () => {
   assert.deepEqual(scene.dials["ax.drawn"], { value: 0, low: 0, high: 1, live: false });
   assert.equal(scene.steps.length, 3);
   assert.deepEqual(scene.steps[0], [
-    { dial: "ax.drawn", to: 1, duration_ms: 900, delay_ms: 0, easing: "enter" },
+    { dial: "ax.drawn", to: 1, duration_ms: 900, delay_ms: 0, easing: "enter", steps: 1 },
     {
       dial: "f.drawn",
       to: 1,
       duration_ms: 900,
       delay_ms: THEME.durations.stagger * 900,
       easing: "enter",
+      steps: 1,
     },
-    { dial: "lr", to: 0.4, duration_ms: 1200, delay_ms: 0, easing: "standard" },
+    { dial: "lr", to: 0.4, duration_ms: 1200, delay_ms: 0, easing: "standard", steps: 1 },
   ]);
   assert.deepEqual(scene.steps[1], [
-    { dial: "h", to: 1, duration_ms: 1200, delay_ms: 0, easing: "standard" },
+    { dial: "h", to: 1, duration_ms: 1200, delay_ms: 0, easing: "standard", steps: 1 },
   ]);
   assert.deepEqual(Object.keys(objects), ["ax", "f"]);
   assert.equal(objects.f.kind, "plot");

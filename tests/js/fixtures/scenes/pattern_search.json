@@ -330,6 +330,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "g"
        ],
@@ -348,6 +349,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "s_q"
        ],
@@ -375,6 +377,7 @@
          ]
         }
        ],
+       "steps": 1,
        "targets": [
         "g",
         "home"
@@ -394,6 +397,7 @@
          "to": []
         }
        ],
+       "steps": 1,
        "targets": [
         "s_q"
        ],
@@ -421,6 +425,7 @@
          ]
         }
        ],
+       "steps": 1,
        "targets": [
         "s_q",
         "shop"
@@ -443,6 +448,7 @@
          ]
         }
        ],
+       "steps": 1,
        "targets": [
         "s_q",
         "park"
@@ -472,6 +478,7 @@
          ]
         }
        ],
+       "steps": 1,
        "targets": [
         "g",
         "shop"
@@ -493,6 +500,7 @@
          ]
         }
        ],
+       "steps": 1,
        "targets": [
         "s_q"
        ],
@@ -516,6 +524,7 @@
          ]
         }
        ],
+       "steps": 1,
        "targets": [
         "s_q",
         "lake"
@@ -546,6 +555,7 @@
          ]
         }
        ],
+       "steps": 1,
        "targets": [
         "g",
         "park"
@@ -567,6 +577,7 @@
          ]
         }
        ],
+       "steps": 1,
        "targets": [
         "s_q"
        ],

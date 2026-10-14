@@ -841,6 +841,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "ax"
        ],
@@ -859,6 +860,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "f"
        ],
@@ -887,6 +889,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "a",
         "b",
@@ -914,6 +917,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "eq"
        ],
@@ -934,6 +938,7 @@
        "flourish": true,
        "line": 13,
        "moves": [],
+       "steps": 1,
        "targets": [
         "eq"
        ],
@@ -959,6 +964,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "a"
        ],
@@ -977,6 +983,7 @@
          "to": 0.4
         }
        ],
+       "steps": 1,
        "targets": [
         "lr"
        ],
@@ -997,13 +1004,14 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "f"
        ],
        "verb": "ghost"
       },
       {
-       "duration_s": 1.2,
+       "duration_s": 2.7,
        "ease": "standard",
        "family": "change",
        "fit": "theme",
@@ -1015,6 +1023,7 @@
          "to": 3.0
         }
        ],
+       "steps": 3,
        "targets": [
         "k"
        ],
@@ -1040,6 +1049,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "g"
        ],
@@ -1058,6 +1068,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "q"
        ],
@@ -1080,6 +1091,7 @@
          ]
         }
        ],
+       "steps": 1,
        "targets": [
         "g",
         "shop"
@@ -1102,6 +1114,7 @@
          ]
         }
        ],
+       "steps": 1,
        "targets": [
         "q",
         "shop"
@@ -1125,6 +1138,7 @@
          ]
         }
        ],
+       "steps": 1,
        "targets": [
         "q"
        ],
@@ -1138,6 +1152,7 @@
        "flourish": true,
        "line": 15,
        "moves": [],
+       "steps": 1,
        "targets": [
         "eq"
        ],

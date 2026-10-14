@@ -930,9 +930,21 @@ def _motion(
     )
     if problems:
         return problems
+    start = dict(running)
     moves = [] if card.flourish else _moves(card, motion, settings, known, running)
     if moves and isinstance(moves[0], Problem):
         return moves
+    durations = known.theme.durations
+    duration_s = durations["flourish" if card.flourish else card.family]
+    bounded = any(spec.to in ("high", "low") for spec in card.moves)
+    crossed = [
+        round(abs(move.to - start[move.dial]) / known.dials[move.dial].by)
+        for move in moves
+        if bounded and known.dials[move.dial].by is not None and isinstance(move.to, float)
+    ]
+    steps = max(crossed, default=0)
+    if steps > 0:
+        duration_s = min(steps * durations["step"], durations["walk"])
     return MotionPlan(
         verb=verb,
         family=card.family,
@@ -940,8 +952,9 @@ def _motion(
         moves=moves,
         flourish=card.flourish,
         fit="clause" if motion.clause else "theme",
-        duration_s=known.theme.durations["flourish" if card.flourish else card.family],
+        duration_s=duration_s,
         ease=card.family if card.family in ("enter", "exit") else "standard",
+        steps=max(steps, 1),
         line=line,
     )
 

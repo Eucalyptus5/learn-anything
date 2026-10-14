@@ -26,12 +26,13 @@ const THEME = read("../../tutor/motion/theme.json");
 const CARDS = read("./fixtures/cards.json");
 const MOTIONS = read("./fixtures/scenes/motions.json");
 const GHOSTED = read("./fixtures/scenes/ghost.json");
+const DESCENT = read("./fixtures/scenes/pattern_descent.json");
 const PATTERNS = ["pattern_descent", "pattern_search", "pattern_flows"];
 const D3 = classic("d3.min.js", "d3");
 const DAGRE = classic("dagre.min.js", "dagre");
 const TYPESET = createTypeset(await mathjax());
 const FRAME = 1000 / 30;
-const SETTLE = 8000;
+const SETTLE = 10000;
 const { joined, clause, pulse, turned } = MOTIONS.expected;
 
 function plans(scene, n) {
@@ -215,6 +216,56 @@ test("a clause motion fits the chunk's audio within the speed bounds and ends wh
     const result = runtime.play(1, timing);
     assert.equal(result.outcome, "dropped");
     assert.equal(result.reason, "invalid");
+  }
+});
+
+function walked(timing, slot) {
+  const frame = 50;
+  const { clock, runtime, loaded } = mount({ real: true, frame, data: DESCENT.scene });
+  fired(loaded);
+  fired(runtime.show(2));
+  const starts = runtime.probe();
+  const xs = starts.dials.d_xs;
+  const k = () => runtime.probe().dials.d_k;
+  const along = [starts.positions.points.d_p[0]];
+  fired(runtime.play(3, timing));
+  for (let i = 1; i < xs.length; i += 1) {
+    clock.advance(slot / 9);
+    assert.ok(k() - (i - 1) < 0.05, `step ${i} leaves ${i - 1} gently`);
+    clock.advance((slot * 7) / 9);
+    assert.ok(k() > i - 0.05 && k() < i, `step ${i} settles into ${i}`);
+    assert.equal(runtime.probe().settled, false);
+    clock.advance(slot / 9);
+    assert.equal(k(), i);
+    along.push(runtime.probe().positions.points.d_p[0]);
+  }
+  const settled = runtime.probe();
+  assert.equal(settled.settled, true);
+  const scale = (along.at(-1) - along[0]) / (xs.at(-1) - xs[0]);
+  along.forEach((x, i) => assert.ok(Math.abs(x - (along[0] + scale * (xs[i] - xs[0]))) < 0.5));
+  return settled;
+}
+
+test("a walk eases each dial step in turn and rests on every iterate", () => {
+  const walk = plan(DESCENT.scene, "walk");
+  assert.deepEqual(walk.targets, ["d_k"]);
+  assert.equal(walk.steps, 7);
+  close(walk.duration_s, 7 * THEME.durations.step);
+  walked(null, (walk.duration_s * 1000) / walk.steps);
+});
+
+test("a fitted walk keeps its steps and ends where the walk without timing ends", () => {
+  const walk = plan(DESCENT.scene, "walk");
+  assert.equal(walk.fit, "clause");
+  const D = walk.duration_s * 1000;
+  const expected = walked(null, D / walk.steps);
+  const { least, most } = THEME.speed;
+  for (const [audio_ms, ms] of [
+    [1.5 * D, 1.5 * D],
+    [10 * D, D / least],
+    [1, D / most],
+  ]) {
+    assert.deepEqual(walked({ audio_ms }, ms / walk.steps), expected);
   }
 });
 

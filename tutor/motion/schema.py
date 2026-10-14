@@ -448,6 +448,7 @@ class MotionPlan(_Model):
     fit: Literal["theme", "clause"]
     duration_s: float = Field(gt=0, allow_inf_nan=False)
     ease: str
+    steps: int = Field(default=1, ge=1)
     line: int = 0
 
 

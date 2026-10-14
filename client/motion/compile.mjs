@@ -53,6 +53,7 @@ function timed(step, indexes, theme, timing) {
           duration_ms,
           delay_ms: delay + offset,
           easing: plan.ease,
+          steps: plan.steps,
         });
         length = Math.max(length, offset + duration_ms);
       }

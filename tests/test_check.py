@@ -81,12 +81,52 @@ def test_the_descent_scene_compiles_into_dials_objects_steps_and_snapshots() -> 
     walk = scene.steps[2].stages[0][0]
     assert walk.moves == [DialMove(dial="d_k", to=7.0)]
     assert walk.fit == "clause"
-    assert walk.duration_s == THEME.durations["change"]
+    assert walk.steps == 7
+    assert walk.duration_s == pytest.approx(7 * THEME.durations["step"])
     assert scene.snapshots[0]["d_p.opacity"] == 0
     assert scene.snapshots[1]["f.drawn"] == 1
     assert scene.snapshots[2]["d_p.opacity"] == 1
     assert scene.snapshots[2]["d_k"] == 0
     assert scene.snapshots[3]["d_k"] == 7
+
+
+def walked(dial: str) -> tuple[int, float]:
+    scene, problems = compiled(BASE + f"{dial}\nstep 1: draw ax then walk k")
+    assert scene is not None, problems
+    walk = scene.steps[0].stages[1][0]
+    return walk.steps, walk.duration_s
+
+
+@pytest.mark.parametrize(
+    ("dial", "steps"),
+    [
+        ("k = dial 0 range 0..7 by 1", 7),
+        ("k = dial 2 range 0..7 by 1", 5),
+        ("k = dial -2 range -2..2 by 1", 4),
+        ("k = dial 0.5 range 0.05..0.9 by 0.05", 8),
+    ],
+)
+def test_a_walk_takes_one_theme_step_for_each_step_of_its_dial(dial: str, steps: int) -> None:
+    assert walked(dial) == (steps, pytest.approx(steps * THEME.durations["step"]))
+
+
+def test_a_walk_without_steps_sweeps_in_one_change() -> None:
+    assert walked("k = dial 6 range 6..9") == (1, THEME.durations["change"])
+
+
+def test_a_long_walk_keeps_every_step_inside_the_walk_cap() -> None:
+    assert walked("k = dial 0 range 0..40 by 1") == (40, THEME.durations["walk"])
+
+
+def test_a_walk_already_at_the_top_is_one_change() -> None:
+    assert walked("k = dial 7 range 0..7 by 1") == (1, THEME.durations["change"])
+
+
+def test_only_a_walk_steps() -> None:
+    scene, _ = compiled(DESCENT)
+    assert scene is not None
+    plans = [plan for step in scene.steps for stage in step.stages for plan in stage]
+    assert {plan.verb for plan in plans if plan.steps != 1} == {"walk"}
 
 
 def test_the_bfs_scene_moves_list_dials_by_append_and_drop() -> None:

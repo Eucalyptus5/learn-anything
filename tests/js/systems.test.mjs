@@ -21,7 +21,7 @@ const D3 = classic("d3.min.js", "d3");
 const DAGRE = classic("dagre.min.js", "dagre");
 const TYPESET = createTypeset(await mathjax());
 const FRAME = 1000 / 30;
-const SETTLE = 6000;
+const SETTLE = 10000;
 const REACH = THEME.spacing[4];
 const JAR = WATER.scene.objects.find((object) => object.name === "w_jar").settings;
 const STEPS = WATER.scene.steps.length;

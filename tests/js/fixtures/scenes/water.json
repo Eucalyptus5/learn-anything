@@ -274,6 +274,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "w_jar"
        ],
@@ -292,6 +293,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "w_fill"
        ],
@@ -310,6 +312,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "w_drain"
        ],
@@ -323,7 +326,7 @@
     "stages": [
      [
       {
-       "duration_s": 1.2,
+       "duration_s": 9.0,
        "ease": "standard",
        "family": "change",
        "fit": "theme",
@@ -335,6 +338,7 @@
          "to": 10.0
         }
        ],
+       "steps": 10,
        "targets": [
         "w_t"
        ],

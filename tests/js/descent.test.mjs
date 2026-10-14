@@ -20,7 +20,7 @@ const ZOOM = read("./fixtures/scenes/zoom.json");
 const TYPESET = createTypeset(await mathjax());
 const LIBS = { d3: classic("d3.min.js", "d3"), dagre: classic("dagre.min.js", "dagre") };
 const FRAME = 1000 / 30;
-const SETTLE = 3000;
+const SETTLE = 10000;
 const ROUNDED = 1e-3;
 const OBJECTS = Object.fromEntries(DESCENT.scene.objects.map((object) => [object.name, object]));
 const F = OBJECTS.f.settings.value.tree;
@@ -296,7 +296,7 @@ test("a label sits on its subject's preferred side and moves with it", () => {
   const curve = easer(THEME);
   const [start, end] = [offset(before), offset(after)];
   reports.forEach((report, n) => {
-    const t = curve(walk.ease, Math.min((n * FRAME) / (walk.duration_s * 1000), 1));
+    const t = curve(walk.ease, (n * FRAME) / (walk.duration_s * 1000), walk.steps);
     const now = offset(report);
     assert.ok(Math.abs(now.x - (start.x + (end.x - start.x) * t)) <= 2 * ROUNDED);
     assert.ok(Math.abs(now.y - (start.y + (end.y - start.y) * t)) <= 2 * ROUNDED);

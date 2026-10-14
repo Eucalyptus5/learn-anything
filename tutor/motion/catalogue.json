@@ -875,7 +875,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "walk: runs a dial from where it stands to the top of its range, one step at a time, and everything that reads the dial follows. Add over clause to fit it to the sentence it starts.\n\nApplies to dial.",
+      "card": "walk: runs a dial from where it stands to the top of its range, one step of its by at a time, each settling before the next, and everything that reads the dial follows. Add over clause to fit it to the sentence it starts.\n\nApplies to dial.",
       "example": "step 3: walk k over clause",
       "approved": false
     },

@@ -36,7 +36,9 @@
     "camera": 1.4,
     "compare": 1.0,
     "flourish": 0.6,
-    "stagger": 0.08
+    "stagger": 0.08,
+    "step": 0.9,
+    "walk": 9.0
   },
   "speed": {"least": 0.5, "most": 2.0},
   "boards": {

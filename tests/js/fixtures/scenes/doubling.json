@@ -212,6 +212,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "before"
        ],
@@ -237,6 +238,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "after"
        ],

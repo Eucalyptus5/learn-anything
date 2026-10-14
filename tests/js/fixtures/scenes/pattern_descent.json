@@ -471,6 +471,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "ax",
         "f"
@@ -497,6 +498,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "d_p"
        ],
@@ -515,6 +517,7 @@
          "to": 1.0
         }
        ],
+       "steps": 1,
        "targets": [
         "d_t"
        ],
@@ -528,7 +531,7 @@
     "stages": [
      [
       {
-       "duration_s": 1.2,
+       "duration_s": 6.3,
        "ease": "standard",
        "family": "change",
        "fit": "clause",
@@ -540,6 +543,7 @@
          "to": 7.0
         }
        ],
+       "steps": 7,
        "targets": [
         "d_k"
        ],
@@ -565,6 +569,7 @@
          "to": 0.4
         }
        ],
+       "steps": 1,
        "targets": [
         "lr"
        ],

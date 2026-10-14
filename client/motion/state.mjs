@@ -93,7 +93,7 @@ export function createBook({ now, check = () => null, ease = (easing, p) => p })
     let record = records.get(dial);
     while (record?.before && clock() < record.start + record.delay) record = record.before;
     if (record === undefined) return copy(stored.get(dial));
-    const e = ease(record.easing, progress(record, clock()));
+    const e = ease(record.easing, progress(record, clock()), record.steps);
     if (!Array.isArray(record.to)) return record.from + (record.to - record.from) * e;
     return record.to.map((to, i) => record.from[i] + (to - record.from[i]) * e);
   }
@@ -108,14 +108,14 @@ export function createBook({ now, check = () => null, ease = (easing, p) => p })
     return values;
   }
 
-  function move(dial, to, duration, delay, easing) {
+  function move(dial, to, duration, delay, easing, steps = 1) {
     const start = clock();
     const prior = records.get(dial);
     const queued =
       prior !== undefined && prior.start + prior.delay + prior.duration <= start + delay;
     const from = queued ? copy(prior.to) : current(dial);
     const before = queued ? prior : null;
-    records.set(dial, { from, to: copy(to), start, delay, duration, easing, before });
+    records.set(dial, { from, to: copy(to), start, delay, duration, easing, steps, before });
   }
 
   function liveDial(dial) {
@@ -166,7 +166,9 @@ export function createBook({ now, check = () => null, ease = (easing, p) => p })
             records.delete(dial);
             stored.set(dial, copy(to));
           }
-          for (const m of moving) move(m.dial, m.to, m.duration_ms, m.delay_ms ?? 0, m.easing);
+          for (const m of moving) {
+            move(m.dial, m.to, m.duration_ms, m.delay_ms ?? 0, m.easing, m.steps);
+          }
           step = n;
         },
       };
