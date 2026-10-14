@@ -90,6 +90,7 @@ SETTING_KEYS = frozenset(
     }
 )
 FLAGS = frozenset({"live"})
+GRAMMAR_WORDS = frozenset({"then", "over", "clause", "previous", "pattern", "as", "with"})
 
 _TOKEN_SHOWN = 40
 _LINE_EXAMPLES = {
@@ -379,6 +380,11 @@ class _Build(Transformer):
 
     def _declaration(self, column: int, children: list) -> Declaration:
         name, kind, *rest = children
+        if name in SETTING_KEYS | FLAGS | GRAMMAR_WORDS:
+            raise _Refused(
+                f"{name} is a word the grammar reads as a keyword; choose another name",
+                _LINE_EXAMPLE,
+            )
         value = rest.pop(0) if rest and not isinstance(rest[0], Setting) else None
         return Declaration(
             line=self.lineno,

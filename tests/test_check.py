@@ -133,7 +133,7 @@ BREAKS = [
     ("step 1: pop ax", "wrong_target", 3),
     ("lr = dial 1.2 range 0..1 live" + STEP, "dial_invalid", 3),
     ("d = dial 0.5" + STEP, "dial_range", 3),
-    ("x = dial 0 range 0..1" + STEP, "reserved_name", 3),
+    ("pi = dial 0 range 0..1" + STEP, "reserved_name", 3),
     ("ax = axes x 0..1 y 0..1" + STEP, "duplicate_name", 3),
     (
         'k = dial 0 range 0..500 by 1\nxs = iterate from 1 next "x / 2" count k' + STEP,

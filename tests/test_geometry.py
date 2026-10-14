@@ -227,3 +227,13 @@ def test_label_rules_wait_for_a_settled_sample() -> None:
     past = end(labels=[caption("p", box(1530, 540, 80, 34))], **moving)
     over = end(labels=[caption("p", box(900, 600, 80, 34))], **moving)
     assert not {"outside_region", "label_on_curve"} & set(codes(scene, [past, over]))
+
+
+def test_a_label_exactly_at_the_leader_distance_needs_no_leader() -> None:
+    scene = scene_of(GEO)
+    shown = {"ax": AX, "f": F, "p": ("point", "stage", box(500, 170.02, 16, 16)), "t": T}
+    at_reach = label("p", "start", box(480, 95.38, 80, 26.64))
+    past = label("p", "start", box(480, 92.38, 80, 26.64))
+
+    assert geometry_problems(scene, [end(shown=shown, labels=[at_reach])]) == []
+    assert codes(scene, [end(shown=shown, labels=[past])]) == ["label_detached"]

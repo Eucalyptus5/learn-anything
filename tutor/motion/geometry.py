@@ -268,7 +268,7 @@ def _sample_problems(
             message = f"the label of {owner} sits on {name}'s line at {where}"
             problems.append(_problem("label_on_curve", line(owner), message))
         far = _apart(label.box, shown[label.owner].box)
-        if far > g.leader_distance and not label.leader:
+        if far > g.leader_distance + g.tolerance and not label.leader:
             message = (
                 f"{label.owner}'s label sits {far:.1f} from it at {where} without a leader; "
                 f"past {g.leader_distance:g} a label needs one"

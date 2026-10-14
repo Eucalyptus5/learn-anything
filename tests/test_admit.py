@@ -9,7 +9,7 @@ import pytest
 from tests.motion_fakes import AX_BOX, CARDS, DESCENT, TINY, FakeLook, box, report
 from tests.test_check import CODE, CUSTOM_SCENE
 from tutor.motion import admit as admit_module
-from tutor.motion.admit import Rejection, admit, look_samples
+from tutor.motion.admit import Rejection, admission_problems, admit, look_samples
 from tutor.motion.catalogue import Catalogue
 from tutor.motion.check import compile_scene
 from tutor.motion.language import parse_script
@@ -286,3 +286,41 @@ def test_a_rejection_renders_its_item_and_problems() -> None:
         "Admission item 4 (restore) failed:\n"
         "- show(2) and play(1..2) differ: p box x 960.0 against 940.0"
     )
+
+
+async def test_a_rejection_lists_each_problem_once(tmp_path: Path) -> None:
+    past = report(2, SHOWN | {"p": ("point", "stage", box(1546, 555, 20, 20))}, positions=AT_P)
+    fake = FakeLook([ENDS[0], past], samples=[[], [past]])
+    result = await admitted(tmp_path, fake)
+    problem = "p reaches 30.0 past region stage at step 2, progress 1.00"
+
+    assert rejected(result, 5).count(problem) == 1
+
+
+async def test_a_dial_variant_names_the_value_it_broke_at(tmp_path: Path) -> None:
+    crowded = report(1, {"ax": AX, "f": F}, positions=SEEN, crowding=1.4)
+    fake = FakeLook(ENDS, variant_ends={"lr high": [crowded, ENDS[1]]})
+    result = await admitted(tmp_path, fake, text=LIVE)
+    advice = (
+        "lr may reach 0.9 while the scene plays; narrow its range so every value keeps the "
+        "scene inside its regions"
+    )
+
+    assert "lr high (lr at 0.9): " in rejected(result, 7)
+    assert isinstance(result, Rejection)
+    assert result.problems[-1] == advice
+    assert result.problems.count(advice) == 1
+
+
+async def test_admission_problems_judges_one_look_result(tmp_path: Path) -> None:
+    scene = scene_of(TINY)
+    samples = look_samples(scene, CARDS, THEME)
+    passed = await FakeLook(ENDS)(scene, samples=samples, config=config(tmp_path))
+    moved = report(2, SHOWN | {"p": ("point", "stage", box(960, 555, 20, 20))}, positions=AT_P)
+    restore = FakeLook(ENDS, restore=[ENDS[0], moved])
+    broken = await restore(scene, samples=samples, config=config(tmp_path))
+
+    assert admission_problems(scene, samples, passed, THEME) == (None, [])
+    rejection, warnings = admission_problems(scene, samples, broken, THEME)
+    assert isinstance(rejection, Rejection) and rejection.item == 4
+    assert warnings == []

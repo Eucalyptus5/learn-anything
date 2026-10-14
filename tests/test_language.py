@@ -7,6 +7,7 @@ from lark import Tree
 from tutor.motion.language import (
     DEPTH_MAX,
     ERRORS_MAX,
+    GRAMMAR_WORDS,
     MESSAGES,
     NEST_MAX,
     PARSER,
@@ -289,7 +290,7 @@ def test_a_tag_over_the_character_cap_is_refused_before_parsing() -> None:
 
 def test_nesting_past_the_cap_is_refused_before_the_parser_and_the_transformer() -> None:
     def nested(depth: int) -> str:
-        return "x = dial " + "[" * depth + "1" + "]" * depth
+        return "v = dial " + "[" * depth + "1" + "]" * depth
 
     assert isinstance(parse_line(nested(NEST_MAX)), Declaration)
     for depth in (NEST_MAX + 1, 5000):
@@ -428,3 +429,15 @@ def test_a_source_reference_in_a_script_names_the_live_tags() -> None:
     assert isinstance(result, LineError)
     assert result.column == 19
     assert result.problem == MESSAGES["source_in_script"].problem
+
+
+@pytest.mark.parametrize("name", ["rate", "label", "x", "next", "live", "then", "clause"])
+def test_a_keyword_cannot_name_an_object(name: str) -> None:
+    found = errors(f"{name} = dial 0.5 range 0..1\nstep 1: walk {name}")
+
+    assert GRAMMAR_WORDS == {"then", "over", "clause", "previous", "pattern", "as", "with"}
+    assert (found[0].line, found[0].column) == (1, 1)
+    assert found[0].problem == (
+        f"{name} is a word the grammar reads as a keyword; choose another name"
+    )
+    assert found[0].example == "p = point on f at 1.5"

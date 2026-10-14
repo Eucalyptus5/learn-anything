@@ -68,8 +68,8 @@ class _Board:
 
 
 def _rejected(item: int, problems: list[str]) -> Rejection:
-    kept = [cut(problem, PROBLEM_MAX_CHARS) for problem in problems[:PROBLEMS_MAX]]
-    return Rejection(item=item, problems=kept)
+    kept = dict.fromkeys(cut(problem, PROBLEM_MAX_CHARS) for problem in problems)
+    return Rejection(item=item, problems=list(kept)[:PROBLEMS_MAX])
 
 
 def _room(scene: SceneData, catalogue: Catalogue, theme: Theme) -> SceneObject | None:
@@ -215,27 +215,42 @@ def _variant_problems(
     reported = {variant.name: variant for variant in result.variants}
     problems: list[str] = []
     warnings: list[str] = []
+    reached: dict[str, str] = {}
     for variant in samples.variants:
-        name = variant.name
-        gathered = reported.get(name)
+        name, dial, value = variant.name, None, ""
+        if variant.room is None:
+            [(dial, level)] = variant.dials.items()
+            parts = level if isinstance(level, list) else [level]
+            value = ", ".join(f"{part:g}" for part in parts)
+            name = f"{name} ({dial} at {value})"
+        gathered = reported.get(variant.name)
         if gathered is None:
             problems.append(f"{name}: the look check returned nothing for this variant")
             continue
+        failed = []
         for n, end in enumerate(gathered.ends, start=1):
             if end.failed is None:
                 continue
             if variant.room is None:
-                problems.append(f"{name} at step {n}: {end.failed}")
+                failed.append(f"{name} at step {n}: {end.failed}")
             else:
                 warnings.append(f"{ROOM}: {end.failed}")
         layout = layout_composition_problems(scene, gathered.ends, theme)
         found = [problem for problem in layout if problem.severity == "error"]
         found += geometry_problems(scene, gathered.ends, theme)
-        problems += [f"{name}: {problem.render()}" for problem in found]
+        failed += [f"{name}: {problem.render()}" for problem in found]
+        if failed and dial is not None:
+            reached.setdefault(dial, value)
+        problems += failed
+    problems += [
+        f"{dial} may reach {value} while the scene plays; narrow its range so every value "
+        "keeps the scene inside its regions"
+        for dial, value in reached.items()
+    ]
     return problems, warnings
 
 
-def _checked(
+def admission_problems(
     scene: SceneData, samples: LookSamples, result: LookResult, theme: Theme
 ) -> tuple[Rejection | None, list[str]]:
     tolerance = theme.geometry.restore_tolerance
@@ -344,7 +359,7 @@ async def admit(
         return _rejected(
             6, [f"{name}: the look check built no table for this custom piece" for name in missing]
         )
-    rejection, warnings = await asyncio.to_thread(_checked, scene, samples, result, theme)
+    rejection, warnings = await asyncio.to_thread(admission_problems, scene, samples, result, theme)
     if rejection is not None:
         return rejection
     if scene.custom:
