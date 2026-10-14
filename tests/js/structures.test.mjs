@@ -295,9 +295,10 @@ test("a queue shows its items in order with no overlap, and enqueue and dequeue 
   }
 });
 
-test("a queue draws its items one size, with every name centred on one shared baseline", () => {
+test("a queue draws its items one size, names on one baseline, centred and clear of the box", () => {
   const { clock, surface, runtime } = mount();
-  const widths = new Set();
+  const stroke = Math.max(...Object.values(THEME.widths)) / 2;
+  const sizes = new Set();
   const drops = [];
   const gaps = { above: Infinity, below: Infinity };
   for (let n = 1; n <= STEPS; n += 1) {
@@ -307,7 +308,7 @@ test("a queue draws its items one size, with every name centred on one shared ba
       .map(([, record]) => record);
     let at = 0;
     for (const { name, box } of items(report)) {
-      widths.add(box.w);
+      sizes.add(`${box.w} ${box.h}`);
       const typeset = TYPESET({ label: name.slice("s_q.".length) });
       const records = glyphs.slice(at, at + typeset.glyphs.length);
       at += typeset.glyphs.length;
@@ -317,13 +318,21 @@ test("a queue draws its items one size, with every name centred on one shared ba
       const size = records[0].scale * 1000;
       const across = (Math.min(...xs) + Math.max(...xs)) / 2 - cx;
       assert.ok(Math.abs(across) <= 0.02 * size, `${name} sits ${across} off across`);
+      const room = (THEME.spacing[1] * size) / THEME.text.body;
+      const sides = [
+        Math.min(...xs) - box.x,
+        box.x + box.w - Math.max(...xs),
+        Math.min(...ys) - box.y,
+        box.y + box.h - Math.max(...ys),
+      ].map((gap) => gap - stroke);
+      assert.ok(Math.min(...sides) >= room - 0.01, `${name} crowds its box: ${sides.join(" ")}`);
       records.forEach((record, k) => drops.push(record.y - record.scale * typeset.glyphs[k].y - cy));
       gaps.above = Math.min(gaps.above, Math.min(...ys) - box.y);
       gaps.below = Math.min(gaps.below, box.y + box.h - Math.max(...ys));
     }
     assert.equal(at, glyphs.length, `show(${n})`);
   }
-  assert.equal(widths.size, 1, [...widths].join(" "));
+  assert.equal(sizes.size, 1, [...sizes].join(", "));
   assert.ok(Math.max(...drops) - Math.min(...drops) <= 0.01, drops.join(" "));
   assert.ok(gaps.above > 0 && Math.abs(gaps.above - gaps.below) <= 0.5, JSON.stringify(gaps));
 });

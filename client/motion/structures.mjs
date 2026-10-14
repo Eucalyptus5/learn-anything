@@ -217,9 +217,11 @@ function laidQueue(object, ctx) {
   const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: name })]));
   if ([...texts.values()].some((result) => Object.hasOwn(result, "error"))) return null;
   const widest = (key) => Math.max(0, ...[...texts.values()].map((result) => result[key]));
-  const h = size + theme.spacing[1];
+  // The heaviest width leaves room for half of a highlight's heavier stroke on each side.
+  const around = 2 * theme.spacing[1] + Math.max(...Object.values(theme.widths));
+  const h = ((widest("height") + widest("depth")) * size) / EM + around;
   return {
-    w: Math.max((widest("width") * size) / EM + theme.spacing[1], h),
+    w: Math.max((widest("width") * size) / EM + around, h),
     h,
     drop: ((widest("height") - widest("depth")) * size) / EM / 2,
     texts,
