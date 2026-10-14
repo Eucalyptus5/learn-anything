@@ -201,7 +201,8 @@ def _looked(scene: SceneData, samples: LookSamples, result: LookResult, theme: T
     if rejection is None:
         rejection, _ = admission_problems(scene, samples, result, theme)
     verdict = LOOK_PASS if rejection is None else f"{LOOK_REFUSED}\n{rejection.render()}"
-    return f"{look_text(scene, result)}\n\n{verdict}"
+    text = cut(look_text(scene, result), REPLY_MAX_CHARS - len(verdict) - 2)
+    return f"{text}\n\n{verdict}"
 
 
 async def answer_look(

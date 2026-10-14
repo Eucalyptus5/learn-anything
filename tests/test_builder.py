@@ -40,6 +40,7 @@ from tutor.motion.builder import (
     LOOK_DIRS_MAX,
     LOOK_PASS,
     LOOK_REFUSED,
+    REPLY_MAX_CHARS,
     RULES,
     Admitted,
     ScriptArgs,
@@ -313,6 +314,31 @@ async def test_look_text_and_the_verdict_run_off_the_event_loop(
     assert reply == "described\n\n" + LOOK_PASS
     assert len(threads) == 2
     assert threading.main_thread() not in threads
+
+
+async def test_a_long_look_text_is_cut_before_the_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fake(scene: SceneData, **kwargs: object) -> LookResult:
+        return canned(scene)
+
+    monkeypatch.setattr(builder, "look", fake)
+    monkeypatch.setattr(builder, "look_text", lambda *args: "x" * (REPLY_MAX_CHARS + 500))
+
+    refused = await answer_look(ScriptArgs(script=DESCENT), CARDS, THEME, look_config(tmp_path))
+
+    assert len(refused) <= REPLY_MAX_CHARS
+    assert refused.startswith("xxx")
+    head, verdict = refused.split("\n\n", 1)
+    assert head.endswith("...")
+    assert verdict.startswith(LOOK_REFUSED + "\nAdmission item 2")
+    assert verdict.endswith("move something or drop the step")
+    monkeypatch.setattr(builder, "admission_problems", lambda *args: (None, []))
+
+    passed = await answer_look(ScriptArgs(script=DESCENT), CARDS, THEME, look_config(tmp_path))
+
+    assert len(passed) == REPLY_MAX_CHARS
+    assert passed.endswith("...\n\n" + LOOK_PASS)
 
 
 async def test_look_reports_what_admission_would_say(
