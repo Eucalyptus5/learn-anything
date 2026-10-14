@@ -178,8 +178,9 @@ export function createRuntime({
     return solutions.get(endpoint);
   }
 
-  function measure(object, values) {
-    return blocks[object.kind].measure(object, { ...kit, values });
+  function measuring(scene) {
+    const traces = scene === null ? {} : scene.traces;
+    return (object, values) => blocks[object.kind].measure(object, { ...kit, values, traces });
   }
 
   function scoped(scene) {
@@ -241,7 +242,13 @@ export function createRuntime({
   function laidOut(scene, values, live) {
     const data = scene === null ? BLANK : scene.data;
     const dials = lists(values, scene);
-    const arranged = layoutScene({ scene: data, values: dials, live, theme, measure });
+    const arranged = layoutScene({
+      scene: data,
+      values: dials,
+      live,
+      theme,
+      measure: measuring(scene),
+    });
     if (arranged.unplaced !== null) return { failed: arranged.unplaced, reason: "layout" };
     const objects = [...data.objects, ...additions(live)];
     const layout = frameLayout({ layout: arranged, values: dials, theme, objects });

@@ -295,6 +295,39 @@ test("a queue shows its items in order with no overlap, and enqueue and dequeue 
   }
 });
 
+test("a queue draws its items one size, with every name centred on one shared baseline", () => {
+  const { clock, surface, runtime } = mount();
+  const widths = new Set();
+  const drops = [];
+  const gaps = { above: Infinity, below: Infinity };
+  for (let n = 1; n <= STEPS; n += 1) {
+    const report = shown(runtime, clock, n);
+    const glyphs = [...surface.records]
+      .filter(([id]) => id.startsWith("s_q:text:"))
+      .map(([, record]) => record);
+    let at = 0;
+    for (const { name, box } of items(report)) {
+      widths.add(box.w);
+      const typeset = TYPESET({ label: name.slice("s_q.".length) });
+      const records = glyphs.slice(at, at + typeset.glyphs.length);
+      at += typeset.glyphs.length;
+      const [cx, cy] = [box.x + box.w / 2, box.y + box.h / 2];
+      const points = records.flatMap(inked);
+      const [xs, ys] = [0, 1].map((axis) => points.map((point) => point[axis]));
+      const size = records[0].scale * 1000;
+      const across = (Math.min(...xs) + Math.max(...xs)) / 2 - cx;
+      assert.ok(Math.abs(across) <= 0.02 * size, `${name} sits ${across} off across`);
+      records.forEach((record, k) => drops.push(record.y - record.scale * typeset.glyphs[k].y - cy));
+      gaps.above = Math.min(gaps.above, Math.min(...ys) - box.y);
+      gaps.below = Math.min(gaps.below, box.y + box.h - Math.max(...ys));
+    }
+    assert.equal(at, glyphs.length, `show(${n})`);
+  }
+  assert.equal(widths.size, 1, [...widths].join(" "));
+  assert.ok(Math.max(...drops) - Math.min(...drops) <= 0.01, drops.join(" "));
+  assert.ok(gaps.above > 0 && Math.abs(gaps.above - gaps.below) <= 0.5, JSON.stringify(gaps));
+});
+
 test("reports carry node centres and the queue order", () => {
   const { clock, runtime, loaded } = mount();
   const reports = [loaded];

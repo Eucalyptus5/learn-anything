@@ -210,25 +210,20 @@ function rounded(x, y, w, h, r) {
   );
 }
 
-function cells(list, ctx) {
+function laidQueue(object, ctx) {
   const { theme } = ctx;
-  const height = theme.text.body + theme.spacing[1];
-  return list.map((item) => {
-    const text = ctx.glyphs.get({ label: item });
-    if (Object.hasOwn(text, "error")) return null;
-    const w = (text.width * theme.text.body) / EM + theme.spacing[1];
-    return { item, text, w: Math.max(w, height) };
-  });
-}
-
-function offsets(row, gap) {
-  const xs = [];
-  let x = 0;
-  for (const cell of row) {
-    xs.push(x);
-    x += cell.w + gap;
-  }
-  return xs;
+  const size = theme.text.body;
+  const names = [...new Set(ctx.traces[`${object.name}.items`].flat())];
+  const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: name })]));
+  if ([...texts.values()].some((result) => Object.hasOwn(result, "error"))) return null;
+  const widest = (key) => Math.max(0, ...[...texts.values()].map((result) => result[key]));
+  const h = size + theme.spacing[1];
+  return {
+    w: Math.max((widest("width") * size) / EM + theme.spacing[1], h),
+    h,
+    drop: ((widest("height") - widest("depth")) * size) / EM / 2,
+    texts,
+  };
 }
 
 function leaving(now, next) {
@@ -240,57 +235,56 @@ function leaving(now, next) {
 const queue = {
   attach: null,
   measure(object, ctx) {
-    const { theme } = ctx;
-    const height = theme.text.body + theme.spacing[1];
-    const row = cells(ctx.values[`${object.name}.items`], ctx).filter((cell) => cell !== null);
-    const width = row.reduce((sum, cell) => sum + cell.w, 0) + theme.spacing[1] * (row.length - 1);
-    return { w: Math.max(width, height), h: height, texts: [theme.text.body] };
+    const laid = laidQueue(object, ctx);
+    const texts = [ctx.theme.text.body];
+    if (laid === null) return { w: 0, h: 0, texts };
+    const count = ctx.values[`${object.name}.items`].length;
+    const width = count * laid.w + ctx.theme.spacing[1] * (count - 1);
+    return { w: Math.max(width, laid.h), h: laid.h, texts };
   },
   draw(object, ctx) {
+    const laid = laidQueue(object, ctx);
+    if (laid === null) return failed(object);
     const { box, theme } = ctx;
     const name = object.name;
-    const height = theme.text.body + theme.spacing[1];
-    const gap = theme.spacing[1];
+    const step = laid.w + theme.spacing[1];
     const slide = theme.spacing[4];
     const { now, next, fraction } = moment(`${name}.items`, ctx);
-    const [before, after] = [cells(now, ctx), cells(next, ctx)];
-    if ([...before, ...after].includes(null)) return failed(object);
-    const [from, to] = [offsets(before, gap), offsets(after, gap)];
     const shown = [];
     if (fraction === 0) {
-      before.forEach((cell, i) => shown.push({ cell, x: from[i], opacity: 1 }));
+      now.forEach((item, i) => shown.push({ item, x: i * step, opacity: 1 }));
     } else {
       const k = leaving(now, next);
       const stay = now.length - k;
-      before.slice(0, k).forEach((cell, i) => {
-        shown.push({ cell, x: from[i] - slide * fraction, opacity: 1 - fraction });
+      now.slice(0, k).forEach((item, i) => {
+        shown.push({ item, x: i * step - slide * fraction, opacity: 1 - fraction });
       });
-      before.slice(k).forEach((cell, j) => {
-        shown.push({ cell, x: mix(from[k + j], to[j], fraction), opacity: 1 });
+      now.slice(k).forEach((item, j) => {
+        shown.push({ item, x: mix((k + j) * step, j * step, fraction), opacity: 1 });
       });
-      after.slice(stay).forEach((cell, j) => {
-        shown.push({ cell, x: to[stay + j] + slide * (1 - fraction), opacity: fraction });
+      next.slice(stay).forEach((item, j) => {
+        shown.push({ item, x: (stay + j) * step + slide * (1 - fraction), opacity: fraction });
       });
     }
-    const scale = box.h / height;
+    const scale = box.h / laid.h;
+    const size = theme.text.body * scale;
     const records = [];
     const glyphs = [];
     const parts = [];
-    shown.forEach(({ cell, x, opacity }, n) => {
-      const at = { x: box.x + x * scale, y: box.y, w: cell.w * scale, h: height * scale };
+    shown.forEach(({ item, x, opacity }, n) => {
+      const at = { x: box.x + x * scale, y: box.y, w: laid.w * scale, h: box.h };
       const corner = Math.min(theme.spacing[0] * scale, at.w / 2, at.h / 2);
       const outline = rounded(at.x, at.y, at.w, at.h, corner);
       records.push({ id: `${name}:item:${n}`, record: stroke(outline, "primary", opacity, true) });
-      const size = theme.text.body * scale;
-      const { width, height: rise, depth } = cell.text;
+      const text = laid.texts.get(item);
       const placed = {
-        x: at.x + (at.w - (width * size) / EM) / 2,
-        y: at.y + (at.h - ((rise + depth) * size) / EM) / 2,
+        x: at.x + (at.w - (text.width * size) / EM) / 2,
+        y: at.y + at.h / 2 + laid.drop * scale - (text.height * size) / EM,
         size,
         opacity,
       };
-      glyphs.push(...lettering(cell.text, `${name}:text`, glyphs.length, placed));
-      parts.push({ name: `${name}.${cell.item}`, kind: "item", box: at });
+      glyphs.push(...lettering(text, `${name}:text`, glyphs.length, placed));
+      parts.push({ name: `${name}.${item}`, kind: "item", box: at });
     });
     return empty({ records: [...records, ...glyphs], parts });
   },
