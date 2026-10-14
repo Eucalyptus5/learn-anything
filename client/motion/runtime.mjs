@@ -67,15 +67,20 @@ export function createRuntime({
   let owed = false;
   let quiet = false;
   let change = null;
+  let instant = null;
+
+  function now() {
+    return instant ?? clock.now();
+  }
 
   function time() {
-    return (pausedAt ?? clock.now()) - pausedTotal;
+    return (pausedAt ?? now()) - pausedTotal;
   }
 
   // The book hides its records, so progress and settled come from values() easing each one once,
   // and the end of every motion comes from the targets its check is handed.
   const book = createBook({
-    now: () => clock.now(),
+    now,
     ease(name, p) {
       running += 1;
       least = Math.min(least, p);
@@ -541,9 +546,21 @@ export function createRuntime({
     },
   };
 
+  // A live clock reads once per command, so a motion's stamp and its first sample agree and a
+  // fresh motion starts at weight 0. A command that throws must not leave the clock stopped.
+  function atOnce(run) {
+    if (manual) return run();
+    instant = clock.now();
+    try {
+      return run();
+    } finally {
+      instant = null;
+    }
+  }
+
   function command(op, args, stamp = null) {
     if (typeof op !== "string" || !Object.hasOwn(commands, op)) return dropped("invalid");
-    return announced(() => commands[op](args, stamp));
+    return atOnce(() => announced(() => commands[op](args, stamp)));
   }
 
   end = laidOut(null, {}, {});
@@ -573,7 +590,7 @@ export function createRuntime({
       pausedAt = null;
       book.resume();
     },
-    probe: () => announced(() => report()),
+    probe: () => atOnce(() => announced(() => report())),
     command,
     onCheckpoint(callback) {
       listeners.push(callback);

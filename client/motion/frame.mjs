@@ -1,4 +1,10 @@
 const INVALID = { outcome: "dropped", reason: "invalid", position: null, report: null };
+export const RUNTIME_FAILED = {
+  outcome: "dropped",
+  reason: "runtime",
+  position: null,
+  report: null,
+};
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
 const SCENE_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const CLOCKS = ["live", "manual"];
@@ -215,11 +221,25 @@ export function start(win, build) {
     if (shaped && data.op === "tables" && tabled(data)) return tables(data.id, data.args);
     const accepted = shaped && valid(data);
     held = [];
-    const result = accepted ? runtime.command(data.op, data.args, data.stamp) : INVALID;
+    let result = INVALID;
+    let threw = false;
+    let failure;
+    try {
+      if (accepted) result = runtime.command(data.op, data.args, data.stamp);
+    } catch (error) {
+      result = RUNTIME_FAILED;
+      threw = true;
+      failure = error;
+    }
     const after = held;
     held = null;
     post({ type: "motion.result", id: data.id, result });
     for (const message of after) post(message);
+    if (threw) {
+      setTimeout(() => {
+        throw failure;
+      }, 0);
+    }
   }
 
   win.addEventListener("message", (event) => {

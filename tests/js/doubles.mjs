@@ -98,3 +98,24 @@ export function fixedTypeset() {
     return { width: x, height: EM, depth: 0, glyphs };
   };
 }
+
+export function creepingClock() {
+  const callbacks = new Set();
+  const clock = {
+    at: 0,
+    creep: false,
+    now() {
+      if (clock.creep) clock.at += 1;
+      return clock.at;
+    },
+    onFrame(callback) {
+      callbacks.add(callback);
+      return () => callbacks.delete(callback);
+    },
+    run(ms) {
+      clock.at += ms;
+      for (const callback of [...callbacks]) callback(clock.at);
+    },
+  };
+  return clock;
+}

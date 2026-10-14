@@ -4,8 +4,16 @@ import { readFileSync } from "node:fs";
 
 import { liveClock } from "../../client/motion/clock.mjs";
 import { easer } from "../../client/motion/ease.mjs";
+import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
-import { fixedTypeset, manualClock, recordingSurface, standInBlocks } from "./doubles.mjs";
+import {
+  creepingClock,
+  fixedTypeset,
+  manualClock,
+  recordingSurface,
+  standInBlocks,
+} from "./doubles.mjs";
+import { classic } from "./vendor.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -13,6 +21,9 @@ function read(path) {
 
 const THEME = read("../../tutor/motion/theme.json");
 const DIALS = read("./fixtures/scenes/dials.json");
+const DESCENT = read("./fixtures/scenes/descent.json");
+const ZOOMED = read("./fixtures/scenes/zoomed.json");
+const DAGRE = classic("dagre.min.js", "dagre");
 const { snapshots } = DIALS.scene;
 const FRAME = 1000 / 30;
 const ease = easer(THEME);
@@ -268,6 +279,48 @@ test("tick and probe are refused on a live clock and an unknown op is invalid", 
   const ticked = fired(manual.runtime.command("tick", { ms: T * 2 }, null));
   assert.deepEqual(ticked.report.dials, snapshots[1]);
   assert.deepEqual(fired(manual.runtime.command("probe", {}, null)).report, ticked.report);
+});
+
+function crept(scene_id, data) {
+  const clock = creepingClock();
+  const runtime = createRuntime({
+    surface: recordingSurface(),
+    clock,
+    typeset: fixedTypeset(),
+    theme: THEME,
+    labels: createLabelSolver({ theme: THEME }),
+    libs: { dagre: DAGRE },
+  });
+  fired(runtime.load({ scene_id, version: 1, data }));
+  return { clock, runtime };
+}
+
+function boxOf(report, name) {
+  return report.objects.find((object) => object.name === name).box;
+}
+
+test("a play answers with a report when the clock moves inside the command", () => {
+  const { clock, runtime } = crept("descent", DESCENT.scene);
+  fired(runtime.show(1));
+  clock.creep = true;
+  const played = fired(runtime.play(2));
+  assert.notEqual(played.report, null);
+  assert.ok(played.report.progress < 1, JSON.stringify(played.report.progress));
+});
+
+test("a later play eases from the layout shown when it fired", () => {
+  const { clock, runtime } = crept("zoomed", ZOOMED.scene);
+  fired(runtime.play(1));
+  clock.run(5000);
+  fired(runtime.play(2));
+  clock.run(5000);
+  const zoomed = boxOf(fired(runtime.sync()).report, "g");
+  clock.creep = true;
+  const eased = boxOf(fired(runtime.play(3)).report, "g");
+  for (const side of ["x", "y", "w", "h"]) {
+    const off = `${side}: ${eased[side]} is not ${zoomed[side]}`;
+    assert.ok(Math.abs(eased[side] - zoomed[side]) <= 1, off);
+  }
 });
 
 test("a scheme command re-presents in the other colours and leaves the book as it was", () => {

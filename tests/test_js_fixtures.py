@@ -151,6 +151,11 @@ step 1: draw g
 step 2: draw q
 step 3: write m
 """,
+    "zoomed": """g = graph nodes [a, b, c] edges [(a, b), (b, c)] in stage
+step 1: draw g
+step 2: zoom g
+step 3: visit g, a
+""",
     "reveal": """j = containers capacity 10 level 5 label "first" in stage
 k = containers capacity 10 level 5 label "second" below j
 step 1: draw j
@@ -198,6 +203,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "crowd": {"crowded": 40},
     "centre": {"regions": {"g": "stage", "m": "stage", "q": "strip"}},
     "reveal": {"owners": ["j", "k"]},
+    "zoomed": {"zoomed": "g"},
 }
 
 

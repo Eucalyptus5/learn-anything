@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { start } from "../../client/motion/frame.mjs";
+import { RUNTIME_FAILED, start } from "../../client/motion/frame.mjs";
 
 const STAMP = { epoch: 1, scene_id: null, revision: 0 };
 const RESULT = { outcome: "fired", reason: null, position: { scene_id: null, version: 0, step: 1, revision: 1 }, report: null };
@@ -258,6 +258,37 @@ test("a checkpoint the runtime emits during a command is posted after that comma
     message: { type: "motion.checkpoint", checkpoint: SET_CHECKPOINT },
     origin: "*",
   });
+});
+
+test("a command whose runtime throws is answered and checkpoints flow again", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const win = fakeWindow();
+  const runtime = fakeRuntime();
+  const failure = new Error("broken");
+  const answered = runtime.command;
+  let first = true;
+  runtime.command = (op, args, stamp) => {
+    if (!first) return answered(op, args, stamp);
+    first = false;
+    runtime.settle(SET_CHECKPOINT);
+    throw failure;
+  };
+  start(win, () => runtime);
+  from(win, MOUNT);
+  from(win, command("sync", {}, STAMP, 1));
+  const later = { ...SET_CHECKPOINT, revision: 3 };
+  runtime.settle(later);
+  assert.deepEqual(
+    win.posted.map(({ message }) => message),
+    [
+      { type: "motion.result", id: 1, result: RUNTIME_FAILED },
+      { type: "motion.checkpoint", checkpoint: SET_CHECKPOINT },
+      { type: "motion.checkpoint", checkpoint: later },
+    ],
+  );
+  assert.throws(() => t.mock.timers.tick(0), (error) => error === failure);
+  from(win, command("sync", {}, STAMP, 2));
+  assert.deepEqual(win.posted.at(-1).message, { type: "motion.result", id: 2, result: RESULT });
 });
 
 test("a settled checkpoint is posted to the parent and nowhere else", () => {
