@@ -89,6 +89,35 @@ function circle(report, node) {
   return { x, y, r: box.w / 2 };
 }
 
+function lettered(surface) {
+  const glyphs = [...surface.records]
+    .filter(([id]) => id.startsWith("g:text:"))
+    .map(([, record]) => record);
+  let at = 0;
+  const named = new Map();
+  for (const node of NODES) {
+    const count = TYPESET({ label: node }).glyphs.length;
+    assert.ok(count > 0);
+    named.set(node, glyphs.slice(at, at + count));
+    at += count;
+  }
+  assert.equal(at, glyphs.length);
+  return named;
+}
+
+function apart([px, py], [ax, ay], [bx, by]) {
+  const [dx, dy] = [bx - ax, by - ay];
+  const t = Math.min(Math.max(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy), 0), 1);
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function edge(pair) {
+  return {
+    kind: "tuple",
+    items: pair.map((each) => ({ index: null, kind: "ref", name: each })),
+  };
+}
+
 function overlapping(a, b) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
@@ -112,22 +141,80 @@ test("a graph lays out the same twice with edges ending on node boxes and names 
       assert.ok(off <= 1, `edge ${a}-${b} ends ${off} off ${node}`);
     }
   });
-  const glyphs = [...first.surface.records]
-    .filter(([id]) => id.startsWith("g:text:"))
-    .map(([, record]) => record);
-  let at = 0;
-  for (const node of NODES) {
-    const count = TYPESET({ label: node }).glyphs.length;
-    assert.ok(count > 0);
+  for (const [node, records] of lettered(first.surface)) {
     const { x, y, r } = circle(report, node);
-    for (const record of glyphs.slice(at, at + count)) {
+    for (const record of records) {
       for (const [px, py] of inked(record)) {
         assert.ok(Math.hypot(px - x, py - y) <= r, `${node} glyph leaves its node`);
       }
     }
-    at += count;
   }
-  assert.equal(at, glyphs.length);
+});
+
+test("a graph draws every node one size, with room around each name", () => {
+  const { clock, surface, runtime } = mount();
+  const report = shown(runtime, clock, 1);
+  const sizes = new Set(Object.values(nodes(report)).map((box) => box.w));
+  assert.equal(sizes.size, 1, [...sizes].join(" "));
+  for (const [node, records] of lettered(surface)) {
+    const { x, y, r } = circle(report, node);
+    for (const record of records) {
+      const room = (THEME.spacing[0] + THEME.spacing[1]) / 2;
+      const clear = (room * record.scale * 1000) / THEME.text.body;
+      for (const [px, py] of inked(record)) {
+        assert.ok(Math.hypot(px - x, py - y) <= r - clear + 1e-9, `${node} crowds its ring`);
+      }
+    }
+  }
+});
+
+test("the names in a graph share one baseline below their node centres", () => {
+  const { clock, surface, runtime } = mount();
+  const report = shown(runtime, clock, 1);
+  const drops = [];
+  for (const [node, records] of lettered(surface)) {
+    const { glyphs } = TYPESET({ label: node });
+    records.forEach((record, k) => {
+      drops.push(record.y - record.scale * glyphs[k].y - circle(report, node).y);
+    });
+  }
+  assert.ok(Math.max(...drops) - Math.min(...drops) <= 0.01, drops.join(" "));
+});
+
+test("an edge is a straight line unless that line would cross another node", () => {
+  const scene = structuredClone(BFS.scene);
+  const g = scene.objects.find((object) => object.name === "g").settings;
+  g.edges.items.push(edge(["home", "lake"]), edge(["home", "school"]));
+  const ends = g.edges.items.map((each) => each.items.map((item) => item.name));
+  for (const [mounted, pairs] of [
+    [mount(), EDGES],
+    [mount(scene), ends],
+  ]) {
+    const report = shown(mounted.runtime, mounted.clock, 1);
+    const [[glyph]] = lettered(mounted.surface).values();
+    const margin = (THEME.spacing[0] * glyph.scale * 1000) / THEME.text.body;
+    let routed = 0;
+    pairs.forEach(([a, b], n) => {
+      const { points } = mounted.surface.records.get(`g:edge:${n}`);
+      const others = NODES.filter((node) => node !== a && node !== b).map((node) =>
+        circle(report, node),
+      );
+      for (const [i, point] of points.slice(1).entries()) {
+        for (const { x, y, r } of others) {
+          assert.ok(apart([x, y], points[i], point) > r, `edge ${a}-${b} crosses a node`);
+        }
+      }
+      const [from, to] = [circle(report, a), circle(report, b)];
+      const line = [
+        [from.x, from.y],
+        [to.x, to.y],
+      ];
+      const clear = others.every(({ x, y, r }) => apart([x, y], ...line) > r + margin);
+      if (clear) assert.equal(points.length, 2, `edge ${a}-${b} bends`);
+      else routed += 1;
+    });
+    if (pairs !== EDGES) assert.ok(routed > 0, "no edge needed a route");
+  }
 });
 
 test("the visit order highlights exactly the visited nodes at each moment", () => {

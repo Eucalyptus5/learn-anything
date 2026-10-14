@@ -64,6 +64,12 @@ function leave(points, [cx, cy], r) {
   return null;
 }
 
+function apart([px, py], [ax, ay], [bx, by]) {
+  const [dx, dy] = [bx - ax, by - ay];
+  const t = Math.min(Math.max(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy), 0), 1);
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
 function laidGraph(object, ctx) {
   const { theme, libs } = ctx;
   const names = [...new Set(object.settings.nodes.items.map((item) => item.name))];
@@ -74,32 +80,43 @@ function laidGraph(object, ctx) {
   const size = theme.text.body;
   const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: name })]));
   if ([...texts.values()].some((result) => Object.hasOwn(result, "error"))) return null;
+  const widest = (key) => Math.max(...[...texts.values()].map((result) => result[key]));
+  const [rise, fall] = [widest("height"), widest("depth")];
+  const across = (Math.hypot(widest("width"), rise + fall) * size) / EM;
+  const d = Math.max(across + theme.spacing[0] + theme.spacing[1], 2 * size);
   const graph = new libs.dagre.graphlib.Graph();
   graph.setGraph({ rankdir: "TB", nodesep: theme.spacing[3], ranksep: theme.spacing[4] });
   graph.setDefaultEdgeLabel(() => ({}));
-  for (const name of names) {
-    const result = texts.get(name);
-    const across = (Math.hypot(result.width, result.height + result.depth) * size) / EM;
-    const d = Math.max(across + theme.spacing[1], 2 * size);
-    graph.setNode(name, { width: d, height: d });
-  }
+  for (const name of names) graph.setNode(name, { width: d, height: d });
   for (const [a, b] of ends) graph.setEdge(a, b);
   libs.dagre.layout(graph);
   const { width, height } = graph.graph();
+  const centre = (name) => [graph.node(name).x, graph.node(name).y];
+  const clear = (a, b) =>
+    names.every(
+      (name) =>
+        name === a ||
+        name === b ||
+        apart(centre(name), centre(a), centre(b)) > d / 2 + theme.spacing[0],
+    );
   return {
     width,
     height,
+    r: d / 2,
+    drop: ((rise - fall) * size) / EM / 2,
     nodes: names.map((name) => {
-      const { x, y, width: d } = graph.node(name);
-      return { name, x, y, r: d / 2, text: texts.get(name) };
+      const [x, y] = centre(name);
+      return { name, x, y, text: texts.get(name) };
     }),
     edges: ends.map(([a, b]) => ({
       a,
       b,
-      inner: graph
-        .edge(a, b)
-        .points.slice(1, -1)
-        .map(({ x, y }) => [x, y]),
+      inner: clear(a, b)
+        ? []
+        : graph
+            .edge(a, b)
+            .points.slice(1, -1)
+            .map(({ x, y }) => [x, y]),
     })),
   };
 }
@@ -128,7 +145,7 @@ const graph = {
     const top = box.y + (box.h - laid.height * scale) / 2;
     const at = ([x, y]) => [left + x * scale, top + y * scale];
     const centres = new Map(
-      laid.nodes.map((node) => [node.name, { at: at([node.x, node.y]), r: node.r * scale }]),
+      laid.nodes.map((node) => [node.name, { at: at([node.x, node.y]), r: laid.r * scale }]),
     );
     const records = [];
     for (const [n, { a, b, inner }] of laid.edges.entries()) {
@@ -159,10 +176,10 @@ const graph = {
       });
       records.push({ id: `${name}:node:${node.name}`, record: stroke(disc, "primary", 1, true) });
       const size = theme.text.body * scale;
-      const { width, height, depth } = node.text;
+      const { width, height } = node.text;
       const placed = {
         x: centre[0] - (width * size) / EM / 2,
-        y: centre[1] - ((height + depth) * size) / EM / 2,
+        y: centre[1] + laid.drop * scale - (height * size) / EM,
         size,
         opacity: 1,
       };
