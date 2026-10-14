@@ -99,6 +99,12 @@ step 5: visit g, park; dequeue s_q then enqueue s_q, lake
 step 2: visit g, home
 step 3: visit g, shop then visit g, park; visit g, school
 """,
+    "flow": """jar = containers capacity 100 level 40 label "water tank"
+fill = flow into jar rate 6 label "6 per hour"
+drain = flow from jar rate 2 label "2 per hour"
+step 1: draw jar
+step 2: draw fill then draw drain
+""",
     "water": """use pattern stocks_and_flows as w with capacity 100, start 40, inflow 6, outflow 2
 step 1: arrive w
 step 2: run w
@@ -211,6 +217,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "descent": {"owners": ["t"], "turned": 0.4},
     "bfs": {"enqueued": 3, "entering": ["shop", "park"], "visited": ["home", "shop", "park"]},
     "visit": {"trace": [[], ["home"], ["home", "shop"], ["home", "shop", "park", "school"]]},
+    "flow": {"labels": ["2 per hour", "6 per hour"]},
     "water": {"capacity": 50, "over": 10},
     "motions": {"joined": 1, "clause": 2, "pulse": 3, "turned": 4},
     "pattern_descent": {"pattern": "curve_descent"},

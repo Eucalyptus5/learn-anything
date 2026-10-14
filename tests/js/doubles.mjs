@@ -24,6 +24,7 @@ const TEXT = {
 };
 
 const NATURAL = { w: 240, h: 120, texts: [30] };
+const ARROW = { w: 64, h: 0, texts: [] };
 
 const ATTACH = { point: "on", tangent: "of", label: "on" };
 const KINDS = [
@@ -32,7 +33,8 @@ const KINDS = [
 ];
 
 export function fixedMeasure(sizes = {}) {
-  return (object) => structuredClone(sizes[object.kind] ?? NATURAL);
+  return (object) =>
+    structuredClone(sizes[object.kind] ?? (object.kind === "flow" ? ARROW : NATURAL));
 }
 
 export function standInBlocks(measure = fixedMeasure()) {

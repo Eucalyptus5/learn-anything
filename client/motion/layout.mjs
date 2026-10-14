@@ -93,12 +93,14 @@ function overlaps(a, b, clearance) {
   );
 }
 
-function flowing(object, boxes, homes, reach) {
+// A flow's box is as wide as its arrowhead, so a label kept off the box is kept off the head.
+function flowing(object, boxes, homes, reach, head) {
   const source = boxes.get(named(object, "from"));
   const target = boxes.get(named(object, "into"));
   if (source === undefined && target === undefined) return;
   homes.set(object.name, homes.get(named(object, target === undefined ? "from" : "into")));
-  boxes.set(object.name, spanning(...flowEnds(source, target, reach)));
+  const box = spanning(...flowEnds(source, target, reach));
+  boxes.set(object.name, { ...box, y: box.y - head / 2, h: box.h + head });
 }
 
 export function layoutScene({ scene, values, live, theme, measure }) {
@@ -110,17 +112,19 @@ export function layoutScene({ scene, values, live, theme, measure }) {
     settings: addition.settings ?? {},
   }));
   const objects = scene.objects;
-  const [, inset, gap, pad, reach] = theme.spacing;
-  const inflows = new Set(
-    objects
-      .filter((object) => object.kind === "flow" && named(object, "from") === null)
-      .map((object) => named(object, "into")),
-  );
+  const [, inset, gap, pad] = theme.spacing;
+  const head = theme.spacing[1];
   const sizes = new Map(
     [...objects, ...additions]
       .filter((object) => !UNPLACED.has(object.kind))
       .map((object) => [object.name, { ...measure(object, values) }]),
   );
+  const inflows = new Map();
+  for (const object of objects) {
+    if (object.kind !== "flow" || named(object, "from") !== null) continue;
+    const into = named(object, "into");
+    inflows.set(into, Math.max(inflows.get(into) ?? 0, sizes.get(object.name).w));
+  }
 
   function arrange() {
     const boxes = new Map();
@@ -143,13 +147,13 @@ export function layoutScene({ scene, values, live, theme, measure }) {
       if (align === "left") x = area.x + inset;
       else if (align === "right") x = right(area) - inset - size.w;
       else if (align !== null) x = area.x + (area.w - size.w) / 2;
-      if (inflows.has(object.name)) x += reach;
+      x += inflows.get(object.name) ?? 0;
       return { x, y, w: size.w, h: size.h };
     }
 
     function place(object) {
       if (object.kind === "flow") {
-        flowing(object, boxes, homes, reach);
+        flowing(object, boxes, homes, sizes.get(object.name).w, head);
         return;
       }
       const subject = Object.hasOwn(SUBJECT, object.kind)
@@ -252,7 +256,7 @@ export function layoutScene({ scene, values, live, theme, measure }) {
   for (const object of additions) {
     if (UNPLACED.has(object.kind)) continue;
     if (object.kind === "flow") {
-      flowing(object, boxes, homes, reach);
+      flowing(object, boxes, homes, sizes.get(object.name).w, head);
       continue;
     }
     const subject = Object.hasOwn(SUBJECT, object.kind)

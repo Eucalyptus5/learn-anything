@@ -15,6 +15,7 @@ function read(path) {
 
 const THEME = read("../../tutor/motion/theme.json");
 const WATER = read("./fixtures/scenes/water.json");
+const FLOW = read("./fixtures/scenes/flow.json");
 const D3 = classic("d3.min.js", "d3");
 const DAGRE = classic("dagre.min.js", "dagre");
 const TYPESET = createTypeset(await mathjax());
@@ -24,7 +25,7 @@ const REACH = THEME.spacing[4];
 const JAR = WATER.scene.objects.find((object) => object.name === "w_jar").settings;
 const STEPS = WATER.scene.steps.length;
 
-function mount(scene = WATER.scene) {
+function mount(scene = WATER.scene, id = "water") {
   const clock = manualClock(FRAME);
   const surface = recordingSurface();
   const puts = [];
@@ -41,7 +42,7 @@ function mount(scene = WATER.scene) {
     labels: createLabelSolver({ theme: THEME }),
     libs: { dagre: DAGRE, d3: D3 },
   });
-  const loaded = runtime.load({ scene_id: "water", version: 1, data: scene });
+  const loaded = runtime.load({ scene_id: id, version: 1, data: scene });
   assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
   clock.advance(FRAME);
   return { clock, surface, puts, runtime, loaded: loaded.report };
@@ -177,6 +178,54 @@ test("flows are labelled arrows between containers or from outside", () => {
     report.labels.map((label) => label.text).sort(),
     ["2", "6"],
   );
+});
+
+function grown(box, by) {
+  return { x: box.x - by, y: box.y - by, w: box.w + 2 * by, h: box.h + 2 * by };
+}
+
+function hull(...boxes) {
+  const x = Math.min(...boxes.map((box) => box.x));
+  const y = Math.min(...boxes.map((box) => box.y));
+  const w = Math.max(...boxes.map((box) => box.x + box.w)) - x;
+  return { x, y, w, h: Math.max(...boxes.map((box) => box.y + box.h)) - y };
+}
+
+test("a flow label keeps clear space from every container stroke and every arrow", () => {
+  const half = Math.max(...Object.values(THEME.widths)) / 2;
+  for (const [fixture, step] of [
+    [WATER, 1],
+    [FLOW, 2],
+  ]) {
+    const { clock, surface, runtime } = mount(fixture.scene, fixture === FLOW ? "flow" : "water");
+    const report = shown(runtime, clock, step);
+    const kinds = new Map(fixture.scene.objects.map((object) => [object.name, object.kind]));
+    const named = (kind) => [...kinds].filter(([, each]) => each === kind).map(([name]) => name);
+    const outlines = named("containers").map((name) =>
+      grown(bounds(surface.records.get(`${name}:outline`).points), half),
+    );
+    const arrows = named("flow").map((name) =>
+      hull(
+        grown(bounds(surface.records.get(`${name}:shaft`).points), half),
+        bounds(surface.records.get(`${name}:head`).points),
+      ),
+    );
+    const labels = report.labels.filter((label) => kinds.get(label.owner) === "flow");
+    assert.equal(labels.length, 2);
+    for (const label of labels) {
+      for (const outline of outlines) {
+        const clear = apart(label.box, outline);
+        assert.ok(clear >= THEME.spacing[1] - 1e-9, `${label.text} ${clear} from its container`);
+      }
+      for (const arrow of arrows) {
+        const clear = apart(label.box, arrow);
+        assert.ok(clear >= THEME.spacing[0] - 1e-9, `${label.text} ${clear} from an arrow`);
+      }
+    }
+    if (fixture === FLOW) {
+      assert.deepEqual(labels.map((label) => label.text).sort(), FLOW.expected.labels);
+    }
+  }
 });
 
 test("reports carry each level and rate as property dials", () => {

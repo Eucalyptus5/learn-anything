@@ -1,0 +1,316 @@
+{
+ "expected": {
+  "labels": [
+   "2 per hour",
+   "6 per hour"
+  ]
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "jar.drawn",
+    "owner": "jar",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "jar.opacity",
+    "owner": "jar",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "jar.highlight",
+    "owner": "jar",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "jar.zoom",
+    "owner": "jar",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "fill.drawn",
+    "owner": "fill",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "fill.opacity",
+    "owner": "fill",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "fill.highlight",
+    "owner": "fill",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "drain.drawn",
+    "owner": "drain",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "drain.opacity",
+    "owner": "drain",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "drain.highlight",
+    "owner": "drain",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "containers",
+    "line": 1,
+    "major": true,
+    "name": "jar",
+    "pattern": null,
+    "props": [
+     "jar.drawn",
+     "jar.opacity",
+     "jar.highlight",
+     "jar.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "capacity": {
+      "kind": "number",
+      "value": 100.0
+     },
+     "label": {
+      "column": 46,
+      "kind": "text",
+      "line": 1,
+      "text": "water tank"
+     },
+     "level": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "num",
+       "value": 40.0
+      }
+     }
+    }
+   },
+   {
+    "kind": "flow",
+    "line": 2,
+    "major": false,
+    "name": "fill",
+    "pattern": null,
+    "props": [
+     "fill.drawn",
+     "fill.opacity",
+     "fill.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "into": {
+      "index": null,
+      "kind": "ref",
+      "name": "jar"
+     },
+     "label": {
+      "column": 35,
+      "kind": "text",
+      "line": 2,
+      "text": "6 per hour"
+     },
+     "rate": {
+      "kind": "number",
+      "value": 6.0
+     }
+    }
+   },
+   {
+    "kind": "flow",
+    "line": 3,
+    "major": false,
+    "name": "drain",
+    "pattern": null,
+    "props": [
+     "drain.drawn",
+     "drain.opacity",
+     "drain.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "from": {
+      "index": null,
+      "kind": "ref",
+      "name": "jar"
+     },
+     "label": {
+      "column": 36,
+      "kind": "text",
+      "line": 3,
+      "text": "2 per hour"
+     },
+     "rate": {
+      "kind": "number",
+      "value": 2.0
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "drain.drawn": 0.0,
+    "drain.highlight": 0.0,
+    "drain.opacity": 1.0,
+    "fill.drawn": 0.0,
+    "fill.highlight": 0.0,
+    "fill.opacity": 1.0,
+    "jar.drawn": 0.0,
+    "jar.highlight": 0.0,
+    "jar.opacity": 1.0,
+    "jar.zoom": 0.0
+   },
+   {
+    "drain.drawn": 0.0,
+    "drain.highlight": 0.0,
+    "drain.opacity": 1.0,
+    "fill.drawn": 0.0,
+    "fill.highlight": 0.0,
+    "fill.opacity": 1.0,
+    "jar.drawn": 1.0,
+    "jar.highlight": 0.0,
+    "jar.opacity": 1.0,
+    "jar.zoom": 0.0
+   },
+   {
+    "drain.drawn": 1.0,
+    "drain.highlight": 0.0,
+    "drain.opacity": 1.0,
+    "fill.drawn": 1.0,
+    "fill.highlight": 0.0,
+    "fill.opacity": 1.0,
+    "jar.drawn": 1.0,
+    "jar.highlight": 0.0,
+    "jar.opacity": 1.0,
+    "jar.zoom": 0.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "jar.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "jar"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "fill.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "fill"
+       ],
+       "verb": "draw"
+      }
+     ],
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "drain.drawn",
+         "to": 1.0
+        }
+       ],
+       "targets": [
+        "drain"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

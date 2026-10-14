@@ -285,10 +285,42 @@ test("attached objects take their subject's box and flows join their containers"
   const { jar, pot, fill, pour } = placed;
   assert.equal(jar.x, placed.ax.x + REACH);
   assert.equal(jar.y, placed.ax.y + placed.ax.h + GAP);
-  assert.deepEqual(fill, { x: jar.x - REACH, y: jar.y + jar.h / 2, w: REACH, h: 0 });
+  const head = THEME.spacing[1];
+  assert.deepEqual(fill, { x: jar.x - REACH, y: jar.y + jar.h / 2 - head / 2, w: REACH, h: head });
   assert.equal(pot.x, jar.x + jar.w + GAP);
   assert.equal(pour.x, jar.x + jar.w);
   assert.equal(pour.w, pot.x - (jar.x + jar.w));
+});
+
+test("a flow reaches as far as its measure asks and its container makes room for it", () => {
+  const ref = (name) => ({ kind: "ref", name, index: null });
+  const object = (name, kind, settings = {}) => ({ name, kind, region: "stage", settings });
+  const scene = {
+    board: "full",
+    objects: [
+      object("jar", "containers", { align: ref("left") }),
+      object("fill", "flow", { into: ref("jar") }),
+      object("trickle", "flow", { into: ref("jar") }),
+      object("drain", "flow", { from: ref("jar") }),
+    ],
+  };
+  const reaches = { fill: 3 * REACH, trickle: REACH, drain: 5 * REACH };
+  const measure = (each) =>
+    each.kind === "flow" ? { w: reaches[each.name], h: 0, texts: [] } : { ...SIZES.queue };
+  const laid = layoutScene({ scene, values: {}, live: {}, theme: THEME, measure });
+  const placed = Object.fromEntries(laid.objects.map((each) => [each.name, each.box]));
+  const { jar, fill, trickle, drain } = placed;
+  const area = laid.regions[0].box;
+  assert.equal(fill.x, area.x + INSET);
+  assert.equal(jar.x, fill.x + 3 * REACH);
+  assert.equal(fill.w, 3 * REACH);
+  assert.equal(trickle.x, jar.x - REACH);
+  assert.equal(drain.x, jar.x + jar.w);
+  assert.equal(drain.w, 5 * REACH);
+  for (const flow of [fill, trickle, drain]) {
+    assert.equal(flow.y + flow.h / 2, jar.y + jar.h / 2);
+    assert.equal(flow.h, THEME.spacing[1]);
+  }
 });
 
 test("a 3D region lays out like any region", () => {

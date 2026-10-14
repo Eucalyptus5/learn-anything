@@ -1,6 +1,7 @@
 import { flowEnds } from "./layout.mjs";
 
 const DIGITS = 3;
+const EM = 1000;
 const LEVEL = 0.35;
 
 function empty(extra = {}) {
@@ -62,9 +63,21 @@ const containers = {
   },
 };
 
+// The arrow is long enough to carry its label clear of the container at either end, with room
+// for half of a highlight's heavier stroke, as a queue cell does.
 const flow = {
   attach: null,
-  measure: () => ({ w: 0, h: 0, texts: [] }),
+  measure(object, ctx) {
+    const { theme } = ctx;
+    const text = caption(object, ctx.values);
+    const typeset = text === undefined ? null : ctx.glyphs.get({ label: text.text });
+    if (typeset === null || Object.hasOwn(typeset, "error")) {
+      return { w: theme.spacing[4], h: 0, texts: [] };
+    }
+    const around = 2 * theme.spacing[1] + Math.max(...Object.values(theme.widths));
+    const w = (typeset.width * theme.text.body) / EM + around;
+    return { w: Math.max(theme.spacing[4], w), h: 0, texts: [] };
+  },
   draw(object, ctx) {
     const rate = rateOf(object, ctx.values);
     if (rate === null) return failed(object);
