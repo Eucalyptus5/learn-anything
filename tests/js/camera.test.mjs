@@ -132,7 +132,7 @@ test("the camera is computed per endpoint and interpolated", () => {
   close(after.h, BOARD.side.h - 2 * PAD, ROUNDED);
   assert.deepEqual(boxes(last).ax, shown.ax);
   const label = last.labels.find((each) => each.owner === "g");
-  close(label.box.x, after.x, ROUNDED);
+  close(label.box.x + label.box.w / 2, after.x + after.w / 2, ROUNDED);
   close(label.box.y, after.y, ROUNDED);
 });
 

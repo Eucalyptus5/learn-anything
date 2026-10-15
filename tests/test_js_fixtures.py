@@ -106,6 +106,11 @@ step 3: visit g, shop then visit g, park; visit g, school
     """step 1: draw g
 step 2: highlight g
 """,
+    "road": "board full\n"
+    "g = graph nodes [ny, nj, pa, md, va, nc]"
+    " edges [(ny, nj), (nj, pa), (pa, md), (md, va), (va, nc)]"
+    ' label "the long road down the east coast of the country" align left\n'
+    "step 1: draw g\n",
     "flow": """jar = containers capacity 100 level 40 label "water tank"
 fill = flow into jar rate 6 label "6 per hour"
 drain = flow from jar rate 2 label "2 per hour"
@@ -239,6 +244,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "bfs": {"enqueued": 3, "entering": ["shop", "park"], "visited": ["home", "shop", "park"]},
     "visit": {"trace": [[], ["home"], ["home", "shop"], ["home", "shop", "park", "school"]]},
     "town": {"caption": "places in town"},
+    "road": {"caption": "the long road down the east coast of the country"},
     "flow": {"labels": ["2 per hour", "6 per hour"]},
     "rated": {"turned": 2.35},
     "water": {"capacity": 50, "over": 10},

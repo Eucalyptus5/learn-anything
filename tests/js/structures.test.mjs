@@ -16,6 +16,7 @@ const THEME = read("../../tutor/motion/theme.json");
 const BFS = read("./fixtures/scenes/bfs.json");
 const VISIT = read("./fixtures/scenes/visit.json");
 const TOWN = read("./fixtures/scenes/town.json");
+const ROAD = read("./fixtures/scenes/road.json");
 const REVEAL = read("./fixtures/scenes/reveal.json");
 const D3 = classic("d3.min.js", "d3");
 const DAGRE = classic("dagre.min.js", "dagre");
@@ -315,7 +316,7 @@ function crosses([a, b], box) {
   return low < high;
 }
 
-test("a graph's caption is a title at the top-left of the graph", () => {
+test("a graph's caption is a title centred over its nodes", () => {
   const { clock, surface, runtime } = mount(structuredClone(TOWN.scene));
   const painted = (report) => ({
     report,
@@ -330,7 +331,9 @@ test("a graph's caption is a title at the top-left of the graph", () => {
     const [title] = report.labels;
     assert.equal(title.text, TOWN.expected.caption);
     const graph = report.objects.find((object) => object.name === "g");
-    assert.ok(Math.abs(title.box.x - graph.box.x) <= 1e-6, JSON.stringify([title.box, graph.box]));
+    const middle = centreX(spanning(Object.values(nodes(report))));
+    const off = JSON.stringify([title.box, middle]);
+    assert.ok(Math.abs(centreX(title.box) - middle) <= 1e-6, off);
     assert.ok(Math.abs(title.box.y - graph.box.y) <= 1e-6, JSON.stringify([title.box, graph.box]));
     for (const [node, box] of Object.entries(nodes(report))) {
       assert.ok(title.box.y + title.box.h <= box.y, `the title reaches below the top of ${node}`);
@@ -342,6 +345,24 @@ test("a graph's caption is a title at the top-left of the graph", () => {
     assert.ok(glyphs.length > 0);
     for (const [id, record] of glyphs) assert.equal(record.role, "muted", id);
   }
+});
+
+test("a title wider than its nodes moves only as far as its region's edge forces", () => {
+  const { clock, runtime } = mount(structuredClone(ROAD.scene));
+  const report = settled(runtime, clock, 1);
+  const [title] = report.labels;
+  assert.equal(title.text, ROAD.expected.caption);
+  const graph = report.objects.find((object) => object.name === "g");
+  const region = report.regions.find((each) => each.name === graph.region).box;
+  const middle = centreX(spanning(Object.values(nodes(report))));
+  const centred = middle - title.box.w / 2;
+  const off = JSON.stringify([title.box, middle, region]);
+  assert.ok(centred < region.x, off);
+  assert.ok(inside(title.box, region), off);
+  assert.ok(Math.abs(title.box.x - region.x) <= 1e-6, off);
+  assert.ok(Math.abs(centreX(title.box) - middle - (region.x - centred)) <= 1e-6, off);
+  assert.equal(title.leader, false);
+  assert.equal(title.moved, 0);
 });
 
 test("a graph's title keeps clear of every node and edge", () => {
