@@ -275,6 +275,17 @@ async def test_a_keyword_draft_is_renamed_before_check() -> None:
     assert reply.endswith(CLEAN_NEXT)
 
 
+async def test_a_draft_that_fails_after_its_rename_reports_its_own_errors() -> None:
+    text = TANGENT.replace("tangent of f", "tangent off f")
+    errors = parse_script(text)
+    assert isinstance(errors, list)
+
+    reply = await answer_check(ScriptArgs(script=text), CATALOGUE, THEME)
+
+    assert reply == "\n".join(error.render() for error in errors)
+    assert "rate is a word the grammar reads as a keyword" in reply
+
+
 async def test_check_runs_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
     threads = []
 

@@ -193,7 +193,7 @@ def _repaired(text: str, catalogue: Catalogue, theme: Theme) -> Repaired | list[
     renamed, renames = rename_keywords(text, catalogue)
     parsed = parse_script(renamed)
     if isinstance(parsed, list) and renames:
-        parsed = parse_script(text)
+        parsed, renames = parse_script(text), []
     if isinstance(parsed, list):
         return parsed
     return repair_compiled(parsed, catalogue, theme, renames)
@@ -298,6 +298,7 @@ def _relaid(
 
 
 def _stays(cause: Cause, answer: SceneData | Rejection | None) -> bool:
+    # a widening is kept within WIDENINGS_MAX rather than undone
     if cause.code == "off_axes" or not isinstance(answer, Rejection):
         return False
     return _subject(cause) in {_subject(each) for each in answer.causes}
@@ -331,9 +332,11 @@ async def answer_look(
     while rejection is not None and not looked and len(seen) <= REPAIR_LOOKS_MAX:
         causes = rejection.causes
         relaid = await asyncio.to_thread(_relaid, repaired, causes, refused, catalogue, theme)
-        if relaid is None or relaid[1].script in seen:
+        if relaid is None:
             break
         cause, better, laid = relaid
+        if better.script in seen:
+            break
         seen.append(better.script)
         found, judged = await looked_at(laid)
         if _stays(cause, judged):
@@ -440,9 +443,11 @@ async def _submit(
     while isinstance(answer, Rejection) and not looked and len(seen) <= REPAIR_LOOKS_MAX:
         causes = answer.causes
         relaid = await asyncio.to_thread(_relaid, repaired, causes, refused, catalogue, theme)
-        if relaid is None or relaid[1].script in seen:
+        if relaid is None:
             break
         cause, better, _ = relaid
+        if better.script in seen:
+            break
         seen.append(better.script)
         judged = await admitted(better.script)
         if _stays(cause, judged):
