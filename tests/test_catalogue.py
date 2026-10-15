@@ -54,6 +54,7 @@ FIRST_MOTIONS = [
     "ghost",
 ]
 FIRST_PATTERNS = ["curve_descent", "graph_search", "stocks_and_flows"]
+DROPPED: frozenset[str] = frozenset()
 
 EXCERPT = block(
     "excerpt",
@@ -79,10 +80,15 @@ def test_the_shipped_catalogue_holds_the_first_slice() -> None:
     assert [kind for kind, card in CATALOGUE.blocks.items() if card.experimental] == ["custom"]
     assert sorted(CATALOGUE.motions) == sorted(FIRST_MOTIONS)
     assert sorted(CATALOGUE.patterns) == sorted(FIRST_PATTERNS)
-    cards = [*CATALOGUE.blocks.values(), *CATALOGUE.motions.values(), *CATALOGUE.patterns.values()]
-    assert not any(card.approved for card in cards)
     assert CATALOGUE.drafts is False
     assert CATALOGUE_PATH.read_bytes().isascii()
+
+
+def test_every_first_slice_card_is_approved() -> None:
+    library = [name for name, card in CATALOGUE.blocks.items() if not card.experimental]
+    cards = {**CATALOGUE.blocks, **CATALOGUE.motions, **CATALOGUE.patterns}
+    names = [*library, *CATALOGUE.motions, *CATALOGUE.patterns]
+    assert [name for name in names if not cards[name].approved and name not in DROPPED] == []
 
 
 @pytest.mark.parametrize("cards", CATALOGUES, ids=["shipped", "test", "live-only"])
@@ -230,7 +236,10 @@ def test_cards_text_is_every_offered_card_in_index_order() -> None:
 
     assert len(kinds) == 27
     assert drafts.cards_text() == "\n\n".join(drafts.docs(kind) for kind in kinds)
-    assert CATALOGUE.cards_text() == ""
+    assert CATALOGUE.cards_text() == drafts.cards_text()
+    plot = CATALOGUE.blocks["plot"].model_copy(update={"approved": False})
+    unapproved = CATALOGUE.model_copy(update={"blocks": {**CATALOGUE.blocks, "plot": plot}})
+    assert CATALOGUE.docs("plot") not in unapproved.cards_text()
 
 
 def test_a_pattern_expands_into_ordinary_declarations_and_motions() -> None:

@@ -66,6 +66,10 @@ def test_the_composition_limits_say_where_their_values_come_from() -> None:
     assert THEME.composition.accent_focus >= 1
 
 
+def test_the_composition_limits_are_the_rulings_of_checkpoint_e() -> None:
+    assert THEME.composition.status.startswith("ruled at checkpoint E")
+
+
 def test_the_caps_bound_every_kind_of_work() -> None:
     caps = THEME.caps
     assert caps.expr_depth <= 24
