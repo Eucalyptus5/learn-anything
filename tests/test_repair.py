@@ -1,6 +1,8 @@
+import pytest
+
 from tests.motion_fakes import TINY
 from tutor.motion.catalogue import CATALOGUE
-from tutor.motion.check import compile_draft
+from tutor.motion.check import compile_draft, compile_scene
 from tutor.motion.language import parse_script, script_text
 from tutor.motion.repair import Repair, rename_keywords, repair_compiled
 from tutor.motion.schema import Script
@@ -17,11 +19,59 @@ step 2: draw t then write rate"""
 
 TANGENT_LINES = TANGENT.split("\n")
 
+BUSY = """board side
+ax = axes x -0.5..2.5 y 0..5 in stage
+f = plot "x^2" on ax
+rule = math "x_1 = x_0 - 2 x_0" in side
+fm = math "f'(x) = 2x" below rule
+p = point on f at 1.6
+step 1: draw ax; draw f
+step 2: write rule; write fm
+step 3: pop p"""
+
+BUSY_LINES = BUSY.split("\n")
+
+LABELLED = """board side
+ax = axes x -3..3 y 0..9 in stage
+f = plot "x^2" on ax
+p1 = point on f at 1
+p2 = point on f at 2
+p3 = point on f at -1
+t = tangent of f at p1
+l1 = label "one" on p1
+l2 = label "two" on p2
+l3 = label "minus one" on p3
+step 1: draw ax; draw f
+step 2: pop p1; pop p2; pop p3"""
+
+FREE = """board side
+ax = axes x -3..3 y 0..9 in stage
+f = plot "x^2" on ax
+p1 = point on f at -2 label "a"
+p2 = point on f at -1 label "b"
+p3 = point on f at 0 label "c"
+p4 = point on f at 1 label "d"
+p5 = point on f at 2 label "e"
+p6 = point on f at 2.5 label "g"
+m = math "y = x^2" in stage
+step 1: draw ax; draw f
+step 2: pop p1; pop p2; pop p3; pop p4; pop p5; pop p6
+step 3: write m"""
+
 
 def parsed(text: str) -> Script:
     script = parse_script(text)
     assert isinstance(script, Script), script
     return script
+
+
+def clean(script: Script) -> bool:
+    _, problems = compile_scene(script, CATALOGUE, THEME)
+    return not any(problem.severity == "error" for problem in problems)
+
+
+def lines_of(script: Script) -> list[str]:
+    return script_text(script).split("\n")
 
 
 def errors(script: Script) -> list[str]:
@@ -194,3 +244,187 @@ def test_a_role_word_stays_a_role_after_a_reserved_rename() -> None:
         'accent_1 = label "slope 4" on t color accent'
     )
     assert errors(repaired.script) == []
+
+
+def test_an_extra_major_object_moves_to_the_next_step() -> None:
+    repaired = repair_compiled(parsed(BUSY), CATALOGUE, THEME)
+    assert lines_of(repaired.script)[6:] == [
+        "step 1: draw ax; draw f",
+        "step 2: write rule",
+        "step 3: pop p then write fm",
+    ]
+    assert repaired.script.steps[2].stages[1][0].line == 8
+    assert clean(repaired.script)
+    assert repaired.repairs == [
+        Repair(
+            kind="defer",
+            line=8,
+            text="line 8: moved write fm from step 2 to the end of step 3, so step 2 brings in "
+            "one major object",
+        )
+    ]
+
+
+def test_deferred_motions_keep_their_stages_and_take_their_labels() -> None:
+    source = "\n".join(
+        [
+            *BUSY_LINES[:3],
+            'g = plot "x + 1" on ax',
+            'gl = label "line" on g',
+            BUSY_LINES[5],
+            "step 1: draw ax; draw f; draw g then write gl",
+            "step 2: pop p",
+        ]
+    )
+    repaired = repair_compiled(parsed(source), CATALOGUE, THEME)
+    assert lines_of(repaired.script)[6:] == [
+        "step 1: draw ax; draw f",
+        "step 2: pop p then draw g then write gl",
+    ]
+    assert clean(repaired.script)
+    assert [repair.kind for repair in repaired.repairs] == ["defer"]
+
+
+def test_an_extra_major_object_in_the_last_step_stays() -> None:
+    script = parsed("\n".join(BUSY_LINES[:8]))
+    repaired = repair_compiled(script, CATALOGUE, THEME)
+    assert repaired.script == script
+    assert repaired.repairs == []
+    [error] = errors(repaired.script)
+    assert "step 2 brings in rule, fm" in error
+
+
+def test_a_crowded_region_folds_a_label_into_its_owner() -> None:
+    source = LABELLED + "\nstep 3: draw t then write l1; write l2; write l3"
+    repaired = repair_compiled(parsed(source), CATALOGUE, THEME)
+    lines = lines_of(repaired.script)
+    assert lines[3] == 'p1 = point on f at 1 label "one"'
+    assert not any(line.startswith("l1 =") for line in lines)
+    assert lines[-1] == "step 3: draw t then write l2; write l3"
+    assert clean(repaired.script)
+    assert repaired.repairs == [
+        Repair(
+            kind="fold",
+            line=8,
+            text="line 8: folded label l1 into p1's label, so region stage holds at most 8 objects",
+        )
+    ]
+
+
+def test_with_no_label_to_fold_a_free_object_moves() -> None:
+    repaired = repair_compiled(parsed(FREE), CATALOGUE, THEME)
+    assert lines_of(repaired.script)[9] == 'm = math "y = x^2" in side'
+    assert repaired.script.declarations[8].line == 10
+    assert clean(repaired.script)
+    assert repaired.repairs == [
+        Repair(
+            kind="move",
+            line=10,
+            text="line 10: moved m from region stage to region side, so region stage holds at "
+            "most 8 objects",
+        )
+    ]
+    full = parsed(FREE.replace("board side", "board full"))
+    assert repair_compiled(full, CATALOGUE, THEME).repairs == []
+
+
+def test_a_fold_never_empties_a_step() -> None:
+    source = LABELLED + "\nstep 3: draw t\nstep 4: write l1\nstep 5: write l2; write l3"
+    repaired = repair_compiled(parsed(source), CATALOGUE, THEME)
+    lines = lines_of(repaired.script)
+    assert lines[3] == "p1 = point on f at 1"
+    assert lines[4] == 'p2 = point on f at 2 label "two"'
+    assert lines[-2:] == ["step 4: write l1", "step 5: write l3"]
+    assert clean(repaired.script)
+    assert repaired.repairs == [
+        Repair(
+            kind="fold",
+            line=9,
+            text="line 9: folded label l2 into p2's label, so region stage holds at most 8 objects",
+        )
+    ]
+
+
+def test_one_focus_stays_and_the_accent_goes_from_the_rest() -> None:
+    source = "\n".join(
+        [
+            *TANGENT_LINES[:4],
+            "t = tangent of f at p0 color accent",
+            's = label "slope 4" on t color accent',
+            TANGENT_LINES[6],
+            "step 2: draw t then write s",
+        ]
+    )
+    repaired = repair_compiled(parsed(source), CATALOGUE, THEME)
+    lines = lines_of(repaired.script)
+    assert lines[4] == "t = tangent of f at p0 color accent"
+    assert lines[5] == 's = label "slope 4" on t'
+    assert clean(repaired.script)
+    assert repaired.repairs == [
+        Repair(
+            kind="unfocus",
+            line=6,
+            text="line 6: dropped the accent colour from s, so step 2 ends with one object in "
+            "focus",
+        )
+    ]
+
+
+def test_a_second_highlight_is_dropped() -> None:
+    source = "\n".join([*TANGENT_LINES[:5], TANGENT_LINES[6], "step 2: draw t then highlight f, t"])
+    repaired = repair_compiled(parsed(source), CATALOGUE, THEME)
+    assert lines_of(repaired.script)[-1] == "step 2: draw t then highlight f"
+    assert clean(repaired.script)
+    assert repaired.repairs == [
+        Repair(
+            kind="unfocus",
+            line=7,
+            text="line 7: dropped t from highlight in step 2, so step 2 ends with one object in "
+            "focus",
+        )
+    ]
+
+
+RESERVED_BUSY = "\n".join([*BUSY_LINES[:6], 'accent = math "y = x^2" in side', *BUSY_LINES[6:]])
+
+
+def test_repairs_run_in_class_order_one_a_pass() -> None:
+    repaired = repair_compiled(parsed(RESERVED_BUSY), CATALOGUE, THEME)
+    assert [repair.kind for repair in repaired.repairs] == ["rename", "defer"]
+    assert clean(repaired.script)
+
+
+def test_the_loop_stops_at_its_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tutor.motion.repair.REPAIRS_MAX", 1)
+    repaired = repair_compiled(parsed(RESERVED_BUSY), CATALOGUE, THEME)
+    assert [repair.kind for repair in repaired.repairs] == ["rename"]
+    assert any("step 2 brings in rule, fm" in error for error in errors(repaired.script))
+
+
+def test_a_region_still_over_after_a_fold_folds_again() -> None:
+    source = "\n".join(
+        [
+            *LABELLED.split("\n")[:10],
+            "p4 = point on f at 0",
+            "step 1: draw ax; draw f",
+            "step 2: pop p1; pop p2; pop p3; pop p4",
+            "step 3: draw t then write l1; write l2; write l3",
+        ]
+    )
+    repaired = repair_compiled(parsed(source), CATALOGUE, THEME)
+    assert [repair.line for repair in repaired.repairs] == [8, 9]
+    assert lines_of(repaired.script)[-1] == "step 3: draw t then write l3"
+    assert clean(repaired.script)
+
+
+def test_every_extra_focus_goes_in_one_pass() -> None:
+    source = "\n".join(
+        [*TANGENT_LINES[:5], TANGENT_LINES[6], "step 2: draw t then highlight f, t, p0"]
+    )
+    repaired = repair_compiled(parsed(source), CATALOGUE, THEME)
+    assert lines_of(repaired.script)[-1] == "step 2: draw t then highlight f"
+    assert [repair.text.split(",")[0] for repair in repaired.repairs] == [
+        "line 7: dropped p0 from highlight in step 2",
+        "line 7: dropped t from highlight in step 2",
+    ]
+    assert clean(repaired.script)

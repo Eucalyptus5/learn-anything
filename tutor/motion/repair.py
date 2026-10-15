@@ -8,9 +8,23 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from tutor.motion.catalogue import NAME_MAX, Catalogue, SettingSpec
 from tutor.motion.check import _reserved, compile_draft
+from tutor.motion.composition import CompositionFacts, _named, _shown, composition_facts
 from tutor.motion.expr import _children, expr_text, parse_expr
-from tutor.motion.language import FLAGS, GRAMMAR_WORDS, PARSER, SETTING_KEYS, LineError
-from tutor.motion.schema import Name, Problem, Ref, Script, Seq, Setting, Text, Value
+from tutor.motion.language import FLAGS, GRAMMAR_WORDS, PARSER, SETTING_KEYS, LineError, _motion
+from tutor.motion.schema import (
+    Motion,
+    Name,
+    Problem,
+    Ref,
+    SceneData,
+    SceneObject,
+    Script,
+    Seq,
+    Setting,
+    StepLine,
+    Text,
+    Value,
+)
 from tutor.motion.theme import THEME, Theme
 
 RepairKind = Literal["rename", "defer", "fold", "move", "unfocus", "widen"]
@@ -22,6 +36,8 @@ _KEYWORDS = SETTING_KEYS | FLAGS | GRAMMAR_WORDS
 _NOT_NAMES = frozenset({"region", "role", "side"})
 _KEYWORD_WHY = "is a word the grammar reads as a keyword"
 _RESERVED_WHY = "names a region, a colour role, a function or a constant"
+_ATTACH_KEYS = ("on", "of", "at", "between", "from", "into")
+_STAGES_MAX = 4
 
 
 class Repair(BaseModel):
@@ -40,8 +56,10 @@ class Repaired(BaseModel):
     looked: bool = False
 
 
-Subject = tuple[str, int]
-Repairer = Callable[[Script, Problem, Catalogue, Theme], tuple[Script, Repair] | None]
+Subject = tuple[str, int | str]
+Repairer = Callable[
+    [Script, SceneData | None, Subject, Catalogue, Theme], tuple[Script, list[Repair]] | None
+]
 
 
 def _fresh(base: str, taken: set[str], reserved: frozenset[str]) -> str:
@@ -210,37 +228,309 @@ def _renamed(script: Script, renames: dict[str, str], catalogue: Catalogue) -> S
 
 
 def _rename_reserved(
-    script: Script, problem: Problem, catalogue: Catalogue, theme: Theme
-) -> tuple[Script, Repair] | None:
+    script: Script, scene: SceneData | None, subject: Subject, catalogue: Catalogue, theme: Theme
+) -> tuple[Script, list[Repair]] | None:
+    _, line = subject
     kept = script.keep.names if script.keep else []
-    found = [d for d in script.declarations if d.line == problem.line]
+    found = [d for d in script.declarations if d.line == line]
     if not found or found[0].name in kept:
         return None
     old = found[0].name
     taken = {d.name for d in script.declarations} | {u.name for u in script.uses} | set(kept)
     new = _fresh(old, taken, _reserved(theme))
-    text = f"line {problem.line}: renamed {old} to {new}, since {old} {_RESERVED_WHY}"
-    repair = Repair(kind="rename", line=problem.line, text=text)
-    return _renamed(script, {old: new}, catalogue), repair
+    text = f"line {line}: renamed {old} to {new}, since {old} {_RESERVED_WHY}"
+    return _renamed(script, {old: new}, catalogue), [Repair(kind="rename", line=line, text=text)]
 
 
-_REPAIRERS: dict[str, Repairer] = {"reserved_name": _rename_reserved}
+def _untouchable(script: Script, scene: SceneData) -> set[str]:
+    kept = set(script.keep.names) if script.keep else set()
+    return kept | {o.name for o in scene.objects if o.pattern is not None}
+
+
+def _attached(scene_object: SceneObject) -> set[str]:
+    settings = scene_object.settings
+    return set().union(*(_named(settings[key]) for key in _ATTACH_KEYS if key in settings))
+
+
+def _defer(
+    script: Script, scene: SceneData | None, subject: Subject, catalogue: Catalogue, theme: Theme
+) -> tuple[Script, list[Repair]] | None:
+    _, n = subject
+    if n >= len(script.steps):
+        return None
+    facts = composition_facts(scene, catalogue, theme)
+    shown = _shown(scene)
+    extras = set(facts.entering[n - 1][theme.composition.new_major_per_step :])
+    attached = {o.name: _attached(o) for o in scene.objects}
+    reach = set(extras)
+    while more := {name for name, refs in attached.items() if refs & reach} - reach:
+        reach |= more
+    deferred = extras | (reach & (shown[n] - shown[n - 1]))
+    if deferred & _untouchable(script, scene):
+        return None
+    repaired = script.model_copy(deep=True)
+    step, later = repaired.steps[n - 1], repaired.steps[n]
+    staying: list[list[Motion]] = []
+    moving: list[list[Motion]] = []
+    for stage in step.stages:
+        stay, move = [], []
+        for motion in stage:
+            hit = [target for target in motion.targets if target.name in deferred]
+            rest = [target for target in motion.targets if target.name not in deferred]
+            if hit:
+                move.append(motion.model_copy(update={"targets": hit}, deep=True))
+            if rest or not hit:
+                stay.append(motion.model_copy(update={"targets": rest}))
+        staying += [stay] if stay else []
+        moving += [move] if move else []
+    if not moving or not staying or len(later.stages) + len(moving) > _STAGES_MAX:
+        return None
+    step.stages = staying
+    later.stages = later.stages + moving
+    motions = "; ".join(_motion(motion) for stage in moving for motion in stage)
+    text = (
+        f"line {step.line}: moved {motions} from step {n} to the end of step {n + 1}, "
+        f"so step {n} brings in one major object"
+    )
+    return repaired, [Repair(kind="defer", line=step.line, text=text)]
+
+
+def _without(steps: list[StepLine], name: str) -> list[StepLine] | None:
+    kept = []
+    for step in steps:
+        stages = []
+        for stage in step.stages:
+            motions = []
+            for motion in stage:
+                targets = [target for target in motion.targets if target.name != name]
+                if targets or not motion.targets:
+                    motions.append(motion.model_copy(update={"targets": targets}))
+            stages += [motions] if motions else []
+        if not stages:
+            return None
+        kept.append(step.model_copy(update={"stages": stages}))
+    return kept
+
+
+def _referenced(script: Script, name: str) -> bool:
+    values = [d.value for d in script.declarations if d.name != name]
+    values += [s.value for d in script.declarations if d.name != name for s in d.settings]
+    values += [s.value for use in script.uses for s in use.slots]
+    values += [
+        s.value for step in script.steps for stage in step.stages for m in stage for s in m.settings
+    ]
+    return any(name in _named(value) for value in values if value is not None)
+
+
+def _fold(
+    script: Script, scene: SceneData, region: str, catalogue: Catalogue, theme: Theme
+) -> tuple[Script, list[Repair]] | None:
+    untouchable = _untouchable(script, scene)
+    declared = {d.name: d for d in script.declarations}
+    for name in composition_facts(scene, catalogue, theme).counted[region]:
+        label = declared.get(name)
+        if label is None or label.kind != "label" or name in untouchable:
+            continue
+        keys = {setting.key for setting in label.settings}
+        on = next((s.value for s in label.settings if s.key == "on"), None)
+        if not isinstance(label.value, Text) or not isinstance(on, Ref) or keys - {"on", "color"}:
+            continue
+        owner = declared.get(on.name)
+        card = catalogue.block(owner.kind) if owner else None
+        if owner is None or card is None or owner.name in untouchable:
+            continue
+        if "label" not in {spec.key for spec in card.settings}:
+            continue
+        if any(setting.key == "label" for setting in owner.settings):
+            continue
+        steps = _without(script.steps, name)
+        if steps is None or _referenced(script, name):
+            continue
+        repaired = script.model_copy(deep=True)
+        repaired.declarations = [d for d in repaired.declarations if d.name != name]
+        moved = Setting(key="label", value=label.value.model_copy())
+        next(d for d in repaired.declarations if d.name == owner.name).settings.append(moved)
+        repaired.steps = [step.model_copy(deep=True) for step in steps]
+        limit = theme.composition.objects_per_region
+        text = (
+            f"line {label.line}: folded label {name} into {owner.name}'s label, "
+            f"so region {region} holds at most {limit} objects"
+        )
+        return repaired, [Repair(kind="fold", line=label.line, text=text)]
+    return None
+
+
+def _move(
+    script: Script, scene: SceneData, region: str, catalogue: Catalogue, theme: Theme
+) -> tuple[Script, list[Repair]] | None:
+    others = [each for each in scene.regions if each != region]
+    if not others:
+        return None
+    counted = composition_facts(scene, catalogue, theme).counted
+    limit = theme.composition.objects_per_region
+    untouchable = _untouchable(script, scene)
+    declared = {d.name: d for d in script.declarations}
+    attached = set().union(*(_attached(o) for o in scene.objects))
+    placed = [
+        o.name
+        for o in scene.objects
+        if o.region == region
+        and o.name in declared
+        and o.name not in attached | untouchable
+        and any(setting.key == "in" for setting in declared[o.name].settings)
+    ]
+    if not placed:
+        return None
+    name = placed[-1]
+    moving = {name}
+    followers = [o for o in scene.objects if o.region == region and "in" not in o.settings]
+    while (
+        more := {
+            o.name for o in followers if set().union(*map(_named, o.settings.values())) & moving
+        }
+        - moving
+    ):
+        moving |= more
+    target = min(others, key=lambda each: len(counted.get(each, [])))
+    if len(counted.get(target, [])) + len(moving & set(counted[region])) > limit:
+        return None
+    repaired = script.model_copy(deep=True)
+    declaration = next(d for d in repaired.declarations if d.name == name)
+    for setting in declaration.settings:
+        if setting.key == "in":
+            setting.value = Ref(name=target)
+    text = (
+        f"line {declaration.line}: moved {name} from region {region} to region {target}, "
+        f"so region {region} holds at most {limit} objects"
+    )
+    return repaired, [Repair(kind="move", line=declaration.line, text=text)]
+
+
+def _fold_or_move(
+    script: Script, scene: SceneData | None, subject: Subject, catalogue: Catalogue, theme: Theme
+) -> tuple[Script, list[Repair]] | None:
+    _, region = subject
+    folded = _fold(script, scene, region, catalogue, theme)
+    return folded or _move(script, scene, region, catalogue, theme)
+
+
+def _drop_highlight(script: Script, name: str, n: int) -> tuple[int, int] | None:
+    for step in reversed(script.steps[:n]):
+        for stage in reversed(step.stages):
+            for motion in reversed(stage):
+                if motion.verb != "highlight" or name not in {t.name for t in motion.targets}:
+                    continue
+                motion.targets = [target for target in motion.targets if target.name != name]
+                if not motion.targets:
+                    stage.remove(motion)
+                if not stage:
+                    step.stages.remove(stage)
+                return (motion.line, step.n) if step.stages else None
+    return None
+
+
+def _unfocus(
+    script: Script, scene: SceneData | None, subject: Subject, catalogue: Catalogue, theme: Theme
+) -> tuple[Script, list[Repair]] | None:
+    _, n = subject
+    focus = composition_facts(scene, catalogue, theme).focus[n - 1]
+    untouchable = _untouchable(script, scene)
+    repaired = script.model_copy(deep=True)
+    declared = {d.name: d for d in repaired.declarations}
+    why = f"so step {n} ends with one object in focus"
+    repairs = []
+    for name in focus[theme.composition.accent_focus :]:
+        if name in untouchable or name not in declared:
+            return None
+        declaration = declared[name]
+        kept = [
+            s
+            for s in declaration.settings
+            if not (s.key == "color" and isinstance(s.value, Ref) and s.value.name == "accent")
+        ]
+        if len(kept) < len(declaration.settings):
+            declaration.settings = kept
+            text = f"line {declaration.line}: dropped the accent colour from {name}, {why}"
+            repairs.append(Repair(kind="unfocus", line=declaration.line, text=text))
+        if scene.snapshots[n].get(f"{name}.highlight", 0) > 0:
+            dropped = _drop_highlight(repaired, name, n)
+            if dropped is None:
+                return None
+            line, k = dropped
+            text = f"line {line}: dropped {name} from highlight in step {k}, {why}"
+            repairs.append(Repair(kind="unfocus", line=line, text=text))
+    return (repaired, repairs) if repairs else None
+
+
+_REPAIRERS: dict[str, Repairer] = {
+    "reserved_name": _rename_reserved,
+    "one_idea": _defer,
+    "crowded_region": _fold_or_move,
+    "accent_focus": _unfocus,
+}
+
+
+def _subject(
+    problem: Problem, scene: SceneData | None, facts: CompositionFacts | None, theme: Theme
+) -> Subject:
+    if facts is None or problem.code not in ("one_idea", "accent_focus", "crowded_region"):
+        return problem.code, problem.line
+    limits = theme.composition
+    if problem.code == "crowded_region":
+        lines = {o.name: o.line for o in scene.objects}
+        limit = limits.objects_per_region
+        for region, names in facts.counted.items():
+            if len(names) > limit and lines[names[limit]] == problem.line:
+                return problem.code, region
+        return problem.code, problem.line
+    over, limit = (
+        (facts.entering, limits.new_major_per_step)
+        if problem.code == "one_idea"
+        else (facts.focus, limits.accent_focus)
+    )
+    for n, step in enumerate(scene.steps, start=1):
+        if len(over[n - 1]) > limit and step.stages[0][0].line == problem.line:
+            return problem.code, n
+    return problem.code, problem.line
+
+
+Compiled = tuple[SceneData | None, list[tuple[Subject, Problem]]]
+
+
+def _compiled(script: Script, catalogue: Catalogue, theme: Theme) -> Compiled:
+    scene, problems = compile_draft(script, catalogue, theme)
+    facts = composition_facts(scene, catalogue, theme) if scene else None
+    return scene, [(_subject(problem, scene, facts, theme), problem) for problem in problems]
+
+
+def _lowered(
+    subject: Subject,
+    before: SceneData | None,
+    after: SceneData | None,
+    catalogue: Catalogue,
+    theme: Theme,
+) -> bool:
+    code, region = subject
+    if code != "crowded_region":
+        return False
+    counted = [composition_facts(scene, catalogue, theme).counted for scene in (before, after)]
+    return len(counted[1].get(region, [])) < len(counted[0].get(region, []))
 
 
 def _next(
     script: Script,
-    problems: list[Problem],
+    compiled: Compiled,
     catalogue: Catalogue,
     theme: Theme,
     refused: set[Subject],
-) -> tuple[Subject, Script, Repair] | None:
+) -> tuple[Subject, Script, list[Repair]] | None:
+    scene, problems = compiled
     for code, repairer in _REPAIRERS.items():
-        found = [p for p in problems if p.code == code and p.severity == "error"]
-        for problem in sorted(found, key=lambda problem: problem.line):
-            subject = (code, problem.line)
+        found = [(s, p) for s, p in problems if p.code == code and p.severity == "error"]
+        for subject, _ in sorted(found, key=lambda each: each[1].line):
             if subject in refused:
                 continue
-            made = repairer(script, problem, catalogue, theme)
+            made = repairer(script, scene, subject, catalogue, theme)
             if made is None:
                 refused.add(subject)
                 continue
@@ -255,19 +545,20 @@ def repair_compiled(
     current = script.model_copy(deep=True)
     seen = [current]
     refused: set[Subject] = set()
-    problems = compile_draft(current, catalogue, theme)[1]
+    compiled = _compiled(current, catalogue, theme)
     while len(repairs) < REPAIRS_MAX:
-        found = _next(current, problems, catalogue, theme, refused)
+        found = _next(current, compiled, catalogue, theme, refused)
         if found is None:
             break
-        subject, candidate, repair = found
-        if candidate in seen:
+        subject, candidate, made = found
+        if candidate in seen or len(repairs) + len(made) > REPAIRS_MAX:
             break
         seen.append(candidate)
-        after = compile_draft(candidate, catalogue, theme)[1]
-        if any((problem.code, problem.line) == subject for problem in after):
+        after = _compiled(candidate, catalogue, theme)
+        remains = subject in {each for each, _ in after[1]}
+        if remains and not _lowered(subject, compiled[0], after[0], catalogue, theme):
             refused.add(subject)
             continue
-        current, problems = candidate, after
-        repairs.append(repair)
+        current, compiled = candidate, after
+        repairs += made
     return Repaired(script=current, repairs=repairs)
