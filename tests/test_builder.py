@@ -46,6 +46,7 @@ from tutor.motion.builder import (
     REPAIRED_HEAD,
     REPLY_MAX_CHARS,
     RULES,
+    SUBMIT_NOW,
     Admitted,
     ScriptArgs,
     answer_check,
@@ -195,6 +196,17 @@ def test_the_rules_end_with_the_repair_rule() -> None:
         "The library repaired your script; check, look and submit repeat these repairs on the "
         "same script, and an admitted scene keeps them:"
     )
+
+
+def test_the_rules_say_to_submit_once_look_passes_a_finished_scene() -> None:
+    flat = " ".join(RULES.split())
+    assert (
+        "- When look says submit would pass, call submit at once if the scene has every step the "
+        "brief asks for; otherwise add the missing steps and submit."
+    ) in flat
+    loop = flat.index("- Work in a loop:")
+    assert flat.index("- When look says submit would pass") > loop
+    assert flat.index("- When look says submit would pass") < flat.index("- Every card")
 
 
 def test_the_prompt_hash_covers_the_fixed_prompt_text_only() -> None:
@@ -376,7 +388,7 @@ async def test_look_text_and_the_verdict_run_off_the_event_loop(
 
     reply = await answer_look(ScriptArgs(script=DESCENT), CARDS, THEME, look_config(tmp_path))
 
-    assert reply == "described\n\n" + LOOK_PASS
+    assert reply == "described\n\n" + LOOK_PASS + "\n" + SUBMIT_NOW
     assert len(threads) == 2
     assert threading.main_thread() not in threads
 
@@ -403,7 +415,7 @@ async def test_a_long_look_text_is_cut_before_the_verdict(
     passed = await answer_look(ScriptArgs(script=DESCENT), CARDS, THEME, look_config(tmp_path))
 
     assert len(passed) == REPLY_MAX_CHARS
-    assert passed.endswith("...\n\n" + LOOK_PASS)
+    assert passed.endswith("...\n\n" + LOOK_PASS + "\n" + SUBMIT_NOW)
 
 
 async def test_look_reports_what_admission_would_say(
@@ -414,7 +426,7 @@ async def test_look_reports_what_admission_would_say(
 
     reply = await answer_look(ScriptArgs(script=TINY), CARDS, THEME, look_config(tmp_path))
 
-    assert reply.endswith("\n\n" + LOOK_PASS)
+    assert reply.endswith("\n\n" + LOOK_PASS + "\n" + SUBMIT_NOW)
     crowded = report(1, {"ax": AX, "f": F}, positions=SEEN, crowding=1.4)
     refusing = FakeLook(ENDS, variant_ends={"lr high": [crowded, ENDS[1]]})
     monkeypatch.setattr(builder, "look", refusing)
@@ -429,6 +441,35 @@ async def test_look_reports_what_admission_would_say(
     assert refusing.asked == [look_samples(scene, CARDS, THEME)]
     assert any(variant.name == "lr high" for variant in refusing.asked[0].variants)
     assert not [m for m in messages(caplog) if "builder.rejected" in m]
+
+
+async def test_a_passing_look_tells_the_model_to_submit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(builder, "look", FakeLook(ENDS))
+
+    reply = await answer_look(ScriptArgs(script=TINY), CARDS, THEME, look_config(tmp_path))
+
+    assert reply.endswith("\n\n" + LOOK_PASS + "\n" + SUBMIT_NOW)
+    assert "call submit now" in SUBMIT_NOW
+    assert "add the missing steps" in SUBMIT_NOW
+
+
+async def test_a_refused_look_is_never_told_to_submit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(builder, "look", FakeLook(ENDS))
+    passed = await answer_look(ScriptArgs(script=LIVE), CARDS, THEME, look_config(tmp_path))
+    crowded = report(1, {"ax": AX, "f": F}, positions=SEEN, crowding=1.4)
+    refusing = FakeLook(ENDS, variant_ends={"lr high": [crowded, ENDS[1]]})
+    monkeypatch.setattr(builder, "look", refusing)
+
+    refused = await answer_look(ScriptArgs(script=LIVE), CARDS, THEME, look_config(tmp_path))
+
+    assert passed.endswith(LOOK_PASS + "\n" + SUBMIT_NOW)
+    assert LOOK_REFUSED + "\nAdmission item 7" in refused
+    assert SUBMIT_NOW not in refused
+    assert "call submit now" not in refused
 
 
 SIDE_SHOWN = {
@@ -485,7 +526,9 @@ async def test_look_widens_and_looks_again(tmp_path: Path, monkeypatch: pytest.M
     seen = await FakeLook(SIDE_ENDS)(
         widened, samples=look_samples(widened, CARDS, THEME), config=look_config(tmp_path)
     )
-    assert reply == "\n".join([REPAIRED_HEAD, WIDEN, "", look_text(widened, seen), "", LOOK_PASS])
+    assert reply == "\n".join(
+        [REPAIRED_HEAD, WIDEN, "", look_text(widened, seen), "", LOOK_PASS, SUBMIT_NOW]
+    )
     assert len(looked.asked) == 2
     assert looked.asked[1] == look_samples(widened, CARDS, THEME)
 
@@ -514,7 +557,8 @@ async def test_a_look_that_fails_is_refused_under_item_2(
     assert LOOK_REFUSED + "\nAdmission item 2" in reply
     assert "- the look check timed out" in reply
     assert "- the look check reported no end for step 1" in reply
-    assert not reply.endswith(LOOK_PASS)
+    assert LOOK_PASS not in reply
+    assert SUBMIT_NOW not in reply
 
 
 TAYLOR = r"""board side

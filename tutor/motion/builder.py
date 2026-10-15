@@ -54,6 +54,10 @@ REPLY_MAX_CHARS = 8000
 LOOK_PASS = "Admission: submit would pass."
 LOOK_REFUSED = "Admission: submit would be refused."
 CLEAN_NEXT = "Next: run look, then submit."
+SUBMIT_NOW = (
+    "Next: if the scene has every step the brief asks for, call submit now; otherwise add the "
+    "missing steps, then submit."
+)
 NO_TOOL_CALL = "scene: error: no tool call"
 EMPTY_REPLY = "scene: error: empty reply"
 NOT_JSON = "the arguments are not valid JSON; send one JSON object with the fields the tool lists"
@@ -94,6 +98,8 @@ Rules:
 - Work in a loop: draft the whole script, run check until it is clean, run look once, fix
   anything it says submit would refuse or any step whose description differs from its show
   line, then call submit with the script and the say lines.
+- When look says submit would pass, call submit at once if the scene has every step the brief
+  asks for; otherwise add the missing steps and submit.
 - Every card the catalogue offers is printed under Cards; read a card before using its block,
   motion or pattern.
 {REPAIR_RULE}"""
@@ -262,7 +268,11 @@ def _verdict(
 
 
 def _looked(scene: SceneData, result: LookResult, rejection: Rejection | None, room: int) -> str:
-    verdict = LOOK_PASS if rejection is None else f"{LOOK_REFUSED}\n{rejection.render()}"
+    verdict = (
+        f"{LOOK_PASS}\n{SUBMIT_NOW}"
+        if rejection is None
+        else f"{LOOK_REFUSED}\n{rejection.render()}"
+    )
     text = cut(look_text(scene, result), room - len(verdict) - 2)
     return f"{text}\n\n{verdict}"
 
