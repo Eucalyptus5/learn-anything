@@ -27,8 +27,22 @@ from tests.motion_fakes import (
     submit,
     tiny,
 )
-from tests.test_admit import AX, ENDS, LIVE, REFUSED, SEEN, F, crowded, dot, stage, wide
+from tests.test_admit import (
+    AX,
+    ENDS,
+    LIVE,
+    REFUSED,
+    SEEN,
+    F,
+    crowded,
+    dot,
+    stage,
+    stale_look,
+    wide,
+)
 from tests.test_check import CUSTOM_SCENE
+from tests.test_geometry import MOVED as LEFT_BEHIND
+from tests.test_geometry import STALE
 from tests.test_repair import BUSY, OVER, SIDE, TANGENT
 from tutor.config import Settings
 from tutor.lesson import BuiltScene
@@ -518,6 +532,17 @@ async def test_a_refused_look_is_never_told_to_submit(
     assert LOOK_REFUSED + "\nAdmission item 7" in refused
     assert SUBMIT_NOW not in refused
     assert "call submit now" not in refused
+
+
+async def test_look_refuses_a_stale_label(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(builder, "look", stale_look())
+    script = ScriptArgs(script=LEFT_BEHIND)
+
+    reply = await answer_look(script, CATALOGUE, THEME, look_config(tmp_path))
+
+    stale = Rejection(item=5, problems=[f"error, line 9, column 0: {STALE}"])
+    assert reply.endswith(LOOK_REFUSED + "\n" + stale.render())
+    assert SUBMIT_NOW not in reply
 
 
 SIDE_SHOWN = {

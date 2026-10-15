@@ -14,7 +14,7 @@ from tutor.motion.composition import (
     layout_composition_problems,
     refused_problems,
 )
-from tutor.motion.geometry import geometry_problems
+from tutor.motion.geometry import geometry_problems, label_value_problems
 from tutor.motion.language import parse_line
 from tutor.motion.look import (
     VARIANTS_MAX,
@@ -431,6 +431,7 @@ def admission_problems(
                     f"no positions reported at step {step.n}, progress {seen.progress:.2f}"
                 )
     geometry = geometry_problems(scene, [seen for _, seen in reports], theme)
+    geometry += label_value_problems(scene, ends, theme)
     found += [problem.render() for problem in geometry]
     if found:
         return _rejected(5, found, _off_axes(scene, reports, theme)), []

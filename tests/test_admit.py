@@ -8,10 +8,12 @@ import pytest
 
 from tests.motion_fakes import AX_BOX, CARDS, DESCENT, TINY, FakeLook, box, report
 from tests.test_check import CODE, CUSTOM_SCENE
+from tests.test_geometry import MOVED, S0, STALE, moved_end, said
 from tutor.motion import admit as admit_module
 from tutor.motion.admit import Cause, Rejection, admission_problems, admit, look_samples
 from tutor.motion.catalogue import CATALOGUE, Catalogue
 from tutor.motion.check import compile_scene
+from tutor.motion.geometry import geometry_problems
 from tutor.motion.language import parse_script
 from tutor.motion.look import LookConfig
 from tutor.motion.report import AxesFrame, LayoutReport, Point, Positions
@@ -286,6 +288,25 @@ async def test_item_5_a_sample_without_positions_rejects(tmp_path: Path) -> None
     sample = report(2, SHOWN, progress=0.5, settled=False)
     result = await admitted(tmp_path, FakeLook(ENDS, samples=[[], [sample]]))
     assert "no positions reported at step 2, progress 0.50" in rejected(result, 5)
+
+
+def stale_look() -> FakeLook:
+    ends = [moved_end(1, said("p", S0)), moved_end(2, said("p", S0))]
+    return FakeLook(ends, opening=report(0, {}, board="side"))
+
+
+async def test_item_5_a_stale_label(tmp_path: Path) -> None:
+    scene, _ = compile_scene(parsed(MOVED), CATALOGUE, THEME)
+    assert scene is not None
+    samples = look_samples(scene, CATALOGUE, THEME)
+    result = await stale_look()(scene, samples=samples, config=config(tmp_path))
+
+    rejection, _ = admission_problems(scene, samples, result, THEME)
+
+    assert isinstance(rejection, Rejection) and rejection.item == 5
+    assert rejection.problems == [f"error, line 9, column 0: {STALE}"]
+    geometry = geometry_problems(scene, [step.end for step in result.steps])
+    assert "label_value" not in [problem.code for problem in geometry]
 
 
 def test_item_7_each_live_dial_at_its_ends_and_middle_and_room_made() -> None:

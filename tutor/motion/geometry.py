@@ -1,15 +1,19 @@
 import contextlib
 import itertools
 import math
+import re
 
 from tutor.motion.catalogue import CATALOGUE, cut
 from tutor.motion.check import _sequence
 from tutor.motion.expr import Budget, Env, EvalError, evaluate
 from tutor.motion.report import AxesFrame, Box, LayoutReport, Point, Positions, _axes
-from tutor.motion.schema import ExprValue, Problem, Ref, SceneData, SceneObject
+from tutor.motion.schema import ExprValue, Number, Problem, Ref, SceneData, SceneObject, Text
 from tutor.motion.theme import THEME, Theme
 
 _MESSAGE_MAX = 300
+_COVERED = ("point", "tangent", "flow", "containers")
+# The atomic group keeps a number whole, so 12x or 1.28x never states 1 or 1.2.
+_STATED = re.compile(r"(?<![\w^{.\u2212-])[-\u2212]?(?>\d+(?:\.\d+)?)(?![^\W\d])")
 
 
 def _problem(code: str, line: int, message: str) -> Problem:
@@ -39,6 +43,11 @@ def _number(expr: ExprValue, env: Env, theme: Theme, x: float | None = None) -> 
     if isinstance(value, list):
         raise EvalError("type")
     return value
+
+
+def _slope(value: ExprValue, env: Env, theme: Theme, x: float) -> float:
+    h = 1e-4 * max(1, abs(x))
+    return (_number(value, env, theme, x + h) - _number(value, env, theme, x - h)) / (2 * h)
 
 
 def _stage(frame: AxesFrame, x: float, y: float) -> Point:
@@ -117,10 +126,7 @@ def _relations(
                     f"{name} passes {gap:.1f} from where {at.name} belongs at {where}; "
                     f"the tolerance is {g.tolerance:g}"
                 )
-            h = 1e-4 * max(1, abs(x))
-            value = plot.settings["value"]
-            rise = _number(value, env, theme, x + h) - _number(value, env, theme, x - h)
-            slope = rise / (2 * h)
+            slope = _slope(plot.settings["value"], env, theme, x)
             run = (end[0] - start[0]) * frame.scale[1]
             drawn = -(end[1] - start[1]) * frame.scale[0] / run if run else math.inf
             if abs(drawn - slope) > g.slope_tolerance * max(1, abs(slope)):
@@ -317,4 +323,103 @@ def geometry_problems(
     for sample in samples:
         if sample.positions is not None:
             problems += _sample_problems(scene, sample, sample.positions, theme, deep)
+    return problems
+
+
+def _shown(value: float) -> str:
+    text = f"{value:.2f}".rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text
+
+
+def _amount(value: object, env: Env, theme: Theme) -> float | None:
+    if isinstance(value, Number):
+        return value.value
+    if isinstance(value, ExprValue):
+        return _number(value, env, theme)
+    if isinstance(value, Ref) and value.index is None:
+        found = env.get(value.name)
+        return found if isinstance(found, float) else None
+    return None
+
+
+def _values(
+    scene_object: SceneObject, objects: dict[str, SceneObject], env: Env, theme: Theme
+) -> tuple[list[float], str] | None:
+    settings = scene_object.settings
+    if scene_object.kind == "point":
+        placed = _placed(scene_object, objects, env, theme)
+        if placed is None:
+            return None
+        x, y = placed
+        return [x, y], f"x {_shown(x)}, y {_shown(y)}"
+    if scene_object.kind == "tangent":
+        plot, at = _plot(scene_object, "of", objects), settings.get("at")
+        if plot is None or not isinstance(at, Ref) or at.name not in objects:
+            return None
+        placed = _placed(objects[at.name], objects, env, theme)
+        if placed is None:
+            return None
+        x, y = placed
+        slope = _slope(plot.settings["value"], env, theme, x)
+        return [slope, x, y], f"slope {_shown(slope)} at x {_shown(x)}, y {_shown(y)}"
+    if scene_object.kind == "flow":
+        rate = _amount(settings.get("rate"), env, theme)
+        return None if rate is None else ([rate], f"rate {_shown(rate)}")
+    level = _amount(settings.get("level"), env, theme)
+    capacity = _amount(settings.get("capacity"), env, theme)
+    if level is None or capacity is None:
+        return None
+    return [level, capacity], f"level {_shown(level)}, capacity {_shown(capacity)}"
+
+
+def _stale(text: str, values: list[float]) -> str | None:
+    for match in _STATED.finditer(text):
+        written = match.group()
+        number = float(written.replace("\u2212", "-"))
+        places = len(written.partition(".")[2])
+        slack = 0.5 * 10 ** -max(places, 2) + 1e-9
+        if not any(abs(number - value) <= slack for value in values):
+            return written
+    return None
+
+
+def label_value_problems(
+    scene: SceneData, ends: list[LayoutReport], theme: Theme = THEME
+) -> list[Problem]:
+    objects = {scene_object.name: scene_object for scene_object in scene.objects}
+    marks = {
+        (ref.name, text.text): scene_object.line
+        for scene_object in scene.objects
+        if scene_object.kind == "label"
+        and isinstance(ref := scene_object.settings.get("on"), Ref)
+        and isinstance(text := scene_object.settings.get("value"), Text)
+    }
+    free = [dial.name for dial in scene.dials if dial.owner is None]
+    problems = []
+    for end in ends:
+        env = _env(scene, end, theme)
+        dials = {name: env[name] for name in free if isinstance(env.get(name), float)}
+        read = ", ".join(f"{name} {_shown(value)}" for name, value in dials.items()) or "none"
+        shown = {each.name for each in end.objects if each.visible}
+        for label in end.labels:
+            owner = objects.get(label.owner)
+            if owner is None or owner.kind not in _COVERED or owner.name not in shown:
+                continue
+            try:
+                found = _values(owner, objects, env, theme)
+            except EvalError:
+                continue
+            if found is None:
+                continue
+            values, said = found
+            written = _stale(label.text, values + list(dials.values()))
+            if written is None:
+                continue
+            message = (
+                f'step {end.step}: the label "{label.text}" on {owner.name} states {written}, '
+                f"but {owner.name} shows {said} and the dials read {read}; write the value it "
+                "shows at this step, or remove the label before it"
+            )
+            line = marks.get((owner.name, label.text), owner.line)
+            problems.append(_problem("label_value", line, message))
     return problems

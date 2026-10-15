@@ -2,9 +2,9 @@ from collections.abc import Callable
 from typing import Any
 
 from tests.motion_fakes import CARDS, box, report
-from tutor.motion.catalogue import CATALOGUE
+from tutor.motion.catalogue import CATALOGUE, Catalogue
 from tutor.motion.check import compile_scene
-from tutor.motion.geometry import geometry_problems
+from tutor.motion.geometry import geometry_problems, label_value_problems
 from tutor.motion.language import parse_script
 from tutor.motion.report import AxesFrame, LabelReport, LayoutReport, Point, Positions
 from tutor.motion.schema import SceneData, Script
@@ -52,10 +52,10 @@ PLACE = at(1.5, 2.25)
 TOUCH = (at(1, 0.75), at(2, 3.75))
 
 
-def scene_of(text: str) -> SceneData:
+def scene_of(text: str, catalogue: Catalogue = CARDS) -> SceneData:
     script = parse_script(text)
     assert isinstance(script, Script), script
-    scene, problems = compile_scene(script, CARDS, THEME)
+    scene, problems = compile_scene(script, catalogue, THEME)
     assert scene is not None, problems
     return scene
 
@@ -257,3 +257,152 @@ def test_a_leader_of_no_length_crosses_nothing() -> None:
     scene = scene_of(GEO)
     inside = label("t", "slope", box(920, 480, 60, 30), moved=300, leader=True)
     assert "leader_on_label" not in codes(scene, [end(labels=[inside])])
+
+
+MOVED = """board side
+ax = axes x -3..3 y 0..9 in stage
+f = plot "x^2" on ax
+lr = dial 0.1 range 0.05..0.5
+xs = iterate from 2 next "x - lr*2*x" count 2
+k = dial 0 range 0..1 by 1
+p = point on f at xs[k]
+t = tangent of f at p
+s0 = label "x = 2, f(x) = 4" on p
+step 1: draw ax; draw f; pop p then write s0; draw t
+step 2: walk k
+"""
+S0 = "x = 2, f(x) = 4"
+ASK = "write the value it shows at this step, or remove the label before it"
+STALE = (
+    f'step 2: the label "{S0}" on p states 2, but p shows x 1.6, y 2.56 and the dials read '
+    f"lr 0.1, k 1; {ASK}"
+)
+MOVED_SHOWN = {
+    "ax": ("axes", "stage", box(64, 64, 976, 772)),
+    "f": ("plot", "stage", box(100, 200, 600, 500)),
+    "p": ("point", "stage", box(300, 300, 20, 20)),
+    "t": ("tangent", "stage", box(150, 400, 100, 100)),
+}
+NEAR = {"p": box(330, 300, 200, 30), "t": box(150, 520, 200, 30)}
+
+
+def said(owner: str, text: str) -> LabelReport:
+    return label(owner, text, NEAR.get(owner, box(100, 100, 200, 30)))
+
+
+def moved_end(n: int, *labels: LabelReport) -> LayoutReport:
+    x = (2.0, 1.6)[n - 1]
+    y, slope = x * x, 2 * x
+    positions = Positions(
+        axes=AXES,
+        points={"p": at(x, y)},
+        segments={"t": (at(x - 1, y - slope), at(x + 1, y + slope))},
+        curves={"f": [at(c, c * c) for c in range(-2, 3)]},
+    )
+    dials = {"lr": 0.1, "k": float(n - 1)}
+    return report(
+        n, MOVED_SHOWN, board="side", dials=dials, labels=list(labels), positions=positions
+    )
+
+
+def test_a_label_left_behind_by_its_moving_point_fails() -> None:
+    scene = scene_of(MOVED, CATALOGUE)
+    ends = [moved_end(1, said("p", S0)), moved_end(2, said("p", S0))]
+
+    [problem] = label_value_problems(scene, ends)
+
+    assert (problem.code, problem.severity, problem.line) == ("label_value", "error", 9)
+    assert problem.message == STALE
+
+
+def test_a_tangent_label_states_its_slope_or_a_dial() -> None:
+    scene = scene_of(MOVED, CATALOGUE)
+
+    [problem] = label_value_problems(scene, [moved_end(2, said("t", "slope 4"))])
+
+    assert (problem.code, problem.line) == ("label_value", 8)
+    assert problem.message == (
+        'step 2: the label "slope 4" on t states 4, but t shows slope 3.2 at x 1.6, y 2.56 and '
+        f"the dials read lr 0.1, k 1; {ASK}"
+    )
+    for text in ("slope 3.2", "learning rate 0.1"):
+        assert label_value_problems(scene, [moved_end(2, said("t", text))]) == []
+
+
+def test_a_label_that_agrees_at_every_end_passes() -> None:
+    scene = scene_of(MOVED, CATALOGUE)
+    ends = [moved_end(1, said("p", S0)), moved_end(2, said("p", "x = 1.6, f(x) = 2.56"))]
+
+    assert label_value_problems(scene, ends) == []
+
+
+def test_digits_in_names_powers_and_coefficients_state_nothing() -> None:
+    scene = scene_of(MOVED, CATALOGUE)
+    texts = ("x_1 here", "x^2 curve", "x_{1}", "2x slope", "x0")
+
+    for text in texts:
+        assert label_value_problems(scene, [moved_end(2, said("p", text))]) == [], text
+
+
+AT_128 = """ax = axes x -3..3 y 0..9 in stage
+f = plot "x^2" on ax
+p = point on f at 1.28
+step 1: draw ax; draw f
+step 2: pop p
+"""
+
+
+def test_a_value_agrees_to_two_decimals_or_its_own() -> None:
+    scene = scene_of(AT_128, CATALOGUE)
+    shown = {name: MOVED_SHOWN[name] for name in ("ax", "f", "p")}
+
+    def judged(text: str) -> list[str]:
+        ends = [report(2, shown, dials={}, labels=[said("p", text)])]
+        return [problem.message for problem in label_value_problems(scene, ends)]
+
+    assert judged("x = 1.28") == []
+    assert judged("x = 1.280") == []
+    assert judged("x = 1.3") == [
+        (
+            'step 2: the label "x = 1.3" on p states 1.3, but p shows x 1.28, y 1.64 and the '
+            f"dials read none; {ASK}"
+        )
+    ]
+    [stale] = judged("x = -1.28")
+    assert "on p states -1.28, but" in stale
+
+
+JAR = """jar = containers capacity 100 level 40
+r = dial 6 range 0..10
+fill = flow into jar rate r label "6 per hour"
+j = label "40 of 100" on jar
+step 1: draw jar then draw fill
+step 2: write j; turn r to 8
+"""
+JAR_SHOWN = {
+    "jar": ("containers", "stage", box(200, 300, 200, 300)),
+    "fill": ("flow", "stage", box(400, 300, 100, 40)),
+}
+
+
+def test_a_flow_and_a_container_state_their_rates_and_levels() -> None:
+    scene = scene_of(JAR, CATALOGUE)
+    rate = label("fill", "6 per hour", box(400, 250, 120, 30))
+    level = label("jar", "40 of 100", box(200, 620, 120, 30))
+    first = report(1, JAR_SHOWN, dials={"r": 6.0}, labels=[rate])
+    second = report(2, JAR_SHOWN, dials={"r": 8.0}, labels=[rate, level])
+
+    assert label_value_problems(scene, [first]) == []
+    [problem] = label_value_problems(scene, [second])
+    assert (problem.code, problem.line) == ("label_value", 3)
+    assert problem.message == (
+        'step 2: the label "6 per hour" on fill states 6, but fill shows rate 8 and the dials '
+        f"read r 8; {ASK}"
+    )
+
+
+def test_plot_and_axes_labels_are_not_read() -> None:
+    scene = scene_of(MOVED, CATALOGUE)
+    named = moved_end(2, said("f", "f(x) = exp(x) - 10"), said("ax", "x from -3 to 3"))
+
+    assert label_value_problems(scene, [named]) == []
