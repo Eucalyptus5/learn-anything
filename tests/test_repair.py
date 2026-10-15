@@ -471,3 +471,65 @@ def test_a_kept_object_keeps_its_accent() -> None:
     repaired = repair_compiled(script, CATALOGUE, THEME)
     assert repaired.script == script
     assert repaired.repairs == []
+
+
+HELD = "\n".join(
+    [
+        *TANGENT_LINES[:5],
+        "step 1: draw ax; draw f; pop p0 then draw t then highlight t",
+        "step 2: highlight f, t",
+    ]
+)
+
+
+def test_a_repair_that_leaves_its_target_is_undone() -> None:
+    script = parsed(HELD)
+    repaired = repair_compiled(script, CATALOGUE, THEME)
+    assert repaired.script == script
+    assert repaired.repairs == []
+    [error] = errors(repaired.script)
+    assert "step 2 ends with f, t all in focus" in error
+
+
+def test_a_script_seen_earlier_in_the_call_stops_the_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    compiled: list[Script] = []
+
+    def recorded(script: Script, *rest: object) -> object:
+        compiled.append(script.model_copy(deep=True))
+        return compile_draft(script, *rest)
+
+    monkeypatch.setattr("tutor.motion.repair.compile_draft", recorded)
+    script = parsed(HELD + "\nstep 3: pulse p0")
+    repaired = repair_compiled(script, CATALOGUE, THEME)
+    assert repaired.script == script
+    assert repaired.repairs == []
+    texts = [script_text(each) for each in compiled]
+    assert len(texts) == len(set(texts)) == 2
+
+
+def test_composition_repairs_run_one_idea_then_crowding_then_focus() -> None:
+    source = "\n".join(
+        [
+            *LABELLED.split("\n")[:10],
+            *BUSY_LINES[3:5],
+            *LABELLED.split("\n")[10:],
+            "step 3: draw t then write l1; write l2; write l3",
+            "step 4: write rule; write fm",
+            "step 5: highlight f, t",
+        ]
+    )
+    script = parsed(source)
+    assert [problem.code for problem in compile_draft(script, CATALOGUE, THEME)[1]] == [
+        "crowded_region",
+        "one_idea",
+        "accent_focus",
+    ]
+    repaired = repair_compiled(script, CATALOGUE, THEME)
+    assert [repair.kind for repair in repaired.repairs] == ["defer", "fold", "unfocus"]
+    assert lines_of(repaired.script)[-2:] == [
+        "step 4: write rule",
+        "step 5: highlight f then write fm",
+    ]
+    assert clean(repaired.script)
