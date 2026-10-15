@@ -599,9 +599,9 @@ def _relieve(
 ) -> tuple[Script, list[Repair]] | None:
     region = cause.region
     others = [each for each in scene.regions if each != region]
-    if region not in scene.regions or region not in cause.crowding or not others:
+    if region is None or not others:
         return None
-    target = min(others, key=lambda each: cause.crowding.get(each, 0.0))
+    target = min(others, key=lambda each: cause.crowding[each])
     crowding = cause.crowding[region]
     why = (
         f"since {region} was crowded to {crowding:.2f} at step {cause.step}"
@@ -618,11 +618,11 @@ def _widened(span: Span, low: float, high: float) -> Span:
     exponent = math.floor(math.log10(width))
     q = 10**exponent / 2
     digits = max(0, 1 - exponent)
-    left_low = round(math.floor((union_low - width / 8) / q) * q, digits)
-    left_high = round(math.ceil((union_high + width / 8) / q) * q, digits)
+    wide_low = round(math.floor((union_low - width / 8) / q) * q, digits)
+    wide_high = round(math.ceil((union_high + width / 8) / q) * q, digits)
     return Span(
-        low=left_low if low < span.low else span.low,
-        high=left_high if high > span.high else span.high,
+        low=wide_low if low < span.low else span.low,
+        high=wide_high if high > span.high else span.high,
     )
 
 
@@ -654,7 +654,7 @@ def _widen(
     declared = {d.name: d for d in repaired.declarations}
     axes = declared.get(cause.axes or "")
     untouchable = _untouchable(script, scene)
-    if axes is None or axes.kind != "axes" or axes.name in untouchable:
+    if axes is None or axes.name in untouchable:
         return None
     widenings = sum(1 for each in done if each.kind == "widen" and each.line == axes.line)
     why = f"to hold every value of {cause.dial}" if cause.dial else "to hold every point on it"

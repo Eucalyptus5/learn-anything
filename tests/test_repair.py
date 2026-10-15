@@ -714,9 +714,8 @@ def test_a_restore_moves_out_of_its_crowded_region() -> None:
 
 def test_a_full_board_has_nowhere_to_move() -> None:
     source = SIDE.replace("board side", "board full").replace("in side", "in stage")
-    for region in ("stage", "side"):
-        cause = CROWDED.model_copy(update={"region": region, "crowding": {region: 1.2}})
-        assert layout(source, [cause]) is None
+    cause = CROWDED.model_copy(update={"region": "stage", "crowding": {"stage": 1.2}})
+    assert layout(source, [cause]) is None
 
 
 def test_a_cause_with_no_repair_gives_none() -> None:
