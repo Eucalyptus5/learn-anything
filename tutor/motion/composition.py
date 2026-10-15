@@ -207,23 +207,23 @@ def refused_problems(scene: SceneData, refusals: dict[int, str]) -> list[Problem
         inside = [o for o in scene.objects if o.region == region]
         if n == 0:
             code, line = "load_refused", 0
-            head = f"the scene does not load: the runtime refused it ({reason})"
+            head = f"the scene does not load: {reason}"
             named = [o for o in inside if o.name in shown[0]] or inside
             change = "change what it names so it holds at the dials' starting values"
             move = "shorten it or move it to another region"
         else:
             code = "step_refused"
             line = next(plan for stage in scene.steps[n - 1].stages for plan in stage).line
-            head = f"step {n} does not play: the runtime refused it ({reason})"
+            head = f"step {n} does not play: {reason}"
             entered = [o for o in inside if o.name in shown[n] - shown[n - 1]]
             named = entered or [o for o in inside if o.name in shown[n]] or inside
             change = f"change what step {n} draws"
-            move = "shorten it, move it to another region or bring it in at a later step"
+            move = "shorten it or move it to another region or a later step"
         if region is None or not named:
             problems.append(_problem("error", code, line, f"{head}; {change}"))
             continue
         names = ", ".join(f"{o.name} (line {o.line})" for o in named)
-        message = f"{head}; {names} cannot be read at that size in region {region}; {move}"
+        message = f"{head}; {names} is too small to read in region {region}; {move}"
         problems.append(_problem("error", code, line if n else named[0].line, message))
     return problems
 

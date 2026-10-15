@@ -205,6 +205,7 @@ async def test_a_step_the_runtime_refused_rejects_naming_its_line_and_object(
     assert REFUSED in named[0]
     assert f"m (line {MATH_LINE})" in named[0]
     assert "another region" in named[0]
+    assert named[0].endswith("or a later step")
     assert [(c.code, c.step, c.region) for c in result.causes] == [("crowded", 2, "side")]
 
 
