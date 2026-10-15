@@ -76,10 +76,17 @@ def child(tmp_path: Path, result: LookResult | str, exit_code: int = 0) -> list[
 
 
 class FakePage:
-    def __init__(self, scene: SceneData, broken_at: str = "", tables: object = None) -> None:
+    def __init__(
+        self,
+        scene: SceneData,
+        broken_at: str = "",
+        tables: object = None,
+        failed: str | None = None,
+    ) -> None:
         self.scene = scene.model_dump(mode="json")
         self.broken_at = broken_at
         self.tables = tables
+        self.failed = failed
         self.calls: list[tuple[str, tuple[object, ...]]] = []
         self.shots: list[Path] = []
 
@@ -94,6 +101,8 @@ class FakePage:
         step = args[0] if name in ("play", "show") else 0
         assert isinstance(step, int)
         end = report(step, {"ax": AX, "f": F}).model_dump(mode="json")
+        if name == "load" and self.failed is not None:
+            return {**report(0, {}).model_dump(mode="json"), "failed": self.failed}
         if name == "play":
             count = args[1]
             assert isinstance(count, int)
@@ -279,6 +288,44 @@ async def test_a_malformed_report_stops_the_plan_with_an_error(tmp_path: Path) -
     assert len(result.steps) == 2
     assert result.restore == []
     assert "malformed" in result.errors[0]
+
+
+async def test_a_refused_load_stops_the_plan_and_names_the_reason(tmp_path: Path) -> None:
+    scene = tiny()
+    failed = "layout: region side holds 1 objects, smallest text 20.2"
+    variant = LookVariant(name="k low", dials={"k": 0.0})
+    page = FakePage(scene, failed=failed)
+
+    result = await run_plan(page, scene, LookSamples(motion=3, variants=[variant]), tmp_path)
+
+    assert [name for name, _ in page.calls] == ["load"]
+    assert result.opening is not None
+    assert result.opening.failed == failed
+    assert result.steps == []
+    assert result.restore == []
+    assert result.variants == []
+    assert result.errors == [
+        f"the scene does not load ({failed}); move something to another region or shorten it"
+    ]
+
+
+async def test_a_load_that_fails_to_evaluate_names_what_to_change(tmp_path: Path) -> None:
+    scene = tiny()
+    failed = "runtime: f fails (domain) at the joint dial values"
+    page = FakePage(scene, failed=failed)
+
+    result = await run_plan(page, scene, SAMPLES, tmp_path)
+
+    assert [name for name, _ in page.calls] == ["load"]
+    assert result.steps == []
+    assert result.restore == []
+    assert result.variants == []
+    assert result.errors == [
+        (
+            f"the scene does not load ({failed}); "
+            "change what it names so it holds at the dials' starting values"
+        )
+    ]
 
 
 STROKE = {"kind": "stroke", "role": "primary", "points": [[0, 0], [4, 1]]}

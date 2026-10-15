@@ -174,6 +174,19 @@ async def test_a_look_check_that_fails_rejects_under_item_2(tmp_path: Path) -> N
     assert "timed out" in rejected(await admitted(tmp_path, fake), 2)
 
 
+async def test_a_scene_the_runtime_refused_to_load_rejects_with_its_reason(
+    tmp_path: Path,
+) -> None:
+    refused = (
+        "the scene does not load (layout: region side holds 1 objects, smallest text 20.2); "
+        "move something to another region or shorten it"
+    )
+    result = await admitted(tmp_path, FakeLook([], errors=[refused]))
+    assert isinstance(result, Rejection), result
+    assert result.item == 2, result.render()
+    assert refused in result.problems
+
+
 async def test_item_4_show_must_equal_play_through(tmp_path: Path) -> None:
     moved = report(2, SHOWN | {"p": ("point", "stage", box(960, 555, 20, 20))}, positions=AT_P)
     result = await admitted(tmp_path, FakeLook(ENDS, restore=[ENDS[0], moved]))
