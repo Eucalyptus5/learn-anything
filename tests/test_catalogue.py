@@ -80,6 +80,7 @@ def test_the_shipped_catalogue_holds_the_first_slice() -> None:
     assert [kind for kind, card in CATALOGUE.blocks.items() if card.experimental] == ["custom"]
     assert sorted(CATALOGUE.motions) == sorted(FIRST_MOTIONS)
     assert sorted(CATALOGUE.patterns) == sorted(FIRST_PATTERNS)
+    assert not CATALOGUE.blocks["custom"].approved
     assert CATALOGUE.drafts is False
     assert CATALOGUE_PATH.read_bytes().isascii()
 
@@ -89,6 +90,7 @@ def test_every_first_slice_card_is_approved() -> None:
     cards = {**CATALOGUE.blocks, **CATALOGUE.motions, **CATALOGUE.patterns}
     names = [*library, *CATALOGUE.motions, *CATALOGUE.patterns]
     assert [name for name in names if not cards[name].approved and name not in DROPPED] == []
+    assert not any(cards[name].approved for name in DROPPED)
 
 
 @pytest.mark.parametrize("cards", CATALOGUES, ids=["shipped", "test", "live-only"])
