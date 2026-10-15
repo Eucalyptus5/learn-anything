@@ -446,3 +446,85 @@ test("a region whose blocks hold no text reports no smallest text", () => {
   const empty = { objects: [], regions: [], smallest_text: null, failed: null };
   assert.equal(mixLayout(empty, { ...empty, smallest_text: 30 }, 0.5).smallest_text, 30);
 });
+
+function labelled(characters) {
+  const dial = (name, value) => ({ name, owner: name.split(".")[0], value, low: 0, high: 1 });
+  const write = (n, name) => ({
+    n,
+    stages: [
+      [
+        {
+          verb: "write",
+          family: "enter",
+          ease: "enter",
+          fit: "theme",
+          flourish: false,
+          duration_s: 0.9,
+          steps: 1,
+          targets: [name],
+          moves: [{ dial: `${name}.drawn`, to: 1 }],
+        },
+      ],
+    ],
+  });
+  const atom = { kind: "atom", role: "ident", text: "x".repeat(characters) };
+  const tree = { kind: "row", items: [atom] };
+  return {
+    board: "side",
+    regions: ["side"],
+    objects: [
+      {
+        name: "m",
+        kind: "math",
+        region: "side",
+        props: ["m.drawn", "m.opacity"],
+        settings: { value: { kind: "tex", tree } },
+      },
+      {
+        name: "tag",
+        kind: "label",
+        region: "side",
+        props: ["tag.drawn", "tag.opacity"],
+        settings: {
+          on: { kind: "ref", name: "m", index: null },
+          value: { kind: "text", text: "the update rule" },
+        },
+      },
+    ],
+    dials: ["m", "tag"].flatMap((name) => [dial(`${name}.drawn`, 0), dial(`${name}.opacity`, 1)]),
+    steps: [write(1, "m"), write(2, "tag")],
+  };
+}
+
+test("a label keeps its body size, so a crowded region's legibility leaves it out", () => {
+  const mount = () =>
+    createRuntime({
+      surface: recordingSurface(),
+      clock: manualClock(1000 / 30),
+      typeset: fixedTypeset(),
+      theme: THEME,
+      labels: createLabelSolver({ theme: THEME }),
+    });
+  const crowded = mount().load({ scene_id: "labelled", version: 1, data: labelled(27) });
+  assert.equal(crowded.outcome, "fired", JSON.stringify(crowded));
+  assert.equal(crowded.report.failed, null);
+
+  const runtime = mount();
+  const loaded = runtime.load({ scene_id: "labelled", version: 1, data: labelled(25) });
+  assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
+  assert.equal(loaded.report.failed, null);
+  const report = runtime.show(2).report;
+  assert.equal(report.failed, null);
+  const [tag] = report.labels.filter((label) => label.text === "the update rule");
+  assert.equal(tag.owner, "m");
+  assert.equal(tag.size, THEME.text.body);
+
+  const side = THEME.boards.side.side;
+  const width = 25 * 0.6 * THEME.text.math;
+  const crowding = (width + 2 * INSET) / side.w;
+  const camera = side.w / (width / crowding + 2 * THEME.spacing[3]);
+  const [region] = report.regions.filter((each) => each.name === "side");
+  close(region.crowding, crowding, 1e-3);
+  close(report.smallest_text, (THEME.text.math / crowding) * camera, 1e-3);
+  assert.ok(report.smallest_text < THEME.text.body);
+});

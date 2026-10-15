@@ -223,7 +223,7 @@ const tangent = {
 
 const label = {
   attach: "on",
-  measure: (object, ctx) => ({ w: 0, h: 0, texts: [ctx.theme.text.body] }),
+  measure: () => ({ w: 0, h: 0, texts: [] }),
   draw(object, ctx) {
     const result = ctx.glyphs.get({ label: object.settings.value.text });
     if (Object.hasOwn(result, "error")) return failed(object);
