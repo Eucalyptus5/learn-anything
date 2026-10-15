@@ -4,7 +4,7 @@ from tests.motion_fakes import TINY
 from tutor.motion.catalogue import CATALOGUE
 from tutor.motion.check import compile_draft, compile_scene
 from tutor.motion.language import parse_script, script_text
-from tutor.motion.repair import Repair, rename_keywords, repair_compiled
+from tutor.motion.repair import _REPAIRERS, Repair, rename_keywords, repair_compiled
 from tutor.motion.schema import Script
 from tutor.motion.theme import THEME
 
@@ -533,3 +533,49 @@ def test_composition_repairs_run_one_idea_then_crowding_then_focus() -> None:
         "step 5: highlight f then write fm",
     ]
     assert clean(repaired.script)
+
+
+def test_a_deferred_visit_moves_whole() -> None:
+    source = """board side
+m = math "a = b" in side
+g = graph nodes [a, b] edges [(a, b)] in stage
+step 1: write m; draw g then visit g, a
+step 2: visit g, b"""
+    repaired = repair_compiled(parsed(source), CATALOGUE, THEME)
+    assert lines_of(repaired.script)[3:] == [
+        "step 1: write m",
+        "step 2: visit g, b then draw g then visit g, a",
+    ]
+    assert clean(repaired.script)
+    assert [repair.kind for repair in repaired.repairs] == ["defer"]
+
+
+def test_a_fold_leaves_an_item_named_like_the_label() -> None:
+    source = "\n".join(
+        [
+            *LABELLED.split("\n")[:10],
+            "q = queue items [a] in side",
+            *LABELLED.split("\n")[10:],
+            "step 3: draw t then write l1; write l2; write l3",
+            "step 4: draw q then enqueue q, l1",
+        ]
+    )
+    repaired = repair_compiled(parsed(source), CATALOGUE, THEME)
+    assert lines_of(repaired.script)[-2:] == [
+        "step 3: draw t then write l2; write l3",
+        "step 4: draw q then enqueue q, l1",
+    ]
+    assert clean(repaired.script)
+    assert [repair.kind for repair in repaired.repairs] == ["fold"]
+
+
+def test_a_composition_repair_that_breaks_the_compile_is_undone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broken = parsed(BUSY.replace("step 3: pop p", "step 3: pop ghost"))
+    repair = Repair(kind="defer", line=8, text="line 8: moved write fm")
+    monkeypatch.setitem(_REPAIRERS, "one_idea", lambda *_: (broken, [repair]))
+    script = parsed(BUSY)
+    repaired = repair_compiled(script, CATALOGUE, THEME)
+    assert repaired.script == script
+    assert repaired.repairs == []

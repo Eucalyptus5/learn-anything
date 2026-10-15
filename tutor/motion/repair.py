@@ -252,6 +252,14 @@ def _attached(scene_object: SceneObject) -> set[str]:
     return set().union(*(_named(settings[key]) for key in _CHAIN_KEYS if key in settings))
 
 
+def _parted(motion: Motion, names: set[str], catalogue: Catalogue) -> tuple[list[Ref], list[Ref]]:
+    card = catalogue.motion(motion.verb)
+    if card is not None and card.extra != "none":
+        return (motion.targets, []) if motion.targets[0].name in names else ([], motion.targets)
+    inside = [target for target in motion.targets if target.name in names]
+    return inside, [target for target in motion.targets if target.name not in names]
+
+
 def _defer(
     script: Script, scene: SceneData, n: int, catalogue: Catalogue, theme: Theme
 ) -> tuple[Script, list[Repair]] | None:
@@ -274,10 +282,9 @@ def _defer(
     for stage in step.stages:
         stay, move = [], []
         for motion in stage:
-            hit = [target for target in motion.targets if target.name in deferred]
-            rest = [target for target in motion.targets if target.name not in deferred]
+            hit, rest = _parted(motion, deferred, catalogue)
             if hit:
-                move.append(motion.model_copy(update={"targets": hit}, deep=True))
+                move.append(motion.model_copy(update={"targets": hit}))
             if rest or not hit:
                 stay.append(motion.model_copy(update={"targets": rest}))
         staying += [stay] if stay else []
@@ -294,14 +301,14 @@ def _defer(
     return repaired, [Repair(kind="defer", line=step.line, text=text)]
 
 
-def _without(steps: list[StepLine], name: str) -> list[StepLine] | None:
+def _without(steps: list[StepLine], name: str, catalogue: Catalogue) -> list[StepLine] | None:
     kept = []
     for step in steps:
         stages = []
         for stage in step.stages:
             motions = []
             for motion in stage:
-                targets = [target for target in motion.targets if target.name != name]
+                _, targets = _parted(motion, {name}, catalogue)
                 if targets or not motion.targets:
                     motions.append(motion.model_copy(update={"targets": targets}))
             stages += [motions] if motions else []
@@ -342,7 +349,7 @@ def _fold(
             continue
         if any(setting.key == "label" for setting in owner.settings):
             continue
-        steps = _without(script.steps, name)
+        steps = _without(script.steps, name, catalogue)
         if steps is None or _referenced(script, name):
             continue
         repaired = script.model_copy(deep=True)
@@ -501,8 +508,8 @@ def _compiled(script: Script, catalogue: Catalogue, theme: Theme) -> Compiled:
 
 def _lowered(
     subject: Subject,
-    before: SceneData | None,
-    after: SceneData | None,
+    before: SceneData,
+    after: SceneData,
     catalogue: Catalogue,
     theme: Theme,
 ) -> bool:
@@ -551,8 +558,13 @@ def repair_compiled(
             break
         seen.append(candidate)
         after = _compiled(candidate, catalogue, theme)
-        remains = subject in {each for each, _ in after[1]}
-        if remains and not _lowered(subject, compiled[0], after[0], catalogue, theme):
+        kept = subject not in {each for each, _ in after[1]}
+        before, scene = compiled[0], after[0]
+        if before is not None:
+            kept = scene is not None and (
+                kept or _lowered(subject, before, scene, catalogue, theme)
+            )
+        if not kept:
             refused.add(subject)
             continue
         current, compiled = candidate, after
