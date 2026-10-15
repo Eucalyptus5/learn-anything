@@ -23,6 +23,7 @@ from tutor.motion.theme import Composition, Theme
 _SHOWN = ("drawn", "opacity")
 _MESSAGE_MAX = 220
 REFUSED_REGION = re.compile(r"^layout: region (\S+) holds ")
+MEASURED_KINDS = frozenset({"axes", "math", "graph", "queue"})
 
 
 class CompositionFacts(BaseModel):
@@ -204,7 +205,7 @@ def refused_problems(scene: SceneData, refusals: dict[int, str]) -> list[Problem
     for n, reason in refusals.items():
         parsed = REFUSED_REGION.match(reason)
         region = parsed.group(1) if parsed else None
-        inside = [o for o in scene.objects if o.region == region]
+        inside = [o for o in scene.objects if o.region == region and o.kind in MEASURED_KINDS]
         if n == 0:
             code, line = "load_refused", 0
             head = f"the scene does not load: {reason}"
@@ -222,8 +223,12 @@ def refused_problems(scene: SceneData, refusals: dict[int, str]) -> list[Problem
         if region is None or not named:
             problems.append(_problem("error", code, line, f"{head}; {change}"))
             continue
-        names = ", ".join(f"{o.name} (line {o.line})" for o in named)
-        message = f"{head}; {names} is too small to read in region {region}; {move}"
+        listed = [f"{o.name} (line {o.line})" for o in named]
+        if len(listed) == 1:
+            names = f"{listed[0]} is"
+        else:
+            names = f"{', '.join(listed[:-1])} and {listed[-1]} are"
+        message = f"{head}; {names} too small to read in region {region}; {move}"
         problems.append(_problem("error", code, line if n else named[0].line, message))
     return problems
 

@@ -718,6 +718,15 @@ def test_a_full_board_has_nowhere_to_move() -> None:
     assert layout(source, [cause]) is None
 
 
+@pytest.mark.parametrize(
+    "crowding", [{"stage": 0.2}, {"side": 1.03}], ids=["no_region", "no_target"]
+)
+def test_a_crowded_cause_without_crowding_for_its_regions_gives_none(
+    crowding: dict[str, float],
+) -> None:
+    assert layout(SIDE, [CROWDED.model_copy(update={"crowding": crowding})]) is None
+
+
 def test_a_cause_with_no_repair_gives_none() -> None:
     assert layout(SIDE, [OFF.model_copy(update={"axes": "bx"})]) is None
 

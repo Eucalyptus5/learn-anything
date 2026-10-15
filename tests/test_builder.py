@@ -27,13 +27,13 @@ from tests.motion_fakes import (
     submit,
     tiny,
 )
-from tests.test_admit import AX, ENDS, LIVE, SEEN, F, crowded, dot, stage, wide
+from tests.test_admit import AX, ENDS, LIVE, REFUSED, SEEN, F, crowded, dot, stage, wide
 from tests.test_check import CUSTOM_SCENE
 from tests.test_repair import BUSY, SIDE, TANGENT
 from tutor.config import Settings
 from tutor.lesson import BuiltScene
 from tutor.motion import builder
-from tutor.motion.admit import Cause, Rejection, look_samples
+from tutor.motion.admit import Cause, Rejection, incomplete_look, look_samples
 from tutor.motion.builder import (
     BUILDER_TOOLS,
     CLEAN_NEXT,
@@ -517,6 +517,30 @@ async def test_a_look_that_fails_is_refused_under_item_2(
     assert not reply.endswith(LOOK_PASS)
 
 
+TAYLOR = r"""board side
+ax = axes x -3..3 y 0..9
+f = plot "x^2" on ax
+m = math "e^x = 1 + x + \frac{x^2}{2!} + \frac{x^3}{3!} + \frac{x^4}{4!} + \cdots" in side
+step 1: draw ax; draw f
+step 2: write m"""
+LOAD_REFUSED = f"the scene does not load: {REFUSED}; m (line 4) is too small to read in region side"
+
+
+def refused_load() -> FakeLook:
+    return FakeLook([], opening=report(0, {}).model_copy(update={"failed": REFUSED}))
+
+
+async def test_a_refused_load_reaches_the_model_through_answer_look(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(builder, "look", refused_load())
+
+    reply = await answer_look(ScriptArgs(script=TAYLOR), CARDS, THEME, look_config(tmp_path))
+
+    assert LOOK_REFUSED + "\nAdmission item 2" in reply
+    assert f"- error, line 4, column 1: {LOAD_REFUSED}" in reply
+
+
 def test_a_fresh_look_directory_keeps_only_the_newest(tmp_path: Path) -> None:
     root = tmp_path / "look"
     root.mkdir()
@@ -944,6 +968,27 @@ async def test_an_undone_move_leaves_the_first_rejection_to_the_model(tmp_path: 
     [reply] = replies(reasoning, 1)
     assert reply.startswith(first.render())
     assert REPAIRED_HEAD not in reply
+
+
+async def test_a_refused_load_reaches_the_model_through_submit(tmp_path: Path) -> None:
+    scene = compiled(TAYLOR)
+    samples = look_samples(scene, CARDS, THEME)
+    looked = await refused_load()(scene, samples=samples, config=look_config(tmp_path))
+    rejection = incomplete_look(scene, looked)
+    assert rejection is not None
+    reasoning = ScriptedReasoning(
+        [Round([submit(script=TAYLOR)]), Round([call("check", script=TINY)])]
+    )
+    admit = FakeAdmit([], always=rejection)
+
+    result = await build(reasoning, tmp_path, admit, rounds=2)
+
+    assert result == "scene: error: no admitted submit in 2 rounds"
+    assert len(admit.calls) == 1
+    [reply] = replies(reasoning, 1)
+    assert reply.startswith(rejection.render())
+    assert reply.startswith("Admission item 2 ")
+    assert f"- error, line 4, column 1: {LOAD_REFUSED}" in reply
 
 
 async def test_a_look_then_a_submit_of_the_same_script_repair_once(

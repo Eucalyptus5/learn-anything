@@ -599,7 +599,7 @@ def _relieve(
 ) -> tuple[Script, list[Repair]] | None:
     region = cause.region
     others = [each for each in scene.regions if each != region]
-    if region is None or not others:
+    if region is None or not others or not {region, *others} <= cause.crowding.keys():
         return None
     target = min(others, key=lambda each: cause.crowding[each])
     crowding = cause.crowding[region]

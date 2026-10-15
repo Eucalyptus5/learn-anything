@@ -1,11 +1,19 @@
+import subprocess
+
 from tests.motion_fakes import AX_BOX, CARDS, FACTS, TINY, box, report
 from tutor.motion.catalogue import CATALOGUE
 from tutor.motion.check import compile_draft, compile_scene
-from tutor.motion.composition import composition_facts, layout_composition_problems
+from tutor.motion.composition import (
+    REFUSED_REGION,
+    composition_facts,
+    layout_composition_problems,
+    refused_problems,
+)
 from tutor.motion.language import parse_script
 from tutor.motion.report import LabelReport
 from tutor.motion.schema import SceneData, Script
 from tutor.motion.theme import THEME
+from tutor.signaling import CLIENT_ROOT
 
 BASE = 'ax = axes x -3..3 y 0..9\nf = plot "x^2" on ax\n'
 FIRST = "step 1: draw ax; draw f"
@@ -161,3 +169,63 @@ def test_a_label_moved_past_the_leader_distance_warns() -> None:
     shown["p"] = ("point", "stage", box(940, 555, 20, 20))
     found = layout_composition_problems(tiny(), [report(2, shown, labels=[label])], THEME)
     assert [(p.severity, p.code) for p in found] == [("warning", "label_far")]
+
+
+SIDE_BASE = r"""board side
+ax = axes x -3..3 y 0..9
+f = plot "x^2" on ax
+m = math "x_{k+1} = x_k - \eta f'(x_k)" in side
+"""
+SIDE_REFUSED = "layout: region side holds 2 objects, smallest text 21.5"
+
+
+def refusal(text: str, n: int) -> str:
+    script = parse_script(text)
+    assert isinstance(script, Script), script
+    scene, problems = compile_scene(script, CARDS, THEME)
+    assert scene is not None, problems
+    [problem] = refused_problems(scene, {n: SIDE_REFUSED})
+    return problem.message
+
+
+def test_a_refused_step_names_its_math_and_not_its_label() -> None:
+    text = SIDE_BASE + 'n = label "the update rule" on m\n' + FIRST + "\nstep 2: write m; write n"
+
+    message = refusal(text, 2)
+
+    assert "; m (line 4) is too small to read in region side;" in message
+    assert "n (line 5)" not in message
+
+
+def test_several_refused_objects_are_joined_with_and() -> None:
+    r = 'r = math "\\eta = 0.1" in side\n'
+    s = 's = math "k = 0" in side\n'
+    steps = [FIRST, "step 2: write m", "step 3: write r", "step 4: write s"]
+    two = SIDE_BASE + r + "\n".join(steps[:3])
+    three = SIDE_BASE + r + s + "\n".join(steps)
+
+    assert "; m (line 4) and r (line 5) are too small to read in region side;" in refusal(two, 0)
+    assert "; m (line 4), r (line 5) and s (line 6) are too small" in refusal(three, 0)
+
+
+LEGIBILITY = """
+import { legibility } from "%s";
+const texts = [
+  { region: "stage", count: 1, size: 30 },
+  { region: "side", count: 3, size: 21.5 },
+];
+console.log(legibility(texts, { stage: { min_text: 24 } }).failed);
+"""
+
+
+def test_the_refused_region_pattern_reads_what_the_page_reports() -> None:
+    source = LEGIBILITY % (CLIENT_ROOT / "motion" / "layout.mjs").as_uri()
+    run = subprocess.run(
+        ["node", "--input-type=module", "-e", source], capture_output=True, text=True, check=True
+    )
+    failed = run.stdout.strip()
+
+    parsed = REFUSED_REGION.match(failed)
+
+    assert parsed is not None, failed
+    assert parsed.group(1) == "side"
