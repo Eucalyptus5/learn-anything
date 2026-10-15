@@ -1,10 +1,18 @@
 import pytest
 
 from tests.motion_fakes import TINY
+from tutor.motion.admit import Cause
 from tutor.motion.catalogue import CATALOGUE
 from tutor.motion.check import compile_draft, compile_scene
 from tutor.motion.language import parse_script, script_text
-from tutor.motion.repair import _REPAIRERS, Repair, rename_keywords, repair_compiled
+from tutor.motion.repair import (
+    _REPAIRERS,
+    Repair,
+    Repaired,
+    rename_keywords,
+    repair_compiled,
+    repair_layout,
+)
 from tutor.motion.schema import Script
 from tutor.motion.theme import THEME
 
@@ -579,3 +587,150 @@ def test_a_composition_repair_that_breaks_the_compile_is_undone(
     repaired = repair_compiled(script, CATALOGUE, THEME)
     assert repaired.script == script
     assert repaired.repairs == []
+
+
+SIDE = """board side
+ax = axes x 0..2.5 y 0..5 in stage
+f = plot "x^2" on ax
+lr = dial 0.1 range 0.05..1 live
+p = point on f at "2 - 4*lr"
+rule = math "x_1 = x_0 - 2 x_0" in side
+fm = math "f'(x) = 2x" below rule
+step 1: draw ax; draw f
+step 2: pop p then write rule
+step 3: write fm"""
+
+SIDE_LINES = SIDE.split("\n")
+
+OFF = Cause(code="off_axes", step=3, axes="ax", dial="lr", value=1.0, reach={"x": (-2.0, 2.0)})
+CROWDED = Cause(code="crowded", step=1, region="side", crowding={"stage": 0.6, "side": 1.03})
+MOVED = 'rule = math "x_1 = x_0 - 2 x_0" in stage'
+
+
+def layout(text: str, causes: list[Cause], done: list[Repair] | None = None) -> Repaired | None:
+    script = parsed(text)
+    before = script.model_copy(deep=True)
+    repaired = repair_layout(script, causes, CATALOGUE, THEME, done or [])
+    assert script == before
+    return repaired
+
+
+def test_widening_covers_the_reach_with_a_margin() -> None:
+    repaired = layout(SIDE, [OFF])
+    assert repaired is not None
+    assert lines_of(repaired.script) == [
+        SIDE_LINES[0],
+        "ax = axes x -3..2.5 y 0..5 in stage",
+        *SIDE_LINES[2:],
+    ]
+    assert repaired.repairs == [
+        Repair(
+            kind="widen",
+            line=2,
+            text="line 2: widened ax x from 0..2.5 to -3..2.5 to hold every value of lr",
+        )
+    ]
+    assert clean(repaired.script)
+
+
+def test_widening_without_a_dial_holds_every_point() -> None:
+    cause = Cause(code="off_axes", step=2, axes="ax", reach={"x": (0.5, 3.0)})
+    repaired = layout(SIDE, [cause])
+    assert repaired is not None
+    assert lines_of(repaired.script)[1] == "ax = axes x 0..3.5 y 0..5 in stage"
+    assert [repair.text for repair in repaired.repairs] == [
+        "line 2: widened ax x from 0..2.5 to 0..3.5 to hold every point on it"
+    ]
+
+
+def test_a_third_widening_of_one_axes_is_refused() -> None:
+    once = Repair(kind="widen", line=2, text="line 2: widened ax x from 0..2.5 to -3..2.5")
+    assert layout(SIDE, [OFF], [once, once]) is None
+    repaired = layout(SIDE, [OFF], [once])
+    assert repaired is not None
+    assert repaired.repairs[0] == once
+    assert [repair.kind for repair in repaired.repairs] == ["widen", "widen"]
+
+
+def test_both_axes_widen_in_one_repair_and_count_twice() -> None:
+    cause = OFF.model_copy(update={"reach": {"x": (-2.0, 2.0), "y": (-1.0, 4.0)}})
+    repaired = layout(SIDE, [cause])
+    assert repaired is not None
+    assert lines_of(repaired.script)[1] == "ax = axes x -3..2.5 y -2..5 in stage"
+    assert [repair.text for repair in repaired.repairs] == [
+        "line 2: widened ax x from 0..2.5 to -3..2.5 to hold every value of lr",
+        "line 2: widened ax y from 0..5 to -2..5 to hold every value of lr",
+    ]
+    once = Repair(kind="widen", line=2, text="line 2: widened ax x from 0..2.5 to -3..2.5")
+    assert layout(SIDE, [cause], [once]) is None
+
+
+def test_a_plot_with_its_own_span_widens_in_the_same_repair() -> None:
+    source = SIDE.replace('f = plot "x^2" on ax', 'f = plot "x^2" on ax x 0..2')
+    repaired = layout(source, [OFF])
+    assert repaired is not None
+    lines = lines_of(repaired.script)
+    assert lines[1] == "ax = axes x -3..2.5 y 0..5 in stage"
+    assert lines[2] == 'f = plot "x^2" on ax x -2.5..2'
+    assert [repair.text for repair in repaired.repairs] == [
+        "line 2: widened ax x from 0..2.5 to -3..2.5 to hold every value of lr",
+        "line 3: widened f x from 0..2 to -2.5..2 to hold every value of lr",
+    ]
+    assert lines[3] == "lr = dial 0.1 range 0.05..1 live"
+    assert clean(repaired.script)
+
+
+def test_a_crowded_region_moves_its_last_free_object() -> None:
+    repaired = layout(SIDE, [CROWDED])
+    assert repaired is not None
+    lines = lines_of(repaired.script)
+    assert lines == [*SIDE_LINES[:5], MOVED, *SIDE_LINES[6:]]
+    assert repaired.script.declarations[4].line == 6
+    assert repaired.repairs == [
+        Repair(
+            kind="move",
+            line=6,
+            text="line 6: moved rule from region side to region stage, since side was crowded to "
+            "1.03 at step 1",
+        )
+    ]
+    assert clean(repaired.script)
+
+
+def test_a_restore_moves_out_of_its_crowded_region() -> None:
+    cause = Cause(code="restore", step=2, region="side", crowding={"stage": 0.8, "side": 1.41})
+    repaired = layout(SIDE, [cause])
+    assert repaired is not None
+    assert lines_of(repaired.script)[5:7] == [MOVED, SIDE_LINES[6]]
+    assert repaired.repairs == [
+        Repair(
+            kind="move",
+            line=6,
+            text="line 6: moved rule from region side to region stage, since step 2 did not "
+            "restore while side was crowded to 1.41",
+        )
+    ]
+
+
+def test_a_full_board_has_nowhere_to_move() -> None:
+    source = SIDE.replace("board side", "board full").replace("in side", "in stage")
+    for region in ("stage", "side"):
+        cause = CROWDED.model_copy(update={"region": region, "crowding": {region: 1.2}})
+        assert layout(source, [cause]) is None
+
+
+def test_a_cause_with_no_repair_gives_none() -> None:
+    assert layout(SIDE, [OFF.model_copy(update={"axes": "bx"})]) is None
+
+
+def test_the_first_cause_with_a_repair_is_applied() -> None:
+    nothing = OFF.model_copy(update={"axes": "bx"})
+    repaired = layout(SIDE, [nothing, CROWDED, OFF])
+    assert repaired is not None
+    assert [repair.kind for repair in repaired.repairs] == ["move"]
+    assert lines_of(repaired.script)[1] == SIDE_LINES[1]
+
+
+def test_a_kept_object_is_left_to_the_model() -> None:
+    source = "\n".join([SIDE_LINES[0], "keep rule from previous", *SIDE_LINES[1:]])
+    assert layout(source, [CROWDED]) is None

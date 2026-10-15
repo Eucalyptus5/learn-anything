@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable
 from itertools import count, takewhile
 from typing import Literal
@@ -6,12 +7,22 @@ from lark import Token
 from lark.exceptions import UnexpectedInput
 from pydantic import BaseModel, ConfigDict, Field
 
+from tutor.motion.admit import Cause
 from tutor.motion.catalogue import NAME_MAX, Catalogue, SettingSpec
 from tutor.motion.check import _reserved, compile_draft
 from tutor.motion.composition import CompositionFacts, _named, _shown, composition_facts
 from tutor.motion.expr import _children, expr_text, parse_expr
-from tutor.motion.language import FLAGS, GRAMMAR_WORDS, PARSER, SETTING_KEYS, LineError, _motion
+from tutor.motion.language import (
+    FLAGS,
+    GRAMMAR_WORDS,
+    PARSER,
+    SETTING_KEYS,
+    LineError,
+    _motion,
+    _number,
+)
 from tutor.motion.schema import (
+    Declaration,
     Motion,
     Name,
     Problem,
@@ -21,6 +32,7 @@ from tutor.motion.schema import (
     Script,
     Seq,
     Setting,
+    Span,
     StepLine,
     Text,
     Value,
@@ -366,13 +378,15 @@ def _fold(
     return None
 
 
-def _move(
-    script: Script, scene: SceneData, region: str, catalogue: Catalogue, theme: Theme
+def _moved(
+    script: Script,
+    scene: SceneData,
+    region: str,
+    target: str,
+    counted: dict[str, list[str]],
+    theme: Theme,
+    why: str,
 ) -> tuple[Script, list[Repair]] | None:
-    others = [each for each in scene.regions if each != region]
-    if not others:
-        return None
-    counted = composition_facts(scene, catalogue, theme).counted
     limit = theme.composition.objects_per_region
     untouchable = _untouchable(script, scene)
     declared = {d.name: d for d in script.declarations}
@@ -397,19 +411,27 @@ def _move(
         - moving
     ):
         moving |= more
-    target = min(others, key=lambda each: len(counted.get(each, [])))
-    if len(counted.get(target, [])) + len(moving & set(counted[region])) > limit:
+    if len(counted.get(target, [])) + len(moving & set(counted.get(region, []))) > limit:
         return None
     repaired = script.model_copy(deep=True)
     declaration = next(d for d in repaired.declarations if d.name == name)
     for setting in declaration.settings:
         if setting.key == "in":
             setting.value = Ref(name=target)
-    text = (
-        f"line {declaration.line}: moved {name} from region {region} to region {target}, "
-        f"so region {region} holds at most {limit} objects"
-    )
+    text = f"line {declaration.line}: moved {name} from region {region} to region {target}, {why}"
     return repaired, [Repair(kind="move", line=declaration.line, text=text)]
+
+
+def _move(
+    script: Script, scene: SceneData, region: str, catalogue: Catalogue, theme: Theme
+) -> tuple[Script, list[Repair]] | None:
+    others = [each for each in scene.regions if each != region]
+    if not others:
+        return None
+    counted = composition_facts(scene, catalogue, theme).counted
+    target = min(others, key=lambda each: len(counted.get(each, [])))
+    why = f"so region {region} holds at most {theme.composition.objects_per_region} objects"
+    return _moved(script, scene, region, target, counted, theme, why)
 
 
 def _fold_or_move(
@@ -570,3 +592,95 @@ def repair_compiled(
         current, compiled = candidate, after
         repairs += made
     return Repaired(script=current, repairs=repairs)
+
+
+def _relieve(
+    script: Script, scene: SceneData, cause: Cause, catalogue: Catalogue, theme: Theme
+) -> tuple[Script, list[Repair]] | None:
+    region = cause.region
+    others = [each for each in scene.regions if each != region]
+    if region not in scene.regions or region not in cause.crowding or not others:
+        return None
+    target = min(others, key=lambda each: cause.crowding.get(each, 0.0))
+    crowding = cause.crowding[region]
+    why = (
+        f"since {region} was crowded to {crowding:.2f} at step {cause.step}"
+        if cause.code == "crowded"
+        else f"since step {cause.step} did not restore while {region} was crowded to {crowding:.2f}"
+    )
+    counted = composition_facts(scene, catalogue, theme).counted
+    return _moved(script, scene, region, target, counted, theme, why)
+
+
+def _widened(span: Span, low: float, high: float) -> Span:
+    union_low, union_high = min(span.low, low), max(span.high, high)
+    width = union_high - union_low
+    exponent = math.floor(math.log10(width))
+    q = 10**exponent / 2
+    digits = max(0, 1 - exponent)
+    left_low = round(math.floor((union_low - width / 8) / q) * q, digits)
+    left_high = round(math.ceil((union_high + width / 8) / q) * q, digits)
+    return Span(
+        low=left_low if low < span.low else span.low,
+        high=left_high if high > span.high else span.high,
+    )
+
+
+def _widen_spans(
+    declaration: Declaration, cause: Cause, keys: tuple[str, ...], why: str
+) -> list[Repair]:
+    repairs = []
+    for setting in declaration.settings:
+        span = setting.value
+        if setting.key not in keys or not isinstance(span, Span) or setting.key not in cause.reach:
+            continue
+        widened = _widened(span, *cause.reach[setting.key])
+        if widened == span:
+            continue
+        setting.value = widened
+        text = (
+            f"line {declaration.line}: widened {declaration.name} {setting.key} from "
+            f"{_number(span.low)}..{_number(span.high)} to "
+            f"{_number(widened.low)}..{_number(widened.high)} {why}"
+        )
+        repairs.append(Repair(kind="widen", line=declaration.line, text=text))
+    return repairs
+
+
+def _widen(
+    script: Script, scene: SceneData, cause: Cause, done: list[Repair]
+) -> tuple[Script, list[Repair]] | None:
+    repaired = script.model_copy(deep=True)
+    declared = {d.name: d for d in repaired.declarations}
+    axes = declared.get(cause.axes or "")
+    untouchable = _untouchable(script, scene)
+    if axes is None or axes.kind != "axes" or axes.name in untouchable:
+        return None
+    widenings = sum(1 for each in done if each.kind == "widen" and each.line == axes.line)
+    why = f"to hold every value of {cause.dial}" if cause.dial else "to hold every point on it"
+    repairs = _widen_spans(axes, cause, ("x", "y"), why)
+    if widenings >= WIDENINGS_MAX or widenings + len(repairs) > WIDENINGS_MAX:
+        return None
+    on = Ref(name=axes.name)
+    plots = {o.name for o in scene.objects if o.kind == "plot" and o.settings.get("on") == on}
+    for plot in repaired.declarations:
+        if plot.name in plots - untouchable:
+            repairs += _widen_spans(plot, cause, ("x",), why)
+    return (repaired, repairs) if repairs else None
+
+
+def repair_layout(
+    script: Script, causes: list[Cause], catalogue: Catalogue, theme: Theme, done: list[Repair]
+) -> Repaired | None:
+    scene, _ = compile_draft(script, catalogue, theme)
+    if scene is None:
+        return None
+    for cause in causes:
+        made = (
+            _widen(script, scene, cause, done)
+            if cause.code == "off_axes"
+            else _relieve(script, scene, cause, catalogue, theme)
+        )
+        if made is not None and len(done) + len(made[1]) <= REPAIRS_MAX:
+            return Repaired(script=made[0], repairs=[*done, *made[1]], looked=True)
+    return None
