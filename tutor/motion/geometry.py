@@ -179,6 +179,15 @@ def _crosses(start: Point, end: Point, box: Box) -> bool:
     return box.x < x < box.x + box.w and box.y < y < box.y + box.h
 
 
+def _nearest(point: Point, box: Box) -> Point:
+    return (min(max(point[0], box.x), box.x + box.w), min(max(point[1], box.y), box.y + box.h))
+
+
+def _leader(subject: Box, box: Box) -> tuple[Point, Point]:
+    start = _nearest((box.x + box.w / 2, box.y + box.h / 2), subject)
+    return start, _nearest(start, box)
+
+
 def _apart(a: Box, b: Box) -> float:
     dx = max(0.0, b.x - (a.x + a.w), a.x - (b.x + b.w))
     dy = max(0.0, b.y - (a.y + a.h), a.y - (b.y + b.h))
@@ -274,6 +283,20 @@ def _sample_problems(
                 f"past {g.leader_distance:g} a label needs one"
             )
             problems.append(_problem("label_detached", line(label.owner), message))
+    for label in labels:
+        start, end = _leader(shown[label.owner].box, label.box)
+        # A subject reaching into its label leaves a leader of no length, which draws nothing.
+        if not label.leader or start == end:
+            continue
+        for other in labels:
+            a, t = other.box, g.tolerance
+            inner = Box(x=a.x + t, y=a.y + t, w=max(0.0, a.w - 2 * t), h=max(0.0, a.h - 2 * t))
+            if _crosses(start, end, inner):
+                message = (
+                    f'the leader of {label.owner}\'s label "{label.text}" passes through '
+                    f'{other.owner}\'s label "{other.text}" at {where}'
+                )
+                problems.append(_problem("leader_on_label", line(label.owner), message))
     return problems
 
 

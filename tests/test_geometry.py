@@ -237,3 +237,23 @@ def test_a_label_exactly_at_the_leader_distance_needs_no_leader() -> None:
 
     assert geometry_problems(scene, [end(shown=shown, labels=[at_reach])]) == []
     assert codes(scene, [end(shown=shown, labels=[past])]) == ["label_detached"]
+
+
+def test_a_leader_through_a_labels_text_fails_naming_both_labels() -> None:
+    scene = scene_of(GEO)
+    high = label("p", "start", box(900, 300, 80, 34), moved=300, leader=True)
+    crossed = label("t", "slope", box(900, 400, 80, 34))
+    beside = label("t", "slope", box(1000, 400, 80, 34))
+    problems = geometry_problems(scene, [end(labels=[high, crossed])])
+    assert [problem.code for problem in problems] == ["leader_on_label"]
+    message = problems[0].message
+    assert '"start"' in message and '"slope"' in message and "step 2" in message
+    assert problems[0].severity == "error" and problems[0].line == 3
+    assert codes(scene, [end(labels=[high, beside])]) == []
+    assert codes(scene, [end(labels=[high, crossed], settled=False, progress=0.5)]) == []
+
+
+def test_a_leader_of_no_length_crosses_nothing() -> None:
+    scene = scene_of(GEO)
+    inside = label("t", "slope", box(920, 480, 60, 30), moved=300, leader=True)
+    assert "leader_on_label" not in codes(scene, [end(labels=[inside])])

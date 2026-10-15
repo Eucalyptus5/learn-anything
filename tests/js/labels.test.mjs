@@ -354,6 +354,58 @@ test("a label never sits within the label gap of a drawn line", () => {
   assert.ok(placed.moved > 0);
 });
 
+function nearest([x, y], box) {
+  return [Math.min(Math.max(x, box.x), box.x + box.w), Math.min(Math.max(y, box.y), box.y + box.h)];
+}
+
+function leaderOf(label, subject) {
+  const { x, y, w, h } = label.box;
+  const start = nearest([x + w / 2, y + h / 2], subject);
+  return [start, nearest(start, label.box)];
+}
+
+function pierces(segment, box) {
+  const slack = 1e-6;
+  const [[ax, ay], [bx, by]] = segment;
+  if (ax === bx && ay === by) return false;
+  return sampled(segment).some(
+    ([px, py]) =>
+      px > box.x + slack &&
+      px < box.x + box.w - slack &&
+      py > box.y + slack &&
+      py < box.y + box.h - slack,
+  );
+}
+
+test("no leader passes through a label's text, its own or another's", () => {
+  const point = { x: 895, y: 282, w: 20, h: 20 };
+  const tangent = { x: 860, y: 170, w: 91, h: 243 };
+  const subjects = { p0: point, t: tangent };
+  const board = { x: 64, y: 64, w: 976, h: 772 };
+  const solver = createLabelSolver({ theme: THEME });
+  const labels = solver.solve(
+    [
+      item("p0", point, 199.02, 29.88, "right", board),
+      item("t", tangent, 90.12, 26.64, "above", board),
+      item("t", tangent, 215.13, 27, "above", board),
+    ],
+    [{ name: "p0", box: point }],
+    [
+      { name: "f", points: [[852, 423], [872, 376], [896, 317], [916, 262], [940, 194]] },
+      { name: "t", points: [[860, 413], [951, 170]] },
+    ],
+  );
+  const led = labels.filter((label) => label.leader);
+  assert.ok(led.length > 0);
+  for (const label of led) {
+    const segment = leaderOf(label, subjects[label.owner]);
+    for (const other of labels) {
+      const where = `${JSON.stringify(segment)} through ${JSON.stringify(other.box)}`;
+      assert.ok(!pierces(segment, other.box), where);
+    }
+  }
+});
+
 test("with no free spot a label is clamped into its region and keeps the overlap", () => {
   const anchor = { x: 10, y: 10, w: 10, h: 10 };
   const bound = { x: 0, y: 0, w: 100, h: 50 };

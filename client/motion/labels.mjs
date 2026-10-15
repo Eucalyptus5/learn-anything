@@ -32,6 +32,15 @@ function mix(a, b, t) {
   return a + (b - a) * t;
 }
 
+function nearest([x, y], box) {
+  return [Math.min(Math.max(x, box.x), box.x + box.w), Math.min(Math.max(y, box.y), box.y + box.h)];
+}
+
+export function leaderLine(subject, box) {
+  const start = nearest([box.x + box.w / 2, box.y + box.h / 2], subject);
+  return [start, nearest(start, box)];
+}
+
 function overlaps(a, b) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
@@ -180,6 +189,7 @@ export function createLabelSolver({ theme }) {
       points.slice(1).map((point, n) => [points[n], point]),
     );
     const placed = [];
+    const leaders = [];
     for (const item of items) {
       const { bound } = item;
       const start = spot(item, step, room);
@@ -192,12 +202,18 @@ export function createLabelSolver({ theme }) {
       const candidates = across
         .flatMap((i) => down.map((j) => ({ i, j, far: i * i + j * j, along: i * ux + j * uy })))
         .sort((a, b) => a.far - b.far || b.along - a.along || a.j - b.j || a.i - b.i);
+      const led = (box) =>
+        Math.hypot(box.x - start.x, box.y - start.y) > reach ||
+        separation(box, item.anchor) > reach;
       const free = (box) => {
         const grown = { x: box.x - gap, y: box.y - gap, w: box.w + 2 * gap, h: box.h + 2 * gap };
+        const own = led(box) ? leaderLine(item.anchor, box) : null;
         return (
           placed.every((label) => apart(box, label.box, gap)) &&
           !blocks.some((other) => overlaps(box, other)) &&
-          !segments.some((segment) => crosses(segment, grown))
+          !segments.some((segment) => crosses(segment, grown)) &&
+          !leaders.some((leader) => crosses(leader, box)) &&
+          (own === null || !placed.some((label) => crosses(own, label.box)))
         );
       };
       let box = null;
@@ -216,6 +232,8 @@ export function createLabelSolver({ theme }) {
       };
       const moved = Math.hypot(box.x - start.x, box.y - start.y);
       const subject = centre(item.anchor);
+      const leader = led(box);
+      if (leader) leaders.push(leaderLine(item.anchor, box));
       placed.push({
         owner: item.owner,
         text: item.text,
@@ -223,7 +241,7 @@ export function createLabelSolver({ theme }) {
         box,
         side: sideOf(box, item.anchor),
         moved,
-        leader: moved > reach || separation(box, item.anchor) > reach,
+        leader,
         offset: { x: box.x - subject.x, y: box.y - subject.y },
       });
     }

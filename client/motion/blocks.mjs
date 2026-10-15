@@ -1,5 +1,5 @@
 import { DESCENT } from "./descent.mjs";
-import { TITLES } from "./labels.mjs";
+import { leaderLine, TITLES } from "./labels.mjs";
 import { PIECES } from "./piece.mjs";
 import { radius } from "./primitives.mjs";
 import { STRUCTURES } from "./structures.mjs";
@@ -149,17 +149,12 @@ export function drawObjects({
   return { records, positions, dials, parts, boxes: placed };
 }
 
-function nearest([x, y], box) {
-  return [Math.min(Math.max(x, box.x), box.x + box.w), Math.min(Math.max(y, box.y), box.y + box.h)];
-}
-
 // Dressed by hand rather than through dressed(): a highlight copy would reuse the owner's ids.
 function leader(name, subject, box, values) {
   const drawn = values[`${name}.drawn`] ?? 1;
   const opacity = values[`${name}.opacity`] ?? 1;
   if (drawn <= 0 || opacity <= 0) return [];
-  const start = nearest([box.x + box.w / 2, box.y + box.h / 2], subject);
-  const points = [start, nearest(start, box)];
+  const points = leaderLine(subject, box);
   const record = { kind: "stroke", points, width: "thin", role: "muted", opacity, closed: false };
   return [{ id: `${name}:leader`, record: { ...record, progress: drawn } }];
 }
