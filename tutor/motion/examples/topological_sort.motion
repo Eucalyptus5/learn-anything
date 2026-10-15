@@ -1,6 +1,6 @@
-board strip
+board code
 g = graph nodes [algebra, calculus, stats, physics, ml] edges [(algebra, calculus), (algebra, stats), (calculus, physics), (calculus, ml), (stats, ml)] label "prerequisites" in stage
-q = queue items [algebra] label "ready to take" in strip
+q = queue items [algebra] label "ready to take" in code
 order = label "order so far: algebra, calculus, stats" on q
 step 1: draw g; highlight g
 step 2: draw q
