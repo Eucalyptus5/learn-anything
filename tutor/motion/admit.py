@@ -1,9 +1,9 @@
 import asyncio
 import hashlib
 import logging
-from collections.abc import Awaitable, Callable, Container
+from collections.abc import Awaitable, Callable, Container, Sequence
 from dataclasses import dataclass, field
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,8 +20,16 @@ from tutor.motion.look import (
     LookVariant,
     look,
 )
-from tutor.motion.report import Box, LayoutReport
-from tutor.motion.schema import Declaration, DialValue, Ref, SceneData, SceneObject, Script
+from tutor.motion.report import Box, LayoutReport, _axes
+from tutor.motion.schema import (
+    Declaration,
+    DialValue,
+    Ref,
+    SceneData,
+    SceneObject,
+    Script,
+    Span,
+)
 from tutor.motion.theme import THEME, Theme
 
 ITEMS = {
@@ -45,11 +53,25 @@ logger = logging.getLogger(__name__)
 Sentence = Annotated[str, Field(min_length=1, max_length=PROBLEM_MAX_CHARS)]
 
 
+class Cause(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: Literal["crowded", "restore", "off_axes"]
+    step: int = Field(ge=1)
+    region: str | None = None
+    crowding: dict[str, float] = Field(default_factory=dict)
+    axes: str | None = None
+    dial: str | None = None
+    value: DialValue | None = None
+    reach: dict[Literal["x", "y"], tuple[float, float]] = Field(default_factory=dict)
+
+
 class Rejection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     item: int = Field(ge=1, le=7)
     problems: list[Sentence] = Field(min_length=1, max_length=PROBLEMS_MAX)
+    causes: list[Cause] = Field(default_factory=list)
 
     def render(self) -> str:
         head = f"Admission item {self.item} ({ITEMS[self.item]}) failed:"
@@ -67,9 +89,81 @@ class _Board:
     drawn: dict[str, SceneObject] = field(default_factory=dict)
 
 
-def _rejected(item: int, problems: list[str]) -> Rejection:
+def _rejected(item: int, problems: list[str], causes: Sequence[Cause] = ()) -> Rejection:
     kept = dict.fromkeys(cut(problem, PROBLEM_MAX_CHARS) for problem in problems)
-    return Rejection(item=item, problems=list(kept)[:PROBLEMS_MAX])
+    return Rejection(item=item, problems=list(kept)[:PROBLEMS_MAX], causes=list(causes))
+
+
+def _crowding(ends: list[LayoutReport]) -> dict[str, float]:
+    highest: dict[str, float] = {}
+    for end in ends:
+        for region in end.regions:
+            highest[region.name] = max(region.crowding, highest.get(region.name, 0.0))
+    return highest
+
+
+def _crowded(
+    ends: list[LayoutReport], dial: str | None = None, value: DialValue | None = None
+) -> list[Cause]:
+    crowding = _crowding(ends)
+    return [
+        Cause(
+            code="crowded",
+            step=n,
+            region=region.name,
+            crowding=crowding,
+            dial=dial,
+            value=value,
+        )
+        for n, end in enumerate(ends, start=1)
+        for region in end.regions
+        if region.crowding > 1.0
+    ]
+
+
+def _off_axes(
+    scene: SceneData,
+    reports: list[tuple[int, LayoutReport]],
+    theme: Theme,
+    dial: str | None = None,
+    value: DialValue | None = None,
+) -> list[Cause]:
+    objects = {scene_object.name: scene_object for scene_object in scene.objects}
+    reached: dict[tuple[str, str], tuple[float, float]] = {}
+    left: dict[str, tuple[int, set[str]]] = {}
+    for n, seen in reports:
+        positions = seen.positions
+        if positions is None:
+            continue
+        shown = {each.name for each in seen.objects if each.visible}
+        for scene_object in scene.objects:
+            name, axes = scene_object.name, _axes(scene_object, objects)
+            frame = positions.axes.get(axes or "")
+            if name not in shown or name not in positions.points:
+                continue
+            if axes is None or frame is None or 0 in frame.scale:
+                continue
+            (ox, oy), (sx, sy) = frame.origin, frame.scale
+            stage_x, stage_y = positions.points[name]
+            at = {"x": ((stage_x - ox) / sx, sx), "y": ((oy - stage_y) / sy, sy)}
+            for axis, (data, scale) in at.items():
+                low, high = reached.get((axes, axis), (data, data))
+                reached[axes, axis] = (min(low, data), max(high, data))
+                span = objects[axes].settings.get(axis)
+                slack = theme.geometry.tolerance / abs(scale)
+                if isinstance(span, Span) and not span.low - slack <= data <= span.high + slack:
+                    left.setdefault(axes, (n, set()))[1].add(axis)
+    return [
+        Cause(
+            code="off_axes",
+            step=n,
+            axes=axes,
+            dial=dial,
+            value=value,
+            reach={axis: reached[axes, axis] for axis in ("x", "y") if axis in out},
+        )
+        for axes, (n, out) in left.items()
+    ]
 
 
 def _room(scene: SceneData, catalogue: Catalogue, theme: Theme) -> SceneObject | None:
@@ -169,17 +263,20 @@ def _differences(n: int, show: LayoutReport, played: LayoutReport, tolerance: fl
     return found
 
 
-def restore_problems(result: LookResult, theme: Theme) -> list[str]:
+def _restores(result: LookResult, theme: Theme) -> dict[int, list[str]]:
     tolerance = theme.geometry.restore_tolerance
     played = {step.n: step.end for step in result.steps}
     restored = {each.n: each.show for each in result.restore}
-    problems = []
-    for n, end in played.items():
-        if n not in restored:
-            problems.append(f"show({n}) was never reported, so step {n} cannot be restored")
-            continue
-        problems += _differences(n, restored[n], end, tolerance)
-    return problems
+    return {
+        n: _differences(n, restored[n], end, tolerance)
+        if n in restored
+        else [f"show({n}) was never reported, so step {n} cannot be restored"]
+        for n, end in played.items()
+    }
+
+
+def restore_problems(result: LookResult, theme: Theme) -> list[str]:
+    return [problem for found in _restores(result, theme).values() for problem in found]
 
 
 def _changed(before: LayoutReport, after: LayoutReport, tolerance: float) -> bool:
@@ -211,13 +308,14 @@ def _judged(scene: SceneData) -> set[str]:
 
 def _variant_problems(
     scene: SceneData, samples: LookSamples, result: LookResult, theme: Theme
-) -> tuple[list[str], list[str]]:
+) -> tuple[list[str], list[str], list[Cause]]:
     reported = {variant.name: variant for variant in result.variants}
     problems: list[str] = []
     warnings: list[str] = []
+    causes: list[Cause] = []
     reached: dict[str, str] = {}
     for variant in samples.variants:
-        name, dial, value = variant.name, None, ""
+        name, dial, value, level = variant.name, None, "", None
         if variant.room is None:
             [(dial, level)] = variant.dials.items()
             parts = level if isinstance(level, list) else [level]
@@ -241,13 +339,16 @@ def _variant_problems(
         failed += [f"{name}: {problem.render()}" for problem in found]
         if failed and dial is not None:
             reached.setdefault(dial, value)
+            ends = list(enumerate(gathered.ends, start=1))
+            causes += _crowded(gathered.ends, dial, level)
+            causes += _off_axes(scene, ends, theme, dial, level)
         problems += failed
     problems += [
-        f"{dial} may reach {value} while the scene plays; narrow its range so every value "
-        "keeps the scene inside its regions"
+        f"{dial} may reach {value} while the scene plays; widen what it moves along so every "
+        "value stays inside its region, and keep the range the brief asks for"
         for dial, value in reached.items()
     ]
-    return problems, warnings
+    return problems, warnings, causes
 
 
 def incomplete_look(scene: SceneData, result: LookResult) -> Rejection | None:
@@ -269,10 +370,15 @@ def admission_problems(
     tolerance = theme.geometry.restore_tolerance
     steps = {step.n: step for step in result.steps}
     played = [steps[n] for n in range(1, len(scene.steps) + 1)]
-    restored = restore_problems(result, theme)
+    ends = [step.end for step in played]
+    restores = _restores(result, theme)
+    restored = [problem for found in restores.values() for problem in found]
     if restored:
-        return _rejected(4, restored), []
-    layout = layout_composition_problems(scene, [step.end for step in played], theme)
+        n = next(n for n in sorted(restores) if restores[n])
+        region = max(steps[n].end.regions, key=lambda each: each.crowding)
+        cause = Cause(code="restore", step=n, region=region.name, crowding=_crowding(ends))
+        return _rejected(4, restored, [cause]), []
+    layout = layout_composition_problems(scene, ends, theme)
     found = [problem.render() for problem in layout if problem.severity == "error"]
     warnings = [problem.render() for problem in layout if problem.severity == "warning"]
     before = result.opening
@@ -284,23 +390,24 @@ def admission_problems(
             )
         before = step.end
     if found:
-        return _rejected(2, found), []
+        return _rejected(2, found, _crowded(ends)), []
     judged = _judged(scene)
     reports = []
     for step in played:
         for seen in [*step.samples, step.end]:
-            reports.append(seen)
+            reports.append((step.n, seen))
             shown = {each.name for each in seen.objects if each.visible}
             if seen.positions is None and shown & judged:
                 found.append(
                     f"no positions reported at step {step.n}, progress {seen.progress:.2f}"
                 )
-    found += [problem.render() for problem in geometry_problems(scene, reports, theme)]
+    geometry = geometry_problems(scene, [seen for _, seen in reports], theme)
+    found += [problem.render() for problem in geometry]
     if found:
-        return _rejected(5, found), []
-    found, rooms = _variant_problems(scene, samples, result, theme)
+        return _rejected(5, found, _off_axes(scene, reports, theme)), []
+    found, rooms, causes = _variant_problems(scene, samples, result, theme)
     if found:
-        return _rejected(7, found), []
+        return _rejected(7, found, causes), []
     return None, warnings + rooms
 
 

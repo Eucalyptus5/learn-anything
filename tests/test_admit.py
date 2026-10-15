@@ -9,12 +9,12 @@ import pytest
 from tests.motion_fakes import AX_BOX, CARDS, DESCENT, TINY, FakeLook, box, report
 from tests.test_check import CODE, CUSTOM_SCENE
 from tutor.motion import admit as admit_module
-from tutor.motion.admit import Rejection, admission_problems, admit, look_samples
+from tutor.motion.admit import Cause, Rejection, admission_problems, admit, look_samples
 from tutor.motion.catalogue import Catalogue
 from tutor.motion.check import compile_scene
 from tutor.motion.language import parse_script
 from tutor.motion.look import LookConfig
-from tutor.motion.report import AxesFrame, LayoutReport, Positions
+from tutor.motion.report import AxesFrame, LayoutReport, Point, Positions
 from tutor.motion.schema import CustomTable, SceneData, Script
 from tutor.motion.theme import THEME
 
@@ -301,15 +301,25 @@ async def test_a_dial_variant_names_the_value_it_broke_at(tmp_path: Path) -> Non
     crowded = report(1, {"ax": AX, "f": F}, positions=SEEN, crowding=1.4)
     fake = FakeLook(ENDS, variant_ends={"lr high": [crowded, ENDS[1]]})
     result = await admitted(tmp_path, fake, text=LIVE)
-    advice = (
-        "lr may reach 0.9 while the scene plays; narrow its range so every value keeps the "
-        "scene inside its regions"
-    )
 
     assert "lr high (lr at 0.9): " in rejected(result, 7)
     assert isinstance(result, Rejection)
-    assert result.problems[-1] == advice
+    advice = result.problems[-1]
+    assert advice.startswith("lr may reach 0.9 while the scene plays; ")
     assert result.problems.count(advice) == 1
+
+
+async def test_the_may_reach_line_asks_for_room(tmp_path: Path) -> None:
+    crowded = report(1, {"ax": AX, "f": F}, positions=SEEN, crowding=1.4)
+    fake = FakeLook(ENDS, variant_ends={"lr high": [crowded, ENDS[1]]})
+    result = await admitted(tmp_path, fake, text=LIVE)
+
+    rejected(result, 7)
+    assert isinstance(result, Rejection)
+    assert result.problems[-1] == (
+        "lr may reach 0.9 while the scene plays; widen what it moves along so every value stays "
+        "inside its region, and keep the range the brief asks for"
+    )
 
 
 async def test_admission_problems_judges_one_look_result(tmp_path: Path) -> None:
@@ -324,3 +334,130 @@ async def test_admission_problems_judges_one_look_result(tmp_path: Path) -> None
     rejection, warnings = admission_problems(scene, samples, broken, THEME)
     assert isinstance(rejection, Rejection) and rejection.item == 4
     assert warnings == []
+
+
+WIDE = {"ax": AxesFrame(origin=(100, 700), scale=(200, 100))}
+SIDE = "board side\n" + TINY
+REACH = """lr = dial 0.5 range 0.1..1 live
+ax = axes x 0..2.5 y 0..5 in stage
+f = plot "x^2" on ax
+p0 = point on f at 2
+p = point on f at "2 - 4*lr"
+step 1: draw ax; draw f
+step 2: pop p0
+step 3: pop p"""
+SETTLED = """ax = axes x 0..2.5 y 0..9 in stage
+f = plot "x^2" on ax
+p0 = point on f at 2
+p = point on f at 2.4
+step 1: draw ax; draw f
+step 2: pop p0; pop p"""
+
+
+def stage(x: float, y: float) -> Point:
+    return (100 + 200 * x, 700 - 100 * y)
+
+
+def dot(at: Point) -> tuple[str, str, Any]:
+    return ("point", "stage", box(at[0] - 10, at[1] - 10, 20, 20))
+
+
+def wide(points: dict[str, Point]) -> Positions:
+    return Positions(axes=WIDE, points=points, segments={}, curves={})
+
+
+def crowded(end: LayoutReport, **crowding: float) -> LayoutReport:
+    regions = [each.model_copy(update={"crowding": crowding[each.name]}) for each in end.regions]
+    return end.model_copy(update={"regions": regions})
+
+
+def causes(result: SceneData | Rejection, item: int) -> list[Cause]:
+    rejected(result, item)
+    assert isinstance(result, Rejection)
+    return result.causes
+
+
+async def test_a_crowded_end_carries_its_region_and_step(tmp_path: Path) -> None:
+    first = crowded(
+        report(1, {"ax": AX, "f": F}, board="side", positions=SEEN), stage=0.9, side=0.5
+    )
+    second = crowded(report(2, SHOWN, board="side", positions=AT_P), stage=1.2, side=0.4)
+    result = await admitted(tmp_path, FakeLook([first, second]), text=SIDE)
+
+    assert causes(result, 2) == [
+        Cause(code="crowded", step=2, region="stage", crowding={"stage": 1.2, "side": 0.5})
+    ]
+
+
+async def test_a_restore_difference_carries_its_step_and_most_crowded_region(
+    tmp_path: Path,
+) -> None:
+    first = report(1, {"ax": AX, "f": F}, board="side", positions=SEEN)
+    end = report(2, SHOWN, board="side", positions=AT_P, dials={"ax.drawn": 1.0})
+    second = crowded(end, stage=0.8, side=1.41)
+    show = second.model_copy(update={"dials": {"ax.drawn": 0.5}})
+    result = await admitted(tmp_path, FakeLook([first, second], restore=[first, show]), text=SIDE)
+
+    assert causes(result, 4) == [
+        Cause(code="restore", step=2, region="side", crowding={"stage": 0.8, "side": 1.41})
+    ]
+
+
+async def test_a_variant_point_off_its_axes_carries_the_reach(tmp_path: Path) -> None:
+    drawn = {"ax": AX, "f": F}
+    p0 = {"p0": stage(2, 4)}
+    ends = [
+        report(1, drawn, positions=wide({})),
+        report(2, drawn | {"p0": dot(p0["p0"])}, positions=wide(p0)),
+        report(
+            3,
+            drawn | {"p0": dot(p0["p0"]), "p": dot(stage(0, 0))},
+            positions=wide(p0 | {"p": stage(0, 0)}),
+        ),
+    ]
+    off = p0 | {"p": stage(-2, 4)}
+    high = report(
+        3, drawn | {"p0": dot(p0["p0"]), "p": dot(off["p"])}, dials={"lr": 1.0}, positions=wide(off)
+    )
+    fake = FakeLook(ends, variant_ends={"lr high": [ends[0], ends[1], high]})
+    result = await admitted(tmp_path, fake, text=REACH, say=("One.", "Two.", "Three."))
+
+    rendered = rejected(result, 7)
+    assert "p reaches" in rendered and "past region stage" in rendered
+    [cause] = causes(result, 7)
+    assert (cause.code, cause.axes, cause.step, cause.dial, cause.value) == (
+        "off_axes",
+        "ax",
+        3,
+        "lr",
+        1.0,
+    )
+    assert cause.reach.keys() == {"x"}
+    assert cause.reach["x"] == pytest.approx((-2.0, 2.0), abs=1e-9)
+
+
+async def test_a_settled_point_off_its_axes_is_a_cause_without_a_dial(tmp_path: Path) -> None:
+    drawn = {"ax": AX, "f": F}
+    points = {"p0": stage(2, 4), "p": stage(3, 4)}
+    ends = [
+        report(1, drawn, positions=wide({})),
+        report(2, drawn | {name: dot(at) for name, at in points.items()}, positions=wide(points)),
+    ]
+    result = await admitted(tmp_path, FakeLook(ends), text=SETTLED)
+
+    [cause] = causes(result, 5)
+    assert (cause.code, cause.axes, cause.step, cause.dial, cause.value) == (
+        "off_axes",
+        "ax",
+        2,
+        None,
+        None,
+    )
+    assert cause.reach["x"] == pytest.approx((2.0, 3.0), abs=1e-9)
+
+
+def test_causes_never_reach_the_render() -> None:
+    plain = Rejection(item=2, problems=["region stage is crowded to 1.20 at the end of step 2"])
+    cause = Cause(code="crowded", step=2, region="stage", crowding={"stage": 1.2})
+
+    assert plain.model_copy(update={"causes": [cause]}).render() == plain.render()
