@@ -588,6 +588,7 @@ class FakeAdmit:
         self.calls: list[tuple[Script, list[str], SceneData | None]] = []
         self.configs: list[LookConfig] = []
         self.allowed: list[bool] = []
+        self.steps: list[int | None] = []
 
     async def __call__(
         self,
@@ -599,10 +600,12 @@ class FakeAdmit:
         catalogue: object,
         theme: object,
         allow_custom: bool,
+        steps: int | None = None,
     ) -> SceneData | Rejection:
         self.calls.append((script, say, previous))
         self.configs.append(config)
         self.allowed.append(allow_custom)
+        self.steps.append(steps)
         return self._always or self._results.pop(0)
 
 

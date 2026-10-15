@@ -441,6 +441,15 @@ def admission_problems(
     return None, warnings + rooms
 
 
+def short_of_brief(count: int, steps: int | None) -> str | None:
+    if steps is None or count >= steps:
+        return None
+    return (
+        f"the brief plans {steps} steps and the script has {count}; "
+        "write one step per planned step, then one say line per step"
+    )
+
+
 async def admit(
     script: Script,
     say: list[str],
@@ -451,6 +460,7 @@ async def admit(
     theme: Theme = THEME,
     look_fn: Callable[..., Awaitable[LookResult]] = look,
     allow_custom: bool = False,
+    steps: int | None = None,
 ) -> SceneData | Rejection:
     scene, problems = await asyncio.to_thread(compile_scene, script, catalogue, theme)
     found = [problem.render() for problem in problems if problem.severity == "error"]
@@ -467,6 +477,9 @@ async def admit(
             for name in kept
             if name not in held
         ]
+    short = None if scene is None else short_of_brief(len(scene.steps), steps)
+    if short is not None:
+        found.append(short)
     if scene is None or found:
         return _rejected(1, found)
     found = []

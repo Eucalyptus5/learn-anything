@@ -10,7 +10,14 @@ from tests.motion_fakes import AX_BOX, CARDS, DESCENT, TINY, FakeLook, box, repo
 from tests.test_check import CODE, CUSTOM_SCENE
 from tests.test_geometry import MOVED, S0, STALE, moved_end, said
 from tutor.motion import admit as admit_module
-from tutor.motion.admit import Cause, Rejection, admission_problems, admit, look_samples
+from tutor.motion.admit import (
+    Cause,
+    Rejection,
+    admission_problems,
+    admit,
+    look_samples,
+    short_of_brief,
+)
 from tutor.motion.catalogue import CATALOGUE, Catalogue
 from tutor.motion.check import compile_scene
 from tutor.motion.geometry import geometry_problems
@@ -60,6 +67,7 @@ async def admitted(
     say: tuple[str, ...] = SAY,
     previous: SceneData | None = None,
     catalogue: Catalogue = CARDS,
+    **options: int,
 ) -> SceneData | Rejection:
     return await admit(
         parsed(text),
@@ -69,6 +77,7 @@ async def admitted(
         catalogue=catalogue,
         theme=THEME,
         look_fn=fake,
+        **options,
     )
 
 
@@ -89,6 +98,36 @@ async def test_a_scene_that_passes_every_item_is_admitted_as_its_data(tmp_path: 
 async def test_item_1_a_script_the_check_refuses(tmp_path: Path) -> None:
     result = await admitted(tmp_path, FakeLook(ENDS), text=TINY.replace("pop p", "dance p"))
     assert "dance" in rejected(result, 1)
+
+
+async def test_item_1_a_scene_short_of_its_brief(tmp_path: Path) -> None:
+    fake = FakeLook(ENDS)
+    result = await admitted(tmp_path, fake, steps=3)
+    assert isinstance(result, Rejection), result
+    assert result.item == 1
+    assert result.problems == [
+        (
+            "the brief plans 3 steps and the script has 2; "
+            "write one step per planned step, then one say line per step"
+        )
+    ]
+    assert fake.asked == []
+
+
+async def test_a_scene_at_or_over_its_brief_count_is_judged_as_before(tmp_path: Path) -> None:
+    for options in [{"steps": 2}, {"steps": 1}, {}]:
+        fake = FakeLook(ENDS)
+        result = await admitted(tmp_path, fake, **options)
+        assert isinstance(result, SceneData), (options, result)
+        assert len(fake.asked) == 1
+
+
+def test_short_of_brief_names_both_counts() -> None:
+    assert short_of_brief(3, 5) == (
+        "the brief plans 5 steps and the script has 3; "
+        "write one step per planned step, then one say line per step"
+    )
+    assert [short_of_brief(5, 5), short_of_brief(5, 3), short_of_brief(3, None)] == [None] * 3
 
 
 async def test_item_3_the_say_lines_number_the_steps(tmp_path: Path) -> None:

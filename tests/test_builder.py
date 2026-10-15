@@ -545,6 +545,35 @@ async def test_look_refuses_a_stale_label(tmp_path: Path, monkeypatch: pytest.Mo
     assert SUBMIT_NOW not in reply
 
 
+async def test_look_refuses_a_scene_short_of_its_brief(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = tiny()
+    samples = look_samples(scene, CARDS, THEME)
+    result = await FakeLook(ENDS)(scene, samples=samples, config=look_config(tmp_path))
+    passing = FakeLook(ENDS)
+    monkeypatch.setattr(builder, "look", passing)
+
+    reply = await answer_look(ScriptArgs(script=TINY), CARDS, THEME, look_config(tmp_path), steps=3)
+
+    short = (
+        "the brief plans 3 steps and the script has 2; "
+        "write one step per planned step, then one say line per step"
+    )
+    assert reply.startswith(look_text(scene, result) + "\n\n")
+    assert reply.endswith(LOOK_REFUSED + "\n" + Rejection(item=1, problems=[short]).render())
+    assert SUBMIT_NOW not in reply
+    assert passing.asked == [samples]
+
+
+async def test_check_is_unchanged_by_the_brief() -> None:
+    reply = await answer_check(ScriptArgs(script=TINY), CARDS, THEME)
+
+    assert reply.startswith("clean: 2 steps")
+    assert reply.endswith(CLEAN_NEXT)
+    assert "brief" not in reply
+
+
 SIDE_SHOWN = {
     "ax": ("axes", "stage", box(64, 64, 976, 772)),
     "f": ("plot", "stage", box(100, 200, 600, 500)),
@@ -731,6 +760,15 @@ async def test_a_check_then_an_admitted_submit_is_the_build(tmp_path: Path) -> N
     [config] = admit.configs
     assert config.out.parent == tmp_path
     assert config.out.name.startswith("look-")
+
+
+async def test_a_submit_passes_the_brief_count_to_admission(tmp_path: Path) -> None:
+    reasoning = ScriptedReasoning([Round([submit()])])
+    admit = FakeAdmit([tiny()])
+
+    assert isinstance(await build(reasoning, tmp_path, admit), Admitted)
+    assert len(SCENE.steps) == 3
+    assert admit.steps == [3]
 
 
 async def test_the_builder_offers_custom_pieces_only_when_allowed(tmp_path: Path) -> None:

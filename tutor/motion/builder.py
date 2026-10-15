@@ -21,6 +21,7 @@ from tutor.motion.admit import (
     admit,
     incomplete_look,
     look_samples,
+    short_of_brief,
 )
 from tutor.motion.catalogue import CATALOGUE, Catalogue, cut
 from tutor.motion.check import compile_scene
@@ -263,8 +264,11 @@ def fresh_look_dir(root: Path) -> Path:
 
 
 def _verdict(
-    scene: SceneData, samples: LookSamples, result: LookResult, theme: Theme
+    scene: SceneData, samples: LookSamples, result: LookResult, theme: Theme, steps: int | None
 ) -> Rejection | None:
+    short = short_of_brief(len(scene.steps), steps)
+    if short is not None:
+        return Rejection(item=1, problems=[short])
     rejection = incomplete_look(scene, result)
     if rejection is None:
         rejection, _ = admission_problems(scene, samples, result, theme)
@@ -324,6 +328,7 @@ async def answer_look(
     theme: Theme,
     config: LookConfig,
     memo: dict[str, Repaired] | None = None,
+    steps: int | None = None,
 ) -> str:
     memo = {} if memo is None else memo
     repaired = await _prepared(args.script, catalogue, theme, memo)
@@ -337,7 +342,7 @@ async def answer_look(
         samples = await asyncio.to_thread(look_samples, scene, catalogue, theme)
         out = await asyncio.to_thread(fresh_look_dir, config.out)
         result = await look(scene, samples=samples, config=config.model_copy(update={"out": out}))
-        return result, await asyncio.to_thread(_verdict, scene, samples, result, theme)
+        return result, await asyncio.to_thread(_verdict, scene, samples, result, theme, steps)
 
     looked = repaired.looked
     seen = [repaired.script]
@@ -432,6 +437,7 @@ async def _submit(
     admit_fn: AdmitFn,
     allow_custom: bool,
     memo: dict[str, Repaired],
+    steps: int,
 ) -> SceneData | Rejection:
     repaired = await _prepared(args.script, catalogue, theme, memo)
     if isinstance(repaired, list):
@@ -448,6 +454,7 @@ async def _submit(
             catalogue=catalogue,
             theme=theme,
             allow_custom=allow_custom,
+            steps=steps,
         )
 
     looked = repaired.looked
@@ -513,6 +520,7 @@ async def _build(
     admit_fn: AdmitFn,
     allow_custom: bool,
     start: float,
+    steps: int,
 ) -> Admitted | str:
     left = settings.max_tokens
     spent = 0
@@ -565,10 +573,10 @@ async def _build(
             elif isinstance(args, ScriptArgs) and name == CHECK_TOOL:
                 answer = await answer_check(args, catalogue, theme, memo)
             elif isinstance(args, ScriptArgs):
-                answer = await answer_look(args, catalogue, theme, settings.look, memo)
+                answer = await answer_look(args, catalogue, theme, settings.look, memo, steps)
             else:
                 answer = await _submit(
-                    args, previous, settings, catalogue, theme, admit_fn, allow_custom, memo
+                    args, previous, settings, catalogue, theme, admit_fn, allow_custom, memo, steps
                 )
                 if isinstance(answer, Rejection):
                     rejections += 1
@@ -641,6 +649,7 @@ async def run_build(
                 admit_fn,
                 allow_custom,
                 start,
+                len(scene.steps),
             )
     except TimeoutError:
         return _failed("timeout", f"scene: error: timed out after {settings.timeout_s}s")
