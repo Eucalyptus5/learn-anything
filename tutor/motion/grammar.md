@@ -40,8 +40,10 @@ use pattern expands a pattern's blocks under one instance name. Every slot is fi
 
 A step holds motions. A motion is its verb, its targets joined by commas, then its settings.
 Motions joined by ; play together; then waits until the group before it ends; over clause
-fits a motion to the spoken sentence it starts. In visit g, a or enqueue q, b the first
-target is the graph or queue and the rest are its nodes or items.
+fits a motion to the spoken sentence it starts.
+A step holds at most 4 groups joined by then, and a group at most 8 motions joined by ;.
+In visit g, a or enqueue q, b the first target is the graph or queue and the rest are its
+nodes or items.
 
     step 1: draw ax; draw f
     step 2: pop p then write m over clause

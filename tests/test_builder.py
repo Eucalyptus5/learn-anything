@@ -107,6 +107,14 @@ def test_the_grammar_summary_names_every_key_and_statement_and_fits_a_page() -> 
     assert GRAMMAR.isascii()
 
 
+def test_the_grammar_states_both_step_caps() -> None:
+    sentence = (
+        "A step holds at most 4 groups joined by then, and a group at most 8 motions joined by ;."
+    )
+
+    assert sentence in GRAMMAR
+
+
 @pytest.mark.parametrize("name", sorted(EXAMPLES))
 def test_every_example_script_passes_the_quick_check(name: str) -> None:
     script = parse_script(EXAMPLES[name])

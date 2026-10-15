@@ -116,6 +116,9 @@ _TAG_EXAMPLES = {
 _TAG_EXAMPLE = "<set lr 0.9>"
 _NEST_EXAMPLE = "g = graph edges [(a, b), (b, c)]"
 _STEP_EXAMPLE = "step 1: draw f"
+_GROUPS_EXAMPLE = "step 2: pop p; write m then turn lr to 0.5"
+_GROUPS_MAX = 4
+_GROUP_MOTIONS_MAX = 8
 _INVALID = {
     "finite_number": "a number must be finite",
     "string_pattern_mismatch": "a name is a letter then up to 31 letters, digits or underscores",
@@ -414,7 +417,21 @@ class _Build(Transformer):
         n = int(children[0])
         if not 1 <= n <= STEPS_MAX:
             raise _Refused(f"a scene has at most {STEPS_MAX} steps, numbered from 1", _STEP_EXAMPLE)
-        return StepLine(line=self.lineno, n=n, stages=children[1:])
+        stages = children[1:]
+        if len(stages) > _GROUPS_MAX:
+            raise _Refused(
+                f"step {n} holds {len(stages)} groups joined by then; a step holds at most "
+                f"{_GROUPS_MAX}, so join motions that can play together with ;",
+                _GROUPS_EXAMPLE,
+            )
+        for k, stage in enumerate(stages, start=1):
+            if len(stage) > _GROUP_MOTIONS_MAX:
+                raise _Refused(
+                    f"in step {n}, group {k} holds {len(stage)} motions; a group holds at most "
+                    f"{_GROUP_MOTIONS_MAX}, so split it with then",
+                    _GROUPS_EXAMPLE,
+                )
+        return StepLine(line=self.lineno, n=n, stages=stages)
 
     def stage(self, meta: Meta, children: list) -> list[Motion]:
         return children

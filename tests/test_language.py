@@ -245,6 +245,61 @@ def test_the_script_shape_is_checked_on_the_line_it_breaks() -> None:
         assert not isinstance(parse_line(found[0].example), LineError), text
 
 
+CAPPED_EXAMPLE = "step 2: pop p; write m then turn lr to 0.5"
+FIVE_GROUPS = "step 2: pop p then pop q then pop r then pop s then pop u"
+
+
+def groups_over(n: int, count: int) -> str:
+    return (
+        f"step {n} holds {count} groups joined by then; a step holds at most 4, "
+        "so join motions that can play together with ;"
+    )
+
+
+def test_a_step_over_four_groups_names_the_cap_the_step_and_the_count() -> None:
+    refused = parse_line(FIVE_GROUPS, 7)
+
+    assert refused == LineError(line=7, column=1, problem=groups_over(2, 5), example=CAPPED_EXAMPLE)
+
+
+def test_a_group_over_eight_motions_names_the_cap_the_step_the_group_and_the_count() -> None:
+    nine = "; ".join(f"pop a{k}" for k in range(1, 10))
+    refused = parse_line(f"step 3: pop a then {nine}")
+
+    assert refused == LineError(
+        line=1,
+        column=1,
+        problem="in step 3, group 2 holds 9 motions; a group holds at most 8, so split it with then",
+        example=CAPPED_EXAMPLE,
+    )
+
+
+def test_a_step_over_both_caps_names_its_groups() -> None:
+    nine = "; ".join(f"pop a{k}" for k in range(1, 10))
+    refused = parse_line(f"step 2: {nine} then pop q then pop r then pop s then pop u")
+
+    assert isinstance(refused, LineError)
+    assert refused.problem == groups_over(2, 5)
+
+
+def test_other_lists_over_their_cap_keep_the_general_message() -> None:
+    refused = parse_line("step 1: highlight a, b, c, d, e, f, g, h, i")
+
+    assert isinstance(refused, LineError)
+    assert refused.problem == "a list, a step or a line holds too many items"
+
+
+def test_a_script_with_an_over_cap_step_reports_its_line() -> None:
+    lines = TINY.rstrip("\n").split("\n")
+    lines[-1] = FIVE_GROUPS
+
+    found = errors("\n".join(lines))
+
+    assert len(found) == 1
+    assert found[0].line == len(lines)
+    assert found[0].problem == groups_over(2, 5)
+
+
 def test_a_source_reference_is_refused_in_a_script_and_kept_in_a_draw_tag() -> None:
     refused = parse_line("p = point on f at @r1")
     assert isinstance(refused, LineError)
