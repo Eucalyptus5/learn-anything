@@ -23,7 +23,7 @@ from tutor.motion.theme import Composition, Theme
 _SHOWN = ("drawn", "opacity")
 _MESSAGE_MAX = 220
 REFUSED_REGION = re.compile(r"^layout: region (\S+) holds ")
-MEASURED_KINDS = frozenset({"axes", "math", "graph", "queue"})
+_MEASURED_KINDS = frozenset({"axes", "math", "graph", "queue"})
 
 
 class CompositionFacts(BaseModel):
@@ -205,7 +205,7 @@ def refused_problems(scene: SceneData, refusals: dict[int, str]) -> list[Problem
     for n, reason in refusals.items():
         parsed = REFUSED_REGION.match(reason)
         region = parsed.group(1) if parsed else None
-        inside = [o for o in scene.objects if o.region == region and o.kind in MEASURED_KINDS]
+        inside = [o for o in scene.objects if o.region == region and o.kind in _MEASURED_KINDS]
         if n == 0:
             code, line = "load_refused", 0
             head = f"the scene does not load: {reason}"
