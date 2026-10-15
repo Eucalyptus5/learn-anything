@@ -15,6 +15,7 @@ from tutor.motion.admit import (
     PROBLEM_MAX_CHARS,
     PROBLEMS_MAX,
     AdmitFn,
+    Cause,
     Rejection,
     admission_problems,
     admit,
@@ -23,9 +24,23 @@ from tutor.motion.admit import (
 )
 from tutor.motion.catalogue import CATALOGUE, Catalogue, cut
 from tutor.motion.check import compile_scene
-from tutor.motion.language import ERRORS_MAX, SCRIPT_MAX_CHARS, parse_script
+from tutor.motion.language import (
+    ERRORS_MAX,
+    SCRIPT_MAX_CHARS,
+    LineError,
+    parse_script,
+    script_text,
+)
 from tutor.motion.look import LookConfig, LookResult, LookSamples, look, look_text
-from tutor.motion.schema import SceneData
+from tutor.motion.repair import (
+    REPAIR_LOOKS_MAX,
+    Repair,
+    Repaired,
+    rename_keywords,
+    repair_compiled,
+    repair_layout,
+)
+from tutor.motion.schema import SceneData, Script
 from tutor.motion.theme import THEME, Theme
 from tutor.prompt import Message, ToolCall, ToolCallFunction, TurnPrompt
 from tutor.reasoning import ReasoningClient, TurnChunk
@@ -53,7 +68,17 @@ EXAMPLES = {
     for path in sorted((_HERE / "examples").glob("*.motion"))
 }
 
-RULES = """You compose one scene of a spoken lesson as a script in the line language below, plus
+REPAIRED_HEAD = (
+    "The library repaired your script; check, look and submit repeat these repairs on the same "
+    "script, and an admitted scene keeps them:"
+)
+REPAIR_RULE = """- The library repairs some refusals itself and lists each repair at the top of a
+  reply: a second major object in a step moves to the next step, a crowded region folds a label
+  into its owner or moves an object to another region, extra focus is dropped, a keyword or
+  reserved name is renamed, and axes widen to hold every value a live dial reaches. Keep a live
+  dial's range as the brief asks; never narrow it to fit."""
+
+RULES = f"""You compose one scene of a spoken lesson as a script in the line language below, plus
 its say lines. The scene is built from typed blocks, motions and patterns from the catalogue;
 never write code and never give coordinates.
 
@@ -70,7 +95,8 @@ Rules:
   anything it says submit would refuse or any step whose description differs from its show
   line, then call submit with the script and the say lines.
 - Every card the catalogue offers is printed under Cards; read a card before using its block,
-  motion or pattern."""
+  motion or pattern.
+{REPAIR_RULE}"""
 
 _EXAMPLE_BLOCKS = [f"Example ({name}):\n{text}" for name, text in EXAMPLES.items()]
 
@@ -163,18 +189,42 @@ def prompt_hash() -> str:
     return hashlib.sha256(fixed.encode()).hexdigest()
 
 
-def _compiled(
-    script: str, catalogue: Catalogue, theme: Theme
-) -> tuple[SceneData | None, list[str]]:
-    parsed = parse_script(script)
+def _repaired(text: str, catalogue: Catalogue, theme: Theme) -> Repaired | list[LineError]:
+    renamed, renames = rename_keywords(text, catalogue)
+    parsed = parse_script(renamed)
+    if isinstance(parsed, list) and renames:
+        parsed = parse_script(text)
     if isinstance(parsed, list):
-        return None, [error.render() for error in parsed]
-    scene, problems = compile_scene(parsed, catalogue, theme)
+        return parsed
+    return repair_compiled(parsed, catalogue, theme, renames)
+
+
+async def _prepared(
+    text: str, catalogue: Catalogue, theme: Theme, memo: dict[str, Repaired]
+) -> Repaired | list[LineError]:
+    if text not in memo:
+        found = await asyncio.to_thread(_repaired, text, catalogue, theme)
+        if isinstance(found, list):
+            return found
+        memo[text] = found
+    return memo[text]
+
+
+def _head(repairs: list[Repair]) -> str:
+    if not repairs:
+        return ""
+    return "\n".join([REPAIRED_HEAD, *(repair.text for repair in repairs), "", ""])
+
+
+def _compiled(
+    script: Script, catalogue: Catalogue, theme: Theme
+) -> tuple[SceneData | None, list[str]]:
+    scene, problems = compile_scene(script, catalogue, theme)
     ordered = sorted(problems, key=lambda problem: problem.severity != "error")
     return scene, [problem.render() for problem in ordered[:ERRORS_MAX]]
 
 
-def _check(script: str, catalogue: Catalogue, theme: Theme) -> str:
+def _check(script: Script, catalogue: Catalogue, theme: Theme) -> str:
     scene, lines = _compiled(script, catalogue, theme)
     if scene is None:
         return "\n".join(lines)
@@ -183,8 +233,14 @@ def _check(script: str, catalogue: Catalogue, theme: Theme) -> str:
     return "\n".join([clean, *lines, CLEAN_NEXT])
 
 
-async def answer_check(args: ScriptArgs, catalogue: Catalogue, theme: Theme) -> str:
-    return await asyncio.to_thread(_check, args.script, catalogue, theme)
+async def answer_check(
+    args: ScriptArgs, catalogue: Catalogue, theme: Theme, memo: dict[str, Repaired] | None = None
+) -> str:
+    repaired = await _prepared(args.script, catalogue, theme, {} if memo is None else memo)
+    if isinstance(repaired, list):
+        return "\n".join(error.render() for error in repaired)
+    reply = await asyncio.to_thread(_check, repaired.script, catalogue, theme)
+    return _head(repaired.repairs) + reply
 
 
 def fresh_look_dir(root: Path) -> Path:
@@ -196,25 +252,65 @@ def fresh_look_dir(root: Path) -> Path:
     return fresh
 
 
-def _looked(scene: SceneData, samples: LookSamples, result: LookResult, theme: Theme) -> str:
+def _verdict(
+    scene: SceneData, samples: LookSamples, result: LookResult, theme: Theme
+) -> Rejection | None:
     rejection = incomplete_look(scene, result)
     if rejection is None:
         rejection, _ = admission_problems(scene, samples, result, theme)
+    return rejection
+
+
+def _looked(scene: SceneData, result: LookResult, rejection: Rejection | None, room: int) -> str:
     verdict = LOOK_PASS if rejection is None else f"{LOOK_REFUSED}\n{rejection.render()}"
-    text = cut(look_text(scene, result), REPLY_MAX_CHARS - len(verdict) - 2)
+    text = cut(look_text(scene, result), room - len(verdict) - 2)
     return f"{text}\n\n{verdict}"
 
 
+def _relaid(
+    repaired: Repaired, causes: list[Cause], catalogue: Catalogue, theme: Theme
+) -> tuple[Repaired, SceneData] | None:
+    laid = repair_layout(repaired.script, causes, catalogue, theme, repaired.repairs)
+    if laid is None:
+        return None
+    again = repair_compiled(laid.script, catalogue, theme, laid.repairs)
+    scene, _ = compile_scene(again.script, catalogue, theme)
+    return None if scene is None else (again, scene)
+
+
 async def answer_look(
-    args: ScriptArgs, catalogue: Catalogue, theme: Theme, config: LookConfig
+    args: ScriptArgs,
+    catalogue: Catalogue,
+    theme: Theme,
+    config: LookConfig,
+    memo: dict[str, Repaired] | None = None,
 ) -> str:
-    scene, lines = await asyncio.to_thread(_compiled, args.script, catalogue, theme)
+    memo = {} if memo is None else memo
+    repaired = await _prepared(args.script, catalogue, theme, memo)
+    if isinstance(repaired, list):
+        return "\n".join(error.render() for error in repaired)
+    scene, lines = await asyncio.to_thread(_compiled, repaired.script, catalogue, theme)
     if scene is None:
-        return "\n".join(lines)
-    samples = await asyncio.to_thread(look_samples, scene, catalogue, theme)
-    out = await asyncio.to_thread(fresh_look_dir, config.out)
-    result = await look(scene, samples=samples, config=config.model_copy(update={"out": out}))
-    return await asyncio.to_thread(_looked, scene, samples, result, theme)
+        return _head(repaired.repairs) + "\n".join(lines)
+    looked = repaired.looked
+    seen = [repaired.script]
+    while True:
+        samples = await asyncio.to_thread(look_samples, scene, catalogue, theme)
+        out = await asyncio.to_thread(fresh_look_dir, config.out)
+        result = await look(scene, samples=samples, config=config.model_copy(update={"out": out}))
+        rejection = await asyncio.to_thread(_verdict, scene, samples, result, theme)
+        if rejection is None or not rejection.causes or looked or len(seen) > REPAIR_LOOKS_MAX:
+            break
+        relaid = await asyncio.to_thread(_relaid, repaired, rejection.causes, catalogue, theme)
+        if relaid is None or relaid[0].script in seen:
+            break
+        repaired, scene = relaid
+        seen.append(repaired.script)
+    looked = looked or rejection is None or bool(rejection.causes)
+    memo[args.script] = repaired.model_copy(update={"looked": looked})
+    head = _head(repaired.repairs)
+    reply = await asyncio.to_thread(_looked, scene, result, rejection, REPLY_MAX_CHARS - len(head))
+    return head + reply
 
 
 class BuilderSettings(BaseModel):
@@ -251,6 +347,7 @@ class Admitted(BaseModel):
     tools: dict[str, int]
     rejections: int = Field(ge=0, le=1)
     output_tokens: int
+    repairs: list[str] = Field(default_factory=list)
 
 
 TOOL_ARGS: dict[str, type[BaseModel]] = {
@@ -283,21 +380,37 @@ async def _submit(
     theme: Theme,
     admit_fn: AdmitFn,
     allow_custom: bool,
+    memo: dict[str, Repaired],
 ) -> SceneData | Rejection:
-    parsed = await asyncio.to_thread(parse_script, args.script)
-    if isinstance(parsed, list):
-        problems = [cut(error.render(), PROBLEM_MAX_CHARS) for error in parsed[:PROBLEMS_MAX]]
+    repaired = await _prepared(args.script, catalogue, theme, memo)
+    if isinstance(repaired, list):
+        problems = [cut(error.render(), PROBLEM_MAX_CHARS) for error in repaired[:PROBLEMS_MAX]]
         return Rejection(item=1, problems=problems)
-    out = await asyncio.to_thread(fresh_look_dir, settings.look.out)
-    return await admit_fn(
-        parsed,
-        args.say,
-        previous,
-        config=settings.look.model_copy(update={"out": out}),
-        catalogue=catalogue,
-        theme=theme,
-        allow_custom=allow_custom,
-    )
+    looked = repaired.looked
+    seen = [repaired.script]
+    while True:
+        out = await asyncio.to_thread(fresh_look_dir, settings.look.out)
+        answer = await admit_fn(
+            repaired.script,
+            args.say,
+            previous,
+            config=settings.look.model_copy(update={"out": out}),
+            catalogue=catalogue,
+            theme=theme,
+            allow_custom=allow_custom,
+        )
+        if isinstance(answer, SceneData) or not answer.causes or looked:
+            break
+        if len(seen) > REPAIR_LOOKS_MAX:
+            break
+        relaid = await asyncio.to_thread(_relaid, repaired, answer.causes, catalogue, theme)
+        if relaid is None or relaid[0].script in seen:
+            break
+        repaired = relaid[0]
+        seen.append(repaired.script)
+    looked = looked or isinstance(answer, SceneData) or bool(answer.causes)
+    memo[args.script] = repaired.model_copy(update={"looked": looked})
+    return answer
 
 
 def _ms(since: float) -> int:
@@ -346,6 +459,7 @@ async def _build(
     rejections = 0
     tools: dict[str, int] = {}
     exchange: list[Message] = []
+    memo: dict[str, Repaired] = {}
     for n in range(1, settings.rounds + 1):
         stream = reasoning.start_turn(
             prompt.model_copy(update={"tool_exchange": exchange}),
@@ -389,17 +503,22 @@ async def _build(
             if isinstance(args, str):
                 answer = args
             elif isinstance(args, ScriptArgs) and name == CHECK_TOOL:
-                answer = await answer_check(args, catalogue, theme)
+                answer = await answer_check(args, catalogue, theme, memo)
             elif isinstance(args, ScriptArgs):
-                answer = await answer_look(args, catalogue, theme, settings.look)
+                answer = await answer_look(args, catalogue, theme, settings.look, memo)
             else:
                 answer = await _submit(
-                    args, previous, settings, catalogue, theme, admit_fn, allow_custom
+                    args, previous, settings, catalogue, theme, admit_fn, allow_custom, memo
                 )
                 if isinstance(answer, Rejection):
                     rejections += 1
                     logger.info("builder.rejected item=%d count=%d", answer.item, rejections)
             logger.info("builder.tool round=%d tool=%s ms=%d", n, name, _ms(began))
+            kept = memo.get(args.script) if isinstance(args, ScriptArgs | SubmitArgs) else None
+            repairs = [] if kept is None else kept.repairs
+            if repairs:
+                kinds = ",".join(repair.kind for repair in repairs)
+                logger.info("builder.repaired round=%d tool=%s kinds=%s", n, name, kinds)
             if isinstance(answer, SceneData):
                 logger.info(
                     "builder.admitted rounds=%d tokens=%d rejections=%d ms=%d",
@@ -409,19 +528,20 @@ async def _build(
                     _ms(start),
                 )
                 return Admitted(
-                    script=args.script,
+                    script=script_text(kept.script) if kept and kept.repairs else args.script,
                     data=answer,
                     say=args.say,
                     rounds=n,
                     tools=tools,
                     rejections=rejections,
                     output_tokens=spent,
+                    repairs=[repair.text for repair in repairs],
                 )
             if isinstance(answer, Rejection) and rejections > 1:
                 return _failed("rejected_twice", f"scene: error: rejected twice: {answer.render()}")
             if isinstance(answer, Rejection):
                 answer = (
-                    f"{answer.render()}\nFix it and submit again. "
+                    f"{_head(repairs)}{answer.render()}\nFix it and submit again. "
                     "One more rejection ends the build."
                 )
             replies.append(cut(answer, REPLY_MAX_CHARS))

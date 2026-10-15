@@ -18,6 +18,7 @@ from tests.motion_fakes import (
     FakeLook,
     Round,
     ScriptedReasoning,
+    box,
     call,
     canned_look,
     descent_data,
@@ -26,12 +27,13 @@ from tests.motion_fakes import (
     submit,
     tiny,
 )
-from tests.test_admit import AX, ENDS, LIVE, SEEN, F
+from tests.test_admit import AX, ENDS, LIVE, SEEN, F, dot, stage, wide
 from tests.test_check import CUSTOM_SCENE
+from tests.test_repair import BUSY, SIDE, TANGENT
 from tutor.config import Settings
 from tutor.lesson import BuiltScene
 from tutor.motion import builder
-from tutor.motion.admit import Rejection, look_samples
+from tutor.motion.admit import Cause, Rejection, look_samples
 from tutor.motion.builder import (
     BUILDER_TOOLS,
     CLEAN_NEXT,
@@ -40,6 +42,8 @@ from tutor.motion.builder import (
     LOOK_DIRS_MAX,
     LOOK_PASS,
     LOOK_REFUSED,
+    REPAIR_RULE,
+    REPAIRED_HEAD,
     REPLY_MAX_CHARS,
     RULES,
     Admitted,
@@ -56,9 +60,17 @@ from tutor.motion.builder import (
 from tutor.motion.catalogue import CATALOGUE
 from tutor.motion.check import compile_scene
 from tutor.motion.expr import FUNCTIONS
-from tutor.motion.language import SETTING_KEYS, LineError, parse_line, parse_script, parse_tag
+from tutor.motion.language import (
+    SETTING_KEYS,
+    LineError,
+    parse_line,
+    parse_script,
+    parse_tag,
+    script_text,
+)
 from tutor.motion.look import LookConfig, LookResult, LookSamples, look_text
-from tutor.motion.schema import SceneData
+from tutor.motion.repair import REPAIR_LOOKS_MAX
+from tutor.motion.schema import SceneData, Script
 from tutor.motion.theme import THEME
 
 
@@ -170,6 +182,21 @@ def test_the_rules_say_regions_roles_and_one_say_line_per_step() -> None:
     assert RULES.isascii()
 
 
+def test_the_rules_end_with_the_repair_rule() -> None:
+    assert RULES.endswith(REPAIR_RULE)
+    assert " ".join(REPAIR_RULE.split()) == (
+        "- The library repairs some refusals itself and lists each repair at the top of a reply: "
+        "a second major object in a step moves to the next step, a crowded region folds a label "
+        "into its owner or moves an object to another region, extra focus is dropped, a keyword "
+        "or reserved name is renamed, and axes widen to hold every value a live dial reaches. "
+        "Keep a live dial's range as the brief asks; never narrow it to fit."
+    )
+    assert REPAIRED_HEAD == (
+        "The library repaired your script; check, look and submit repeat these repairs on the "
+        "same script, and an admitted scene keeps them:"
+    )
+
+
 def test_the_prompt_hash_covers_the_fixed_prompt_text_only() -> None:
     first = builder_prompt("Gradient descent", "Knows derivatives.", SCENE, None, CARDS, THEME)
     second = builder_prompt(
@@ -219,6 +246,33 @@ async def test_check_answers_clean_or_every_problem() -> None:
     assert "error, line 10" in unknown
     assert "dance" in unknown
     assert CLEAN_NEXT not in misspelt + unknown
+
+
+DEFER = (
+    "line 8: moved write fm from step 2 to the end of step 3, so step 2 brings in one major object"
+)
+RENAME = "line 6: renamed rate to rate_1, since rate is a word the grammar reads as a keyword"
+WIDEN = "line 2: widened ax x from 0..2.5 to -3..2.5 to hold every value of lr"
+WIDENED = "ax = axes x -3..2.5 y 0..5 in stage"
+PAST = Cause(code="off_axes", step=3, axes="ax", dial="lr", value=1.0, reach={"x": (-2.0, 1.6)})
+
+
+async def test_check_reports_the_repairs_it_made() -> None:
+    reply = await answer_check(ScriptArgs(script=BUSY), CARDS, THEME)
+
+    head, defer, blank, clean, *rest = reply.split("\n")
+    assert (head, defer, blank) == (REPAIRED_HEAD, DEFER, "")
+    assert clean.startswith("clean: 3 steps")
+    assert rest == [CLEAN_NEXT]
+
+
+async def test_a_keyword_draft_is_renamed_before_check() -> None:
+    reply = await answer_check(ScriptArgs(script=TANGENT), CATALOGUE, THEME)
+
+    head, rename, blank, clean, *_ = reply.split("\n")
+    assert (head, rename, blank) == (REPAIRED_HEAD, RENAME, "")
+    assert clean.startswith("clean: 2 steps")
+    assert reply.endswith(CLEAN_NEXT)
 
 
 async def test_check_runs_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -364,6 +418,65 @@ async def test_look_reports_what_admission_would_say(
     assert refusing.asked == [look_samples(scene, CARDS, THEME)]
     assert any(variant.name == "lr high" for variant in refusing.asked[0].variants)
     assert not [m for m in messages(caplog) if "builder.rejected" in m]
+
+
+SIDE_SHOWN = {
+    "ax": ("axes", "stage", box(64, 64, 976, 772)),
+    "f": ("plot", "stage", box(100, 200, 600, 500)),
+}
+START = stage(1.6, 2.56)
+RULE = ("math", "side", box(1100, 100, 300, 60))
+FM = ("math", "side", box(1100, 200, 300, 60))
+SIDE_ENDS = [
+    report(1, SIDE_SHOWN, board="side", positions=wide({})),
+    report(
+        2,
+        SIDE_SHOWN | {"p": dot(START), "rule": RULE},
+        board="side",
+        positions=wide({"p": START}),
+    ),
+    report(
+        3,
+        SIDE_SHOWN | {"p": dot(START), "rule": RULE, "fm": FM},
+        board="side",
+        positions=wide({"p": START}),
+    ),
+]
+
+
+def off() -> FakeLook:
+    past = stage(-2, 4)
+    high = report(
+        3,
+        SIDE_SHOWN | {"p": dot(past), "rule": RULE, "fm": FM},
+        board="side",
+        dials={"lr": 1.0},
+        positions=wide({"p": past}),
+    )
+    return FakeLook(SIDE_ENDS, variant_ends={"lr high": [*SIDE_ENDS[:2], high]}, once=True)
+
+
+def compiled(text: str) -> SceneData:
+    script = parse_script(text)
+    assert isinstance(script, Script), script
+    scene, problems = compile_scene(script, CARDS, THEME)
+    assert scene is not None, problems
+    return scene
+
+
+async def test_look_widens_and_looks_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    looked = off()
+    monkeypatch.setattr(builder, "look", looked)
+
+    reply = await answer_look(ScriptArgs(script=SIDE), CARDS, THEME, look_config(tmp_path))
+
+    widened = compiled(SIDE.replace("x 0..2.5", "x -3..2.5"))
+    seen = await FakeLook(SIDE_ENDS)(
+        widened, samples=look_samples(widened, CARDS, THEME), config=look_config(tmp_path)
+    )
+    assert reply == "\n".join([REPAIRED_HEAD, WIDEN, "", look_text(widened, seen), "", LOOK_PASS])
+    assert len(looked.asked) == 2
+    assert looked.asked[1] == look_samples(widened, CARDS, THEME)
 
 
 async def test_a_look_that_fails_is_refused_under_item_2(
@@ -662,6 +775,109 @@ async def test_each_tool_call_logs_one_tool_line(
     assert tools[0].startswith("builder.tool round=1 tool=check ms=")
     assert tools[1].startswith("builder.tool round=1 tool=check ms=")
     assert tools[2].startswith("builder.tool round=2 tool=submit ms=")
+    assert not [m for m in messages(caplog) if m.startswith("builder.repaired ")]
+
+
+async def test_each_repaired_call_logs_one_repaired_line(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    reasoning = ScriptedReasoning([Round([call("check", script=BUSY)]), Round([submit()])])
+
+    with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
+        await build(reasoning, tmp_path, FakeAdmit([tiny()]))
+
+    logged = [m for m in messages(caplog) if m.startswith(("builder.tool ", "builder.repaired "))]
+    assert len(logged) == 3
+    assert logged[0].startswith("builder.tool round=1 tool=check ms=")
+    assert logged[1] == "builder.repaired round=1 tool=check kinds=defer"
+    assert logged[2].startswith("builder.tool round=2 tool=submit ms=")
+
+
+async def test_a_submit_admitted_after_repairs_keeps_the_repaired_script(tmp_path: Path) -> None:
+    reasoning = ScriptedReasoning([Round([submit(script=BUSY)])])
+    admit = FakeAdmit([tiny()])
+
+    result = await build(reasoning, tmp_path, admit)
+
+    assert isinstance(result, Admitted)
+    [(script, _, _)] = admit.calls
+    assert (result.repairs, result.rejections) == ([DEFER], 0)
+    assert result.script == script_text(script)
+    assert "step 3: pop p then write fm" in result.script.split("\n")
+
+
+async def test_an_unrepaired_submit_keeps_the_model_text_verbatim(tmp_path: Path) -> None:
+    text = "# the bowl and where the walk starts\n" + TINY
+    reasoning = ScriptedReasoning([Round([submit(script=text)])])
+
+    result = await build(reasoning, tmp_path, FakeAdmit([tiny()]))
+
+    assert isinstance(result, Admitted)
+    assert (result.script, result.repairs) == (text, [])
+
+
+def off_axes() -> Rejection:
+    problem = "lr high (lr at 1): p reaches x -2.00 past region stage at step 3"
+    return Rejection(item=7, problems=[problem], causes=[PAST])
+
+
+async def test_a_layout_repair_at_submit_is_not_a_rejection(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    reasoning = ScriptedReasoning([Round([submit(script=SIDE)])])
+    admit = FakeAdmit([off_axes(), tiny()])
+
+    with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
+        result = await build(reasoning, tmp_path, admit)
+
+    assert isinstance(result, Admitted)
+    assert (result.rejections, result.repairs) == (0, [WIDEN])
+    first, second = [script_text(script).split("\n")[1] for script, _, _ in admit.calls]
+    assert (first, second) == (SIDE.split("\n")[1], WIDENED)
+    assert result.script == script_text(admit.calls[1][0])
+    assert not [m for m in messages(caplog) if m.startswith("builder.rejected ")]
+    assert "builder.repaired round=1 tool=submit kinds=widen" in messages(caplog)
+
+
+async def test_a_submit_its_repairs_cannot_clear_counts_one_rejection(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    reasoning = ScriptedReasoning(
+        [Round([submit(script=SIDE)]), Round([call("check", script=TINY)])]
+    )
+    admit = FakeAdmit([], always=off_axes())
+
+    with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
+        result = await build(reasoning, tmp_path, admit, rounds=2)
+
+    assert result == "scene: error: no admitted submit in 2 rounds"
+    assert 1 < len(admit.calls) <= 1 + REPAIR_LOOKS_MAX
+    [reply] = replies(reasoning, 1)
+    assert reply.startswith(f"{REPAIRED_HEAD}\n{WIDEN}\n\n{off_axes().render()}")
+    assert reply.endswith("Fix it and submit again. One more rejection ends the build.")
+    rejected = [m for m in messages(caplog) if m.startswith("builder.rejected ")]
+    assert rejected == ["builder.rejected item=7 count=1"]
+
+
+async def test_a_look_then_a_submit_of_the_same_script_repair_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looked = off()
+    monkeypatch.setattr(builder, "look", looked)
+    reasoning = ScriptedReasoning(
+        [Round([call("look", script=SIDE)]), Round([submit(script=SIDE)])]
+    )
+    admit = FakeAdmit([tiny()])
+
+    result = await build(reasoning, tmp_path, admit)
+
+    assert isinstance(result, Admitted)
+    [(script, _, _)] = admit.calls
+    assert script_text(script).split("\n")[1] == WIDENED
+    assert len(looked.asked) == 2
+    assert (result.repairs, result.rejections) == ([WIDEN], 0)
+    [look_reply] = replies(reasoning, 1)
+    assert look_reply.startswith(f"{REPAIRED_HEAD}\n{WIDEN}\n\n")
 
 
 async def test_the_previous_scene_reaches_the_prompt_and_admission(tmp_path: Path) -> None:

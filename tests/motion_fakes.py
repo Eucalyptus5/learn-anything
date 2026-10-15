@@ -450,6 +450,7 @@ class FakeLook:
         variant_ends: dict[str, list[LayoutReport]] | None = None,
         errors: list[str] | None = None,
         tables: dict[str, CustomTable] | None = None,
+        once: bool = False,
     ) -> None:
         self.ends = ends
         self.restore = ends if restore is None else restore
@@ -457,11 +458,13 @@ class FakeLook:
         self.variant_ends = variant_ends or {}
         self.errors = errors or []
         self.tables = tables or {}
+        self.once = once
         self.asked: list[LookSamples] = []
 
     async def __call__(
         self, scene: SceneData, *, samples: LookSamples, config: LookConfig
     ) -> LookResult:
+        variant_ends = {} if self.once and self.asked else self.variant_ends
         self.asked.append(samples)
         played = zip(self.ends, self.samples, strict=True)
         return LookResult(
@@ -472,7 +475,7 @@ class FakeLook:
             ],
             restore=[RestoreLook(n=n, show=show) for n, show in enumerate(self.restore, start=1)],
             variants=[
-                VariantLook(name=variant.name, ends=self.variant_ends.get(variant.name, self.ends))
+                VariantLook(name=variant.name, ends=variant_ends.get(variant.name, self.ends))
                 for variant in samples.variants
             ],
             errors=self.errors,
@@ -575,8 +578,11 @@ class ScriptedReasoning:
 
 
 class FakeAdmit:
-    def __init__(self, results: list[SceneData | Rejection]) -> None:
+    def __init__(
+        self, results: list[SceneData | Rejection], *, always: Rejection | None = None
+    ) -> None:
         self._results = list(results)
+        self._always = always
         self.calls: list[tuple[Script, list[str], SceneData | None]] = []
         self.configs: list[LookConfig] = []
         self.allowed: list[bool] = []
@@ -595,7 +601,7 @@ class FakeAdmit:
         self.calls.append((script, say, previous))
         self.configs.append(config)
         self.allowed.append(allow_custom)
-        return self._results.pop(0)
+        return self._always or self._results.pop(0)
 
 
 def tiny() -> SceneData:
