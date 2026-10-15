@@ -37,8 +37,9 @@ function overlaps(a, b) {
 }
 
 // A hung label sits centred unless that brings it within `room` of the anchor's hung end. A title
-// wider than its graph starts already pulled inside its region, so the edge is not read as a move.
-function spot(anchor, side, w, h, gap, hang, room, bound) {
+// that would overhang its region starts already pulled inside it, so the edge is not read as a move
+// and draws no leader.
+function spot({ anchor, side, w, h, hang, bound }, gap, room) {
   const middle = centre(anchor);
   if (side === "title") return { x: clamped(middle.x - w / 2, bound.x, w, bound.w), y: anchor.y };
   if (side === "right") return { x: anchor.x + anchor.w + gap, y: middle.y - h / 2 };
@@ -181,7 +182,7 @@ export function createLabelSolver({ theme }) {
     const placed = [];
     for (const item of items) {
       const { bound } = item;
-      const start = spot(item.anchor, item.side, item.w, item.h, step, item.hang, room, bound);
+      const start = spot(item, step, room);
       const blocks = obstacles
         .filter((obstacle) => !item.through.includes(obstacle.name))
         .map((obstacle) => obstacle.box);

@@ -25,6 +25,7 @@ const TANK = read("./fixtures/scenes/tank.json");
 const FRAME = 1000 / 30;
 const PAD = THEME.spacing[3];
 const ROUNDED = 1e-3;
+const CENTRED = 2e-3;
 const STAGE = THEME.boards.full.stage;
 const BOARD = THEME.boards.side;
 const SIZES = {
@@ -132,7 +133,7 @@ test("the camera is computed per endpoint and interpolated", () => {
   close(after.h, BOARD.side.h - 2 * PAD, ROUNDED);
   assert.deepEqual(boxes(last).ax, shown.ax);
   const label = last.labels.find((each) => each.owner === "g");
-  close(label.box.x + label.box.w / 2, after.x + after.w / 2, ROUNDED);
+  close(label.box.x + label.box.w / 2, after.x + after.w / 2, CENTRED);
   close(label.box.y, after.y, ROUNDED);
 });
 
