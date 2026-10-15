@@ -428,3 +428,46 @@ def test_every_extra_focus_goes_in_one_pass() -> None:
         "line 7: dropped t from highlight in step 2",
     ]
     assert clean(repaired.script)
+
+
+def test_a_defer_past_four_stages_is_not_made() -> None:
+    source = "\n".join([*BUSY_LINES[:8], "step 3: pop p then pulse p then pulse rule then pulse p"])
+    script = parsed(source)
+    repaired = repair_compiled(script, CATALOGUE, THEME)
+    assert repaired.script == script
+    assert repaired.repairs == []
+    assert any("step 2 brings in rule, fm" in error for error in errors(repaired.script))
+
+
+def test_a_highlight_whose_removal_empties_a_step_stays() -> None:
+    source = "\n".join(
+        [
+            *TANGENT_LINES[:5],
+            TANGENT_LINES[6],
+            "step 2: draw t then highlight f",
+            "step 3: highlight t",
+        ]
+    )
+    script = parsed(source)
+    repaired = repair_compiled(script, CATALOGUE, THEME)
+    assert repaired.script == script
+    assert repaired.repairs == []
+    assert any("step 3 ends with f, t all in focus" in error for error in errors(script))
+
+
+def test_a_kept_object_keeps_its_accent() -> None:
+    source = "\n".join(
+        [
+            TANGENT_LINES[0],
+            "keep s from previous",
+            *TANGENT_LINES[1:4],
+            "t = tangent of f at p0 color accent",
+            's = label "slope 4" on t color accent',
+            TANGENT_LINES[6],
+            "step 2: draw t then write s",
+        ]
+    )
+    script = parsed(source)
+    repaired = repair_compiled(script, CATALOGUE, THEME)
+    assert repaired.script == script
+    assert repaired.repairs == []

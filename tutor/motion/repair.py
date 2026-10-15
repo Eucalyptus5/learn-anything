@@ -36,8 +36,10 @@ _KEYWORDS = SETTING_KEYS | FLAGS | GRAMMAR_WORDS
 _NOT_NAMES = frozenset({"region", "role", "side"})
 _KEYWORD_WHY = "is a word the grammar reads as a keyword"
 _RESERVED_WHY = "names a region, a colour role, a function or a constant"
-_ATTACH_KEYS = ("on", "of", "at", "between", "from", "into")
-_STAGES_MAX = 4
+_CHAIN_KEYS = ("on", "of", "at", "between", "from", "into")
+_STAGES_MAX = next(
+    m.max_length for m in StepLine.model_fields["stages"].metadata if hasattr(m, "max_length")
+)
 
 
 class Repair(BaseModel):
@@ -57,9 +59,8 @@ class Repaired(BaseModel):
 
 
 Subject = tuple[str, int | str]
-Repairer = Callable[
-    [Script, SceneData | None, Subject, Catalogue, Theme], tuple[Script, list[Repair]] | None
-]
+Repairer = Callable[..., tuple[Script, list[Repair]] | None]
+Compiled = tuple[SceneData | None, list[tuple[Subject, Problem]]]
 
 
 def _fresh(base: str, taken: set[str], reserved: frozenset[str]) -> str:
@@ -228,9 +229,8 @@ def _renamed(script: Script, renames: dict[str, str], catalogue: Catalogue) -> S
 
 
 def _rename_reserved(
-    script: Script, scene: SceneData | None, subject: Subject, catalogue: Catalogue, theme: Theme
+    script: Script, scene: None, line: int, catalogue: Catalogue, theme: Theme
 ) -> tuple[Script, list[Repair]] | None:
-    _, line = subject
     kept = script.keep.names if script.keep else []
     found = [d for d in script.declarations if d.line == line]
     if not found or found[0].name in kept:
@@ -249,13 +249,12 @@ def _untouchable(script: Script, scene: SceneData) -> set[str]:
 
 def _attached(scene_object: SceneObject) -> set[str]:
     settings = scene_object.settings
-    return set().union(*(_named(settings[key]) for key in _ATTACH_KEYS if key in settings))
+    return set().union(*(_named(settings[key]) for key in _CHAIN_KEYS if key in settings))
 
 
 def _defer(
-    script: Script, scene: SceneData | None, subject: Subject, catalogue: Catalogue, theme: Theme
+    script: Script, scene: SceneData, n: int, catalogue: Catalogue, theme: Theme
 ) -> tuple[Script, list[Repair]] | None:
-    _, n = subject
     if n >= len(script.steps):
         return None
     facts = composition_facts(scene, catalogue, theme)
@@ -407,9 +406,8 @@ def _move(
 
 
 def _fold_or_move(
-    script: Script, scene: SceneData | None, subject: Subject, catalogue: Catalogue, theme: Theme
+    script: Script, scene: SceneData, region: str, catalogue: Catalogue, theme: Theme
 ) -> tuple[Script, list[Repair]] | None:
-    _, region = subject
     folded = _fold(script, scene, region, catalogue, theme)
     return folded or _move(script, scene, region, catalogue, theme)
 
@@ -430,9 +428,8 @@ def _drop_highlight(script: Script, name: str, n: int) -> tuple[int, int] | None
 
 
 def _unfocus(
-    script: Script, scene: SceneData | None, subject: Subject, catalogue: Catalogue, theme: Theme
+    script: Script, scene: SceneData, n: int, catalogue: Catalogue, theme: Theme
 ) -> tuple[Script, list[Repair]] | None:
-    _, n = subject
     focus = composition_facts(scene, catalogue, theme).focus[n - 1]
     untouchable = _untouchable(script, scene)
     repaired = script.model_copy(deep=True)
@@ -470,36 +467,35 @@ _REPAIRERS: dict[str, Repairer] = {
 }
 
 
-def _subject(
-    problem: Problem, scene: SceneData | None, facts: CompositionFacts | None, theme: Theme
-) -> Subject:
-    if facts is None or problem.code not in ("one_idea", "accent_focus", "crowded_region"):
+def _subject(problem: Problem, scene: SceneData, facts: CompositionFacts, theme: Theme) -> Subject:
+    if problem.code not in ("one_idea", "accent_focus", "crowded_region"):
         return problem.code, problem.line
     limits = theme.composition
     if problem.code == "crowded_region":
         lines = {o.name: o.line for o in scene.objects}
         limit = limits.objects_per_region
-        for region, names in facts.counted.items():
-            if len(names) > limit and lines[names[limit]] == problem.line:
-                return problem.code, region
-        return problem.code, problem.line
+        return problem.code, next(
+            region
+            for region, names in facts.counted.items()
+            if len(names) > limit and lines[names[limit]] == problem.line
+        )
     over, limit = (
         (facts.entering, limits.new_major_per_step)
         if problem.code == "one_idea"
         else (facts.focus, limits.accent_focus)
     )
-    for n, step in enumerate(scene.steps, start=1):
-        if len(over[n - 1]) > limit and step.stages[0][0].line == problem.line:
-            return problem.code, n
-    return problem.code, problem.line
-
-
-Compiled = tuple[SceneData | None, list[tuple[Subject, Problem]]]
+    return problem.code, next(
+        n
+        for n, step in enumerate(scene.steps, start=1)
+        if len(over[n - 1]) > limit and step.stages[0][0].line == problem.line
+    )
 
 
 def _compiled(script: Script, catalogue: Catalogue, theme: Theme) -> Compiled:
     scene, problems = compile_draft(script, catalogue, theme)
-    facts = composition_facts(scene, catalogue, theme) if scene else None
+    if scene is None:
+        return None, [((problem.code, problem.line), problem) for problem in problems]
+    facts = composition_facts(scene, catalogue, theme)
     return scene, [(_subject(problem, scene, facts, theme), problem) for problem in problems]
 
 
@@ -530,7 +526,7 @@ def _next(
         for subject, _ in sorted(found, key=lambda each: each[1].line):
             if subject in refused:
                 continue
-            made = repairer(script, scene, subject, catalogue, theme)
+            made = repairer(script, scene, subject[1], catalogue, theme)
             if made is None:
                 refused.add(subject)
                 continue
