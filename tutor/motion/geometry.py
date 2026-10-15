@@ -245,6 +245,11 @@ def _sample_problems(
     ]
     lines += [(name, pair) for name, pair in positions.segments.items() if name in shown]
     labels = [label for label in sample.labels if label.owner in shown]
+    t = g.tolerance
+    insets = [
+        Box(x=a.x + t, y=a.y + t, w=max(0.0, a.w - 2 * t), h=max(0.0, a.h - 2 * t))
+        for a in (label.box for label in labels)
+    ]
     for i, label in enumerate(labels):
         owner = label.owner
         region = shown[owner].region
@@ -270,9 +275,7 @@ def _sample_problems(
                     f"they need {g.label_gap:g}"
                 )
                 problems.append(_problem("label_overlap", line(owner), message))
-        a, t = label.box, g.tolerance
-        inner = Box(x=a.x + t, y=a.y + t, w=max(0.0, a.w - 2 * t), h=max(0.0, a.h - 2 * t))
-        crossed = dict.fromkeys(name for name, pair in lines if _crosses(*pair, inner))
+        crossed = dict.fromkeys(name for name, pair in lines if _crosses(*pair, insets[i]))
         for name in crossed:
             message = f"the label of {owner} sits on {name}'s line at {where}"
             problems.append(_problem("label_on_curve", line(owner), message))
@@ -284,13 +287,13 @@ def _sample_problems(
             )
             problems.append(_problem("label_detached", line(label.owner), message))
     for label in labels:
+        if not label.leader:
+            continue
         start, end = _leader(shown[label.owner].box, label.box)
         # A subject reaching into its label leaves a leader of no length, which draws nothing.
-        if not label.leader or start == end:
+        if start == end:
             continue
-        for other in labels:
-            a, t = other.box, g.tolerance
-            inner = Box(x=a.x + t, y=a.y + t, w=max(0.0, a.w - 2 * t), h=max(0.0, a.h - 2 * t))
+        for other, inner in zip(labels, insets, strict=True):
             if _crosses(start, end, inner):
                 message = (
                     f'the leader of {label.owner}\'s label "{label.text}" passes through '
