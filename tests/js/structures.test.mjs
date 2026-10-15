@@ -349,9 +349,13 @@ test("a graph's title keeps clear of every node and edge", () => {
   const report = settled(runtime, clock, 1);
   const [{ box: title }] = report.labels;
   const boxes = Object.values(nodes(report));
+  const graph = report.objects.find((object) => object.name === "g").box;
+  const scale = boxes[0].w / HEAD_NODES.home.w;
   for (const [node, box] of Object.entries(nodes(report))) {
-    const gap = box.y - (title.y + title.h);
-    assert.ok(gap >= TITLE_GAP - 1e-3, `the title sits ${gap} above ${node}`);
+    const band = box.y - graph.y;
+    const reserved = (title.h + TITLE_GAP) * scale;
+    assert.ok(band >= reserved - 1e-3, `${node} starts ${band} below the top, not ${reserved}`);
+    assert.ok(box.y - (title.y + title.h) > 0, `the title reaches ${node}`);
   }
   const gap = THEME.geometry.label_gap;
   const grown = { x: title.x - gap, y: title.y - gap, w: title.w + 2 * gap, h: title.h + 2 * gap };
@@ -364,6 +368,30 @@ test("a graph's title keeps clear of every node and edge", () => {
   const nearest = Math.min(...boxes.map((box) => separation(title, box)));
   const whole = separation(title, spanning(boxes));
   assert.ok(Math.abs(nearest - whole) <= 1e-6, `nearest node ${nearest}, the graph ${whole}`);
+});
+
+test("a crowded graph's title leaves its node names at the reported text size", () => {
+  const scene = structuredClone(TOWN.scene);
+  const g = scene.objects.find((object) => object.name === "g").settings;
+  g.nodes.items.push({ index: null, kind: "ref", name: "pool" });
+  g.edges.items.push(edge(["gym", "pool"]));
+  const { clock, surface, runtime } = mount(scene);
+  const report = settled(runtime, clock, 1);
+  assert.ok(report.regions[0].crowding > 1, JSON.stringify(report.regions));
+  assert.ok(report.smallest_text < THEME.text.body, `${report.smallest_text}`);
+  const glyphs = [...surface.records]
+    .filter(([id]) => id.startsWith("g:text:"))
+    .map(([, record]) => record);
+  assert.ok(glyphs.length > 0);
+  for (const record of glyphs) {
+    const size = record.scale * 1000;
+    assert.ok(Math.abs(size - report.smallest_text) <= 1e-3, `${size} ${report.smallest_text}`);
+  }
+  const [{ box: title }] = report.labels;
+  for (const [node, box] of Object.entries(nodes(report))) {
+    assert.ok(box.y - (title.y + title.h) > 0, `the title reaches ${node}`);
+    assert.ok(!overlapping(title, box), node);
+  }
 });
 
 test("a graph without a caption keeps its layout", () => {

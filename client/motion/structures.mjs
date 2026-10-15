@@ -146,12 +146,12 @@ const graph = {
     if (laid === null) return failed(object);
     const { box, theme } = ctx;
     const name = object.name;
-    // The title is lettered at full size even when crowding shrinks the box, so its band is taken
-    // whole and only the nodes scale.
-    const room = box.h - laid.band;
-    const scale = Math.min(box.w / laid.width, room / laid.height);
+    // The nodes scale by the box's own factor against what measure reported, so their names draw at
+    // the text size the layout and camera report.
+    const tall = laid.height + laid.band;
+    const scale = Math.min(box.w / Math.max(laid.width, laid.title), box.h / tall);
     const left = box.x + (box.w - laid.width * scale) / 2;
-    const top = box.y + laid.band + (room - laid.height * scale) / 2;
+    const top = box.y + laid.band * scale + (box.h - tall * scale) / 2;
     const at = ([x, y]) => [left + x * scale, top + y * scale];
     const centres = new Map(
       laid.nodes.map((node) => [node.name, { at: at([node.x, node.y]), r: laid.r * scale }]),
