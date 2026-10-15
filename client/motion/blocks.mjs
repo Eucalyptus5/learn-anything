@@ -1,4 +1,5 @@
 import { DESCENT } from "./descent.mjs";
+import { TITLES } from "./labels.mjs";
 import { PIECES } from "./piece.mjs";
 import { radius } from "./primitives.mjs";
 import { STRUCTURES } from "./structures.mjs";
@@ -183,7 +184,10 @@ export function drawLabels({ objects, labels, subjects, values, kit, blocks }) {
       : labels.find(own);
     if (label === undefined) continue;
     const value = { text: label.text };
-    const drawing = marked ? object : { ...object, kind: "label", settings: { value } };
+    const settings = Object.hasOwn(TITLES, object.kind)
+      ? { value, color: { name: TITLES[object.kind] } }
+      : { value };
+    const drawing = marked ? object : { ...object, kind: "label", settings };
     const ctx = { ...kit, values, env: {}, box: label.box, boxes, objects: new Map() };
     const drawn = blocks.label.draw(drawing, ctx);
     if (Object.hasOwn(drawn, "error")) return drawn;

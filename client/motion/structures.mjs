@@ -80,6 +80,9 @@ function laidGraph(object, ctx) {
   const size = theme.text.body;
   const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: name })]));
   if ([...texts.values()].some((result) => Object.hasOwn(result, "error"))) return null;
+  const titled = Object.hasOwn(object.settings, "label");
+  const title = titled ? ctx.glyphs.get({ label: object.settings.label.text }) : null;
+  if (titled && Object.hasOwn(title, "error")) return null;
   const widest = (key) => Math.max(...[...texts.values()].map((result) => result[key]));
   const [rise, fall] = [widest("height"), widest("depth")];
   const across = (Math.hypot(widest("width"), rise + fall) * size) / EM;
@@ -102,6 +105,8 @@ function laidGraph(object, ctx) {
   return {
     width,
     height,
+    title: titled ? (title.width * size) / EM : 0,
+    band: titled ? ((title.height + title.depth) * size) / EM + theme.spacing[3] : 0,
     r: d / 2,
     drop: ((rise - fall) * size) / EM / 2,
     nodes: names.map((name) => {
@@ -133,16 +138,20 @@ const graph = {
   measure(object, ctx) {
     const laid = graphLayout(object, ctx);
     const texts = [ctx.theme.text.body];
-    return laid === null ? { w: 0, h: 0, texts } : { w: laid.width, h: laid.height, texts };
+    if (laid === null) return { w: 0, h: 0, texts };
+    return { w: Math.max(laid.width, laid.title), h: laid.height + laid.band, texts };
   },
   draw(object, ctx) {
     const laid = graphLayout(object, ctx);
     if (laid === null) return failed(object);
     const { box, theme } = ctx;
     const name = object.name;
-    const scale = Math.min(box.w / laid.width, box.h / laid.height);
+    // The title is lettered at full size even when crowding shrinks the box, so its band is taken
+    // whole and only the nodes scale.
+    const room = box.h - laid.band;
+    const scale = Math.min(box.w / laid.width, room / laid.height);
     const left = box.x + (box.w - laid.width * scale) / 2;
-    const top = box.y + (box.h - laid.height * scale) / 2;
+    const top = box.y + laid.band + (room - laid.height * scale) / 2;
     const at = ([x, y]) => [left + x * scale, top + y * scale];
     const centres = new Map(
       laid.nodes.map((node) => [node.name, { at: at([node.x, node.y]), r: laid.r * scale }]),
@@ -216,7 +225,7 @@ function laidQueue(object, ctx) {
   const names = [...new Set(ctx.traces[`${object.name}.items`].flat())];
   const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: name })]));
   if ([...texts.values()].some((result) => Object.hasOwn(result, "error"))) return null;
-  const widest = (key) => Math.max(0, ...[...texts.values()].map((result) => result[key]));
+  const widest = (key) => Math.max(0,...[...texts.values()].map((result) => result[key]));
   // The heaviest width leaves room for half of a highlight's heavier stroke on each side.
   const around = 2 * theme.spacing[1] + Math.max(...Object.values(theme.widths));
   const h = ((widest("height") + widest("depth")) * size) / EM + around;

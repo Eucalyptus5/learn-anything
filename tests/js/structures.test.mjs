@@ -275,21 +275,101 @@ function inside(box, area) {
   );
 }
 
-test("a graph's caption is centred on the graph and clear of its nodes", () => {
-  const { clock, runtime } = mount(structuredClone(TOWN.scene));
-  const report = settled(runtime, clock, 1);
-  const [caption] = report.labels;
-  assert.equal(caption.text, TOWN.expected.caption);
-  const graph = report.objects.find((object) => object.name === "g");
-  const off = centreX(caption.box) - centreX(graph.box);
-  assert.ok(Math.abs(off) <= 1, `the caption sits ${off} off the graph's centre`);
-  for (const [node, box] of Object.entries(nodes(report))) {
-    const gap = caption.box.y - (box.y + box.h);
-    assert.ok(gap >= THEME.spacing[3] - 1e-6, `the caption sits ${gap} below ${node}`);
+const TITLE_GAP = THEME.spacing[3];
+const HEAD_NODES = {
+  home: { x: 745.707, y: 136.83, w: 108.585, h: 108.585 },
+  shop: { x: 745.707, y: 309.415, w: 108.585, h: 108.585 },
+  park: { x: 820, y: 482, w: 108.585, h: 108.585 },
+  school: { x: 671.415, y: 482, w: 108.585, h: 108.585 },
+  gym: { x: 671.415, y: 654.585, w: 108.585, h: 108.585 },
+};
+
+function separation(a, b) {
+  const dx = Math.max(0, b.x - (a.x + a.w), a.x - (b.x + b.w));
+  const dy = Math.max(0, b.y - (a.y + a.h), a.y - (b.y + b.h));
+  return Math.hypot(dx, dy);
+}
+
+function spanning(boxes) {
+  const x = Math.min(...boxes.map((box) => box.x));
+  const y = Math.min(...boxes.map((box) => box.y));
+  const w = Math.max(...boxes.map((box) => box.x + box.w)) - x;
+  const h = Math.max(...boxes.map((box) => box.y + box.h)) - y;
+  return { x, y, w, h };
+}
+
+function crosses([a, b], box) {
+  let [low, high] = [0, 1];
+  const d = [b[0] - a[0], b[1] - a[1]];
+  const sides = [
+    [-d[0], a[0] - box.x],
+    [d[0], box.x + box.w - a[0]],
+    [-d[1], a[1] - box.y],
+    [d[1], box.y + box.h - a[1]],
+  ];
+  for (const [p, q] of sides) {
+    if (p === 0 && q < 0) return false;
+    if (p < 0) low = Math.max(low, q / p);
+    if (p > 0) high = Math.min(high, q / p);
   }
-  assert.equal(caption.leader, false);
-  const region = report.regions.find((each) => each.name === graph.region).box;
-  assert.ok(inside(caption.box, region), JSON.stringify([caption.box, region]));
+  return low < high;
+}
+
+test("a graph's caption is a title at the top-left of the graph", () => {
+  const { clock, surface, runtime } = mount(structuredClone(TOWN.scene));
+  const steps = TOWN.scene.steps.length;
+  const reports = [];
+  for (let n = 1; n <= steps; n += 1) reports.push(settled(runtime, clock, n));
+  reports.push(shown(runtime, clock, 1));
+  for (const report of reports) {
+    assert.equal(report.labels.length, 1);
+    const [title] = report.labels;
+    assert.equal(title.text, TOWN.expected.caption);
+    const graph = report.objects.find((object) => object.name === "g");
+    assert.ok(Math.abs(title.box.x - graph.box.x) <= 1e-6, JSON.stringify([title.box, graph.box]));
+    assert.ok(Math.abs(title.box.y - graph.box.y) <= 1e-6, JSON.stringify([title.box, graph.box]));
+    for (const [node, box] of Object.entries(nodes(report))) {
+      assert.ok(title.box.y + title.box.h <= box.y, `the title reaches below the top of ${node}`);
+    }
+    assert.equal(title.leader, false);
+    assert.equal(title.moved, 0);
+    const region = report.regions.find((each) => each.name === graph.region).box;
+    assert.ok(inside(title.box, region), JSON.stringify([title.box, region]));
+    const glyphs = [...surface.records].filter(([id]) => id.startsWith("g:label:"));
+    assert.ok(glyphs.length > 0);
+    for (const [id, record] of glyphs) assert.equal(record.role, "muted", id);
+  }
+});
+
+test("a graph's title keeps clear of every node and edge", () => {
+  const { clock, surface, runtime } = mount(structuredClone(TOWN.scene));
+  const report = settled(runtime, clock, 1);
+  const [{ box: title }] = report.labels;
+  const boxes = Object.values(nodes(report));
+  for (const [node, box] of Object.entries(nodes(report))) {
+    const gap = box.y - (title.y + title.h);
+    assert.ok(gap >= TITLE_GAP - 1e-3, `the title sits ${gap} above ${node}`);
+  }
+  const gap = THEME.geometry.label_gap;
+  const grown = { x: title.x - gap, y: title.y - gap, w: title.w + 2 * gap, h: title.h + 2 * gap };
+  for (const [id, record] of surface.records) {
+    if (!id.startsWith("g:edge:")) continue;
+    for (const [i, point] of record.points.slice(1).entries()) {
+      assert.ok(!crosses([record.points[i], point], grown), `${id} crosses the title`);
+    }
+  }
+  const nearest = Math.min(...boxes.map((box) => separation(title, box)));
+  const whole = separation(title, spanning(boxes));
+  assert.ok(Math.abs(nearest - whole) <= 1e-6, `nearest node ${nearest}, the graph ${whole}`);
+});
+
+test("a graph without a caption keeps its layout", () => {
+  const scene = structuredClone(TOWN.scene);
+  delete scene.objects.find((object) => object.name === "g").settings.label;
+  const { clock, runtime } = mount(scene);
+  const report = settled(runtime, clock, 1);
+  assert.deepEqual(report.labels, []);
+  assert.deepEqual(nodes(report), HEAD_NODES);
 });
 
 test("a container's caption still starts one spacing step below it", () => {
