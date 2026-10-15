@@ -29,7 +29,7 @@ from tests.motion_fakes import (
 )
 from tests.test_admit import AX, ENDS, LIVE, REFUSED, SEEN, F, crowded, dot, stage, wide
 from tests.test_check import CUSTOM_SCENE
-from tests.test_repair import BUSY, SIDE, TANGENT
+from tests.test_repair import BUSY, OVER, SIDE, TANGENT
 from tutor.config import Settings
 from tutor.lesson import BuiltScene
 from tutor.motion import builder
@@ -197,13 +197,23 @@ def test_the_rules_end_with_the_repair_rule() -> None:
         "- The library repairs some refusals itself and lists each repair at the top of a reply: "
         "a second major object in a step moves to the next step, a crowded region folds a label "
         "into its owner or moves an object to another region, extra focus is dropped, a keyword "
-        "or reserved name is renamed, and axes widen to hold every value a live dial reaches. "
+        "or reserved name is renamed, a step over 4 groups has groups joined to play together, "
+        "and axes widen to hold every value a live dial reaches. "
         "Keep a live dial's range as the brief asks; never narrow it to fit."
     )
     assert REPAIRED_HEAD == (
         "The library repaired your script; check, look and submit repeat these repairs on the "
         "same script, and an admitted scene keeps them:"
     )
+
+
+def test_the_repair_rule_names_the_group_repair() -> None:
+    assert " a step over 4 groups has groups joined to play together," in REPAIR_RULE
+    assert (
+        "a keyword or reserved name is renamed, a step over 4 groups has groups joined to play "
+        "together, and axes widen"
+    ) in " ".join(REPAIR_RULE.split())
+    assert RULES.endswith(REPAIR_RULE)
 
 
 def test_the_rules_say_to_submit_once_look_passes_a_finished_scene() -> None:
@@ -272,6 +282,10 @@ DEFER = (
     "line 8: moved write fm from step 2 to the end of step 3, so step 2 brings in one major object"
 )
 RENAME = "line 6: renamed rate to rate_1, since rate is a word the grammar reads as a keyword"
+GROUP = (
+    "line 5: regrouped step 2 from 5 groups to 4, since a step holds at most 4 groups of at most "
+    "8 motions; motions joined by ; play together"
+)
 WIDEN = "line 2: widened ax x from 0..2.5 to -3..2.5 to hold every value of lr"
 WIDENED = "ax = axes x -3..2.5 y 0..5 in stage"
 PAST = Cause(code="off_axes", step=3, axes="ax", dial="lr", value=1.0, reach={"x": (-2.0, 1.6)})
@@ -304,6 +318,32 @@ async def test_a_draft_that_fails_after_its_rename_reports_its_own_errors() -> N
 
     assert reply == "\n".join(error.render() for error in errors)
     assert "rate is a word the grammar reads as a keyword" in reply
+
+
+async def test_check_regroups_an_over_cap_step_and_says_so() -> None:
+    reply = await answer_check(ScriptArgs(script=OVER), CATALOGUE, THEME)
+
+    head, group, blank, clean, *_ = reply.split("\n")
+    assert (head, group, blank) == (REPAIRED_HEAD, GROUP, "")
+    assert clean.startswith("clean: 3 steps")
+    assert reply.endswith(CLEAN_NEXT)
+
+
+async def test_an_over_cap_step_beside_a_parse_error_reports_the_model_text() -> None:
+    text = OVER.replace("items [A] in right", "items [A in right")
+    errors = parse_script(text)
+    assert isinstance(errors, list)
+
+    reply = await answer_check(ScriptArgs(script=text), CATALOGUE, THEME)
+
+    assert REPAIRED_HEAD not in reply
+    assert reply == "\n".join(error.render() for error in errors)
+    lines = reply.split("\n")
+    assert lines[0].startswith("line 3, ")
+    assert lines[1].startswith(
+        "line 5, column 1: step 2 holds 5 groups joined by then; a step holds at most 4, so join "
+        "motions that can play together with ;"
+    )
 
 
 async def test_check_runs_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -892,6 +932,18 @@ async def test_each_repaired_call_logs_one_repaired_line(
     assert logged[0].startswith("builder.tool round=1 tool=check ms=")
     assert logged[1] == "builder.repaired round=1 tool=check kinds=defer"
     assert logged[2].startswith("builder.tool round=2 tool=submit ms=")
+
+
+async def test_a_regrouped_check_logs_the_group_kind(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    reasoning = ScriptedReasoning([Round([call("check", script=OVER)]), Round([submit()])])
+
+    with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
+        await build(reasoning, tmp_path, FakeAdmit([tiny()]))
+
+    logged = [m for m in messages(caplog) if m.startswith("builder.repaired ")]
+    assert logged == ["builder.repaired round=1 tool=check kinds=group"]
 
 
 async def test_a_submit_admitted_after_repairs_keeps_the_repaired_script(tmp_path: Path) -> None:

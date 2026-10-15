@@ -1,6 +1,6 @@
 import pytest
 
-from tests.motion_fakes import TINY
+from tests.motion_fakes import DESCENT, TINY
 from tutor.motion.admit import Cause
 from tutor.motion.catalogue import CATALOGUE
 from tutor.motion.check import compile_draft, compile_scene
@@ -9,6 +9,7 @@ from tutor.motion.repair import (
     _REPAIRERS,
     Repair,
     Repaired,
+    group_stages,
     rename_keywords,
     repair_compiled,
     repair_layout,
@@ -65,6 +66,16 @@ m = math "y = x^2" in stage
 step 1: draw ax; draw f
 step 2: pop p1; pop p2; pop p3; pop p4; pop p5; pop p6
 step 3: write m"""
+
+
+OVER = """board compare
+g = graph nodes [A, B, C, D] edges [(A, B), (A, C), (B, D), (C, D)] in left
+q = queue items [A] in right
+step 1: draw g; draw q then visit g, A
+step 2: dequeue q then enqueue q, B then enqueue q, C then visit g, B then visit g, C
+step 3: dequeue q then visit g, D; enqueue q, D"""
+
+OVER_LINES = OVER.split("\n")
 
 
 def parsed(text: str) -> Script:
@@ -252,6 +263,72 @@ def test_a_role_word_stays_a_role_after_a_reserved_rename() -> None:
         'accent_1 = label "slope 4" on t color accent'
     )
     assert errors(repaired.script) == []
+
+
+def pops(*sizes: int) -> str:
+    names = iter(range(1, sum(sizes) + 1))
+    groups = ["; ".join(f"pop p{next(names)}" for _ in range(size)) for size in sizes]
+    return "step 2: " + " then ".join(groups)
+
+
+def test_an_over_cap_step_is_joined_to_four_groups() -> None:
+    text, repairs = group_stages(OVER)
+    lines = text.split("\n")
+    assert lines[4] == (
+        "step 2: dequeue q; enqueue q, B then enqueue q, C then visit g, B then visit g, C"
+    )
+    assert lines[:4] + lines[5:] == OVER_LINES[:4] + OVER_LINES[5:]
+    assert repairs == [
+        Repair(
+            kind="group",
+            line=5,
+            text="line 5: regrouped step 2 from 5 groups to 4, since a step holds at most 4 "
+            "groups of at most 8 motions; motions joined by ; play together",
+        )
+    ]
+    _, problems = compile_scene(parsed(text), CATALOGUE, THEME)
+    assert [problem for problem in problems if problem.severity == "error"] == []
+
+
+def test_eight_one_motion_groups_join_in_pairs() -> None:
+    text, repairs = group_stages(pops(1, 1, 1, 1, 1, 1, 1, 1))
+    assert (
+        text == "step 2: pop p1; pop p2 then pop p3; pop p4 then pop p5; pop p6 then pop p7; pop p8"
+    )
+    assert [repair.kind for repair in repairs] == ["group"]
+
+
+def test_the_smallest_adjacent_pair_joins_first() -> None:
+    text, repairs = group_stages(pops(3, 1, 2, 1, 1))
+    assert text == pops(3, 1, 2, 2)
+    assert repairs[0].text.startswith("line 1: regrouped step 2 from 5 groups to 4,")
+
+
+def test_a_group_over_eight_motions_is_split() -> None:
+    text, repairs = group_stages(pops(9))
+    assert text == pops(8, 1)
+    assert text.endswith("pop p8 then pop p9")
+    assert repairs[0].text.startswith("line 1: regrouped step 2 from 1 groups to 2,")
+
+
+def test_a_step_that_cannot_fit_is_left_as_written() -> None:
+    source = pops(8, 8, 8, 8, 8)
+    assert group_stages(source) == (source, [])
+
+
+def test_a_step_naming_a_pattern_instance_is_left() -> None:
+    source = DESCENT.replace(
+        "step 3: descend d over clause",
+        "step 3: write m then descend d over clause then draw ax then draw f then write m",
+    )
+    created = source.replace("descend d over clause", "pop d_k")
+    assert source != DESCENT
+    assert group_stages(source) == (source, [])
+    assert group_stages(created) == (created, [])
+
+
+def test_a_script_within_the_caps_is_left_alone() -> None:
+    assert group_stages(TINY) == (TINY, [])
 
 
 def test_an_extra_major_object_moves_to_the_next_step() -> None:

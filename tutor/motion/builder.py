@@ -36,6 +36,7 @@ from tutor.motion.repair import (
     REPAIR_LOOKS_MAX,
     Repair,
     Repaired,
+    group_stages,
     rename_keywords,
     repair_compiled,
     repair_layout,
@@ -79,8 +80,9 @@ REPAIRED_HEAD = (
 REPAIR_RULE = """- The library repairs some refusals itself and lists each repair at the top of a
   reply: a second major object in a step moves to the next step, a crowded region folds a label
   into its owner or moves an object to another region, extra focus is dropped, a keyword or
-  reserved name is renamed, and axes widen to hold every value a live dial reaches. Keep a live
-  dial's range as the brief asks; never narrow it to fit."""
+  reserved name is renamed, a step over 4 groups has groups joined to play together, and axes
+  widen to hold every value a live dial reaches. Keep a live dial's range as the brief asks;
+  never narrow it to fit."""
 
 RULES = f"""You compose one scene of a spoken lesson as a script in the line language below, plus
 its say lines. The scene is built from typed blocks, motions and patterns from the catalogue;
@@ -197,12 +199,14 @@ def prompt_hash() -> str:
 
 def _repaired(text: str, catalogue: Catalogue, theme: Theme) -> Repaired | list[LineError]:
     renamed, renames = rename_keywords(text, catalogue)
-    parsed = parse_script(renamed)
-    if isinstance(parsed, list) and renames:
-        parsed, renames = parse_script(text), []
+    grouped, groups = group_stages(renamed)
+    done = renames + groups
+    parsed = parse_script(grouped)
+    if isinstance(parsed, list) and done:
+        parsed, done = parse_script(text), []
     if isinstance(parsed, list):
         return parsed
-    return repair_compiled(parsed, catalogue, theme, renames)
+    return repair_compiled(parsed, catalogue, theme, done)
 
 
 async def _prepared(

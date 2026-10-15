@@ -1,6 +1,6 @@
 import math
 from collections.abc import Callable
-from itertools import count, takewhile
+from itertools import count, pairwise, takewhile
 from typing import Literal
 
 from lark import Token
@@ -13,6 +13,7 @@ from tutor.motion.check import _reserved, compile_draft
 from tutor.motion.composition import CompositionFacts, _named, _shown, composition_facts
 from tutor.motion.expr import _children, expr_text, parse_expr
 from tutor.motion.language import (
+    _GROUP_MOTIONS_MAX,
     FLAGS,
     GRAMMAR_WORDS,
     PARSER,
@@ -39,7 +40,7 @@ from tutor.motion.schema import (
 )
 from tutor.motion.theme import THEME, Theme
 
-RepairKind = Literal["rename", "defer", "fold", "move", "unfocus", "widen"]
+RepairKind = Literal["rename", "defer", "fold", "move", "unfocus", "widen", "group"]
 REPAIRS_MAX = 6
 REPAIR_LOOKS_MAX = 2
 WIDENINGS_MAX = 2
@@ -197,6 +198,90 @@ def rename_keywords(text: str, catalogue: Catalogue) -> tuple[str, list[Repair]]
             start, end = token.start_pos + shift, token.end_pos + shift
             line = line[:start] + new + line[end:]
         edited.append(line)
+    return "\n".join(edited), repairs
+
+
+def _motions(tokens: list[Token]) -> tuple[list[tuple[int, int]], list[str]] | None:
+    if len(tokens) < 4 or tokens[0] != "step" or tokens[2] != ":":
+        return None
+    motions, joins, start, depth = [], [], 3, 0
+    for i, token in enumerate(tokens[3:], start=3):
+        if token in ("(", "["):
+            depth += 1
+        elif token in (")", "]"):
+            depth -= 1
+        elif token in (";", "then") and not depth:
+            if i == start:
+                return None
+            motions.append((start, i - 1))
+            joins.append(token.value)
+            start = i + 1
+    if start == len(tokens):
+        return None
+    motions.append((start, len(tokens) - 1))
+    return motions, joins
+
+
+def _regrouped(sizes: list[int]) -> list[int] | None:
+    groups = [
+        min(_GROUP_MOTIONS_MAX, size - k)
+        for size in sizes
+        for k in range(0, size, _GROUP_MOTIONS_MAX)
+    ]
+    while len(groups) > _STAGES_MAX:
+        pairs = [
+            (a + b, k) for k, (a, b) in enumerate(pairwise(groups)) if a + b <= _GROUP_MOTIONS_MAX
+        ]
+        if not pairs:
+            return None
+        _, k = min(pairs)
+        groups[k : k + 2] = [groups[k] + groups[k + 1]]
+    return groups
+
+
+def group_stages(text: str) -> tuple[str, list[Repair]]:
+    lines = text.split("\n")
+    lexed = [_lexed(line) for line in lines]
+    made = tuple(
+        tokens[tokens.index("as") + 1].value
+        for tokens in lexed
+        if tokens and tokens[0] == "use" and "as" in tokens[:-1]
+    )
+    prefixes = tuple(f"{name}_" for name in made)
+    edited, repairs = [], []
+    for number, (line, tokens) in enumerate(zip(lines, lexed, strict=True), start=1):
+        found = _motions(tokens)
+        if found is None:
+            edited.append(line)
+            continue
+        motions, joins = found
+        sizes = [1]
+        for join in joins:
+            if join == "then":
+                sizes.append(1)
+            else:
+                sizes[-1] += 1
+        within = len(sizes) <= _STAGES_MAX and max(sizes) <= _GROUP_MOTIONS_MAX
+        named = any(token in made or token.startswith(prefixes) for token in tokens[3:])
+        groups = None if within or named else _regrouped(sizes)
+        if groups is None:
+            edited.append(line)
+            continue
+        wanted = [join for size in groups for join in [";"] * (size - 1) + ["then"]][:-1]
+        shift = len(line) - len(line.lstrip())
+        for k in reversed(range(len(joins))):
+            if joins[k] != wanted[k]:
+                start = tokens[motions[k][1]].end_pos + shift
+                end = tokens[motions[k + 1][0]].start_pos + shift
+                line = line[:start] + ("; " if wanted[k] == ";" else " then ") + line[end:]
+        edited.append(line)
+        n = tokens[1].value
+        why = (
+            f"line {number}: regrouped step {n} from {len(sizes)} groups to {len(groups)}, since "
+            f"a step holds at most {_STAGES_MAX} groups of at most {_GROUP_MOTIONS_MAX} motions; "
+            "motions joined by ; play together"
+        )
+        repairs.append(Repair(kind="group", line=number, text=why))
     return "\n".join(edited), repairs
 
 
