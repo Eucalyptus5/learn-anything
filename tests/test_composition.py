@@ -1,6 +1,7 @@
-from tests.motion_fakes import AX_BOX, CARDS, TINY, box, report
-from tutor.motion.check import compile_scene
-from tutor.motion.composition import layout_composition_problems
+from tests.motion_fakes import AX_BOX, CARDS, FACTS, TINY, box, report
+from tutor.motion.catalogue import CATALOGUE
+from tutor.motion.check import compile_draft, compile_scene
+from tutor.motion.composition import composition_facts, layout_composition_problems
 from tutor.motion.language import parse_script
 from tutor.motion.report import LabelReport
 from tutor.motion.schema import SceneData, Script
@@ -103,8 +104,22 @@ def test_a_label_set_on_a_hidden_subject_warns_and_a_point_on_one_does_not() -> 
     assert "subject_hidden" not in point["warning"]
 
 
-def test_a_live_dial_nothing_reads_warns() -> None:
-    assert "unused_live" in codes("lr = dial 0.3 range 0.1..0.9 live", FIRST)["warning"]
+def test_a_live_dial_nothing_reads_is_an_error() -> None:
+    found = codes("lr = dial 0.3 range 0.1..0.9 live", FIRST)
+    assert "unused_live" in found["error"]
+    assert "unused_live" not in found["warning"]
+
+
+def test_composition_facts_name_what_each_rule_counts() -> None:
+    script = parse_script(FACTS)
+    assert isinstance(script, Script), script
+    scene, problems = compile_draft(script, CATALOGUE, THEME)
+    assert scene is not None, problems
+    facts = composition_facts(scene, CATALOGUE, THEME)
+    assert facts.entering == [["f", "g"], ["m"]]
+    assert facts.focus == [["f"], ["f", "g"]]
+    assert facts.counted == {"stage": ["ax", "f", "g"], "side": ["m"]}
+    assert facts.unread == ["lr"]
 
 
 def test_a_busy_step_warns() -> None:

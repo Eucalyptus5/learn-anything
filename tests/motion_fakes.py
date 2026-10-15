@@ -352,6 +352,16 @@ step 2: visit g, a; dequeue q then enqueue q, b; enqueue q, c
 step 3: visit g, b; dequeue q then enqueue q, d"""
 
 
+FACTS = """board side
+ax = axes x -3..3 y 0..9 in stage
+f = plot "x^2" on ax color accent
+g = plot "x + 1" on ax
+m = math "y = x^2" in side
+lr = dial 0.5 range 0..1 live
+step 1: draw ax; draw f; draw g
+step 2: write m then highlight g"""
+
+
 TINY = """ax = axes x -3..3 y 0..9
 f = plot "x^2" on ax
 p = point on f at 1.5 label "start"

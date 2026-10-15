@@ -53,6 +53,42 @@
     "name": "n",
     "owner": null,
     "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "c.drawn",
+    "owner": "c",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "c.opacity",
+    "owner": "c",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "c.highlight",
+    "owner": "c",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "c.zoom",
+    "owner": "c",
+    "value": 0.0
    }
   ],
   "experimental": false,
@@ -89,6 +125,34 @@
       "kind": "list"
      }
     }
+   },
+   {
+    "kind": "containers",
+    "line": 3,
+    "major": true,
+    "name": "c",
+    "pattern": null,
+    "props": [
+     "c.drawn",
+     "c.opacity",
+     "c.highlight",
+     "c.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "capacity": {
+      "kind": "number",
+      "value": 40.0
+     },
+     "level": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "id": "n",
+       "kind": "name"
+      }
+     }
+    }
    }
   ],
   "regions": [
@@ -96,6 +160,10 @@
   ],
   "snapshots": [
    {
+    "c.drawn": 0.0,
+    "c.highlight": 0.0,
+    "c.opacity": 1.0,
+    "c.zoom": 0.0,
     "n": 1.0,
     "q.drawn": 0.0,
     "q.highlight": 0.0,
@@ -106,6 +174,10 @@
     "q.opacity": 1.0
    },
    {
+    "c.drawn": 0.0,
+    "c.highlight": 0.0,
+    "c.opacity": 1.0,
+    "c.zoom": 0.0,
     "n": 1.0,
     "q.drawn": 1.0,
     "q.highlight": 0.0,
@@ -127,7 +199,7 @@
        "family": "enter",
        "fit": "theme",
        "flourish": false,
-       "line": 3,
+       "line": 4,
        "moves": [
         {
          "dial": "q.drawn",

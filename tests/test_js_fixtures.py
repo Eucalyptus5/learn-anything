@@ -31,7 +31,7 @@ step 3: dequeue q
 step 4: enqueue q, a
 """,
     "stages": """ax = axes x 0..4 y 0..4
-lr = dial 0.1 range 0..1 live
+lr = dial 0.1 range 0..1
 step 1: draw ax then turn lr to 0.4
 """,
     "squares": """eq = math "a^2 + b^2 = c^2"
@@ -173,6 +173,7 @@ step 3: turn a to 1.5
 """,
     "crowd": """q = queue items [a, b]
 n = dial 1 range 1..40 live
+c = containers capacity 40 level n
 step 1: draw q
 """,
     "centre": """board strip

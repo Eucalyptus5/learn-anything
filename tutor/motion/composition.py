@@ -1,5 +1,6 @@
 import math
-from collections import Counter
+
+from pydantic import BaseModel
 
 from tutor.motion.catalogue import Catalogue, cut
 from tutor.motion.expr import names
@@ -20,6 +21,13 @@ from tutor.motion.theme import Composition, Theme
 
 _SHOWN = ("drawn", "opacity")
 _MESSAGE_MAX = 220
+
+
+class CompositionFacts(BaseModel):
+    entering: list[list[str]]
+    focus: list[list[str]]
+    counted: dict[str, list[str]]
+    unread: list[str]
 
 
 def _problem(severity: str, code: str, line: int, message: str) -> Problem:
@@ -76,9 +84,36 @@ def _accent(scene_object: SceneObject) -> bool:
     return isinstance(color, Ref) and color.name == "accent"
 
 
-def _object_problems(scene: SceneData, catalogue: Catalogue, limits: Composition) -> list[Problem]:
+def _shown(scene: SceneData) -> list[set[str]]:
+    return [{o.name for o in scene.objects if _visible(o, s)} for s in scene.snapshots]
+
+
+def _facts(scene: SceneData, reads: dict[str, set[str]], shown: list[set[str]]) -> CompositionFacts:
+    entering, focus = [], []
+    for n in range(1, len(scene.steps) + 1):
+        after = scene.snapshots[n]
+        objects = [o for o in scene.objects if o.name in shown[n]]
+        entering.append([o.name for o in objects if o.major and o.name not in shown[n - 1]])
+        focus.append(
+            [o.name for o in objects if after.get(f"{o.name}.highlight", 0) > 0 or _accent(o)]
+        )
+    counted: dict[str, list[str]] = {}
+    for scene_object in scene.objects:
+        if _shown_props(scene_object):
+            counted.setdefault(scene_object.region, []).append(scene_object.name)
+    read = set().union(*reads.values())
+    unread = [dial.name for dial in scene.dials if dial.live and dial.name not in read]
+    return CompositionFacts(entering=entering, focus=focus, counted=counted, unread=unread)
+
+
+def composition_facts(scene: SceneData, catalogue: Catalogue, theme: Theme) -> CompositionFacts:
+    return _facts(scene, _reads(scene), _shown(scene))
+
+
+def _object_problems(
+    scene: SceneData, catalogue: Catalogue, limits: Composition, counted: dict[str, list[str]]
+) -> list[Problem]:
     problems = []
-    crowd: Counter[str] = Counter()
     for scene_object in scene.objects:
         name, line = scene_object.name, scene_object.line
         for text in _labels(scene_object, catalogue):
@@ -90,10 +125,8 @@ def _object_problems(scene: SceneData, catalogue: Catalogue, limits: Composition
                     "and say the rest aloud"
                 )
                 problems.append(_problem(severity, "label_long", line, message))
-        if not _shown_props(scene_object):
-            continue
-        crowd[scene_object.region] += 1
-        if crowd[scene_object.region] == limits.objects_per_region + 1:
+        members = counted.get(scene_object.region, [])
+        if len(members) > limits.objects_per_region and members[limits.objects_per_region] == name:
             message = (
                 f"{name} puts more than {limits.objects_per_region} objects in region "
                 f"{scene_object.region}; move some to another region or a later scene"
@@ -109,6 +142,7 @@ def _step_problems(
     limits: Composition,
     reads: dict[str, set[str]],
     shown: list[set[str]],
+    facts: CompositionFacts,
 ) -> list[Problem]:
     problems = []
     plans = [plan for stage in scene.steps[n - 1].stages for plan in stage]
@@ -116,14 +150,14 @@ def _step_problems(
     before, after = scene.snapshots[n - 1], scene.snapshots[n]
     objects = [o for o in scene.objects if o.name in shown[n]]
     declared = {o.name for o in scene.objects}
-    entering = [o.name for o in objects if o.major and o.name not in shown[n - 1]]
+    entering = facts.entering[n - 1]
     if len(entering) > limits.new_major_per_step:
         message = (
             f"step {n} brings in {', '.join(entering)}; bring in at most "
             f"{limits.new_major_per_step} major object a step and move the rest to a later step"
         )
         problems.append(_problem("error", "one_idea", line, message))
-    focus = [o.name for o in objects if after.get(f"{o.name}.highlight", 0) > 0 or _accent(o)]
+    focus = facts.focus[n - 1]
     if len(focus) > limits.accent_focus:
         message = (
             f"step {n} ends with {', '.join(focus)} all in focus; keep {limits.accent_focus} "
@@ -165,15 +199,14 @@ def _step_problems(
 def composition_problems(scene: SceneData, catalogue: Catalogue, theme: Theme) -> list[Problem]:
     limits = theme.composition
     reads = _reads(scene)
-    shown = [{o.name for o in scene.objects if _visible(o, s)} for s in scene.snapshots]
-    problems = _object_problems(scene, catalogue, limits)
+    shown = _shown(scene)
+    facts = _facts(scene, reads, shown)
+    problems = _object_problems(scene, catalogue, limits, facts.counted)
     for n in range(1, len(scene.steps) + 1):
-        problems += _step_problems(n, scene, catalogue, limits, reads, shown)
-    read = set().union(*reads.values())
-    for dial in scene.dials:
-        if dial.live and dial.name not in read:
-            message = f"the live dial {dial.name} moves nothing; have an object read it or drop it"
-            problems.append(_problem("warning", "unused_live", 0, message))
+        problems += _step_problems(n, scene, catalogue, limits, reads, shown, facts)
+    for name in facts.unread:
+        message = f"the live dial {name} moves nothing; have an object read it or drop it"
+        problems.append(_problem("error", "unused_live", 0, message))
     return problems
 
 

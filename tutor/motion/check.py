@@ -1028,7 +1028,7 @@ def _custom(
     return CustomBlock(name=name, reads=words, size=(widths[0], widths[1]), code=code.text)
 
 
-def compile_scene(
+def compile_draft(
     script: Script, catalogue: Catalogue, theme: Theme
 ) -> tuple[SceneData | None, list[Problem]]:
     expanded = catalogue.expand(script)
@@ -1114,6 +1114,13 @@ def compile_scene(
         return None, problems
     problems += composition_problems(scene, catalogue, theme)
     problems.sort(key=lambda problem: problem.line)
+    return scene, problems
+
+
+def compile_scene(
+    script: Script, catalogue: Catalogue, theme: Theme
+) -> tuple[SceneData | None, list[Problem]]:
+    scene, problems = compile_draft(script, catalogue, theme)
     if any(problem.severity == "error" for problem in problems):
         return None, problems
     return scene, problems

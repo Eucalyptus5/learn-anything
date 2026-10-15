@@ -4,10 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.motion_fakes import BFS, CARDS, DESCENT, DOT, block, spec
+from tests.motion_fakes import BFS, CARDS, DESCENT, DOT, FACTS, block, spec
 from tutor.motion.catalogue import CATALOGUE, Catalogue, load_catalogue
 from tutor.motion.check import (
     check_tag,
+    compile_draft,
     compile_drawing,
     compile_scene,
     quick_check,
@@ -326,6 +327,20 @@ def test_a_setting_written_twice_is_an_error() -> None:
 def test_quick_check_is_the_problem_list_of_compile() -> None:
     script = parsed(DESCENT)
     assert quick_check(script, CARDS, THEME) == compile_scene(script, CARDS, THEME)[1]
+
+
+def test_compile_draft_returns_the_scene_composition_refuses() -> None:
+    script = parsed(FACTS)
+    scene, problems = compile_draft(script, CATALOGUE, THEME)
+    assert isinstance(scene, SceneData)
+    found = {p.code for p in problems if p.severity == "error"}
+    assert {"one_idea", "accent_focus", "unused_live"} <= found
+    assert compile_scene(script, CATALOGUE, THEME) == (None, problems)
+    broken = parsed(BASE + "step 1: dance ax")
+    drafted, refused = compile_draft(broken, CATALOGUE, THEME)
+    assert drafted is None
+    assert refused
+    assert compile_scene(broken, CATALOGUE, THEME) == (None, refused)
 
 
 def test_an_unapproved_kind_is_unknown_to_a_build_and_known_to_drafts() -> None:
