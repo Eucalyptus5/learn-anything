@@ -267,15 +267,40 @@ def _looked(scene: SceneData, result: LookResult, rejection: Rejection | None, r
     return f"{text}\n\n{verdict}"
 
 
+CauseSubject = tuple[str, str | int | None]
+
+
+def _subject(cause: Cause) -> CauseSubject:
+    if cause.code == "off_axes":
+        return cause.code, cause.axes
+    return cause.code, cause.region if cause.code == "crowded" else cause.step
+
+
 def _relaid(
-    repaired: Repaired, causes: list[Cause], catalogue: Catalogue, theme: Theme
-) -> tuple[Repaired, SceneData] | None:
-    laid = repair_layout(repaired.script, causes, catalogue, theme, repaired.repairs)
-    if laid is None:
-        return None
-    again = repair_compiled(laid.script, catalogue, theme, laid.repairs)
-    scene, _ = compile_scene(again.script, catalogue, theme)
-    return None if scene is None else (again, scene)
+    repaired: Repaired,
+    causes: list[Cause],
+    refused: set[CauseSubject],
+    catalogue: Catalogue,
+    theme: Theme,
+) -> tuple[Cause, Repaired, SceneData] | None:
+    for cause in causes:
+        if _subject(cause) in refused:
+            continue
+        laid = repair_layout(repaired.script, [cause], catalogue, theme, repaired.repairs)
+        if laid is None:
+            continue
+        again = repair_compiled(laid.script, catalogue, theme, laid.repairs)
+        scene, _ = compile_scene(again.script, catalogue, theme)
+        if scene is not None:
+            return cause, again, scene
+        refused.add(_subject(cause))
+    return None
+
+
+def _stays(cause: Cause, answer: SceneData | Rejection | None) -> bool:
+    if cause.code == "off_axes" or not isinstance(answer, Rejection):
+        return False
+    return _subject(cause) in {_subject(each) for each in answer.causes}
 
 
 async def answer_look(
@@ -292,20 +317,29 @@ async def answer_look(
     scene, lines = await asyncio.to_thread(_compiled, repaired.script, catalogue, theme)
     if scene is None:
         return _head(repaired.repairs) + "\n".join(lines)
-    looked = repaired.looked
-    seen = [repaired.script]
-    while True:
+
+    async def looked_at(scene: SceneData) -> tuple[LookResult, Rejection | None]:
         samples = await asyncio.to_thread(look_samples, scene, catalogue, theme)
         out = await asyncio.to_thread(fresh_look_dir, config.out)
         result = await look(scene, samples=samples, config=config.model_copy(update={"out": out}))
-        rejection = await asyncio.to_thread(_verdict, scene, samples, result, theme)
-        if rejection is None or not rejection.causes or looked or len(seen) > REPAIR_LOOKS_MAX:
+        return result, await asyncio.to_thread(_verdict, scene, samples, result, theme)
+
+    looked = repaired.looked
+    seen = [repaired.script]
+    refused: set[CauseSubject] = set()
+    result, rejection = await looked_at(scene)
+    while rejection is not None and not looked and len(seen) <= REPAIR_LOOKS_MAX:
+        causes = rejection.causes
+        relaid = await asyncio.to_thread(_relaid, repaired, causes, refused, catalogue, theme)
+        if relaid is None or relaid[1].script in seen:
             break
-        relaid = await asyncio.to_thread(_relaid, repaired, rejection.causes, catalogue, theme)
-        if relaid is None or relaid[0].script in seen:
-            break
-        repaired, scene = relaid
-        seen.append(repaired.script)
+        cause, better, laid = relaid
+        seen.append(better.script)
+        found, judged = await looked_at(laid)
+        if _stays(cause, judged):
+            refused.add(_subject(cause))
+            continue
+        repaired, scene, result, rejection = better, laid, found, judged
     looked = looked or rejection is None or bool(rejection.causes)
     memo[args.script] = repaired.model_copy(update={"looked": looked})
     head = _head(repaired.repairs)
@@ -386,12 +420,11 @@ async def _submit(
     if isinstance(repaired, list):
         problems = [cut(error.render(), PROBLEM_MAX_CHARS) for error in repaired[:PROBLEMS_MAX]]
         return Rejection(item=1, problems=problems)
-    looked = repaired.looked
-    seen = [repaired.script]
-    while True:
+
+    async def admitted(script: Script) -> SceneData | Rejection:
         out = await asyncio.to_thread(fresh_look_dir, settings.look.out)
-        answer = await admit_fn(
-            repaired.script,
+        return await admit_fn(
+            script,
             args.say,
             previous,
             config=settings.look.model_copy(update={"out": out}),
@@ -399,15 +432,23 @@ async def _submit(
             theme=theme,
             allow_custom=allow_custom,
         )
-        if isinstance(answer, SceneData) or not answer.causes or looked:
+
+    looked = repaired.looked
+    seen = [repaired.script]
+    refused: set[CauseSubject] = set()
+    answer = await admitted(repaired.script)
+    while isinstance(answer, Rejection) and not looked and len(seen) <= REPAIR_LOOKS_MAX:
+        causes = answer.causes
+        relaid = await asyncio.to_thread(_relaid, repaired, causes, refused, catalogue, theme)
+        if relaid is None or relaid[1].script in seen:
             break
-        if len(seen) > REPAIR_LOOKS_MAX:
-            break
-        relaid = await asyncio.to_thread(_relaid, repaired, answer.causes, catalogue, theme)
-        if relaid is None or relaid[0].script in seen:
-            break
-        repaired = relaid[0]
-        seen.append(repaired.script)
+        cause, better, _ = relaid
+        seen.append(better.script)
+        judged = await admitted(better.script)
+        if _stays(cause, judged):
+            refused.add(_subject(cause))
+            continue
+        repaired, answer = better, judged
     looked = looked or isinstance(answer, SceneData) or bool(answer.causes)
     memo[args.script] = repaired.model_copy(update={"looked": looked})
     return answer

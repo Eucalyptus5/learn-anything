@@ -27,7 +27,7 @@ from tests.motion_fakes import (
     submit,
     tiny,
 )
-from tests.test_admit import AX, ENDS, LIVE, SEEN, F, dot, stage, wide
+from tests.test_admit import AX, ENDS, LIVE, SEEN, F, crowded, dot, stage, wide
 from tests.test_check import CUSTOM_SCENE
 from tests.test_repair import BUSY, SIDE, TANGENT
 from tutor.config import Settings
@@ -479,6 +479,20 @@ async def test_look_widens_and_looks_again(tmp_path: Path, monkeypatch: pytest.M
     assert looked.asked[1] == look_samples(widened, CARDS, THEME)
 
 
+async def test_a_look_whose_region_stays_crowded_undoes_the_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looked = FakeLook([crowded(end, stage=0.6, side=1.03) for end in SIDE_ENDS])
+    monkeypatch.setattr(builder, "look", looked)
+
+    reply = await answer_look(ScriptArgs(script=SIDE), CARDS, THEME, look_config(tmp_path))
+
+    assert len(looked.asked) == 2
+    assert REPAIRED_HEAD not in reply
+    assert LOOK_REFUSED + "\nAdmission item 2" in reply
+    assert "rule = math" not in reply
+
+
 async def test_a_look_that_fails_is_refused_under_item_2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -851,12 +865,74 @@ async def test_a_submit_its_repairs_cannot_clear_counts_one_rejection(
         result = await build(reasoning, tmp_path, admit, rounds=2)
 
     assert result == "scene: error: no admitted submit in 2 rounds"
-    assert 1 < len(admit.calls) <= 1 + REPAIR_LOOKS_MAX
+    assert len(admit.calls) == 2
     [reply] = replies(reasoning, 1)
     assert reply.startswith(f"{REPAIRED_HEAD}\n{WIDEN}\n\n{off_axes().render()}")
     assert reply.endswith("Fix it and submit again. One more rejection ends the build.")
     rejected = [m for m in messages(caplog) if m.startswith("builder.rejected ")]
     assert rejected == ["builder.rejected item=7 count=1"]
+
+
+async def test_widenings_stop_at_their_cap(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    reaches = [(-2.0, 1.6), (-4.0, 1.6), (-6.0, 1.6), (-8.0, 1.6)]
+    growing = [
+        off_axes().model_copy(update={"causes": [PAST.model_copy(update={"reach": {"x": reach}})]})
+        for reach in reaches
+    ]
+    reasoning = ScriptedReasoning(
+        [Round([submit(script=SIDE)]), Round([call("check", script=TINY)])]
+    )
+    admit = FakeAdmit(growing)
+
+    with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
+        await build(reasoning, tmp_path, admit, rounds=2)
+
+    assert len(admit.calls) == 1 + REPAIR_LOOKS_MAX == 3
+    [reply] = replies(reasoning, 1)
+    widened = "line 2: widened ax x from -3..2.5 to -5..2.5 to hold every value of lr"
+    assert reply.startswith(f"{REPAIRED_HEAD}\n{WIDEN}\n{widened}\n\n{off_axes().render()}")
+    rejected = [m for m in messages(caplog) if m.startswith("builder.rejected ")]
+    assert rejected == ["builder.rejected item=7 count=1"]
+
+
+CROWDED = Cause(code="crowded", step=1, region="side", crowding={"stage": 0.6, "side": 1.03})
+MOVED = 'rule = math "x_1 = x_0 - 2 x_0" in stage'
+
+
+def crowded_side(*causes: Cause) -> Rejection:
+    problem = "region side is crowded to 1.03 at the end of step 1"
+    return Rejection(item=2, problems=[problem], causes=list(causes))
+
+
+async def test_a_move_that_leaves_its_region_crowded_is_undone(tmp_path: Path) -> None:
+    reasoning = ScriptedReasoning([Round([submit(script=SIDE)])])
+    admit = FakeAdmit([crowded_side(CROWDED, PAST), crowded_side(CROWDED), tiny()])
+
+    result = await build(reasoning, tmp_path, admit)
+
+    assert isinstance(result, Admitted)
+    assert (result.repairs, result.rejections) == ([WIDEN], 0)
+    sent = [script_text(script).split("\n") for script, _, _ in admit.calls]
+    assert [lines[5] for lines in sent] == [SIDE.split("\n")[5], MOVED, SIDE.split("\n")[5]]
+    assert [lines[1] for lines in sent] == [SIDE.split("\n")[1], SIDE.split("\n")[1], WIDENED]
+
+
+async def test_an_undone_move_leaves_the_first_rejection_to_the_model(tmp_path: Path) -> None:
+    reasoning = ScriptedReasoning(
+        [Round([submit(script=SIDE)]), Round([call("check", script=TINY)])]
+    )
+    first = crowded_side(CROWDED)
+    admit = FakeAdmit([first, crowded_side(CROWDED)])
+
+    result = await build(reasoning, tmp_path, admit, rounds=2)
+
+    assert result == "scene: error: no admitted submit in 2 rounds"
+    assert len(admit.calls) == 2
+    [reply] = replies(reasoning, 1)
+    assert reply.startswith(first.render())
+    assert REPAIRED_HEAD not in reply
 
 
 async def test_a_look_then_a_submit_of_the_same_script_repair_once(
