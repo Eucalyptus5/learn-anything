@@ -317,11 +317,15 @@ function crosses([a, b], box) {
 
 test("a graph's caption is a title at the top-left of the graph", () => {
   const { clock, surface, runtime } = mount(structuredClone(TOWN.scene));
+  const painted = (report) => ({
+    report,
+    glyphs: [...surface.records].filter(([id]) => id.startsWith("g:label:")),
+  });
   const steps = TOWN.scene.steps.length;
-  const reports = [];
-  for (let n = 1; n <= steps; n += 1) reports.push(settled(runtime, clock, n));
-  reports.push(shown(runtime, clock, 1));
-  for (const report of reports) {
+  const checks = [];
+  for (let n = 1; n <= steps; n += 1) checks.push(painted(settled(runtime, clock, n)));
+  checks.push(painted(shown(runtime, clock, 1)));
+  for (const { report, glyphs } of checks) {
     assert.equal(report.labels.length, 1);
     const [title] = report.labels;
     assert.equal(title.text, TOWN.expected.caption);
@@ -335,7 +339,6 @@ test("a graph's caption is a title at the top-left of the graph", () => {
     assert.equal(title.moved, 0);
     const region = report.regions.find((each) => each.name === graph.region).box;
     assert.ok(inside(title.box, region), JSON.stringify([title.box, region]));
-    const glyphs = [...surface.records].filter(([id]) => id.startsWith("g:label:"));
     assert.ok(glyphs.length > 0);
     for (const [id, record] of glyphs) assert.equal(record.role, "muted", id);
   }
