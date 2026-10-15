@@ -1,4 +1,5 @@
 import math
+import re
 
 from pydantic import BaseModel
 
@@ -21,6 +22,7 @@ from tutor.motion.theme import Composition, Theme
 
 _SHOWN = ("drawn", "opacity")
 _MESSAGE_MAX = 220
+REFUSED_REGION = re.compile(r"^layout: region (\S+) holds ")
 
 
 class CompositionFacts(BaseModel):
@@ -193,6 +195,36 @@ def _step_problems(
             "and split the rest into another step"
         )
         problems.append(_problem("warning", "busy_step", line, message))
+    return problems
+
+
+def refused_problems(scene: SceneData, refusals: dict[int, str]) -> list[Problem]:
+    shown = _shown(scene)
+    problems = []
+    for n, reason in refusals.items():
+        parsed = REFUSED_REGION.match(reason)
+        region = parsed.group(1) if parsed else None
+        inside = [o for o in scene.objects if o.region == region]
+        if n == 0:
+            code, line = "load_refused", 0
+            head = f"the scene does not load: the runtime refused it ({reason})"
+            named = [o for o in inside if o.name in shown[0]] or inside
+            change = "change what it names so it holds at the dials' starting values"
+            move = "shorten it or move it to another region"
+        else:
+            code = "step_refused"
+            line = next(plan for stage in scene.steps[n - 1].stages for plan in stage).line
+            head = f"step {n} does not play: the runtime refused it ({reason})"
+            entered = [o for o in inside if o.name in shown[n] - shown[n - 1]]
+            named = entered or [o for o in inside if o.name in shown[n]] or inside
+            change = f"change what step {n} draws"
+            move = "shorten it, move it to another region or bring it in at a later step"
+        if region is None or not named:
+            problems.append(_problem("error", code, line, f"{head}; {change}"))
+            continue
+        names = ", ".join(f"{o.name} (line {o.line})" for o in named)
+        message = f"{head}; {names} cannot be read at that size in region {region}; {move}"
+        problems.append(_problem("error", code, line if n else named[0].line, message))
     return problems
 
 

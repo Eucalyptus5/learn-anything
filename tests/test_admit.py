@@ -10,7 +10,7 @@ from tests.motion_fakes import AX_BOX, CARDS, DESCENT, TINY, FakeLook, box, repo
 from tests.test_check import CODE, CUSTOM_SCENE
 from tutor.motion import admit as admit_module
 from tutor.motion.admit import Cause, Rejection, admission_problems, admit, look_samples
-from tutor.motion.catalogue import Catalogue
+from tutor.motion.catalogue import CATALOGUE, Catalogue
 from tutor.motion.check import compile_scene
 from tutor.motion.language import parse_script
 from tutor.motion.look import LookConfig
@@ -174,17 +174,58 @@ async def test_a_look_check_that_fails_rejects_under_item_2(tmp_path: Path) -> N
     assert "timed out" in rejected(await admitted(tmp_path, fake), 2)
 
 
-async def test_a_scene_the_runtime_refused_to_load_rejects_with_its_reason(
+REFUSED = "layout: region side holds 1 objects, smallest text 21.5"
+MATH = r"""board side
+ax = axes x -3..3 y 0..9
+f = plot "x^2" on ax
+m = math "x_{k+1} = x_k - \eta f'(x_k) + \frac{1}{2} \eta^2 f''(x_k)" in side
+step 1: draw ax; draw f
+step 2: write m"""
+MATH_LINE = 4
+WRITE_LINE = 6
+DRAWN = {"ax": AX, "f": F}
+
+
+def refused(end: LayoutReport, failed: str | None = REFUSED) -> LayoutReport:
+    return end.model_copy(update={"failed": failed})
+
+
+async def test_a_step_the_runtime_refused_rejects_naming_its_line_and_object(
     tmp_path: Path,
 ) -> None:
-    refused = (
-        "the scene does not load (layout: region side holds 1 objects, smallest text 20.2); "
-        "move something to another region or shorten it"
-    )
-    result = await admitted(tmp_path, FakeLook([], errors=[refused]))
-    assert isinstance(result, Rejection), result
-    assert result.item == 2, result.render()
-    assert refused in result.problems
+    first = report(1, DRAWN, board="side")
+    fake = FakeLook([first, refused(report(1, DRAWN, board="side"))])
+    result = await admitted(tmp_path, fake, text=MATH, catalogue=CATALOGUE)
+
+    rejected(result, 2)
+    assert isinstance(result, Rejection)
+    named = [p for p in result.problems if p.startswith(f"error, line {WRITE_LINE}, column 1:")]
+    assert len(named) == 1, result.render()
+    assert named[0].startswith(f"error, line {WRITE_LINE}, column 1: step 2 does not play")
+    assert REFUSED in named[0]
+    assert f"m (line {MATH_LINE})" in named[0]
+    assert "another region" in named[0]
+    assert [(c.code, c.step, c.region) for c in result.causes] == [("crowded", 2, "side")]
+
+
+async def test_a_step_rolled_back_without_a_reason_rejects(tmp_path: Path) -> None:
+    first = report(1, DRAWN, board="side")
+    fake = FakeLook([first, report(1, DRAWN, board="side")])
+    result = await admitted(tmp_path, fake, text=MATH, catalogue=CATALOGUE)
+
+    assert "the runtime rolled it back to step 1" in rejected(result, 2)
+
+
+async def test_a_refused_load_rejects_naming_the_objects_in_its_region(tmp_path: Path) -> None:
+    opening = refused(report(0, {}, board="side"))
+    fake = FakeLook([], opening=opening)
+    result = await admitted(tmp_path, fake, text=MATH, catalogue=CATALOGUE)
+
+    text = rejected(result, 2)
+    assert f"error, line {MATH_LINE}, column 1: the scene does not load" in text
+    assert REFUSED in text
+    assert f"m (line {MATH_LINE})" in text
+    assert "no end for step" not in text
 
 
 async def test_item_4_show_must_equal_play_through(tmp_path: Path) -> None:

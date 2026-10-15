@@ -307,14 +307,7 @@ async def run_plan(
             scene = scene.model_copy(update={"custom": pieces})
         data = scene.model_dump(mode="json")
         result.opening = _checked(await page.call("load", data), "load", 0)
-        failed = result.opening.failed
-        if failed is not None:
-            change = (
-                "move something to another region or shorten it"
-                if failed.startswith("layout:")
-                else "change what it names so it holds at the dials' starting values"
-            )
-            result.errors.append(f"the scene does not load ({failed}); {change}")
+        if result.opening.failed is not None:
             result.ms = _ms(start)
             return result
         for n in steps:
@@ -343,7 +336,9 @@ async def run_plan(
 
 
 def look_text(scene: SceneData, result: LookResult) -> str:
+    loading = result.opening.failed if result.opening is not None else None
     problems = [
+        *([f"loading: {loading}"] if loading is not None else []),
         *result.errors,
         *(f"step {step.n}: {step.end.failed}" for step in result.steps if step.end.failed),
         *(

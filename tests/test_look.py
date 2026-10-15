@@ -290,7 +290,7 @@ async def test_a_malformed_report_stops_the_plan_with_an_error(tmp_path: Path) -
     assert "malformed" in result.errors[0]
 
 
-async def test_a_refused_load_stops_the_plan_and_names_the_reason(tmp_path: Path) -> None:
+async def test_a_refused_load_stops_the_plan_and_keeps_its_report(tmp_path: Path) -> None:
     scene = tiny()
     failed = "layout: region side holds 1 objects, smallest text 20.2"
     variant = LookVariant(name="k low", dials={"k": 0.0})
@@ -304,12 +304,12 @@ async def test_a_refused_load_stops_the_plan_and_names_the_reason(tmp_path: Path
     assert result.steps == []
     assert result.restore == []
     assert result.variants == []
-    assert result.errors == [
-        f"the scene does not load ({failed}); move something to another region or shorten it"
-    ]
+    assert result.errors == []
 
 
-async def test_a_load_that_fails_to_evaluate_names_what_to_change(tmp_path: Path) -> None:
+async def test_a_load_that_fails_to_evaluate_stops_the_plan_and_keeps_its_report(
+    tmp_path: Path,
+) -> None:
     scene = tiny()
     failed = "runtime: f fails (domain) at the joint dial values"
     page = FakePage(scene, failed=failed)
@@ -317,15 +317,23 @@ async def test_a_load_that_fails_to_evaluate_names_what_to_change(tmp_path: Path
     result = await run_plan(page, scene, SAMPLES, tmp_path)
 
     assert [name for name, _ in page.calls] == ["load"]
+    assert result.opening is not None
+    assert result.opening.failed == failed
     assert result.steps == []
     assert result.restore == []
     assert result.variants == []
-    assert result.errors == [
-        (
-            f"the scene does not load ({failed}); "
-            "change what it names so it holds at the dials' starting values"
-        )
-    ]
+    assert result.errors == []
+
+
+async def test_look_text_lists_a_refused_load_first(tmp_path: Path) -> None:
+    scene = tiny()
+    failed = "layout: region side holds 1 objects, smallest text 20.2"
+    result = await run_plan(FakePage(scene, failed=failed), scene, SAMPLES, tmp_path)
+    result.errors.append("the look page raised")
+
+    text = look_text(scene, result)
+
+    assert f"Problems:\n- loading: {failed}\n- the look page raised" in text
 
 
 STROKE = {"kind": "stroke", "role": "primary", "points": [[0, 0], [4, 1]]}

@@ -9,7 +9,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from tutor.motion.catalogue import CATALOGUE, Catalogue, cut
 from tutor.motion.check import compile_drawing, compile_scene, source_problems
-from tutor.motion.composition import layout_composition_problems
+from tutor.motion.composition import (
+    REFUSED_REGION,
+    layout_composition_problems,
+    refused_problems,
+)
 from tutor.motion.geometry import geometry_problems
 from tutor.motion.language import parse_line
 from tutor.motion.look import (
@@ -352,16 +356,41 @@ def _variant_problems(
 
 
 def incomplete_look(scene: SceneData, result: LookResult) -> Rejection | None:
+    refusals: dict[int, str] = {}
+    if result.opening is not None and result.opening.failed is not None:
+        refusals[0] = result.opening.failed
+    else:
+        for step in result.steps:
+            if step.end.failed is not None:
+                refusals[step.n] = step.end.failed
+            elif step.end.step != step.n:
+                refusals[step.n] = f"the runtime rolled it back to step {step.end.step}"
     found = list(result.errors)
     if result.opening is None:
         found.append("the look check reported no opening state")
-    done = {step.n for step in result.steps}
-    found += [
-        f"the look check reported no end for step {n}"
-        for n in range(1, len(scene.steps) + 1)
-        if n not in done
+    found += [problem.render() for problem in refused_problems(scene, refusals)]
+    if 0 not in refusals:
+        done = {step.n for step in result.steps}
+        found += [
+            f"the look check reported no end for step {n}"
+            for n in range(1, len(scene.steps) + 1)
+            if n not in done
+        ]
+    if not found:
+        return None
+    reports = [result.opening] if result.opening is not None else []
+    reports += [step.end for step in result.steps]
+    crowding = _crowding(reports)
+    regions: dict[str, int] = {}
+    for n, reason in refusals.items():
+        parsed = REFUSED_REGION.match(reason)
+        if parsed:
+            regions.setdefault(parsed.group(1), max(n, 1))
+    causes = [
+        Cause(code="crowded", step=step, region=region, crowding=crowding)
+        for region, step in regions.items()
     ]
-    return _rejected(2, found) if found else None
+    return _rejected(2, found, causes)
 
 
 def admission_problems(

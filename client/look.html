@@ -10,42 +10,12 @@
 <div id="container"></div>
 <script type="module">
 import { mountRuntime } from "./motion/host.mjs";
+import { commanded, played, shown } from "./motion/look.mjs";
 
-const FRAME_MS = 1000 / 30;
-const FRAMES_MAX = 1800;
 const container = document.getElementById("container");
 let theme = null;
 let clock = "manual";
 let runtime = null;
-
-function answered(name, answer) {
-  if (answer !== null && Object.hasOwn(answer, "error")) {
-    throw new Error(`the runtime dropped ${name}: ${answer.error}`);
-  }
-  return answer;
-}
-
-async function command(name, args) {
-  return answered(name, await runtime.command(name, args));
-}
-
-function spaced(probes, count) {
-  return Array.from(
-    { length: count },
-    (_, i) => probes[Math.ceil(((i + 1) * probes.length) / count) - 1],
-  );
-}
-
-async function settled(n, count) {
-  const probes = [];
-  for (let frame = 0; frame < FRAMES_MAX; frame += 1) {
-    answered("tick", await runtime.tick(FRAME_MS));
-    const probe = answered("probe", await runtime.probe());
-    probes.push(probe);
-    if (probe.settled) return { samples: spaced(probes, count), end: probe };
-  }
-  throw new Error(`step ${n} never settled`);
-}
 
 function mount(table, mode = "manual") {
   theme = table;
@@ -58,28 +28,15 @@ function mount(table, mode = "manual") {
 async function load(scene) {
   await runtime.dispose();
   runtime = mountRuntime(container, { clock, theme, scheme: "light", custom: true });
-  return command("load", { scene: { scene_id: "look", version: 1, data: scene } });
+  return commanded(runtime, "load", { scene: { scene_id: "look", version: 1, data: scene } });
 }
 
 async function play(n, samples) {
-  await command("play", { step: n });
-  if (clock === "live") return { samples: [], end: null };
-  return settled(n, samples);
+  return played(runtime, n, samples, clock === "live");
 }
 
 async function show(n, variant) {
-  await command("show", { step: n });
-  const sent = [];
-  if (variant !== null) {
-    for (const [dial, value] of Object.entries(variant.dials)) {
-      sent.push(await command("set", { dial, value }));
-    }
-    const room = variant.room ?? null;
-    if (room !== null) sent.push(await command("draw", { additions: { [room.name]: room } }));
-  }
-  if (clock === "live") return null;
-  const failed = sent.find((report) => report.failed !== null);
-  return failed ?? (await settled(n, 1)).end;
+  return shown(runtime, n, variant, clock === "live");
 }
 
 window.look = { mount, load, play, show, tables: (pieces) => runtime.tables(pieces) };

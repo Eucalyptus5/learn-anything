@@ -451,6 +451,7 @@ class FakeLook:
         errors: list[str] | None = None,
         tables: dict[str, CustomTable] | None = None,
         once: bool = False,
+        opening: LayoutReport | None = None,
     ) -> None:
         self.ends = ends
         self.restore = ends if restore is None else restore
@@ -459,6 +460,7 @@ class FakeLook:
         self.errors = errors or []
         self.tables = tables or {}
         self.once = once
+        self.opening = report(0, {}) if opening is None else opening
         self.asked: list[LookSamples] = []
 
     async def __call__(
@@ -468,7 +470,7 @@ class FakeLook:
         self.asked.append(samples)
         played = zip(self.ends, self.samples, strict=True)
         return LookResult(
-            opening=report(0, {}),
+            opening=self.opening,
             steps=[
                 StepLook(n=n, samples=seen, end=end, screenshot=None)
                 for n, (end, seen) in enumerate(played, start=1)
