@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 import pytest
+from pydantic import TypeAdapter
 
 from tutor.motion.expr import (
     EXPR_MAX_CHARS,
@@ -20,17 +21,20 @@ from tutor.motion.expr import (
     Unary,
     depth,
     evaluate,
+    expr_text,
     iterate,
     names,
     parse_expr,
     size,
 )
 from tutor.motion.language import LineError
+from tutor.motion.schema import Expr
 
 SOURCE = Path(__file__).resolve().parent.parent / "tutor" / "motion" / "expr.py"
 CASES = json.loads((Path(__file__).parent / "data" / "motion" / "expr_cases.json").read_text())
 TEXT_CASES = [case for case in CASES if "text" in case]
 ITERATE_CASES = [case for case in CASES if "iterate" in case]
+TREE_CASES = [case for case in CASES if case["tree"] is not None]
 
 
 def n(value: float) -> Num:
@@ -223,3 +227,32 @@ def test_the_budget_counts_every_node_entered() -> None:
 def test_the_evaluator_never_hands_text_to_python() -> None:
     assert not re.search(r"(?<![\w.])(eval|exec|compile)\(|sympy|__import__", SOURCE.read_text())
     assert evaluate(parsed("pi"), {}, Budget(10)) == math.pi
+
+
+@pytest.mark.parametrize(
+    "case", TREE_CASES, ids=[case.get("text") or case["iterate"]["next"] for case in TREE_CASES]
+)
+def test_expr_text_round_trips_every_case(case: dict) -> None:
+    tree = TypeAdapter(Expr).validate_python(case["tree"])
+
+    assert parse_expr(expr_text(tree)) == tree
+
+
+@pytest.mark.parametrize(
+    ("text", "printed"),
+    [
+        ("x - lr*2*x", "x - lr * 2 * x"),
+        ("(x + 1)^2", "(x + 1)^2"),
+        ("-(x + 1)", "-(x + 1)"),
+        ("a - (b - c)", "a - (b - c)"),
+        ("(a - b) - c", "a - b - c"),
+        ("-x^2", "-x^2"),
+        ("(-x)^2", "(-x)^2"),
+        ("sin(x)", "sin(x)"),
+        ("xs[k + 1]", "xs[k + 1]"),
+        ("(1, 2)", "(1, 2)"),
+        ("x<=1", "x <= 1"),
+    ],
+)
+def test_expr_text_adds_only_the_parentheses_precedence_needs(text: str, printed: str) -> None:
+    assert expr_text(parsed(text)) == printed

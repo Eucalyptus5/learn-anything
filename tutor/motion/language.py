@@ -43,6 +43,7 @@ from tutor.motion.schema import (
     TakeTag,
     Text,
     Use,
+    Value,
 )
 from tutor.tags import TAG_MAX_CHARS
 
@@ -711,3 +712,59 @@ def parse_script(text: str) -> Script | list[LineError]:
         )
     except ValidationError as error:
         return [LineError(line=0, column=0, problem=_invalid(error), example="")]
+
+
+def _number(value: float) -> str:
+    return repr(value).removesuffix(".0")
+
+
+def _value(value: Value) -> str:
+    if isinstance(value, Number):
+        return _number(value.value)
+    if isinstance(value, Span):
+        return f"{_number(value.low)}..{_number(value.high)}"
+    if isinstance(value, Ref):
+        return value.name if value.index is None else f"{value.name}[{value.index}]"
+    if isinstance(value, Text):
+        return f'"{value.text}"'
+    if isinstance(value, SourceRefSlot):
+        return f"@{value.id}"
+    items = ", ".join(_value(item) for item in value.items)
+    return f"({items})" if value.kind == "tuple" else f"[{items}]"
+
+
+def _settings(settings: list[Setting]) -> list[str]:
+    return [s.key if s.value is None else f"{s.key} {_value(s.value)}" for s in settings]
+
+
+def _motion(motion: Motion) -> str:
+    words = [motion.verb]
+    if motion.targets:
+        words.append(", ".join(_value(target) for target in motion.targets))
+    words += _settings(motion.settings)
+    if motion.clause:
+        words.append("over clause")
+    return " ".join(words)
+
+
+def script_text(script: Script) -> str:
+    lines = []
+    if script.board:
+        lines.append(f"board {script.board.name}")
+    if script.keep:
+        lines.append(f"keep {', '.join(script.keep.names)} from previous")
+    for statement in sorted([*script.uses, *script.declarations], key=lambda s: s.line):
+        if isinstance(statement, Use):
+            words = ["use pattern", statement.pattern, "as", statement.name]
+            if statement.slots:
+                words += ["with", ", ".join(_settings(statement.slots))]
+        else:
+            words = [statement.name, "=", statement.kind]
+            if statement.value is not None:
+                words.append(_value(statement.value))
+            words += _settings(statement.settings)
+        lines.append(" ".join(words))
+    for step in script.steps:
+        stages = ["; ".join(_motion(motion) for motion in stage) for stage in step.stages]
+        lines.append(f"step {step.n}: {' then '.join(stages)}")
+    return "\n".join(lines)

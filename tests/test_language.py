@@ -4,6 +4,8 @@ from pathlib import Path
 import pytest
 from lark import Tree
 
+from tests.motion_fakes import BFS, TINY
+from tests.motion_fakes import DESCENT as PATTERN_DESCENT
 from tutor.motion.language import (
     DEPTH_MAX,
     ERRORS_MAX,
@@ -19,6 +21,7 @@ from tutor.motion.language import (
     parse_line,
     parse_script,
     parse_tag,
+    script_text,
     tree_depth,
 )
 from tutor.motion.schema import (
@@ -46,6 +49,7 @@ from tutor.motion.schema import (
 from tutor.tags import TAG_MAX_CHARS
 
 GRAMMAR = Path(__file__).resolve().parent.parent / "tutor" / "motion" / "line.lark"
+EXAMPLES = sorted((GRAMMAR.parent / "examples").glob("*.motion"))
 
 DESCENT = r"""
 board side
@@ -441,3 +445,69 @@ def test_a_keyword_cannot_name_an_object(name: str) -> None:
         f"{name} is a word the grammar reads as a keyword; choose another name"
     )
     assert found[0].example == "p = point on f at 1.5"
+
+
+def positionless(found: Script) -> object:
+    def zeroed(node: object) -> object:
+        if isinstance(node, dict):
+            return {
+                key: 0 if key in {"line", "column"} else zeroed(value)
+                for key, value in node.items()
+            }
+        if isinstance(node, list):
+            return [zeroed(item) for item in node]
+        return node
+
+    return zeroed(found.model_dump())
+
+
+@pytest.mark.parametrize(
+    "source",
+    [*(path.read_text() for path in EXAMPLES), PATTERN_DESCENT, BFS, TINY],
+    ids=[*(path.stem for path in EXAMPLES), "descent", "bfs", "tiny"],
+)
+def test_a_printed_script_parses_back_to_the_same_script(source: str) -> None:
+    original = script(source)
+
+    assert positionless(script(script_text(original))) == positionless(original)
+
+
+def test_script_text_writes_one_statement_a_line_in_source_order() -> None:
+    lines = [
+        "board side",
+        "ax = axes x -0.5..2.5 y 0..5 in stage",
+        'f = plot "x^2" on ax label "f(x)"',
+        "lr = dial 0.1 range 0..1 by 0.05 live",
+        'xs = iterate from 2 next "x - lr*2*x" count 2',
+        "p = point on f at xs[k]",
+        "step 1: draw ax; draw f then pop p",
+        "step 2: turn lr to 0.5 over clause",
+    ]
+    source = "\n".join([lines[0], "# the bowl", "", *lines[1:]])
+
+    assert script_text(script(source)).splitlines() == lines
+
+
+def test_a_use_line_keeps_its_place_among_declarations() -> None:
+    lines = [
+        "ax = axes x -3..3 y 0..9",
+        'f = plot "x^2" on ax',
+        "use pattern curve_descent as d with curve f, start 2.6",
+        'm = math "x" below d_p',
+        "step 1: draw ax",
+    ]
+
+    assert script_text(script("\n".join(lines))).splitlines() == lines
+
+
+def test_numbers_print_in_their_shortest_form() -> None:
+    for written, printed in [("2.0", "2"), ("0.05", "0.05"), ("-0.5", "-0.5"), ("1e-05", "1e-05")]:
+        original = script(f"a = dial {written} range {written}..9\nstep 1: walk a")
+
+        text = script_text(original)
+
+        assert text.splitlines()[0] == f"a = dial {printed} range {printed}..9"
+        assert positionless(script(text)) == positionless(original)
+
+    source = "keep a, b from previous\ng = graph nodes [a, b] edges [(a, b)]\nstep 1: draw g"
+    assert script_text(script(source)) == source

@@ -14,6 +14,7 @@ from tutor.motion.language import (
     PARSER,
     LineError,
     _invalid,
+    _number,
     _Refused,
     nesting,
     tree_depth,
@@ -183,6 +184,46 @@ def parse_expr(text: str, *, line: int = 0, column: int = 0) -> Expr | LineError
                 line=line, column=column + 1, problem=_invalid(cause), example=_EXAMPLE
             )
         raise
+
+
+_LEVELS = {"+": 1, "-": 1, "*": 2, "/": 2, "^": 4}
+
+
+def _level(expr: Expr) -> int:
+    if isinstance(expr, Compare):
+        return 0
+    if isinstance(expr, Binary):
+        return _LEVELS[expr.op]
+    if isinstance(expr, Unary):
+        return 3
+    return 5
+
+
+def _at(expr: Expr, least: int) -> str:
+    text = expr_text(expr)
+    return f"({text})" if _level(expr) < least else text
+
+
+def expr_text(expr: Expr) -> str:
+    if isinstance(expr, Num):
+        return _number(expr.value)
+    if isinstance(expr, Name):
+        return expr.id
+    if isinstance(expr, Unary):
+        return f"-{_at(expr.arg, 3)}"
+    if isinstance(expr, Binary) and expr.op == "^":
+        # power binds tighter than unary minus on its left but takes a whole unary on its right
+        return f"{_at(expr.left, 5)}^{_at(expr.right, 3)}"
+    if isinstance(expr, Binary):
+        level = _LEVELS[expr.op]
+        return f"{_at(expr.left, level)} {expr.op} {_at(expr.right, level + 1)}"
+    if isinstance(expr, Compare):
+        return f"{_at(expr.left, 1)} {expr.op} {_at(expr.right, 1)}"
+    if isinstance(expr, Call):
+        return f"{expr.fn}({', '.join(expr_text(arg) for arg in expr.args)})"
+    if isinstance(expr, Index):
+        return f"{_at(expr.target, 5)}[{expr_text(expr.at)}]"
+    return f"({', '.join(expr_text(item) for item in expr.items)})"
 
 
 def _children(expr: Expr) -> list[Expr]:
