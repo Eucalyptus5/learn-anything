@@ -20,6 +20,28 @@ export const TITLES = { graph: "muted" };
 const AWAY = { right: [1, 0], left: [-1, 0], above: [0, -1], below: [0, 1], title: [0, -1] };
 const ATTACH = { point: "on", tangent: "of", plot: "on", label: "on" };
 
+function printed(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "?";
+  const text = value.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+  return text === "-0" ? "0" : text;
+}
+
+export function rendered(value, computed, values) {
+  if (value.kind !== "live_text") return value.text;
+  const read = ({ name, owner }) => (owner === null ? values[name] : computed[`${owner}.${name}`]);
+  return value.parts
+    .map((part) => (typeof part === "string" ? part : printed(read(part))))
+    .join("");
+}
+
+export function readings(objects, computed) {
+  const capacities = objects
+    .filter((object) => object.kind === "containers")
+    .filter((object) => Object.hasOwn(object.settings, "capacity"))
+    .map((object) => [`${object.name}.capacity`, object.settings.capacity.value]);
+  return { ...computed, ...Object.fromEntries(capacities) };
+}
+
 function named(object, key) {
   return Object.hasOwn(object.settings, key) ? object.settings[key].name : null;
 }
@@ -85,7 +107,7 @@ function seen(name, values) {
   return (values[`${name}.opacity`] ?? 1) > 0 && (values[`${name}.drawn`] ?? 1) > 0;
 }
 
-export function labelInputs({ scene, live, values, layout, positions, extent }) {
+export function labelInputs({ scene, live, values, computed, layout, positions, extent }) {
   const additions = Object.entries(live).map(([name, addition]) => ({
     ...addition,
     name,
@@ -98,16 +120,17 @@ export function labelInputs({ scene, live, values, layout, positions, extent }) 
   const items = [];
   for (const object of objects) {
     const marked = object.kind === "label";
-    const text = marked ? object.settings.value : caption(object, values);
+    const value = marked ? object.settings.value : caption(object, values);
     const owner = marked ? named(object, "on") : object.name;
-    if (text === undefined || !laid.has(owner) || !seen(object.name, values)) continue;
-    const measured = extent(text.text);
+    if (value === undefined || !laid.has(owner) || !seen(object.name, values)) continue;
+    const text = rendered(value, computed, values);
+    const measured = extent(text);
     if (measured === null) continue;
     const { kind } = byName.get(owner);
     const titled = !marked && Object.hasOwn(TITLES, kind);
     items.push({
       owner,
-      text: text.text,
+      text,
       ...measured,
       anchor: laid.get(owner).box,
       side: titled ? "title" : (PREFERRED_SIDE[kind] ?? "below"),

@@ -5,7 +5,7 @@ import { compileScene } from "./compile.mjs";
 import { easer } from "./ease.mjs";
 import { Budget, evaluate, iterate } from "./evaluate.mjs";
 import { canonical, createGlyphCache } from "./glyphs.mjs";
-import { labelInputs, mixLabels } from "./labels.mjs";
+import { labelInputs, mixLabels, readings, rendered } from "./labels.mjs";
 import { attached, layoutScene, mixLayout } from "./layout.mjs";
 import { fitDuration, morphScene, scaled, swell } from "./motions.mjs";
 import { layoutReport } from "./report.mjs";
@@ -209,7 +209,8 @@ export function createRuntime({
 
   // Attached objects take their boxes from what they drew at this frame, and labels are solved or
   // mixed against those boxes, so a label follows its subject rather than the subject's endpoints.
-  function composed(scene, values, live, layout, lettered) {
+  // Label text is rendered at the endpoint the labels were solved at, which mid-motion is the end.
+  function composed(scene, values, live, layout, lettered, at = null) {
     const data = scene === null ? BLANK : scene.data;
     const objects = [...data.objects, ...additions(live)];
     const drawn = drawObjects({
@@ -225,9 +226,10 @@ export function createRuntime({
     });
     if (Object.hasOwn(drawn, "error")) return crashed(drawn.error);
     const placed = attached(layout, drawn.boxes);
-    const solved = lettered(placed, drawn.positions);
+    const endpoint = at ?? { computed: readings(objects, drawn.dials), values };
+    const solved = lettered(placed, drawn.positions, endpoint.computed);
     const subjects = new Map(placed.objects.map((object) => [object.name, object.box]));
-    const named = drawLabels({ objects, labels: solved, subjects, values, kit, blocks });
+    const named = drawLabels({ objects, labels: solved, subjects, values, endpoint, kit, blocks });
     if (Object.hasOwn(named, "error")) return crashed(named.error);
     const regions = new Map(layout.objects.map((object) => [object.name, object.region]));
     return {
@@ -236,6 +238,7 @@ export function createRuntime({
       labels: solved,
       positions: drawn.positions,
       computed: drawn.dials,
+      endpoint,
       records: [...drawn.records, ...named.records],
       reason: layout.failed === null ? null : "layout",
     };
@@ -254,12 +257,12 @@ export function createRuntime({
     if (arranged.unplaced !== null) return { failed: arranged.unplaced, reason: "layout" };
     const objects = [...data.objects, ...additions(live)];
     const layout = frameLayout({ layout: arranged, values: dials, theme, objects });
-    return composed(scene, values, live, layout, (placed, positions) =>
+    return composed(scene, values, live, layout, (placed, positions, computed) =>
       solved(
         scene,
         values,
         live,
-        labelInputs({ scene: data, live, values, layout: placed, positions, extent }),
+        labelInputs({ scene: data, live, values, computed, layout: placed, positions, extent }),
       ),
     );
   }
@@ -282,8 +285,13 @@ export function createRuntime({
   function shown(now) {
     if (now.still) return end;
     const base = mixLayout(start, end, now.weight);
-    const mixed = composed(current(), now.values, book.live(), base, (placed) =>
-      mixLabels(start.labels, end.labels, now.weight, placed.objects),
+    const mixed = composed(
+      current(),
+      now.values,
+      book.live(),
+      base,
+      (placed) => mixLabels(start.labels, end.labels, now.weight, placed.objects),
+      end.endpoint,
     );
     return mixed.reason === "runtime" ? broken(mixed.failed) : mixed;
   }
@@ -426,7 +434,7 @@ export function createRuntime({
     const typed = objects.flatMap((object) => {
       if (object.kind === "math") return [glyphs.get(object.settings.value.tree)];
       const text = object.kind === "label" ? object.settings.value : object.settings.label;
-      return text === undefined ? [] : [glyphs.get({ label: text.text })];
+      return text === undefined ? [] : [glyphs.get({ label: rendered(text, {}, {}) })];
     });
     if (typed.some((each) => Object.hasOwn(each, "error"))) return dropped("invalid");
     const entry = { ...result, ghosts: ghostSources(result.data) };

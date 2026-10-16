@@ -250,7 +250,7 @@
       "attach": "on",
       "major": false,
       "live_drawable": true,
-      "card": "point: a dot on a plot at a chosen x, so it can never drift off its curve.\n\nSettings:\n- on (ref to plot, required): the plot it sits on.\n- at (expr, required): its x position: a number, a dial, or one entry of a list such as xs[k].\n- label (text): a short label written beside the dot.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on a plot. A tangent can be drawn at a point.\nMotions: pop brings it in, highlight and pulse draw the eye, ghost leaves a faded copy where it stands.",
+      "card": "point: a dot on a plot at a chosen x, so it can never drift off its curve.\n\nSettings:\n- on (ref to plot, required): the plot it sits on.\n- at (expr, required): its x position: a number, a dial, or one entry of a list such as xs[k].\n- label (text): a short label written beside the dot; {x} and {y} show where it is.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on a plot. A tangent can be drawn at a point.\nMotions: pop brings it in, highlight and pulse draw the eye, ghost leaves a faded copy where it stands.",
       "example": "p = point on f at 0.75 label \"x = 0.75, sin(x) = 0.68\"",
       "approved": true
     },
@@ -314,7 +314,7 @@
       "attach": "of",
       "major": false,
       "live_drawable": false,
-      "card": "tangent: the straight line touching a plot at a point, showing its slope there. It follows the point when the point moves.\n\nSettings:\n- of (ref to plot, required): the plot it touches.\n- at (ref to point, required): the point where it touches.\n- label (text): a short label beside the line.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches of a plot, at a point on it.\nMotions: draw strokes it in, highlight brightens it, ghost leaves a faded copy.",
+      "card": "tangent: the straight line touching a plot at a point, showing its slope there. It follows the point when the point moves.\n\nSettings:\n- of (ref to plot, required): the plot it touches.\n- at (ref to point, required): the point where it touches.\n- label (text): a short label beside the line; {slope} shows its slope.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches of a plot, at a point on it.\nMotions: draw strokes it in, highlight brightens it, ghost leaves a faded copy.",
       "example": "t = tangent of f at p color accent",
       "approved": true
     },
@@ -361,7 +361,7 @@
       "attach": "on",
       "major": false,
       "live_drawable": true,
-      "card": "label: a short line of text pinned to another object, so it moves with it.\n\nValue (text, required): the words in double quotes, such as \"slope 0.73\".\n\nSettings:\n- on (ref, required): the object it is pinned to.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on any object.\nMotions: write writes it in, highlight and pulse draw the eye.",
+      "card": "label: a short line of text pinned to another object, so it moves with it.\n\nValue (text, required): the words in double quotes, such as \"slope {slope}\"; a name in braces shows a value of the object it is pinned to, or a dial, as the grammar says.\n\nSettings:\n- on (ref, required): the object it is pinned to.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on any object.\nMotions: write writes it in, highlight and pulse draw the eye.",
       "example": "slope = label \"slope 0.73\" on t",
       "approved": true
     },
@@ -627,7 +627,7 @@
       "attach": null,
       "major": true,
       "live_drawable": false,
-      "card": "containers: a container drawn with the level of what it holds, for stocks and flows such as water in a tank or money in an account.\n\nSettings:\n- capacity (number, required): the most it can hold.\n- level (expr, required): the amount it holds, from 0 to capacity, in double quotes. It may read dials, as in \"24 + 2*t\" with a time dial t, and the level follows when they turn.\n- label (text): a caption for the container.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; flows name it with into or from.\nMotions: draw strokes it in, highlight brightens it, zoom moves the camera in on it.",
+      "card": "containers: a container drawn with the level of what it holds, for stocks and flows such as water in a tank or money in an account.\n\nSettings:\n- capacity (number, required): the most it can hold.\n- level (expr, required): the amount it holds, from 0 to capacity, in double quotes. It may read dials, as in \"24 + 2*t\" with a time dial t, and the level follows when they turn.\n- label (text): a caption for the container; {level} and {capacity} show its amounts.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; flows name it with into or from.\nMotions: draw strokes it in, highlight brightens it, zoom moves the camera in on it.",
       "example": "jar = containers capacity 60 level \"24 + 2*t\" label \"beans\"",
       "approved": true
     },
@@ -685,7 +685,7 @@
       "attach": null,
       "major": false,
       "live_drawable": false,
-      "card": "flow: an arrow that carries a rate into a container, out of one, or from one to another.\n\nSettings:\n- into (ref to containers): the container it fills.\n- from (ref to containers): the container it drains. Give into, from, or both.\n- rate (number, required): the amount per unit of time, or a dial that sets it.\n- label (text): a caption on the arrow, such as \"6 per hour\".\n\nAttaches to nothing; it names its containers.\nMotions: draw strokes it in, highlight brightens it.",
+      "card": "flow: an arrow that carries a rate into a container, out of one, or from one to another.\n\nSettings:\n- into (ref to containers): the container it fills.\n- from (ref to containers): the container it drains. Give into, from, or both.\n- rate (number, required): the amount per unit of time, or a dial that sets it.\n- label (text): a caption on the arrow, such as \"6 per hour\"; {rate} shows its rate.\n\nAttaches to nothing; it names its containers.\nMotions: draw strokes it in, highlight brightens it.",
       "example": "fill = flow into jar rate 6 label \"6 per hour\"",
       "approved": true
     },

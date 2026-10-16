@@ -15,6 +15,7 @@ TEX_ATOM_MAX = 12
 TEX_ROW_MAX = 120
 TEX_TEXT_MAX = 80
 MATRIX_MAX = 6
+LIVE_PARTS_MAX = 16
 
 Ident = Annotated[str, Field(pattern=NAME)]
 Finite = Annotated[float, Field(allow_inf_nan=False)]
@@ -409,8 +410,23 @@ class TexValue(_Model):
     tree: TexNode
 
 
+class Readout(_Model):
+    kind: Literal["readout"] = "readout"
+    name: Ident
+    owner: Ident | None
+
+
+class LiveText(_Model):
+    kind: Literal["live_text"] = "live_text"
+    parts: list[Annotated[str, Field(max_length=400)] | Readout] = Field(
+        min_length=1, max_length=LIVE_PARTS_MAX
+    )
+    line: Position = 0
+    column: Position = 0
+
+
 CheckedValue = Annotated[
-    Number | Ref | Text | Span | Seq | ExprValue | TexValue | BoundRef,
+    Number | Ref | Text | Span | Seq | ExprValue | TexValue | BoundRef | LiveText,
     Field(discriminator="kind"),
 ]
 

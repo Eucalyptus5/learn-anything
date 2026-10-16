@@ -1,5 +1,5 @@
 import { DESCENT } from "./descent.mjs";
-import { leaderLine, TITLES } from "./labels.mjs";
+import { leaderLine, rendered, TITLES } from "./labels.mjs";
 import { PIECES } from "./piece.mjs";
 import { radius } from "./primitives.mjs";
 import { STRUCTURES } from "./structures.mjs";
@@ -160,29 +160,28 @@ function leader(name, subject, box, values) {
 }
 
 // An object's own label is found by its owner alone, so a caption that follows a dial (a flow's
-// rate) still draws mid-motion, showing the text of the endpoint it was solved at.
-export function drawLabels({ objects, labels, subjects, values, kit, blocks }) {
+// rate) still draws mid-motion, showing the text of the endpoint it was solved at. A label block's
+// text is rendered at that endpoint too, so a live one pairs with its solved label mid-motion.
+export function drawLabels({ objects, labels, subjects, values, endpoint, kit, blocks }) {
   const pair = (owner, text) => JSON.stringify([owner, text]);
+  const text = (value) => rendered(value, endpoint.computed, endpoint.values);
+  const mark = (object) => pair(object.settings.on.name, text(object.settings.value));
   const solved = new Map(labels.map((label) => [pair(label.owner, label.text), label]));
-  const marks = new Set(
-    objects
-      .filter((object) => object.kind === "label")
-      .map((object) => pair(object.settings.on.name, object.settings.value.text)),
-  );
+  const marks = new Set(objects.filter((object) => object.kind === "label").map(mark));
   const records = [];
   const boxes = new Map();
   for (const object of objects) {
     const marked = object.kind === "label";
     const own = (each) => each.owner === object.name && !marks.has(pair(each.owner, each.text));
-    const label = marked
-      ? solved.get(pair(object.settings.on.name, object.settings.value.text))
-      : labels.find(own);
+    const label = marked ? solved.get(mark(object)) : labels.find(own);
     if (label === undefined) continue;
     const value = { text: label.text };
     const settings = Object.hasOwn(TITLES, object.kind)
       ? { value, color: { name: TITLES[object.kind] } }
       : { value };
-    const drawing = marked ? object : { ...object, kind: "label", settings };
+    const drawing = marked
+      ? { ...object, settings: { ...object.settings, value } }
+      : { ...object, kind: "label", settings };
     const ctx = { ...kit, values, env: {}, box: label.box, boxes, objects: new Map() };
     const drawn = blocks.label.draw(drawing, ctx);
     if (Object.hasOwn(drawn, "error")) return drawn;

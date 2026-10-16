@@ -7,7 +7,7 @@ from tutor.motion.check import compile_scene
 from tutor.motion.geometry import geometry_problems, label_value_problems
 from tutor.motion.language import parse_script
 from tutor.motion.report import AxesFrame, LabelReport, LayoutReport, Point, Positions
-from tutor.motion.schema import SceneData, Script
+from tutor.motion.schema import LiveText, SceneData, Script
 from tutor.motion.theme import THEME
 
 GEO = """ax = axes x -3..3 y 0..9
@@ -331,6 +331,15 @@ def test_a_tangent_label_states_its_slope_or_a_dial() -> None:
 
 def test_a_label_that_agrees_at_every_end_passes() -> None:
     scene = scene_of(MOVED, CATALOGUE)
+    ends = [moved_end(1, said("p", S0)), moved_end(2, said("p", "x = 1.6, f(x) = 2.56"))]
+
+    assert label_value_problems(scene, ends) == []
+
+
+def test_a_rendered_live_label_is_judged_as_shown() -> None:
+    scene = scene_of(MOVED.replace(f'"{S0}"', '"x = {x}, f(x) = {y}"'), CATALOGUE)
+    [s0] = [each for each in scene.objects if each.name == "s0"]
+    assert isinstance(s0.settings["value"], LiveText)
     ends = [moved_end(1, said("p", S0)), moved_end(2, said("p", "x = 1.6, f(x) = 2.56"))]
 
     assert label_value_problems(scene, ends) == []

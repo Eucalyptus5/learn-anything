@@ -21,11 +21,14 @@ from tutor.motion.schema import (
     DialMove,
     DialValue,
     DrawTag,
+    LiveText,
     Problem,
+    Readout,
     SceneData,
     SceneObject,
     Script,
     SourceRefSlot,
+    Text,
 )
 from tutor.motion.theme import THEME, Theme
 
@@ -579,3 +582,90 @@ def test_the_library_never_executes_text() -> None:
     pattern = re.compile(r"(?<![\w.])(?:exec|eval|compile)\s*\(|\bimportlib\b")
     for path in sorted(MOTION.glob("*.py")):
         assert pattern.search(path.read_text()) is None, path.name
+
+
+MOVED = """board side
+ax = axes x -3..3 y 0..9 in stage
+f = plot "x^2" on ax
+lr = dial 0.1 range 0.05..0.5
+xs = iterate from 2 next "x - lr*2*x" count 2
+k = dial 0 range 0..1 by 1
+{point}
+t = tangent of f at p
+{extra}
+step 1: draw ax; draw f; pop p; draw t
+step 2: walk k; highlight t
+"""
+
+
+def moved(point: str = "p = point on f at xs[k]", extra: str = "") -> Script:
+    return parsed(MOVED.format(point=point, extra=extra))
+
+
+def settings_of(script: Script, name: str) -> dict[str, object]:
+    scene, problems = compile_scene(script, CATALOGUE, THEME)
+    assert scene is not None, problems
+    return next(o.settings for o in scene.objects if o.name == name)
+
+
+def slot_problems(script: Script) -> list[Problem]:
+    return [p for p in compile_scene(script, CATALOGUE, THEME)[1] if p.code == "label_slot"]
+
+
+def test_a_label_slot_reads_its_owner() -> None:
+    script = moved('p = point on f at 1.5 label "x = {x}"')
+    label = settings_of(script, "p")["label"]
+    assert isinstance(label, LiveText)
+    assert label.parts == ["x = ", Readout(name="x", owner="p")]
+    [declaration] = [d for d in script.declarations if d.name == "p"]
+    [setting] = [s for s in declaration.settings if s.key == "label"]
+    assert isinstance(setting.value, Text)
+    assert setting.value.text == "x = {x}"
+
+
+def test_a_label_block_slot_reads_the_object_it_is_on() -> None:
+    script = moved(extra='s = label "slope {slope}" on t')
+    value = settings_of(script, "s")["value"]
+    assert isinstance(value, LiveText)
+    assert value.parts == ["slope ", Readout(name="slope", owner="t")]
+
+
+def test_a_dial_slot_reads_a_free_dial() -> None:
+    script = moved('p = point on f at 1.5 label "learning rate {lr}"')
+    label = settings_of(script, "p")["label"]
+    assert isinstance(label, LiveText)
+    assert label.parts == ["learning rate ", Readout(name="lr", owner=None)]
+
+
+def test_a_slot_that_is_neither_is_refused() -> None:
+    script = moved('p = point on f at 1.5 label "x = {slope}"')
+    [declaration] = [d for d in script.declarations if d.name == "p"]
+    [setting] = [s for s in declaration.settings if s.key == "label"]
+    [problem] = slot_problems(script)
+    assert (problem.severity, problem.line, problem.column) == (
+        "error",
+        setting.value.line,
+        setting.value.column,
+    )
+    assert problem.message == (
+        "the label of p shows {slope}; in braces write x, y or a free dial's name"
+    )
+    graphed = parsed(
+        'g = graph nodes [a, b] edges [(a, b)] label "{k2}"\nk = dial 0 range 0..1\nstep 1: draw g'
+    )
+    [problem] = slot_problems(graphed)
+    assert problem.message == "the label of g shows {k2}; in braces write a free dial's name"
+    [problem] = slot_problems(moved('p = point on f at 1.5 label "{xs}"'))
+    assert (
+        problem.message == "the label of p shows {xs}; in braces write x, y or a free dial's name"
+    )
+
+
+def test_braces_around_no_name_stay_text() -> None:
+    label = settings_of(moved('p = point on f at 1.5 label "x_{1}"'), "p")["label"]
+    assert label == Text(text="x_{1}", line=label.line, column=label.column)
+
+
+def test_five_slots_are_refused() -> None:
+    [problem] = slot_problems(moved('p = point on f at 1.5 label "{x}{y}{x}{y}{x}"'))
+    assert problem.message == "the label of p shows 5 values; a label shows at most 4"

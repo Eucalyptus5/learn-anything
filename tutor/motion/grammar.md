@@ -59,6 +59,11 @@ number: 1.5, -3, 2e-3. name: ax. index: xs[k] or xs[3], one name or one whole nu
 brackets. range: -6..12. vector: (6, 7.5). list: [a, b] or [(a, b), (b, c)].
 Quoted text on one line is an expression, math or a label, as the card types the value.
 
+A label shows a value the library computes when a name in braces stands in its text: {x}
+and {y} of a point, {slope}, {x} and {y} of a tangent, {rate} of a flow, {level} and
+{capacity} of a container, each of the object the label is on, or {lr} for a dial named lr.
+It updates at every step, so write "x = {x}, f(x) = {y}", never a number that goes stale.
+
 Expressions use numbers, names, + - * / ^, the comparisons < <= > >= == !=, an index xs[i]
 counted from 0, a vector (a, b), the constants pi and e, and the functions sin cos tan asin
 acos atan exp log sqrt abs sign floor ceil round atan2 clamp min max sum len diff.

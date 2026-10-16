@@ -175,6 +175,7 @@ const point = {
     return empty({
       records: [{ id: `${object.name}:dot`, record }],
       positions: { points: { [object.name]: at } },
+      dials: { [`${object.name}.x`]: x, [`${object.name}.y`]: y },
     });
   },
 };
@@ -217,6 +218,7 @@ const tangent = {
         { id: `${object.name}:line`, record: stroke(ends, "regular", role(object, "accent")) },
       ],
       positions: { segments: { [object.name]: ends } },
+      dials: { [`${object.name}.slope`]: slope },
     });
   },
 };

@@ -1,4 +1,5 @@
 import { glyphRecords } from "./glyphs.mjs";
+import { rendered } from "./labels.mjs";
 
 const EM = 1000;
 const SEGMENTS = 32;
@@ -81,7 +82,8 @@ function laidGraph(object, ctx) {
   const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: name })]));
   if ([...texts.values()].some((result) => Object.hasOwn(result, "error"))) return null;
   const titled = Object.hasOwn(object.settings, "label");
-  const title = titled ? ctx.glyphs.get({ label: object.settings.label.text }) : null;
+  const caption = titled ? rendered(object.settings.label, {}, ctx.values) : null;
+  const title = titled ? ctx.glyphs.get({ label: caption }) : null;
   if (titled && Object.hasOwn(title, "error")) return null;
   const widest = (key) => Math.max(...[...texts.values()].map((result) => result[key]));
   const [rise, fall] = [widest("height"), widest("depth")];

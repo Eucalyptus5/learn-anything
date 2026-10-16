@@ -205,6 +205,51 @@ test("a tangent passes through its point with the curve's slope", () => {
   }
 });
 
+test("a point publishes its x and y and a tangent its slope", () => {
+  const { clock, runtime } = mount();
+  shown(runtime, clock, 3);
+  const reports = played(runtime, clock, runtime.play(4));
+  const seen = new Set();
+  for (const { dials, positions } of reports) {
+    const frame = positions.axes.ax;
+    const [x, y] = units(frame, positions.points.p);
+    assert.ok(Math.abs(dials["p.x"] - x) <= ROUNDED, `${dials["p.x"]} against ${x}`);
+    assert.ok(Math.abs(dials["p.y"] - y) <= ROUNDED, `${dials["p.y"]} against ${y}`);
+    const [a, b] = positions.segments.t.map((end) => units(frame, end));
+    const drawn = (b[1] - a[1]) / (b[0] - a[0]);
+    const slope = dials["t.slope"];
+    assert.ok(Math.abs(slope - drawn) <= ROUNDED, `${slope} against ${drawn}`);
+    seen.add(dials["p.x"]);
+  }
+  assert.ok(seen.size > 10);
+});
+
+test("a live label block draws through a walk and settles on the value at its end", () => {
+  const scene = structuredClone(DESCENT.scene);
+  const slope = { kind: "readout", name: "slope", owner: "t" };
+  scene.objects.find((object) => object.name === "slope").settings.value = {
+    kind: "live_text",
+    line: 1,
+    column: 1,
+    parts: ["slope ", slope],
+  };
+  const { clock, surface, runtime } = mount(scene);
+  shown(runtime, clock, 3);
+  let report = runtime.play(4).report;
+  let frames = 0;
+  while (!report.settled) {
+    clock.advance(FRAME);
+    assert.ok([...surface.records.keys()].some((id) => id.startsWith("slope:g:")), `${frames}`);
+    report = runtime.probe();
+    frames += 1;
+    assert.ok(frames < SETTLE / FRAME, "the motion never settled");
+  }
+  assert.ok(frames > 10);
+  const [label] = report.labels.filter((each) => each.owner === "t");
+  const value = Number(label.text.replace("slope ", ""));
+  assert.ok(Math.abs(value - report.dials["t.slope"]) <= 0.005 + ROUNDED, label.text);
+});
+
 test("an iterate list follows the dials it reads", () => {
   const { clock, runtime } = mount();
   const before = shown(runtime, clock, 4);

@@ -50,6 +50,7 @@ from tutor.motion.schema import (
     ExprValue,
     HandTag,
     Index,
+    LiveText,
     LookTag,
     Motion,
     MotionPlan,
@@ -59,6 +60,7 @@ from tutor.motion.schema import (
     OrbitTag,
     PointTag,
     Problem,
+    Readout,
     Ref,
     SceneData,
     SceneObject,
@@ -111,6 +113,8 @@ _TOKEN = re.compile(r"[\w./~-]+")
 _CALL = re.compile(r"\b[A-Za-z_]\w*\(\s*\)")
 _CAMEL = re.compile(r"[a-z]{2,}[A-Z]|[a-z][A-Z][a-z]")
 _LETTER = re.compile(r"[A-Za-z]")
+_SLOT = re.compile(r"\{([A-Za-z][A-Za-z0-9_]*)\}")
+_SLOTS_MAX = 4
 _EVAL_CODES = {
     "nonfinite": "not_finite",
     "domain": "domain",
@@ -512,6 +516,72 @@ def _dial(declaration: Declaration, checked: dict[str, CheckedValue], live: bool
         return _problem("dial_invalid", line, column, message, _DIAL_EXAMPLE)
 
 
+def _readouts(kind: str | None, owner: str, settings: dict[str, CheckedValue]) -> dict[str, str]:
+    if kind == "point":
+        return {"x": owner, "y": owner}
+    if kind == "tangent":
+        at = settings.get("at")
+        point = at.name if isinstance(at, Ref) else owner
+        return {"slope": owner, "x": point, "y": point}
+    if kind == "flow":
+        return {"rate": owner}
+    if kind == "containers":
+        return {"level": owner, "capacity": owner}
+    return {}
+
+
+def _slotted(
+    text: Text, owner: str, readouts: dict[str, str], known: _Known
+) -> Text | LiveText | list[Problem]:
+    pieces = _SLOT.split(text.text)
+    words = pieces[1::2]
+    if not words:
+        return text
+    place = (text.line, text.column)
+    problems = []
+    for word in dict.fromkeys(words):
+        dial = known.dials.get(word)
+        free = dial is not None and dial.owner is None and isinstance(dial.value, float)
+        if word in readouts or free:
+            continue
+        allowed = (
+            f"{', '.join(readouts)} or a free dial's name" if readouts else "a free dial's name"
+        )
+        message = f"the label of {owner} shows {{{word}}}; in braces write {allowed}"
+        problems.append(_problem("label_slot", *place, message))
+    if len(words) > _SLOTS_MAX:
+        message = (
+            f"the label of {owner} shows {len(words)} values; a label shows at most {_SLOTS_MAX}"
+        )
+        problems.append(_problem("label_slot", *place, message))
+    if problems:
+        return problems
+    parts: list[str | Readout] = [
+        piece if n % 2 == 0 else Readout(name=piece, owner=readouts.get(piece))
+        for n, piece in enumerate(pieces)
+        if piece
+    ]
+    return LiveText(parts=parts, line=text.line, column=text.column)
+
+
+def _live_labels(
+    declaration: Declaration, checked: dict[str, CheckedValue], known: _Known
+) -> dict[str, CheckedValue] | list[Problem]:
+    on = checked.get("on")
+    if declaration.kind == "label" and isinstance(on, Ref):
+        key, owner = "value", on.name
+        pinned = known.objects.get(owner)
+        readouts = _readouts(known.kinds.get(owner), owner, pinned.settings if pinned else {})
+    else:
+        key, owner = "label", declaration.name
+        readouts = _readouts(declaration.kind, owner, checked)
+    text = checked.get(key)
+    if not isinstance(text, Text):
+        return checked
+    result = _slotted(text, owner, readouts, known)
+    return result if isinstance(result, list) else {**checked, key: result}
+
+
 def _object(
     declaration: Declaration,
     scope: Scope | None,
@@ -547,6 +617,9 @@ def _object(
             message = f"{name}.{prop.name}: {error.errors()[0]['msg']}"
             return [_problem("dial_invalid", line, column, message, card.example)]
         dials.append(dial)
+    checked = _live_labels(declaration, checked, known)
+    if isinstance(checked, list):
+        return checked
     scene_object = SceneObject(
         name=name,
         kind=declaration.kind,

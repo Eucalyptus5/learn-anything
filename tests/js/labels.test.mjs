@@ -2,8 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
+import { BLOCKS, drawLabels } from "../../client/motion/blocks.mjs";
 import { easer } from "../../client/motion/ease.mjs";
-import { createLabelSolver, mixLabels, PREFERRED_SIDE } from "../../client/motion/labels.mjs";
+import { createGlyphCache } from "../../client/motion/glyphs.mjs";
+import {
+  createLabelSolver,
+  mixLabels,
+  PREFERRED_SIDE,
+  rendered,
+} from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import {
   fixedMeasure,
@@ -510,4 +517,72 @@ test("labels are solved once per endpoint and interpolated between", () => {
     along(now.x, start.x, end.x, t);
     along(now.y, start.y, end.y, t);
   }
+});
+
+const LIVE = {
+  kind: "live_text",
+  line: 5,
+  column: 31,
+  parts: [
+    "x = ",
+    { kind: "readout", name: "x", owner: "p" },
+    ", f(x) = ",
+    { kind: "readout", name: "y", owner: "p" },
+  ],
+};
+
+function dialled(name) {
+  const parts = ["learning rate ", { kind: "readout", name, owner: null }];
+  return { kind: "live_text", line: 1, column: 1, parts };
+}
+
+test("a live label renders its owner's readouts at the endpoint", () => {
+  assert.equal(rendered(LIVE, { "p.x": 1.6, "p.y": 2.56 }, {}), "x = 1.6, f(x) = 2.56");
+  assert.equal(rendered(dialled("lr"), {}, { lr: 0.1 }), "learning rate 0.1");
+  assert.equal(rendered({ kind: "text", text: "start", line: 1, column: 1 }, {}, {}), "start");
+});
+
+test("values print to two decimals with zeros dropped", () => {
+  const printed = (value) => rendered(dialled("v"), {}, value === undefined ? {} : { v: value });
+  const cases = [
+    [3.14159, "3.14"],
+    [2, "2"],
+    [0.30000000000000004, "0.3"],
+    [-0.004, "0"],
+    [0.125, "0.13"],
+    [NaN, "?"],
+    [undefined, "?"],
+  ];
+  for (const [value, text] of cases) {
+    assert.equal(printed(value), `learning rate ${text}`, `${value}`);
+  }
+});
+
+test("a live label block is drawn and paired by its rendered text", () => {
+  const kit = { theme: THEME, glyphs: createGlyphCache(fixedTypeset()) };
+  const object = {
+    name: "s",
+    kind: "label",
+    region: "stage",
+    settings: { value: LIVE, on: { kind: "ref", name: "p" } },
+  };
+  const box = { x: 400, y: 300, w: 200, h: 30 };
+  const solved = (text) => ({ owner: "p", text, size: 30, box, side: "right", moved: 0 });
+  const endpoint = { computed: { "p.x": 1.6, "p.y": 2.56 }, values: {} };
+  const draw = (labels) =>
+    drawLabels({
+      objects: [object],
+      labels,
+      subjects: new Map([["p", { x: 380, y: 305, w: 20, h: 20 }]]),
+      values: {},
+      endpoint,
+      kit,
+      blocks: BLOCKS,
+    });
+  const drawn = draw([solved("x = 1.6, f(x) = 2.56")]);
+  assert.ok(drawn.records.length > 0);
+  assert.ok(drawn.records.every(({ id }) => id.startsWith("s:g:")), JSON.stringify(drawn.records));
+  assert.deepEqual(drawn.boxes.get("s"), box);
+  const stale = draw([solved("x = 2, f(x) = 4")]);
+  assert.deepEqual(stale.records, []);
 });

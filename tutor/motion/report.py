@@ -2,7 +2,16 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from tutor.motion.schema import DialValue, Ref, SceneData, SceneObject, Text, TexValue
+from tutor.motion.schema import (
+    DialValue,
+    LiveText,
+    Readout,
+    Ref,
+    SceneData,
+    SceneObject,
+    Text,
+    TexValue,
+)
 from tutor.motion.tex import plain
 
 ITEMS_MAX = 160
@@ -139,6 +148,9 @@ def _line(
         line += f': "{plain(value.tree)}"'
     elif isinstance(value, Text):
         line += f': "{value.text}"'
+    elif isinstance(value, LiveText):
+        parts = (f"{{{p.name}}}" if isinstance(p, Readout) else p for p in value.parts)
+        line += f': "{"".join(parts)}"'
     line += _where(scene_object, objects, report.positions)
     for key, dial in report.dials.items():
         owner, dot, prop = key.partition(".")

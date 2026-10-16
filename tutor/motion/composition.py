@@ -10,7 +10,9 @@ from tutor.motion.schema import (
     CheckedValue,
     DialValue,
     ExprValue,
+    LiveText,
     Problem,
+    Readout,
     Ref,
     SceneData,
     SceneObject,
@@ -24,6 +26,7 @@ _SHOWN = ("drawn", "opacity")
 _MESSAGE_MAX = 220
 REFUSED_REGION = re.compile(r"^layout: region (\S+) holds ")
 _MEASURED_KINDS = frozenset({"axes", "math", "graph", "queue"})
+_SLOT_CHARS = 6
 
 
 class CompositionFacts(BaseModel):
@@ -61,6 +64,8 @@ def _named(value: CheckedValue | Value) -> set[str]:
         return {value.name} | ({value.index} if isinstance(value.index, str) else set())
     if isinstance(value, Seq):
         return set().union(*(_named(item) for item in value.items))
+    if isinstance(value, LiveText):
+        return {p.name for p in value.parts if isinstance(p, Readout) and p.owner is None}
     return set()
 
 
@@ -75,11 +80,16 @@ def _reads(scene: SceneData) -> dict[str, set[str]]:
     return reads
 
 
-def _labels(scene_object: SceneObject, catalogue: Catalogue) -> list[Text]:
+def _label_sizes(scene_object: SceneObject, catalogue: Catalogue) -> list[int]:
     texts = [scene_object.settings.get("label")]
     if catalogue.blocks[scene_object.kind].attach in ("on", "of"):
         texts.append(scene_object.settings.get("value"))
-    return [text for text in texts if isinstance(text, Text)]
+    sizes = [len(text.text) for text in texts if isinstance(text, Text)]
+    return sizes + [
+        sum(_SLOT_CHARS if isinstance(part, Readout) else len(part) for part in text.parts)
+        for text in texts
+        if isinstance(text, LiveText)
+    ]
 
 
 def _accent(scene_object: SceneObject) -> bool:
@@ -119,8 +129,7 @@ def _object_problems(
     problems = []
     for scene_object in scene.objects:
         name, line = scene_object.name, scene_object.line
-        for text in _labels(scene_object, catalogue):
-            size = len(text.text)
+        for size in _label_sizes(scene_object, catalogue):
             if size > limits.label_chars:
                 severity = "error" if size > 2 * limits.label_chars else "warning"
                 message = (
@@ -181,7 +190,7 @@ def _step_problems(
         attach = catalogue.blocks[o.kind].attach
         if attach not in ("on", "of"):
             continue
-        if attach == "on" and not isinstance(o.settings.get("value"), Text):
+        if attach == "on" and not isinstance(o.settings.get("value"), Text | LiveText):
             continue
         subject = o.settings.get(attach)
         if isinstance(subject, Ref) and subject.name in declared and subject.name not in shown[n]:

@@ -1,3 +1,4 @@
+import { rendered } from "./labels.mjs";
 import { flowEnds } from "./layout.mjs";
 
 const DIGITS = 3;
@@ -37,12 +38,18 @@ export function caption(object, values) {
 
 // A rate on a dial is measured at its range's ends, never at its value, so turning the dial moves
 // nothing; a caption in between that runs wider overhangs the arrow's free end, not the container.
-function captions(object, dials) {
-  if (Object.hasOwn(object.settings, "label")) return [object.settings.label.text];
-  const { rate } = object.settings;
-  if (rate.kind !== "ref") return [written(rate.value)];
+// A live caption is measured at the same ends.
+function captions(object, dials, values) {
+  const { label, rate } = object.settings;
+  if (label !== undefined && label.kind !== "live_text") return [label.text];
+  const at = (end) => {
+    if (label === undefined) return written(end);
+    const turned = rate.kind === "ref" ? { ...values, [rate.name]: end } : values;
+    return rendered(label, { [`${object.name}.rate`]: end }, turned);
+  };
+  if (rate.kind !== "ref") return [at(rate.value)];
   const dial = dials[rate.name];
-  return dial === undefined ? [] : [written(dial.low), written(dial.high)];
+  return dial === undefined ? [] : [at(dial.low), at(dial.high)];
 }
 
 export function flowRoom(theme) {
@@ -94,7 +101,7 @@ const flow = {
   attach: null,
   measure(object, ctx) {
     const { theme } = ctx;
-    const widths = captions(object, ctx.dials)
+    const widths = captions(object, ctx.dials, ctx.values)
       .map((text) => ctx.glyphs.get({ label: text }))
       .filter((typeset) => !Object.hasOwn(typeset, "error"))
       .map((typeset) => (typeset.width * theme.text.body) / EM);

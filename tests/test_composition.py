@@ -89,6 +89,22 @@ def test_a_long_label_set_on_a_subject_warns_and_a_very_long_one_is_an_error() -
     assert "label_long" not in labelled(LIMITS.label_chars)["warning"]
 
 
+def test_a_slot_counts_six_characters() -> None:
+    def long(text: str) -> list[str]:
+        lines = f'p = point on f at 1.5 label "{text}"\nstep 1: draw ax; draw f; pop p'
+        script = parse_script(BASE + lines)
+        assert isinstance(script, Script), script
+        scene, problems = compile_scene(script, CATALOGUE, THEME)
+        assert scene is not None, problems
+        return [f"{p.severity} {p.message}" for p in problems if p.code == "label_long"]
+
+    assert long("position {x}") == []
+    keep = f"keep a label to {LIMITS.label_chars} and say the rest aloud"
+    assert long("the falling point is now at {x}") == [
+        f"warning p's text has 34 characters; {keep}"
+    ]
+
+
 def test_more_objects_in_a_region_than_the_limit_is_an_error() -> None:
     plots = [f'g{i} = plot "x + {i}" on ax' for i in range(LIMITS.objects_per_region)]
     assert "crowded_region" in codes(*plots, "step 1: draw ax")["error"]
