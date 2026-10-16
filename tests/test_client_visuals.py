@@ -972,6 +972,152 @@ report({ fetched, mounts, commands, same: resolved === runtimes[0] });
     }
 
 
+STAGE_HARNESS = """
+import { STAGE_DOCUMENT } from "HOST_URL";
+console.warn = () => {};
+globalThis.setTimeout = (run) => run();
+const view = { addEventListener() {}, removeEventListener() {} };
+globalThis.document = { defaultView: view };
+function connected(element) {
+  let at = element;
+  while (at.parent !== null) at = at.parent;
+  return at === document.body;
+}
+function fakeElement(tag) {
+  const sent = [];
+  const element = {
+    tagName: tag.toUpperCase(),
+    ownerDocument: document,
+    parent: null,
+    children: [],
+    listeners: [],
+    sent,
+    style: {},
+    classList: { add() {}, remove() {} },
+    setAttribute() {},
+    get contentWindow() {
+      return connected(element) ? { postMessage: (message) => sent.push(message) } : null;
+    },
+    addEventListener(type, listener, options) {
+      element.listeners.push({ type, listener, once: options?.once === true });
+    },
+    append(...kids) {
+      for (const kid of kids) {
+        kid.remove();
+        kid.parent = element;
+        element.children.push(kid);
+      }
+    },
+    remove() {
+      if (element.parent === null) return;
+      const siblings = element.parent.children;
+      siblings.splice(siblings.indexOf(element), 1);
+      element.parent = null;
+    },
+    querySelectorAll(selector) {
+      if (selector !== "iframe") throw new Error("unexpected selector " + selector);
+      return element.children.flatMap((kid) => [
+        ...(kid.tagName === "IFRAME" ? [kid] : []),
+        ...kid.querySelectorAll(selector),
+      ]);
+    },
+  };
+  return element;
+}
+document.createElement = fakeElement;
+document.body = fakeElement("body");
+globalThis.matchMedia = () => ({ matches: false });
+globalThis.fetch = async () => ({ json: async () => ({ roles: ["primary"] }) });
+function fire(element, type) {
+  const due = element.listeners.filter((each) => each.type === type);
+  element.listeners = element.listeners.filter((each) => each.type !== type || !each.once);
+  for (const each of due) each.listener({ type });
+}
+const board = fakeElement("div");
+document.body.append(board);
+const frames = () => board.querySelectorAll("iframe");
+function named(element) {
+  if (element.src === "/frame.html") return "diagram";
+  return element.srcdoc === STAGE_DOCUMENT ? "stage" : "app";
+}
+const names = () => frames().map(named);
+async function staging() {
+  mount(board);
+  const runtime = await staged;
+  const stage = frames().find((element) => named(element) === "stage");
+  fire(stage, "load");
+  return { runtime, stage };
+}
+const appPush = (seq, id, html) => ({ type: "app.push", seq, id, html, title: "t" });
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+const report = (value) => console.log(JSON.stringify(value));
+"""
+
+
+def run_staged(probe: str) -> object:
+    text = VISUALS.read_text()
+    assert text.startswith(HOST_IMPORT)
+    url = HOST.as_uri()
+    harness = STAGE_HARNESS.replace("HOST_URL", url)
+    visuals = text.replace(HOST_IMPORT, f'import {{ mountRuntime }} from "{url}";', 1)
+    run = subprocess.run(
+        ["node", "--input-type=module", "-e", harness + visuals + probe],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(run.stdout)
+
+
+def test_a_reset_keeps_the_diagram_and_stage_frames() -> None:
+    out = run_staged("""
+const { stage } = await staging();
+receive(appPush(1, "a", "<p>x</p>"));
+reset();
+report({ frames: names(), same: frames()[1] === stage });
+""")
+    assert out == {"frames": ["diagram", "stage"], "same": True}
+
+
+def test_a_diagram_clear_keeps_the_stage_frame() -> None:
+    out = run_staged("""
+await staging();
+receive(appPush(1, "a", "<p>x</p>"));
+receive({ type: "diagram.clear", seq: 2 });
+report({ frames: names() });
+""")
+    assert out == {"frames": ["diagram", "stage"]}
+
+
+def test_a_command_after_a_reset_reaches_the_stage() -> None:
+    out = run_staged("""
+const { runtime: live, stage } = await staging();
+reset();
+let error = null;
+try {
+  live.cue("attach", { epoch: 1 }, null);
+} catch (thrown) {
+  error = String(thrown);
+}
+const last = stage.sent.at(-1);
+report({ error, type: last.type, op: last.op });
+""")
+    assert out == {"error": None, "type": "motion.command", "op": "attach"}
+
+
+def test_a_second_app_push_still_replaces_the_first() -> None:
+    out = run_staged("""
+await staging();
+receive(appPush(1, "a", "<p>x</p>"));
+receive(appPush(2, "b", "<p>y</p>"));
+const second = frames()[3];
+fire(second, "load");
+await flush();
+report({ frames: names(), second: frames()[2] === second });
+""")
+    assert out == {"frames": ["diagram", "stage", "app"], "second": True}
+
+
 def test_the_lesson_list_sits_above_the_visuals_strip_and_is_written_as_text() -> None:
     index = INDEX.read_text()
     client = CLIENT.read_text()

@@ -28,6 +28,7 @@ const SCENES_MAX = 12;
 const FADE_MS = 450;
 const listeners = new Map();
 const history = [];
+const apps = new Set();
 let mounted = null;
 export const staged = new Promise((resolve) => {
   mounted = resolve;
@@ -223,9 +224,8 @@ function post(message) {
 
 function unmountApp() {
   app = null;
-  for (const gone of canvas.querySelectorAll("iframe")) {
-    if (gone !== frame) gone.remove();
-  }
+  for (const gone of apps) gone.remove();
+  apps.clear();
   frame.hidden = false;
 }
 
@@ -236,7 +236,10 @@ function mountApp(element) {
   if (previous === null) return;
   element.ready.then(() => {
     previous.classList.add("leaving");
-    setTimeout(() => previous.remove(), FADE_MS);
+    setTimeout(() => {
+      previous.remove();
+      apps.delete(previous);
+    }, FADE_MS);
   });
 }
 
@@ -248,6 +251,7 @@ function render(payload) {
   }
   const element = sandboxedFrame();
   element.srcdoc = payload.html;
+  apps.add(element);
   canvas.append(element);
   mountApp(element);
 }
