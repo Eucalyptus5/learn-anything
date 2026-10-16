@@ -368,6 +368,7 @@ p = point on f at 1.5 label "start"
 step 1: draw ax; draw f
 step 2: pop p
 """
+TINY3 = TINY + "step 3: fade_out p\n"
 
 Placed = dict[str, tuple[str, str, Box]]
 
@@ -642,3 +643,7 @@ def call(name: str, **body: object) -> tuple[str, str]:
 
 def submit(script: str = TINY, say: list[str] | None = None) -> tuple[str, str]:
     return call("submit", script=script, say=SAY if say is None else say)
+
+
+def look_call(script: str = TINY3, say: list[str] | None = None) -> tuple[str, str]:
+    return call("look", script=script, say=SAY if say is None else say)

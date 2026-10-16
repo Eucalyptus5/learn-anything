@@ -15,6 +15,7 @@ from tests.motion_fakes import (
     SAY,
     SCENE,
     TINY,
+    TINY3,
     FakeAdmit,
     FakeLook,
     Round,
@@ -23,6 +24,7 @@ from tests.motion_fakes import (
     call,
     canned_look,
     descent_data,
+    look_call,
     report,
     settings,
     submit,
@@ -35,6 +37,7 @@ from tests.test_admit import (
     REFUSED,
     SEEN,
     F,
+    P,
     crowded,
     dot,
     stage,
@@ -51,6 +54,7 @@ from tutor.lesson import BuiltScene
 from tutor.motion import builder
 from tutor.motion.admit import Cause, Rejection, incomplete_look, look_samples
 from tutor.motion.builder import (
+    AUTO_SUBMITTED,
     BUILDER_TOOLS,
     CLEAN_NEXT,
     EXAMPLES,
@@ -62,8 +66,8 @@ from tutor.motion.builder import (
     REPAIRED_HEAD,
     REPLY_MAX_CHARS,
     RULES,
-    SUBMIT_NOW,
     Admitted,
+    LookArgs,
     ScriptArgs,
     answer_check,
     answer_look,
@@ -232,15 +236,23 @@ def test_the_repair_rule_names_the_group_repair() -> None:
     assert RULES.endswith(REPAIR_RULE)
 
 
-def test_the_rules_say_to_submit_once_look_passes_a_finished_scene() -> None:
+def test_the_rules_say_a_passing_look_submits() -> None:
     flat = " ".join(RULES.split())
-    assert (
-        "- When look says submit would pass, call submit at once if the scene has every step the "
-        "brief asks for; otherwise add the missing steps and submit."
-    ) in flat
-    loop = flat.index("- Work in a loop:")
-    assert flat.index("- When look says submit would pass") > loop
-    assert flat.index("- When look says submit would pass") < flat.index("- Every card")
+    loop = (
+        "- Work in a loop: draft the whole script and its say lines, run check until it is clean, "
+        "then run look with the script and the say lines; fix anything it says submit would "
+        "refuse or any step whose description differs from its show line, and look again."
+    )
+    passing = (
+        "- When look says submit would pass, the library submits that script with those say "
+        "lines at once and the build ends; never call submit after a passing look."
+    )
+
+    assert loop in flat
+    assert passing in flat
+    assert "call submit at once" not in flat
+    assert flat.index(loop) < flat.index(passing) < flat.index("- Every card")
+    assert CLEAN_NEXT == "Next: run look with the script and its say lines."
 
 
 def test_the_prompt_hash_covers_the_fixed_prompt_text_only() -> None:
@@ -274,6 +286,20 @@ def test_the_three_tools_are_forced_schemas_without_titles() -> None:
     assert submit["additionalProperties"] is False
     assert submit["properties"]["say"]["minItems"] == 3
     assert submit["properties"]["say"]["maxItems"] == 5
+
+
+def test_the_look_tool_takes_the_script_and_the_say_lines() -> None:
+    check, look_tool, _ = (tool["function"] for tool in BUILDER_TOOLS)
+
+    assert look_tool["parameters"]["required"] == ["script", "say"]
+    assert look_tool["parameters"]["properties"]["say"]["minItems"] == 3
+    assert look_tool["parameters"]["properties"]["say"]["maxItems"] == 5
+    assert check["parameters"]["required"] == ["script"]
+    assert look_tool["description"] == (
+        "Lay the script out in the real runtime and return, as text, the end state of every "
+        "step and any layout problem. Give the say lines too: when submit would pass "
+        "admission, the library submits the scene with them and the build ends."
+    )
 
 
 async def test_check_answers_clean_or_every_problem() -> None:
@@ -381,6 +407,9 @@ def look_config(tmp_path: Path) -> LookConfig:
     return LookConfig(chrome="/nonexistent/chrome", timeout_s=30.0, out=tmp_path / "look")
 
 
+ENDS3 = [*ENDS, report(3, {"ax": AX, "f": F}, positions=SEEN, hidden={"p": P})]
+
+
 def canned(scene: SceneData) -> LookResult:
     return canned_look(scene, [report(n, {}) for n in range(1, len(scene.steps) + 1)])
 
@@ -398,7 +427,9 @@ async def test_answer_look_returns_the_look_text_and_the_verdict(
 
     monkeypatch.setattr(builder, "look", fake)
 
-    reply = await answer_look(ScriptArgs(script=DESCENT), CARDS, THEME, look_config(tmp_path))
+    reply = await answer_look(
+        LookArgs(script=DESCENT, say=SAY), CARDS, THEME, look_config(tmp_path)
+    )
 
     assert reply.startswith(look_text(scene, result) + "\n\n")
     assert LOOK_REFUSED + "\nAdmission item 2" in reply
@@ -414,7 +445,7 @@ async def test_answer_look_returns_the_look_text_and_the_verdict(
 async def test_a_script_with_an_error_never_starts_a_look(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    script = ScriptArgs(script=DESCENT + "\nstep 4: dance ax\n")
+    text = DESCENT + "\nstep 4: dance ax\n"
     calls = []
 
     async def fake(*args: object, **kwargs: object) -> LookResult:
@@ -423,9 +454,9 @@ async def test_a_script_with_an_error_never_starts_a_look(
 
     monkeypatch.setattr(builder, "look", fake)
 
-    reply = await answer_look(script, CARDS, THEME, look_config(tmp_path))
+    reply = await answer_look(LookArgs(script=text, say=SAY), CARDS, THEME, look_config(tmp_path))
 
-    assert reply == await answer_check(script, CARDS, THEME)
+    assert reply == await answer_check(ScriptArgs(script=text), CARDS, THEME)
     assert "dance" in reply
     assert calls == []
 
@@ -450,9 +481,11 @@ async def test_look_text_and_the_verdict_run_off_the_event_loop(
     monkeypatch.setattr(builder, "look_text", described)
     monkeypatch.setattr(builder, "admission_problems", judged)
 
-    reply = await answer_look(ScriptArgs(script=DESCENT), CARDS, THEME, look_config(tmp_path))
+    reply = await answer_look(
+        LookArgs(script=DESCENT, say=SAY), CARDS, THEME, look_config(tmp_path)
+    )
 
-    assert reply == "described\n\n" + LOOK_PASS + "\n" + SUBMIT_NOW
+    assert reply == "described\n\n" + LOOK_PASS
     assert len(threads) == 2
     assert threading.main_thread() not in threads
 
@@ -466,7 +499,9 @@ async def test_a_long_look_text_is_cut_before_the_verdict(
     monkeypatch.setattr(builder, "look", fake)
     monkeypatch.setattr(builder, "look_text", lambda *args: "x" * (REPLY_MAX_CHARS + 500))
 
-    refused = await answer_look(ScriptArgs(script=DESCENT), CARDS, THEME, look_config(tmp_path))
+    refused = await answer_look(
+        LookArgs(script=DESCENT, say=SAY), CARDS, THEME, look_config(tmp_path)
+    )
 
     assert len(refused) <= REPLY_MAX_CHARS
     assert refused.startswith("xxx")
@@ -476,27 +511,31 @@ async def test_a_long_look_text_is_cut_before_the_verdict(
     assert verdict.endswith("move something or drop the step")
     monkeypatch.setattr(builder, "admission_problems", lambda *args: (None, []))
 
-    passed = await answer_look(ScriptArgs(script=DESCENT), CARDS, THEME, look_config(tmp_path))
+    passed = await answer_look(
+        LookArgs(script=DESCENT, say=SAY), CARDS, THEME, look_config(tmp_path)
+    )
 
     assert len(passed) == REPLY_MAX_CHARS
-    assert passed.endswith("...\n\n" + LOOK_PASS + "\n" + SUBMIT_NOW)
+    assert passed.endswith("...\n\n" + LOOK_PASS)
 
 
 async def test_look_reports_what_admission_would_say(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    passing = FakeLook(ENDS)
+    passing = FakeLook(ENDS3)
     monkeypatch.setattr(builder, "look", passing)
 
-    reply = await answer_look(ScriptArgs(script=TINY), CARDS, THEME, look_config(tmp_path))
+    reply = await answer_look(LookArgs(script=TINY3, say=SAY), CARDS, THEME, look_config(tmp_path))
 
-    assert reply.endswith("\n\n" + LOOK_PASS + "\n" + SUBMIT_NOW)
+    assert reply.endswith("\n\n" + LOOK_PASS)
     crowded = report(1, {"ax": AX, "f": F}, positions=SEEN, crowding=1.4)
     refusing = FakeLook(ENDS, variant_ends={"lr high": [crowded, ENDS[1]]})
     monkeypatch.setattr(builder, "look", refusing)
 
     with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
-        reply = await answer_look(ScriptArgs(script=LIVE), CARDS, THEME, look_config(tmp_path))
+        reply = await answer_look(
+            LookArgs(script=LIVE, say=SAY), CARDS, THEME, look_config(tmp_path)
+        )
 
     assert LOOK_REFUSED + "\nAdmission item 7" in reply
     assert "lr high" in reply
@@ -507,44 +546,14 @@ async def test_look_reports_what_admission_would_say(
     assert not [m for m in messages(caplog) if "builder.rejected" in m]
 
 
-async def test_a_passing_look_tells_the_model_to_submit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(builder, "look", FakeLook(ENDS))
-
-    reply = await answer_look(ScriptArgs(script=TINY), CARDS, THEME, look_config(tmp_path))
-
-    assert reply.endswith("\n\n" + LOOK_PASS + "\n" + SUBMIT_NOW)
-    assert "call submit now" in SUBMIT_NOW
-    assert "add the missing steps" in SUBMIT_NOW
-
-
-async def test_a_refused_look_is_never_told_to_submit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(builder, "look", FakeLook(ENDS))
-    passed = await answer_look(ScriptArgs(script=LIVE), CARDS, THEME, look_config(tmp_path))
-    crowded = report(1, {"ax": AX, "f": F}, positions=SEEN, crowding=1.4)
-    refusing = FakeLook(ENDS, variant_ends={"lr high": [crowded, ENDS[1]]})
-    monkeypatch.setattr(builder, "look", refusing)
-
-    refused = await answer_look(ScriptArgs(script=LIVE), CARDS, THEME, look_config(tmp_path))
-
-    assert passed.endswith(LOOK_PASS + "\n" + SUBMIT_NOW)
-    assert LOOK_REFUSED + "\nAdmission item 7" in refused
-    assert SUBMIT_NOW not in refused
-    assert "call submit now" not in refused
-
-
 async def test_look_refuses_a_stale_label(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(builder, "look", stale_look())
-    script = ScriptArgs(script=LEFT_BEHIND)
+    script = LookArgs(script=LEFT_BEHIND, say=SAY)
 
     reply = await answer_look(script, CATALOGUE, THEME, look_config(tmp_path))
 
     stale = Rejection(item=5, problems=[f"error, line 9, column 0: {STALE}"])
     assert reply.endswith(LOOK_REFUSED + "\n" + stale.render())
-    assert SUBMIT_NOW not in reply
 
 
 async def test_look_refuses_a_scene_short_of_its_brief(
@@ -556,7 +565,9 @@ async def test_look_refuses_a_scene_short_of_its_brief(
     passing = FakeLook(ENDS)
     monkeypatch.setattr(builder, "look", passing)
 
-    reply = await answer_look(ScriptArgs(script=TINY), CARDS, THEME, look_config(tmp_path), steps=3)
+    reply = await answer_look(
+        LookArgs(script=TINY, say=SAY), CARDS, THEME, look_config(tmp_path), steps=3
+    )
 
     short = (
         "the brief plans 3 steps and the script has 2; "
@@ -564,7 +575,6 @@ async def test_look_refuses_a_scene_short_of_its_brief(
     )
     assert reply.startswith(look_text(scene, result) + "\n\n")
     assert reply.endswith(LOOK_REFUSED + "\n" + Rejection(item=1, problems=[short]).render())
-    assert SUBMIT_NOW not in reply
     assert passing.asked == [samples]
 
 
@@ -624,15 +634,13 @@ async def test_look_widens_and_looks_again(tmp_path: Path, monkeypatch: pytest.M
     looked = off()
     monkeypatch.setattr(builder, "look", looked)
 
-    reply = await answer_look(ScriptArgs(script=SIDE), CARDS, THEME, look_config(tmp_path))
+    reply = await answer_look(LookArgs(script=SIDE, say=SAY), CARDS, THEME, look_config(tmp_path))
 
     widened = compiled(SIDE.replace("x 0..2.5", "x -3..2.5"))
     seen = await FakeLook(SIDE_ENDS)(
         widened, samples=look_samples(widened, CARDS, THEME), config=look_config(tmp_path)
     )
-    assert reply == "\n".join(
-        [REPAIRED_HEAD, WIDEN, "", look_text(widened, seen), "", LOOK_PASS, SUBMIT_NOW]
-    )
+    assert reply == "\n".join([REPAIRED_HEAD, WIDEN, "", look_text(widened, seen), "", LOOK_PASS])
     assert len(looked.asked) == 2
     assert looked.asked[1] == look_samples(widened, CARDS, THEME)
 
@@ -643,7 +651,7 @@ async def test_a_look_whose_region_stays_crowded_undoes_the_move(
     looked = FakeLook([crowded(end, stage=0.6, side=1.03) for end in SIDE_ENDS])
     monkeypatch.setattr(builder, "look", looked)
 
-    reply = await answer_look(ScriptArgs(script=SIDE), CARDS, THEME, look_config(tmp_path))
+    reply = await answer_look(LookArgs(script=SIDE, say=SAY), CARDS, THEME, look_config(tmp_path))
 
     assert len(looked.asked) == 2
     assert REPAIRED_HEAD not in reply
@@ -656,13 +664,12 @@ async def test_a_look_that_fails_is_refused_under_item_2(
 ) -> None:
     monkeypatch.setattr(builder, "look", FakeLook([], errors=["the look check timed out"]))
 
-    reply = await answer_look(ScriptArgs(script=TINY), CARDS, THEME, look_config(tmp_path))
+    reply = await answer_look(LookArgs(script=TINY, say=SAY), CARDS, THEME, look_config(tmp_path))
 
     assert LOOK_REFUSED + "\nAdmission item 2" in reply
     assert "- the look check timed out" in reply
     assert "- the look check reported no end for step 1" in reply
     assert LOOK_PASS not in reply
-    assert SUBMIT_NOW not in reply
 
 
 TAYLOR = r"""board side
@@ -683,7 +690,7 @@ async def test_a_refused_load_reaches_the_model_through_answer_look(
 ) -> None:
     monkeypatch.setattr(builder, "look", refused_load())
 
-    reply = await answer_look(ScriptArgs(script=TAYLOR), CARDS, THEME, look_config(tmp_path))
+    reply = await answer_look(LookArgs(script=TAYLOR, say=SAY), CARDS, THEME, look_config(tmp_path))
 
     assert LOOK_REFUSED + "\nAdmission item 2" in reply
     assert f"- error, line 4, column 1: {LOAD_REFUSED}" in reply
@@ -959,7 +966,7 @@ async def test_a_timeout_during_a_look_is_the_timeout_string(
         return await look(scene, samples=samples, config=config, command=BLOCKED)
 
     monkeypatch.setattr(builder, "look", blocked)
-    reasoning = ScriptedReasoning([Round([call("look", script=TINY)])])
+    reasoning = ScriptedReasoning([Round([look_call()])])
     configured = settings(tmp_path, timeout_s=0.5)
     configured = configured.model_copy(
         update={"look": configured.look.model_copy(update={"timeout_s": 30.0})}
@@ -1200,9 +1207,7 @@ async def test_a_look_then_a_submit_of_the_same_script_repair_once(
 ) -> None:
     looked = off()
     monkeypatch.setattr(builder, "look", looked)
-    reasoning = ScriptedReasoning(
-        [Round([call("look", script=SIDE)]), Round([submit(script=SIDE)])]
-    )
+    reasoning = ScriptedReasoning([Round([look_call(script=SIDE)])])
     admit = FakeAdmit([tiny()])
 
     result = await build(reasoning, tmp_path, admit)
@@ -1211,9 +1216,106 @@ async def test_a_look_then_a_submit_of_the_same_script_repair_once(
     [(script, _, _)] = admit.calls
     assert script_text(script).split("\n")[1] == WIDENED
     assert len(looked.asked) == 2
-    assert (result.repairs, result.rejections) == ([WIDEN], 0)
-    [look_reply] = replies(reasoning, 1)
-    assert look_reply.startswith(f"{REPAIRED_HEAD}\n{WIDEN}\n\n")
+    assert (result.repairs, result.rejections, result.rounds) == ([WIDEN], 0, 1)
+    assert result.script.split("\n")[1] == WIDENED
+
+
+async def test_a_passing_look_is_submitted_in_its_round(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(builder, "look", FakeLook(ENDS3))
+    reasoning = ScriptedReasoning([Round([look_call(script=TINY3, say=SAY)])])
+    admit = FakeAdmit([tiny()])
+
+    with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
+        result = await build(reasoning, tmp_path, admit)
+
+    assert isinstance(result, Admitted)
+    assert (result.script, result.say, result.rounds, result.rejections) == (TINY3, SAY, 1, 0)
+    assert result.tools == {"look": 1, "submit": 1}
+    assert admit.calls == [(parse_script(TINY3), SAY, None)]
+    logged = messages(caplog)
+    assert [m for m in logged if m.startswith("builder.auto_submit ")] == [
+        "builder.auto_submit round=1"
+    ]
+    assert logged.index("builder.auto_submit round=1") < next(
+        i for i, m in enumerate(logged) if m.startswith("builder.tool round=1 tool=look ")
+    )
+
+
+async def test_a_build_never_ends_on_prose_after_a_passing_look(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(builder, "look", FakeLook(ENDS3))
+    reasoning = ScriptedReasoning([Round([look_call()]), Round([], prose="Done.")])
+
+    result = await build(reasoning, tmp_path, FakeAdmit([tiny()]))
+
+    assert isinstance(result, Admitted)
+    assert len(reasoning.streams) == 1
+
+
+async def test_a_passing_scene_with_wrong_say_lines_is_refused_and_not_submitted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(builder, "look", FakeLook(ENDS3))
+    four = [*SAY, "The point fades."]
+    reasoning = ScriptedReasoning(
+        [Round([look_call(say=four)]), Round([call("check", script=TINY3)])]
+    )
+    admit = FakeAdmit([tiny()])
+
+    with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
+        result = await build(reasoning, tmp_path, admit, rounds=2)
+
+    assert result == "scene: error: no admitted submit in 2 rounds"
+    [reply] = replies(reasoning, 1)
+    count = "there are 4 say lines for 3 steps; write one say line per step"
+    assert reply.endswith(
+        "\n\n" + LOOK_REFUSED + "\n" + Rejection(item=3, problems=[count]).render()
+    )
+    assert reply.endswith(f"{LOOK_REFUSED}\nAdmission item 3 (say lines) failed:\n- {count}")
+    assert admit.calls == []
+    logged = messages(caplog)
+    assert not [m for m in logged if m.startswith(("builder.rejected", "builder.auto_submit"))]
+
+
+async def test_an_automatic_submit_refused_counts_one_rejection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(builder, "look", FakeLook(ENDS3))
+    first = Rejection(item=4, problems=["step 2 does not restore to its end state"])
+    second = Rejection(item=4, problems=["step 3 does not restore to its end state"])
+    reasoning = ScriptedReasoning([Round([look_call()]), Round([look_call()])])
+    admit = FakeAdmit([first, second])
+
+    result = await build(reasoning, tmp_path, admit)
+
+    assert result == f"scene: error: rejected twice: {second.render()}"
+    assert len(admit.calls) == 2
+    [reply] = replies(reasoning, 1)
+    fix = "Fix it and submit again. One more rejection ends the build."
+    assert reply.endswith(f"\n\n{LOOK_PASS}\n{AUTO_SUBMITTED}\n{first.render()}\n{fix}")
+    assert reply.count(LOOK_PASS) == 1
+    assert AUTO_SUBMITTED == (
+        "The library submitted this script with these say lines, and admission refused it:"
+    )
+
+
+async def test_a_refused_look_is_never_submitted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(builder, "look", FakeLook([], errors=["the look check timed out"]))
+    reasoning = ScriptedReasoning([Round([look_call()]), Round([call("check", script=TINY3)])])
+    admit = FakeAdmit([tiny()])
+
+    result = await build(reasoning, tmp_path, admit, rounds=2)
+
+    assert result == "scene: error: no admitted submit in 2 rounds"
+    assert admit.calls == []
+    [reply] = replies(reasoning, 1)
+    assert LOOK_REFUSED + "\nAdmission item 2" in reply
+    assert AUTO_SUBMITTED not in reply
 
 
 async def test_the_previous_scene_reaches_the_prompt_and_admission(tmp_path: Path) -> None:

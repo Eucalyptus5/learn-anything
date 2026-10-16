@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from tests.motion_fakes import AX_BOX, CARDS, DESCENT, TINY, FakeLook, box, report
+from tests.motion_fakes import AX_BOX, CARDS, DESCENT, TINY, TINY3, FakeLook, box, report
 from tests.test_check import CODE, CUSTOM_SCENE
 from tests.test_geometry import MOVED, S0, STALE, moved_end, said
 from tutor.motion import admit as admit_module
@@ -16,6 +16,7 @@ from tutor.motion.admit import (
     admission_problems,
     admit,
     look_samples,
+    say_problems,
     short_of_brief,
 )
 from tutor.motion.catalogue import CATALOGUE, Catalogue
@@ -132,6 +133,15 @@ def test_short_of_brief_names_both_counts() -> None:
 
 async def test_item_3_the_say_lines_number_the_steps(tmp_path: Path) -> None:
     rejected(await admitted(tmp_path, FakeLook(ENDS), say=SAY[:1]), 3)
+
+
+async def test_say_problems_are_item_3s_list(tmp_path: Path) -> None:
+    count = "there are 2 say lines for 3 steps; write one say line per step"
+
+    assert say_problems(["a", "b"], 3) == [count]
+    assert say_problems(["a", "b", "c"], 3) == []
+    result = await admitted(tmp_path, FakeLook(ENDS), text=TINY3, say=("a", "b"))
+    assert result == Rejection(item=3, problems=[count])
 
 
 async def test_item_3_a_say_line_that_names_a_path_is_refused_before_the_look(

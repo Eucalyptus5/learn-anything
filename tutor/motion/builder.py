@@ -6,6 +6,7 @@ import shutil
 import tempfile
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -21,6 +22,7 @@ from tutor.motion.admit import (
     admit,
     incomplete_look,
     look_samples,
+    say_problems,
     short_of_brief,
 )
 from tutor.motion.catalogue import CATALOGUE, Catalogue, cut
@@ -55,11 +57,8 @@ LOOK_DIRS_MAX = 200
 REPLY_MAX_CHARS = 8000
 LOOK_PASS = "Admission: submit would pass."
 LOOK_REFUSED = "Admission: submit would be refused."
-CLEAN_NEXT = "Next: run look, then submit."
-SUBMIT_NOW = (
-    "Next: if the scene has every step the brief asks for, call submit now; otherwise add the "
-    "missing steps, then submit."
-)
+CLEAN_NEXT = "Next: run look with the script and its say lines."
+AUTO_SUBMITTED = "The library submitted this script with these say lines, and admission refused it:"
 NO_TOOL_CALL = "scene: error: no tool call"
 EMPTY_REPLY = "scene: error: empty reply"
 NOT_JSON = "the arguments are not valid JSON; send one JSON object with the fields the tool lists"
@@ -98,11 +97,11 @@ Rules:
 - Teach the concept only: no file paths, code names or line numbers anywhere in the scene.
 - Write derivatives and ratios in math, not in labels: a label such as dy/dx reads as a path
   and is refused.
-- Work in a loop: draft the whole script, run check until it is clean, run look once, fix
-  anything it says submit would refuse or any step whose description differs from its show
-  line, then call submit with the script and the say lines.
-- When look says submit would pass, call submit at once if the scene has every step the brief
-  asks for; otherwise add the missing steps and submit.
+- Work in a loop: draft the whole script and its say lines, run check until it is clean, then
+  run look with the script and the say lines; fix anything it says submit would refuse or any
+  step whose description differs from its show line, and look again.
+- When look says submit would pass, the library submits that script with those say lines at
+  once and the build ends; never call submit after a passing look.
 - Every card the catalogue offers is printed under Cards; read a card before using its block,
   motion or pattern.
 {REPAIR_RULE}"""
@@ -121,6 +120,18 @@ class SubmitArgs(BaseModel):
 
     script: str = Field(min_length=1, max_length=SCRIPT_MAX_CHARS)
     say: list[StepLine] = Field(min_length=3, max_length=5)
+
+
+class LookArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    script: str = Field(min_length=1, max_length=SCRIPT_MAX_CHARS)
+    say: list[StepLine] = Field(min_length=3, max_length=5)
+
+
+class LookReply(NamedTuple):
+    text: str
+    passed: bool
 
 
 def _untitled(value: object) -> object:
@@ -152,8 +163,9 @@ BUILDER_TOOLS: list[dict[str, object]] = [
     _tool(
         LOOK_TOOL,
         "Lay the script out in the real runtime and return, as text, the end state of every "
-        "step, any layout problem and whether submit would pass admission.",
-        ScriptArgs,
+        "step and any layout problem. Give the say lines too: when submit would pass "
+        "admission, the library submits the scene with them and the build ends.",
+        LookArgs,
     ),
     _tool(
         SUBMIT_TOOL,
@@ -276,11 +288,7 @@ def _verdict(
 
 
 def _looked(scene: SceneData, result: LookResult, rejection: Rejection | None, room: int) -> str:
-    verdict = (
-        f"{LOOK_PASS}\n{SUBMIT_NOW}"
-        if rejection is None
-        else f"{LOOK_REFUSED}\n{rejection.render()}"
-    )
+    verdict = LOOK_PASS if rejection is None else f"{LOOK_REFUSED}\n{rejection.render()}"
     text = cut(look_text(scene, result), room - len(verdict) - 2)
     return f"{text}\n\n{verdict}"
 
@@ -322,21 +330,21 @@ def _stays(cause: Cause, answer: SceneData | Rejection | None) -> bool:
     return _subject(cause) in {_subject(each) for each in answer.causes}
 
 
-async def answer_look(
-    args: ScriptArgs,
+async def judge_look(
+    args: LookArgs,
     catalogue: Catalogue,
     theme: Theme,
     config: LookConfig,
     memo: dict[str, Repaired] | None = None,
     steps: int | None = None,
-) -> str:
+) -> LookReply:
     memo = {} if memo is None else memo
     repaired = await _prepared(args.script, catalogue, theme, memo)
     if isinstance(repaired, list):
-        return "\n".join(error.render() for error in repaired)
+        return LookReply("\n".join(error.render() for error in repaired), passed=False)
     scene, lines = await asyncio.to_thread(_compiled, repaired.script, catalogue, theme)
     if scene is None:
-        return _head(repaired.repairs) + "\n".join(lines)
+        return LookReply(_head(repaired.repairs) + "\n".join(lines), passed=False)
 
     async def looked_at(scene: SceneData) -> tuple[LookResult, Rejection | None]:
         samples = await asyncio.to_thread(look_samples, scene, catalogue, theme)
@@ -364,9 +372,23 @@ async def answer_look(
         repaired, scene, result, rejection = better, laid, found, judged
     looked = looked or rejection is None or bool(rejection.causes)
     memo[args.script] = repaired.model_copy(update={"looked": looked})
+    said = say_problems(args.say, len(scene.steps))
+    if rejection is None and said:
+        rejection = Rejection(item=3, problems=said[:PROBLEMS_MAX])
     head = _head(repaired.repairs)
     reply = await asyncio.to_thread(_looked, scene, result, rejection, REPLY_MAX_CHARS - len(head))
-    return head + reply
+    return LookReply(head + reply, passed=rejection is None)
+
+
+async def answer_look(
+    args: LookArgs,
+    catalogue: Catalogue,
+    theme: Theme,
+    config: LookConfig,
+    memo: dict[str, Repaired] | None = None,
+    steps: int | None = None,
+) -> str:
+    return (await judge_look(args, catalogue, theme, config, memo, steps)).text
 
 
 class BuilderSettings(BaseModel):
@@ -408,7 +430,7 @@ class Admitted(BaseModel):
 
 TOOL_ARGS: dict[str, type[BaseModel]] = {
     CHECK_TOOL: ScriptArgs,
-    LOOK_TOOL: ScriptArgs,
+    LOOK_TOOL: LookArgs,
     SUBMIT_TOOL: SubmitArgs,
 }
 
@@ -568,13 +590,20 @@ async def _build(
             tools[name] = tools.get(name, 0) + 1
             args = _arguments(name, call.text)
             answer: str | SceneData | Rejection
+            lead = ""
             if isinstance(args, str):
                 answer = args
-            elif isinstance(args, ScriptArgs) and name == CHECK_TOOL:
-                answer = await answer_check(args, catalogue, theme, memo)
             elif isinstance(args, ScriptArgs):
-                answer = await answer_look(args, catalogue, theme, settings.look, memo, steps)
-            else:
+                answer = await answer_check(args, catalogue, theme, memo)
+            elif isinstance(args, LookArgs):
+                judged = await judge_look(args, catalogue, theme, settings.look, memo, steps)
+                answer = judged.text
+                if judged.passed:
+                    logger.info("builder.auto_submit round=%d", n)
+                    tools[SUBMIT_TOOL] = tools.get(SUBMIT_TOOL, 0) + 1
+                    lead = f"{judged.text}\n{AUTO_SUBMITTED}\n"
+                    args = SubmitArgs(script=args.script, say=args.say)
+            if isinstance(args, SubmitArgs):
                 answer = await _submit(
                     args, previous, settings, catalogue, theme, admit_fn, allow_custom, memo, steps
                 )
@@ -582,7 +611,8 @@ async def _build(
                     rejections += 1
                     logger.info("builder.rejected item=%d count=%d", answer.item, rejections)
             logger.info("builder.tool round=%d tool=%s ms=%d", n, name, _ms(began))
-            kept = memo.get(args.script) if isinstance(args, ScriptArgs | SubmitArgs) else None
+            scripted = isinstance(args, ScriptArgs | LookArgs | SubmitArgs)
+            kept = memo.get(args.script) if scripted else None
             repairs = [] if kept is None else kept.repairs
             if repairs:
                 kinds = ",".join(repair.kind for repair in repairs)
@@ -609,7 +639,7 @@ async def _build(
                 return _failed("rejected_twice", f"scene: error: rejected twice: {answer.render()}")
             if isinstance(answer, Rejection):
                 answer = (
-                    f"{_head(repairs)}{answer.render()}\nFix it and submit again. "
+                    f"{lead or _head(repairs)}{answer.render()}\nFix it and submit again. "
                     "One more rejection ends the build."
                 )
             replies.append(cut(answer, REPLY_MAX_CHARS))

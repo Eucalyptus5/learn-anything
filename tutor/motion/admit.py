@@ -450,6 +450,17 @@ def short_of_brief(count: int, steps: int | None) -> str | None:
     )
 
 
+def say_problems(say: list[str], count: int) -> list[str]:
+    found = []
+    if len(say) != count:
+        found.append(
+            f"there are {len(say)} say lines for {count} steps; write one say line per step"
+        )
+    for n, line in enumerate(say, start=1):
+        found += [f"say line {n}: {problem.message}" for problem in source_problems(line, 0, 0)]
+    return found
+
+
 async def admit(
     script: Script,
     say: list[str],
@@ -482,14 +493,7 @@ async def admit(
         found.append(short)
     if scene is None or found:
         return _rejected(1, found)
-    found = []
-    if len(say) != len(scene.steps):
-        found.append(
-            f"there are {len(say)} say lines for {len(scene.steps)} steps; "
-            "write one say line per step"
-        )
-    for n, line in enumerate(say, start=1):
-        found += [f"say line {n}: {problem.message}" for problem in source_problems(line, 0, 0)]
+    found = say_problems(say, len(scene.steps))
     if found:
         return _rejected(3, found)
     custom = [o.name for o in scene.objects if o.kind == "custom"]
