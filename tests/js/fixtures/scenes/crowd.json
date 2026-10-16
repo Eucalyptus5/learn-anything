@@ -186,6 +186,20 @@
      "b"
     ],
     "q.opacity": 1.0
+   },
+   {
+    "c.drawn": 1.0,
+    "c.highlight": 0.0,
+    "c.opacity": 1.0,
+    "c.zoom": 0.0,
+    "n": 1.0,
+    "q.drawn": 1.0,
+    "q.highlight": 0.0,
+    "q.items": [
+     "a",
+     "b"
+    ],
+    "q.opacity": 1.0
    }
   ],
   "steps": [
@@ -209,6 +223,32 @@
        "steps": 1,
        "targets": [
         "q"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "c.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "c"
        ],
        "verb": "draw"
       }

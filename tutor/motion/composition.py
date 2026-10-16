@@ -80,6 +80,29 @@ def _reads(scene: SceneData) -> dict[str, set[str]]:
     return reads
 
 
+def _moved(scene: SceneData, shown: list[set[str]]) -> set[str]:
+    dials = {dial.name for dial in scene.dials if dial.owner is None}
+    reads: dict[str, set[str]] = {}
+    for scene_object in scene.objects:
+        values = [
+            value
+            for key, value in scene_object.settings.items()
+            if (scene_object.kind, key) != ("label", "on")
+        ]
+        owners = {
+            part.owner
+            for value in values
+            if isinstance(value, LiveText)
+            for part in value.parts
+            if isinstance(part, Readout) and part.owner is not None
+        }
+        named = owners.union(*(_named(value) for value in values))
+        reads[scene_object.name] = (named & dials).union(
+            *(reads[name] for name in named if name in reads)
+        )
+    return set().union(*(reads[name] for name in set().union(*shown[1:])))
+
+
 def _label_sizes(scene_object: SceneObject, catalogue: Catalogue) -> list[int]:
     texts = [scene_object.settings.get("label")]
     if catalogue.blocks[scene_object.kind].attach in ("on", "of"):
@@ -101,7 +124,7 @@ def _shown(scene: SceneData) -> list[set[str]]:
     return [{o.name for o in scene.objects if _visible(o, s)} for s in scene.snapshots]
 
 
-def _facts(scene: SceneData, reads: dict[str, set[str]], shown: list[set[str]]) -> CompositionFacts:
+def _facts(scene: SceneData, shown: list[set[str]]) -> CompositionFacts:
     entering, focus = [], []
     for n in range(1, len(scene.steps) + 1):
         after = scene.snapshots[n]
@@ -114,13 +137,13 @@ def _facts(scene: SceneData, reads: dict[str, set[str]], shown: list[set[str]]) 
     for scene_object in scene.objects:
         if _shown_props(scene_object):
             counted.setdefault(scene_object.region, []).append(scene_object.name)
-    read = set().union(*reads.values())
-    unread = [dial.name for dial in scene.dials if dial.live and dial.name not in read]
+    moved = _moved(scene, shown)
+    unread = [dial.name for dial in scene.dials if dial.live and dial.name not in moved]
     return CompositionFacts(entering=entering, focus=focus, counted=counted, unread=unread)
 
 
 def composition_facts(scene: SceneData, catalogue: Catalogue, theme: Theme) -> CompositionFacts:
-    return _facts(scene, _reads(scene), _shown(scene))
+    return _facts(scene, _shown(scene))
 
 
 def _object_problems(
@@ -246,12 +269,15 @@ def composition_problems(scene: SceneData, catalogue: Catalogue, theme: Theme) -
     limits = theme.composition
     reads = _reads(scene)
     shown = _shown(scene)
-    facts = _facts(scene, reads, shown)
+    facts = _facts(scene, shown)
     problems = _object_problems(scene, catalogue, limits, facts.counted)
     for n in range(1, len(scene.steps) + 1):
         problems += _step_problems(n, scene, catalogue, limits, reads, shown, facts)
     for name in facts.unread:
-        message = f"the live dial {name} moves nothing; have an object read it or drop it"
+        message = (
+            f"the live dial {name} moves nothing on screen; have a shown object read it, "
+            "or drop live"
+        )
         problems.append(_problem("error", "unused_live", 0, message))
     return problems
 

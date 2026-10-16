@@ -175,6 +175,7 @@ step 3: turn a to 1.5
 n = dial 1 range 1..40 live
 c = containers capacity 40 level n
 step 1: draw q
+step 2: draw c
 """,
     "centre": """board strip
 g = graph nodes [a, b, c] edges [(a, b), (b, c)] in stage

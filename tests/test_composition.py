@@ -1,4 +1,5 @@
 import subprocess
+from pathlib import Path
 
 from tests.motion_fakes import AX_BOX, CARDS, FACTS, TINY, box, report
 from tutor.motion.catalogue import CATALOGUE
@@ -132,6 +133,67 @@ def test_a_live_dial_nothing_reads_is_an_error() -> None:
     found = codes("lr = dial 0.3 range 0.1..0.9 live", FIRST)
     assert "unused_live" in found["error"]
     assert "unused_live" not in found["warning"]
+
+
+LIVE = (
+    'board full\nax = axes x -3..3 y 0..9\nf = plot "x^2" on ax\n'
+    "lr = dial 0.1 range 0.05..0.5 live\n"
+)
+EXAMPLES = Path(__file__).resolve().parent.parent / "tutor" / "motion" / "examples"
+UNUSED_LR = "the live dial lr moves nothing on screen; have a shown object read it, or drop live"
+
+
+def unused_live(text: str) -> list[tuple[str, str]]:
+    script = parse_script(text)
+    assert isinstance(script, Script), script
+    _, problems = compile_scene(script, CATALOGUE, THEME)
+    assert {p.code for p in problems if p.severity == "error"} <= {"unused_live"}, problems
+    return [(p.severity, p.message) for p in problems if p.code == "unused_live"]
+
+
+def test_a_live_dial_read_only_by_a_label_on_it_is_refused() -> None:
+    text = LIVE + 'r = label "learning rate 0.1" on lr\n' + FIRST + "\nstep 2: write r"
+    assert unused_live(text) == [("error", UNUSED_LR)]
+
+
+def test_a_live_dial_read_only_by_an_unread_iterate_is_refused() -> None:
+    lines = ['xs = iterate from 2 next "x - lr*2*x" count 2', "p = point on f at 1.6"]
+    text = LIVE + "\n".join([*lines, FIRST + "; pop p"])
+    assert unused_live(text) == [("error", UNUSED_LR)]
+
+
+def test_a_live_dial_read_only_by_a_hidden_object_is_refused() -> None:
+    text = LIVE + 'g = plot "lr*x^2" on ax\n' + FIRST
+    assert unused_live(text) == [("error", UNUSED_LR)]
+
+
+def test_a_live_dial_read_through_an_iterate_by_a_shown_point_passes() -> None:
+    lines = [
+        "k = dial 0 range 0..1 by 1",
+        'xs = iterate from 2 next "x - lr*2*x" count 2',
+        "p = point on f at xs[k]",
+        FIRST,
+        "step 2: pop p",
+    ]
+    assert unused_live(LIVE + "\n".join(lines)) == []
+
+
+def test_a_live_label_slot_reads_its_dial() -> None:
+    text = LIVE + 'r = label "rate {lr}" on f\n' + FIRST + "\nstep 2: write r"
+    assert unused_live(text) == []
+
+
+def test_the_patterns_and_examples_keep_their_live_dials() -> None:
+    dial = (
+        "board full\nax = axes x -3..3 y -1..9\na = dial 0.5 range 0.25..2 by 0.25 live\n"
+        'f = plot "a * x^2" on ax color primary label "a times x squared"\n'
+        "step 1: draw ax; draw f\nstep 2: turn a to 2"
+    )
+    flows = CATALOGUE.patterns["stocks_and_flows"]
+    beats = "\n".join(f"step {n}: {beat} w" for n, beat in enumerate(flows.beats, 1))
+    battery = (EXAMPLES / "phone_battery.motion").read_text()
+    for text in (dial, f"board full\n{flows.example}\n{beats}", battery):
+        assert unused_live(text) == [], text
 
 
 def test_composition_facts_name_what_each_rule_counts() -> None:
