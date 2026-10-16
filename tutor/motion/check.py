@@ -570,7 +570,7 @@ def _live_labels(
     if declaration.kind == "label" and isinstance(on, Ref):
         key, owner = "value", on.name
         pinned = known.objects.get(owner)
-        readouts = _readouts(known.kinds.get(owner), owner, pinned.settings if pinned else {})
+        readouts = _readouts(pinned.kind, owner, pinned.settings) if pinned else {}
     else:
         key, owner = "label", declaration.name
         readouts = _readouts(declaration.kind, owner, checked)

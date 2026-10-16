@@ -690,3 +690,13 @@ def test_a_tangent_slot_reads_its_point_and_systems_read_themselves() -> None:
         Readout(name="capacity", owner="jar"),
     ]
     assert fill.parts == [Readout(name="rate", owner="fill"), " per hour"]
+
+
+def test_a_label_on_a_refused_tangent_is_refused_not_raised() -> None:
+    script = parsed(
+        'ax = axes x -3..3 y 0..9 in stage\nf = plot "x^2" on ax\nt = tangent of f at ax\n'
+        's = label "slope 0.7" on t\nstep 1: draw ax; draw f; draw t'
+    )
+    scene, problems = compile_scene(script, CATALOGUE, THEME)
+    assert scene is None
+    assert [(p.code, p.line) for p in problems if p.severity == "error"] == [("wrong_kind", 3)]
