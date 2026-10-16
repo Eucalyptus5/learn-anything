@@ -15,6 +15,7 @@ TEX_ATOM_MAX = 12
 TEX_ROW_MAX = 120
 TEX_TEXT_MAX = 80
 MATRIX_MAX = 6
+TEXT_MAX = 400
 LIVE_PARTS_MAX = 16
 
 Ident = Annotated[str, Field(pattern=NAME)]
@@ -39,7 +40,7 @@ class Ref(_Model):
 
 class Text(_Model):
     kind: Literal["text"] = "text"
-    text: str = Field(max_length=400)
+    text: str = Field(max_length=TEXT_MAX)
     line: Position = 0
     column: Position = 0
 
@@ -418,7 +419,7 @@ class Readout(_Model):
 
 class LiveText(_Model):
     kind: Literal["live_text"] = "live_text"
-    parts: list[Annotated[str, Field(max_length=400)] | Readout] = Field(
+    parts: list[Annotated[str, Field(max_length=TEXT_MAX)] | Readout] = Field(
         min_length=1, max_length=LIVE_PARTS_MAX
     )
     line: Position = 0

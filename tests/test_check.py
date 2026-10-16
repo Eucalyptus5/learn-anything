@@ -669,3 +669,24 @@ def test_braces_around_no_name_stay_text() -> None:
 def test_five_slots_are_refused() -> None:
     [problem] = slot_problems(moved('p = point on f at 1.5 label "{x}{y}{x}{y}{x}"'))
     assert problem.message == "the label of p shows 5 values; a label shows at most 4"
+
+
+def test_a_tangent_slot_reads_its_point_and_systems_read_themselves() -> None:
+    tangent = settings_of(moved(extra='s = label "at {x}" on t'), "s")["value"]
+    assert isinstance(tangent, LiveText)
+    assert tangent.parts == ["at ", Readout(name="x", owner="p")]
+    tank = parsed(
+        'jar = containers capacity 100 level 40 label "{level} of {capacity}"\n'
+        "r = dial 6 range 0..10\n"
+        'fill = flow into jar rate r label "{rate} per hour"\n'
+        "step 1: draw jar then draw fill\n"
+        "step 2: turn r to 8"
+    )
+    jar, fill = (settings_of(tank, name)["label"] for name in ("jar", "fill"))
+    assert isinstance(jar, LiveText) and isinstance(fill, LiveText)
+    assert jar.parts == [
+        Readout(name="level", owner="jar"),
+        " of ",
+        Readout(name="capacity", owner="jar"),
+    ]
+    assert fill.parts == [Readout(name="rate", owner="fill"), " per hour"]

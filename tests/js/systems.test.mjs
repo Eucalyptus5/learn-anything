@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { Budget, evaluate } from "../../client/motion/evaluate.mjs";
+import { createGlyphCache } from "../../client/motion/glyphs.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
+import { flowRoom, SYSTEMS } from "../../client/motion/systems.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
 import { manualClock, recordingSurface } from "./doubles.mjs";
 import { classic, mathjax } from "./vendor.mjs";
@@ -263,4 +265,31 @@ test("reports carry each level and rate as property dials", () => {
   }
   assert.equal(reports[0].dials["w_jar.level"], 40);
   assert.equal(reports.at(-1).dials["w_jar.level"], 80);
+});
+
+test("a live flow caption is measured at both ends of its rate dial", () => {
+  const glyphs = createGlyphCache(TYPESET);
+  const label = {
+    kind: "live_text",
+    line: 1,
+    column: 1,
+    parts: [{ kind: "readout", name: "rate", owner: "fill" }, " litres per hour"],
+  };
+  const fill = {
+    name: "fill",
+    kind: "flow",
+    region: "stage",
+    settings: { into: { kind: "ref", name: "jar" }, rate: { kind: "ref", name: "r" }, label },
+  };
+  const dials = { r: { value: 6, low: 0, high: 1000, live: true } };
+  const measured = (r) =>
+    SYSTEMS.flow.measure(fill, { theme: THEME, glyphs, values: { r }, dials });
+  const wide = (text) => (glyphs.get({ label: text }).width * THEME.text.body) / 1000;
+  const room = flowRoom(THEME) + THEME.spacing[0];
+  const widest = Math.max(wide("0 litres per hour"), wide("1000 litres per hour"));
+  const { w } = measured(6);
+  assert.ok(widest + room > THEME.spacing[4]);
+  assert.equal(w, widest + room);
+  assert.ok(w > wide("6 litres per hour") + room);
+  assert.equal(measured(500).w, w);
 });

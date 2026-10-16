@@ -520,8 +520,7 @@ def _readouts(kind: str | None, owner: str, settings: dict[str, CheckedValue]) -
     if kind == "point":
         return {"x": owner, "y": owner}
     if kind == "tangent":
-        at = settings.get("at")
-        point = at.name if isinstance(at, Ref) else owner
+        point = settings["at"].name
         return {"slope": owner, "x": point, "y": point}
     if kind == "flow":
         return {"rate": owner}

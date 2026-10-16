@@ -9,6 +9,7 @@ import {
   createLabelSolver,
   mixLabels,
   PREFERRED_SIDE,
+  readings,
   rendered,
 } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
@@ -585,4 +586,26 @@ test("a live label block is drawn and paired by its rendered text", () => {
   assert.deepEqual(drawn.boxes.get("s"), box);
   const stale = draw([solved("x = 2, f(x) = 4")]);
   assert.deepEqual(stale.records, []);
+});
+
+test("a container label reads its level from the draw and its capacity from the setting", () => {
+  const jar = {
+    name: "jar",
+    kind: "containers",
+    region: "stage",
+    settings: { capacity: { kind: "number", value: 60 } },
+  };
+  const label = {
+    kind: "live_text",
+    line: 1,
+    column: 1,
+    parts: [
+      { kind: "readout", name: "level", owner: "jar" },
+      " of ",
+      { kind: "readout", name: "capacity", owner: "jar" },
+    ],
+  };
+  const computed = readings([jar], { "jar.level": 24.5 });
+  assert.equal(rendered(label, computed, {}), "24.5 of 60");
+  assert.equal(rendered(label, { "jar.level": 24.5 }, {}), "24.5 of ?");
 });
