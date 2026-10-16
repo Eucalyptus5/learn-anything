@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { frameLayout, frameRegion } from "../../client/motion/camera.mjs";
+import { COMPARE_SCALE_MAX, frameLayout, frameRegion } from "../../client/motion/camera.mjs";
 import { easer } from "../../client/motion/ease.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { layoutScene } from "../../client/motion/layout.mjs";
@@ -197,8 +197,9 @@ test("a zoom fills the region with its block and what attaches to it", () => {
 test("a small compare region is scaled up to the ceiling about its centre", () => {
   const box = { x: 322, y: 400, w: 200, h: 100 };
   const { a } = framed([{ name: "a", region: "left", box }], {}, "compare");
-  close(a.w / box.w, 1.5);
-  close(a.h / box.h, 1.5);
+  assert.equal(COMPARE_SCALE_MAX, 1.5);
+  close(a.w / box.w, COMPARE_SCALE_MAX);
+  close(a.h / box.h, COMPARE_SCALE_MAX);
   close(a.x + a.w / 2, COMPARE.left.x + COMPARE.left.w / 2, CENTRED);
   close(a.y + a.h / 2, COMPARE.left.y + COMPARE.left.h / 2, CENTRED);
 });
@@ -206,8 +207,8 @@ test("a small compare region is scaled up to the ceiling about its centre", () =
 test("a compare region scales up only as far as its region allows", () => {
   const box = { x: 122, y: 300, w: 600, h: 300 };
   const { a } = framed([{ name: "a", region: "left", box }], {}, "compare");
-  close(a.w / box.w, 716 / 680, ROUNDED);
-  close(a.h / box.h, 716 / 680, ROUNDED);
+  close(a.w / box.w, COMPARE.left.w / (600 + 2 * PAD), ROUNDED);
+  close(a.h / box.h, COMPARE.left.w / (600 + 2 * PAD), ROUNDED);
 });
 
 test("a compare member not yet seen still counts toward its frame", () => {
@@ -218,7 +219,7 @@ test("a compare member not yet seen still counts toward its frame", () => {
   const hidden = framed(members, { "b.opacity": 0 }, "compare");
   const both = framed(members, {}, "compare");
   assert.deepEqual(hidden, both);
-  close(both.a.w / 400, 716 / (650 + 2 * PAD), ROUNDED);
+  close(both.a.w / 400, COMPARE.left.w / (650 + 2 * PAD), ROUNDED);
 });
 
 test("an overflowing compare region still scales down", () => {
@@ -226,7 +227,7 @@ test("an overflowing compare region still scales down", () => {
   const { a } = framed([{ name: "a", region: "right", box }], {}, "compare");
   const scale = a.w / box.w;
   assert.ok(scale < 1, `${scale}`);
-  close(scale, 716 / (900 + 2 * PAD), ROUNDED);
+  close(scale, COMPARE.right.w / (900 + 2 * PAD), ROUNDED);
   assert.ok(inside(a, COMPARE.right), JSON.stringify(a));
 });
 
