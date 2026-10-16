@@ -67,6 +67,11 @@ export function swell(e) {
   return 1 + SWELL * Math.sin(Math.PI * e);
 }
 
+export function swellReach({ w, h }) {
+  const grown = SWELL / 2;
+  return { left: grown * w, right: grown * w, top: grown * h, bottom: grown * h };
+}
+
 function about([cx, cy], s) {
   return ([x, y, ...rest]) => [cx + s * (x - cx), cy + s * (y - cy), ...rest];
 }

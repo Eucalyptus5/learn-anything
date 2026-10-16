@@ -242,12 +242,14 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
   const { boxes, homes } = arrange();
   const placed = objects.filter((object) => boxes.has(object.name));
   const crowdings = new Map();
+  const factors = new Map();
   for (const { name, box: area } of regions) {
     const members = placed.filter((object) => homes.get(object.name) === name);
     const crowding = crowded(members.map((object) => boxes.get(object.name)), area, inset);
     crowdings.set(name, crowding);
     if (members.length === 0) continue;
     const factor = crowding > 1 ? 1 / crowding : 1;
+    factors.set(name, factor);
     for (const object of members) {
       boxes.set(object.name, shrunk(boxes.get(object.name), area, factor));
     }
@@ -324,12 +326,19 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
   });
 
   return {
-    objects: [...placed, ...drawn].map((object) => ({
-      name: object.name,
-      kind: object.kind,
-      region: homes.get(object.name),
-      box: boxes.get(object.name),
-    })),
+    objects: [...placed, ...drawn].map((object) => {
+      const laid = {
+        name: object.name,
+        kind: object.kind,
+        region: homes.get(object.name),
+        box: boxes.get(object.name),
+      };
+      const { reach } = sizes.get(object.name);
+      if (reach === undefined) return laid;
+      const factor = drawn.includes(object) ? 1 : factors.get(laid.region);
+      const sides = Object.entries(reach).map(([side, room]) => [side, room * factor]);
+      return { ...laid, reach: Object.fromEntries(sides) };
+    }),
     regions: reported,
     texts,
     ...legibility(texts, theme),

@@ -1,0 +1,533 @@
+{
+ "expected": {
+  "pulsed": "m"
+ },
+ "scene": {
+  "board": "compare",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "p.drawn",
+    "owner": "p",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "p.opacity",
+    "owner": "p",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "p.highlight",
+    "owner": "p",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": null,
+    "live": false,
+    "low": null,
+    "name": "p.items",
+    "owner": "p",
+    "value": [
+     "A"
+    ]
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "q.drawn",
+    "owner": "q",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "q.opacity",
+    "owner": "q",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "q.highlight",
+    "owner": "q",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": null,
+    "live": false,
+    "low": null,
+    "name": "q.items",
+    "owner": "q",
+    "value": [
+     "A"
+    ]
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "m.drawn",
+    "owner": "m",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "m.opacity",
+    "owner": "m",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "m.highlight",
+    "owner": "m",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "queue",
+    "line": 2,
+    "major": false,
+    "name": "p",
+    "pattern": null,
+    "props": [
+     "p.drawn",
+     "p.opacity",
+     "p.highlight",
+     "p.items"
+    ],
+    "region": "left",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "left"
+     },
+     "items": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "A"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   },
+   {
+    "kind": "queue",
+    "line": 3,
+    "major": false,
+    "name": "q",
+    "pattern": null,
+    "props": [
+     "q.drawn",
+     "q.opacity",
+     "q.highlight",
+     "q.items"
+    ],
+    "region": "right",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "right"
+     },
+     "items": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "A"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 4,
+    "major": true,
+    "name": "m",
+    "pattern": null,
+    "props": [
+     "m.drawn",
+     "m.opacity",
+     "m.highlight"
+    ],
+    "region": "right",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "q"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "text",
+         "style": "text",
+         "text": "the visit order is A then B"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "left",
+   "right"
+  ],
+  "snapshots": [
+   {
+    "m.drawn": 0.0,
+    "m.highlight": 0.0,
+    "m.opacity": 1.0,
+    "p.drawn": 0.0,
+    "p.highlight": 0.0,
+    "p.items": [
+     "A"
+    ],
+    "p.opacity": 1.0,
+    "q.drawn": 0.0,
+    "q.highlight": 0.0,
+    "q.items": [
+     "A"
+    ],
+    "q.opacity": 1.0
+   },
+   {
+    "m.drawn": 0.0,
+    "m.highlight": 0.0,
+    "m.opacity": 1.0,
+    "p.drawn": 1.0,
+    "p.highlight": 0.0,
+    "p.items": [
+     "A"
+    ],
+    "p.opacity": 1.0,
+    "q.drawn": 1.0,
+    "q.highlight": 0.0,
+    "q.items": [
+     "A"
+    ],
+    "q.opacity": 1.0
+   },
+   {
+    "m.drawn": 0.0,
+    "m.highlight": 0.0,
+    "m.opacity": 1.0,
+    "p.drawn": 1.0,
+    "p.highlight": 0.0,
+    "p.items": [
+     "A",
+     "B",
+     "C",
+     "D",
+     "E"
+    ],
+    "p.opacity": 1.0,
+    "q.drawn": 1.0,
+    "q.highlight": 0.0,
+    "q.items": [
+     "B"
+    ],
+    "q.opacity": 1.0
+   },
+   {
+    "m.drawn": 1.0,
+    "m.highlight": 0.0,
+    "m.opacity": 1.0,
+    "p.drawn": 1.0,
+    "p.highlight": 0.0,
+    "p.items": [
+     "A",
+     "B",
+     "C",
+     "D",
+     "E"
+    ],
+    "p.opacity": 1.0,
+    "q.drawn": 1.0,
+    "q.highlight": 0.0,
+    "q.items": [
+     "B"
+    ],
+    "q.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "p.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "p"
+       ],
+       "verb": "draw"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "q.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "q"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "q.items",
+         "to": []
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "q"
+       ],
+       "verb": "dequeue"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "q.items",
+         "to": [
+          "B"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "q",
+        "B"
+       ],
+       "verb": "enqueue"
+      },
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "p.items",
+         "to": [
+          "A",
+          "B"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "p",
+        "B"
+       ],
+       "verb": "enqueue"
+      },
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "p.items",
+         "to": [
+          "A",
+          "B",
+          "C"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "p",
+        "C"
+       ],
+       "verb": "enqueue"
+      },
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "p.items",
+         "to": [
+          "A",
+          "B",
+          "C",
+          "D"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "p",
+        "D"
+       ],
+       "verb": "enqueue"
+      },
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "p.items",
+         "to": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "p",
+        "E"
+       ],
+       "verb": "enqueue"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "m.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "m"
+       ],
+       "verb": "write"
+      }
+     ],
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": true,
+       "line": 7,
+       "moves": [],
+       "steps": 1,
+       "targets": [
+        "m"
+       ],
+       "verb": "pulse"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

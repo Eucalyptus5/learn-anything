@@ -7,7 +7,7 @@ import { Budget, evaluate, iterate } from "./evaluate.mjs";
 import { canonical, createGlyphCache } from "./glyphs.mjs";
 import { labelInputs, mixLabels, readings, rendered } from "./labels.mjs";
 import { attached, layoutScene, mixLayout } from "./layout.mjs";
-import { fitDuration, morphScene, scaled, swell } from "./motions.mjs";
+import { fitDuration, morphScene, scaled, swell, swellReach } from "./motions.mjs";
 import { layoutReport } from "./report.mjs";
 import { createBook } from "./state.mjs";
 import { SurfaceFailure } from "./surface.mjs";
@@ -181,8 +181,12 @@ export function createRuntime({
   function measuring(scene) {
     const traces = scene === null ? {} : scene.traces;
     const dials = scene === null ? {} : scene.compiled.dials;
-    return (object, values) =>
-      blocks[object.kind].measure(object, { ...kit, values, traces, dials });
+    const plans = scene === null ? [] : scene.data.steps.flatMap((step) => step.stages.flat());
+    const pulsed = new Set(plans.filter((plan) => plan.flourish).flatMap((plan) => plan.targets));
+    return (object, values) => {
+      const size = blocks[object.kind].measure(object, { ...kit, values, traces, dials });
+      return pulsed.has(object.name) ? { ...size, reach: swellReach(size) } : size;
+    };
   }
 
   function scoped(scene) {

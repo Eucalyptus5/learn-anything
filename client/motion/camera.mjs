@@ -85,7 +85,18 @@ function seen(name, values) {
   return (values[`${name}.opacity`] ?? 1) > 0 && (values[`${name}.drawn`] ?? 1) > 0;
 }
 
-// On compare every member counts, seen or not, so the frame holds still as members appear.
+function reached({ box, reach }) {
+  if (reach === undefined) return box;
+  return {
+    x: box.x - reach.left,
+    y: box.y - reach.top,
+    w: box.w + reach.left + reach.right,
+    h: box.h + reach.top + reach.bottom,
+  };
+}
+
+// On compare every member counts, seen or not, so the frame holds still as members appear, and
+// counts with its reach, so what a step draws past a member's box stays inside the region.
 export function frameLayout({ layout, values, theme, objects, board }) {
   const compare = board === "compare";
   const ceiling = compare ? COMPARE_SCALE_MAX : 1;
@@ -100,9 +111,9 @@ export function frameLayout({ layout, values, theme, objects, board }) {
           const boxes = members.filter((each) => group.has(each.name)).map((each) => each.box);
           return { box: union(boxes), z: values[`${object.name}.zoom`] };
         });
-      const active = members
-        .filter((object) => compare || seen(object.name, values))
-        .map((object) => object.box);
+      const active = compare
+        ? members.map(reached)
+        : members.filter((object) => seen(object.name, values)).map((object) => object.box);
       return [name, frameRegion({ region: box, active, zooms, theme, ceiling })];
     }),
   );

@@ -245,15 +245,29 @@ function leaving(now, next) {
   return k;
 }
 
+// The reach is how far past its box the queue draws in any step: a leaving item slides left, an
+// entering one slides in from the right, and the queue at its longest runs past a shorter box.
 const queue = {
   attach: null,
   measure(object, ctx) {
     const laid = laidQueue(object, ctx);
     const texts = [ctx.theme.text.body];
     if (laid === null) return { w: 0, h: 0, texts };
-    const count = ctx.values[`${object.name}.items`].length;
-    const width = count * laid.w + ctx.theme.spacing[1] * (count - 1);
-    return { w: Math.max(width, laid.h), h: laid.h, texts };
+    const across = (count) => Math.max(count * laid.w + ctx.theme.spacing[1] * (count - 1), laid.h);
+    const trace = ctx.traces[`${object.name}.items`];
+    const changes = trace.slice(1).map((next, i) => [trace[i], next]);
+    const slide = ctx.theme.spacing[4];
+    const leaves = changes.some(([now, next]) => leaving(now, next) > 0);
+    const enters = changes.some(([now, next]) => next.length > now.length - leaving(now, next));
+    const w = across(ctx.values[`${object.name}.items`].length);
+    const longest = Math.max(...trace.map((items) => across(items.length)));
+    const reach = {
+      left: leaves ? slide : 0,
+      right: longest - w + (enters ? slide : 0),
+      top: 0,
+      bottom: 0,
+    };
+    return { w, h: laid.h, texts, reach };
   },
   draw(object, ctx) {
     const laid = laidQueue(object, ctx);

@@ -211,6 +211,14 @@ step 1: draw ax; draw f
 step 2: pop p
 step 3: ghost p then turn a to 1
 """,
+    "compare_queue": """board compare
+p = queue items [A] in left
+q = queue items [A] in right
+m = math "\\text{the visit order is A then B}" below q
+step 1: draw p; draw q
+step 2: dequeue q then enqueue q, B; enqueue p, B; enqueue p, C; enqueue p, D; enqueue p, E
+step 3: write m then pulse m
+""",
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -261,6 +269,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "zoomed": {"zoomed": "g"},
     "tank": {"group": ["jar", "fill", "drain"]},
     "ghost": {"ghosted": 3},
+    "compare_queue": {"pulsed": "m"},
 }
 
 

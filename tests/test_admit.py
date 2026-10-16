@@ -1,5 +1,9 @@
+import asyncio
 import hashlib
+import json
 import logging
+import shutil
+import subprocess
 import threading
 from pathlib import Path
 from typing import Any
@@ -33,7 +37,7 @@ from tutor.motion.catalogue import CATALOGUE, Catalogue
 from tutor.motion.check import compile_scene
 from tutor.motion.geometry import geometry_problems
 from tutor.motion.language import parse_script
-from tutor.motion.look import LookConfig
+from tutor.motion.look import LookConfig, LookResult, LookSamples
 from tutor.motion.report import AxesFrame, LayoutReport, Point, Positions
 from tutor.motion.schema import CustomTable, SceneData, Script
 from tutor.motion.theme import THEME
@@ -53,6 +57,20 @@ STROKE = {"kind": "stroke", "role": "primary", "points": [[0, 0], [4, 1]]}
 TABLE = CustomTable(dials=["t", "a"], grid=[[0.0, 1.0], [0.0, 2.0]], frames=[[STROKE]] * 4)
 WAVE_END = [report(1, {"wave": ("custom", "stage", box(400, 300, 400, 200))})]
 SAY_ONE = ["The wave."]
+ROOT = Path(__file__).resolve().parent.parent
+QUEUES = r"""board compare
+g = graph nodes [A, B, C, D] edges [(A, B), (A, C), (B, D), (C, D)] label "graph" in left
+q = queue items [A] label "queue" in right
+v = queue items [A] label "visited" below q
+k = dial 0 range 0..4 by 1
+skip = label "skip: D already visited" on g
+done = math "\text{visit order A, B, C, D complete}" below v
+step 1: draw g; draw q; draw v then visit g, A
+step 2: dequeue q then visit g, B; enqueue q, B; enqueue v, B then visit g, C; enqueue q, C; enqueue v, C then turn k to 1
+step 3: dequeue q then visit g, D; enqueue q, D; enqueue v, D then turn k to 2
+step 4: dequeue q then write skip then turn k to 3
+step 5: dequeue q then write done then turn k to 4
+"""
 
 
 def parsed(text: str) -> Script:
@@ -630,3 +648,39 @@ async def test_item_5_a_label_on_a_block(tmp_path: Path) -> None:
     assert rejection.causes == [
         Cause(code="label_on_block", step=5, region="left", crowding=crowding, label="skip")
     ]
+
+
+async def node_look(scene: SceneData, *, samples: LookSamples, config: LookConfig) -> LookResult:
+    node = shutil.which("node")
+    assert node is not None, "node must be on PATH"
+    request = {
+        "scene": scene.model_dump(mode="json"),
+        "motion": samples.motion,
+        "variants": [variant.model_dump(mode="json") for variant in samples.variants],
+    }
+    run = await asyncio.to_thread(
+        subprocess.run,
+        [node, "tests/js/node_look.mjs"],
+        input=json.dumps(request),
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert run.returncode == 0, run.stderr
+    return LookResult.model_validate_json(run.stdout)
+
+
+async def test_a_compare_queue_scene_is_admitted_with_no_geometry_problem(tmp_path: Path) -> None:
+    say = [f"Step {n}." for n in range(1, 6)]
+    result = await admit(
+        parsed(QUEUES),
+        say,
+        None,
+        config=config(tmp_path),
+        catalogue=CATALOGUE,
+        theme=THEME,
+        look_fn=node_look,
+    )
+    assert isinstance(result, SceneData), result.render()

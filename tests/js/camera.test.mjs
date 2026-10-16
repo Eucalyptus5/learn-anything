@@ -6,7 +6,9 @@ import { COMPARE_SCALE_MAX, frameLayout, frameRegion } from "../../client/motion
 import { easer } from "../../client/motion/ease.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { layoutScene } from "../../client/motion/layout.mjs";
+import { swell } from "../../client/motion/motions.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
+import { createTypeset } from "../../client/motion/typeset.mjs";
 import {
   fixedMeasure,
   fixedTypeset,
@@ -14,6 +16,7 @@ import {
   recordingSurface,
   standInBlocks,
 } from "./doubles.mjs";
+import { classic, mathjax } from "./vendor.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -22,6 +25,8 @@ function read(path) {
 const THEME = read("../../tutor/motion/theme.json");
 const ZOOM = read("./fixtures/scenes/zoom.json");
 const TANK = read("./fixtures/scenes/tank.json");
+const QUEUES = read("./fixtures/scenes/compare_queue.json");
+const TYPESET = createTypeset(await mathjax());
 const FRAME = 1000 / 30;
 const PAD = THEME.spacing[3];
 const ROUNDED = 1e-3;
@@ -34,7 +39,7 @@ const SIZES = {
   graph: { w: (BOARD.side.w - 2 * PAD) / 2, h: (BOARD.side.h - 2 * PAD) / 2, texts: [24] },
 };
 
-function mount(sizes) {
+function mount(sizes, scene = ZOOM.scene) {
   const clock = manualClock(FRAME);
   const runtime = createRuntime({
     surface: recordingSurface(),
@@ -44,7 +49,7 @@ function mount(sizes) {
     blocks: standInBlocks(fixedMeasure(sizes)),
     labels: createLabelSolver({ theme: THEME }),
   });
-  const loaded = runtime.load({ scene_id: "zoom", version: 1, data: ZOOM.scene });
+  const loaded = runtime.load({ scene_id: "zoom", version: 1, data: scene });
   assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
   return { clock, runtime };
 }
@@ -235,4 +240,98 @@ test("other boards never scale above 1", () => {
   const box = { x: 322, y: 400, w: 200, h: 100 };
   const { a } = framed([{ name: "a", region: "stage", box }], {}, "full");
   assert.deepEqual(a, box);
+});
+
+test("a compare member's reach is framed inside its region", () => {
+  const box = { x: 200, y: 400, w: 500, h: 100 };
+  const reach = { left: 64, right: 120, top: 0, bottom: 0 };
+  const { a } = framed([{ name: "a", region: "left", box, reach }], {}, "compare");
+  const scale = a.w / box.w;
+  close(scale, COMPARE.left.w / (500 + 64 + 120 + 2 * PAD), ROUNDED);
+  const reached = {
+    x: a.x - reach.left * scale,
+    y: a.y,
+    w: a.w + (reach.left + reach.right) * scale,
+    h: a.h,
+  };
+  assert.ok(inside(reached, COMPARE.left), JSON.stringify(reached));
+});
+
+test("other boards frame no reach", () => {
+  const box = { x: 322, y: 400, w: 200, h: 100 };
+  const reach = { left: 64, right: 64, top: 0, bottom: 0 };
+  const { a } = framed([{ name: "a", region: "stage", box, reach }], {}, "full");
+  assert.deepEqual(a, box);
+});
+
+function played(scene) {
+  const clock = manualClock(FRAME);
+  const runtime = createRuntime({
+    surface: recordingSurface(),
+    clock,
+    typeset: TYPESET,
+    theme: THEME,
+    labels: createLabelSolver({ theme: THEME }),
+    libs: { d3: classic("d3.min.js", "d3"), dagre: classic("dagre.min.js", "dagre") },
+  });
+  const loaded = runtime.load({ scene_id: "queues", version: 1, data: scene });
+  assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
+  const probes = [];
+  for (let n = 1; n <= scene.steps.length; n += 1) {
+    const answer = runtime.play(n);
+    assert.equal(answer.outcome, "fired", JSON.stringify(answer));
+    probes.push(answer.report);
+    for (let waited = 0; !probes.at(-1).settled; waited += FRAME) {
+      assert.ok(waited < 20000, `step ${n} never settled`);
+      clock.advance(FRAME);
+      probes.push(runtime.probe());
+    }
+  }
+  return probes;
+}
+
+
+function past(box, region) {
+  return Math.max(
+    region.x - box.x,
+    region.y - box.y,
+    box.x + box.w - (region.x + region.w),
+    box.y + box.h - (region.y + region.h),
+  );
+}
+
+test("a compare queue keeps every item inside its region through each step", () => {
+  const probes = played(QUEUES.scene);
+  const tolerance = THEME.geometry.tolerance;
+  for (const n of [1, 2, 3]) {
+    const own = probes.filter((probe) => probe.step === n);
+    assert.ok(own.some((probe) => probe.progress === 0), `step ${n} has no progress 0`);
+    assert.ok(own.some((probe) => probe.settled), `step ${n} has no end`);
+  }
+  const outside = probes.flatMap((probe) =>
+    probe.objects
+      .filter((object) => object.visible && object.kind !== "label")
+      .map((object) => [object.name, past(object.box, COMPARE[object.region])])
+      .filter(([, over]) => over > tolerance)
+      .map(([name, over]) => `${name} ${over} at ${probe.step} ${probe.progress}`),
+  );
+  assert.deepEqual(outside, []);
+});
+
+test("a pulsed compare math is framed with room for its swell", () => {
+  const { runtime } = mount(
+    { math: { w: 620, h: 40, texts: [34] }, queue: { w: 90, h: 90, texts: [30] } },
+    QUEUES.scene,
+  );
+  const report = runtime.show(3).report;
+  assert.equal(report.failed, null, report.failed);
+  const box = report.objects.find((object) => object.name === QUEUES.expected.pulsed).box;
+  const peak = swell(0.5);
+  const swollen = {
+    x: box.x - (box.w * (peak - 1)) / 2,
+    y: box.y - (box.h * (peak - 1)) / 2,
+    w: box.w * peak,
+    h: box.h * peak,
+  };
+  assert.ok(past(swollen, COMPARE.right) <= THEME.geometry.tolerance, JSON.stringify(swollen));
 });
