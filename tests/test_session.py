@@ -5,7 +5,7 @@ import logging
 import re
 import typing
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from pathlib import Path
 
 import av
@@ -229,7 +229,14 @@ BUILDER = BuilderSettings(
 
 
 def config(root: Path) -> TurnLoopConfig:
-    return TurnLoopConfig(system=SYSTEM, subject=SUBJECT, root=root, planned=False, builder=BUILDER)
+    return TurnLoopConfig(
+        system=SYSTEM,
+        subject=SUBJECT,
+        root=root,
+        planned=False,
+        builder=BUILDER,
+        cue_ack_grace_s=0,
+    )
 
 
 def concept_cfg() -> TurnLoopConfig:
@@ -241,12 +248,17 @@ def concept_cfg() -> TurnLoopConfig:
         planned=False,
         opening_hold_s=0,
         builder=BUILDER,
+        cue_ack_grace_s=0,
     )
 
 
 def default_cfg() -> TurnLoopConfig:
     return TurnLoopConfig(
-        system=SYSTEM, subject="PPO", starting_from=STARTING_FROM, builder=BUILDER
+        system=SYSTEM,
+        subject="PPO",
+        starting_from=STARTING_FROM,
+        builder=BUILDER,
+        cue_ack_grace_s=0,
     )
 
 
@@ -3731,6 +3743,7 @@ def concept_loop(
     cfg: TurnLoopConfig | None = None,
     transport: LoggingTransport | None = None,
     build: FakeBuild | None = None,
+    pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> TurnLoop:
     return TurnLoop(
         cfg if cfg is not None else concept_cfg(),
@@ -3740,6 +3753,7 @@ def concept_loop(
         transport if transport is not None else LoggingTransport(log),
         reasoning,
         FakeRegistry(log),
+        pace=pace,
         build=build if build is not None else FakeBuild(log, answers=False),
     )
 
@@ -4846,9 +4860,15 @@ async def test_a_well_formed_voice_tag_is_dropped_on_the_voice_path(
     assert not [m for m in lesson if m.startswith(("scene.dropped ", "step.dropped "))]
 
 
-def watched_loop(log: list[tuple[str, object]], speaker: FakeSpeaker, page: FakePage) -> TurnLoop:
+def watched_loop(
+    log: list[tuple[str, object]],
+    speaker: FakeSpeaker,
+    page: FakePage,
+    cfg: TurnLoopConfig | None = None,
+    pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> TurnLoop:
     reasoning = FakeReasoning(log, [], speaker.received, turns=[spoken_chunks(["go_on"])])
-    loop = concept_loop(log, SerialSource([CONCEPT_TEXT]), speaker, reasoning, transport=page)
+    loop = concept_loop(log, SerialSource([CONCEPT_TEXT]), speaker, reasoning, cfg, page, pace=pace)
     loop._lesson.adopt(WATCHED)
     loop._lesson.scripts = dict(WATCHED_SCRIPTS)
     return loop
@@ -4956,6 +4976,150 @@ async def test_a_trailing_cue_takes_the_last_chunks_timing_and_no_chunk_discards
     assert (opening["lead_ms"], opening["audio_ms"]) == (300, 900)
     assert "tag.discarded turn_id=turn-2 count=3 reason=no_chunk" in session_messages(caplog)
     assert [entry.cue_id for entry in loop._lesson.sent] == [1, 2, 3]
+
+
+CUE_WATCH = "lesson-cue-watch"
+GRACE_S = 10.0
+
+
+def graced_cfg() -> TurnLoopConfig:
+    return concept_cfg().model_copy(update={"cue_ack_grace_s": GRACE_S})
+
+
+def cue_watches(loop: TurnLoop) -> list[asyncio.Task[None]]:
+    return [task for task in loop._background if task.get_name() == CUE_WATCH]
+
+
+async def release_watches(loop: TurnLoop, pace: HeldPace) -> None:
+    watches = cue_watches(loop)
+    assert watches
+    while pending := [watch for watch in watches if not watch.done()]:
+        await asyncio.wait_for(pace.held.wait(), HANG_GUARD_S)
+        pace.release_once()
+        await asyncio.wait_for(
+            asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED), HANG_GUARD_S
+        )
+
+
+def unacked_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [m for m in session_messages(caplog) if m.startswith("lesson.cue_unacked ")]
+
+
+async def test_a_cue_left_unacked_past_its_grace_logs_one_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    pace = HeldPace(log)
+    loop = watched_loop(log, FakeSpeaker(log), FakePage(log), graced_cfg(), pace)
+
+    with caplog.at_level(logging.WARNING, logger="tutor.session"):
+        await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+        await release_watches(loop, pace)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert pace.waits == [GRACE_S] * 3
+    unacked = unacked_lines(caplog)
+    assert unacked.count("lesson.cue_unacked epoch=1 cue_id=1 kind=scene n=1 waited_ms=10000") == 1
+    assert sorted(unacked) == [
+        "lesson.cue_unacked epoch=1 cue_id=1 kind=scene n=1 waited_ms=10000",
+        "lesson.cue_unacked epoch=1 cue_id=2 kind=step n=2 waited_ms=10000",
+        "lesson.cue_unacked epoch=1 cue_id=3 kind=step n=3 waited_ms=10000",
+    ]
+
+
+async def test_a_fired_ack_before_the_grace_logs_nothing(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    pace = HeldPace(log)
+    loop = watched_loop(log, FakeSpeaker(log), FakePage(log, fires=True), graced_cfg(), pace)
+
+    with caplog.at_level(logging.WARNING, logger="tutor.session"):
+        await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+        assert loop._lesson.sent == []
+        await release_watches(loop, pace)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert pace.waits == [GRACE_S] * 3
+    assert unacked_lines(caplog) == []
+
+
+async def test_a_cue_synced_away_logs_nothing(caplog: pytest.LogCaptureFixture) -> None:
+    log: list[tuple[str, object]] = []
+    pace = HeldPace(log)
+    page = FakePage(log, syncs=False)
+    loop = watched_loop(log, FakeSpeaker(log), page, graced_cfg(), pace)
+
+    with caplog.at_level(logging.WARNING, logger="tutor.session"):
+        await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+        assert [entry.cue_id for entry in loop._lesson.sent] == [1, 2, 3]
+        page.reply(RESTORE)
+        (sync,) = sent(log, "lesson.sync")
+        page.reply(
+            {
+                "type": "lesson.synced",
+                "epoch": 1,
+                "barrier": sync["barrier"],
+                "scene_id": "ratio",
+                "step": 1,
+                "revision": 3,
+                "last_cue": 0,
+            }
+        )
+        assert loop._lesson.sent == []
+        await release_watches(loop, pace)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert pace.waits == [GRACE_S] * 3
+    assert unacked_lines(caplog) == []
+
+
+async def test_a_cue_from_an_earlier_epoch_logs_nothing(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    pace = HeldPace(log)
+    loop = watched_loop(log, FakeSpeaker(log), FakePage(log), graced_cfg(), pace)
+
+    with caplog.at_level(logging.WARNING, logger="tutor.session"):
+        await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+        loop._epoch = 2
+        await release_watches(loop, pace)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert pace.waits == [GRACE_S] * 3
+    assert [entry.cue_id for entry in loop._lesson.sent] == [1, 2, 3]
+    assert unacked_lines(caplog) == []
+
+
+async def test_a_zero_grace_starts_no_watch() -> None:
+    log: list[tuple[str, object]] = []
+    pace = HeldPace(log)
+    loop = watched_loop(log, FakeSpeaker(log), FakePage(log), concept_cfg(), pace)
+
+    await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+
+    assert len(sent(log, "lesson.cue")) == 3
+    assert cue_watches(loop) == []
+    assert pace.waits == []
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+
+async def test_aclose_cancels_a_waiting_watch(caplog: pytest.LogCaptureFixture) -> None:
+    log: list[tuple[str, object]] = []
+    pace = HeldPace(log)
+    loop = watched_loop(log, FakeSpeaker(log), FakePage(log), graced_cfg(), pace)
+
+    with caplog.at_level(logging.WARNING, logger="tutor.session"):
+        await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+        watches = cue_watches(loop)
+        assert len(watches) == 3
+        await asyncio.wait_for(pace.held.wait(), HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert all(watch.cancelled() for watch in watches)
+    assert cue_watches(loop) == []
+    assert unacked_lines(caplog) == []
 
 
 async def test_a_tag_in_the_follow_up_round_is_stripped_and_dropped(

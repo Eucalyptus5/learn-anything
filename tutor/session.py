@@ -216,6 +216,7 @@ class TurnLoopConfig(BaseModel):
     script_timeout_s: float = Field(default=300.0, gt=0)
     opening_hold_s: float = Field(default=60.0, ge=0)
     scene_hold_s: float = Field(default=0.0, ge=0)
+    cue_ack_grace_s: float = Field(default=10.0, ge=0)
 
 
 class Speculation:
@@ -809,6 +810,24 @@ class TurnLoop:
                 chunk_id,
                 lead_ms,
             )
+            if self._cfg.cue_ack_grace_s:
+                self._keep(
+                    self._watch_cue(self._epoch, entry.cue_id, marker, lead_ms), "lesson-cue-watch"
+                )
+
+    async def _watch_cue(self, epoch: int, cue_id: int, marker: Marker, lead_ms: int) -> None:
+        grace = self._cfg.cue_ack_grace_s
+        await self._pace(lead_ms / 1000 + grace)
+        if epoch != self._epoch or all(cue.cue_id != cue_id for cue in self._lesson.sent):
+            return
+        logger.warning(
+            "lesson.cue_unacked epoch=%d cue_id=%d kind=%s n=%d waited_ms=%d",
+            epoch,
+            cue_id,
+            marker.kind,
+            marker.n,
+            lead_ms + round(grace * 1000),
+        )
 
     async def _turn(self, turn_id: str, user_text: str) -> None:
         start = self._clock()
