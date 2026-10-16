@@ -46,12 +46,13 @@ scene data. Admission then lays the scene out in a separate headless Chrome and 
 step restores to where playing it ends and that the geometry holds; only an admitted scene reaches
 the page. The page runs that checked scene data in the motion runtime and never runs model code. The
 catalogue holds 27 approved pieces: 12 blocks, 12 motions and 3 patterns. Gate 2, the adoption test
-for scenes built from them, failed on 2026-10-15. Its second run, under re-frozen criteria, had 2 of
-15 planned scenes usable (admitted with at most one repair and no custom piece, then passing an
-independent check) when a stop rule ended it after 4 builds, so quality (interaction is not a scored
-dimension) and preference were never scored, and its 2 admitted scenes took a median 370.2 s and a
-90th percentile of 466.1 s to build (n=2). A first run under earlier criteria stopped at 8 of 15
-builds with 2 usable. The opening waits up to 60 s for scene one to build or fail before it speaks.
+for scenes built from them, passed on its third run on 2026-10-16: 14 of 15 planned scenes were
+usable (admitted with at most one repair and no custom piece, then passing an independent check),
+14 of the 14 scored 4 or above in every scored dimension (interaction is not scored), the owner
+preferred the library scene in 14 of 14 pairs, and the 15 admitted scenes took a median 44.8 s and
+a 90th percentile of 61.2 s to build (n=15); the scores are the owner's one overall verdict,
+entered as a 4 in every dimension. Two earlier runs under earlier criteria each stopped with 2 of 15
+usable. The opening waits up to 60 s for scene one to build or fail before it speaks.
 A scene that is still not built when its narration starts, or whose build failed, leaves an empty
 board under its title while its narration plays, until the scene lands. The motion runtime draws in
 a sandboxed stage frame, which receives only checked scene data and never runs model code. The look
@@ -172,7 +173,7 @@ uv run pytest -q
 uv run ruff format && uv run ruff check
 ```
 
-2281 tests. Every model is a fake in the suite; ripgrep is real and runs against
+2331 tests. Every model is a fake in the suite; ripgrep is real and runs against
 `tests/data/fixture_repo`, and node, run through `tests/test_js.py`, runs the motion runtime's
 JavaScript tests, the page's cue scheduler, its scene driving and the diagram frame's id parsing. No
 test sleeps or asserts a wall-clock latency. Timing lives in `scripts/bench_*.py`, run on purpose,

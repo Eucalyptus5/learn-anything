@@ -8,6 +8,7 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from tutor.config import Settings
+from tutor.motion.builder import builder_settings, prompt_hash
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FAKE_BASE = "https://reasoning.invalid/v1"
@@ -86,12 +87,14 @@ def test_shipped_template_does_not_validate() -> None:
         Settings(_env_file=REPO_ROOT / ".env.example")
 
 
-def test_filled_template_yields_defaults(tmp_path: Path) -> None:
+def _filled_template(tmp_path: Path) -> Path:
     template = (REPO_ROOT / ".env.example").read_text()
     filled = template.replace("REASONING_API_KEY=\n", f"REASONING_API_KEY={FAKE_KEY}\n")
-    path = _write(tmp_path, "filled.env", filled)
+    return _write(tmp_path, "filled.env", filled)
 
-    cfg = Settings(_env_file=path)
+
+def test_filled_template_yields_defaults(tmp_path: Path) -> None:
+    cfg = Settings(_env_file=_filled_template(tmp_path))
 
     assert cfg.reasoning_api_base == "https://api.meta.ai/v1"
     assert cfg.reasoning_model == "muse-spark-1.3-contributor"
@@ -107,6 +110,19 @@ def test_filled_template_yields_defaults(tmp_path: Path) -> None:
     assert cfg.planner_max_tokens == 22000
     assert cfg.planner_timeout_s == 300.0
     assert cfg.signaling_port == 8080
+
+
+def test_builder_settings_are_the_gate_two_configuration(tmp_path: Path) -> None:
+    settings = builder_settings(Settings(_env_file=_filled_template(tmp_path)))
+
+    assert (
+        settings.model,
+        settings.effort,
+        settings.max_tokens,
+        settings.rounds,
+        settings.timeout_s,
+    ) == ("muse-spark-1.3-contributor", "minimal", 128000, 12, 600.0)
+    assert prompt_hash() == "9afe7aa1d1c298ec231f7e3cf9e865193a02bccf9d9059ca3e2e2fcaa3f0c2d1"
 
 
 def test_scene_rounds_defaults_and_bounds(tmp_path: Path) -> None:
