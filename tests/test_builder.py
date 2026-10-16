@@ -1302,6 +1302,24 @@ async def test_an_automatic_submit_refused_counts_one_rejection(
     )
 
 
+async def test_a_long_refused_auto_submit_keeps_its_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(builder, "look", FakeLook(ENDS3))
+    monkeypatch.setattr(builder, "look_text", lambda *args: "x" * (REPLY_MAX_CHARS + 500))
+    rejection = Rejection(item=4, problems=["step 2 does not restore to its end state"])
+    reasoning = ScriptedReasoning([Round([look_call()]), Round([call("check", script=TINY3)])])
+
+    result = await build(reasoning, tmp_path, FakeAdmit([rejection]), rounds=2)
+
+    assert result == "scene: error: no admitted submit in 2 rounds"
+    [reply] = replies(reasoning, 1)
+    fix = "Fix it and submit again. One more rejection ends the build."
+    assert len(reply) <= REPLY_MAX_CHARS
+    assert reply.startswith("xxx")
+    assert reply.endswith(f"...\n\n{LOOK_PASS}\n{AUTO_SUBMITTED}\n{rejection.render()}\n{fix}")
+
+
 async def test_a_refused_look_is_never_submitted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

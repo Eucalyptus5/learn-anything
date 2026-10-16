@@ -601,7 +601,7 @@ async def _build(
                 if judged.passed:
                     logger.info("builder.auto_submit round=%d", n)
                     tools[SUBMIT_TOOL] = tools.get(SUBMIT_TOOL, 0) + 1
-                    lead = f"{judged.text}\n{AUTO_SUBMITTED}\n"
+                    lead = judged.text.removesuffix(f"\n\n{LOOK_PASS}")
                     args = SubmitArgs(script=args.script, say=args.say)
             if isinstance(args, SubmitArgs):
                 answer = await _submit(
@@ -638,10 +638,15 @@ async def _build(
             if isinstance(answer, Rejection) and rejections > 1:
                 return _failed("rejected_twice", f"scene: error: rejected twice: {answer.render()}")
             if isinstance(answer, Rejection):
-                answer = (
-                    f"{lead or _head(repairs)}{answer.render()}\nFix it and submit again. "
+                fix = (
+                    f"{answer.render()}\nFix it and submit again. "
                     "One more rejection ends the build."
                 )
+                if lead:
+                    tail = f"\n\n{LOOK_PASS}\n{AUTO_SUBMITTED}\n{fix}"
+                    answer = cut(lead, REPLY_MAX_CHARS - len(tail)) + tail
+                else:
+                    answer = _head(repairs) + fix
             replies.append(cut(answer, REPLY_MAX_CHARS))
         exchange = _exchanged(exchange, calls, replies)
         if left <= 0:
