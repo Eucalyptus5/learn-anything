@@ -253,6 +253,7 @@ export function createRuntime({
       live,
       theme,
       measure: measuring(scene),
+      extent,
     });
     if (arranged.unplaced !== null) return { failed: arranged.unplaced, reason: "layout" };
     const objects = [...data.objects, ...additions(live)];

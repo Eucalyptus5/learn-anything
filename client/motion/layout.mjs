@@ -1,3 +1,4 @@
+import { PREFERRED_SIDE, TITLES } from "./labels.mjs";
 import { regionBoxes } from "./stage.mjs";
 
 const SUBJECT = { point: "on", tangent: "of", label: "on", plot: "on" };
@@ -93,6 +94,33 @@ function overlaps(a, b, clearance) {
   );
 }
 
+function unread(value) {
+  if (value.kind !== "live_text") return value.text;
+  return value.parts.map((part) => (typeof part === "string" ? part : "0")).join("");
+}
+
+// A caption's room is kept whether or not it shows yet, so nothing moves when it appears.
+function reserved(objects, extent, theme) {
+  const byName = new Map(objects.map((object) => [object.name, object]));
+  const under = (object) =>
+    object !== undefined &&
+    !Object.hasOwn(SUBJECT, object.kind) &&
+    (PREFERRED_SIDE[object.kind] ?? "below") === "below";
+  const reserves = new Map();
+  for (const object of objects) {
+    const marked = object.kind === "label";
+    const owner = marked ? byName.get(named(object, "on")) : object;
+    const value = marked ? object.settings.value : object.settings.label;
+    if (value === undefined || !under(owner)) continue;
+    if (!marked && Object.hasOwn(TITLES, owner.kind)) continue;
+    const measured = extent(unread(value));
+    if (measured === null) continue;
+    const room = measured.h + theme.geometry.label_gap;
+    reserves.set(owner.name, (reserves.get(owner.name) ?? 0) + room);
+  }
+  return reserves;
+}
+
 // A flow's box is as wide as its arrowhead, so a label kept off the box is kept off the head.
 function flowing(object, boxes, homes, reach, head) {
   const source = boxes.get(named(object, "from"));
@@ -103,7 +131,7 @@ function flowing(object, boxes, homes, reach, head) {
   boxes.set(object.name, { ...box, y: box.y - head / 2, h: box.h + head });
 }
 
-export function layoutScene({ scene, values, live, theme, measure }) {
+export function layoutScene({ scene, values, live, theme, measure, extent }) {
   const regions = regionBoxes(scene.board, theme);
   const areas = new Map(regions.map(({ name, box }) => [name, box]));
   const additions = Object.entries(live).map(([name, addition]) => ({
@@ -119,6 +147,7 @@ export function layoutScene({ scene, values, live, theme, measure }) {
       .filter((object) => !UNPLACED.has(object.kind))
       .map((object) => [object.name, { ...measure(object, values) }]),
   );
+  const reserves = reserved(objects, extent, theme);
   const inflows = new Map();
   for (const object of objects) {
     if (object.kind !== "flow" || named(object, "from") !== null) continue;
@@ -141,7 +170,7 @@ export function layoutScene({ scene, values, live, theme, measure }) {
         y = beside.y;
       } else if (below !== undefined) {
         x = below.x;
-        y = bottom(below) + gap;
+        y = bottom(below) + (reserves.get(named(object, "below")) ?? 0) + gap;
       }
       const align = beside === undefined ? named(object, "align") : null;
       if (align === "left") x = area.x + inset;
@@ -172,7 +201,7 @@ export function layoutScene({ scene, values, live, theme, measure }) {
       place(object);
       if (!boxes.has(object.name)) continue;
       const home = homes.get(object.name);
-      const low = bottom(boxes.get(object.name));
+      const low = bottom(boxes.get(object.name)) + (reserves.get(object.name) ?? 0);
       floors.set(home, Math.max(floors.get(home) ?? low, low));
     }
     return { boxes, homes };

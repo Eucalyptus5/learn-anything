@@ -444,7 +444,7 @@ test("hidden labels and hidden objects take no part at a step end", () => {
     ["j", "k"],
   );
   const [j, k] = second.labels;
-  assert.ok(j.moved > 0);
+  assert.equal(j.moved, 0);
   assert.ok(!overlaps(j.box, boxes(second).k), JSON.stringify([j.box, boxes(second).k]));
   assert.ok(!overlaps(j.box, k.box));
   const stage = second.regions.find((region) => region.name === "stage").box;

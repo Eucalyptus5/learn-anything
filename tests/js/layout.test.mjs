@@ -528,3 +528,93 @@ test("a label keeps its body size, so a crowded region's legibility leaves it ou
   close(report.smallest_text, (THEME.text.math / crowding) * camera, 1e-3);
   assert.ok(report.smallest_text < THEME.text.body);
 });
+
+const LABEL_GAP = THEME.geometry.label_gap;
+const RESERVE = 20 + LABEL_GAP;
+
+function captioned(objects, values = {}) {
+  const layout = layoutScene({
+    scene: { board: "full", objects },
+    values,
+    live: {},
+    theme: THEME,
+    measure: fixedMeasure(SIZES),
+    extent: (text) => ({ w: 10 * text.length, h: 20, size: 24 }),
+  });
+  assert.ok(layout.regions[0].crowding <= 1, `${layout.regions[0].crowding}`);
+  return boxes(layout);
+}
+
+function placing(name, kind, settings = {}) {
+  return { name, kind, region: "stage", settings };
+}
+
+function ref(name) {
+  return { kind: "ref", name, index: null };
+}
+
+function words(text) {
+  return { kind: "text", text, line: 1, column: 1 };
+}
+
+test("an object placed below a captioned block starts below its caption", () => {
+  const { q, m } = captioned([
+    placing("q", "queue", { label: words("visited") }),
+    placing("m", "math", { below: ref("q") }),
+  ]);
+  assert.equal(m.y, q.y + q.h + RESERVE + GAP);
+  assert.equal(m.x, q.x);
+});
+
+test("a label block on a block reserves its height", () => {
+  const counted = { kind: "readout", name: "n", owner: null };
+  const once = captioned([
+    placing("g", "graph"),
+    placing("tag", "label", { on: ref("g"), value: words("frontier") }),
+    placing("q", "queue", { below: ref("g") }),
+  ]);
+  assert.equal(once.q.y, once.g.y + once.g.h + RESERVE + GAP);
+  const twice = captioned([
+    placing("g", "graph"),
+    placing("tag", "label", { on: ref("g"), value: words("frontier") }),
+    placing("seen", "label", {
+      on: ref("g"),
+      value: { kind: "live_text", parts: ["seen ", counted], line: 1, column: 1 },
+    }),
+    placing("q", "queue", { below: ref("g") }),
+  ]);
+  assert.equal(twice.q.y, twice.g.y + twice.g.h + 2 * RESERVE + GAP);
+});
+
+test("the region floor clears the caption above", () => {
+  const { q1, q2 } = captioned([
+    placing("q1", "queue", { label: words("visited") }),
+    placing("q2", "queue"),
+  ]);
+  assert.equal(q2.y, q1.y + q1.h + RESERVE + GAP);
+});
+
+test("a title or an above caption reserves nothing below", () => {
+  const titled = captioned([
+    placing("g", "graph", { label: words("the graph") }),
+    placing("q", "queue", { below: ref("g") }),
+  ]);
+  assert.equal(titled.q.y, titled.g.y + titled.g.h + GAP);
+  const plotted = captioned([
+    placing("ax", "axes"),
+    placing("f", "plot", { on: ref("ax"), label: words("f of x") }),
+    placing("m", "math", { below: ref("ax") }),
+  ]);
+  assert.equal(plotted.m.y, plotted.ax.y + plotted.ax.h + GAP);
+});
+
+test("no object moves when its caption appears", () => {
+  const objects = [
+    placing("q", "queue", { label: words("visited") }),
+    placing("m", "math", { below: ref("q") }),
+  ];
+  const unseen = captioned(objects, { "q.opacity": 0 });
+  const seen = captioned(objects, { "q.opacity": 1 });
+  assert.deepEqual(unseen, seen);
+  for (const { q, m } of [unseen, seen]) assert.equal(m.y, q.y + q.h + RESERVE + GAP);
+});
