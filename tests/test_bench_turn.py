@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.test_session import HANG_GUARD_S, LESSON, SCRIPTS, WATCHED
+from tests.test_session import HANG_GUARD_S, LESSON, SCRIPTS, WATCHED, taught
 from tutor.app import Models
 from tutor.chunker import Scrubber, clause_chunks, spoken_text
 from tutor.config import Settings
@@ -1198,7 +1198,7 @@ async def test_the_plan_never_reaches_the_model() -> None:
 async def test_stub_builds_reach_the_page_as_lesson_scenes_and_never_the_model() -> None:
     inner = ScriptedReasoning([])
     bench = bench_turn.Bench.boot(
-        CFG, _models(), inner, REQUEST, True, LESSON, True, scripts=SCRIPTS
+        CFG, _models(), inner, REQUEST, True, taught(LESSON), True, scripts=SCRIPTS
     )
     page, first = bench.transport, LESSON.scenes[0]
     try:
@@ -1568,7 +1568,7 @@ async def test_a_seeded_case_skips_the_opening_and_starts_at_its_target(
             inner,
             REQUEST,
             True,
-            LESSON,
+            taught(LESSON),
             True,
             scripts=SCRIPTS,
             seed=seed,
@@ -1779,7 +1779,7 @@ async def test_run_fixture_scores_a_scripted_split_case(
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         code = await asyncio.wait_for(
             bench_turn.run_fixture(
-                CFG, _scenario_args(out), _models(), inner, REQUEST, LESSON, fixture, True
+                CFG, _scenario_args(out), _models(), inner, REQUEST, taught(LESSON), fixture, True
             ),
             HANG_GUARD_S,
         )

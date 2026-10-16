@@ -50,7 +50,7 @@ from tests.test_geometry import STALE
 from tests.test_look import BLOCKED, refusing
 from tests.test_repair import BUSY, OVER, SIDE, TANGENT
 from tutor.config import Settings
-from tutor.lesson import BuiltScene
+from tutor.lesson import BuiltScene, Scene
 from tutor.motion import builder
 from tutor.motion.admit import Cause, Rejection, incomplete_look, look_samples
 from tutor.motion.builder import (
@@ -193,6 +193,20 @@ def test_the_previous_script_and_a_retry_error_go_in_the_user_text() -> None:
 
     assert "Previous scene's script:\n" + DESCENT in prompt.user_text
     assert "The previous attempt failed: step 2 crowded the stage" in prompt.user_text
+
+
+def test_the_builder_never_sees_the_teach_line() -> None:
+    def taught(teach: str) -> Scene:
+        steps = [{**step.model_dump(), "teach": teach} for step in SCENE.steps]
+        return Scene.model_validate({**SCENE.model_dump(), "steps": steps})
+
+    marked = builder_prompt(
+        "Gradient descent", "Knows derivatives.", taught("TEACH-MARK"), None, CARDS, THEME
+    )
+    blank = builder_prompt("Gradient descent", "Knows derivatives.", taught(""), None, CARDS, THEME)
+
+    assert "TEACH-MARK" not in marked.user_text
+    assert marked.user_text == blank.user_text
 
 
 def test_the_rules_say_regions_roles_and_one_say_line_per_step() -> None:

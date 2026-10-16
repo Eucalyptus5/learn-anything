@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from tests.test_lesson import plan
+from tests.test_lesson import TEACH, plan
 from tests.test_session import FakeReasoning, visual_call
 from tutor.lesson import LessonPlan
 from tutor.planner import (
@@ -16,6 +16,7 @@ from tutor.planner import (
     PLANNER_PROMPT,
     POSITION_REFUSED,
     RERUN,
+    TEACH_MISSING,
     plan_prompt,
     run_planner,
 )
@@ -55,8 +56,8 @@ def test_the_tool_schema_is_the_plan_and_nothing_else() -> None:
     assert scene["properties"]["steps"]["minItems"] == 3
     assert scene["properties"]["steps"]["maxItems"] == 5
     step = parameters["$defs"]["Step"]
-    assert set(step["properties"]) == {"show", "ask"}
-    assert step["required"] == ["show"]
+    assert set(step["properties"]) == {"teach", "show", "ask"}
+    assert step["required"] == ["teach", "show"]
     assert "title" not in parameters and "title" not in scene and "title" not in step
     assert '"title":' not in json.dumps(PLAN_TOOLS)
     assert "scenes" in function["description"] and "steps" in function["description"]
@@ -70,6 +71,16 @@ def test_every_field_of_the_tool_schema_carries_its_description() -> None:
             assert field["description"], name
     heading = parameters["$defs"]["Scene"]["properties"]["heading"]
     assert heading["description"] == "Required. The scene's title, under eight words."
+
+
+def test_the_teach_line_has_its_description() -> None:
+    (tool,) = PLAN_TOOLS
+    teach = tool["function"]["parameters"]["$defs"]["Step"]["properties"]["teach"]
+    assert teach["description"] == (
+        "Required on every step. One or two sentences of what the voice teaches while this "
+        "step is drawn: the idea, why it holds or what follows, said about the subject and "
+        "never about the picture."
+    )
 
 
 def test_the_connect_prompt_carries_the_form_and_no_history() -> None:
@@ -104,9 +115,15 @@ def test_the_rerun_prompt_carries_the_transcript_the_plan_and_the_protected_ids(
 
 
 ANSWER_RULE = (
-    "A scene's title, and every step before the step that carries a question, never states "
-    "or draws that question's answer."
+    "A scene's title, and every step before the step that carries a question, never states, "
+    "teaches or draws that question's answer."
 )
+
+
+def test_the_prompt_puts_explaining_in_teach() -> None:
+    system = " ".join(plan_prompt("PPO", STARTING, False, None, [], []).system.split())
+    assert "Explaining is the voice's job and goes in teach" in system
+    assert "Explaining is the voice's job, so" not in system
 
 
 def test_connect_prompt_keeps_answers_out_of_titles_and_earlier_steps() -> None:
@@ -228,11 +245,16 @@ async def test_a_plan_that_names_a_source_path_is_refused_without_its_text(
 ) -> None:
     named = plan()
     named["scenes"][0]["steps"][0] = {
+        "teach": TEACH,
         "show": "The second argument to acquire in src/pool.py",
         "ask": "",
     }
     numbered = plan()
-    numbered["scenes"][0]["steps"][0] = {"show": "The number line from 0 to 1", "ask": ""}
+    numbered["scenes"][0]["steps"][0] = {
+        "teach": TEACH,
+        "show": "The number line from 0 to 1",
+        "ask": "",
+    }
     log: list[tuple[str, object]] = []
     refusing = FakeReasoning(log, [], asyncio.Event(), plans=[[call(json.dumps(named))]])
     keeping = FakeReasoning(log, [], asyncio.Event(), plans=[[call(json.dumps(numbered))]])
@@ -252,6 +274,7 @@ async def test_a_decimal_ratio_in_a_step_is_not_refused(
 ) -> None:
     ratio = plan()
     ratio["scenes"][0]["steps"][0] = {
+        "teach": TEACH,
         "show": "The ratio r = 0.6/0.4 = 1.5 on one sample",
         "ask": "",
     }
@@ -263,3 +286,40 @@ async def test_a_decimal_ratio_in_a_step_is_not_refused(
 
     assert result == LessonPlan.model_validate(ratio)
     assert not any(m.startswith("planner.positions") for m in caplog.messages)
+
+
+async def test_a_plan_with_a_blank_teach_line_is_refused_without_its_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    blank = plan()
+    blank["scenes"][1]["steps"][0] = {"teach": "  ", "show": "The clip band alone", "ask": ""}
+    log: list[tuple[str, object]] = []
+    reasoning = FakeReasoning(log, [], asyncio.Event(), plans=[[call(json.dumps(blank))]])
+    prompt = plan_prompt("PPO", STARTING, False, None, [], [])
+    with caplog.at_level(logging.INFO, logger="tutor.planner"):
+        result = await run_planner(reasoning, prompt, 8000, "high")
+
+    assert result == TEACH_MISSING
+    assert "planner.teach_missing count=1" in caplog.messages
+    logged = " ".join(caplog.messages)
+    for text in ("Knows policy", "clip band", "ratio axis", "how much more likely"):
+        assert text not in logged, text
+
+
+async def test_a_teach_line_naming_a_source_path_is_refused(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    named = plan()
+    named["scenes"][0]["steps"][0] = {
+        "teach": "It is set in src/pool.py line 12.",
+        "show": "The pool size as one bar",
+        "ask": "",
+    }
+    log: list[tuple[str, object]] = []
+    reasoning = FakeReasoning(log, [], asyncio.Event(), plans=[[call(json.dumps(named))]])
+    prompt = plan_prompt("a client", "", True, None, [], [])
+    with caplog.at_level(logging.INFO, logger="tutor.planner"):
+        result = await run_planner(reasoning, prompt, 8000, "high")
+
+    assert result == POSITION_REFUSED
+    assert not any("pool" in m for m in caplog.messages)

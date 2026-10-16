@@ -17,6 +17,7 @@ PLAN_TOOL = "write_plan"
 NO_TOOL_CALL = "planner: error: no tool call"
 EMPTY_REPLY = "planner: error: empty reply"
 POSITION_REFUSED = "planner: error: the plan names a source position"
+TEACH_MISSING = "planner: error: a step has no teach line"
 
 PLANNER_PROMPT = """
 You plan a spoken lesson on one subject for one learner. A tutor teaches it aloud, scene by
@@ -28,24 +29,25 @@ follows directly from it; invent no knowledge, gaps or preferences.
 
 Write the scenes in teaching order. Each scene is one picture teaching one idea; a second idea
 gets its own scene. A scene has a title under eight words, a show line saying what the picture
-must show as a whole, and three to five steps. Each step is one visible change to the picture,
-written so that a builder who has only that scene can draw it, with the numbers and the case.
-Every step adds, moves or changes something on the canvas; no step only restates or keeps what
-is already there.
+must show as a whole, and three to five steps. Each step has a teach line and a show line. The
+teach line is what the voice teaches while the step is drawn, written about the subject, never
+about the picture. The show line is the one visible change to the picture, written so that a
+builder who has only that scene can draw it, with the numbers and the case. Every step adds,
+moves or changes something on the canvas; no step only restates or keeps what is already there.
 
 Each scene stands alone. Never refer to another scene or another picture, earlier or later;
 where an earlier number matters, repeat the number. Never put a scene number on the canvas.
 
 Text on the canvas is short labels, numbers and equations. A label is at most five words.
-Explaining is the voice's job, so no caption, note or bubble holds a sentence. Draw with plain
-pieces first: axes, curves, points, bars, arrows, boxes, short labels and equations. Use an
-object such as a dial or a stamp only when the idea needs it.
+Explaining is the voice's job and goes in teach, so no caption, note or bubble holds a sentence.
+Draw with plain pieces first: axes, curves, points, bars, arrows, boxes, short labels and
+equations. Use an object such as a dial or a stamp only when the idea needs it.
 
 The tutor asks a step's question, waits for the answer, then shows that step. Put a question
 in ask only where predicting or explaining helps the learner, never one per scene by habit.
 The step that carries a question is the step whose picture answers it. A scene's title, and
-every step before the step that carries a question, never states or draws that question's
-answer.
+every step before the step that carries a question, never states, teaches or draws that
+question's answer.
 
 Connect the first new idea to what the learner said they know. Motivate each new quantity
 before using it. Introduce every term and every piece of a formula in the scene that first
@@ -82,6 +84,7 @@ def _parameters() -> dict[str, object]:
         definition.pop("title")
         for prop in definition["properties"].values():
             prop.pop("title")
+    schema["$defs"]["Step"]["required"] = ["teach", "show"]
     return schema
 
 
@@ -93,7 +96,7 @@ def _named_paths(plan: LessonPlan) -> int:
     texts = [plan.profile]
     for scene in plan.scenes:
         texts += [scene.title, scene.show]
-        texts += [text for step in scene.steps for text in (step.show, step.ask)]
+        texts += [text for step in scene.steps for text in (step.teach, step.show, step.ask)]
     return named_paths(texts)
 
 
@@ -188,6 +191,10 @@ async def run_planner(
             reasons.append(f"{where or 'body'}: {error['msg']}")
         logger.warning("planner.invalid errors=%d", len(reasons))
         return f"planner: error: {'; '.join(reasons)}"
+    untaught = sum(1 for scene in plan.scenes for step in scene.steps if not step.teach.strip())
+    if untaught:
+        logger.warning("planner.teach_missing count=%d", untaught)
+        return TEACH_MISSING
     named = await asyncio.to_thread(_named_paths, plan)
     if named:
         logger.warning("planner.positions count=%d", named)

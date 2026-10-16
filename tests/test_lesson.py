@@ -24,8 +24,9 @@ from tutor.lesson import (
 from tutor.motion.language import SCRIPT_MAX_CHARS
 from tutor.visuals import LessonAck, LessonCheckpoint, LessonSynced, SceneCue, StepCue
 
-STEP = {"show": "The ratio axis from 0.5 to 2.0", "ask": ""}
-ASKING = {"show": "The clip band at 0.8 and 1.2", "ask": "Where does the band sit?"}
+TEACH = "The ratio says how much more likely the new policy makes the action."
+STEP = {"teach": TEACH, "show": "The ratio axis from 0.5 to 2.0", "ask": ""}
+ASKING = {"teach": TEACH, "show": "The clip band at 0.8 and 1.2", "ask": "Where does the band sit?"}
 SAY = ["The axes and the bowl.", "The start point and the rule.", "The walk down."]
 
 
@@ -118,6 +119,13 @@ def test_a_scene_outside_its_bounds_is_rejected(body: dict[str, object]) -> None
 def test_a_step_outside_its_bounds_is_rejected(body: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         Step.model_validate(body)
+
+
+def test_a_step_without_teach_still_loads_and_teach_is_bounded() -> None:
+    assert Step.model_validate({"show": "s", "ask": ""}).teach == ""
+    with pytest.raises(ValueError):
+        Step.model_validate({"teach": "t" * 301, "show": "s"})
+    assert list(Step.model_validate(STEP).model_dump()) == ["teach", "show", "ask"]
 
 
 def test_a_scene_loads_from_heading_or_title_and_stores_title() -> None:

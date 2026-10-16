@@ -5362,11 +5362,19 @@ async def test_the_voice_prompt_is_the_lesson_block_under_the_system_text() -> N
     assert "<outcome>" not in prompt.system and "<visual>" not in prompt.system
 
 
+def taught(plan: LessonPlan) -> LessonPlan:
+    body = plan.model_dump()
+    for scene in body["scenes"]:
+        for step in scene["steps"]:
+            step["teach"] = step["teach"] or "The idea this step carries, said about the subject."
+    return LessonPlan.model_validate(body)
+
+
 def planned_call(plan: LessonPlan) -> list[TurnChunk]:
     return [
         TurnChunk(
             kind="tool_call",
-            text=plan.model_dump_json(),
+            text=taught(plan).model_dump_json(),
             tool_call_id="call-plan",
             tool_name=PLAN_TOOL,
         )
@@ -5620,7 +5628,7 @@ async def test_a_barge_in_never_cancels_the_planner() -> None:
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
     assert not planner.cancelled()
-    assert loop._lesson.plan == LESSON
+    assert loop._lesson.plan == taught(LESSON)
     assert heard_texts(reasoning) == [CONCEPT_TEXT]
 
 
@@ -5655,7 +5663,7 @@ async def test_a_plan_that_lands_while_the_learner_speaks_opens_no_turn() -> Non
     await asyncio.wait_for(running, HANG_GUARD_S)
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert loop._lesson.plan == LESSON
+    assert loop._lesson.plan == taught(LESSON)
     assert heard_texts(reasoning) == [CONCEPT_TEXT]
     assert speaker.utterances == [[*SPOKEN_CLAUSES, *PREPARED_OPENING]]
 
@@ -5760,7 +5768,7 @@ async def test_the_first_answer_sends_the_planner_in_once() -> None:
         Message(role="assistant", content=" ".join(SPOKEN_CLAUSES)),
     ]
     assert heard_texts(reasoning) == [CONCEPT_TEXT, SECOND_CONCEPT_TEXT]
-    assert loop._lesson.plan == RETITLED
+    assert loop._lesson.plan == taught(RETITLED)
 
 
 async def test_an_interrupted_opening_leaves_the_next_turn_to_open_the_lesson() -> None:
@@ -6004,7 +6012,7 @@ async def test_a_rerun_that_changes_a_protected_scene_gets_the_drawn_scene_back(
     messages = session_messages(caplog)
     assert "planner.accepted stage=boundary scenes=3" in messages
     assert "planner.accepted stage=first_answer scenes=4" in messages
-    assert loop._lesson.plan == appended
+    assert loop._lesson.plan == taught(appended)
 
 
 async def test_a_rerun_cannot_rewrite_the_scene_the_scripter_protected(
@@ -6060,7 +6068,7 @@ async def test_a_rerun_cannot_rewrite_the_scene_the_scripter_protected(
     assert "lesson.prefix_touched reason=stale_prefix" in caplog.messages
     messages = session_messages(caplog)
     assert "planner.accepted stage=first_answer scenes=3" in messages
-    assert loop._lesson.plan == LESSON
+    assert loop._lesson.plan == taught(LESSON)
 
 
 async def test_after_two_failed_connect_calls_the_first_answer_recovers(
@@ -6091,7 +6099,7 @@ async def test_after_two_failed_connect_calls_the_first_answer_recovers(
     messages = session_messages(caplog)
     assert "planner.failed stage=connect reason=empty" in messages
     assert "lesson.planned scenes=3" in messages
-    assert loop._lesson.plan == LESSON
+    assert loop._lesson.plan == taught(LESSON)
     assert len(reasoning.plan_prompts) == 3
     assert "Protected:" not in reasoning.plan_prompts[2].user_text
 
@@ -6964,7 +6972,7 @@ async def test_a_planned_scene_is_built_from_the_plan_alone(tmp_path: Path) -> N
     assert build.calls
     for call in build.calls:
         assert (call.subject, call.profile) == (SUBJECT, LESSON.profile)
-        assert call.scene in LESSON.scenes and call.error == ""
+        assert call.scene in taught(LESSON).scenes and call.error == ""
 
 
 async def test_statuses_follow_the_queue() -> None:
@@ -7025,7 +7033,11 @@ async def test_a_built_scene_goes_to_the_page_as_lesson_scene_data() -> None:
     assert sent(log, "scene.push") == []
     assert loop._lesson.built["ratio"] == expected
     first = build.calls[0]
-    assert (first.subject, first.profile, first.scene) == ("PPO", LESSON.profile, LESSON.scenes[0])
+    assert (first.subject, first.profile, first.scene) == (
+        "PPO",
+        LESSON.profile,
+        taught(LESSON).scenes[0],
+    )
     assert (first.previous, first.error, first.settings) == (None, "", BUILDER)
 
 
@@ -8272,7 +8284,7 @@ async def test_a_scene_is_protected_when_its_script_call_starts() -> None:
 
     assert scripted_titles(reasoning) == ["The clip"]
     assert "Protected: ratio, clip" in reasoning.plan_prompts[1].user_text
-    assert loop._lesson.plan == LESSON
+    assert loop._lesson.plan == taught(LESSON)
     assert "clip" in loop._lesson.scripting and "clip" not in loop._lesson.committed
 
 

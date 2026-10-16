@@ -25,6 +25,15 @@ REPEAT = "repeat"
 class Step(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    teach: str = Field(
+        default="",
+        max_length=300,
+        description=(
+            "Required on every step. One or two sentences of what the voice teaches while this "
+            "step is drawn: the idea, why it holds or what follows, said about the subject and "
+            "never about the picture."
+        ),
+    )
     show: str = Field(
         max_length=300,
         description=(
