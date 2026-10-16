@@ -99,7 +99,7 @@ def test_filled_template_yields_defaults(tmp_path: Path) -> None:
     assert cfg.reasoning_max_tokens == 2000
     assert cfg.history_turns == 10
     assert cfg.scene_model == "muse-spark-1.3-contributor"
-    assert cfg.scene_effort == "high"
+    assert cfg.scene_effort == "minimal"
     assert cfg.scene_max_tokens == 128000
     assert cfg.scene_timeout_s == 600.0
     assert cfg.planner_model == "muse-spark-1.3-contributor"
@@ -119,6 +119,14 @@ def test_scene_rounds_defaults_and_bounds(tmp_path: Path) -> None:
     for rounds in (0, 41):
         with pytest.raises(ValidationError):
             Settings(_env_file=_write(tmp_path, f"r{rounds}.env", f"{key}SCENE_ROUNDS={rounds}\n"))
+
+
+def test_scene_effort_comes_from_the_env_file(tmp_path: Path) -> None:
+    body = f"REASONING_API_KEY={FAKE_KEY}\nSCENE_EFFORT=high\n"
+
+    cfg = Settings(_env_file=_write(tmp_path, "effort.env", body))
+
+    assert cfg.scene_effort == "high"
 
 
 def test_the_look_settings_have_their_defaults(tmp_path: Path) -> None:
