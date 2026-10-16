@@ -4,7 +4,12 @@ from typing import Any
 from tests.motion_fakes import CARDS, box, report
 from tutor.motion.catalogue import CATALOGUE, Catalogue
 from tutor.motion.check import compile_scene
-from tutor.motion.geometry import geometry_problems, label_block_problems, label_value_problems
+from tutor.motion.geometry import (
+    _labels_on_blocks,
+    geometry_problems,
+    label_block_problems,
+    label_value_problems,
+)
 from tutor.motion.language import parse_script
 from tutor.motion.report import AxesFrame, Box, LabelReport, LayoutReport, Point, Positions
 from tutor.motion.schema import LiveText, SceneData, Script
@@ -492,3 +497,45 @@ def test_an_unseen_block_and_an_unsettled_sample_are_not_read() -> None:
     unseen = stacked_end(shown=shown, hidden={"ord": STACKED_SHOWN["ord"]})
     moving = stacked_end(settled=False, progress=0.5)
     assert label_block_problems(scene, [unseen, moving]) == []
+
+
+LIVE = MOVED.replace(f's0 = label "{S0}" on p', 's = label "{}" on p\nnote = math "N" in stage')
+LIVE = LIVE.replace("write s0", "write s").replace("walk k", "write note; walk k")
+
+
+def live_end(text: str, x: float | None) -> LayoutReport:
+    dials = {"lr": 0.1, "k": 1.0} | ({} if x is None else {"p.x": x, "p.y": x * x})
+    shown = MOVED_SHOWN | {"note": ("math", "stage", box(700, 100, 200, 60))}
+    on_note = label("p", text, box(720, 110, 120, 30))
+    return report(2, shown, board="side", dials=dials, labels=[on_note], positions=NO_LINES)
+
+
+def test_a_live_label_block_on_a_block_is_matched_by_its_text() -> None:
+    scene = scene_of(LIVE.format("x = {x}"), CATALOGUE)
+    sample = live_end("x = 1.6", 1.6)
+
+    [problem] = label_block_problems(scene, [sample])
+    [(_, named, _)] = _labels_on_blocks(scene, sample, THEME)
+
+    assert (problem.code, problem.line, named) == ("label_on_block", 9, "s")
+    assert problem.message == 'the label "x = 1.6" of p sits on note at step 2, progress 1.00'
+
+
+def test_a_stale_live_label_block_reports_its_own_line() -> None:
+    scene = scene_of(LIVE.format("x = {x} near 9"), CATALOGUE)
+
+    [problem] = label_value_problems(scene, [live_end("x = 1.6 near 9", 1.6)])
+
+    assert (problem.code, problem.line) == ("label_value", 9)
+    assert problem.message.startswith('step 2: the label "x = 1.6 near 9" on p states 9, but')
+
+
+def test_a_live_label_block_is_rendered_as_the_page_prints_it() -> None:
+    scene = scene_of(LIVE.format("x = {x}"), CATALOGUE)
+    printed = [(0.125, "0.13"), (-0.125, "-0.13"), (-0.004, "0"), (2.0, "2"), (None, "?")]
+
+    for x, shown in printed:
+        [problem] = label_block_problems(scene, [live_end(f"x = {shown}", x)])
+        assert problem.line == 9, (x, shown)
+    [problem] = label_block_problems(scene, [live_end("x = 0.12", 0.125)])
+    assert problem.line == 7

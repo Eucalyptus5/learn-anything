@@ -2,12 +2,23 @@ import contextlib
 import itertools
 import math
 import re
+from decimal import ROUND_HALF_UP, Decimal
 
 from tutor.motion.catalogue import CATALOGUE, cut
 from tutor.motion.check import _sequence
 from tutor.motion.expr import Budget, Env, EvalError, evaluate
 from tutor.motion.report import AxesFrame, Box, LayoutReport, Point, Positions, _axes
-from tutor.motion.schema import ExprValue, Number, Problem, Ref, SceneData, SceneObject, Text
+from tutor.motion.schema import (
+    DialValue,
+    ExprValue,
+    LiveText,
+    Number,
+    Problem,
+    Ref,
+    SceneData,
+    SceneObject,
+    Text,
+)
 from tutor.motion.theme import THEME, Theme
 
 _MESSAGE_MAX = 300
@@ -327,6 +338,41 @@ def geometry_problems(
     return problems
 
 
+def _printed(value: DialValue | None) -> str:
+    if not isinstance(value, float):
+        return "?"
+    text = str(Decimal(value).quantize(Decimal("0.01"), ROUND_HALF_UP)).rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text
+
+
+# The page reports a live label block by the text it rendered, from the dials it reports.
+def _marks(scene: SceneData, sample: LayoutReport) -> dict[tuple[str, str], SceneObject]:
+    read: dict[str, DialValue | None] = dict(sample.dials)
+    for scene_object in scene.objects:
+        capacity = scene_object.settings.get("capacity")
+        if scene_object.kind == "containers" and capacity is not None:
+            read[f"{scene_object.name}.capacity"] = (
+                capacity.value if isinstance(capacity, Number) else None
+            )
+    marks = {}
+    for scene_object in scene.objects:
+        ref, value = scene_object.settings.get("on"), scene_object.settings.get("value")
+        if scene_object.kind != "label" or not isinstance(ref, Ref):
+            continue
+        if isinstance(value, Text):
+            marks[(ref.name, value.text)] = scene_object
+        elif isinstance(value, LiveText):
+            text = ""
+            for part in value.parts:
+                if isinstance(part, str):
+                    text += part
+                else:
+                    dial = part.name if part.owner is None else f"{part.owner}.{part.name}"
+                    text += _printed(read.get(dial))
+            marks[(ref.name, text)] = scene_object
+    return marks
+
+
 def _chain(objects: dict[str, SceneObject], name: str) -> set[str]:
     through = set()
     scene_object = objects.get(name)
@@ -345,13 +391,7 @@ def _labels_on_blocks(
     if not sample.settled:
         return []
     objects = {scene_object.name: scene_object for scene_object in scene.objects}
-    marks = {
-        (ref.name, text.text): scene_object
-        for scene_object in scene.objects
-        if scene_object.kind == "label"
-        and isinstance(ref := scene_object.settings.get("on"), Ref)
-        and isinstance(text := scene_object.settings.get("value"), Text)
-    }
+    marks = _marks(scene, sample)
     positions = sample.positions
     lined = set(positions.curves) | set(positions.segments) if positions is not None else set()
     shown = {each.name: each for each in sample.objects if each.visible}
@@ -461,13 +501,6 @@ def label_value_problems(
     scene: SceneData, ends: list[LayoutReport], theme: Theme = THEME
 ) -> list[Problem]:
     objects = {scene_object.name: scene_object for scene_object in scene.objects}
-    marks = {
-        (ref.name, text.text): scene_object.line
-        for scene_object in scene.objects
-        if scene_object.kind == "label"
-        and isinstance(ref := scene_object.settings.get("on"), Ref)
-        and isinstance(text := scene_object.settings.get("value"), Text)
-    }
     free = [dial.name for dial in scene.dials if dial.owner is None]
     problems = []
     for end in ends:
@@ -475,6 +508,7 @@ def label_value_problems(
         dials = {name: env[name] for name in free if isinstance(env.get(name), float)}
         read = ", ".join(f"{name} {_shown(value)}" for name, value in dials.items()) or "none"
         shown = {each.name for each in end.objects if each.visible}
+        marks = _marks(scene, end)
         for label in end.labels:
             owner = objects.get(label.owner)
             if owner is None or owner.kind not in _COVERED or owner.name not in shown:
@@ -494,6 +528,7 @@ def label_value_problems(
                 f"but {owner.name} shows {said} and the dials read {read}; write the value it "
                 "shows at this step, or remove the label before it"
             )
-            line = marks.get((owner.name, label.text), owner.line)
+            mark = marks.get((owner.name, label.text))
+            line = owner.line if mark is None else mark.line
             problems.append(_problem("label_value", line, message))
     return problems
