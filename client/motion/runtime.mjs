@@ -257,7 +257,13 @@ export function createRuntime({
     });
     if (arranged.unplaced !== null) return { failed: arranged.unplaced, reason: "layout" };
     const objects = [...data.objects, ...additions(live)];
-    const layout = frameLayout({ layout: arranged, values: dials, theme, objects });
+    const layout = frameLayout({
+      layout: arranged,
+      values: dials,
+      theme,
+      objects,
+      board: data.board,
+    });
     return composed(scene, values, live, layout, (placed, positions, computed) =>
       solved(
         scene,

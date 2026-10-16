@@ -2,6 +2,7 @@ import { legibility } from "./layout.mjs";
 
 const STILL = { scale: 1, x: 0, y: 0 };
 const ATTACH = ["on", "of", "into", "from", "between"];
+export const COMPARE_SCALE_MAX = 1.5;
 
 function union(boxes) {
   const left = Math.min(...boxes.map((box) => box.x));
@@ -22,10 +23,14 @@ function mix(a, b, t) {
 // Scaling about the content's centre keeps layout's centred content centred, and clamping only the
 // bare content keeps the frame still for any content layout already fitted; the padding decides
 // only whether to scale.
-function automatic(region, active, pad) {
+function automatic(region, active, pad, ceiling) {
   if (active.length === 0) return STILL;
   const content = union(active);
-  const scale = Math.min(1, region.w / (content.w + 2 * pad), region.h / (content.h + 2 * pad));
+  const scale = Math.min(
+    ceiling,
+    region.w / (content.w + 2 * pad),
+    region.h / (content.h + 2 * pad),
+  );
   const left = content.x + (content.w * (1 - scale)) / 2;
   const top = content.y + (content.h * (1 - scale)) / 2;
   return {
@@ -44,9 +49,9 @@ function filling(region, box, pad) {
   };
 }
 
-export function frameRegion({ region, active, zooms, theme }) {
+export function frameRegion({ region, active, zooms, theme, ceiling = 1 }) {
   const pad = theme.spacing[3];
-  const frame = automatic(region, active, pad);
+  const frame = automatic(region, active, pad, ceiling);
   if (zooms.length === 0) return frame;
   const strongest = zooms.reduce((best, each) => (each.z > best.z ? each : best));
   const target = filling(region, strongest.box, pad);
@@ -80,7 +85,10 @@ function seen(name, values) {
   return (values[`${name}.opacity`] ?? 1) > 0 && (values[`${name}.drawn`] ?? 1) > 0;
 }
 
-export function frameLayout({ layout, values, theme, objects }) {
+// On compare every member counts, seen or not, so the frame holds still as members appear.
+export function frameLayout({ layout, values, theme, objects, board }) {
+  const compare = board === "compare";
+  const ceiling = compare ? COMPARE_SCALE_MAX : 1;
   const anchored = new Map(objects.map((object) => [object.name, anchors(object)]));
   const frames = new Map(
     layout.regions.map(({ name, box }) => {
@@ -93,9 +101,9 @@ export function frameLayout({ layout, values, theme, objects }) {
           return { box: union(boxes), z: values[`${object.name}.zoom`] };
         });
       const active = members
-        .filter((object) => seen(object.name, values))
+        .filter((object) => compare || seen(object.name, values))
         .map((object) => object.box);
-      return [name, frameRegion({ region: box, active, zooms, theme })];
+      return [name, frameRegion({ region: box, active, zooms, theme, ceiling })];
     }),
   );
   const texts = layout.texts.map((text) => ({

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
+import { COMPARE_SCALE_MAX } from "../../client/motion/camera.mjs";
 import { easer } from "../../client/motion/ease.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
@@ -448,10 +449,10 @@ test("draw takes the first region in board order with room and names every regio
   const wide = fired(runtime.draw({ wide: { kind: "queue" } })).report;
   assert.equal(named(wide, "wide").region, "right");
   assert.deepEqual(named(wide, "wide").box, {
-    x: right.x + THEME.spacing[1],
-    y: right.y + THEME.spacing[1],
-    w: 300,
-    h: 300,
+    x: right.x,
+    y: right.y,
+    w: 300 * COMPARE_SCALE_MAX,
+    h: 300 * COMPARE_SCALE_MAX,
   });
   assert.deepEqual(
     wide.regions.map((region) => [region.name, region.count]),

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { frameRegion } from "../../client/motion/camera.mjs";
+import { frameLayout, frameRegion } from "../../client/motion/camera.mjs";
 import { easer } from "../../client/motion/ease.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { layoutScene } from "../../client/motion/layout.mjs";
@@ -28,6 +28,7 @@ const ROUNDED = 1e-3;
 const CENTRED = 2e-3;
 const STAGE = THEME.boards.full.stage;
 const BOARD = THEME.boards.side;
+const COMPARE = THEME.boards.compare;
 const SIZES = {
   axes: { w: (BOARD.stage.w - 2 * PAD) / 2, h: (BOARD.stage.h - 2 * PAD) / 2, texts: [24] },
   graph: { w: (BOARD.side.w - 2 * PAD) / 2, h: (BOARD.side.h - 2 * PAD) / 2, texts: [24] },
@@ -50,6 +51,16 @@ function mount(sizes) {
 
 function boxes(report) {
   return Object.fromEntries(report.objects.map((object) => [object.name, object.box]));
+}
+
+function framed(members, values, board) {
+  const layout = {
+    regions: Object.entries(THEME.boards[board]).map(([name, box]) => ({ name, box })),
+    objects: members,
+    texts: [],
+  };
+  const objects = members.map(({ name }) => ({ name, settings: {} }));
+  return boxes(frameLayout({ layout, values, theme: THEME, objects, board }));
 }
 
 function inside(box, region) {
@@ -181,4 +192,46 @@ test("a zoom fills the region with its block and what attaches to it", () => {
     assert.ok(box.x + box.w <= region.x + region.w + 1e-6, off);
     assert.ok(box.y + box.h <= region.y + region.h + 1e-6, off);
   }
+});
+
+test("a small compare region is scaled up to the ceiling about its centre", () => {
+  const box = { x: 322, y: 400, w: 200, h: 100 };
+  const { a } = framed([{ name: "a", region: "left", box }], {}, "compare");
+  close(a.w / box.w, 1.5);
+  close(a.h / box.h, 1.5);
+  close(a.x + a.w / 2, COMPARE.left.x + COMPARE.left.w / 2, CENTRED);
+  close(a.y + a.h / 2, COMPARE.left.y + COMPARE.left.h / 2, CENTRED);
+});
+
+test("a compare region scales up only as far as its region allows", () => {
+  const box = { x: 122, y: 300, w: 600, h: 300 };
+  const { a } = framed([{ name: "a", region: "left", box }], {}, "compare");
+  close(a.w / box.w, 716 / 680, ROUNDED);
+  close(a.h / box.h, 716 / 680, ROUNDED);
+});
+
+test("a compare member not yet seen still counts toward its frame", () => {
+  const members = [
+    { name: "a", region: "left", box: { x: 100, y: 100, w: 400, h: 300 } },
+    { name: "b", region: "left", box: { x: 300, y: 500, w: 450, h: 300 } },
+  ];
+  const hidden = framed(members, { "b.opacity": 0 }, "compare");
+  const both = framed(members, {}, "compare");
+  assert.deepEqual(hidden, both);
+  close(both.a.w / 400, 716 / (650 + 2 * PAD), ROUNDED);
+});
+
+test("an overflowing compare region still scales down", () => {
+  const box = { x: 0, y: 400, w: 900, h: 100 };
+  const { a } = framed([{ name: "a", region: "right", box }], {}, "compare");
+  const scale = a.w / box.w;
+  assert.ok(scale < 1, `${scale}`);
+  close(scale, 716 / (900 + 2 * PAD), ROUNDED);
+  assert.ok(inside(a, COMPARE.right), JSON.stringify(a));
+});
+
+test("other boards never scale above 1", () => {
+  const box = { x: 322, y: 400, w: 200, h: 100 };
+  const { a } = framed([{ name: "a", region: "stage", box }], {}, "full");
+  assert.deepEqual(a, box);
 });
