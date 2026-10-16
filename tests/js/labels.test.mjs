@@ -7,6 +7,7 @@ import { easer } from "../../client/motion/ease.mjs";
 import { createGlyphCache } from "../../client/motion/glyphs.mjs";
 import {
   createLabelSolver,
+  labelInputs,
   mixLabels,
   PREFERRED_SIDE,
   readings,
@@ -429,7 +430,7 @@ test("with no free spot a label is clamped into its region and keeps the overlap
   assert.deepEqual(placed.box, { x: 28, y: 0, w: 60, h: 30 });
 });
 
-test("hidden labels and hidden objects take no part at a step end", () => {
+test("hidden labels take no part at a step end", () => {
   const { runtime } = mount();
   load(runtime, REVEAL.scene, "reveal");
   const first = runtime.show(1).report;
@@ -449,6 +450,48 @@ test("hidden labels and hidden objects take no part at a step end", () => {
   assert.ok(!overlaps(j.box, k.box));
   const stage = second.regions.find((region) => region.name === "stage").box;
   for (const label of second.labels) assert.ok(inside(label.box, stage), label.owner);
+});
+
+test("a hidden object is no obstacle to a label, and a shown one is", () => {
+  const stage = { x: 0, y: 0, w: 400, h: 300 };
+  const j = { x: 10, y: 10, w: 100, h: 40 };
+  const k = { x: 10, y: 54, w: 100, h: 40 };
+  const inputs = (values) =>
+    labelInputs({
+      scene: {
+        objects: [
+          {
+            name: "j",
+            kind: "queue",
+            region: "stage",
+            settings: { label: { kind: "text", text: "first" } },
+          },
+          { name: "k", kind: "queue", region: "stage", settings: {} },
+        ],
+      },
+      live: {},
+      values,
+      computed: {},
+      layout: {
+        objects: [
+          { name: "j", kind: "queue", region: "stage", box: j },
+          { name: "k", kind: "queue", region: "stage", box: k },
+        ],
+        regions: [{ name: "stage", box: stage }],
+      },
+      positions: { curves: {}, segments: {} },
+      extent: (text) => ({ w: 10 * text.length, h: 20, size: 24 }),
+    });
+  const names = (values) => inputs(values).obstacles.map((obstacle) => obstacle.name);
+  assert.deepEqual(names({ "k.opacity": 1, "k.drawn": 1 }), ["j", "k"]);
+  assert.deepEqual(names({ "k.opacity": 0, "k.drawn": 1 }), ["j"]);
+  assert.deepEqual(names({ "k.opacity": 1, "k.drawn": 0 }), ["j"]);
+  const shown = inputs({}).items;
+  assert.deepEqual(
+    shown.map((item) => [item.owner, item.text, item.anchor]),
+    [["j", "first", j]],
+  );
+  assert.deepEqual(inputs({ "k.opacity": 0 }).items, shown);
 });
 
 test("a label leaving with its owner keeps its offset until it is gone", () => {

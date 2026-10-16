@@ -606,6 +606,12 @@ test("a title or an above caption reserves nothing below", () => {
     placing("m", "math", { below: ref("ax") }),
   ]);
   assert.equal(plotted.m.y, plotted.ax.y + plotted.ax.h + GAP);
+  const followed = captioned([
+    placing("ax", "axes"),
+    placing("f", "plot", { on: ref("ax"), label: words("f of x") }),
+    placing("m", "math"),
+  ]);
+  assert.equal(followed.m.y, followed.ax.y + followed.ax.h + GAP);
 });
 
 test("no object moves when its caption appears", () => {
