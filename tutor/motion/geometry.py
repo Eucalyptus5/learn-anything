@@ -355,7 +355,12 @@ def _labels_on_blocks(
     positions = sample.positions
     lined = set(positions.curves) | set(positions.segments) if positions is not None else set()
     shown = {each.name: each for each in sample.objects if each.visible}
-    blocks = [each for each in shown.values() if each.kind != "label" and each.name not in lined]
+    unread = lined | {name for name, each in objects.items() if each.kind == "label"}
+    blocks = [
+        (block, each.box)
+        for each in shown.values()
+        if each.kind != "label" and (block := each.name.partition(".")[0]) not in unread
+    ]
     t = theme.geometry.tolerance
     found = []
     for label in sample.labels:
@@ -368,18 +373,18 @@ def _labels_on_blocks(
         declared = mark or objects.get(label.owner)
         line = declared.line if declared is not None else 0
         skipped = {label.owner} | _chain(objects, label.owner)
-        for other in blocks:
-            b = other.box
+        for block, b in blocks:
             apart = (
                 inset.x >= b.x + b.w
                 or b.x >= inset.x + inset.w
                 or inset.y >= b.y + b.h
                 or b.y >= inset.y + inset.h
             )
-            if apart or other.name in skipped:
+            if apart or block in skipped:
                 continue
+            skipped.add(block)
             message = (
-                f'the label "{label.text}" of {label.owner} sits on {other.name} at step '
+                f'the label "{label.text}" of {label.owner} sits on {block} at step '
                 f"{sample.step}, progress {sample.progress:.2f}"
             )
             problem = _problem("label_on_block", line, message)

@@ -463,6 +463,19 @@ def test_a_label_on_another_blocks_box_fails() -> None:
     assert problem.message == ON_ORD
 
 
+def test_a_label_over_its_own_blocks_part_passes() -> None:
+    scene = scene_of(STACKED, CATALOGUE)
+    shown = STACKED_SHOWN | {"g.A": ("node", "left", box(434, 110, 40, 30))}
+    assert label_block_problems(scene, [stacked_end(overlap=1, shown=shown)]) == []
+
+
+def test_a_block_and_its_part_give_one_problem_named_by_the_block() -> None:
+    scene = scene_of(STACKED, CATALOGUE)
+    shown = STACKED_SHOWN | {"q.A": ("item", "right", box(1000, 100, 60, 60))}
+    [problem] = label_block_problems(scene, [stacked_end(overlap=-230, shown=shown)])
+    assert problem.message == 'the label "visited" of v sits on q at step 5, progress 1.00'
+
+
 def test_touching_within_tolerance_passes() -> None:
     scene = scene_of(STACKED, CATALOGUE)
     assert label_block_problems(scene, [stacked_end(overlap=1)]) == []
