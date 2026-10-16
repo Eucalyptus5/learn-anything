@@ -700,3 +700,21 @@ def test_a_label_on_a_refused_tangent_is_refused_not_raised() -> None:
     scene, problems = compile_scene(script, CATALOGUE, THEME)
     assert scene is None
     assert [(p.code, p.line) for p in problems if p.severity == "error"] == [("wrong_kind", 3)]
+
+
+def test_a_label_on_a_refused_owner_is_not_judged_for_slots() -> None:
+    script = parsed(
+        MOVED.replace("of f at p", "of f at ax").format(
+            point="p = point on f at xs[k]", extra='s = label "slope {slope}" on t'
+        )
+    )
+    scene, problems = compile_scene(script, CATALOGUE, THEME)
+    assert scene is None
+    assert [(p.code, p.line) for p in problems] == [("wrong_kind", 8)]
+
+
+def test_a_label_block_slot_on_a_good_owner_is_still_judged() -> None:
+    [problem] = slot_problems(moved(extra='s = label "{k2}" on t'))
+    assert problem.message == (
+        "the label of t shows {k2}; in braces write slope, x, y or a free dial's name"
+    )

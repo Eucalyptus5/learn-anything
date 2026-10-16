@@ -570,6 +570,8 @@ def _live_labels(
     if declaration.kind == "label" and isinstance(on, Ref):
         key, owner = "value", on.name
         pinned = known.objects.get(owner)
+        if pinned is None and owner not in known.dials:
+            return checked
         readouts = _readouts(pinned.kind, owner, pinned.settings) if pinned else {}
     else:
         key, owner = "label", declaration.name
