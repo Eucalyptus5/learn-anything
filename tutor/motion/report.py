@@ -18,6 +18,7 @@ ITEMS_MAX = 160
 CURVE_MIN = 2
 CURVE_MAX = 64
 SHOWN_ONLY = ("drawn", "opacity", "highlight")
+READOUTS = {"point": ("x", "y"), "tangent": ("slope",)}
 
 Point = tuple[float, float]
 Size = Annotated[float, Field(ge=0)]
@@ -152,9 +153,10 @@ def _line(
         parts = (f"{{{p.name}}}" if isinstance(p, Readout) else p for p in value.parts)
         line += f': "{"".join(parts)}"'
     line += _where(scene_object, objects, report.positions)
+    hidden = (*SHOWN_ONLY, *READOUTS.get(scene_object.kind, ()))
     for key, dial in report.dials.items():
         owner, dot, prop = key.partition(".")
-        if not dot or owner != name or prop in SHOWN_ONLY:
+        if not dot or owner != name or prop in hidden:
             continue
         if isinstance(dial, float):
             line += f", {prop} {_number(dial)}"

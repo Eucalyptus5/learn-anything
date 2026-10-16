@@ -166,3 +166,31 @@ def test_descriptions_carry_dials_lists_highlights_moved_labels_and_math() -> No
         '- math m in side: "x_{k + 1} = x_k - eta f \' ( x_k )"',
     ]:
         assert line in lines
+
+
+def test_readouts_stay_out_of_the_description() -> None:
+    scene = scene_of(
+        TINY.replace(
+            "step 1", "t = tangent of f at p\nc = containers capacity 10 level 0.4\nstep 1"
+        ).replace("pop p", "pop p; sweep t; draw c")
+    )
+    shown = {
+        "ax": AX,
+        "f": F,
+        "p": P,
+        "t": ("tangent", "stage", box(850, 500, 200, 120)),
+        "c": ("containers", "stage", box(100, 600, 200, 150)),
+    }
+    dials = {"c.level": 0.4, "p.x": 1.5, "p.y": 2.25, "t.slope": 3.0}
+    end = report(2, shown, labels=[START], positions=FRAME, dials=dials)
+    assert describe(scene, [end]) == [
+        (
+            "Step 2 ends with:\n"
+            "- axes ax in stage\n"
+            "- plot f in stage\n"
+            '- point p in stage at x 1.50, y 2.25, label "start" right\n'
+            "- tangent t in stage\n"
+            "- containers c in stage, level 0.40\n"
+            "Smallest text 30; crowding: stage 0.20."
+        )
+    ]
