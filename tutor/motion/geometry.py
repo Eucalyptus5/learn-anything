@@ -22,6 +22,9 @@ from tutor.motion.schema import (
 from tutor.motion.theme import THEME, Theme
 
 _MESSAGE_MAX = 300
+_CENT = Decimal("0.01")
+# report.mjs rounds a dial to 3 decimals; the page renders a label from the unrounded value.
+_ROUNDED = 0.0005
 _COVERED = ("point", "tangent", "flow", "containers")
 _ATTACH = {"point": "on", "tangent": "of", "plot": "on", "label": "on"}
 # The atomic group keeps a number whole, so 12x or 1.28x never states 1 or 1.2.
@@ -338,39 +341,52 @@ def geometry_problems(
     return problems
 
 
+# _printed and the capacities in _mark mirror printed() and readings() in labels.mjs; change both.
 def _printed(value: DialValue | None) -> str:
     if not isinstance(value, float):
         return "?"
-    text = str(Decimal(value).quantize(Decimal("0.01"), ROUND_HALF_UP)).rstrip("0").rstrip(".")
+    exact = (
+        repr(value) if abs(value) >= 1e21 else str(Decimal(value).quantize(_CENT, ROUND_HALF_UP))
+    )
+    text = exact.rstrip("0").rstrip(".")
     return "0" if text == "-0" else text
 
 
-# The page reports a live label block by the text it rendered, from the dials it reports.
-def _marks(scene: SceneData, sample: LayoutReport) -> dict[tuple[str, str], SceneObject]:
-    read: dict[str, DialValue | None] = dict(sample.dials)
-    for scene_object in scene.objects:
-        capacity = scene_object.settings.get("capacity")
-        if scene_object.kind == "containers" and capacity is not None:
-            read[f"{scene_object.name}.capacity"] = (
-                capacity.value if isinstance(capacity, Number) else None
-            )
-    marks = {}
-    for scene_object in scene.objects:
-        ref, value = scene_object.settings.get("on"), scene_object.settings.get("value")
-        if scene_object.kind != "label" or not isinstance(ref, Ref):
+def _mark(scene: SceneData, sample: LayoutReport, owner: str, text: str) -> SceneObject | None:
+    blocks = [
+        (scene_object, scene_object.settings.get("value"))
+        for scene_object in scene.objects
+        if scene_object.kind == "label"
+        and isinstance(ref := scene_object.settings.get("on"), Ref)
+        and ref.name == owner
+    ]
+    exact = [block for block, value in blocks if isinstance(value, Text) and value.text == text]
+    if exact:
+        return exact[-1]
+    capacities = {
+        f"{scene_object.name}.capacity": capacity.value if isinstance(capacity, Number) else None
+        for scene_object in scene.objects
+        if scene_object.kind == "containers"
+        and (capacity := scene_object.settings.get("capacity")) is not None
+    }
+    for block, value in blocks:
+        if not isinstance(value, LiveText):
             continue
-        if isinstance(value, Text):
-            marks[(ref.name, value.text)] = scene_object
-        elif isinstance(value, LiveText):
-            text = ""
-            for part in value.parts:
-                if isinstance(part, str):
-                    text += part
-                else:
-                    dial = part.name if part.owner is None else f"{part.owner}.{part.name}"
-                    text += _printed(read.get(dial))
-            marks[(ref.name, text)] = scene_object
-    return marks
+        pattern = ""
+        for part in value.parts:
+            if isinstance(part, str):
+                pattern += re.escape(part)
+                continue
+            dial = part.name if part.owner is None else f"{part.owner}.{part.name}"
+            reported = sample.dials.get(dial)
+            if dial in capacities or not isinstance(reported, float):
+                shown = [_printed(capacities.get(dial, reported))]
+            else:
+                shown = [_printed(reported + step) for step in (-_ROUNDED, 0.0, _ROUNDED)]
+            pattern += f"(?:{'|'.join(map(re.escape, shown))})"
+        if re.fullmatch(pattern, text):
+            return block
+    return None
 
 
 def _chain(objects: dict[str, SceneObject], name: str) -> set[str]:
@@ -391,7 +407,6 @@ def _labels_on_blocks(
     if not sample.settled:
         return []
     objects = {scene_object.name: scene_object for scene_object in scene.objects}
-    marks = _marks(scene, sample)
     positions = sample.positions
     lined = set(positions.curves) | set(positions.segments) if positions is not None else set()
     shown = {each.name: each for each in sample.objects if each.visible}
@@ -409,7 +424,7 @@ def _labels_on_blocks(
             continue
         a = label.box
         inset = Box(x=a.x + t, y=a.y + t, w=max(0.0, a.w - 2 * t), h=max(0.0, a.h - 2 * t))
-        mark = marks.get((label.owner, label.text))
+        mark = _mark(scene, sample, label.owner, label.text)
         declared = mark or objects.get(label.owner)
         line = declared.line if declared is not None else 0
         skipped = {label.owner} | _chain(objects, label.owner)
@@ -508,7 +523,6 @@ def label_value_problems(
         dials = {name: env[name] for name in free if isinstance(env.get(name), float)}
         read = ", ".join(f"{name} {_shown(value)}" for name, value in dials.items()) or "none"
         shown = {each.name for each in end.objects if each.visible}
-        marks = _marks(scene, end)
         for label in end.labels:
             owner = objects.get(label.owner)
             if owner is None or owner.kind not in _COVERED or owner.name not in shown:
@@ -528,7 +542,7 @@ def label_value_problems(
                 f"but {owner.name} shows {said} and the dials read {read}; write the value it "
                 "shows at this step, or remove the label before it"
             )
-            mark = marks.get((owner.name, label.text))
+            mark = _mark(scene, end, owner.name, label.text)
             line = owner.line if mark is None else mark.line
             problems.append(_problem("label_value", line, message))
     return problems

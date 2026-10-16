@@ -504,7 +504,7 @@ LIVE = LIVE.replace("write s0", "write s").replace("walk k", "write note; walk k
 
 
 def live_end(text: str, x: float | None) -> LayoutReport:
-    dials = {"lr": 0.1, "k": 1.0} | ({} if x is None else {"p.x": x, "p.y": x * x})
+    dials = {"lr": 0.1, "k": 1.0} | ({} if x is None else {"p.x": x})
     shown = MOVED_SHOWN | {"note": ("math", "stage", box(700, 100, 200, 60))}
     on_note = label("p", text, box(720, 110, 120, 30))
     return report(2, shown, board="side", dials=dials, labels=[on_note], positions=NO_LINES)
@@ -532,10 +532,55 @@ def test_a_stale_live_label_block_reports_its_own_line() -> None:
 
 def test_a_live_label_block_is_rendered_as_the_page_prints_it() -> None:
     scene = scene_of(LIVE.format("x = {x}"), CATALOGUE)
-    printed = [(0.125, "0.13"), (-0.125, "-0.13"), (-0.004, "0"), (2.0, "2"), (None, "?")]
+    printed = [
+        (-0.125, "-0.13"),
+        (-0.004, "0"),
+        (2.0, "2"),
+        (None, "?"),
+        (1e21, "1e+21"),
+        (1.5e21, "1.5e+21"),
+        (9.99e25, "9.99e+25"),
+        (1.1420073898156842e26, "1.1420073898156842e+26"),
+        (1e30, "1e+3"),
+        (-1e30, "-1e+3"),
+        (1e300, "1e+3"),
+    ]
 
     for x, shown in printed:
         [problem] = label_block_problems(scene, [live_end(f"x = {shown}", x)])
         assert problem.line == 9, (x, shown)
-    [problem] = label_block_problems(scene, [live_end("x = 0.12", 0.125)])
-    assert problem.line == 7
+
+
+JAR_LIVE = """jar = containers capacity 0.125 level 0.1
+j = label "of {capacity}" on jar
+note = math "N" in stage
+step 1: draw jar then write j
+step 2: write note
+"""
+
+
+def test_a_capacity_readout_ties_as_the_page_prints_it() -> None:
+    scene = scene_of(JAR_LIVE, CATALOGUE)
+    shown = {
+        "jar": ("containers", "stage", box(200, 300, 200, 300)),
+        "note": ("math", "stage", box(700, 100, 200, 60)),
+    }
+
+    def line(text: str) -> int:
+        on_note = label("jar", text, box(720, 110, 120, 30))
+        sample = report(2, shown, labels=[on_note], positions=NO_LINES)
+        [problem] = label_block_problems(scene, [sample])
+        return problem.line
+
+    assert (line("of 0.13"), line("of 0.12")) == (2, 1)
+
+
+def test_a_live_label_block_matches_any_value_its_rounded_dial_came_from() -> None:
+    scene = scene_of(LIVE.format("x = {x}"), CATALOGUE)
+    near, far = live_end("x = 0.89", 0.895), live_end("x = 0.87", 0.895)
+
+    [(_, named, problem)] = _labels_on_blocks(scene, near, THEME)
+    [(_, unnamed, fallen)] = _labels_on_blocks(scene, far, THEME)
+
+    assert (problem.line, named) == (9, "s")
+    assert (fallen.line, unnamed) == (7, None)
