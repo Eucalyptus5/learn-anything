@@ -299,7 +299,7 @@ CauseSubject = tuple[str, str | int | None]
 def _subject(cause: Cause) -> CauseSubject:
     if cause.code == "off_axes":
         return cause.code, cause.axes
-    return cause.code, cause.region if cause.code == "crowded" else cause.step
+    return cause.code, cause.region if cause.code in ("crowded", "label_on_block") else cause.step
 
 
 def _relaid(

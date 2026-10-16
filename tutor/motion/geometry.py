@@ -12,6 +12,7 @@ from tutor.motion.theme import THEME, Theme
 
 _MESSAGE_MAX = 300
 _COVERED = ("point", "tangent", "flow", "containers")
+_ATTACH = {"point": "on", "tangent": "of", "plot": "on", "label": "on"}
 # The atomic group keeps a number whole, so 12x or 1.28x never states 1 or 1.2.
 _STATED = re.compile(r"(?<![\w^{.\u2212-])[-\u2212]?(?>\d+(?:\.\d+)?)(?![^\W\d])")
 
@@ -324,6 +325,74 @@ def geometry_problems(
         if sample.positions is not None:
             problems += _sample_problems(scene, sample, sample.positions, theme, deep)
     return problems
+
+
+def _chain(objects: dict[str, SceneObject], name: str) -> set[str]:
+    through = set()
+    scene_object = objects.get(name)
+    while scene_object is not None and scene_object.kind in _ATTACH:
+        ref = scene_object.settings.get(_ATTACH[scene_object.kind])
+        if not isinstance(ref, Ref):
+            break
+        through.add(ref.name)
+        scene_object = objects.get(ref.name)
+    return through
+
+
+def _labels_on_blocks(
+    scene: SceneData, sample: LayoutReport, theme: Theme
+) -> list[tuple[str, str | None, Problem]]:
+    if not sample.settled:
+        return []
+    objects = {scene_object.name: scene_object for scene_object in scene.objects}
+    marks = {
+        (ref.name, text.text): scene_object
+        for scene_object in scene.objects
+        if scene_object.kind == "label"
+        and isinstance(ref := scene_object.settings.get("on"), Ref)
+        and isinstance(text := scene_object.settings.get("value"), Text)
+    }
+    positions = sample.positions
+    lined = set(positions.curves) | set(positions.segments) if positions is not None else set()
+    shown = {each.name: each for each in sample.objects if each.visible}
+    blocks = [each for each in shown.values() if each.kind != "label" and each.name not in lined]
+    t = theme.geometry.tolerance
+    found = []
+    for label in sample.labels:
+        owner = shown.get(label.owner)
+        if owner is None:
+            continue
+        a = label.box
+        inset = Box(x=a.x + t, y=a.y + t, w=max(0.0, a.w - 2 * t), h=max(0.0, a.h - 2 * t))
+        mark = marks.get((label.owner, label.text))
+        declared = mark or objects.get(label.owner)
+        line = declared.line if declared is not None else 0
+        skipped = {label.owner} | _chain(objects, label.owner)
+        for other in blocks:
+            b = other.box
+            apart = (
+                inset.x >= b.x + b.w
+                or b.x >= inset.x + inset.w
+                or inset.y >= b.y + b.h
+                or b.y >= inset.y + inset.h
+            )
+            if apart or other.name in skipped:
+                continue
+            message = (
+                f'the label "{label.text}" of {label.owner} sits on {other.name} at step '
+                f"{sample.step}, progress {sample.progress:.2f}"
+            )
+            problem = _problem("label_on_block", line, message)
+            found.append((owner.region, None if mark is None else mark.name, problem))
+    return found
+
+
+def label_block_problems(
+    scene: SceneData, samples: list[LayoutReport], theme: Theme = THEME
+) -> list[Problem]:
+    return [
+        problem for sample in samples for *_, problem in _labels_on_blocks(scene, sample, theme)
+    ]
 
 
 def _shown(value: float) -> str:

@@ -425,38 +425,48 @@ def _referenced(script: Script, name: str) -> bool:
     return any(name in _named(value) for value in values if value is not None)
 
 
+def _folded(
+    script: Script, scene: SceneData, name: str, catalogue: Catalogue
+) -> tuple[Script, Declaration, str] | None:
+    untouchable = _untouchable(script, scene)
+    declared = {d.name: d for d in script.declarations}
+    label = declared.get(name)
+    if label is None or label.kind != "label" or name in untouchable:
+        return None
+    keys = {setting.key for setting in label.settings}
+    on = next((s.value for s in label.settings if s.key == "on"), None)
+    if not isinstance(label.value, Text) or not isinstance(on, Ref) or keys - {"on", "color"}:
+        return None
+    owner = declared.get(on.name)
+    card = catalogue.block(owner.kind) if owner else None
+    if owner is None or card is None or owner.name in untouchable:
+        return None
+    if "label" not in {spec.key for spec in card.settings}:
+        return None
+    if any(setting.key == "label" for setting in owner.settings):
+        return None
+    steps = _without(script.steps, name, catalogue)
+    if steps is None or _referenced(script, name):
+        return None
+    repaired = script.model_copy(deep=True)
+    repaired.declarations = [d for d in repaired.declarations if d.name != name]
+    moved = Setting(key="label", value=label.value.model_copy())
+    next(d for d in repaired.declarations if d.name == owner.name).settings.append(moved)
+    repaired.steps = [step.model_copy(deep=True) for step in steps]
+    return repaired, label, owner.name
+
+
 def _fold(
     script: Script, scene: SceneData, region: str, catalogue: Catalogue, theme: Theme
 ) -> tuple[Script, list[Repair]] | None:
-    untouchable = _untouchable(script, scene)
-    declared = {d.name: d for d in script.declarations}
     for name in composition_facts(scene, catalogue, theme).counted[region]:
-        label = declared.get(name)
-        if label is None or label.kind != "label" or name in untouchable:
+        folded = _folded(script, scene, name, catalogue)
+        if folded is None:
             continue
-        keys = {setting.key for setting in label.settings}
-        on = next((s.value for s in label.settings if s.key == "on"), None)
-        if not isinstance(label.value, Text) or not isinstance(on, Ref) or keys - {"on", "color"}:
-            continue
-        owner = declared.get(on.name)
-        card = catalogue.block(owner.kind) if owner else None
-        if owner is None or card is None or owner.name in untouchable:
-            continue
-        if "label" not in {spec.key for spec in card.settings}:
-            continue
-        if any(setting.key == "label" for setting in owner.settings):
-            continue
-        steps = _without(script.steps, name, catalogue)
-        if steps is None or _referenced(script, name):
-            continue
-        repaired = script.model_copy(deep=True)
-        repaired.declarations = [d for d in repaired.declarations if d.name != name]
-        moved = Setting(key="label", value=label.value.model_copy())
-        next(d for d in repaired.declarations if d.name == owner.name).settings.append(moved)
-        repaired.steps = [step.model_copy(deep=True) for step in steps]
+        repaired, label, owner = folded
         limit = theme.composition.objects_per_region
         text = (
-            f"line {label.line}: folded label {name} into {owner.name}'s label, "
+            f"line {label.line}: folded label {name} into {owner}'s label, "
             f"so region {region} holds at most {limit} objects"
         )
         return repaired, [Repair(kind="fold", line=label.line, text=text)]
@@ -683,16 +693,27 @@ def _relieve(
     script: Script, scene: SceneData, cause: Cause, catalogue: Catalogue, theme: Theme
 ) -> tuple[Script, list[Repair]] | None:
     region = cause.region
+    folded = None if cause.label is None else _folded(script, scene, cause.label, catalogue)
+    if folded is not None:
+        repaired, label, owner = folded
+        text = (
+            f"line {label.line}: folded label {label.name} into {owner}'s label, "
+            "so it no longer sits on another block"
+        )
+        return repaired, [Repair(kind="fold", line=label.line, text=text)]
     others = [each for each in scene.regions if each != region]
     if region is None or not others or not {region, *others} <= cause.crowding.keys():
         return None
     target = min(others, key=lambda each: cause.crowding[each])
     crowding = cause.crowding[region]
-    why = (
-        f"since {region} was crowded to {crowding:.2f} at step {cause.step}"
-        if cause.code == "crowded"
-        else f"since step {cause.step} did not restore while {region} was crowded to {crowding:.2f}"
-    )
+    if cause.code == "crowded":
+        why = f"since {region} was crowded to {crowding:.2f} at step {cause.step}"
+    elif cause.code == "restore":
+        why = (
+            f"since step {cause.step} did not restore while {region} was crowded to {crowding:.2f}"
+        )
+    else:
+        why = f"since a label sat on another block in {region} at step {cause.step}"
     counted = composition_facts(scene, catalogue, theme).counted
     return _moved(script, scene, region, target, counted, theme, why)
 

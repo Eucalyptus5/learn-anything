@@ -14,7 +14,12 @@ from tutor.motion.composition import (
     layout_composition_problems,
     refused_problems,
 )
-from tutor.motion.geometry import geometry_problems, label_value_problems
+from tutor.motion.geometry import (
+    _labels_on_blocks,
+    geometry_problems,
+    label_block_problems,
+    label_value_problems,
+)
 from tutor.motion.language import parse_line
 from tutor.motion.look import (
     VARIANTS_MAX,
@@ -60,7 +65,7 @@ Sentence = Annotated[str, Field(min_length=1, max_length=PROBLEM_MAX_CHARS)]
 class Cause(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    code: Literal["crowded", "restore", "off_axes"]
+    code: Literal["crowded", "restore", "off_axes", "label_on_block"]
     step: int = Field(ge=1)
     region: str | None = None
     crowding: dict[str, float] = Field(default_factory=dict)
@@ -68,6 +73,7 @@ class Cause(BaseModel):
     dial: str | None = None
     value: DialValue | None = None
     reach: dict[Literal["x", "y"], tuple[float, float]] = Field(default_factory=dict)
+    label: str | None = None
 
 
 class Rejection(BaseModel):
@@ -168,6 +174,22 @@ def _off_axes(
         )
         for axes, (n, out) in left.items()
     ]
+
+
+def _on_block(
+    scene: SceneData,
+    reports: list[tuple[int, LayoutReport]],
+    ends: list[LayoutReport],
+    theme: Theme,
+) -> Cause:
+    n, region, label = next(
+        (n, region, label)
+        for n, seen in reports
+        for region, label, _ in _labels_on_blocks(scene, seen, theme)
+    )
+    return Cause(
+        code="label_on_block", step=n, region=region, crowding=_crowding(ends), label=label
+    )
 
 
 def _room(scene: SceneData, catalogue: Catalogue, theme: Theme) -> SceneObject | None:
@@ -432,9 +454,14 @@ def admission_problems(
                 )
     geometry = geometry_problems(scene, [seen for _, seen in reports], theme)
     geometry += label_value_problems(scene, ends, theme)
-    found += [problem.render() for problem in geometry]
+    positioned = [(n, seen) for n, seen in reports if seen.positions is not None]
+    blocked = label_block_problems(scene, [seen for _, seen in positioned], theme)
+    found += [problem.render() for problem in geometry + blocked]
     if found:
-        return _rejected(5, found, _off_axes(scene, reports, theme)), []
+        causes = _off_axes(scene, reports, theme)
+        if blocked:
+            causes.append(_on_block(scene, positioned, ends, theme))
+        return _rejected(5, found, causes), []
     found, rooms, causes = _variant_problems(scene, samples, result, theme)
     if found:
         return _rejected(7, found, causes), []

@@ -4,9 +4,9 @@ from typing import Any
 from tests.motion_fakes import CARDS, box, report
 from tutor.motion.catalogue import CATALOGUE, Catalogue
 from tutor.motion.check import compile_scene
-from tutor.motion.geometry import geometry_problems, label_value_problems
+from tutor.motion.geometry import geometry_problems, label_block_problems, label_value_problems
 from tutor.motion.language import parse_script
-from tutor.motion.report import AxesFrame, LabelReport, LayoutReport, Point, Positions
+from tutor.motion.report import AxesFrame, Box, LabelReport, LayoutReport, Point, Positions
 from tutor.motion.schema import LiveText, SceneData, Script
 from tutor.motion.theme import THEME
 
@@ -415,3 +415,67 @@ def test_plot_and_axes_labels_are_not_read() -> None:
     named = moved_end(2, said("f", "f(x) = exp(x) - 10"), said("ax", "x from -3 to 3"))
 
     assert label_value_problems(scene, [named]) == []
+
+
+STACKED = r"""board compare
+g = graph nodes [A, B, C, D] edges [(A, B), (A, C), (B, D), (C, D)] in left
+q = queue items [A] in right
+v = queue items [A] label "visited" below q
+ord = math "\text{visit order}" below v
+skip = label "skip" on g
+step 1: draw g
+step 2: draw q
+step 3: draw v
+step 4: write ord
+step 5: write skip; visit g, A"""
+G_BOX = box(100, 100, 600, 500)
+Q_BOX = box(900, 100, 400, 60)
+STACKED_SHOWN = {
+    "g": ("graph", "left", G_BOX),
+    "q": ("queue", "right", Q_BOX),
+    "v": ("queue", "right", box(900, 300, 400, 60)),
+    "ord": ("math", "right", box(900, 392, 300, 50)),
+    "skip": ("label", "left", G_BOX),
+}
+TITLE = box(360, 110, 80, 30)
+NO_LINES = Positions(axes={}, points={}, segments={}, curves={})
+ON_ORD = 'the label "visited" of v sits on ord at step 5, progress 1.00'
+
+
+def stacked_end(
+    n: int = 5,
+    overlap: float = 6,
+    skip: Box = TITLE,
+    *,
+    shown: dict[str, Any] = STACKED_SHOWN,
+    **extra: Any,
+) -> LayoutReport:
+    labels = [label("v", "visited", box(1000, 362 + overlap, 120, 30))] if "v" in shown else []
+    labels += [label("g", "skip", skip)] if "skip" in shown else []
+    fields = {"board": "compare", "labels": labels, "positions": NO_LINES} | extra
+    return report(n, shown, **fields)
+
+
+def test_a_label_on_another_blocks_box_fails() -> None:
+    scene = scene_of(STACKED, CATALOGUE)
+    [problem] = label_block_problems(scene, [stacked_end()])
+    assert (problem.code, problem.severity, problem.line) == ("label_on_block", "error", 4)
+    assert problem.message == ON_ORD
+
+
+def test_touching_within_tolerance_passes() -> None:
+    scene = scene_of(STACKED, CATALOGUE)
+    assert label_block_problems(scene, [stacked_end(overlap=1)]) == []
+
+
+def test_a_labels_own_chain_and_lines_are_not_read() -> None:
+    over = [label("p", "start", box(960, 500, 60, 30)), label("t", "slope", box(600, 300, 60, 30))]
+    assert label_block_problems(scene_of(GEO), [end(labels=over)]) == []
+
+
+def test_an_unseen_block_and_an_unsettled_sample_are_not_read() -> None:
+    scene = scene_of(STACKED, CATALOGUE)
+    shown = {name: each for name, each in STACKED_SHOWN.items() if name != "ord"}
+    unseen = stacked_end(shown=shown, hidden={"ord": STACKED_SHOWN["ord"]})
+    moving = stacked_end(settled=False, progress=0.5)
+    assert label_block_problems(scene, [unseen, moving]) == []

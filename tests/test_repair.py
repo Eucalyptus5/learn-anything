@@ -1,6 +1,7 @@
 import pytest
 
 from tests.motion_fakes import DESCENT, TINY
+from tests.test_geometry import STACKED
 from tutor.motion.admit import Cause
 from tutor.motion.catalogue import CATALOGUE
 from tutor.motion.check import compile_draft, compile_scene
@@ -819,3 +820,51 @@ def test_the_first_cause_with_a_repair_is_applied() -> None:
 def test_a_kept_object_is_left_to_the_model() -> None:
     source = "\n".join([SIDE_LINES[0], "keep rule from previous", *SIDE_LINES[1:]])
     assert layout(source, [CROWDED]) is None
+
+
+STACKED_LINES = STACKED.split("\n")
+VISITED = Cause(code="label_on_block", step=5, region="right", crowding={"left": 0.2, "right": 0.2})
+SKIP = VISITED.model_copy(update={"region": "left", "label": "skip"})
+
+
+def test_a_label_on_a_block_folds_its_label_block() -> None:
+    repaired = layout(STACKED, [SKIP])
+    assert repaired is not None
+    lines = lines_of(repaired.script)
+    assert lines[1] == STACKED_LINES[1] + ' label "skip"'
+    assert not any(line.startswith("skip =") for line in lines)
+    assert lines[-1] == "step 5: visit g, A"
+    assert repaired.repairs == [
+        Repair(
+            kind="fold",
+            line=6,
+            text="line 6: folded label skip into g's label, so it no longer sits on another block",
+        )
+    ]
+    assert clean(repaired.script)
+
+
+def test_a_label_on_a_block_moves_when_nothing_folds() -> None:
+    repaired = layout(STACKED, [VISITED])
+    assert repaired is not None
+    assert lines_of(repaired.script) == [
+        *STACKED_LINES[:2],
+        "q = queue items [A] in left",
+        *STACKED_LINES[3:],
+    ]
+    assert repaired.repairs == [
+        Repair(
+            kind="move",
+            line=3,
+            text="line 3: moved q from region right to region left, since a label sat on another "
+            "block in right at step 5",
+        )
+    ]
+    assert clean(repaired.script)
+
+
+def test_a_label_on_a_block_on_a_full_board_is_left_to_the_model() -> None:
+    source = STACKED.replace("board compare", "board full")
+    source = source.replace("in left", "in stage").replace("in right", "in stage")
+    cause = VISITED.model_copy(update={"region": "stage", "crowding": {"stage": 0.2}})
+    assert layout(source, [cause]) is None

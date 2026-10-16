@@ -8,7 +8,17 @@ import pytest
 
 from tests.motion_fakes import AX_BOX, CARDS, DESCENT, TINY, TINY3, FakeLook, box, report
 from tests.test_check import CODE, CUSTOM_SCENE
-from tests.test_geometry import MOVED, S0, STALE, moved_end, said
+from tests.test_geometry import (
+    MOVED,
+    ON_ORD,
+    S0,
+    STACKED,
+    STACKED_SHOWN,
+    STALE,
+    moved_end,
+    said,
+    stacked_end,
+)
 from tutor.motion import admit as admit_module
 from tutor.motion.admit import (
     Cause,
@@ -586,3 +596,37 @@ def test_causes_never_reach_the_render() -> None:
     cause = Cause(code="crowded", step=2, region="stage", crowding={"stage": 1.2})
 
     assert plain.model_copy(update={"causes": [cause]}).render() == plain.render()
+
+
+async def stacked_rejection(tmp_path: Path, last: LayoutReport) -> Rejection | None:
+    scene, _ = compile_scene(parsed(STACKED), CATALOGUE, THEME)
+    assert scene is not None
+    names = list(STACKED_SHOWN)
+    ends = [
+        stacked_end(n, overlap=1, shown={name: STACKED_SHOWN[name] for name in names[:n]})
+        for n in range(1, 5)
+    ]
+    fake = FakeLook([*ends, last], opening=report(0, {}, board="compare"))
+    samples = look_samples(scene, CATALOGUE, THEME)
+    result = await fake(scene, samples=samples, config=config(tmp_path))
+    rejection, _ = admission_problems(scene, samples, result, THEME)
+    return rejection
+
+
+async def test_item_5_a_label_on_a_block(tmp_path: Path) -> None:
+    crowding = {"left": 0.2, "right": 0.2}
+    rejection = await stacked_rejection(tmp_path, stacked_end())
+    assert isinstance(rejection, Rejection) and rejection.item == 5
+    assert rejection.problems == [f"error, line 4, column 0: {ON_ORD}"]
+    assert rejection.causes == [
+        Cause(code="label_on_block", step=5, region="right", crowding=crowding, label=None)
+    ]
+
+    over_q = box(1000, 110, 60, 30)
+    rejection = await stacked_rejection(tmp_path, stacked_end(overlap=1, skip=over_q))
+    assert isinstance(rejection, Rejection) and rejection.item == 5
+    on_q = 'error, line 6, column 0: the label "skip" of g sits on q at step 5, progress 1.00'
+    assert on_q in rejection.problems
+    assert rejection.causes == [
+        Cause(code="label_on_block", step=5, region="left", crowding=crowding, label="skip")
+    ]
