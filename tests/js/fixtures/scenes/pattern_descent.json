@@ -310,6 +310,19 @@
        }
       }
      },
+     "label": {
+      "column": 1,
+      "kind": "live_text",
+      "line": 4,
+      "parts": [
+       "x = ",
+       {
+        "kind": "readout",
+        "name": "x",
+        "owner": "d_p"
+       }
+      ]
+     },
      "on": {
       "index": null,
       "kind": "ref",
@@ -340,6 +353,19 @@
       "index": null,
       "kind": "ref",
       "name": "accent"
+     },
+     "label": {
+      "column": 1,
+      "kind": "live_text",
+      "line": 4,
+      "parts": [
+       "slope ",
+       {
+        "kind": "readout",
+        "name": "slope",
+        "owner": "d_t"
+       }
+      ]
      },
      "of": {
       "index": null,

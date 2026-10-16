@@ -258,6 +258,12 @@
        }
       ],
       "kind": "list"
+     },
+     "label": {
+      "column": 1,
+      "kind": "text",
+      "line": 2,
+      "text": "queue"
      }
     }
    }

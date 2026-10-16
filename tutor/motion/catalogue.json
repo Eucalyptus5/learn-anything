@@ -1052,14 +1052,14 @@
       "lines": [
         "xs = iterate from start next \"x - rate * grad\" count 8",
         "k = dial 0 range 0..7 by 1",
-        "p = point on curve at xs[k]",
-        "t = tangent of curve at p color accent"
+        "p = point on curve at xs[k] label \"x = {x}\"",
+        "t = tangent of curve at p color accent label \"slope {slope}\""
       ],
       "beats": {
         "arrive": "pop p; draw t",
         "descend": "walk k"
       },
-      "card": "curve_descent: a point that steps down a curve by gradient descent, with the tangent showing the slope at each step.\n\nSlots:\n- curve (ref to plot, required): the curve to descend.\n- grad (expr of x, required): the curve's derivative in double quotes, such as \"2*x\" for \"x^2\".\n- start (number, required): the x it starts from.\n- rate (ref to dial, required): the step size dial; turning it reshapes the path.\n\nUsed as d, it creates d_xs (the 8 iterates), d_k (the step dial, 0 to 7), d_p (the point at d_xs[d_k]) and d_t (the tangent at d_p). Steps may name these.\n\nBeats: arrive d pops the point in and draws the tangent; descend d walks the point down the steps, best with over clause.",
+      "card": "curve_descent: a point that steps down a curve by gradient descent, with the tangent showing the slope at each step.\n\nSlots:\n- curve (ref to plot, required): the curve to descend.\n- grad (expr of x, required): the curve's derivative in double quotes, such as \"2*x\" for \"x^2\".\n- start (number, required): the x it starts from.\n- rate (ref to dial, required): the step size dial; turning it reshapes the path.\n\nUsed as d, it creates d_xs (the 8 iterates), d_k (the step dial, 0 to 7), d_p (the point at d_xs[d_k], captioned with its x) and d_t (the tangent at d_p, captioned with its slope). Steps may name these.\n\nBeats: arrive d pops the point in and draws the tangent; descend d walks the point down the steps, best with over clause.",
       "example": "use pattern curve_descent as d with curve f, grad \"cos(x)\", start 0.75, rate h",
       "approved": true
     },
@@ -1082,13 +1082,13 @@
         }
       ],
       "lines": [
-        "q = queue items [start] below graph"
+        "q = queue items [start] label \"queue\" below graph"
       ],
       "beats": {
         "arrive": "draw q",
         "begin": "visit graph, start; dequeue q"
       },
-      "card": "graph_search: the frontier queue of a breadth-first search, set below its graph and holding the start node.\n\nSlots:\n- graph (ref to graph, required): the graph to search.\n- start (ref, required): the node the search starts from.\n\nUsed as s, it creates s_q, the queue. Steps then visit, enqueue and dequeue as the search runs, as in visit g, shop; enqueue s_q, park.\n\nBeats: arrive s draws the queue; begin s visits the start node and takes it off the queue.",
+      "card": "graph_search: the frontier queue of a breadth-first search, set below its graph and holding the start node.\n\nSlots:\n- graph (ref to graph, required): the graph to search.\n- start (ref, required): the node the search starts from.\n\nUsed as s, it creates s_q, the queue, captioned queue. Steps then visit, enqueue and dequeue as the search runs, as in visit g, shop; enqueue s_q, park.\n\nBeats: arrive s draws the queue; begin s visits the start node and takes it off the queue.",
       "example": "use pattern graph_search as s with graph g, start home",
       "approved": true
     },
@@ -1119,7 +1119,7 @@
       ],
       "lines": [
         "t = dial 0 range 0..10 by 1 live",
-        "jar = containers capacity capacity level \"start + (inflow - outflow) * t\"",
+        "jar = containers capacity capacity level \"start + (inflow - outflow) * t\" label \"{level} of {capacity}\"",
         "fill = flow into jar rate inflow",
         "drain = flow from jar rate outflow"
       ],
@@ -1127,7 +1127,7 @@
         "arrive": "draw jar; draw fill; draw drain",
         "run": "walk t"
       },
-      "card": "stocks_and_flows: a container with an inflow and an outflow, and a time dial that runs its level forward.\n\nSlots:\n- capacity (number, required): the most the container holds.\n- start (number, required): the level at time 0.\n- inflow (number, required): the amount in per unit of time.\n- outflow (number, required): the amount out per unit of time.\nChoose numbers that keep the level between 0 and capacity for times 0 to 10.\n\nUsed as w, it creates w_t (the live time dial, 0 to 10), w_jar, w_fill and w_drain. The tutor can turn w_t while speaking.\n\nBeats: arrive w draws the container and both flows; run w walks time forward, best with over clause.",
+      "card": "stocks_and_flows: a container with an inflow and an outflow, and a time dial that runs its level forward.\n\nSlots:\n- capacity (number, required): the most the container holds.\n- start (number, required): the level at time 0.\n- inflow (number, required): the amount in per unit of time.\n- outflow (number, required): the amount out per unit of time.\nChoose numbers that keep the level between 0 and capacity for times 0 to 10.\n\nUsed as w, it creates w_t (the live time dial, 0 to 10), w_jar (captioned with its level and capacity), w_fill and w_drain. The tutor can turn w_t while speaking.\n\nBeats: arrive w draws the container and both flows; run w walks time forward, best with over clause.",
       "example": "use pattern stocks_and_flows as w with capacity 60, start 24, inflow 8, outflow 6",
       "approved": true
     }

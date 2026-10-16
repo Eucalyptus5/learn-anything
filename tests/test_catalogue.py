@@ -11,12 +11,15 @@ from tutor.motion.catalogue import (
     PatternCard,
     PropSpec,
 )
+from tutor.motion.check import compile_scene
 from tutor.motion.language import SETTING_KEYS, LineError, parse_line, parse_script, parse_tag
 from tutor.motion.schema import (
     Declaration,
     DrawTag,
+    LiveText,
     Number,
     Problem,
+    Readout,
     Ref,
     Script,
     Span,
@@ -24,6 +27,7 @@ from tutor.motion.schema import (
     Text,
     Use,
 )
+from tutor.motion.theme import THEME
 
 FIRST_SLICE = [
     "axes",
@@ -292,6 +296,56 @@ def test_every_shipped_pattern_expands_into_shipped_blocks_and_motions(name: str
         for motion in step.stages[0]:
             kind = kinds.get(motion.targets[0].name)
             assert kind is None or kind in cards.motions[motion.verb].applies, (name, motion.verb)
+
+
+CAPTIONED_DESCENT = """ax = axes x -3..3 y -2..2
+f = plot "sin(x)" on ax
+h = dial 0.3 range 0.05..0.9 live
+use pattern curve_descent as d with curve f, grad "cos(x)", start 0.75, rate h
+step 1: draw ax
+step 2: draw f
+step 3: arrive d"""
+CAPTIONED_SEARCH = """g = graph nodes [home, shop, park] edges [(home, shop), (home, park)]
+use pattern graph_search as s with graph g, start home
+step 1: draw g
+step 2: arrive s"""
+CAPTIONED_JAR = """use pattern stocks_and_flows as w with capacity 60, start 24, inflow 8, outflow 6
+step 1: arrive w"""
+
+
+def checked_labels(text: str) -> dict[str, object]:
+    scene, problems = compile_scene(script(text), CATALOGUE, THEME)
+    assert scene is not None, problems
+    return {o.name: o.settings.get("label") for o in scene.objects}
+
+
+def test_pattern_blocks_are_captioned() -> None:
+    expanded = CATALOGUE.expand(script(CAPTIONED_SEARCH))
+    assert isinstance(expanded, Expanded), expanded
+    [queue] = [s.value for d, _ in expanded.declarations for s in d.settings if s.key == "label"]
+    assert isinstance(queue, Text)
+    assert queue.text == "queue"
+    assert checked_labels(CAPTIONED_SEARCH)["s_q"] == queue
+    descent = checked_labels(CAPTIONED_DESCENT)
+    point, tangent = descent["d_p"], descent["d_t"]
+    jar = checked_labels(CAPTIONED_JAR)["w_jar"]
+    assert isinstance(point, LiveText) and isinstance(tangent, LiveText)
+    assert isinstance(jar, LiveText)
+    assert point.parts == ["x = ", Readout(name="x", owner="d_p")]
+    assert tangent.parts == ["slope ", Readout(name="slope", owner="d_t")]
+    assert jar.parts == [
+        Readout(name="level", owner="w_jar"),
+        " of ",
+        Readout(name="capacity", owner="w_jar"),
+    ]
+
+
+def test_each_pattern_card_names_its_captions() -> None:
+    cards = {name: card.card for name, card in CATALOGUE.patterns.items()}
+    assert "d_p (the point at d_xs[d_k], captioned with its x)" in cards["curve_descent"]
+    assert "d_t (the tangent at d_p, captioned with its slope)" in cards["curve_descent"]
+    assert "s_q, the queue, captioned queue" in cards["graph_search"]
+    assert "w_jar (captioned with its level and capacity)" in cards["stocks_and_flows"]
 
 
 def test_a_script_without_uses_expands_to_itself() -> None:

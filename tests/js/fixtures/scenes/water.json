@@ -129,6 +129,24 @@
       "kind": "number",
       "value": 100.0
      },
+     "label": {
+      "column": 1,
+      "kind": "live_text",
+      "line": 1,
+      "parts": [
+       {
+        "kind": "readout",
+        "name": "level",
+        "owner": "w_jar"
+       },
+       " of ",
+       {
+        "kind": "readout",
+        "name": "capacity",
+        "owner": "w_jar"
+       }
+      ]
+     },
      "level": {
       "kind": "expr",
       "params": [],

@@ -179,7 +179,7 @@ test("flows are labelled arrows between containers or from outside", () => {
   }
   assert.deepEqual(
     report.labels.map((label) => label.text).sort(),
-    ["2", "6"],
+    ["2", "40 of 100", "6"],
   );
 });
 
