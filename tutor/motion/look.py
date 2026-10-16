@@ -189,11 +189,17 @@ async def _stop(process: asyncio.subprocess.Process) -> None:
         os.killpg(process.pid, signal.SIGTERM)
     except ProcessLookupError:
         return
+    except PermissionError:
+        logger.warning("look.kill_refused pid=%d signal=SIGTERM", process.pid)
     with contextlib.suppress(TimeoutError):
         async with asyncio.timeout(STOP_GRACE_S):
             await process.wait()
-    with contextlib.suppress(ProcessLookupError):
+    try:
         os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        logger.warning("look.kill_refused pid=%d signal=SIGKILL", process.pid)
     await process.wait()
 
 

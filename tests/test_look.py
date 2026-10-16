@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -216,6 +217,70 @@ async def test_cancelling_a_look_stops_its_child_and_reraises(
             await task
 
     assert children[0].returncode in (-signal.SIGTERM, -signal.SIGKILL)
+
+
+def refusing(monkeypatch: pytest.MonkeyPatch, refused: signal.Signals) -> None:
+    real = os.killpg
+
+    def killpg(pid: int, sent: int) -> None:
+        if sent != refused:
+            return real(pid, sent)
+        with contextlib.suppress(ProcessLookupError):
+            real(pid, sent)
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(look_module.os, "killpg", killpg)
+
+
+@pytest.mark.parametrize("refused", [signal.SIGTERM, signal.SIGKILL])
+async def test_a_refused_kill_never_replaces_a_cancellation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    refused: signal.Signals,
+) -> None:
+    refusing(monkeypatch, refused)
+    spawned = asyncio.Event()
+    children: list[asyncio.subprocess.Process] = []
+    real = asyncio.create_subprocess_exec
+
+    async def spy(*args: object, **kwargs: object) -> asyncio.subprocess.Process:
+        process = await real(*args, **kwargs)
+        children.append(process)
+        spawned.set()
+        return process
+
+    monkeypatch.setattr(look_module.asyncio, "create_subprocess_exec", spy)
+    task = asyncio.create_task(
+        look(tiny(), samples=SAMPLES, config=config(tmp_path), command=BLOCKED)
+    )
+    with caplog.at_level(logging.WARNING, logger="look.child"):
+        async with asyncio.timeout(OUTER_BOUND_S):
+            await spawned.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    assert children[0].returncode is not None
+    assert [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.getMessage().startswith("look.kill_refused ")
+    ] == [(logging.WARNING, f"look.kill_refused pid={children[0].pid} signal={refused.name}")]
+
+
+async def test_a_refused_kill_after_a_look_timeout_is_still_the_timeout_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refusing(monkeypatch, signal.SIGKILL)
+
+    async with asyncio.timeout(OUTER_BOUND_S):
+        result = await look(
+            tiny(), samples=SAMPLES, config=config(tmp_path, timeout_s=0.05), command=BLOCKED
+        )
+
+    assert result.steps == []
+    assert "timed out" in result.errors[0]
 
 
 def test_the_child_environment_is_three_names_under_the_run_directory(tmp_path: Path) -> None:

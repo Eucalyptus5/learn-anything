@@ -2,6 +2,7 @@ import hashlib
 import logging
 import os
 import re
+import signal
 import threading
 from pathlib import Path
 
@@ -43,6 +44,7 @@ from tests.test_admit import (
 from tests.test_check import CUSTOM_SCENE
 from tests.test_geometry import MOVED as LEFT_BEHIND
 from tests.test_geometry import STALE
+from tests.test_look import BLOCKED, refusing
 from tests.test_repair import BUSY, OVER, SIDE, TANGENT
 from tutor.config import Settings
 from tutor.lesson import BuiltScene
@@ -83,7 +85,7 @@ from tutor.motion.language import (
     parse_tag,
     script_text,
 )
-from tutor.motion.look import LookConfig, LookResult, LookSamples, look_text
+from tutor.motion.look import LookConfig, LookResult, LookSamples, look, look_text
 from tutor.motion.repair import REPAIR_LOOKS_MAX
 from tutor.motion.schema import SceneData, Script
 from tutor.motion.theme import THEME
@@ -946,6 +948,41 @@ async def test_a_build_past_its_timeout_ends_the_round_in_flight(
         "builder.round n=1 calls=1 tokens=500 finish=tool_calls"
     ]
     assert [stream.closed for stream in reasoning.streams] == [True, True]
+
+
+async def test_a_timeout_during_a_look_is_the_timeout_string(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    refusing(monkeypatch, signal.SIGKILL)
+
+    async def blocked(scene: SceneData, *, samples: LookSamples, config: LookConfig) -> LookResult:
+        return await look(scene, samples=samples, config=config, command=BLOCKED)
+
+    monkeypatch.setattr(builder, "look", blocked)
+    reasoning = ScriptedReasoning([Round([call("look", script=TINY)])])
+    configured = settings(tmp_path, timeout_s=0.5)
+    configured = configured.model_copy(
+        update={"look": configured.look.model_copy(update={"timeout_s": 30.0})}
+    )
+
+    with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
+        result = await run_build(
+            reasoning,
+            "Gradient descent",
+            "Knows derivatives.",
+            SCENE,
+            None,
+            None,
+            settings=configured,
+            catalogue=CARDS,
+            theme=THEME,
+            admit_fn=FakeAdmit([]),
+        )
+
+    assert result == "scene: error: timed out after 0.5s"
+    assert [m for m in messages(caplog) if m.startswith("builder.failed ")] == [
+        "builder.failed reason=timeout"
+    ]
 
 
 async def test_the_logs_carry_counts_and_never_script_or_say_text(
