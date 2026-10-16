@@ -1,0 +1,405 @@
+import argparse
+import asyncio
+import base64
+import contextlib
+import json
+import os
+import shutil
+import signal
+import socket
+import sys
+import tempfile
+import time
+import wave
+from pathlib import Path
+from typing import Any
+
+import aiohttp
+from pydantic import ValidationError
+
+from tutor.config import settings
+
+MARKER = "--learn-anything-live-session"
+ROOT = Path(__file__).resolve().parent.parent
+RATE = 48000
+SILENCE_S = 10.0
+READY_S = 60.0
+CHROME_S = 30.0
+LOAD_S = 30.0
+CALL_S = 30.0
+SHOT_S = 5.0
+QUIET_S = 5.0
+STOP_S = 5.0
+
+RECORDER = r"""
+(() => {
+  window.__live = [];
+  const keys = ["seq", "scene_id", "version", "cue_id", "chunk_id", "barrier", "epoch",
+    "outcome", "reason", "step", "revision", "lead_ms", "audio_ms", "turn_id", "tag"];
+  const note = (dir, raw) => {
+    let p;
+    try { p = JSON.parse(raw); } catch (e) {
+      window.__live.push({t: Date.now(), dir, raw: String(raw).slice(0, 200)});
+      return;
+    }
+    const r = {t: Date.now(), dir, type: p.type};
+    for (const k of keys) if (k in p) r[k] = p[k];
+    if (p.type === "caption" || p.type === "transcript") r.text = p.text;
+    window.__live.push(r);
+  };
+  const make = RTCPeerConnection.prototype.createDataChannel;
+  RTCPeerConnection.prototype.createDataChannel = function (...a) {
+    const ch = make.apply(this, a);
+    ch.addEventListener("message", (e) => note("in", e.data));
+    const send = ch.send.bind(ch);
+    ch.send = (d) => { note("out", d); return send(d); };
+    return ch;
+  };
+  document.addEventListener("DOMContentLoaded", () => {
+    new MutationObserver((records) => {
+      for (const record of records) for (const node of record.removedNodes) {
+        if (node.tagName !== "IFRAME") continue;
+        window.__live.push({t: Date.now(), dir: "dom", type: "iframe.removed",
+          frame: node.hasAttribute("srcdoc") ? "srcdoc" : node.getAttribute("src")});
+      }
+    }).observe(document.querySelector(".canvas"), {childList: true, subtree: true});
+  });
+})();
+"""
+
+SNAP = r"""
+(() => {
+  const live = document.querySelector(".bar .chip.live")?.lastElementChild?.textContent ?? null;
+  const frames = [...document.querySelectorAll(".canvas iframe")].map((f) =>
+    (f.hasAttribute("srcdoc") ? "stage" : (f.getAttribute("src") || "app")) +
+    (f.hidden ? ":hidden" : ""));
+  return JSON.stringify({live, frames, msgs: window.__live.splice(0)});
+})()
+"""
+
+LOADED = "document.readyState === 'complete'"
+
+
+class Cdp:
+    def __init__(self, ws: aiohttp.ClientWebSocketResponse, out: Path) -> None:
+        self.ws = ws
+        self.out = out
+        self.next = 0
+        self.waiting: dict[int, asyncio.Future[dict[str, Any]]] = {}
+        self.attaching: set[asyncio.Task[dict[str, Any]]] = set()
+
+    async def call(
+        self, method: str, params: dict[str, Any] | None = None, session: str | None = None
+    ) -> dict[str, Any]:
+        self.next += 1
+        message: dict[str, Any] = {"id": self.next, "method": method, "params": params or {}}
+        if session is not None:
+            message["sessionId"] = session
+        future = asyncio.get_running_loop().create_future()
+        self.waiting[self.next] = future
+        await self.ws.send_str(json.dumps(message))
+        return await asyncio.wait_for(future, CALL_S)
+
+    async def evaluate(self, expression: str) -> Any:
+        reply = await self.call(
+            "Runtime.evaluate", {"expression": expression, "returnByValue": True}
+        )
+        return reply.get("result", {}).get("value")
+
+    async def pump(self) -> None:
+        async for message in self.ws:
+            data = json.loads(message.data)
+            future = self.waiting.pop(data.get("id"), None)
+            if future is not None:
+                if not future.done():
+                    future.set_result(data.get("result", data.get("error", {})))
+                continue
+            self.event(data.get("method", ""), data.get("params", {}), data.get("sessionId"))
+
+    def event(self, method: str, params: dict[str, Any], session: str | None) -> None:
+        now = time.time()
+        if method == "Target.attachedToTarget":
+            child = params["sessionId"]
+            for domain in ("Runtime.enable", "Log.enable"):
+                task = asyncio.create_task(self.call(domain, session=child))
+                self.attaching.add(task)
+                task.add_done_callback(self.attaching.discard)
+        elif method == "Runtime.consoleAPICalled":
+            args = [arg.get("value", arg.get("description")) for arg in params.get("args", [])]
+            append(
+                self.out / "console.jsonl",
+                {"t": now, "s": session, "level": params["type"], "args": args},
+            )
+        elif method == "Runtime.exceptionThrown":
+            details = params["exceptionDetails"]
+            append(
+                self.out / "console.jsonl",
+                {
+                    "t": now,
+                    "s": session,
+                    "level": "exception",
+                    "text": details.get("text"),
+                    "desc": details.get("exception", {}).get("description"),
+                    "url": details.get("url"),
+                    "line": details.get("lineNumber"),
+                },
+            )
+        elif method == "Log.entryAdded":
+            entry = params["entry"]
+            append(
+                self.out / "console.jsonl",
+                {
+                    "t": now,
+                    "s": session,
+                    "level": "log." + entry["level"],
+                    "text": entry.get("text"),
+                    "url": entry.get("url"),
+                },
+            )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--subject", required=True)
+    parser.add_argument("--starting", required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--seconds", type=float, default=600)
+    parser.add_argument("--turns", type=int, default=0)
+    parser.add_argument("--expect-ack", action="store_true")
+    return parser
+
+
+def silent_wav(path: Path, seconds: float) -> None:
+    frames = round(RATE * seconds)
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(RATE)
+        wav.writeframes(bytes(2 * frames))
+
+
+def _chrome_args(chrome: str, profile: Path, wav: Path) -> list[str]:
+    return [
+        chrome,
+        "--headless=new",
+        "--remote-debugging-port=0",
+        f"--user-data-dir={profile}",
+        "--window-size=1440,900",
+        "--use-fake-ui-for-media-stream",
+        "--use-fake-device-for-media-stream",
+        f"--use-file-for-fake-audio-capture={wav}",
+        "--autoplay-policy=no-user-gesture-required",
+        "--no-first-run",
+        "--no-default-browser-check",
+        MARKER,
+        "about:blank",
+    ]
+
+
+def append(path: Path, record: dict[str, Any]) -> None:
+    with path.open("a") as f:
+        f.write(json.dumps(record) + "\n")
+
+
+def listening(port: int) -> bool:
+    with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), timeout=1):
+        return True
+    return False
+
+
+async def stop(proc: asyncio.subprocess.Process) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGTERM)
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(proc.wait(), STOP_S)
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    await proc.wait()
+
+
+async def ready(log: Path, tutor: asyncio.subprocess.Process) -> bool:
+    deadline = time.monotonic() + READY_S
+    while time.monotonic() < deadline and tutor.returncode is None:
+        if "tutor_ready" in log.read_text(errors="replace"):
+            return True
+        await asyncio.sleep(0.2)
+    return False
+
+
+async def devtools_port(profile: Path, chrome: asyncio.subprocess.Process) -> int | None:
+    path = profile / "DevToolsActivePort"
+    deadline = time.monotonic() + CHROME_S
+    while time.monotonic() < deadline and chrome.returncode is None:
+        if path.exists() and path.read_text().strip():
+            return int(path.read_text().split()[0])
+        await asyncio.sleep(0.2)
+    return None
+
+
+async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
+    out: Path = args.out
+    await cdp.call("Page.enable")
+    await cdp.call("Runtime.enable")
+    await cdp.call("Log.enable")
+    await cdp.call(
+        "Target.setAutoAttach",
+        {"autoAttach": True, "waitForDebuggerOnStart": False, "flatten": True},
+    )
+    await cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": RECORDER})
+    await cdp.call("Page.navigate", {"url": url})
+    deadline = time.monotonic() + LOAD_S
+    while not await cdp.evaluate(LOADED):
+        if time.monotonic() > deadline:
+            print(f"page at {url} did not load in {LOAD_S:g} s", file=sys.stderr)
+            return 1
+        await asyncio.sleep(0.2)
+    fill = (
+        "(() => { const c = document.querySelector('.composer');"
+        f" c.querySelector('.subject').value = {json.dumps(args.subject)};"
+        f" c.querySelector('.starting').value = {json.dumps(args.starting)};"
+        " c.querySelector('.connect').click(); return true; })()"
+    )
+    await cdp.evaluate(fill)
+    start = time.monotonic()
+    append(out / "events.jsonl", {"t": time.time(), "event": "connect"})
+    last_live, quiet_since, spoke, turns, caption = None, None, False, 0, ""
+    received, acks, last_shot = 0, 0, -SHOT_S
+    code, seen = 0, ""
+    while True:
+        elapsed = time.monotonic() - start
+        value = await cdp.evaluate(SNAP)
+        if value is None:
+            append(out / "events.jsonl", {"t": time.time(), "event": "snap_failed"})
+            snap: dict[str, Any] = {"live": None, "frames": [], "msgs": []}
+        else:
+            snap = json.loads(value)
+        for message in snap.pop("msgs"):
+            append(out / "channel.jsonl", message)
+            if message["dir"] == "in":
+                received += 1
+            if message.get("type") == "caption":
+                caption = message["text"]
+            if message["dir"] == "out" and message.get("type") == "lesson.ack":
+                acks += 1
+                if message.get("cue_id") == 1 and args.expect_ack and not seen:
+                    outcome, reason = message.get("outcome"), message.get("reason")
+                    seen = f"page acked cue 1 outcome={outcome} reason={reason}"
+                    code = 0 if outcome == "fired" else 1
+        append(out / "snaps.jsonl", {"t": time.time(), **snap})
+        if seen:
+            break
+        live = snap["live"]
+        if live == "speaking":
+            spoke = True
+        if live != last_live:
+            quiet_since = time.monotonic() if live == "listening" else None
+            last_live = live
+        if (
+            spoke
+            and quiet_since is not None
+            and time.monotonic() - quiet_since > QUIET_S
+            and turns < args.turns
+        ):
+            line = "I'm not sure, tell me." if caption.strip().endswith("?") else "go on"
+            typed = (
+                "(() => { const s = document.getElementById('say');"
+                f" s.value = {json.dumps(line)};"
+                " s.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));"
+                " return true; })()"
+            )
+            await cdp.evaluate(typed)
+            turns += 1
+            append(out / "events.jsonl", {"t": time.time(), "event": "typed", "text": line})
+            quiet_since = None
+        if elapsed - last_shot >= SHOT_S:
+            last_shot = elapsed
+            shot = await cdp.call("Page.captureScreenshot", {"format": "png"})
+            if "data" in shot:
+                (out / "shots" / f"{int(elapsed):04d}.png").write_bytes(
+                    base64.b64decode(shot["data"])
+                )
+        if elapsed >= args.seconds:
+            if args.expect_ack:
+                seen = (
+                    f"no ack for cue 1 in {args.seconds:g} s; page sent {acks} lesson.ack,"
+                    f" received {received} messages, live={live}"
+                )
+                code = 1
+            break
+        await asyncio.sleep(1)
+    append(out / "events.jsonl", {"t": time.time(), "event": "done", "code": code})
+    if code != 0:
+        print(seen, file=sys.stderr)
+    print(
+        f"{out}: received {received} messages, sent {acks} lesson.ack, typed {turns} turns,"
+        f" exit {code}"
+    )
+    return code
+
+
+async def main() -> int:
+    args = build_parser().parse_args()
+    try:
+        cfg = settings()
+    except ValidationError:
+        print("refused: the settings in .env do not validate", file=sys.stderr)
+        return 2
+    if listening(cfg.signaling_port):
+        print(f"refused: port {cfg.signaling_port} is already listening", file=sys.stderr)
+        return 2
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+    out: Path = args.out
+    (out / "shots").mkdir(parents=True, exist_ok=True)
+    wav = out / "silent.wav"
+    silent_wav(wav, SILENCE_S)
+    log = out / "server.log"
+    with log.open("wb") as sink:
+        tutor = await asyncio.create_subprocess_exec(
+            "uv",
+            "run",
+            "tutor",
+            cwd=ROOT,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=sink,
+            stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
+    chrome: asyncio.subprocess.Process | None = None
+    profile = Path(tempfile.mkdtemp(prefix="chrome-", dir=out))
+    try:
+        if not await ready(log, tutor):
+            print(f"tutor not ready in {READY_S:g} s, see {log}", file=sys.stderr)
+            return 1
+        with (out / "chrome.stderr").open("wb") as sink:
+            chrome = await asyncio.create_subprocess_exec(
+                *_chrome_args(cfg.look_chrome, profile, wav),
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=sink,
+                start_new_session=True,
+            )
+        port = await devtools_port(profile, chrome)
+        if port is None:
+            print(f"chrome gave no devtools port in {CHROME_S:g} s", file=sys.stderr)
+            return 1
+        async with aiohttp.ClientSession() as http:
+            async with http.get(f"http://127.0.0.1:{port}/json/list") as reply:
+                targets = await reply.json()
+            page = next(target for target in targets if target["type"] == "page")
+            async with http.ws_connect(page["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+                cdp = Cdp(ws, out)
+                pump = asyncio.create_task(cdp.pump())
+                try:
+                    return await drive(args, cdp, f"http://127.0.0.1:{cfg.signaling_port}/")
+                finally:
+                    pump.cancel()
+                    await asyncio.gather(pump, return_exceptions=True)
+    finally:
+        if chrome is not None:
+            await stop(chrome)
+        await stop(tutor)
+        shutil.rmtree(profile, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(main()))
