@@ -76,7 +76,21 @@ SNAP = r"""
   const frames = [...document.querySelectorAll(".canvas iframe")].map((f) =>
     (f.hasAttribute("srcdoc") ? "stage" : (f.getAttribute("src") || "app")) +
     (f.hidden ? ":hidden" : ""));
-  return JSON.stringify({live, frames, msgs: window.__live.splice(0)});
+  const shown = (el) => (el && el.getClientRects().length > 0 ? el.getBoundingClientRect() : null);
+  const box = (x, y, w, h) => [x, y, w, h].map((v) => Math.round(v * 100) / 100);
+  const loading = document.querySelector(".loading");
+  const stage = shown(document.querySelector(".canvas iframe[srcdoc]"));
+  const fit = stage && Math.min(stage.width / 1600, stage.height / 900);
+  const band = shown(document.querySelector(".band"));
+  const title = shown(document.querySelector(".canvas .title"));
+  const layout = {
+    loading: loading && !loading.hidden ? loading.dataset.wait ?? null : null,
+    drawing: stage && box(stage.x + (stage.width - 1600 * fit) / 2,
+      stage.y + (stage.height - 900 * fit) / 2, 1600 * fit, 900 * fit),
+    band: band && box(band.x, band.y, band.width, band.height),
+    title: title && box(title.x, title.y, title.width, title.height),
+  };
+  return JSON.stringify({live, frames, layout, msgs: window.__live.splice(0)});
 })()
 """
 
@@ -230,7 +244,37 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seconds", type=float, default=600)
     parser.add_argument("--turns", type=int, default=0)
     parser.add_argument("--expect-ack", action="store_true")
+    parser.add_argument("--window", type=window_size, default=(1440, 900))
+    parser.add_argument("--scale", type=float, default=1.0)
+    parser.add_argument("--scheme", choices=("light", "dark"))
     return parser
+
+
+def window_size(text: str) -> tuple[int, int]:
+    match = re.fullmatch(r"([1-9]\d*)x([1-9]\d*)", text)
+    if match is None:
+        raise argparse.ArgumentTypeError(f"expected WxH, as in 1440x900, not {text!r}")
+    return int(match[1]), int(match[2])
+
+
+def emulation(
+    window: tuple[int, int], scale: float, scheme: str | None
+) -> list[tuple[str, dict[str, Any]]]:
+    width, height = window
+    commands: list[tuple[str, dict[str, Any]]] = [
+        (
+            "Emulation.setDeviceMetricsOverride",
+            {"width": width, "height": height, "deviceScaleFactor": scale, "mobile": False},
+        )
+    ]
+    if scheme is not None:
+        commands.append(
+            (
+                "Emulation.setEmulatedMedia",
+                {"features": [{"name": "prefers-color-scheme", "value": scheme}]},
+            )
+        )
+    return commands
 
 
 def silent_wav(path: Path, seconds: float) -> None:
@@ -310,6 +354,11 @@ async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
         {"autoAttach": True, "waitForDebuggerOnStart": False, "flatten": True},
     )
     await cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": RECORDER})
+    for method, params in emulation(args.window, args.scale, args.scheme):
+        reply = await cdp.call(method, params)
+        if "message" in reply:
+            print(f"{method} refused: {reply['message']}", file=sys.stderr)
+            return 1
     await cdp.call("Page.navigate", {"url": url})
     deadline = time.monotonic() + LOAD_S
     while not await cdp.evaluate(LOADED):
@@ -334,7 +383,7 @@ async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
         value = await cdp.evaluate(SNAP)
         if value is None:
             append(out / "events.jsonl", {"t": time.time(), "event": "snap_failed"})
-            snap: dict[str, Any] = {"live": None, "frames": [], "msgs": []}
+            snap: dict[str, Any] = {"live": None, "frames": [], "layout": None, "msgs": []}
         else:
             snap = json.loads(value)
         for message in snap.pop("msgs"):

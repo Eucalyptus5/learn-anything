@@ -1,4 +1,5 @@
 import importlib.util
+import re
 import wave
 from pathlib import Path
 
@@ -39,6 +40,36 @@ def test_the_parser_takes_the_session_arguments() -> None:
     assert defaults.turns == 0
     assert defaults.seconds == 600
     assert defaults.expect_ack is False
+
+
+def test_the_parser_takes_the_viewport_and_the_scheme() -> None:
+    parser = live_session.build_parser()
+    session = ["--subject", "s", "--starting", "t", "--out", "o"]
+    args = parser.parse_args([*session, "--window", "1270x636", "--scale", "2", "--scheme", "dark"])
+    assert args.window == (1270, 636)
+    assert args.scale == 2.0
+    assert args.scheme == "dark"
+    defaults = parser.parse_args(session)
+    assert defaults.window == (1440, 900)
+    assert defaults.scale == 1.0
+    assert defaults.scheme is None
+    for wrong in (["--window", "1270"], ["--scheme", "blue"]):
+        with pytest.raises(SystemExit) as exit_:
+            parser.parse_args([*session, *wrong])
+        assert exit_.value.code == 2
+
+
+def test_emulation_fixes_the_viewport_and_the_scheme() -> None:
+    metrics = (
+        "Emulation.setDeviceMetricsOverride",
+        {"width": 1270, "height": 636, "deviceScaleFactor": 2.0, "mobile": False},
+    )
+    media = (
+        "Emulation.setEmulatedMedia",
+        {"features": [{"name": "prefers-color-scheme", "value": "dark"}]},
+    )
+    assert live_session.emulation((1270, 636), 2.0, "dark") == [metrics, media]
+    assert live_session.emulation((1270, 636), 2.0, None) == [metrics]
 
 
 def test_chrome_gets_the_marker(tmp_path: Path) -> None:
@@ -159,3 +190,16 @@ def test_lv1_logs_give_f9() -> None:
 def test_the_snapshot_reads_the_chip_without_the_bar() -> None:
     assert '".chip.live"' in live_session.SNAP
     assert ".bar" not in live_session.SNAP
+
+
+def test_the_snapshot_reads_the_layout() -> None:
+    names = [
+        '".loading"',
+        "dataset.wait",
+        '".canvas iframe[srcdoc]"',
+        '".band"',
+        '".canvas .title"',
+    ]
+    for name in names:
+        assert name in live_session.SNAP, name
+    assert re.search(r"Math\.min\([^)]*1600[^)]*900[^)]*\)", live_session.SNAP)
