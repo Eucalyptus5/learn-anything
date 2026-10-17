@@ -2,6 +2,7 @@
  "expected": {
   "cells": {
    "large": 3,
+   "pivot": 1,
    "small": 3,
    "xs": 7
   }
@@ -42,33 +43,6 @@
     "high": 1.0,
     "live": false,
     "low": 0.0,
-    "name": "pivot.drawn",
-    "owner": "pivot",
-    "value": 0.0
-   },
-   {
-    "by": null,
-    "high": 1.0,
-    "live": false,
-    "low": 0.0,
-    "name": "pivot.opacity",
-    "owner": "pivot",
-    "value": 1.0
-   },
-   {
-    "by": null,
-    "high": 1.0,
-    "live": false,
-    "low": 0.0,
-    "name": "pivot.highlight",
-    "owner": "pivot",
-    "value": 0.0
-   },
-   {
-    "by": null,
-    "high": 1.0,
-    "live": false,
-    "low": 0.0,
     "name": "small.drawn",
     "owner": "small",
     "value": 0.0
@@ -89,6 +63,33 @@
     "low": 0.0,
     "name": "small.highlight",
     "owner": "small",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pivot.drawn",
+    "owner": "pivot",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pivot.opacity",
+    "owner": "pivot",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pivot.highlight",
+    "owner": "pivot",
     "value": 0.0
    },
    {
@@ -178,34 +179,8 @@
     }
    },
    {
-    "kind": "label",
-    "line": 2,
-    "major": false,
-    "name": "pivot",
-    "pattern": null,
-    "props": [
-     "pivot.drawn",
-     "pivot.opacity",
-     "pivot.highlight"
-    ],
-    "region": "stage",
-    "settings": {
-     "on": {
-      "index": null,
-      "kind": "ref",
-      "name": "xs"
-     },
-     "value": {
-      "column": 15,
-      "kind": "text",
-      "line": 2,
-      "text": "pivot"
-     }
-    }
-   },
-   {
     "kind": "array",
-    "line": 3,
+    "line": 2,
     "major": false,
     "name": "small",
     "pattern": null,
@@ -241,8 +216,43 @@
      "label": {
       "column": 37,
       "kind": "text",
-      "line": 3,
+      "line": 2,
       "text": "smaller than 5"
+     }
+    }
+   },
+   {
+    "kind": "array",
+    "line": 3,
+    "major": false,
+    "name": "pivot",
+    "pattern": null,
+    "props": [
+     "pivot.drawn",
+     "pivot.opacity",
+     "pivot.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "beside": {
+      "index": null,
+      "kind": "ref",
+      "name": "small"
+     },
+     "items": {
+      "items": [
+       {
+        "kind": "number",
+        "value": 5.0
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 31,
+      "kind": "text",
+      "line": 3,
+      "text": "pivot"
      }
     }
    },
@@ -262,7 +272,7 @@
      "beside": {
       "index": null,
       "kind": "ref",
-      "name": "small"
+      "name": "pivot"
      },
      "items": {
       "items": [
@@ -341,13 +351,13 @@
     "large.highlight": 0.0,
     "large.opacity": 1.0,
     "pivot.drawn": 1.0,
-    "pivot.highlight": 0.0,
+    "pivot.highlight": 1.0,
     "pivot.opacity": 1.0,
     "small.drawn": 1.0,
     "small.highlight": 0.0,
     "small.opacity": 1.0,
     "xs.drawn": 1.0,
-    "xs.highlight": 1.0,
+    "xs.highlight": 0.0,
     "xs.opacity": 1.0
    }
   ],
@@ -374,7 +384,9 @@
         "xs"
        ],
        "verb": "draw"
-      },
+      }
+     ],
+     [
       {
        "duration_s": 0.9,
        "ease": "enter",
@@ -392,7 +404,7 @@
        "targets": [
         "pivot"
        ],
-       "verb": "write"
+       "verb": "draw"
       }
      ]
     ]
@@ -457,13 +469,13 @@
        "line": 7,
        "moves": [
         {
-         "dial": "xs.highlight",
+         "dial": "pivot.highlight",
          "to": 1.0
         }
        ],
        "steps": 1,
        "targets": [
-        "xs"
+        "pivot"
        ],
        "verb": "highlight"
       }

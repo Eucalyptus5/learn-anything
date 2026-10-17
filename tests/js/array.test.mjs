@@ -103,3 +103,60 @@ test("an array lays its cells left to right, one size, edge to edge inside its b
     assert.ok(last.x + last.w <= owner.box.x + owner.box.w + TOLERANCE, `${name} right`);
   }
 });
+
+const CLEAR = THEME.spacing[1];
+
+function separation(a, b) {
+  const dx = Math.max(0, b.x - (a.x + a.w), a.x - (b.x + b.w));
+  const dy = Math.max(0, b.y - (a.y + a.h), a.y - (b.y + b.h));
+  return Math.hypot(dx, dy);
+}
+
+function endings() {
+  const each = [];
+  for (let n = 1; n <= STEPS; n += 1) {
+    const shown = mount();
+    each.push([`step ${n} shown`, shown.runtime.show(n).report]);
+    const played = mount();
+    let end = null;
+    for (let k = 1; k <= n; k += 1) end = settled(played.runtime, played.clock, k);
+    each.push([`step ${n} played`, end]);
+  }
+  return each;
+}
+
+function subjects(report) {
+  return report.objects.filter(
+    (object) => object.visible && object.kind !== "cell" && object.kind !== "label",
+  );
+}
+
+test("every array label sits unmoved by what it names, nearer it than anything else", () => {
+  for (const [when, report] of endings()) {
+    assert.ok(report.labels.length > 0, `${when}: no labels`);
+    for (const label of report.labels) {
+      const at = `${when} ${label.text}`;
+      assert.ok(label.moved <= TOLERANCE, `${at} was pushed ${label.moved} off its spot`);
+      assert.equal(label.leader, false, `${at} needs a leader`);
+      const [nearest] = subjects(report)
+        .map((object) => [object.name, separation(label.box, object.box)])
+        .sort((a, b) => a[1] - b[1]);
+      assert.equal(nearest[0], label.owner, `${at} sits nearest ${nearest[0]}`);
+    }
+  }
+});
+
+test("array labels keep a spacing step from each other and from what they do not name", () => {
+  for (const [when, report] of endings()) {
+    for (const [i, label] of report.labels.entries()) {
+      for (const other of report.labels.slice(i + 1)) {
+        const apart = separation(label.box, other.box);
+        assert.ok(apart >= CLEAR, `${when}: ${label.text} is ${apart} from ${other.text}`);
+      }
+      for (const object of subjects(report).filter((each) => each.name !== label.owner)) {
+        const apart = separation(label.box, object.box);
+        assert.ok(apart >= CLEAR, `${when}: ${label.text} is ${apart} from ${object.name}`);
+      }
+    }
+  }
+});

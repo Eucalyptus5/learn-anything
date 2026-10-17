@@ -362,7 +362,7 @@ GROWN: dict[str, Grown] = {
     "array": Grown(
         role="block",
         examples=(
-            'xs = array items [5, 2, 8, 3, 9, 1, 7] label "input"\npivot = label "pivot" on xs\nsmall = array items [2, 3, 1] label "smaller than 5" below xs\nlarge = array items [8, 9, 7] label "larger than 5" beside small\nstep 1: draw xs; write pivot\nstep 2: draw small\nstep 3: draw large then highlight xs',
+            'xs = array items [5, 2, 8, 3, 9, 1, 7] label "input"\nsmall = array items [2, 3, 1] label "smaller than 5" below xs\npivot = array items [5] label "pivot" beside small\nlarge = array items [8, 9, 7] label "larger than 5" beside pivot\nstep 1: draw xs then draw pivot\nstep 2: draw small\nstep 3: draw large then highlight pivot',
             'word = array items [cat] label "one token"\nstep 1: draw word',
             'tokens = array items [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31] label "long text"\nstep 1: draw tokens then highlight tokens',
         ),

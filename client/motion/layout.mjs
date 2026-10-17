@@ -109,7 +109,9 @@ function unread(value) {
   return value.parts.map((part) => (typeof part === "string" ? part : "0")).join("");
 }
 
-// A caption's room is kept whether or not it shows yet, so nothing moves when it appears.
+// A caption's room is kept whether or not it shows yet, so nothing moves when it appears. A
+// caption centred under a narrower object overhangs both its sides by the same amount, which an
+// object placed beside it clears.
 function reserved(objects, extent, theme) {
   const byName = new Map(objects.map((object) => [object.name, object]));
   const under = (object) =>
@@ -117,6 +119,7 @@ function reserved(objects, extent, theme) {
     !Object.hasOwn(SUBJECT, object.kind) &&
     (PREFERRED_SIDE[object.kind] ?? "below") === "below";
   const reserves = new Map();
+  const widths = new Map();
   for (const object of objects) {
     const marked = object.kind === "label";
     const owner = marked ? byName.get(named(object, "on")) : object;
@@ -127,8 +130,9 @@ function reserved(objects, extent, theme) {
     if (measured === null) continue;
     const room = measured.h + theme.geometry.label_gap;
     reserves.set(owner.name, (reserves.get(owner.name) ?? 0) + room);
+    widths.set(owner.name, Math.max(widths.get(owner.name) ?? 0, measured.w));
   }
-  return reserves;
+  return { reserves, widths };
 }
 
 // A flow's box is as wide as its arrowhead, so a label kept off the box is kept off the head.
@@ -157,7 +161,8 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       .filter((object) => !UNPLACED.has(object.kind))
       .map((object) => [object.name, { ...measure(object, values) }]),
   );
-  const reserves = reserved(objects, extent, theme);
+  const { reserves, widths } = reserved(objects, extent, theme);
+  const overhang = (name) => Math.max(0, ((widths.get(name) ?? 0) - sizes.get(name).w) / 2);
   const inflows = new Map();
   for (const object of objects) {
     if (object.kind !== "flow" || named(object, "from") !== null) continue;
@@ -176,7 +181,7 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       let x = area.x + inset;
       let y = floors.has(object.region) ? floors.get(object.region) + gap : area.y + inset;
       if (beside !== undefined) {
-        x = right(beside) + gap;
+        x = right(beside) + overhang(named(object, "beside")) + gap + overhang(object.name);
         y = beside.y;
       } else if (below !== undefined) {
         x = below.x;

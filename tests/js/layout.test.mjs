@@ -586,6 +586,26 @@ test("a label block on a block reserves its height", () => {
   assert.equal(twice.q.y, twice.g.y + twice.g.h + 2 * RESERVE + GAP);
 });
 
+test("an object beside a block starts past both captions that overhang them", () => {
+  const wide = captioned([
+    placing("q1", "queue", { label: words("x".repeat(40)) }),
+    placing("q2", "queue", { beside: ref("q1"), label: words("y".repeat(36)) }),
+  ]);
+  assert.equal(wide.q2.x, wide.q1.x + wide.q1.w + 50 + GAP + 30);
+  assert.equal(wide.q2.y, wide.q1.y);
+  const tagged = captioned([
+    placing("q1", "queue"),
+    placing("tag", "label", { on: ref("q1"), value: words("z".repeat(34)) }),
+    placing("q2", "queue", { beside: ref("q1") }),
+  ]);
+  assert.equal(tagged.q2.x, tagged.q1.x + tagged.q1.w + 20 + GAP);
+  const narrow = captioned([
+    placing("q1", "queue", { label: words("visited") }),
+    placing("q2", "queue", { beside: ref("q1"), label: words("waiting") }),
+  ]);
+  assert.equal(narrow.q2.x, narrow.q1.x + narrow.q1.w + GAP);
+});
+
 test("the region floor clears the caption above", () => {
   const { q1, q2 } = captioned([
     placing("q1", "queue", { label: words("visited") }),
