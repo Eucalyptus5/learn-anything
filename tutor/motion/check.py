@@ -1,6 +1,6 @@
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from difflib import get_close_matches
 from typing import Protocol
@@ -79,6 +79,7 @@ from tutor.motion.schema import (
     Text,
     TexText,
     TexValue,
+    Tuple,
     Value,
 )
 from tutor.motion.tex import parse_tex
@@ -620,11 +621,42 @@ def _vector(
     return problems
 
 
+def _point(
+    declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
+) -> list[Problem]:
+    name, line, column = declaration.name, declaration.line, declaration.column
+    tree = checked["at"].tree
+    sits = known.kinds.get(checked["on"].name)
+    takes = next(spec.kinds for spec in card.settings if spec.key == "on")
+    if sits == "axes" and not (isinstance(tree, Tuple) and len(tree.items) == 2):
+        message = f'{name} sits on axes, so at takes a pair such as "(1, 2)"'
+    elif sits == "plot" and isinstance(tree, Tuple) and "axes" in takes:
+        message = f"{name} sits on a plot, so at takes one x such as 0.5"
+    else:
+        return []
+    return [_problem("setting_type", line, column, message, card.example)]
+
+
+def _touching(
+    declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
+) -> list[Problem]:
+    point = known.objects.get(checked["at"].name)
+    on = point.settings.get("on") if point is not None else None
+    if not isinstance(on, Ref) or known.kinds.get(on.name) != "axes":
+        return []
+    message = f"a tangent touches a point on a plot; {point.name} sits on axes"
+    return [_problem("wrong_kind", declaration.line, declaration.column, message, example)]
+
+
 def _placement(
     declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
 ) -> list[Problem]:
     if declaration.kind == "vector":
         return _vector(declaration, checked, known, card.example)
+    if declaration.kind == "point":
+        return _point(declaration, card, checked, known)
+    if declaration.kind == "tangent":
+        return _touching(declaration, checked, known, card.example)
     return []
 
 
@@ -761,6 +793,7 @@ def _probe(
     read: set[str],
     base: dict[str, DialValue],
     known: _Known,
+    fits: Callable[[float | list[float]], bool] | None = None,
 ) -> tuple[str, str | None, float] | None:
     grid: list[tuple[str | None, float]] = [
         (name, level)
@@ -781,10 +814,34 @@ def _probe(
             for inner in needed:
                 env[inner] = _sequence(known.objects[inner], env, budget)
             if tree is not None:
-                evaluate(tree, env, budget)
+                value = evaluate(tree, env, budget)
+                if fits is not None and not fits(value):
+                    return "outside", name, level
         except EvalError as error:
             return error.kind, name, level
     return None
+
+
+def _axes_under(scene_object: SceneObject, known: _Known) -> SceneObject | None:
+    on = scene_object.settings.get("on")
+    if scene_object.kind != "point" or not isinstance(on, Ref):
+        return None
+    axes = known.objects.get(on.name)
+    return axes if axes is not None and axes.kind == "axes" else None
+
+
+def _within(axes: SceneObject) -> Callable[[float | list[float]], bool]:
+    x, y = axes.settings["x"], axes.settings["y"]
+
+    def fits(value: float | list[float]) -> bool:
+        return (
+            isinstance(value, list)
+            and len(value) == 2
+            and x.low <= value[0] <= x.high
+            and y.low <= value[1] <= y.high
+        )
+
+    return fits
 
 
 def _bounds(known: _Known) -> list[Problem]:
@@ -840,15 +897,25 @@ def _bounds(known: _Known) -> list[Problem]:
         for key, value in scene_object.settings.items():
             if isinstance(value, ExprValue) and not value.params:
                 trials.append((key, value.tree, *reach(value.tree)))
+        axes = _axes_under(scene_object, known)
         for key, tree, read, needed in trials:
-            failure = _probe(tree, [n for n in order if n in needed], read, base, known)
+            fits = _within(axes) if axes is not None and key == "at" else None
+            failure = _probe(tree, [n for n in order if n in needed], read, base, known, fits)
             if failure is None:
                 continue
             kind, dial, level = failure
             where = f" at {dial} = {level:g}" if dial else ""
-            message = f"{scene_object.name}'s {key} {_EVAL_WORDS[kind]}{where}"
             line, column = known.places[scene_object.name]
             example = _example(known, scene_object.kind)
+            if kind == "outside":
+                x, y = axes.settings["x"], axes.settings["y"]
+                message = (
+                    f"{scene_object.name}'s at puts it outside {axes.name}, whose x runs "
+                    f"{x.low:g}..{x.high:g} and y {y.low:g}..{y.high:g}{where}"
+                )
+                problems.append(_problem("outside", line, column, message, example))
+                break
+            message = f"{scene_object.name}'s {key} {_EVAL_WORDS[kind]}{where}"
             problems.append(_problem(_EVAL_CODES[kind], line, column, message, example))
             break
     if problems:

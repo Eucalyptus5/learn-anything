@@ -162,15 +162,30 @@ function onCurve(plotted, x, ctx) {
   return number(plotted.settings.value.tree, { ...ctx.env, x }, ctx);
 }
 
+function pair(tree, env, ctx) {
+  const value = ctx.evaluate(tree, env, new ctx.Budget(ctx.theme.caps.work));
+  return Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) ? value : null;
+}
+
+function placement(object, ctx) {
+  const on = ctx.objects.get(object.settings.on.name);
+  if (on.kind === "axes") {
+    const at = pair(object.settings.at.tree, ctx.env, ctx);
+    return at === null ? null : { frame: ctx.positions.axes[on.name], at };
+  }
+  const x = number(object.settings.at.tree, ctx.env, ctx);
+  const y = x === null ? null : onCurve(on, x, ctx);
+  return y === null ? null : { frame: ctx.positions.axes[on.settings.on.name], at: [x, y] };
+}
+
 const point = {
   attach: "on",
   measure: () => ({ w: 0, h: 0, texts: [] }),
   draw(object, ctx) {
-    const plotted = ctx.objects.get(object.settings.on.name);
-    const x = number(object.settings.at.tree, ctx.env, ctx);
-    const y = x === null ? null : onCurve(plotted, x, ctx);
-    if (y === null) return failed(object);
-    const at = stage(ctx.positions.axes[plotted.settings.on.name], [x, y]);
+    const placed = placement(object, ctx);
+    if (placed === null) return failed(object);
+    const [x, y] = placed.at;
+    const at = stage(placed.frame, placed.at);
     const record = { kind: "dot", at, size: "regular", role: role(object, "accent"), opacity: 1 };
     return empty({
       records: [{ id: `${object.name}:dot`, record }],

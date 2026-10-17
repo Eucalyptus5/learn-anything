@@ -87,6 +87,71 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "point_on": Grown(
+        role="block",
+        examples=(
+            'ax = axes x 0..1.6 y 0..0.2 label "loss against one weight"\np = point on ax at "(0.8, 0.04)" label "w2 = {x}, L = {y}" color accent\nstep 1: draw ax\nstep 2: pop p\nstep 3: pulse p',
+            'ax = axes x 0..4 y 0..3\np = point on ax at "(0, 0)" label "({x}, {y})"\nstep 1: draw ax\nstep 2: pop p',
+            'ax = axes x 0..4 y 0..3\np = point on ax at "(4, 3)" label "({x}, {y})"\nstep 1: draw ax\nstep 2: pop p',
+        ),
+        broken=(
+            (
+                'ax = axes x 0..4 y 0..3\np = point on ax at "(4.5, 1)"\nstep 1: pop p',
+                "p's at puts it outside ax",
+            ),
+            (
+                'ax = axes x 0..4 y 0..3\np = point on ax at "(-0.5, 1)"\nstep 1: pop p',
+                "p's at puts it outside ax",
+            ),
+            (
+                'ax = axes x 0..4 y 0..3\np = point on ax at "(1, 3.5)"\nstep 1: pop p',
+                "p's at puts it outside ax",
+            ),
+            (
+                'ax = axes x 0..4 y 0..3\np = point on ax at "(1, -0.5)"\nstep 1: pop p',
+                "p's at puts it outside ax",
+            ),
+            (
+                'ax = axes x 0..4 y 0..3\nt = dial 2 range 0..5\np = point on ax at "(t, 1)"\nstep 1: pop p',
+                "p's at puts it outside ax",
+            ),
+            (
+                "ax = axes x 0..4 y 0..3\nk = dial 1 range 0..2\np = point on k at 1\nstep 1: draw ax",
+                "on takes a plot or axes; k is of kind dial",
+            ),
+            (
+                'ax = axes x 0..4 y 0..3\nm = math "y = x^2"\np = point on m at 1\nstep 1: draw ax',
+                "on takes a plot or axes; m is of kind math",
+            ),
+            ("ax = axes x 0..4 y 0..3\np = point on ax at 1.5\nstep 1: pop p", "at takes a pair"),
+            (
+                'ax = axes x 0..4 y 0..3\nf = plot "x/2" on ax\np = point on f at "(1, 0.5)"\nstep 1: pop p',
+                "at takes one x",
+            ),
+            (
+                'ax = axes x 0..4 y 0..3\nf = plot "x/2" on ax\np = point on ax at "(2, 1)"\nt = tangent of f at p\nstep 1: draw t',
+                "a tangent touches a point on a plot",
+            ),
+            (
+                'p = point on ax at "(1, 2)"\nax = axes x 0..4 y 0..3\nstep 1: pop p',
+                "ax is not declared; declare it before this line",
+            ),
+            (
+                'ax = axes x 0..4 y 0..3\np = point on ax at "(t, 1)"\nt = dial 1 range 0..4\nstep 1: pop p',
+                "t is not a number dial, an iterate or a constant; declare it before this line",
+            ),
+            (
+                'ax = axes x 0..4 y 0..3\np = point on ax at "(1, 2)"\nstep 1: pop q',
+                "q is not declared; declare it before the steps",
+            ),
+            (
+                'ax = axes x 0..4 y 0..3\np = point on ax at "(1, 2)" label "slope {slope}"\nstep 1: pop p',
+                "the label of p shows {slope}; in braces write x, y or a free dial's name",
+            ),
+        ),
+        extends="point",
+        applies=(),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

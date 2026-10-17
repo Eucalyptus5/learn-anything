@@ -87,6 +87,18 @@ def _placed(
 ) -> tuple[float, float] | None:
     plot = _plot(point, "on", objects)
     at = point.settings.get("at")
+    on = point.settings.get("on")
+    if (
+        point.kind == "point"
+        and isinstance(at, ExprValue)
+        and isinstance(on, Ref)
+        and on.name in objects
+        and objects[on.name].kind == "axes"
+    ):
+        pair = evaluate(at.tree, env, Budget(theme.caps.work))
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise EvalError("type")
+        return pair[0], pair[1]
     if plot is None or not isinstance(at, ExprValue):
         return None
     x = _number(at, env, theme)

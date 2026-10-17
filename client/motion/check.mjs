@@ -91,6 +91,10 @@ export function createCheck({ compiled, objects, theme, evaluate, layout, note =
       return null;
     },
     point(object, env) {
+      if (objects[object.settings.on.name].kind === "axes") {
+        const at = evaluate(object.settings.at.tree, env, new Budget(caps.work));
+        return Array.isArray(at) && at.length === 2 ? null : "type";
+      }
       const x = number(object.settings.at.tree, env);
       if (typeof x !== "number") return x.error;
       const y = curve(objects[object.settings.on.name], x, env);

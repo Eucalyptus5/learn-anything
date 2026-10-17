@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from tests.motion_fakes import BFS, CARDS, DESCENT, DOT, FACTS, block, spec
-from tests.test_catalogue_growth import DRAFTS
+from tests.test_catalogue_growth import DRAFTS, GROWN
 from tutor.motion.catalogue import CATALOGUE, Catalogue, load_catalogue
 from tutor.motion.check import (
     check_tag,
@@ -735,3 +735,59 @@ def test_vector_stays_within_the_work_caps() -> None:
     assert drafted(text(["9"] * THEME.caps.list_length)) == two
     past = drafted(text(["9"] * (THEME.caps.list_length + 1)))
     assert [code for code, _ in past] == ["over_cap"]
+
+
+SHIPPED_POINT = DRAFTS.blocks["point"]
+AXES_POINT = SHIPPED_POINT.model_copy(
+    update={
+        "settings": [
+            SHIPPED_POINT.settings[0].model_copy(update={"kinds": ["plot", "axes"]}),
+            *SHIPPED_POINT.settings[1:],
+        ]
+    }
+)
+WITH_AXES_POINT = DRAFTS.model_copy(update={"blocks": {**DRAFTS.blocks, "point": AXES_POINT}})
+
+
+@pytest.mark.parametrize("text", GROWN["point_on"].examples)
+def test_a_point_on_axes_passes_only_under_its_extended_card(text: str) -> None:
+    assert drafted(text, WITH_AXES_POINT) == []
+    assert ("wrong_kind", "on takes a plot; ax is of kind axes") in drafted(text)
+
+
+@pytest.mark.parametrize(("text", "expected"), GROWN["point_on"].broken)
+def test_a_point_on_axes_names_its_problem(text: str, expected: str) -> None:
+    found = [message for _, message in drafted(text, WITH_AXES_POINT)]
+    assert any(expected in message for message in found), found
+
+
+def test_a_point_outside_its_axes_names_their_ranges_and_the_dial_that_moved_it() -> None:
+    fixed = 'ax = axes x 0..4 y 0..3\np = point on ax at "(4.5, 1)"\nstep 1: draw ax; pop p'
+    turned = fixed.replace('"(4.5, 1)"', '"(t, 1)"').replace("\np", "\nt = dial 2 range 0..5\np")
+    whose = "p's at puts it outside ax, whose x runs 0..4 and y 0..3"
+    assert drafted(fixed, WITH_AXES_POINT) == [("outside", whose)]
+    assert drafted(turned, WITH_AXES_POINT) == [("outside", f"{whose} at t = 5")]
+
+
+def test_a_pair_on_a_plot_is_refused_only_once_on_takes_axes() -> None:
+    text = (
+        'ax = axes x 0..4 y 0..3\nf = plot "x/2" on ax\np = point on f at "(1, 0.5)"\n'
+        "step 1: draw ax; draw f; pop p"
+    )
+    assert drafted(text) == []
+    assert drafted(text, WITH_AXES_POINT) == [
+        ("setting_type", "p sits on a plot, so at takes one x such as 0.5")
+    ]
+
+
+def test_point_on_stays_within_the_work_caps() -> None:
+    def text(at: str) -> str:
+        return f'ax = axes x 0..4 y 0..3\np = point on ax at "{at}"\nstep 1: draw ax; pop p'
+
+    assert drafted(text("(4, 3)"), WITH_AXES_POINT) == []
+    assert drafted(text("(9, 9, 9)"), WITH_AXES_POINT) == [
+        ("setting_type", 'p sits on axes, so at takes a pair such as "(1, 2)"')
+    ]
+    terms = THEME.caps.expr_nodes // 8 + 1
+    long = "(" + "+".join(["(1+1+1+1+1+1+1+1)"] * terms) + ", 9)"
+    assert [code for code, _ in drafted(text(long), WITH_AXES_POINT)] == ["over_cap"]
