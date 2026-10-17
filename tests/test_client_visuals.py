@@ -186,8 +186,6 @@ def test_history_entries_are_rebuilt_from_stored_payloads() -> None:
     assert receive is not None and show is not None
     assert "render(payload)" in receive[1]
     assert "render(history[i].payload)" in show[1]
-    client = CLIENT.read_text()
-    assert re.search(r'addEventListener\("click",\s*\(\)\s*=>\s*show\(\w+\)\)', client)
 
 
 def test_a_clear_and_a_reset_drop_the_live_app_frame() -> None:
@@ -578,11 +576,6 @@ def test_each_export_key_downloads_one_file() -> None:
     begin = re.search(r"function begin\(\) \{(.*?)\n\}", client, re.DOTALL)
     assert begin is not None
     assert "turns.length = 0" in begin[1]
-    index = INDEX.read_text()
-    keys = re.search(r'<p class="keys">(.*?)</p>', index)
-    assert keys is not None
-    for key in ("t", "d", "e", "m"):
-        assert f"<span><kbd>{key}</kbd>" in keys[1], key
 
 
 def test_export_never_renders_a_visual() -> None:
@@ -990,7 +983,7 @@ def test_every_lesson_payload_reaches_its_listener_through_all_three_layers() ->
 def test_the_page_holds_cues_in_the_scheduler_and_every_drop_trigger_acks() -> None:
     client = CLIENT.read_text()
     assert client.startswith(
-        "import { entries, mount, onPayload, receive, reset, show, staged, theme } "
+        "import { entries, mount, onPayload, receive, reset, staged, theme } "
         'from "/visuals.js";\n'
         'import { createCues } from "/cues.js";\n'
         "import { ackFor, checkpointFor, createScenes, cueCommand, landing } "
@@ -1258,10 +1251,9 @@ report({ frames: names(), second: frames()[2] === second });
     assert out == {"frames": ["diagram", "stage", "app"], "second": True}
 
 
-def test_the_lesson_list_sits_above_the_visuals_strip_and_is_written_as_text() -> None:
+def test_the_lesson_list_is_written_as_text() -> None:
     index = INDEX.read_text()
     client = CLIENT.read_text()
-    assert index.index('<ol class="lesson">') < index.index("<h3>Visuals</h3>")
     lesson = re.search(r'onPayload\("lesson", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
     assert lesson is not None
     assert "item.textContent = scene.title" in lesson[1]
@@ -1275,6 +1267,178 @@ def test_the_lesson_list_sits_above_the_visuals_strip_and_is_written_as_text() -
     )
     assert reduced is not None
     assert '.lesson li[data-status="building"]::before { animation: none; }' in reduced[1]
+
+
+def side_markup() -> str:
+    index = INDEX.read_text()
+    start = index.index('<aside class="side"')
+    return index[start : index.index("</aside>", start)]
+
+
+def reduced_motion() -> str:
+    reduced = re.search(
+        r"@media \(prefers-reduced-motion: reduce\) \{(.*?)\n  \}", stylesheet(), re.DOTALL
+    )
+    assert reduced is not None
+    return reduced[1]
+
+
+def test_the_sidebar_holds_the_subject_and_the_outline_only() -> None:
+    side = side_markup()
+    order = [
+        'class="wordmark"',
+        'class="side-subject"',
+        'class="side-folder"',
+        '<ol class="lesson">',
+        'class="keys-button"',
+    ]
+    for each in [*order, 'id="keys"']:
+        assert each in side, each
+    assert [side.index(each) for each in order] == sorted(side.index(each) for each in order)
+    collapse = re.search(r'<button class="[^"]*(?<![\w-])collapse(?![\w-])[^"]*"[^>]*>', side)
+    assert collapse is not None
+    assert 'aria-label="Hide the outline"' in collapse[0]
+    assert 'aria-expanded="true"' in collapse[0]
+    assert side.index('<ol class="lesson">') < collapse.start()
+    for gone in (
+        'class="history"',
+        'class="empty"',
+        "<h3>Visuals</h3>",
+        'class="session"',
+        'class="keys"',
+        "lesson-head",
+    ):
+        assert gone not in side, gone
+    selectors = " ".join(re.findall(r"([^{};]+)\{", stylesheet()))
+    for gone in ("history", "empty", "session", "keys", "lesson-head"):
+        assert not re.search(rf"\.{gone}(?![\w-])", selectors), gone
+    client = CLIENT.read_text()
+    for gone in ("historyList", "lessonHead", "sessionLine", "sessionSubject", "sessionFolder"):
+        assert gone not in client, gone
+    imports = re.search(r'^import \{([^}]*)\} from "/visuals\.js";', client)
+    assert imports is not None
+    assert "show" not in [name.strip() for name in imports[1].split(",")]
+
+
+def test_begin_writes_the_subject_and_the_folder_as_text() -> None:
+    client = CLIENT.read_text()
+    assert re.search(r'const sideSubject = side\.querySelector\("\.side-subject"\);', client)
+    assert re.search(r'const sideFolder = side\.querySelector\("\.side-folder"\);', client)
+    begin = re.search(r"function begin\(\) \{(.*?)\n\}", client, re.DOTALL)
+    assert begin is not None
+    assert "sideSubject.textContent = card.subject;" in begin[1]
+    assert "sideFolder.textContent = card.folder;" in begin[1]
+    assert 'sideFolder.hidden = card.folder === "";' in begin[1]
+    assert "innerHTML" not in begin[1]
+
+
+def test_the_keys_popover_lists_every_key() -> None:
+    side = side_markup()
+    popover = re.search(r'(<div [^>]*id="keys"[^>]*>)(.*?)</div>', side, re.DOTALL)
+    assert popover is not None
+    assert re.search(r"\shidden[\s>]", popover[1])
+    rows = re.findall(r"<li><kbd>(\w)</kbd>([^<]*)</li>", popover[2])
+    assert rows == [
+        ("t", "transcript"),
+        ("d", "debug"),
+        ("e", "export json"),
+        ("m", "export markdown"),
+        ("o", "outline"),
+    ]
+    assert len(re.findall(r"<li>", popover[2])) == len(rows)
+    button = re.search(r'<button class="keys-button"[^>]*>', side)
+    assert button is not None
+    assert 'aria-controls="keys"' in button[0]
+    assert 'aria-expanded="false"' in button[0]
+    client = CLIENT.read_text()
+    toggle = re.search(r"function toggleKeys\(open = keys\.hidden\) \{(.*?)\n\}", client, re.DOTALL)
+    assert toggle is not None
+    assert "keys.hidden = !open;" in toggle[1]
+    assert 'keysButton.setAttribute("aria-expanded", String(open));' in toggle[1]
+    assert 'keysButton.addEventListener("click", () => toggleKeys());' in client
+
+
+def test_o_toggles_the_outline_and_escape_closes_the_keys() -> None:
+    handler = keydown_handler(CLIENT.read_text())
+    returns = [
+        "if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;",
+        'if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;',
+    ]
+    for each in returns:
+        assert each in handler, each
+    last_return = max(handler.index(each) for each in returns)
+    outline = re.search(r'event\.key === "o" && !side\.hidden\) \{\s*toggleOutline\(\);', handler)
+    escape = re.search(r'event\.key === "Escape"\) \{\s*toggleKeys\(false\);', handler)
+    assert outline is not None and escape is not None
+    assert last_return < outline.start() and last_return < escape.start()
+    assert handler.count("toggleOutline(") == 1
+    assert handler.count("toggleKeys(") == 1
+
+
+def test_the_outline_folds_with_one_stage_resize() -> None:
+    client = CLIENT.read_text()
+    toggle = re.search(r"function toggleOutline\(\) \{(.*?)\n\}", client, re.DOTALL)
+    unfold = re.search(r"function unfold\(\) \{(.*?)\n\}", client, re.DOTALL)
+    release = re.search(r"function release\(reason\) \{(.*?)\n\}", client, re.DOTALL)
+    assert toggle is not None and unfold is not None and release is not None
+    body = toggle[1]
+    expanding = re.search(
+        r'if \(app\.classList\.contains\("collapsed"\)\) \{\s*unfold\(\);\s*return;\s*\}', body
+    )
+    assert expanding is not None
+    assert body.index("settle?.();") < expanding.start()
+    collapsing = body[expanding.end() :]
+    assert 'collapseButton.setAttribute("aria-expanded", "false");' in collapsing
+    assert 'app.classList.add("folding");' in collapsing
+    settle = re.search(r"settle = \(\) => \{(.*?)\n  \};", collapsing, re.DOTALL)
+    assert settle is not None
+    assert 'app.classList.replace("folding", "collapsed");' in settle[1]
+    assert "side.inert = true;" in settle[1]
+    after = collapsing[settle.end() :]
+    assert after.index("prefers-reduced-motion") < after.index("settle();")
+    assert 'app.classList.remove("folding", "collapsed");' in unfold[1]
+    assert "side.inert = false;" in unfold[1]
+    assert 'collapseButton.setAttribute("aria-expanded", "true");' in unfold[1]
+    assert "settle = null;" in unfold[1]
+    assert "unfold();" in release[1]
+    ended = re.search(
+        r'side\.addEventListener\("transitionend", \(event\) => \{(.*?)\n\}\);', client, re.DOTALL
+    )
+    assert ended is not None
+    assert "event.target === side" in ended[1] and "settle?.();" in ended[1]
+    for button in ("collapseButton", "expandButton"):
+        assert f'{button}.addEventListener("click", toggleOutline);' in client, button
+    sheet = stylesheet()
+    transitions = re.findall(r"(?<![\w-])transition(?:-property)?:\s*([^;]*);", sheet)
+    assert transitions
+    for value in transitions:
+        for banned in ("grid-template-columns", "all", "width"):
+            assert not re.search(rf"(?<![\w-]){banned}(?![\w-])", value), value
+    side = css_rule(".side")
+    assert re.search(r"(?<![\w-])width: var\(--side-w\);", side)
+    assert re.search(r"(?<![\w-])transition: transform 460ms cubic-bezier\(\.2,\.7,\.2,1\);", side)
+    assert "transform: translateX(-100%);" in css_rule(".app.folding .side, .app.collapsed .side")
+    assert "grid-template-columns: 0 minmax(0, 1fr);" in css_rule(".app.collapsed")
+    wide = css_rule(".app.collapsed.with-drawer")
+    assert "grid-template-columns: 0 minmax(0, 1fr) 400px;" in wide
+    assert "visibility: visible;" in css_rule(".app.collapsed .expand")
+    assert "50cqh - var(--band-h) / 2 - 418 * var(--u)" in css_rule(".expand")
+    assert ".side, .expand { transition: none; }" in reduced_motion()
+    index = INDEX.read_text()
+    canvas = index[index.index('<div class="canvas">') : index.index('<div class="band">')]
+    expand = re.search(r'<button class="[^"]*(?<![\w-])expand(?![\w-])[^"]*"[^>]*>', canvas)
+    assert expand is not None and 'aria-label="Show the outline"' in expand[0]
+
+
+def test_the_history_handler_keeps_only_the_scene_line() -> None:
+    client = CLIENT.read_text()
+    history = re.search(
+        r'onPayload\("history", \(items, current\) => \{(.*?)\n\}\);', client, re.DOTALL
+    )
+    assert history is not None
+    assert "setSceneLine(" in history[1]
+    for gone in ("replaceChildren", "createElement", "show("):
+        assert gone not in history[1], gone
 
 
 def test_the_check_page_probes_the_lesson_payloads() -> None:

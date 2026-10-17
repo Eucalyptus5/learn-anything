@@ -87,88 +87,46 @@
     grid-template-columns: var(--side-w) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     height: 100vh;
-    background: var(--surface);
+    background: var(--stage);
     overflow: hidden;
   }
   .app.with-drawer { grid-template-columns: var(--side-w) minmax(0, 1fr) 400px; }
+  .app.collapsed { grid-template-columns: 0 minmax(0, 1fr); }
+  .app.collapsed.with-drawer { grid-template-columns: 0 minmax(0, 1fr) 400px; }
 
   .side {
     display: flex;
     flex-direction: column;
+    width: var(--side-w);
     min-height: 0;
     padding: 20px 12px 16px;
     background: var(--ground);
     box-shadow: inset -1px 0 0 var(--hair);
+    transition: transform 460ms cubic-bezier(.2,.7,.2,1);
   }
+  .app.folding .side, .app.collapsed .side { transform: translateX(-100%); }
   .wordmark {
     padding: 4px 12px 28px;
     font: italic 18px/1.2 var(--serif);
     letter-spacing: -0.01em;
   }
-  .side h3 {
+  .side-subject {
     padding: 0 12px;
-    margin-bottom: 8px;
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.02em;
-    color: var(--ink-3);
+    font: 20px/1.3 var(--serif);
+    letter-spacing: -0.01em;
+    text-wrap: balance;
   }
-  .side .empty {
+  .side-folder {
     padding: 0 12px;
-    font-size: 14px;
-    line-height: 1.45;
+    margin-top: 4px;
+    font-size: 12.5px;
     color: var(--ink-3);
-    max-width: 24ch;
-  }
-  .history { display: flex; flex-direction: column; }
-  .history button {
-    position: relative;
-    display: block;
-    width: 100%;
-    padding: 7px 12px 7px 32px;
-    border: 0;
-    border-radius: 10px;
-    background: transparent;
-    font-size: 14px;
-    line-height: 1.4;
-    text-align: left;
-    color: var(--ink-2);
-    cursor: pointer;
-  }
-  .history button::before {
-    content: "";
-    position: absolute;
-    left: 15px;
-    top: 14px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    box-shadow: 0 0 0 1.5px var(--ink-3);
-    background: var(--ground);
-  }
-  .history button::after {
-    content: "";
-    position: absolute;
-    left: 17.5px;
-    top: 24px;
-    bottom: -9px;
-    width: 1px;
-    background: var(--hair-strong);
-  }
-  .history button:last-child::after { display: none; }
-  .history button:hover { background: var(--tint); }
-  .history button[aria-current="true"] {
-    color: var(--ink);
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-  }
-  .history button[aria-current="true"]::before {
-    box-shadow: 0 0 0 1.5px var(--accent);
-    background: var(--accent);
+    overflow-wrap: anywhere;
   }
   .lesson {
     display: flex;
     flex-direction: column;
-    margin: 0 0 20px;
+    margin: 14px 0 20px;
     padding: 0;
     list-style: none;
   }
@@ -226,27 +184,75 @@
     box-shadow: 0 0 0 1.5px var(--accent);
     background: var(--accent);
   }
-  .side-foot { margin-top: auto; }
-  .session {
-    padding: 12px 12px 0;
-    box-shadow: inset 0 1px 0 var(--hair);
-    font-size: 13px;
-    color: var(--ink-3);
+  .side-foot {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: auto;
+    padding: 0 2px 0 4px;
   }
-  .session b { display: block; font-weight: 500; color: var(--ink-2); }
-  .keys { margin-top: 12px; padding: 0 12px; font-size: 13px; color: var(--ink-3); }
-  .keys kbd {
-    display: inline-block;
+  .keys-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 11px 0 9px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    font-size: 13px;
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+  .keys-button svg { color: var(--ink-3); }
+  .keys-button:hover, .keys-button[aria-expanded="true"] { background: var(--tint); color: var(--ink); }
+  .icon-button {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+  .icon-button:hover { background: var(--tint); color: var(--ink); }
+  .keys-pop {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 4px;
+    width: 212px;
+    padding: 6px;
+    border-radius: 12px;
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--hair-strong), var(--lift);
+    animation: pop 180ms cubic-bezier(.2,.7,.2,1);
+  }
+  @keyframes pop {
+    from { opacity: 0; transform: translateY(4px); }
+  }
+  .keys-pop ul { margin: 0; padding: 0; list-style: none; }
+  .keys-pop li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 28px;
+    padding: 0 8px;
+    font-size: 13.5px;
+    color: var(--ink-2);
+  }
+  .keys-pop kbd {
     min-width: 20px;
     padding: 0 5px;
-    margin-right: 5px;
     border-radius: 5px;
     background: var(--tint);
     font: 11.5px/18px var(--mono);
     text-align: center;
     color: var(--ink-2);
   }
-  .keys span + span { margin-left: 14px; }
 
   .main {
     display: flex;
@@ -322,6 +328,16 @@
     white-space: nowrap;
     pointer-events: none;
   }
+  .expand {
+    position: absolute;
+    z-index: 2;
+    top: max(4px, 50cqh - var(--band-h) / 2 - 418 * var(--u) - 16px);
+    left: 12px;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 200ms ease, visibility 200ms;
+  }
+  .app.collapsed .expand { opacity: 1; visibility: visible; }
   .canvas iframe {
     grid-area: 1 / 1;
     width: 100%;
@@ -526,20 +542,34 @@
     .canvas iframe { transition: none; }
     .canvas iframe.landing { opacity: 1; transform: none; }
     .lesson li[data-status="building"]::before { animation: none; }
+    .side, .expand { transition: none; }
+    .keys-pop { animation: none; }
   }
 </style>
 
 <div class="app">
-  <aside class="side">
+  <aside class="side" aria-label="Lesson outline">
     <div class="wordmark">Learn anything</div>
-    <h3 class="lesson-head" hidden>Lesson</h3>
+    <h2 class="side-subject"></h2>
+    <p class="side-folder" hidden></p>
     <ol class="lesson"></ol>
-    <h3>Visuals</h3>
-    <p class="empty">What the tutor draws during the session collects here.</p>
-    <div class="history"></div>
     <div class="side-foot">
-      <p class="session" hidden><b></b><span></span></p>
-      <p class="keys"><span><kbd>t</kbd>transcript</span><span><kbd>d</kbd>debug</span><span><kbd>e</kbd>export json</span><span><kbd>m</kbd>export markdown</span></p>
+      <button class="keys-button" type="button" aria-controls="keys" aria-expanded="false">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="4" width="13" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 7h1M7.5 7h1M10.5 7h1M5 9.5h6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        Keys
+      </button>
+      <button class="icon-button collapse" type="button" aria-label="Hide the outline" aria-expanded="true" title="Hide the outline">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="3" width="14" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 3.5v11" stroke="currentColor" stroke-width="1.4"/></svg>
+      </button>
+      <div class="keys-pop" id="keys" hidden>
+        <ul>
+          <li><kbd>t</kbd>transcript</li>
+          <li><kbd>d</kbd>debug</li>
+          <li><kbd>e</kbd>export json</li>
+          <li><kbd>m</kbd>export markdown</li>
+          <li><kbd>o</kbd>outline</li>
+        </ul>
+      </div>
     </div>
   </aside>
   <main class="main">
@@ -570,6 +600,9 @@
     <div class="stage" hidden>
       <div class="canvas">
         <p class="title"></p>
+        <button class="icon-button expand" type="button" aria-label="Show the outline" title="Show the outline">
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="3" width="14" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 3.5v11" stroke="currentColor" stroke-width="1.4"/></svg>
+        </button>
       </div>
       <div class="band">
         <span class="chip live"><span class="bars"><i></i><i></i><i></i></span><span>listening</span></span>

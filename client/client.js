@@ -1,4 +1,4 @@
-import { entries, mount, onPayload, receive, reset, show, staged, theme } from "/visuals.js";
+import { entries, mount, onPayload, receive, reset, staged, theme } from "/visuals.js";
 import { createCues } from "/cues.js";
 import { ackFor, checkpointFor, createScenes, cueCommand, landing } from "/motion/host.mjs";
 
@@ -14,18 +14,19 @@ const debug = document.querySelector(".debug");
 const stage = document.querySelector(".stage");
 const canvas = stage.querySelector(".canvas");
 const canvasTitle = canvas.querySelector(".title");
+const expandButton = canvas.querySelector(".expand");
 const liveText = stage.querySelector(".band .chip.live").lastElementChild;
 const reply = stage.querySelector(".reply");
 const you = reply.querySelector(".you");
 const said = reply.querySelector(".said p");
 const say = document.getElementById("say");
-const empty = document.querySelector(".side .empty");
-const lessonHead = document.querySelector(".lesson-head");
-const lessonList = document.querySelector(".lesson");
-const historyList = document.querySelector(".history");
-const sessionLine = document.querySelector(".session");
-const sessionSubject = sessionLine.querySelector("b");
-const sessionFolder = sessionLine.querySelector("span");
+const side = document.querySelector(".side");
+const sideSubject = side.querySelector(".side-subject");
+const sideFolder = side.querySelector(".side-folder");
+const lessonList = side.querySelector(".lesson");
+const keysButton = side.querySelector(".keys-button");
+const keys = document.getElementById("keys");
+const collapseButton = side.querySelector(".collapse");
 const drawer = document.querySelector(".drawer");
 const thread = drawer.querySelector(".thread");
 const audioEl = document.getElementById("tutor");
@@ -60,6 +61,7 @@ let epoch = 0;
 let position = UNPLACED;
 let lastCue = 0;
 let chain = Promise.resolve();
+let settle = null;
 
 function after(run) {
   chain = chain.then(run).catch((error) => console.warn("lesson message failed: " + error));
@@ -157,6 +159,7 @@ function release(reason) {
     peer.close();
     state.connection = "closed";
   }
+  unfold();
   note.textContent = reason;
   welcome.hidden = false;
   stage.hidden = true;
@@ -165,9 +168,9 @@ function release(reason) {
 }
 
 function begin() {
-  sessionSubject.textContent = card.subject;
-  sessionFolder.textContent = card.folder || "No folder";
-  sessionLine.hidden = false;
+  sideSubject.textContent = card.subject;
+  sideFolder.textContent = card.folder;
+  sideFolder.hidden = card.folder === "";
   startTurn("");
   say.value = "";
   reply.classList.remove("speaking");
@@ -175,10 +178,38 @@ function begin() {
   turns.length = 0;
   rows = [];
   lessonList.replaceChildren();
-  lessonHead.hidden = true;
   liveText.textContent = "listening";
   welcome.hidden = true;
   stage.hidden = false;
+}
+
+function toggleKeys(open = keys.hidden) {
+  keys.hidden = !open;
+  keysButton.setAttribute("aria-expanded", String(open));
+}
+
+function unfold() {
+  settle = null;
+  app.classList.remove("folding", "collapsed");
+  side.inert = false;
+  collapseButton.setAttribute("aria-expanded", "true");
+}
+
+function toggleOutline() {
+  settle?.();
+  if (app.classList.contains("collapsed")) {
+    unfold();
+    return;
+  }
+  toggleKeys(false);
+  collapseButton.setAttribute("aria-expanded", "false");
+  app.classList.add("folding");
+  settle = () => {
+    settle = null;
+    app.classList.replace("folding", "collapsed");
+    side.inert = true;
+  };
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) settle();
 }
 
 function sendTheme() {
@@ -364,7 +395,19 @@ document.addEventListener("keydown", (event) => {
     exportSession("json");
   } else if (event.key === "m" && open) {
     exportSession("markdown");
+  } else if (event.key === "o" && !side.hidden) {
+    toggleOutline();
+  } else if (event.key === "Escape") {
+    toggleKeys(false);
   }
+});
+
+keysButton.addEventListener("click", () => toggleKeys());
+collapseButton.addEventListener("click", toggleOutline);
+expandButton.addEventListener("click", toggleOutline);
+
+side.addEventListener("transitionend", (event) => {
+  if (event.target === side) settle?.();
 });
 
 say.addEventListener("keydown", (event) => {
@@ -514,21 +557,10 @@ onPayload("lesson", (payload) => {
       return item;
     }),
   );
-  lessonHead.hidden = rows.length === 0;
   if (rows.length > 0) setSceneLine(rows.find((row) => row.id === current)?.title ?? "");
 });
 
 onPayload("history", (items, current) => {
-  historyList.replaceChildren(
-    ...items.map(({ i, title }) => {
-      const button = document.createElement("button");
-      button.textContent = title;
-      if (i === current) button.setAttribute("aria-current", "true");
-      button.addEventListener("click", () => show(i));
-      return button;
-    }),
-  );
-  empty.hidden = items.length > 0;
   setSceneLine(current >= 0 ? items[current].title : "");
 });
 
