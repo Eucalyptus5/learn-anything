@@ -10,6 +10,7 @@ export const PREFERRED_SIDE = {
   containers: "below",
   math: "below",
   flow: "above",
+  vector: "right",
 };
 
 // A graph's own caption is a title in the band its block reserves at the top of its box, centred
@@ -18,7 +19,7 @@ export const PREFERRED_SIDE = {
 export const TITLES = { graph: "muted" };
 
 const AWAY = { right: [1, 0], left: [-1, 0], above: [0, -1], below: [0, 1], title: [0, -1] };
-const ATTACH = { point: "on", tangent: "of", plot: "on", label: "on" };
+const ATTACH = { point: "on", tangent: "of", plot: "on", label: "on", vector: "on" };
 
 function printed(value) {
   if (typeof value !== "number" || !Number.isFinite(value)) return "?";

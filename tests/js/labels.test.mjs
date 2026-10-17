@@ -36,6 +36,16 @@ const GAP = THEME.spacing[0];
 const CLEAR = THEME.geometry.label_gap;
 const STAGE = { x: 64, y: 64, w: 1472, h: 772 };
 
+// The stand-ins cover the first slice; a kind grown since stands in as a measured block that
+// draws nothing, attached as its own block is, so every fixture scene still loads.
+function standIns(measure) {
+  const known = standInBlocks(measure);
+  const grown = Object.entries(BLOCKS)
+    .filter(([kind]) => !Object.hasOwn(known, kind))
+    .map(([kind, block]) => [kind, { ...known.math, attach: block.attach }]);
+  return { ...known, ...Object.fromEntries(grown) };
+}
+
 function mount({ theme = THEME, measure = fixedMeasure() } = {}) {
   const clock = manualClock(FRAME);
   const labels = createLabelSolver({ theme });
@@ -45,7 +55,7 @@ function mount({ theme = THEME, measure = fixedMeasure() } = {}) {
     clock,
     typeset: fixedTypeset(),
     theme,
-    blocks: standInBlocks(measure),
+    blocks: standIns(measure),
     labels,
   });
   return { clock, labels, runtime, surface };

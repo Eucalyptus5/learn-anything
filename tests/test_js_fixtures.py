@@ -219,6 +219,7 @@ step 1: draw p; draw q
 step 2: dequeue q then enqueue q, B; enqueue p, B; enqueue p, C; enqueue p, D; enqueue p, E
 step 3: write m then pulse m
 """,
+    "vector": 'ax = axes x -1..4 y -1..4\na = vector on ax to (3, 1) label "first column" color primary\nb = vector on ax to (1, 2) label "second column"\nstep 1: draw ax\nstep 2: draw a\nstep 3: draw b then highlight a',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -270,6 +271,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "tank": {"group": ["jar", "fill", "drain"]},
     "ghost": {"ghosted": 3},
     "compare_queue": {"pulsed": "m"},
+    "vector": {"ends": {"a": [[0, 0], [3, 1]], "b": [[0, 0], [1, 2]]}},
 }
 
 

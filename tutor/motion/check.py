@@ -583,6 +583,51 @@ def _live_labels(
     return result if isinstance(result, list) else {**checked, key: result}
 
 
+def _shown(*numbers: float) -> str:
+    return f"({', '.join(f'{number + 0.0:g}' for number in numbers)})"
+
+
+def _vector(
+    declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
+) -> list[Problem]:
+    name, line, column = declaration.name, declaration.line, declaration.column
+    origin = Seq(kind="tuple", items=[Number(value=0.0), Number(value=0.0)])
+    ends: dict[str, tuple[float, ...]] = {}
+    problems = []
+    for key, end in (("to", "tip"), ("from", "tail")):
+        value = checked.get(key, origin)
+        numbers = tuple(item.value for item in value.items if isinstance(item, Number))
+        if len(numbers) != 2 or len(value.items) != 2:
+            message = f"{key} takes two numbers such as (3, 1)"
+            problems.append(_problem("setting_type", line, column, message, example))
+        ends[end] = numbers
+    if problems:
+        return problems
+    axes = known.objects.get(checked["on"].name)
+    if axes is not None:
+        x, y = axes.settings["x"], axes.settings["y"]
+        for end, (at_x, at_y) in ends.items():
+            if x.low <= at_x <= x.high and y.low <= at_y <= y.high:
+                continue
+            message = (
+                f"{name}'s {end} {_shown(at_x, at_y)} lies outside {axes.name}, whose ranges are "
+                f"x {x.low:g}..{x.high:g} and y {y.low:g}..{y.high:g}"
+            )
+            problems.append(_problem("outside", line, column, message, example))
+    if ends["tip"] == ends["tail"]:
+        message = f"{name} has no length; its tip and tail are both {_shown(*ends['tip'])}"
+        problems.append(_problem("no_length", line, column, message, example))
+    return problems
+
+
+def _placement(
+    declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
+) -> list[Problem]:
+    if declaration.kind == "vector":
+        return _vector(declaration, checked, known, card.example)
+    return []
+
+
 def _object(
     declaration: Declaration,
     scope: Scope | None,
@@ -591,6 +636,9 @@ def _object(
     known: _Known,
 ) -> tuple[SceneObject, list[Dial]] | list[Problem]:
     name, line, column = declaration.name, declaration.line, declaration.column
+    problems = _placement(declaration, card, checked, known)
+    if problems:
+        return problems
     placed = [checked[s.key] for s in card.settings if s.type == "region" and s.key in checked]
     nearby = [
         known.objects[value.name].region

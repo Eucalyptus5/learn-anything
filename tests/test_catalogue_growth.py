@@ -22,7 +22,72 @@ class Grown(NamedTuple):
 
 
 APPROVED: frozenset[str] = frozenset()
-GROWN: dict[str, Grown] = {}
+GROWN: dict[str, Grown] = {
+    "vector": Grown(
+        role="block",
+        examples=(
+            'ax = axes x -1..4 y -1..4\na = vector on ax to (3, 1) label "first column" color primary\nb = vector on ax to (1, 2) label "second column"\nstep 1: draw ax\nstep 2: draw a\nstep 3: draw b then highlight a',
+            'ax = axes x -3..3 y -2..2\nv = vector on ax from (-3, -2) to (3, 2) label "v"\nstep 1: draw ax; draw v then highlight v',
+            'ax = axes x -3..3 y -2..2\nv = vector on ax from (3, 2) to (-3, -2) label "v"\nstep 1: draw ax; draw v',
+        ),
+        broken=(
+            (
+                "ax = axes x -3..3 y -2..2\nv = vector on ax to (4, 2)\nstep 1: draw ax; draw v",
+                "v's tip (4, 2) lies outside ax",
+            ),
+            (
+                "ax = axes x -3..3 y -2..2\nv = vector on ax to (-3, -3)\nstep 1: draw ax; draw v",
+                "v's tip (-3, -3) lies outside ax",
+            ),
+            (
+                "ax = axes x -3..3 y -2..2\nv = vector on ax from (3, 3) to (1, 1)\nstep 1: draw ax; draw v",
+                "v's tail (3, 3) lies outside ax",
+            ),
+            (
+                "ax = axes x -3..3 y -2..2\nv = vector on ax from (-4, -2) to (1, 1)\nstep 1: draw ax; draw v",
+                "v's tail (-4, -2) lies outside ax",
+            ),
+            (
+                "ax = axes x 1..4 y 1..4\nv = vector on ax to (3, 2)\nstep 1: draw ax; draw v",
+                "v's tail (0, 0) lies outside ax",
+            ),
+            (
+                "ax = axes x -3..3 y -2..2\nv = vector on ax to (1, 2, 1)\nstep 1: draw ax; draw v",
+                "to takes two numbers such as (3, 1)",
+            ),
+            (
+                "ax = axes x -3..3 y -2..2\nv = vector on ax to 3\nstep 1: draw ax; draw v",
+                "to takes a tuple such as (a, b)",
+            ),
+            (
+                "ax = axes x -3..3 y -2..2\nv = vector on ax from (1, 1) to (1, 1)\nstep 1: draw ax; draw v",
+                "v has no length",
+            ),
+            (
+                'ax = axes x -3..3 y -2..2\nf = plot "x^2" on ax\nv = vector on f to (1, 1)\nstep 1: draw ax; draw v',
+                "on takes a axes; f is of kind plot",
+            ),
+            (
+                "ax = axes x -3..3 y -2..2\nv = vector of ax to (1, 1)\nstep 1: draw ax; draw v",
+                "of is not a setting of vector",
+            ),
+            (
+                'ax = axes x -3..3 y -2..2\nf = plot "x^2" on ax\nv = vector between (ax, f) to (1, 1)\nstep 1: draw ax; draw v',
+                "between is not a setting of vector",
+            ),
+            (
+                "ax = axes x -3..3 y -2..2\nv = vector to (1, 1)\nstep 1: draw ax; draw v",
+                "vector needs the setting on",
+            ),
+            (
+                "v = vector on ax to (1, 1)\nax = axes x -3..3 y -2..2\nstep 1: draw ax; draw v",
+                "ax is not declared; declare it before this line",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
+}
 
 SCRIPTED = ("block", "motion", "pattern")
 CARDED = (*SCRIPTED, "source")

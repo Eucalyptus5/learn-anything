@@ -1,12 +1,14 @@
 import { PREFERRED_SIDE, TITLES } from "./labels.mjs";
 import { regionBoxes } from "./stage.mjs";
 
-const SUBJECT = { point: "on", tangent: "of", label: "on", plot: "on" };
+const SUBJECT = { point: "on", tangent: "of", label: "on", plot: "on", vector: "on" };
 const UNPLACED = new Set(["iterate", "dial"]);
 const FAILED_MAX = 200;
 
 function named(object, key) {
-  return Object.hasOwn(object.settings, key) ? object.settings[key].name : null;
+  if (!Object.hasOwn(object.settings, key)) return null;
+  const value = object.settings[key];
+  return value.kind === "ref" ? value.name : null;
 }
 
 function bottom(box) {

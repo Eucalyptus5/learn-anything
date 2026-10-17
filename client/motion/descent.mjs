@@ -223,6 +223,36 @@ const tangent = {
   },
 };
 
+const ORIGIN = { items: [{ value: 0 }, { value: 0 }] };
+
+const vector = {
+  attach: "on",
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw(object, ctx) {
+    const frame = ctx.positions.axes[object.settings.on.name];
+    const end = (key) => (object.settings[key] ?? ORIGIN).items.map((item) => item.value);
+    const [tail, tip] = ["from", "to"].map((key) => stage(frame, end(key)));
+    const length = Math.hypot(tip[0] - tail[0], tip[1] - tail[1]);
+    if (length === 0) return failed(object);
+    const [ux, uy] = [(tip[0] - tail[0]) / length, (tip[1] - tail[1]) / length];
+    const head = Math.min(ctx.theme.spacing[1], length / 2);
+    const base = [tip[0] - ux * head, tip[1] - uy * head];
+    const [nx, ny] = [(-uy * head) / 2, (ux * head) / 2];
+    const color = role(object, "primary");
+    const corners = [tip, [base[0] + nx, base[1] + ny], [base[0] - nx, base[1] - ny]];
+    return empty({
+      records: [
+        { id: `${object.name}:shaft`, record: stroke([tail, base], "regular", color) },
+        {
+          id: `${object.name}:head`,
+          record: { kind: "fill", points: corners, role: color, opacity: 1 },
+        },
+      ],
+      positions: { segments: { [object.name]: [tail, tip] } },
+    });
+  },
+};
+
 const label = {
   attach: "on",
   measure: () => ({ w: 0, h: 0, texts: [] }),
@@ -274,4 +304,4 @@ const math = {
   },
 };
 
-export const DESCENT = { axes, plot, point, tangent, label, iterate, dial, math };
+export const DESCENT = { axes, plot, point, tangent, vector, label, iterate, dial, math };

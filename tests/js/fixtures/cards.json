@@ -38,6 +38,9 @@
   },
   "tangent": {
    "attach": "of"
+  },
+  "vector": {
+   "attach": "on"
   }
  },
  "motions": {
@@ -56,7 +59,8 @@
     "queue",
     "containers",
     "flow",
-    "custom"
+    "custom",
+    "vector"
    ],
    "extra": "none"
   },
@@ -85,7 +89,8 @@
     "graph",
     "queue",
     "containers",
-    "flow"
+    "flow",
+    "vector"
    ],
    "extra": "none"
   },

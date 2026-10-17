@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from tests.motion_fakes import BFS, CARDS, DESCENT, DOT, FACTS, block, spec
+from tests.test_catalogue_growth import DRAFTS
 from tutor.motion.catalogue import CATALOGUE, Catalogue, load_catalogue
 from tutor.motion.check import (
     check_tag,
@@ -718,3 +719,19 @@ def test_a_label_block_slot_on_a_good_owner_is_still_judged() -> None:
     assert problem.message == (
         "the label of t shows {k2}; in braces write slope, x, y or a free dial's name"
     )
+
+
+def drafted(text: str, cards: Catalogue = DRAFTS) -> list[tuple[str, str]]:
+    return [(p.code, p.message) for p in compiled(text, cards)[1] if p.severity == "error"]
+
+
+def test_vector_stays_within_the_work_caps() -> None:
+    def text(tip: list[str]) -> str:
+        return f"ax = axes x -3..3 y -2..2\nv = vector on ax to ({', '.join(tip)})\nstep 1: draw v"
+
+    assert drafted(text(["3", "2"])) == []
+    assert drafted(text(["9", "9", "9"])) == [
+        ("setting_type", "to takes two numbers such as (3, 1)")
+    ]
+    past = drafted(text(["9"] * (THEME.caps.list_length + 1)))
+    assert [code for code, _ in past] == ["over_cap"]
