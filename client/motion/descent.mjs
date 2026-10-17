@@ -7,6 +7,7 @@ const TICKS = [4, 8];
 const DIGITS = 3;
 const CURVE_POINTS = 64;
 const TANGENT = 0.35;
+const LINE_ASPECT = 6;
 
 function empty(extra = {}) {
   return { records: [], positions: {}, labels: [], dials: {}, ...extra };
@@ -111,6 +112,40 @@ const axes = {
       if (Object.hasOwn(result, "error")) return failed(object);
       const [left, top] = place(result.width * scale, (result.height + result.depth) * scale);
       records.push(...lettering(result, `${name}:${part}`, { x: left, y: top }, size, "muted"));
+    }
+    return empty({ records, positions: { axes: { [name]: frame } } });
+  },
+};
+
+const number_line = {
+  attach: null,
+  measure: (object, ctx) => ({ w: 0, h: 0, texts: [ctx.theme.text.small], aspect: LINE_ASPECT }),
+  draw(object, ctx) {
+    const { x } = object.settings;
+    const { box, theme } = ctx;
+    const [tick, inset] = theme.spacing;
+    const scale = (box.w - 2 * inset) / (x.high - x.low);
+    const y = box.y + box.h / 2;
+    const frame = { origin: [box.x + inset - scale * x.low, y], scale: [scale, scale] };
+    const name = object.name;
+    const records = [
+      {
+        id: `${name}:line`,
+        record: stroke([stage(frame, [x.low, 0]), stage(frame, [x.high, 0])], "thin", "muted"),
+      },
+    ];
+    const size = theme.text.small;
+    for (const [n, value] of ticks(x.low, x.high).entries()) {
+      const [at] = stage(frame, [value, 0]);
+      const points = [
+        [at, y - tick / 2],
+        [at, y + tick / 2],
+      ];
+      records.push({ id: `${name}:tick:${n}`, record: stroke(points, "thin", "muted") });
+      const result = ctx.glyphs.get({ label: String(Number(value.toPrecision(DIGITS))) });
+      if (Object.hasOwn(result, "error")) return failed(object);
+      const place = { x: at - (result.width * size) / EM / 2, y: y + tick };
+      records.push(...lettering(result, `${name}:number:${n}`, place, size, "muted"));
     }
     return empty({ records, positions: { axes: { [name]: frame } } });
   },
@@ -389,6 +424,7 @@ const math = {
 
 export const DESCENT = {
   axes,
+  number_line,
   plot,
   point,
   tangent,

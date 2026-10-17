@@ -780,6 +780,10 @@ def _placement(
         return _brace(declaration, card, checked, known)
     if declaration.kind == "array":
         return _array(declaration, checked, known, card.example)
+    if declaration.kind == "number_line" and checked["x"].low >= checked["x"].high:
+        message = f"{declaration.name}'s x needs its low below its high"
+        place = (declaration.line, declaration.column)
+        return [_problem("setting_type", *place, message, card.example)]
     return []
 
 

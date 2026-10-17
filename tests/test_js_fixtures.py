@@ -224,6 +224,7 @@ step 3: write m then pulse m
     "bars": 'board side\nscores = bars items [(cat, 1.0), (box, 1.9)] range 0..2 label "attention scores" in stage\nsoft = math "w_i = \\frac{e^{s_i}}{\\sum_j e^{s_j}}" in side\nstep 1: draw scores\nstep 2: highlight scores; write soft',
     "brace": 'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\ndx = dial 0.3 range 0.05..0.5 by 0.05\na = point on f at 2 label "a = 2"\np = point on f at "2 + dx"\nd = brace between (a, p) side below label "|x - 2| = {length}"\nstep 1: draw ax; draw f\nstep 2: pop a; pop p\nstep 3: draw d\nstep 4: ghost d then turn dx to 0.1\n',
     "array": 'xs = array items [5, 2, 8, 3, 9, 1, 7] label "input"\npivot = label "pivot" on xs\nsmall = array items [2, 3, 1] label "smaller than 5" below xs\nlarge = array items [8, 9, 7] label "larger than 5" beside small\nstep 1: draw xs; write pivot\nstep 2: draw small\nstep 3: draw large then highlight xs',
+    "number_line": 'nl = number_line x -0.3..0.3 label "position in metres"\namp = math "A = 0.3" below nl\nstep 1: draw nl\nstep 2: write amp then highlight nl',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -280,6 +281,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "bars": {"parts": ["scores.cat", "scores.box"]},
     "brace": {"spans": {"d": [2, 2.1]}, "labels": {"d": "|x - 2| = 0.1"}},
     "array": {"cells": {"xs": 7, "small": 3, "large": 3}},
+    "number_line": {"span": [-0.3, 0.3], "ticks": 7},
 }
 
 

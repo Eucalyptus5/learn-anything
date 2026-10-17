@@ -1,0 +1,247 @@
+{
+ "expected": {
+  "span": [
+   -0.3,
+   0.3
+  ],
+  "ticks": 7
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "nl.drawn",
+    "owner": "nl",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "nl.opacity",
+    "owner": "nl",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "nl.highlight",
+    "owner": "nl",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "amp.drawn",
+    "owner": "amp",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "amp.opacity",
+    "owner": "amp",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "amp.highlight",
+    "owner": "amp",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "number_line",
+    "line": 1,
+    "major": false,
+    "name": "nl",
+    "pattern": null,
+    "props": [
+     "nl.drawn",
+     "nl.opacity",
+     "nl.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "label": {
+      "column": 36,
+      "kind": "text",
+      "line": 1,
+      "text": "position in metres"
+     },
+     "x": {
+      "high": 0.3,
+      "kind": "span",
+      "low": -0.3
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 2,
+    "major": true,
+    "name": "amp",
+    "pattern": null,
+    "props": [
+     "amp.drawn",
+     "amp.opacity",
+     "amp.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "nl"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "A"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "0.3"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "amp.drawn": 0.0,
+    "amp.highlight": 0.0,
+    "amp.opacity": 1.0,
+    "nl.drawn": 0.0,
+    "nl.highlight": 0.0,
+    "nl.opacity": 1.0
+   },
+   {
+    "amp.drawn": 0.0,
+    "amp.highlight": 0.0,
+    "amp.opacity": 1.0,
+    "nl.drawn": 1.0,
+    "nl.highlight": 0.0,
+    "nl.opacity": 1.0
+   },
+   {
+    "amp.drawn": 1.0,
+    "amp.highlight": 0.0,
+    "amp.opacity": 1.0,
+    "nl.drawn": 1.0,
+    "nl.highlight": 1.0,
+    "nl.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "nl.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "nl"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "amp.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "amp"
+       ],
+       "verb": "write"
+      }
+     ],
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "nl.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "nl"
+       ],
+       "verb": "highlight"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

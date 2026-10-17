@@ -418,6 +418,79 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "number_line": Grown(
+        role="block",
+        examples=(
+            'nl = number_line x -0.3..0.3 label "position in metres"\namp = math "A = 0.3" below nl\nstep 1: draw nl\nstep 2: write amp then highlight nl',
+            'board side\nnl = number_line x 0.6..1.1 label "prediction y" in stage\nloss = math "L = (y - 1)^2" in side\nstep 1: draw nl\nstep 2: write loss',
+            'nl = number_line x -2..2 label "advantage A"\ngood = label "better than average to the right" on nl\nstep 1: draw nl then write good',
+            'nl = number_line x 1..7 label "feature A" align left\nstep 1: draw nl then highlight nl',
+        ),
+        broken=(
+            (
+                'nl = number_line x 2..2 label "advantage A"\nstep 1: draw nl',
+                "nl's x needs its low below its high",
+            ),
+            (
+                'nl = number_line x 2..-2 label "advantage A"\nstep 1: draw nl',
+                "nl's x needs its low below its high",
+            ),
+            (
+                'nl = number_line x 2 label "advantage A"\nstep 1: draw nl',
+                "x takes a range such as 0..1",
+            ),
+            (
+                'nl = number_line label "advantage A"\nstep 1: draw nl',
+                "number_line needs the setting x",
+            ),
+            (
+                'nl = number_line x -2..2 y 0..1 label "advantage A"\nstep 1: draw nl',
+                "y is not a setting of number_line",
+            ),
+            (
+                "ax = axes x -2..2 y 0..1\nnl = number_line x -2..2 on ax\nstep 1: draw nl",
+                "on is not a setting of number_line",
+            ),
+            (
+                "ax = axes x -2..2 y 0..1\nnl = number_line x -2..2 of ax\nstep 1: draw nl",
+                "of is not a setting of number_line",
+            ),
+            (
+                "nl = number_line x -2..2 in nowhere\nstep 1: draw nl",
+                "there is no region nowhere on this board",
+            ),
+            (
+                "nl = number_line x -2..2 align up\nstep 1: draw nl",
+                "align takes one of left, right, above, below",
+            ),
+            (
+                'nl = number_line x -2..2 label "advantage A"\np = point on nl at 1\nstep 1: draw nl; pop p',
+                "nl is of kind number_line",
+            ),
+            (
+                'nl = number_line x -2..2 label "advantage A"\nstep 1: pop nl',
+                "pop applies to point; nl is of kind number_line",
+            ),
+            (
+                'nl = number_line x -2..2 label "advantage A"\nstep 1: draw nl then write nl',
+                "write applies to math, label, prose; nl is of kind number_line",
+            ),
+            (
+                'nl = number_line x -2..2 below m\nm = math "A > 0"\nstep 1: draw nl',
+                "m is not declared; declare it before this line",
+            ),
+            (
+                'nl = number_line x -2..2 label "advantage A"\nstep 1: draw line',
+                "line is not declared; declare it before the steps",
+            ),
+            (
+                'nl = number_line x -2..2 label "A runs to {x}"\nstep 1: draw nl',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

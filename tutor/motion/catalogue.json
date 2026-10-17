@@ -1037,6 +1037,65 @@
       "card": "array: a row of cells, each holding one value written out in order, such as a list being sorted, a sample of numbers or the tokens of a sentence. Its values stay fixed for the scene.\n\nSettings:\n- items (list, required): the cells from left to right, each a number or a name, such as [5, 2, 8] or [cat, box, it]; 1 to 32 cells, and a value may repeat.\n- label (text): a caption for the array.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes it in cell by cell, highlight brightens it.",
       "example": "xs = array items [5, 2, 8, 3, 9, 1, 7] label \"input\"",
       "approved": false
+    },
+    "number_line": {
+      "kind": "number_line",
+      "family": "spaces",
+      "summary": "a horizontal number line over an x range, its ticks numbered",
+      "value": null,
+      "settings": [
+        {
+          "key": "x",
+          "type": "span",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": false,
+      "live_drawable": false,
+      "card": "number_line: a single horizontal number line whose ticks fall on round numbers, each written beneath it, a one-dimensional scale for one quantity.\n\nSettings:\n- x (span, required): the stretch of numbers shown, such as -2..2; its low is below its high.\n- label (text): a caption for the line.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes it in, highlight brightens it.",
+      "example": "nl = number_line x -2..2 label \"advantage A\"",
+      "approved": false
     }
   },
   "motions": {

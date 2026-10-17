@@ -36,6 +36,9 @@
   "math": {
    "attach": null
   },
+  "number_line": {
+   "attach": null
+  },
   "plot": {
    "attach": null
   },
@@ -75,7 +78,8 @@
     "vector",
     "bars",
     "brace",
-    "array"
+    "array",
+    "number_line"
    ],
    "extra": "none"
   },
@@ -110,7 +114,8 @@
     "prose",
     "bars",
     "brace",
-    "array"
+    "array",
+    "number_line"
    ],
    "extra": "none"
   },
