@@ -10,16 +10,14 @@ const folderInput = composer.querySelector(".folder");
 const startingInput = composer.querySelector(".starting");
 const note = composer.querySelector(".note");
 const connectButton = composer.querySelector(".connect");
-const bar = document.querySelector(".bar");
-const heading = bar.querySelector("h2");
-const liveText = bar.querySelector(".chip.live").lastElementChild;
 const debug = document.querySelector(".debug");
 const stage = document.querySelector(".stage");
 const canvas = stage.querySelector(".canvas");
 const canvasTitle = canvas.querySelector(".title");
+const liveText = stage.querySelector(".band .chip.live").lastElementChild;
 const reply = stage.querySelector(".reply");
 const you = reply.querySelector(".you");
-const said = reply.querySelector(".said");
+const said = reply.querySelector(".said p");
 const say = document.getElementById("say");
 const empty = document.querySelector(".side .empty");
 const lessonHead = document.querySelector(".lesson-head");
@@ -55,7 +53,6 @@ let statsTimer = null;
 let mic = null;
 let card = null;
 let replyTurn = "";
-let currentTitle = "";
 let pendingState = null;
 let rows = [];
 let scenes = createScenes();
@@ -162,31 +159,25 @@ function release(reason) {
   }
   note.textContent = reason;
   welcome.hidden = false;
-  bar.hidden = true;
   stage.hidden = true;
   connectButton.disabled = false;
   render();
 }
 
 function begin() {
-  heading.textContent = card.subject;
   sessionSubject.textContent = card.subject;
   sessionFolder.textContent = card.folder || "No folder";
   sessionLine.hidden = false;
   startTurn("");
   say.value = "";
   reply.classList.remove("speaking");
-  currentTitle = "";
   thread.replaceChildren();
   turns.length = 0;
   rows = [];
   lessonList.replaceChildren();
   lessonHead.hidden = true;
-  canvas.classList.add("preparing");
-  canvasTitle.textContent = "Preparing a lesson on " + card.subject;
   liveText.textContent = "listening";
   welcome.hidden = true;
-  bar.hidden = false;
   stage.hidden = false;
 }
 
@@ -416,7 +407,7 @@ onPayload("caption", (payload) => {
     span.textContent = payload.text;
     said.querySelector(".now")?.classList.remove("now");
     said.append(" ", span);
-    said.scrollTop = said.scrollHeight;
+    you.textContent = "";
     if (held.size === 0 && pendingState !== null) applyState(pendingState);
   }, payload.lead_ms);
   held.add(timer);
@@ -486,6 +477,13 @@ onPayload("scene", (payload) => {
   });
 });
 
+function setSceneLine(text) {
+  if (canvasTitle.textContent === text) return;
+  canvasTitle.textContent = text;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  canvasTitle.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: "ease" });
+}
+
 function markCurrent() {
   const current = position.scene_id;
   for (const item of lessonList.children) {
@@ -499,7 +497,7 @@ function moved(next) {
   const { scene_id, version, step, revision } = next;
   position = { scene_id, version, step, revision };
   if (!entered) return;
-  canvasTitle.textContent = rows.find((row) => row.id === scene_id)?.title ?? "";
+  setSceneLine(rows.find((row) => row.id === scene_id)?.title ?? "");
   markCurrent();
 }
 
@@ -517,10 +515,7 @@ onPayload("lesson", (payload) => {
     }),
   );
   lessonHead.hidden = rows.length === 0;
-  if (rows.length > 0 && canvas.classList.contains("preparing")) {
-    canvas.classList.remove("preparing");
-    canvasTitle.textContent = rows.find((row) => row.id === current)?.title ?? "";
-  }
+  if (rows.length > 0) setSceneLine(rows.find((row) => row.id === current)?.title ?? "");
 });
 
 onPayload("history", (items, current) => {
@@ -534,8 +529,7 @@ onPayload("history", (items, current) => {
     }),
   );
   empty.hidden = items.length > 0;
-  currentTitle = current >= 0 ? items[current].title : "";
-  canvasTitle.textContent = currentTitle;
+  setSceneLine(current >= 0 ? items[current].title : "");
 });
 
 mount(canvas);

@@ -72,7 +72,7 @@ RECORDER = r"""
 
 SNAP = r"""
 (() => {
-  const live = document.querySelector(".bar .chip.live")?.lastElementChild?.textContent ?? null;
+  const live = document.querySelector(".chip.live")?.lastElementChild?.textContent ?? null;
   const frames = [...document.querySelectorAll(".canvas iframe")].map((f) =>
     (f.hasAttribute("srcdoc") ? "stage" : (f.getAttribute("src") || "app")) +
     (f.hidden ? ":hidden" : ""));

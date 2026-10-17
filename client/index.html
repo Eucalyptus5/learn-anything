@@ -22,6 +22,10 @@
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
     --serif: Charter, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
     --mono: ui-monospace, Menlo, Consolas, monospace;
+    --side-w: 272px;
+    --cap: 20px;
+    --lead: 30px;
+    --band-h: calc(3 * var(--lead) + 22px);
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
@@ -60,10 +64,13 @@
     --lift: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 16px 40px -20px rgba(0, 0, 0, 0.6);
     color-scheme: dark;
   }
+  @media (max-height: 760px) {
+    :root { --cap: 19px; --lead: 28px; }
+  }
 
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  html { background: var(--page); }
+  html { background: var(--stage); }
   body {
     margin: 0;
     font: 15px/1.5 var(--sans);
@@ -77,13 +84,13 @@
 
   .app {
     display: grid;
-    grid-template-columns: 256px 1fr;
+    grid-template-columns: var(--side-w) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     height: 100vh;
     background: var(--surface);
     overflow: hidden;
   }
-  .app.with-drawer { grid-template-columns: 256px 1fr 400px; }
+  .app.with-drawer { grid-template-columns: var(--side-w) minmax(0, 1fr) 400px; }
 
   .side {
     display: flex;
@@ -248,16 +255,6 @@
     min-height: 0;
     background: var(--stage);
   }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 56px;
-    padding: 0 24px;
-    background: var(--surface);
-    box-shadow: inset 0 -1px 0 var(--hair);
-  }
-  .bar h2 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin-right: 6px; }
   .chip {
     display: inline-flex;
     align-items: center;
@@ -270,7 +267,6 @@
     color: var(--ink-2);
   }
   .chip.live {
-    margin-left: auto;
     background: color-mix(in srgb, var(--accent) 12%, transparent);
     color: var(--accent);
   }
@@ -301,31 +297,33 @@
   }
 
   .stage {
+    --u: min(100cqw / 1600, (100cqh - var(--band-h)) / 900);
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    padding: 24px 32px 0;
-    background:
-      radial-gradient(ellipse 70% 60% at 50% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent),
-      var(--stage);
+    background: var(--stage);
+    container-type: size;
   }
   .canvas {
+    position: relative;
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    width: 100%;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   }
   .canvas .title {
-    grid-row: 1;
-    margin-bottom: 12px;
-    font-size: 13px;
+    position: absolute;
+    z-index: 1;
+    top: calc(50cqh - var(--band-h) / 2 - 418 * var(--u) - 10px);
+    left: calc(50cqw - 736 * var(--u));
+    font: 15px/20px var(--serif);
     color: var(--ink-3);
+    white-space: nowrap;
+    pointer-events: none;
   }
   .canvas iframe {
-    grid-row: 2;
-    grid-column: 1;
+    grid-area: 1 / 1;
     width: 100%;
     height: 100%;
     min-height: 0;
@@ -335,42 +333,71 @@
   }
   .canvas iframe.landing { opacity: 0; transform: translateY(10px); }
   .canvas iframe.leaving { opacity: 0; pointer-events: none; }
-  .canvas > canvas { grid-row: 2; grid-column: 1; min-height: 0; }
-  .canvas .highlight { grid-row: 3; font: 12px/1.6 var(--mono); color: var(--ink-3); }
+  .canvas > canvas { grid-area: 1 / 1; min-height: 0; }
+  .canvas .highlight {
+    position: absolute;
+    z-index: 1;
+    bottom: calc(50cqh - var(--band-h) / 2 - 418 * var(--u) - 10px);
+    left: calc(50cqw - 736 * var(--u));
+    font: 12px/20px var(--mono);
+    color: var(--ink-3);
+  }
   .canvas .highlight:empty { display: none; }
 
-  .reply {
-    width: 100%;
-    max-width: 880px;
-    margin: 8px auto 14px;
-    padding: 0 12px;
+  .band {
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, calc(30 * var(--cap))) minmax(max-content, 1fr);
+    align-items: end;
+    column-gap: 22px;
+    height: var(--band-h);
+    padding-bottom: 22px;
   }
+  .band .chip {
+    justify-self: start;
+    margin: 0 0 calc((var(--lead) - 26px) / 2) calc(50cqw - 736 * var(--u));
+  }
+  .reply {
+    display: grid;
+    align-items: end;
+    min-width: 0;
+  }
+  .reply > * { grid-area: 1 / 1; }
   .reply .you {
-    margin-bottom: 8px;
+    max-height: 4.5em;
+    overflow: hidden;
     font-size: 12.5px;
     color: var(--ink-3);
   }
   .reply .you:empty { display: none; }
   .reply .you::before { content: "You"; margin-right: 8px; font-weight: 500; }
-  .reply .said {
-    max-height: 4.5em;
+  .said {
+    position: relative;
+    height: calc(3 * var(--lead));
     overflow: hidden;
-    font: 17px/1.5 var(--serif);
-    letter-spacing: -0.005em;
+    mask-image: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.25) calc(var(--lead) - 6px), #000 calc(var(--lead) + 2px));
+  }
+  .said p {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    font: var(--cap)/var(--lead) var(--serif);
+    letter-spacing: -0.003em;
     color: var(--ink-3);
   }
-  .reply .said .now { color: var(--ink); }
+  .said .now { color: var(--ink); }
   #say {
-    display: block;
-    width: 100%;
-    max-width: 880px;
-    margin: 0 auto 24px;
-    padding: 9px 12px;
+    justify-self: end;
+    width: 176px;
+    height: 32px;
+    margin: 0 calc(50cqw - 736 * var(--u)) calc((var(--lead) - 32px) / 2) 0;
+    padding: 0 13px;
     border: 0;
-    border-radius: 10px;
+    border-radius: 999px;
     background: var(--tint);
     color: var(--ink);
-    font-size: 14px;
+    font-size: 13px;
   }
   #say::placeholder { color: var(--ink-3); }
 
@@ -380,9 +407,7 @@
     align-items: center;
     justify-content: center;
     padding: 48px 32px;
-    background:
-      radial-gradient(ellipse 70% 60% at 50% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent),
-      var(--stage);
+    background: var(--stage);
   }
   .card { width: 100%; max-width: 640px; }
   .card h1 {
@@ -541,20 +566,19 @@
         </form>
       </div>
     </div>
-    <div class="bar" hidden>
-      <h2></h2>
-      <span class="chip live"><span class="bars"><i></i><i></i><i></i></span><span>listening</span></span>
-    </div>
     <pre class="debug" hidden></pre>
     <div class="stage" hidden>
       <div class="canvas">
         <p class="title"></p>
       </div>
-      <div class="reply">
-        <p class="you"></p>
-        <div class="said"></div>
+      <div class="band">
+        <span class="chip live"><span class="bars"><i></i><i></i><i></i></span><span>listening</span></span>
+        <div class="reply">
+          <p class="you"></p>
+          <div class="said"><p></p></div>
+        </div>
+        <input id="say" type="text" placeholder="type instead of speaking" maxlength="4000" aria-label="Type a line to the tutor" autocomplete="off">
       </div>
-      <input id="say" type="text" placeholder="type instead of speaking" maxlength="4000" aria-label="Type a line to the tutor" autocomplete="off">
     </div>
   </main>
   <aside class="drawer" hidden>

@@ -154,3 +154,8 @@ def test_lv1_logs_give_f9() -> None:
             got.script_one_s,
             got.build_one_s,
         ) == values, run
+
+
+def test_the_snapshot_reads_the_chip_without_the_bar() -> None:
+    assert '".chip.live"' in live_session.SNAP
+    assert ".bar" not in live_session.SNAP

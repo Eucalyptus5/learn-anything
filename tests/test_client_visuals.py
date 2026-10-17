@@ -2,6 +2,7 @@ import json
 import re
 import subprocess
 
+from tutor.motion.theme import THEME_PATH
 from tutor.signaling import CLIENT_ROOT
 
 CLIENT = CLIENT_ROOT / "client.js"
@@ -40,6 +41,24 @@ def host_policy(text: str) -> dict[str, list[str]]:
     directives = [directive.split() for directive in metas[0].split(";") if directive.strip()]
     assert len(directives) == len(HOST_POLICY)
     return {name: sources for name, *sources in directives}
+
+
+def stylesheet() -> str:
+    found = re.search(r"<style>(.*?)</style>", INDEX.read_text(), re.DOTALL)
+    assert found is not None
+    return found[1]
+
+
+def css_rule(selector: str) -> str:
+    found = re.search(rf"\n  {re.escape(selector)} \{{([^}}]*)\}}", stylesheet())
+    assert found is not None, selector
+    return found[1]
+
+
+def caption_handler(client: str) -> str:
+    found = re.search(r'onPayload\("caption", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
+    assert found is not None
+    return found[1]
 
 
 def test_sandbox_attribute_is_exactly_allow_scripts() -> None:
@@ -270,7 +289,6 @@ def test_the_caption_handler_holds_each_clause_for_its_lead() -> None:
     assert "setTimeout(" in handler[1]
     assert "payload.lead_ms)" in handler[1]
     assert "startTurn(payload.turn_id)" in handler[1]
-    assert "said.scrollTop = said.scrollHeight" in handler[1]
 
 
 def test_held_captions_drop_only_on_an_interrupted_state() -> None:
@@ -309,7 +327,6 @@ def test_the_reply_card_replaces_the_caption_line() -> None:
     assert 'class="reply"' in index and 'class="you"' in index and 'class="said"' in index
     assert 'class="caption"' not in index
     assert ".caption" not in index and ".caption" not in client
-    assert "max-height: 4.5em" in index
     assert ".canvas iframe.landing" in index
 
 
@@ -348,6 +365,108 @@ def test_the_caption_sits_between_the_drawing_and_the_typed_line() -> None:
     reply = stage.index('class="reply"')
     say = stage.index('id="say"')
     assert canvas < reply < say
+
+
+def test_the_stage_is_one_flat_colour_equal_to_the_theme_stage() -> None:
+    colors = json.loads(THEME_PATH.read_text())["colors"]
+    for selector in (".stage", ".main"):
+        assert "gradient" not in css_rule(selector), selector
+    dark = re.search(
+        r"@media \(prefers-color-scheme: dark\) \{(.*?)\n  \}", stylesheet(), re.DOTALL
+    )
+    assert dark is not None
+    assert f"--stage: {colors['light']['stage']};" in css_rule(":root")
+    assert f"--stage: {colors['dark']['stage']};" in dark[1]
+    assert f"--stage: {colors['dark']['stage']};" in css_rule(':root[data-theme="dark"]')
+
+
+def test_there_is_no_title_bar() -> None:
+    index = INDEX.read_text()
+    client = CLIENT.read_text()
+    assert 'class="bar"' not in index
+    selectors = [each.strip() for each in re.findall(r"([^{};]+)\{", stylesheet())]
+    assert any(".bars" in selector for selector in selectors)
+    assert not [selector for selector in selectors if re.search(r"\.bar(?![\w-])", selector)]
+    literals = re.findall(r'"([^"\n]*)"', client)
+    assert not [text for text in literals if re.search(r"\.bar(?![\w-])", text)]
+    assert "const heading" not in client
+
+
+def test_the_band_has_a_fixed_height() -> None:
+    assert re.search(r"(?<![\w-])height: var\(--band-h\);", css_rule(".band"))
+    root = css_rule(":root")
+    for token in ("--cap: 20px;", "--lead: 30px;", "--band-h: calc(3 * var(--lead) + 22px);"):
+        assert token in root, token
+    short = re.search(r"@media \(max-height: 760px\) \{(.*?)\n  \}", stylesheet(), re.DOTALL)
+    assert short is not None
+    assert "--cap: 19px;" in short[1] and "--lead: 28px;" in short[1]
+    said = css_rule(".said")
+    assert re.search(r"(?<![\w-])height: calc\(3 \* var\(--lead\)\);", said)
+    assert "overflow: hidden;" in said
+    assert re.search(r"(?<![\w-])mask-image: ", said)
+    assert "max-height" not in said
+    assert "said.scrollTop" not in caption_handler(CLIENT.read_text())
+
+
+def test_the_band_holds_the_chip_the_caption_and_the_typed_line() -> None:
+    index = INDEX.read_text()
+    assert index.count('class="chip live"') == 1
+    start = index.index('<div class="band">')
+    assert index.index('class="stage"') < start
+    band = index[start : index.index("</main>")]
+    assert band.index('class="chip live"') < band.index('class="reply"') < band.index('id="say"')
+    say = re.search(r'<input id="say"[^>]*>', band)
+    assert say is not None
+    for attribute in (
+        'maxlength="4000"',
+        'placeholder="type instead of speaking"',
+        'aria-label="Type a line to the tutor"',
+        'autocomplete="off"',
+    ):
+        assert attribute in say[0], attribute
+    client = CLIENT.read_text()
+    assert re.search(r'const liveText = \w+\.querySelector\("\.band \.chip\.live"\)', client)
+
+
+def test_the_scene_line_is_written_only_by_set_scene_line() -> None:
+    client = CLIENT.read_text()
+    setter = re.search(r"function setSceneLine\(text\) \{(.*?)\n\}", client, re.DOTALL)
+    assert setter is not None
+    body = setter[1]
+    writes = r"canvasTitle\.textContent =(?!=)"
+    assert len(re.findall(writes, client)) == 1
+    write = re.search(writes, body)
+    assert write is not None
+    compare = re.search(r"canvasTitle\.textContent [!=]==", body)
+    assert compare is not None and compare.start() < write.start()
+    assert body.index("prefers-reduced-motion") < body.index("animate(")
+    moved = re.search(r"function moved\(next\) \{(.*?)\n\}", client, re.DOTALL)
+    history = re.search(
+        r'onPayload\("history", \(items, current\) => \{(.*?)\n\}\);', client, re.DOTALL
+    )
+    assert moved is not None and history is not None
+    assert "setSceneLine(" in moved[1]
+    assert "setSceneLine(" in history[1]
+    assert "Preparing a lesson on" not in client
+    assert not re.search(r'classList\.\w+\("preparing"', client)
+
+
+def test_the_board_alignment_is_css_on_container_units() -> None:
+    assert "container-type: size;" in css_rule(".stage")
+    for selector in (".canvas .title", ".band .chip", "#say"):
+        body = css_rule(selector)
+        assert "cqw" in body or "cqh" in body, selector
+    client = CLIENT.read_text()
+    assert "getBoundingClientRect" not in client
+    assert "ResizeObserver" not in client
+
+
+def test_the_first_caption_of_a_turn_clears_the_learner_line() -> None:
+    handler = caption_handler(CLIENT.read_text())
+    timer = re.search(r"setTimeout\(\(\) => \{(.*?)\n  \}, payload\.lead_ms\);", handler, re.DOTALL)
+    assert timer is not None
+    assert 'you.textContent = ""' in timer[1]
+    assert timer[1].index("said.append(") < timer[1].index('you.textContent = ""')
 
 
 def test_a_new_frame_lands_with_the_landing_class_until_it_loads() -> None:
@@ -558,7 +677,8 @@ def test_the_page_runs_scene_data_in_the_runtime_with_no_checking_frame() -> Non
     index = INDEX.read_text()
     assert "checking" not in index
     assert ".canvas iframe.leaving" in index
-    assert "grid-template-rows: auto minmax(0, 1fr) auto" in index
+    assert "grid-template: minmax(0, 1fr) / minmax(0, 1fr);" in css_rule(".canvas")
+    assert "grid-area: 1 / 1;" in css_rule(".canvas iframe")
     for gone in ("lesson.js", "scene_review.html"):
         assert not (CLIENT_ROOT / gone).exists(), gone
 
@@ -960,7 +1080,7 @@ def test_a_new_scene_sets_the_canvas_title_and_marks_the_lesson_list() -> None:
     assert moved is not None
     body = moved[1]
     assert "next.scene_id !== position.scene_id" in body
-    assert body.index("position = ") < body.index("canvasTitle.textContent = ")
+    assert body.index("position = ") < body.index("setSceneLine(")
     assert "markCurrent()" in body
     mark = re.search(r"function markCurrent\(\) \{(.*?)\n\}", client, re.DOTALL)
     assert mark is not None and "position.scene_id" in mark[1]
@@ -1148,7 +1268,6 @@ def test_the_lesson_list_sits_above_the_visuals_strip_and_is_written_as_text() -
     assert "item.dataset.status = scene.status" in lesson[1]
     assert "position.scene_id" in lesson[1]
     assert "cues.position(" not in client
-    assert '"Preparing a lesson on " + card.subject' in client
     sheet = re.search(r"<style>(.*?)</style>", index, re.DOTALL)
     assert sheet is not None
     reduced = re.search(
