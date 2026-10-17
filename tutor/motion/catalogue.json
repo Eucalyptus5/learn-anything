@@ -1155,6 +1155,69 @@
       "card": "table: a grid of short cells under a header row, such as a page table mapping pages to frames, a data set of x and y values or the derivatives of a function at a point.\n\nSettings:\n- items (list, required): the rows from top to bottom, each a tuple of cells, the first row being the header, such as [(\"page\", \"frame\"), (0, 2), (1, 0)]. A cell is a number, a name or quoted text of at most 12 characters; 2 to 12 rows, 2 to 8 columns, every row with as many cells as the header.\n- label (text): a caption for the table.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw rules the grid and writes its cells row by row, highlight brightens it.",
       "example": "pages = table items [(\"page\", \"frame\"), (0, 2), (1, 0), (2, 1), (3, 3)] label \"page table\"",
       "approved": false
+    },
+    "pipeline": {
+      "kind": "pipeline",
+      "family": "systems",
+      "summary": "a row of named stages joined first to last by arrows",
+      "value": null,
+      "settings": [
+        {
+          "key": "nodes",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "visited",
+          "value": []
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "pipeline: a row of named stages joined first to last by arrows, each stage a box, for anything that passes through steps in order, such as a request through a server, a value through the layers of a network or packets through a link. It keeps the list of stages reached, so a value can be followed stage by stage.\n\nSettings:\n- nodes (list, required): the stages from first to last, such as [sender, link, receiver]; 2 to 6 stages, each name once. A box shows its stage's name.\n- label (text): a caption for the pipeline.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes its boxes and arrows in from first to last, highlight brightens it, visit marks one stage reached.",
+      "example": "link = pipeline nodes [sender, bottleneck, receiver] label \"capacity 5 packets\"",
+      "approved": false
     }
   },
   "motions": {

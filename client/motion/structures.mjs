@@ -24,7 +24,7 @@ function mix(a, b, t) {
   return a + (b - a) * t;
 }
 
-function moment(name, ctx) {
+export function moment(name, ctx) {
   const trace = ctx.traces[name];
   const index = ctx.values[name];
   const floor = Math.min(Math.max(Math.floor(index), 0), trace.length - 1);
@@ -36,7 +36,7 @@ function moment(name, ctx) {
   };
 }
 
-function lettering(result, prefix, from, { x, y, size, opacity }) {
+export function lettering(result, prefix, from, { x, y, size, opacity }) {
   return glyphRecords(result, { x, y, size, role: "primary", opacity, reveal: 1 }).map(
     ({ record }, n) => ({ id: `${prefix}:${from + n}`, record }),
   );
@@ -206,7 +206,7 @@ const graph = {
   },
 };
 
-function rounded(x, y, w, h, r) {
+export function rounded(x, y, w, h, r) {
   const corners = [
     [x + w - r, y + r, -90],
     [x + w - r, y + h - r, 0],

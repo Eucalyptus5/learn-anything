@@ -39,6 +39,9 @@
   "number_line": {
    "attach": null
   },
+  "pipeline": {
+   "attach": null
+  },
   "plot": {
    "attach": null
   },
@@ -83,7 +86,8 @@
     "brace",
     "array",
     "number_line",
-    "table"
+    "table",
+    "pipeline"
    ],
    "extra": "none"
   },
@@ -120,7 +124,8 @@
     "brace",
     "array",
     "number_line",
-    "table"
+    "table",
+    "pipeline"
    ],
    "extra": "none"
   },
@@ -147,7 +152,8 @@
   },
   "visit": {
    "applies": [
-    "graph"
+    "graph",
+    "pipeline"
    ],
    "extra": "node"
   },

@@ -119,6 +119,7 @@ _SLOTS_MAX = 4
 _TABLE_ROWS = 12
 _TABLE_COLUMNS = 8
 _CELL_CHARS = 12
+_STAGES = (2, 6)
 _EVAL_CODES = {
     "nonfinite": "not_finite",
     "domain": "domain",
@@ -815,6 +816,24 @@ def _table(
     return []
 
 
+def _pipeline(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    place = (declaration.line, declaration.column)
+    stages = [_word(item) for item in checked["nodes"].items]
+    low, high = _STAGES
+    if None in stages:
+        return [_problem("setting_type", *place, "nodes holds names, such as [a, b]", example)]
+    if not low <= len(stages) <= high:
+        message = f"a pipeline joins {low} to {high} stages; this one has {len(stages)}"
+        return [_problem("stage_count", *place, message, example)]
+    twice = next((stage for n, stage in enumerate(stages) if stage in stages[:n]), None)
+    if twice is not None:
+        message = f"{twice} is named twice; each stage is named once"
+        return [_problem("duplicate_stage", *place, message, example)]
+    return [problem for stage in stages for problem in source_problems(stage, *place)]
+
+
 def _placement(
     declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
 ) -> list[Problem]:
@@ -832,6 +851,8 @@ def _placement(
         return _array(declaration, checked, known, card.example)
     if declaration.kind == "table":
         return _table(declaration, checked, card.example)
+    if declaration.kind == "pipeline":
+        return _pipeline(declaration, checked, card.example)
     if declaration.kind == "number_line" and checked["x"].low >= checked["x"].high:
         message = f"{declaration.name}'s x needs its low below its high"
         place = (declaration.line, declaration.column)

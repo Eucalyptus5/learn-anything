@@ -278,7 +278,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2\nstep 1: draw scores then visit scores, cat",
-                "visit applies to graph; scores is of kind bars",
+                "visit applies to graph, pipeline; scores is of kind bars",
             ),
             (
                 'scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2 below w\nw = math "w = 0.71"\nstep 1: draw scores',
@@ -396,7 +396,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'xs = array items [5, 2, 8] label "input"\nstep 1: draw xs then visit xs, cat',
-                "visit applies to graph; xs is of kind array",
+                "visit applies to graph, pipeline; xs is of kind array",
             ),
             (
                 'xs = array items [5, 2, 8] label "input"\nstep 1: draw xs then enqueue xs, cat',
@@ -564,7 +564,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'pages = table items [("page", "frame"), (0, 2)]\nstep 1: draw pages then visit pages, page',
-                "visit applies to graph; pages is of kind table",
+                "visit applies to graph, pipeline; pages is of kind table",
             ),
             (
                 'pages = table items [("page", "frame"), (0, 2)]\nstep 1: write pages',
@@ -593,6 +593,100 @@ GROWN: dict[str, Grown] = {
         ),
         extends=None,
         applies=("draw", "highlight"),
+    ),
+    "pipeline": Grown(
+        role="block",
+        examples=(
+            'board side\nlink = pipeline nodes [sender, bottleneck, receiver] label "capacity 5 packets" in stage\nrule = math "\\text{in flight} \\leq 5" in side\nstep 1: draw link\nstep 2: visit link, sender then visit link, bottleneck\nstep 3: highlight link; write rule',
+            'lookup = pipeline nodes [key, slot] label "hash, then mod 8"\nstep 1: draw lookup then visit lookup, key',
+            'model = pipeline nodes [tokens, embed, attend, expand, normalize, scores] label "one pass through a small transformer"\nstep 1: draw model\nstep 2: visit model, attend',
+        ),
+        broken=(
+            ("link = pipeline nodes [sender]\nstep 1: draw link", "a pipeline joins 2 to 6 stages"),
+            (
+                "link = pipeline nodes [a, b, c, d, f, g, h]\nstep 1: draw link",
+                "a pipeline joins 2 to 6 stages",
+            ),
+            ("link = pipeline nodes []\nstep 1: draw link", "a pipeline joins 2 to 6 stages"),
+            (
+                "link = pipeline nodes [sender, sender, receiver]\nstep 1: draw link",
+                "each stage is named once",
+            ),
+            (
+                "link = pipeline nodes [(sender, 1), (receiver, 2)]\nstep 1: draw link",
+                "nodes holds names, such as [a, b]",
+            ),
+            (
+                'link = pipeline nodes "sender"\nstep 1: draw link',
+                "nodes takes a list such as [a, b]",
+            ),
+            (
+                'link = pipeline label "capacity 5 packets"\nstep 1: draw link',
+                "pipeline needs the setting nodes",
+            ),
+            (
+                "ax = axes x 0..3 y 0..2\nlink = pipeline nodes [sender, bottleneck, receiver] on ax\nstep 1: draw link",
+                "on is not a setting of pipeline",
+            ),
+            (
+                "ax = axes x 0..3 y 0..2\nlink = pipeline nodes [sender, bottleneck, receiver] of ax\nstep 1: draw link",
+                "of is not a setting of pipeline",
+            ),
+            (
+                "link = pipeline nodes [sender, bottleneck, receiver] between (sender, receiver)\nstep 1: draw link",
+                "between is not a setting of pipeline",
+            ),
+            (
+                "link = pipeline nodes [sender, bottleneck, receiver]\nfill = flow into link rate 6\nstep 1: draw link; draw fill",
+                "into takes a containers; link is of kind pipeline",
+            ),
+            (
+                "link = pipeline nodes [sender, bottleneck, receiver]\np = point on link at 1\nstep 1: draw link then pop p",
+                "on takes a plot; link is of kind pipeline",
+            ),
+            (
+                'link = pipeline nodes [sender, bottleneck, receiver] below rule\nrule = math "\\text{in flight} \\leq 5"\nstep 1: draw link',
+                "rule is not declared; declare it before this line",
+            ),
+            (
+                "link = pipeline nodes [sender, bottleneck, receiver]\nstep 1: draw chain",
+                "chain is not declared; declare it before the steps",
+            ),
+            (
+                "link = pipeline nodes [sender, bottleneck, receiver]\nstep 1: draw link; pop link",
+                "pop applies to point; link is of kind pipeline",
+            ),
+            (
+                "link = pipeline nodes [sender, bottleneck, receiver]\nstep 1: draw link then enqueue link, sender",
+                "enqueue applies to queue; link is of kind pipeline",
+            ),
+            (
+                "link = pipeline nodes [sender, bottleneck, receiver]\nstep 1: draw link then zoom link",
+                "zoom applies to graph, containers; link is of kind pipeline",
+            ),
+            (
+                "link = pipeline nodes [sender, bottleneck, receiver]\nstep 1: draw link then visit link, router",
+                "router is not a node of link; its nodes are sender, bottleneck, receiver",
+            ),
+            (
+                "link = pipeline nodes [sender, bottleneck, receiver]\nstep 1: draw link then visit link",
+                "visit takes two targets: an object, then one of its nodes",
+            ),
+            (
+                'link = pipeline nodes [sender, bottleneck, receiver] label "{load} packets"\nstep 1: draw link',
+                "in braces write a free dial's name",
+            ),
+            (
+                "link = pipeline 3 nodes [sender, receiver]\nstep 1: draw link",
+                "a pipeline takes no value before its settings",
+            ),
+            (
+                "link = pipeline nodes [sender, bottleneck, receiver] live\nstep 1: draw link",
+                "a pipeline is never live",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight", "visit"),
     ),
 }
 

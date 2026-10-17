@@ -226,6 +226,7 @@ step 3: write m then pulse m
     "array": 'xs = array items [5, 2, 8, 3, 9, 1, 7] label "input"\npivot = label "pivot" on xs\nsmall = array items [2, 3, 1] label "smaller than 5" below xs\nlarge = array items [8, 9, 7] label "larger than 5" beside small\nstep 1: draw xs; write pivot\nstep 2: draw small\nstep 3: draw large then highlight xs',
     "number_line": 'nl = number_line x -0.3..0.3 label "position in metres"\namp = math "A = 0.3" below nl\nstep 1: draw nl\nstep 2: write amp then highlight nl',
     "table": 'board side\npages = table items [("page", "frame"), (0, 2), (1, 0), (2, 1), (3, 3)] label "page table" in stage\nm = math "\\text{address} = \\text{frame} \\cdot 64 + \\text{offset}" in side\nstep 1: draw pages\nstep 2: highlight pages; write m',
+    "pipeline": 'board side\nlink = pipeline nodes [sender, bottleneck, receiver] label "capacity 5 packets" in stage\nrule = math "\\text{in flight} \\leq 5" in side\nstep 1: draw link\nstep 2: visit link, sender then visit link, bottleneck\nstep 3: highlight link; write rule',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -284,6 +285,10 @@ EXPECTED: dict[str, dict[str, object]] = {
     "array": {"cells": {"xs": 7, "small": 3, "large": 3}},
     "number_line": {"span": [-0.3, 0.3], "ticks": 7},
     "table": {"rows": {"pages": 5}},
+    "pipeline": {
+        "stages": ["sender", "bottleneck", "receiver"],
+        "visited": ["sender", "bottleneck"],
+    },
 }
 
 

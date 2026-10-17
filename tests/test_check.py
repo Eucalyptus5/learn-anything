@@ -258,6 +258,25 @@ def test_an_append_past_the_list_cap_is_over_cap_at_its_motion() -> None:
     assert (first.code, first.line) == ("over_cap", 5)
 
 
+def test_pipeline_stays_within_the_work_caps() -> None:
+    def refused(count: int) -> list[tuple[str, int]]:
+        stages = ", ".join(f"s{n}" for n in range(count))
+        text = f"link = pipeline nodes [{stages}]\nstep 1: draw link"
+        return [(p.code, p.line) for p in compiled(text, DRAFTS)[1] if p.severity == "error"]
+
+    assert refused(2) == []
+    assert refused(6) == []
+    assert refused(1) == [("stage_count", 1)]
+    assert refused(7) == [("stage_count", 1)]
+    assert refused(THEME.caps.list_length + 1) == [("over_cap", 1)]
+
+
+def test_a_pipeline_stage_shaped_like_source_is_refused() -> None:
+    text = "link = pipeline nodes [request, parse_request]\nstep 1: draw link"
+    problems = [p for p in compiled(text, DRAFTS)[1] if p.severity == "error"]
+    assert [(p.code, p.line) for p in problems] == [("source_shape", 1)]
+
+
 def test_a_motion_moves_every_target_it_names() -> None:
     scene, problems = compiled(BASE + "step 1: draw ax, f")
     assert problems == []

@@ -1,9 +1,12 @@
 import { rendered } from "./labels.mjs";
 import { flowEnds } from "./layout.mjs";
+import { lettering, moment, rounded } from "./structures.mjs";
 
 const DIGITS = 3;
 const EM = 1000;
 const LEVEL = 0.35;
+const RESTING = 0.15;
+const VISITED = 0.35;
 
 function empty(extra = {}) {
   return { records: [], positions: {}, labels: [], dials: {}, ...extra };
@@ -138,4 +141,113 @@ const flow = {
   },
 };
 
-export const SYSTEMS = { containers, flow };
+function laidPipeline(object, ctx) {
+  const { theme } = ctx;
+  const size = theme.text.body;
+  const names = object.settings.nodes.items.map((item) => item.name);
+  const texts = names.map((name) => ctx.glyphs.get({ label: name }));
+  if (texts.some((result) => Object.hasOwn(result, "error"))) return null;
+  const widest = (key) => Math.max(...texts.map((result) => result[key]));
+  const around = 2 * theme.spacing[1] + Math.max(...Object.values(theme.widths));
+  const h = ((widest("height") + widest("depth")) * size) / EM + around;
+  const gap = theme.spacing[3];
+  let x = 0;
+  const stages = names.map((name, n) => {
+    const w = Math.max((texts[n].width * size) / EM + around, h);
+    const stage = { name, x, w, text: texts[n] };
+    x += w + gap;
+    return stage;
+  });
+  return { w: x - gap, h, drop: ((widest("height") - widest("depth")) * size) / EM / 2, stages };
+}
+
+function arrow(id, start, tip, head, share) {
+  const base = [tip[0] - head, tip[1]];
+  const wing = [
+    [base[0], base[1] - head / 2],
+    [base[0], base[1] + head / 2],
+  ];
+  return [
+    {
+      id: `${id}:shaft`,
+      record: { ...stroke([start, base], false), role: "muted", progress: share },
+    },
+    {
+      id: `${id}:head`,
+      record: { kind: "fill", points: [tip, ...wing], role: "muted", opacity: share },
+    },
+  ];
+}
+
+const pipeline = {
+  attach: null,
+  measure(object, ctx) {
+    const laid = laidPipeline(object, ctx);
+    const texts = [ctx.theme.text.body];
+    if (laid === null) return { w: 0, h: 0, texts };
+    return { w: laid.w, h: laid.h, texts };
+  },
+  draw(object, ctx) {
+    const laid = laidPipeline(object, ctx);
+    if (laid === null) return failed(object);
+    const { box, theme } = ctx;
+    const name = object.name;
+    const scale = Math.min(box.w / laid.w, box.h / laid.h);
+    const left = box.x + (box.w - laid.w * scale) / 2;
+    const top = box.y + (box.h - laid.h * scale) / 2;
+    const h = laid.h * scale;
+    const size = theme.text.body * scale;
+    // dressed() scales each stroke's progress and each fill's opacity by the drawn dial, so each
+    // box's and arrow's share of the first-to-last reveal is divided by it here.
+    const drawn = ctx.values[`${name}.drawn`] ?? 1;
+    const pieces = 2 * laid.stages.length - 1;
+    const share = (n) => (drawn > 0 ? Math.min(Math.max(drawn * pieces - n, 0), 1) / drawn : 0);
+    const { now, next, fraction } = moment(`${name}.visited`, ctx);
+    const visited = new Set(now);
+    const records = [];
+    const glyphs = [];
+    const points = {};
+    const parts = [];
+    laid.stages.forEach((stage, n) => {
+      const at = { x: left + stage.x * scale, y: top, w: stage.w * scale, h };
+      const corner = Math.min(theme.spacing[0] * scale, at.w / 2, at.h / 2);
+      const outline = rounded(at.x, at.y, at.w, at.h, corner);
+      const own = share(2 * n);
+      const lit = visited.has(stage.name) ? 1 : next.includes(stage.name) ? fraction : 0;
+      records.push(
+        {
+          id: `${name}:fill:${stage.name}`,
+          record: { kind: "fill", points: outline, role: "muted", opacity: RESTING * own },
+        },
+        {
+          id: `${name}:visit:${stage.name}`,
+          record: { kind: "fill", points: outline, role: "accent", opacity: VISITED * lit * own },
+        },
+        {
+          id: `${name}:stage:${stage.name}`,
+          record: { ...stroke(outline, true), progress: own },
+        },
+      );
+      if (n > 0) {
+        const before = laid.stages[n - 1];
+        const start = [left + (before.x + before.w) * scale, top + h / 2];
+        const tip = [at.x, top + h / 2];
+        const head = Math.min(theme.spacing[1] * scale, (tip[0] - start[0]) / 2);
+        records.push(...arrow(`${name}:arrow:${n}`, start, tip, head, share(2 * n - 1)));
+      }
+      const { width, height } = stage.text;
+      const placed = {
+        x: at.x + (at.w - (width * size) / EM) / 2,
+        y: at.y + h / 2 + laid.drop * scale - (height * size) / EM,
+        size,
+        opacity: 1,
+      };
+      glyphs.push(...lettering(stage.text, `${name}:text`, glyphs.length, placed));
+      points[`${name}.${stage.name}`] = [at.x + at.w / 2, at.y + h / 2];
+      parts.push({ name: `${name}.${stage.name}`, kind: "node", box: at });
+    });
+    return empty({ records: [...records, ...glyphs], positions: { points }, parts });
+  },
+};
+
+export const SYSTEMS = { containers, flow, pipeline };
