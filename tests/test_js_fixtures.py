@@ -222,6 +222,7 @@ step 3: write m then pulse m
     "vector": 'ax = axes x -1..4 y -1..4\na = vector on ax to (3, 1) label "first column" color primary\nb = vector on ax to (1, 2) label "second column"\nstep 1: draw ax\nstep 2: draw a\nstep 3: draw b then highlight a',
     "prose": 'board side\nax = axes x 0..7 y -0.4..0.4 in stage\nf = plot "0.3*cos(2*x)" on ax color primary\nperiod = prose "one swing takes 3.14 s" in side\nstep 1: draw ax; draw f\nstep 2: write period over clause\nstep 3: highlight period',
     "bars": 'board side\nscores = bars items [(cat, 1.0), (box, 1.9)] range 0..2 label "attention scores" in stage\nsoft = math "w_i = \\frac{e^{s_i}}{\\sum_j e^{s_j}}" in side\nstep 1: draw scores\nstep 2: highlight scores; write soft',
+    "brace": 'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\ndx = dial 0.3 range 0.05..0.5 by 0.05\na = point on f at 2 label "a = 2"\np = point on f at "2 + dx"\nd = brace between (a, p) side below label "|x - 2| = {length}"\nstep 1: draw ax; draw f\nstep 2: pop a; pop p\nstep 3: draw d\nstep 4: ghost d then turn dx to 0.1\n',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -276,6 +277,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "vector": {"ends": {"a": [[0, 0], [3, 1]], "b": [[0, 0], [1, 2]]}},
     "prose": {"prose": "period", "glyphs": 18},
     "bars": {"parts": ["scores.cat", "scores.box"]},
+    "brace": {"spans": {"d": [2, 2.1]}, "labels": {"d": "|x - 2| = 0.1"}},
 }
 
 

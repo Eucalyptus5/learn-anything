@@ -918,6 +918,66 @@
       "card": "bars: a bar chart, one bar per named value, each rising from a zero baseline, such as the scores of two words, the counts behind a probability or the errors of a fit.\n\nSettings:\n- items (list, required): the bars from left to right, each a pair of a name and its height, such as [(cat, 1.0), (box, 1.9)]; 1 to 32 bars, each name once.\n- range (span): the value scale, such as 0..2. It includes 0 and every height; without it the scale runs from 0 to the furthest bar.\n- label (text): a caption for the chart.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw raises its bars from the baseline, highlight brightens it.",
       "example": "scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2 label \"attention scores\"",
       "approved": false
+    },
+    "brace": {
+      "kind": "brace",
+      "family": "attached",
+      "summary": "a curly brace marking the gap between two points, with its length as a label",
+      "value": null,
+      "settings": [
+        {
+          "key": "between",
+          "type": "tuple",
+          "kinds": [
+            "point"
+          ],
+          "required": true
+        },
+        {
+          "key": "side",
+          "type": "side"
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "color",
+          "type": "role"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "ghost",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": "between",
+      "major": false,
+      "live_drawable": false,
+      "card": "brace: a curly brace marking the gap between two points, with its length as a label. It follows the points when they move, so it can never drift.\n\nSettings:\n- between (tuple of two points, required): the two points it spans, such as (a, p), both on plots of one axes.\n- side (side): the side it bows out on; below or above spans the horizontal gap, left or right the vertical gap. Below when left out.\n- label (text): a short label written beside the brace; {length} shows the gap it spans.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches between two points on one axes.\nMotions: draw strokes it in, highlight brightens it, ghost leaves a faded copy.",
+      "example": "d = brace between (a, p) side below label \"|x - 2| = {length}\"",
+      "approved": false
     }
   },
   "motions": {

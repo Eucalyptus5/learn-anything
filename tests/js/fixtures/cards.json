@@ -6,6 +6,9 @@
   "bars": {
    "attach": null
   },
+  "brace": {
+   "attach": "between"
+  },
   "containers": {
    "attach": null
   },
@@ -67,7 +70,8 @@
     "flow",
     "custom",
     "vector",
-    "bars"
+    "bars",
+    "brace"
    ],
    "extra": "none"
   },
@@ -81,7 +85,8 @@
    "applies": [
     "point",
     "plot",
-    "tangent"
+    "tangent",
+    "brace"
    ],
    "extra": "none"
   },
@@ -99,7 +104,8 @@
     "flow",
     "vector",
     "prose",
-    "bars"
+    "bars",
+    "brace"
    ],
    "extra": "none"
   },

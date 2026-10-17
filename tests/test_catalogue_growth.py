@@ -296,6 +296,67 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "brace": Grown(
+        role="block",
+        examples=(
+            'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\ndx = dial 0.3 range 0.05..0.5 by 0.05\na = point on f at 2 label "a = 2"\np = point on f at "2 + dx"\nd = brace between (a, p) side below label "|x - 2| = {length}"\nstep 1: draw ax; draw f\nstep 2: pop a; pop p\nstep 3: draw d\nstep 4: ghost d then turn dx to 0.1\n',
+            'ax = axes x 0..4 y 0..5\nf = plot "x^2 / 2 + 1" on ax label "f(x)"\na = point on f at 2\nb = point on f at 2.5\nh = brace between (a, b) side above label "h = {length}" color accent\nstep 1: draw ax; draw f\nstep 2: pop a; pop b then draw h\n',
+            'ax = axes x -2..2 y -1..4\nF = plot "x^2 / 2 + 1" on ax label "F(x) + 1"\nG = plot "x^2 / 2" on ax label "F(x)"\np = point on F at 1\nq = point on G at 1\nc = brace between (q, p) side left label "gap {length}"\nstep 1: draw ax; draw F\nstep 2: draw G\nstep 3: pop p; pop q then draw c\n',
+            'ax = axes x -2..2 y -2..2\nf = plot "sin(x)" on ax label "sin(x)"\ng = plot "x" on ax label "x"\np = point on f at 1\nq = point on g at 1\ngap = brace between (p, q) side right label "gap {length}"\nstep 1: draw ax; draw f\nstep 2: draw g\nstep 3: pop p; pop q\nstep 4: draw gap then highlight gap\n',
+        ),
+        broken=(
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 2\nd = brace between (a, p) side below\np = point on f at 2.3\nstep 1: draw d\n',
+                "p is not declared; declare it before this line",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 2\np = point on f at 2.3\nd = brace between (a, f)\nstep 1: draw d\n',
+                "between takes a point; f is of kind plot",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 2\np = point on f at 2.3\nd = brace on f\nstep 1: draw d\n',
+                "on is not a setting of brace; its settings are between, side, label, color",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 2\np = point on f at 2.3\nd = brace side below\nstep 1: draw d\n',
+                "brace needs the setting between",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 2\np = point on f at 2.3\nd = brace between a\nstep 1: draw d\n',
+                "between takes a tuple such as (a, b)",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 2\np = point on f at 2.3\nd = brace between (2, 2.3)\nstep 1: draw d\n',
+                "between takes two points, such as (a, b); 2 is not a name",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 2\np = point on f at 2.3\nq = point on f at 3\nd = brace between (a, p, q)\nstep 1: draw d\n',
+                "between holds 3 items; a brace spans exactly two points",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 2\np = point on f at 2.3\nd = brace between (a, a)\nstep 1: draw d\n',
+                "between takes two different points; a is named twice",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\nbx = axes x 0..4 y 0..5 below ax\ng = plot "x" on bx\na = point on f at 2\nq = point on g at 2\nd = brace between (a, q)\nstep 1: draw d\n',
+                "between takes two points on one axes; a is on ax and q is on bx",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 2\np = point on f at 2.3\nd = brace between (a, p) side up\nstep 1: draw d\n',
+                "side takes one of left, right, above, below",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 2\np = point on f at 2.3\nd = brace between (a, p) label "gap {slope}"\nstep 1: draw d\n',
+                "the label of d shows {slope}; in braces write length or a free dial's name",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 2\np = point on f at 2.3\nd = brace between (a, p)\nstep 1: pop d\n',
+                "pop applies to point; d is of kind brace",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight", "ghost"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

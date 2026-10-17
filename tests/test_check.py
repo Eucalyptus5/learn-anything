@@ -924,3 +924,19 @@ def test_a_live_dial_read_by_a_shown_prose_line_moves_something() -> None:
     assert "unused_live" not in codes
     codes = [p.code for p in prose_scene("step size", " live")[1]]
     assert "unused_live" in codes
+
+
+def test_brace_stays_within_the_work_caps() -> None:
+    def text(spanned: list[str]) -> str:
+        return (
+            f"{BASE}a = point on f at 1\nb = point on f at 2\n"
+            f"d = brace between ({', '.join(spanned)})\nstep 1: draw ax; draw f; draw d"
+        )
+
+    assert drafted(text(["a", "b"])) == []
+    assert drafted(text(["a", "b", "nowhere"])) == [
+        ("over_cap", "between holds 3 items; a brace spans exactly two points")
+    ]
+    past = drafted(text([f"q{n}" for n in range(THEME.caps.list_length + 1)]))
+    assert [code for code, _ in past] == ["over_cap"]
+    assert "a brace spans" not in past[0][1]

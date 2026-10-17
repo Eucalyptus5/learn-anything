@@ -527,6 +527,8 @@ def _readouts(kind: str | None, owner: str, settings: dict[str, CheckedValue]) -
         return {"rate": owner}
     if kind == "containers":
         return {"level": owner, "capacity": owner}
+    if kind == "brace":
+        return {"length": owner}
     return {}
 
 
@@ -693,6 +695,60 @@ def _bars(
     ]
 
 
+def _axes_name(name: str, known: _Known) -> str | None:
+    seen = known.objects.get(name)
+    while seen is not None and seen.kind != "axes":
+        on = seen.settings.get("on")
+        seen = known.objects.get(on.name) if isinstance(on, Ref) else None
+    return seen.name if seen is not None else None
+
+
+def _brace(
+    declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
+) -> list[Problem]:
+    place = (declaration.line, declaration.column)
+    items = checked["between"].items
+    kinds = next(spec.kinds for spec in card.settings if spec.key == "between")
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, card.example)]
+
+    if len(items) != 2:
+        return refused(
+            "over_cap", f"between holds {len(items)} items; a brace spans exactly two points"
+        )
+    for item in items:
+        if not isinstance(item, Ref) or item.index is not None:
+            if isinstance(item, Number):
+                shown = f"{item.value:g}"
+            elif isinstance(item, Ref):
+                shown = f"{item.name}[{item.index}]"
+            else:
+                shown = f"a {item.kind}"
+            return refused(
+                "setting_type", f"between takes two points, such as (a, b); {shown} is not a name"
+            )
+        found = known.kinds.get(item.name)
+        if found is None:
+            return refused(
+                "unknown_name", f"{item.name} is not declared; declare it before this line"
+            )
+        if found not in kinds:
+            message = f"between takes a {' or '.join(kinds)}; {item.name} is of kind {found}"
+            return refused("wrong_kind", message)
+    first, second = (item.name for item in items)
+    if first == second:
+        return refused("wrong_kind", f"between takes two different points; {first} is named twice")
+    axes = [_axes_name(name, known) for name in (first, second)]
+    if axes[0] != axes[1]:
+        message = (
+            f"between takes two points on one axes; {first} is on {axes[0]} "
+            f"and {second} is on {axes[1]}"
+        )
+        return refused("wrong_kind", message)
+    return []
+
+
 def _placement(
     declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
 ) -> list[Problem]:
@@ -704,6 +760,8 @@ def _placement(
         return _touching(declaration, checked, known, card.example)
     if declaration.kind == "bars":
         return _bars(declaration, checked, card.example)
+    if declaration.kind == "brace":
+        return _brace(declaration, card, checked, known)
     return []
 
 

@@ -516,6 +516,18 @@ def test_a_vector_label_inside_its_axes_is_not_read() -> None:
     assert label_block_problems(scene_of(text, DRAFTS), [sample]) == []
 
 
+def test_a_brace_label_reads_through_its_first_point_to_the_axes() -> None:
+    scene = scene_of(
+        GEO.replace(
+            "t = tangent of f at p", "q = point on f at 2\nd = brace between (p, q)"
+        ).replace("sweep t", "pop q; draw d"),
+        DRAFTS,
+    )
+    shown = {"ax": AX, "f": F, "p": P, "q": P, "d": ("brace", "stage", box(940, 600, 120, 20))}
+    over = [label("d", "gap", box(960, 640, 60, 30))]
+    assert label_block_problems(scene, [end(labels=over, shown=shown)]) == []
+
+
 def test_an_unseen_block_and_an_unsettled_sample_are_not_read() -> None:
     scene = scene_of(STACKED, CATALOGUE)
     shown = {name: each for name, each in STACKED_SHOWN.items() if name != "ord"}

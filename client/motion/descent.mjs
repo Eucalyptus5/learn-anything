@@ -275,6 +275,67 @@ const vector = {
   },
 };
 
+const BOWS = { below: [0, 1], above: [0, -1], left: [-1, 0], right: [1, 0] };
+const BEND = 6;
+
+function bend(from, control, to) {
+  return Array.from({ length: BEND }, (_, i) => {
+    const t = (i + 1) / BEND;
+    return [0, 1].map(
+      (axis) => (1 - t) ** 2 * from[axis] + 2 * (1 - t) * t * control[axis] + t ** 2 * to[axis],
+    );
+  });
+}
+
+function curly(start, end, out, depth) {
+  const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
+  const along = [(end[0] - start[0]) / length, (end[1] - start[1]) / length];
+  const r = Math.min(depth / 2, length / 4);
+  const at = (s, h) => [0, 1].map((axis) => start[axis] + along[axis] * s + out[axis] * h);
+  const half = length / 2;
+  return [
+    at(0, 0),
+    ...bend(at(0, 0), at(0, r), at(r, r)),
+    at(half - r, r),
+    ...bend(at(half - r, r), at(half, r), at(half, 2 * r)),
+    ...bend(at(half, 2 * r), at(half, r), at(half + r, r)),
+    at(length - r, r),
+    ...bend(at(length - r, r), at(length, r), at(length, 0)),
+  ];
+}
+
+const brace = {
+  attach: "between",
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw(object, ctx) {
+    const ends = object.settings.between.items.map((item) =>
+      placement(ctx.objects.get(item.name), ctx),
+    );
+    if (ends.includes(null)) return failed(object);
+    const side = Object.hasOwn(object.settings, "side") ? object.settings.side.name : "below";
+    const out = BOWS[side];
+    const across = out[0] === 0 ? 0 : 1;
+    const length = Math.abs(ends[0].at[across] - ends[1].at[across]);
+    const dials = { [`${object.name}.length`]: length };
+    const [a, b] = ends.map(({ frame, at }) => stage(frame, at));
+    const [gap, depth] = ctx.theme.spacing;
+    const levels = [a[1 - across], b[1 - across]];
+    const level = out[1 - across] < 0 ? Math.min(...levels) - gap : Math.max(...levels) + gap;
+    const [start, end] = [a, b]
+      .map((point) => (across === 0 ? [point[0], level] : [level, point[1]]))
+      .sort((p, q) => p[across] - q[across]);
+    if (end[across] - start[across] === 0) return empty({ dials });
+    const points = curly(start, end, out, depth);
+    return empty({
+      records: [
+        { id: `${object.name}:brace`, record: stroke(points, "regular", role(object, "primary")) },
+      ],
+      positions: { curves: { [object.name]: points } },
+      dials,
+    });
+  },
+};
+
 const label = {
   attach: "on",
   measure: () => ({ w: 0, h: 0, texts: [] }),
@@ -326,4 +387,15 @@ const math = {
   },
 };
 
-export const DESCENT = { axes, plot, point, tangent, vector, label, iterate, dial, math };
+export const DESCENT = {
+  axes,
+  plot,
+  point,
+  tangent,
+  vector,
+  brace,
+  label,
+  iterate,
+  dial,
+  math,
+};

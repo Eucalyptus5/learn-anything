@@ -17,6 +17,7 @@ from tutor.motion.schema import (
     Ref,
     SceneData,
     SceneObject,
+    Seq,
     Text,
 )
 from tutor.motion.theme import THEME, Theme
@@ -26,7 +27,14 @@ _CENT = Decimal("0.01")
 # report.mjs rounds a dial to 3 decimals; the page renders a label from the unrounded value.
 _ROUNDED = 0.0005
 _COVERED = ("point", "tangent", "flow", "containers")
-_ATTACH = {"point": "on", "tangent": "of", "plot": "on", "label": "on", "vector": "on"}
+_ATTACH = {
+    "point": "on",
+    "tangent": "of",
+    "plot": "on",
+    "label": "on",
+    "vector": "on",
+    "brace": "between",
+}
 # The atomic group keeps a number whole, so 12x or 1.28x never states 1 or 1.2.
 _STATED = re.compile(r"(?<![\w^{.\u2212-])[-\u2212]?(?>\d+(?:\.\d+)?)(?![^\W\d])")
 
@@ -404,6 +412,8 @@ def _chain(objects: dict[str, SceneObject], name: str) -> set[str]:
     scene_object = objects.get(name)
     while scene_object is not None and scene_object.kind in _ATTACH:
         ref = scene_object.settings.get(_ATTACH[scene_object.kind])
+        if isinstance(ref, Seq):
+            ref = ref.items[0]
         if not isinstance(ref, Ref):
             break
         through.add(ref.name)

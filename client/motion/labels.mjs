@@ -23,7 +23,14 @@ export const TITLES = { graph: "muted" };
 const AT_TIP = new Set(["vector"]);
 
 const AWAY = { right: [1, 0], left: [-1, 0], above: [0, -1], below: [0, 1], title: [0, -1] };
-const ATTACH = { point: "on", tangent: "of", plot: "on", label: "on", vector: "on" };
+const ATTACH = {
+  point: "on",
+  tangent: "of",
+  plot: "on",
+  label: "on",
+  vector: "on",
+  brace: "between",
+};
 
 function printed(value) {
   if (typeof value !== "number" || !Number.isFinite(value)) return "?";
@@ -48,7 +55,10 @@ export function readings(objects, computed) {
 }
 
 function named(object, key) {
-  return Object.hasOwn(object.settings, key) ? object.settings[key].name : null;
+  if (!Object.hasOwn(object.settings, key)) return null;
+  const value = object.settings[key];
+  const first = value.kind === "tuple" ? value.items[0] : value;
+  return first.kind === "ref" ? first.name : null;
 }
 
 function centre(box) {
@@ -135,13 +145,14 @@ export function labelInputs({ scene, live, values, computed, layout, positions, 
     const shaft = AT_TIP.has(kind) ? positions.segments[owner] : undefined;
     const tip = shaft === undefined ? null : shaft.at(-1);
     const titled = !marked && Object.hasOwn(TITLES, kind);
+    const sided = named(byName.get(owner), "side");
     items.push({
       owner,
       text,
       ...measured,
       anchor: laid.get(owner).box,
       beside: tip === null ? null : { x: tip[0], y: tip[1], w: 0, h: 0 },
-      side: titled ? "title" : (PREFERRED_SIDE[kind] ?? "below"),
+      side: titled ? "title" : (sided ?? PREFERRED_SIDE[kind] ?? "below"),
       hang: flowHang(byName.get(owner)),
       through: titled ? [owner] : chain(byName, owner),
       bound: regions.get(laid.get(owner).region),

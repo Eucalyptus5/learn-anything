@@ -14,6 +14,7 @@ export const APPLIES = {
     "custom",
     "vector",
     "bars",
+    "brace",
   ],
   write: ["math", "label", "prose"],
   pop: ["point"],
@@ -31,6 +32,7 @@ export const APPLIES = {
     "vector",
     "prose",
     "bars",
+    "brace",
   ],
   pulse: ["point", "label", "math", "prose"],
   walk: ["dial"],
@@ -39,7 +41,7 @@ export const APPLIES = {
   enqueue: ["queue"],
   dequeue: ["queue"],
   zoom: ["graph", "containers"],
-  ghost: ["point", "plot", "tangent"],
+  ghost: ["point", "plot", "tangent", "brace"],
 };
 
 export const EXTRA = {
