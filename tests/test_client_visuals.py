@@ -139,6 +139,26 @@ def test_captions_and_transcript_use_text_content_only() -> None:
             assert not sink.search(handler[1]), (kind, sink.pattern)
 
 
+def test_the_page_reads_say_lines_only_to_validate_them() -> None:
+    access = r"[\w)\]?]\.say\b"
+    touch = re.compile(rf"""{access}|"say"|'say'|\{{[^}}]*\bsay\b[^}}]*\}}""")
+    touched = {
+        path.name: {line.strip() for line in path.read_text().splitlines() if touch.search(line)}
+        for path in (CLIENT, VISUALS)
+    }
+    assert touched == {
+        "visuals.js": {
+            '"lesson.scene": ["type", "seq", "scene_id", "version", "data", "say"],',
+            'if (!sayList(payload.say)) return reject("bad say");',
+        },
+        "client.js": {
+            'const say = document.getElementById("say");',
+            'sendJson({ type: "say", text });',
+        },
+    }
+    assert not re.search(access, CLIENT.read_text())
+
+
 def test_history_entries_are_rebuilt_from_stored_payloads() -> None:
     visuals = VISUALS.read_text()
     assert "history.push(" in visuals

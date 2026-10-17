@@ -7041,6 +7041,39 @@ async def test_a_built_scene_goes_to_the_page_as_lesson_scene_data() -> None:
     assert (first.previous, first.error, first.settings) == (None, "", BUILDER)
 
 
+async def test_say_lines_are_never_spoken_or_captioned() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    reasoning = queue_reasoning(log, speaker, [])
+    marked = built_scene("ratio", say=["SAYLINE one", "SAYLINE two", "SAYLINE three"])
+    build = FakeBuild(log, results={"ratio": [marked]})
+    stop = asyncio.Event()
+    loop = split_loop(log, ScriptedSource([stop]), speaker, reasoning, page, build=build)
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(page.seen("lesson.scene", 1), HANG_GUARD_S)
+    await opening_done(page)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    (scene,) = sent(log, "lesson.scene")
+    assert scene["say"] == marked.say
+    spoken = spoken_texts(speaker)
+    assert said("ratio", 1)[0] in spoken
+    assert not [text for text in spoken if "SAYLINE" in text]
+    shown = sent(log, "caption") + sent(log, "transcript")
+    assert shown
+    assert not [payload for payload in shown if "SAYLINE" in json.dumps(payload)]
+    others = [
+        payload
+        for name, payload in log
+        if name == "send_json" and payload is not scene and "SAYLINE" in json.dumps(payload)
+    ]
+    assert others == []
+
+
 async def test_the_next_build_receives_the_previous_planned_scene() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
