@@ -318,8 +318,7 @@ const queue = {
 };
 
 function written(item) {
-  if (item.kind === "number") return String(item.value);
-  return item.kind === "text" ? item.text : item.name;
+  return item.kind === "number" ? String(item.value) : item.name;
 }
 
 function typeset(items, ctx) {
