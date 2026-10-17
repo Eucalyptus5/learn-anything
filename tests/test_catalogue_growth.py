@@ -90,7 +90,7 @@ GROWN: dict[str, Grown] = {
     "point_on": Grown(
         role="block",
         examples=(
-            'ax = axes x 0..1.6 y 0..0.2 label "loss against one weight"\np = point on ax at "(0.8, 0.04)" label "w2 = {x}, L = {y}" color accent\nstep 1: draw ax\nstep 2: pop p\nstep 3: pulse p',
+            'ax = axes x 0..1.6 y 0..0.2 label "loss against one weight"\np = point on ax at "(0.8, 0.04)" label "w2 = {x}, L = {y}" color accent\nstep 1: draw ax\nstep 2: pop p then pulse p',
             'ax = axes x 0..4 y 0..3\np = point on ax at "(0, 0)" label "({x}, {y})"\nstep 1: draw ax\nstep 2: pop p',
             'ax = axes x 0..4 y 0..3\np = point on ax at "(4, 3)" label "({x}, {y})"\nstep 1: draw ax\nstep 2: pop p',
         ),

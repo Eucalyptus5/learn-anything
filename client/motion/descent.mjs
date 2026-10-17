@@ -164,7 +164,7 @@ function onCurve(plotted, x, ctx) {
 
 function pair(tree, env, ctx) {
   const value = ctx.evaluate(tree, env, new ctx.Budget(ctx.theme.caps.work));
-  return Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) ? value : null;
+  return Array.isArray(value) && value.length === 2 ? value : null;
 }
 
 function placement(object, ctx) {

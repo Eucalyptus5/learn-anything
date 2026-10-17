@@ -93,6 +93,7 @@ export function createCheck({ compiled, objects, theme, evaluate, layout, note =
     point(object, env) {
       if (objects[object.settings.on.name].kind === "axes") {
         const at = evaluate(object.settings.at.tree, env, new Budget(caps.work));
+        if (Object.hasOwn(at, "error")) return at.error;
         return Array.isArray(at) && at.length === 2 ? null : "type";
       }
       const x = number(object.settings.at.tree, env);

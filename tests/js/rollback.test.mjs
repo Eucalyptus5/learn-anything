@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 
 import { BLOCKS } from "../../client/motion/blocks.mjs";
 import { createCheck } from "../../client/motion/check.mjs";
+import { evaluate } from "../../client/motion/evaluate.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
@@ -339,4 +340,39 @@ test("the runtime emits exactly one checkpoint per settle", () => {
   assert.equal(shown, presents(surface));
   assert.equal(checkpoint.step, 1);
   assert.deepEqual(checkpoint.dials, FIXTURES.dials.scene.snapshots[1]);
+});
+
+test("a point on axes is checked as a pair and fails with its evaluator's own code", () => {
+  const num = (value) => ({ kind: "num", value });
+  const pair = (...items) => ({ kind: "tuple", items });
+  const span = { kind: "span", low: 0, high: 4 };
+  const ax = { kind: "axes", name: "ax", settings: { x: span, y: span } };
+  function judged(tree) {
+    const on = { kind: "ref", name: "ax", index: null };
+    const at = { kind: "expr", params: [], tree };
+    const q = { kind: "point", name: "q", settings: { on, at } };
+    const notes = [];
+    const check = createCheck({
+      compiled: { dials: {} },
+      objects: { ax, q },
+      theme: THEME,
+      evaluate,
+      layout: () => null,
+      note: (line) => notes.push(line),
+    });
+    return { reason: check({}, { op: "frame" }), notes };
+  }
+  assert.deepEqual(judged(pair(num(1), num(2))), { reason: null, notes: [] });
+  const division = { kind: "binary", left: num(1), op: "/", right: num(0) };
+  const cases = [
+    [num(1.5), "type"],
+    [pair(num(1), num(2), num(3)), "type"],
+    [pair(division, num(2)), "domain"],
+    [pair({ kind: "name", id: "w" }, num(2)), "name"],
+  ];
+  for (const [tree, kind] of cases) {
+    const { reason, notes } = judged(tree);
+    assert.equal(reason, "runtime");
+    assert.deepEqual(notes, [`runtime: q fails (${kind}) at the joint dial values`]);
+  }
 });

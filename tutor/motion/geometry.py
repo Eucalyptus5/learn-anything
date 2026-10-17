@@ -95,10 +95,8 @@ def _placed(
         and on.name in objects
         and objects[on.name].kind == "axes"
     ):
-        pair = evaluate(at.tree, env, Budget(theme.caps.work))
-        if not isinstance(pair, list) or len(pair) != 2:
-            raise EvalError("type")
-        return pair[0], pair[1]
+        x, y = evaluate(at.tree, env, Budget(theme.caps.work))
+        return x, y
     if plot is None or not isinstance(at, ExprValue):
         return None
     x = _number(at, env, theme)

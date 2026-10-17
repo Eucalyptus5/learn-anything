@@ -397,3 +397,72 @@ test("every surface id names an object, a part and at most an index", () => {
     assert.ok(parts.every((part) => part !== ""), id);
   }
 });
+
+function pair(...items) {
+  return { kind: "tuple", items };
+}
+
+function num(value) {
+  return { kind: "num", value };
+}
+
+function withAxesPoint(tree) {
+  const scene = structuredClone(DESCENT.scene);
+  scene.objects.push({
+    ...structuredClone(OBJECTS.p),
+    name: "q",
+    props: ["q.opacity", "q.highlight", "q.ghost"],
+    settings: {
+      on: { index: null, kind: "ref", name: "ax" },
+      at: { kind: "expr", params: [], tree },
+    },
+  });
+  for (const prop of ["opacity", "highlight", "ghost"]) {
+    const [name, value] = [`q.${prop}`, prop === "opacity" ? 1 : 0];
+    scene.dials.push({ by: null, high: 1, live: false, low: 0, name, owner: "q", value });
+  }
+  return scene;
+}
+
+test("a point on axes draws its dot at its pair in their frame and publishes x and y", () => {
+  const { clock, surface, runtime } = mount(withAxesPoint(pair(num(1.5), num(4))));
+  const report = shown(runtime, clock, 3);
+  const frame = report.positions.axes.ax;
+  const at = report.positions.points.q;
+  const [x, y] = units(frame, at);
+  assert.ok(Math.abs(x - 1.5) <= ROUNDED && Math.abs(y - 4) <= ROUNDED, `${x}, ${y}`);
+  const [dx, dy] = surface.records.get("q:dot").at;
+  assert.ok(Math.abs(dx - at[0]) <= ROUNDED && Math.abs(dy - at[1]) <= ROUNDED, `${dx}, ${dy}`);
+  assert.equal(report.dials["q.x"], 1.5);
+  assert.equal(report.dials["q.y"], 4);
+});
+
+test("a point on a plot still sits on its curve beside a point on axes", () => {
+  const { clock, runtime } = mount(withAxesPoint(pair(num(1.5), num(4))));
+  const report = shown(runtime, clock, 3);
+  const [x] = lists(0.1);
+  const [px, py] = units(report.positions.axes.ax, report.positions.points.p);
+  assert.ok(Math.abs(px - x) <= ROUNDED && Math.abs(py - f(x)) <= ROUNDED, `${px}, ${py}`);
+  assert.ok(Math.abs(report.dials["p.x"] - x) <= ROUNDED);
+  assert.ok(Math.abs(report.dials["p.y"] - f(x)) <= ROUNDED);
+});
+
+test("a point on axes whose at is not a pair draws the failed placeholder", () => {
+  // The check's own rule would refuse these first; only its layout runs, so the draw is reached.
+  const unchecked = ({ layout }) => layout;
+  const division = { kind: "binary", left: num(1), op: "/", right: num(0) };
+  for (const tree of [num(1.5), pair(num(1), num(2), num(3)), pair(division, num(2))]) {
+    const runtime = createRuntime({
+      surface: recordingSurface(),
+      clock: manualClock(FRAME),
+      typeset: TYPESET,
+      theme: THEME,
+      labels: createLabelSolver({ theme: THEME }),
+      libs: LIBS,
+      checker: unchecked,
+    });
+    const loaded = runtime.load({ scene_id: "descent", version: 1, data: withAxesPoint(tree) });
+    assert.equal(loaded.outcome, "failed", JSON.stringify(tree));
+    assert.equal(loaded.report.failed, "runtime: q could not be evaluated");
+  }
+});

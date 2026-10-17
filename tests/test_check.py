@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.motion_fakes import BFS, CARDS, DESCENT, DOT, FACTS, block, spec
+from tests.motion_fakes import BFS, CARDS, DESCENT, DOT, FACTS, block, prop, spec
 from tests.test_catalogue_growth import DRAFTS, GROWN
 from tutor.motion.catalogue import CATALOGUE, Catalogue, load_catalogue
 from tutor.motion.check import (
@@ -15,7 +15,7 @@ from tutor.motion.check import (
     quick_check,
     source_problems,
 )
-from tutor.motion.expr import names
+from tutor.motion.expr import names, parse_expr, size
 from tutor.motion.language import LineError, parse_script, parse_tag
 from tutor.motion.schema import (
     BoundRef,
@@ -737,16 +737,42 @@ def test_vector_stays_within_the_work_caps() -> None:
     assert [code for code, _ in past] == ["over_cap"]
 
 
-SHIPPED_POINT = DRAFTS.blocks["point"]
-AXES_POINT = SHIPPED_POINT.model_copy(
-    update={
-        "settings": [
-            SHIPPED_POINT.settings[0].model_copy(update={"kinds": ["plot", "axes"]}),
-            *SHIPPED_POINT.settings[1:],
-        ]
-    }
+AXES_POINT = block(
+    "point",
+    "attached",
+    'p = point on f at 0.75 label "x = 0.75, sin(x) = 0.68"',
+    summary="a dot on a plot at an x, or on axes at an (x, y) pair",
+    settings=[
+        spec("on", "ref", kinds=["plot", "axes"], required=True),
+        spec("at", "expr", required=True, dial=True),
+        spec("label", "text"),
+        spec("color", "role"),
+    ],
+    props=[*DOT, prop("ghost", 0.0)],
+    attach="on",
+    live_drawable=True,
+    card=(
+        "point: a dot on a plot at a chosen x, so it can never drift off its curve, or on axes at "
+        "a chosen pair (x, y), so it can never leave them.\n\nSettings:\n"
+        "- on (ref to plot or axes, required): the plot or the axes it sits on.\n"
+        "- at (expr, required): on a plot, its x position: a number, a dial, or one entry of a "
+        "list such as xs[k]; on axes, its position as a pair in double quotes, such as "
+        '"(0.8, 0.04)" or "(t, 2)", inside the ranges of the axes.\n'
+        "- label (text): a short label written beside the dot; {x} and {y} show where it is.\n"
+        "- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\n"
+        "Attaches on a plot or on axes. A tangent can be drawn at a point on a plot.\n"
+        "Motions: pop brings it in, highlight and pulse draw the eye, ghost leaves a faded copy "
+        "where it stands."
+    ),
 )
 WITH_AXES_POINT = DRAFTS.model_copy(update={"blocks": {**DRAFTS.blocks, "point": AXES_POINT}})
+
+
+def test_the_axes_point_card_changes_only_what_it_adds() -> None:
+    shipped = CATALOGUE.blocks["point"]
+    kept = {"summary": shipped.summary, "settings": shipped.settings, "card": shipped.card}
+    assert AXES_POINT.model_copy(update=kept) == shipped
+    assert AXES_POINT.settings[1:] == shipped.settings[1:]
 
 
 @pytest.mark.parametrize("text", GROWN["point_on"].examples)
@@ -788,6 +814,10 @@ def test_point_on_stays_within_the_work_caps() -> None:
     assert drafted(text("(9, 9, 9)"), WITH_AXES_POINT) == [
         ("setting_type", 'p sits on axes, so at takes a pair such as "(1, 2)"')
     ]
-    terms = THEME.caps.expr_nodes // 8 + 1
-    long = "(" + "+".join(["(1+1+1+1+1+1+1+1)"] * terms) + ", 9)"
-    assert [code for code, _ in drafted(text(long), WITH_AXES_POINT)] == ["over_cap"]
+    ones = "*".join(["1"] * 8)
+    first = "*".join([f"({ones})"] * 9)
+    full, past = f"({first}, abs({ones}))", f"({first}, {ones}*1)"
+    assert size(parse_expr(full)) == THEME.caps.expr_nodes
+    assert size(parse_expr(past)) == THEME.caps.expr_nodes + 1
+    assert drafted(text(full), WITH_AXES_POINT) == []
+    assert [code for code, _ in drafted(text(past), WITH_AXES_POINT)] == ["over_cap"]
