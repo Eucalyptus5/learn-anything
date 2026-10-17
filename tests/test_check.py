@@ -867,3 +867,45 @@ def test_a_live_point_on_axes_reads_the_iterates_it_needs_at_the_live_values() -
     whose = "p's at puts it outside ax, whose x runs 0..4 and y 0..3"
     assert drawn("(1, ys[k])", 2) == ("outside", whose)
     assert drawn("(xs[k], 1/(k - 1))", 1) == ("domain", "p's at leaves its domain")
+
+
+PROSE = """board side
+lr = dial 0.3 range 0.05..0.9 by 0.05{live}
+m = math "x_{{k+1}} = x_k - \\alpha g" in side
+stride = prose "{text}" beside m
+step 1: write m
+step 2: write stride; turn lr to 0.5
+"""
+
+
+def prose_scene(text: str, live: str = "") -> tuple[SceneData | None, list[Problem]]:
+    return compiled(PROSE.format(text=text, live=live), DRAFTS)
+
+
+def test_a_prose_slot_reads_a_free_dial() -> None:
+    scene, problems = prose_scene("step size {lr}")
+    assert scene is not None, problems
+    value = next(o.settings["value"] for o in scene.objects if o.name == "stride")
+    assert isinstance(value, LiveText)
+    assert value.parts == ["step size ", Readout(name="lr", owner=None)]
+    plain = prose_scene("step size x_{1}")[0]
+    assert plain is not None
+    value = next(o.settings["value"] for o in plain.objects if o.name == "stride")
+    assert isinstance(value, Text)
+
+
+def test_a_prose_slot_names_only_a_free_dial() -> None:
+    problems = [p for p in prose_scene("at {x} and {m}")[1] if p.code == "label_slot"]
+    assert [p.message for p in problems] == [
+        "the label of stride shows {x}; in braces write a free dial's name",
+        "the label of stride shows {m}; in braces write a free dial's name",
+    ]
+    [problem] = [p for p in prose_scene("{lr}{lr}{lr}{lr}{lr}")[1] if p.code == "label_slot"]
+    assert problem.message == "the label of stride shows 5 values; a label shows at most 4"
+
+
+def test_a_live_dial_read_by_a_shown_prose_line_moves_something() -> None:
+    codes = [p.code for p in prose_scene("step size {lr}", " live")[1]]
+    assert "unused_live" not in codes
+    codes = [p.code for p in prose_scene("step size", " live")[1]]
+    assert "unused_live" in codes

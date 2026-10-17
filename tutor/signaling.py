@@ -48,6 +48,7 @@ MOTION_MODULES: tuple[str, ...] = (
     "table.mjs",
     "piece.mjs",
     "look.mjs",
+    "text.mjs",
 )
 CORS = {"Access-Control-Allow-Origin": "*"}
 NO_CACHE = {"Cache-Control": "no-cache"}

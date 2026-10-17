@@ -213,7 +213,8 @@ export function createRuntime({
 
   // Attached objects take their boxes from what they drew at this frame, and labels are solved or
   // mixed against those boxes, so a label follows its subject rather than the subject's endpoints.
-  // Label text is rendered at the endpoint the labels were solved at, which mid-motion is the end.
+  // Label text is rendered at the endpoint the labels were solved at, which mid-motion is the end,
+  // and a prose line's slots read the same endpoint through the kit's ends.
   function composed(scene, values, live, layout, lettered, at = null) {
     const data = scene === null ? BLANK : scene.data;
     const objects = [...data.objects, ...additions(live)];
@@ -225,7 +226,7 @@ export function createRuntime({
       boxes: layout.objects.map((object) => [object.name, object.box]),
       ghosts: scene === null ? {} : scene.ghosts,
       custom: data.custom ?? [],
-      kit,
+      kit: at === null ? kit : { ...kit, ends: at.values },
       blocks,
     });
     if (Object.hasOwn(drawn, "error")) return crashed(drawn.error);
@@ -444,7 +445,8 @@ export function createRuntime({
     if (objects.some(untabled)) return dropped("invalid");
     const typed = objects.flatMap((object) => {
       if (object.kind === "math") return [glyphs.get(object.settings.value.tree)];
-      const text = object.kind === "label" ? object.settings.value : object.settings.label;
+      const valued = object.kind === "label" || object.kind === "prose";
+      const text = valued ? object.settings.value : object.settings.label;
       return text === undefined ? [] : [glyphs.get({ label: rendered(text, {}, {}) })];
     });
     if (typed.some((each) => Object.hasOwn(each, "error"))) return dropped("invalid");

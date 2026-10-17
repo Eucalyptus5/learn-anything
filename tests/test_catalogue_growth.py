@@ -152,6 +152,71 @@ GROWN: dict[str, Grown] = {
         extends="point",
         applies=(),
     ),
+    "prose": Grown(
+        role="block",
+        examples=(
+            'board side\nax = axes x 0..7 y -0.4..0.4 in stage\nf = plot "0.3*cos(2*x)" on ax color primary\nperiod = prose "one swing takes 3.14 s" in side\nstep 1: draw ax; draw f\nstep 2: write period over clause\nstep 3: highlight period',
+            'board side\nn = prose "n" in side align left color muted\nstep 1: write n',
+            'board full\nax = axes x -3..3 y 0..9 in stage\nnote = prose "the slope shrinks at the top" below ax color accent\nstep 1: draw ax\nstep 2: write note then pulse note',
+            'board side\nlr = dial 0.3 range 0.05..0.9 by 0.05\nm = math "x_{k+1} = x_k - \\alpha g" in side align right\nstride = prose "step size {lr}" beside m color highlight\nstep 1: write m\nstep 2: write stride; turn lr to 0.5',
+        ),
+        broken=(
+            (
+                'board side\nax = axes x -3..3 y 0..9 in stage\nnote = prose "near the top" on ax\nstep 1: draw ax; write note',
+                "on is not a setting of prose",
+            ),
+            (
+                'board side\nax = axes x -3..3 y 0..9 in stage\nnote = prose "near the top" of ax\nstep 1: draw ax; write note',
+                "of is not a setting of prose",
+            ),
+            (
+                'board side\nax = axes x -3..3 y 0..9 in stage\nnote = prose "near the top" between (ax, ax)\nstep 1: draw ax; write note',
+                "between is not a setting of prose",
+            ),
+            (
+                'board side\nnote = prose "near the top" below ax\nax = axes x -3..3 y 0..9 in stage\nstep 1: draw ax; write note',
+                "ax is not declared; declare it before this line",
+            ),
+            (
+                'board side\nnote = prose "x is {x}" in side\nstep 1: write note',
+                "shows {x}; in braces write a free dial's name",
+            ),
+            (
+                "board side\nnote = prose in side\nstep 1: write note",
+                "a prose needs a value after its kind: text in double quotes",
+            ),
+            (
+                "board side\nnote = prose 3 in side\nstep 1: write note",
+                "value takes text in double quotes",
+            ),
+            (
+                'board side\nnote = prose "near the top" in left\nstep 1: write note',
+                "there is no region left on this board",
+            ),
+            (
+                'board side\nnote = prose "near the top" in side align middle\nstep 1: write note',
+                "align takes one of left, right, above, below",
+            ),
+            (
+                'board side\nnote = prose "near the top" in side color red\nstep 1: write note',
+                "there is no colour role red",
+            ),
+            (
+                'board side\nnote = prose "near the top" in side live\nstep 1: write note',
+                "live marks a dial the tutor may turn; a prose is never live",
+            ),
+            (
+                'board side\nnote = prose "call stepSize first" in side\nstep 1: write note',
+                "reads like a source name or path",
+            ),
+            (
+                'board side\nnote = prose "near the top" in side\nstep 1: draw note',
+                "note is of kind prose",
+            ),
+        ),
+        extends=None,
+        applies=("write", "highlight", "pulse"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

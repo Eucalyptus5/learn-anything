@@ -220,6 +220,7 @@ step 2: dequeue q then enqueue q, B; enqueue p, B; enqueue p, C; enqueue p, D; e
 step 3: write m then pulse m
 """,
     "vector": 'ax = axes x -1..4 y -1..4\na = vector on ax to (3, 1) label "first column" color primary\nb = vector on ax to (1, 2) label "second column"\nstep 1: draw ax\nstep 2: draw a\nstep 3: draw b then highlight a',
+    "prose": 'board side\nax = axes x 0..7 y -0.4..0.4 in stage\nf = plot "0.3*cos(2*x)" on ax color primary\nperiod = prose "one swing takes 3.14 s" in side\nstep 1: draw ax; draw f\nstep 2: write period over clause\nstep 3: highlight period',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -272,6 +273,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "ghost": {"ghosted": 3},
     "compare_queue": {"pulsed": "m"},
     "vector": {"ends": {"a": [[0, 0], [3, 1]], "b": [[0, 0], [1, 2]]}},
+    "prose": {"prose": "period", "glyphs": 18},
 }
 
 

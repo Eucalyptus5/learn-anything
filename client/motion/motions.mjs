@@ -4,7 +4,7 @@ const SWELL = 0.15;
 
 export const APPLIES = {
   draw: ["axes", "plot", "tangent", "graph", "queue", "containers", "flow", "custom", "vector"],
-  write: ["math", "label"],
+  write: ["math", "label", "prose"],
   pop: ["point"],
   highlight: [
     "axes",
@@ -18,8 +18,9 @@ export const APPLIES = {
     "containers",
     "flow",
     "vector",
+    "prose",
   ],
-  pulse: ["point", "label", "math"],
+  pulse: ["point", "label", "math", "prose"],
   walk: ["dial"],
   turn: ["dial"],
   visit: ["graph"],
