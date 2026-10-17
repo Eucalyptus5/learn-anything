@@ -27,6 +27,9 @@ const lessonList = side.querySelector(".lesson");
 const keysButton = side.querySelector(".keys-button");
 const keys = document.getElementById("keys");
 const collapseButton = side.querySelector(".collapse");
+const loading = document.querySelector(".loading");
+const loadingSubject = loading.querySelector(".loading-subject");
+const loadingOutline = loading.querySelector(".loading-outline");
 const drawer = document.querySelector(".drawer");
 const thread = drawer.querySelector(".thread");
 const audioEl = document.getElementById("tutor");
@@ -160,6 +163,11 @@ function release(reason) {
     state.connection = "closed";
   }
   unfold();
+  app.classList.remove("entering");
+  side.hidden = true;
+  loading.hidden = true;
+  loading.classList.remove("leaving");
+  delete loading.dataset.wait;
   note.textContent = reason;
   welcome.hidden = false;
   stage.hidden = true;
@@ -181,6 +189,26 @@ function begin() {
   liveText.textContent = "listening";
   welcome.hidden = true;
   stage.hidden = false;
+  side.hidden = false;
+}
+
+function openLoading() {
+  loading.hidden = false;
+  loading.dataset.wait = "planning";
+  loadingSubject.textContent = card.subject;
+  loadingOutline.replaceChildren();
+}
+
+function endLoading() {
+  if (loading.hidden || loading.classList.contains("leaving")) return;
+  loading.classList.add("leaving");
+  app.classList.add("entering");
+  const close = () => {
+    loading.hidden = true;
+  };
+  const fades = loading.getAnimations();
+  if (fades.length === 0) close();
+  else Promise.all(fades.map((fade) => fade.finished)).then(close, close);
 }
 
 function toggleKeys(open = keys.hidden) {
@@ -452,6 +480,7 @@ onPayload("caption", (payload) => {
     span.textContent = payload.text;
     said.querySelector(".now")?.classList.remove("now");
     said.append(" ", span);
+    endLoading();
     you.textContent = "";
     if (held.size === 0 && pendingState !== null) applyState(pendingState);
   }, payload.lead_ms);
@@ -560,6 +589,22 @@ onPayload("lesson", (payload) => {
     }),
   );
   if (rows.length > 0) setSceneLine(rows.find((row) => row.id === current)?.title ?? "");
+  if (!loading.hidden && rows.length > 0) {
+    loading.dataset.wait = "preparing";
+    const first = loadingOutline.children.length === 0;
+    loadingOutline.replaceChildren(
+      ...rows.map((row, i) => {
+        const entry = document.createElement("li");
+        entry.textContent = row.title;
+        entry.dataset.status = row.status;
+        if (first) {
+          entry.className = "rise";
+          entry.style.setProperty("--i", String(i));
+        }
+        return entry;
+      }),
+    );
+  }
 });
 
 onPayload("history", (items, current) => {
@@ -581,5 +626,6 @@ onJson("lesson.sync", receive);
 onJson("lesson.state", receive);
 onOpen(reset);
 onOpen(begin);
+onOpen(openLoading);
 onOpen(sendTheme);
 render();

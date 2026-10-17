@@ -338,8 +338,29 @@ def test_the_reduced_motion_block_closes_the_stylesheet() -> None:
     assert reduced is not None
     assert ".canvas iframe { transition: none; }" in reduced[1]
     assert ".canvas iframe.landing { opacity: 1; transform: none; }" in reduced[1]
+    for line in (
+        ".loading { transition: none; }",
+        ".loading-reveal { transition: none; }",
+        ".loading-outline .rise { animation: none; }",
+        ".side, .expand { transition: none; }",
+        ".app.entering .side, .app.entering .band { animation: none; }",
+        ".pen path { animation: none; }",
+        ".pen g:first-child .pen-line { stroke-dashoffset: 0; }",
+        ".pen-dot, .pen-halo { display: none; }",
+    ):
+        assert line in reduced[1], line
     assert sheet[1][reduced.end() :].strip() == ""
-    for selector in (".canvas iframe {", ".canvas iframe.landing {"):
+    for selector in (
+        ".canvas iframe {",
+        ".canvas iframe.landing {",
+        ".loading {",
+        ".loading-reveal {",
+        ".loading-outline .rise {",
+        ".app.entering .side {",
+        ".app.entering .band {",
+        ".pen-line {",
+        ".pen-dot, .pen-halo {",
+    ):
         assert sheet[1].index(selector) < reduced.start(), selector
 
 
@@ -1491,3 +1512,262 @@ def test_a_caption_for_a_turn_with_no_learner_line_keeps_its_record() -> None:
     body = caption[1]
     assert 'turn = { turn_id: payload.turn_id, learner: "", tutor: [] };' in body
     assert body.index("if (turn === undefined) {") < body.index("turn.tutor.push(payload.text);")
+
+
+def function_body(client: str, signature: str) -> str:
+    found = re.search(rf"\nfunction {re.escape(signature)} \{{(.*?)\n\}}", client, re.DOTALL)
+    assert found is not None, signature
+    return found[1]
+
+
+def loading_markup() -> str:
+    index = INDEX.read_text()
+    start = index.index('<section class="loading"')
+    return index[start : index.index("</section>", start)]
+
+
+def keyframes(name: str) -> str:
+    found = re.search(rf"\n  @keyframes {name} \{{(.*?)\n  \}}", stylesheet(), re.DOTALL)
+    assert found is not None, name
+    return found[1]
+
+
+def test_the_welcome_has_no_sidebar_and_a_flat_ground() -> None:
+    index = INDEX.read_text()
+    side = re.search(r'<aside class="side"[^>]*>', index)
+    assert side is not None and re.search(r"\shidden[\s>]", side[0])
+    welcome = index[index.index('<div class="welcome">') : index.index('<div class="card">')]
+    assert '<div class="wordmark">Learn anything</div>' in welcome
+    assert "gradient" not in css_rule(".welcome")
+    assert "position: absolute;" in css_rule(".welcome .wordmark")
+    assert "grid-column: 1 / span 2;" in css_rule(".side[hidden] + .main")
+    client = CLIENT.read_text()
+    assert "side.hidden = false;" in function_body(client, "begin()")
+    assert "side.hidden = true;" in function_body(client, "release(reason)")
+
+
+def test_open_loading_shows_the_loading_screen_at_planning() -> None:
+    index = INDEX.read_text()
+    tag = re.search(r'<section class="loading"[^>]*>', index)
+    assert tag is not None and re.search(r"\shidden[\s>]", tag[0])
+    assert index.index('<aside class="drawer"') < tag.start() < index.index('<audio id="tutor"')
+    loading = loading_markup()
+    order = [
+        '<h1 class="loading-subject">',
+        '<div class="loading-reveal">',
+        '<ol class="loading-outline">',
+        '<svg class="pen"',
+        '<p class="stage-line"',
+    ]
+    assert [loading.index(each) for each in order] == sorted(loading.index(each) for each in order)
+    cover = css_rule(".loading")
+    for prop in ("position: fixed;", "inset: 0;", "background: var(--stage);"):
+        assert prop in cover, prop
+    client = CLIENT.read_text()
+    for binding in (
+        r'const side = document\.querySelector\("\.side"\);',
+        r'const loading = document\.querySelector\("\.loading"\);',
+        r'const loadingSubject = loading\.querySelector\("\.loading-subject"\);',
+        r'const loadingOutline = loading\.querySelector\("\.loading-outline"\);',
+    ):
+        assert re.search(binding, client), binding
+    assert re.search(r"\nonOpen\(begin\);\nonOpen\(openLoading\);\n", client)
+    assert client.count("onOpen(openLoading)") == 1
+    body = function_body(client, "openLoading()")
+    for line in (
+        "loading.hidden = false;",
+        'loading.dataset.wait = "planning";',
+        "loadingSubject.textContent = card.subject;",
+        "loadingOutline.replaceChildren();",
+    ):
+        assert line in body, line
+    assert "loading" not in function_body(client, "begin()")
+
+
+def test_the_first_outline_moves_the_loading_screen_to_preparing() -> None:
+    client = CLIENT.read_text()
+    lesson = re.search(r'onPayload\("lesson", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
+    assert lesson is not None
+    body = lesson[1]
+    sidebar = """
+  lessonList.replaceChildren(
+    ...rows.map((scene) => {
+      const item = document.createElement("li");
+      item.textContent = scene.title;
+      item.dataset.id = scene.id;
+      item.dataset.status = scene.status;
+      if (scene.id === current) item.setAttribute("aria-current", "step");
+      return item;
+    }),
+  );
+"""
+    assert sidebar in body
+    shown = re.search(
+        r"\n  if \(!loading\.hidden && rows\.length > 0\) \{\n(.*?)\n  \}", body, re.DOTALL
+    )
+    assert shown is not None
+    overlay = shown[1]
+    assert 'loading.dataset.wait = "preparing";' in overlay
+    first = overlay.index("const first = loadingOutline.children.length === 0;")
+    rebuild = overlay.index("loadingOutline.replaceChildren(")
+    assert first < rebuild
+    built = overlay[rebuild:]
+    assert "...rows.map((row, i) => {" in built
+    assert "entry.textContent = row.title;" in built
+    assert "entry.dataset.status = row.status;" in built
+    rise = re.search(r"if \(first\) \{(.*?)\}", built, re.DOTALL)
+    assert rise is not None
+    assert 'entry.className = "rise";' in rise[1]
+    assert 'entry.style.setProperty("--i", String(i));' in rise[1]
+    for gone in ("scene", "item", "innerHTML"):
+        assert gone not in overlay, gone
+    assert body.count('document.createElement("li")') == 2
+    assert client.count("item.textContent = scene.title") == 1
+    assert client.count("dataset.wait =") == 2
+    assert "dataset.wait" not in function_body(client, "release(reason)").replace(
+        "delete loading.dataset.wait;", ""
+    )
+    stagger = css_rule(".loading-outline .rise")
+    assert "animation: rise 600ms" in stagger
+    assert "animation-delay: calc(var(--i) * 80ms);" in stagger
+    assert "from { opacity: 0; transform: translateY(6px); }" in keyframes("rise")
+    sheet = stylesheet()
+    for dot in (
+        ":is(.lesson, .loading-outline) li::before {",
+        ':is(.lesson, .loading-outline) li[data-status="building"]::before {',
+        ':is(.lesson, .loading-outline) li[data-status="done"]::before {',
+    ):
+        assert dot in sheet, dot
+    assert ".loading-outline li[aria-current" not in sheet
+    index = INDEX.read_text()
+    assert '<div class="loading-reveal"><ol class="loading-outline"></ol></div>' in index
+    reveal = css_rule(".loading-reveal")
+    assert "grid-template-rows: 0fr;" in reveal
+    assert "transition: grid-template-rows 800ms cubic-bezier(.2,.7,.2,1);" in reveal
+    opened = css_rule('.loading[data-wait="preparing"] .loading-reveal')
+    assert "grid-template-rows: 1fr;" in opened
+    clipped = css_rule(".loading-outline")
+    assert "min-height: 0;" in clipped and "overflow: hidden;" in clipped
+    assert "padding: 0;" in clipped
+    assert ".loading-reveal { transition: none; }" in reduced_motion()
+    for gone in ("loading-reveal", "getBoundingClientRect", "ResizeObserver"):
+        assert gone not in client, gone
+    reduced = reduced_motion()
+    assert '.loading-outline li[data-status="building"]::before { animation: none; }' in reduced
+
+
+def test_the_stage_line_is_static_markup() -> None:
+    line = re.search(r'<p class="stage-line"([^>]*)>(.*?)</p>', loading_markup(), re.DOTALL)
+    assert line is not None
+    assert 'role="status"' in line[1]
+    spans = re.findall(r'<span data-wait="(\w+)">([^<]*)</span>', line[2])
+    assert spans == [
+        ("planning", "Planning the lesson"),
+        ("preparing", "Preparing the first scene"),
+    ]
+    assert line[2].count("<span") == 2
+    assert "stage-line" not in CLIENT.read_text()
+    assert "visibility: hidden;" in css_rule(".stage-line span")
+    for wait in ("planning", "preparing"):
+        rule = css_rule(f'.loading[data-wait="{wait}"] .stage-line [data-wait="{wait}"]')
+        assert "visibility: visible;" in rule, wait
+
+
+def test_the_first_shown_caption_ends_the_loading_screen() -> None:
+    client = CLIENT.read_text()
+    timer = re.search(
+        r"const timer = setTimeout\(\(\) => \{(.*?)\n  \}, payload\.lead_ms\);",
+        caption_handler(client),
+        re.DOTALL,
+    )
+    assert timer is not None
+    assert timer[1].index('said.append(" ", span);') < timer[1].index("endLoading();")
+    assert len(re.findall(r"(?<!function )endLoading\(\)", client)) == 1
+    body = function_body(client, "endLoading()")
+    assert body.strip().startswith(
+        'if (loading.hidden || loading.classList.contains("leaving")) return;'
+    )
+    leaving = body.index('loading.classList.add("leaving");')
+    entering = body.index('app.classList.add("entering");')
+    fades = body.index("const fades = loading.getAnimations();")
+    assert max(leaving, entering) < fades
+    close = re.search(r"const close = \(\) => \{(.*?)\n  \};", body, re.DOTALL)
+    assert close is not None and "loading.hidden = true;" in close[1]
+    tail = body[fades:]
+    assert re.search(r"if \(fades\.length === 0\) close\(\);", tail)
+    assert "Promise.all(fades.map((fade) => fade.finished)).then(close, close);" in tail
+    assert "transitionend" not in client
+    assert "transition: opacity 700ms ease;" in css_rule(".loading")
+    assert "opacity: 0;" in css_rule(".loading.leaving")
+    assert ".loading { transition: none; }" in reduced_motion()
+    side = css_rule(".app.entering .side")
+    assert "animation: side-in 620ms cubic-bezier(.2,.7,.2,1) 160ms backwards;" in side
+    assert "from { transform: translateX(-100%); }" in keyframes("side-in")
+    assert "animation: fade-in 700ms ease 420ms backwards;" in css_rule(".app.entering .band")
+    assert "from { opacity: 0; }" in keyframes("fade-in")
+    transcript = re.search(
+        r'onPayload\("transcript", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL
+    )
+    assert transcript is not None and "loading" not in transcript[1]
+
+
+def test_release_closes_the_loading_screen() -> None:
+    client = CLIENT.read_text()
+    body = function_body(client, "release(reason)")
+    for line in (
+        "loading.hidden = true;",
+        "delete loading.dataset.wait;",
+        'loading.classList.remove("leaving");',
+        'app.classList.remove("entering");',
+        "unfold();",
+    ):
+        assert line in body, line
+    assert 'app.classList.remove("folding", "collapsed");' in function_body(client, "unfold()")
+
+
+def test_the_waiting_line_runs_on_css_alone() -> None:
+    pen = re.search(r'<svg class="pen"[^>]*>(.*?)</svg>', loading_markup(), re.DOTALL)
+    assert pen is not None
+    groups = re.findall(r"<g>(.*?)</g>", pen[1], re.DOTALL)
+    assert len(groups) == 3
+    shapes = []
+    for group in groups:
+        paths = re.findall(r'<path class="(pen-\w+)" pathLength="1" d="([^"]+)"/>', group)
+        assert [name for name, _ in paths] == ["pen-line", "pen-halo", "pen-dot"]
+        assert len({shape for _, shape in paths}) == 1
+        assert group.count("<path") == 3
+        shapes.append(paths[0][1])
+    assert len(set(shapes)) == 3
+    assert pen[1].count("<path") == 9
+    line = css_rule(".pen-line")
+    assert "stroke-dasharray: 1 2;" in line
+    assert "animation: pen-line 21.9s linear infinite;" in line
+    dot = css_rule(".pen-dot, .pen-halo")
+    assert "stroke-dasharray: 0 2;" in dot
+    assert "animation: pen-dot 21.9s linear infinite;" in dot
+    assert "stroke-linecap: round;" in css_rule(".pen path")
+    assert "animation-delay: -14.6s;" in css_rule(".pen g:nth-child(2) > path")
+    assert "animation-delay: -7.3s;" in css_rule(".pen g:nth-child(3) > path")
+    loop = 21.9
+    assert round(3 * (4.8 + 1.2 + 0.9 + 0.4), 6) == loop
+    drawn, held, cleared = (f"{100 * t / loop:.3f}%" for t in (4.8, 6.0, 6.9))
+    offsets = {}
+    for name in ("pen-line", "pen-dot"):
+        frames = re.findall(r"\n    ([\d.%, ]+) \{([^}]*)\}", keyframes(name))
+        offsets[name] = {
+            at: float(found[1])
+            for at, body in frames
+            if (found := re.search(r"stroke-dashoffset: ([\d.]+);", body))
+        }
+        opacity = {at for at, body in frames if "opacity" in body}
+        assert {drawn, held, f"{cleared}, 100%"} <= {at for at, _ in frames}, name
+        assert held in opacity and f"{cleared}, 100%" in opacity, name
+    assert offsets["pen-line"] == {"0%": 1.0, drawn: 0.0, f"{cleared}, 100%": 0.0}
+    assert offsets["pen-dot"].keys() == offsets["pen-line"].keys()
+    for at, value in offsets["pen-line"].items():
+        assert 0 <= offsets["pen-dot"][at] - value - 1 <= 0.001, at
+    assert min(offsets["pen-dot"].values()) > 1
+    client = CLIENT.read_text()
+    assert "requestAnimationFrame" not in client
+    assert client.count("setInterval(") == 1
+    assert '".pen' not in client and "pen-" not in client

@@ -15,7 +15,7 @@ on the machine. The only network call is the reasoning model, and it receives te
 
 - an aiohttp signaling server on `127.0.0.1:8080` serving the page and answering WebRTC offers;
 - aiortc carrying microphone audio in and synthesized speech out, with a data channel for
-  captions, state chips, the transcript and visual payloads;
+  captions, the state chip, the transcript and visual payloads;
 - Silero VAD over raw onnxruntime on 32 ms frames, with a trailing-silence endpointer and a
   speculative transcription that starts inside the silence window;
 - faster-whisper `base.en` int8 for recognition;

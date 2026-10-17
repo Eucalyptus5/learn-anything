@@ -93,6 +93,7 @@
   .app.with-drawer { grid-template-columns: var(--side-w) minmax(0, 1fr) 400px; }
   .app.collapsed { grid-template-columns: 0 minmax(0, 1fr); }
   .app.collapsed.with-drawer { grid-template-columns: 0 minmax(0, 1fr) 400px; }
+  .side[hidden] + .main { grid-column: 1 / span 2; }
 
   .side {
     display: flex;
@@ -105,6 +106,10 @@
     transition: transform 460ms cubic-bezier(.2,.7,.2,1);
   }
   .app.folding .side, .app.collapsed .side { transform: translateX(-100%); }
+  .app.entering .side { animation: side-in 620ms cubic-bezier(.2,.7,.2,1) 160ms backwards; }
+  @keyframes side-in {
+    from { transform: translateX(-100%); }
+  }
   .wordmark {
     padding: 4px 12px 28px;
     font: italic 18px/1.2 var(--serif);
@@ -131,7 +136,7 @@
     list-style: none;
   }
   .lesson:empty { display: none; }
-  .lesson li {
+  :is(.lesson, .loading-outline) li {
     position: relative;
     padding: 7px 12px 7px 32px;
     border-radius: 10px;
@@ -139,7 +144,7 @@
     line-height: 1.4;
     color: var(--ink-2);
   }
-  .lesson li::before {
+  :is(.lesson, .loading-outline) li::before {
     content: "";
     position: absolute;
     left: 15px;
@@ -150,7 +155,7 @@
     box-shadow: 0 0 0 1.5px var(--ink-3);
     background: var(--ground);
   }
-  .lesson li::after {
+  :is(.lesson, .loading-outline) li::after {
     content: "";
     position: absolute;
     left: 17.5px;
@@ -159,8 +164,8 @@
     width: 1px;
     background: var(--hair-strong);
   }
-  .lesson li:last-child::after { display: none; }
-  .lesson li[data-status="building"]::before {
+  :is(.lesson, .loading-outline) li:last-child::after { display: none; }
+  :is(.lesson, .loading-outline) li[data-status="building"]::before {
     box-shadow: 0 0 0 1.5px var(--accent);
     animation: building 2s ease-in-out infinite;
   }
@@ -168,14 +173,14 @@
     0%, 100% { opacity: 1; }
     50% { opacity: 0.3; }
   }
-  .lesson li[data-status="built"]::before { background: var(--ink-3); }
-  .lesson li[data-status="done"] { color: var(--ink-3); }
-  .lesson li[data-status="done"]::before {
+  :is(.lesson, .loading-outline) li[data-status="built"]::before { background: var(--ink-3); }
+  :is(.lesson, .loading-outline) li[data-status="done"] { color: var(--ink-3); }
+  :is(.lesson, .loading-outline) li[data-status="done"]::before {
     box-shadow: 0 0 0 1.5px var(--ink-2);
     background: var(--ink-2);
   }
-  .lesson li[data-status="failed"] { color: var(--ink-3); }
-  .lesson li[data-status="failed"]::before { box-shadow: 0 0 0 1.5px var(--hair-strong); }
+  :is(.lesson, .loading-outline) li[data-status="failed"] { color: var(--ink-3); }
+  :is(.lesson, .loading-outline) li[data-status="failed"]::before { box-shadow: 0 0 0 1.5px var(--hair-strong); }
   .lesson li[aria-current="step"] {
     color: var(--ink);
     background: color-mix(in srgb, var(--accent) 10%, transparent);
@@ -369,6 +374,10 @@
     height: var(--band-h);
     padding-bottom: 22px;
   }
+  .app.entering .band { animation: fade-in 700ms ease 420ms backwards; }
+  @keyframes fade-in {
+    from { opacity: 0; }
+  }
   .band .chip {
     justify-self: start;
     margin: 0 0 calc((var(--lead) - 26px) / 2) calc(50cqw - 736 * var(--u));
@@ -425,6 +434,7 @@
     padding: 48px 32px;
     background: var(--stage);
   }
+  .welcome .wordmark { position: absolute; top: 20px; left: 12px; }
   .card { width: 100%; max-width: 640px; }
   .card h1 {
     font: 40px/1.1 var(--serif);
@@ -537,18 +547,118 @@
     font: 16px/1.55 var(--serif);
     color: var(--ink);
   }
+
+  .loading {
+    position: fixed;
+    inset: 0;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow: auto;
+    padding: 72px 32px;
+    background: var(--stage);
+    text-align: center;
+    transition: opacity 700ms ease;
+  }
+  .loading.leaving { opacity: 0; pointer-events: none; }
+  .loading-subject {
+    max-width: 16em;
+    margin-top: auto;
+    font: clamp(32px, 3.15vw, 46px)/1.12 var(--serif);
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+  .loading-reveal {
+    display: grid;
+    grid-template-rows: 0fr;
+    max-width: 100%;
+    transition: grid-template-rows 800ms cubic-bezier(.2,.7,.2,1);
+  }
+  .loading[data-wait="preparing"] .loading-reveal { grid-template-rows: 1fr; }
+  .loading-outline {
+    min-height: 0;
+    overflow: hidden;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    text-align: left;
+  }
+  /* Padding on the list would hold the closed row open, so the gap rides on the first item. */
+  .loading-outline li:first-child { margin-top: 30px; }
+  .loading-outline li::before { background: var(--stage); }
+  .loading-outline .rise {
+    animation: rise 600ms cubic-bezier(.2,.7,.2,1) backwards;
+    animation-delay: calc(var(--i) * 80ms);
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+  }
+  .pen { display: block; flex: none; max-width: 100%; margin-top: 36px; overflow: visible; }
+  .pen path {
+    fill: none;
+    stroke: var(--accent);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .pen-line {
+    stroke-width: 2;
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 1;
+    animation: pen-line 21.9s linear infinite;
+  }
+  .pen-dot, .pen-halo {
+    stroke-dasharray: 0 2;
+    stroke-dashoffset: 2;
+    animation: pen-dot 21.9s linear infinite;
+  }
+  .pen-dot { stroke-width: 6.5; }
+  .pen-halo { stroke-width: 14; stroke-opacity: 0.16; }
+  .pen g:nth-child(2) > path { animation-delay: -14.6s; }
+  .pen g:nth-child(3) > path { animation-delay: -7.3s; }
+  @keyframes pen-line {
+    0% { stroke-dashoffset: 1; opacity: 1; animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    21.918% { stroke-dashoffset: 0; }
+    27.397% { opacity: 1; }
+    31.507%, 100% { stroke-dashoffset: 0; opacity: 0; }
+  }
+  /* Chrome draws no zero-length dash that lands exactly on a path's end, so the dot rests at 1.001. */
+  @keyframes pen-dot {
+    0% { stroke-dashoffset: 2; opacity: 0; animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    1.598% { opacity: 1; }
+    21.918% { stroke-dashoffset: 1.001; }
+    27.397% { opacity: 1; }
+    31.507%, 100% { stroke-dashoffset: 1.001; opacity: 0; }
+  }
+  .stage-line {
+    display: grid;
+    margin: 18px 0 auto;
+    font-size: 14px;
+    color: var(--ink-2);
+  }
+  .stage-line span { grid-area: 1 / 1; visibility: hidden; }
+  .loading[data-wait="planning"] .stage-line [data-wait="planning"] { visibility: visible; }
+  .loading[data-wait="preparing"] .stage-line [data-wait="preparing"] { visibility: visible; }
   @media (prefers-reduced-motion: reduce) {
     .bars i { animation: none; height: 60%; }
     .canvas iframe { transition: none; }
     .canvas iframe.landing { opacity: 1; transform: none; }
     .lesson li[data-status="building"]::before { animation: none; }
+    .loading-outline li[data-status="building"]::before { animation: none; }
     .side, .expand { transition: none; }
     .keys-pop { animation: none; }
+    .loading { transition: none; }
+    .loading-reveal { transition: none; }
+    .loading-outline .rise { animation: none; }
+    .app.entering .side, .app.entering .band { animation: none; }
+    .pen path { animation: none; }
+    .pen g:first-child .pen-line { stroke-dashoffset: 0; }
+    .pen-dot, .pen-halo { display: none; }
   }
 </style>
 
 <div class="app">
-  <aside class="side" aria-label="Lesson outline">
+  <aside class="side" aria-label="Lesson outline" hidden>
     <div class="wordmark">Learn anything</div>
     <h2 class="side-subject"></h2>
     <p class="side-folder" hidden></p>
@@ -574,6 +684,7 @@
   </aside>
   <main class="main">
     <div class="welcome">
+      <div class="wordmark">Learn anything</div>
       <div class="card">
         <h1>What are we learning?</h1>
         <p class="lede">Name it and talk it through. The tutor explains, draws, and asks you back.</p>
@@ -618,6 +729,28 @@
     <h3>Transcript <kbd>t</kbd></h3>
     <div class="thread"></div>
   </aside>
+  <section class="loading" aria-label="Preparing the lesson" hidden>
+    <h1 class="loading-subject"></h1>
+    <div class="loading-reveal"><ol class="loading-outline"></ol></div>
+    <svg class="pen" width="380" height="80" viewBox="0 0 380 80" aria-hidden="true">
+      <g>
+        <path class="pen-line" pathLength="1" d="M10 18Q190 110 370 18"/>
+        <path class="pen-halo" pathLength="1" d="M10 18Q190 110 370 18"/>
+        <path class="pen-dot" pathLength="1" d="M10 18Q190 110 370 18"/>
+      </g>
+      <g>
+        <path class="pen-line" pathLength="1" d="M10 40C70 4 130 4 190 40S310 76 370 40"/>
+        <path class="pen-halo" pathLength="1" d="M10 40C70 4 130 4 190 40S310 76 370 40"/>
+        <path class="pen-dot" pathLength="1" d="M10 40C70 4 130 4 190 40S310 76 370 40"/>
+      </g>
+      <g>
+        <path class="pen-line" pathLength="1" d="M10 66C140 66 165 64 190 40S240 14 370 14"/>
+        <path class="pen-halo" pathLength="1" d="M10 66C140 66 165 64 190 40S240 14 370 14"/>
+        <path class="pen-dot" pathLength="1" d="M10 66C140 66 165 64 190 40S240 14 370 14"/>
+      </g>
+    </svg>
+    <p class="stage-line" role="status"><span data-wait="planning">Planning the lesson</span><span data-wait="preparing">Preparing the first scene</span></p>
+  </section>
 </div>
 
 <audio id="tutor" autoplay></audio>
