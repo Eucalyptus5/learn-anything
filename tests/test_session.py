@@ -4148,7 +4148,7 @@ SCRIPTS = {
         ScriptChunk(
             step=1,
             question=False,
-            text="This axis is the ratio, from one half to two. The objective is drawn against it.",
+            text="This axis is the ratio, from one half to two. The objective is a function of it.",
         ),
         ScriptChunk(
             step=2,

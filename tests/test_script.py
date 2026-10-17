@@ -11,7 +11,7 @@ import pytest
 from openai import APIError
 
 from tests.test_session import LESSON
-from tutor.lesson import ScriptChunk
+from tutor.lesson import LessonPlan, Scene, ScriptChunk, Step
 from tutor.planner import named_paths
 from tutor.prompt import TurnPrompt
 from tutor.reasoning import TurnChunk
@@ -20,6 +20,7 @@ from tutor.script import (
     SCRIPT_TOOL,
     SCRIPT_TOOLS,
     chunk_order,
+    screen_phrase,
     script_fault,
     script_prompt,
     write_script,
@@ -41,6 +42,35 @@ OUT_OF_ORDER = (
     "the chunks run step 1, step 2, step 3; they must run step 1, question 2, step 2, step 3"
 )
 SETTINGS = {"model": "glm-5.3", "effort": "low", "max_tokens": 4000}
+TAUGHT = LessonPlan(
+    profile="Knows policy gradients; new to clipping.",
+    scenes=[
+        Scene(
+            id="taught",
+            title="The ratio",
+            show="The probability ratio between the new and the old policy",
+            steps=[
+                Step(
+                    teach="The ratio compares how likely the new policy makes an action.",
+                    show="The old and the new policy over three actions",
+                ),
+                Step(
+                    teach="Where the two policies agree, the ratio is exactly one.",
+                    show="Their ratio at one action",
+                    ask="What is the ratio where they agree?",
+                ),
+                Step(
+                    teach="A ratio far from one means the update moved the policy a lot.",
+                    show="The ratio across all three actions",
+                ),
+            ],
+        )
+    ],
+)
+OWNER_RULE = (
+    "IT EXPLAINS THE TOPIC, AND THE ANIMATION GOES WITH IT. It doesnt explain the animation, "
+    "the animation explains the topic."
+)
 
 
 class FakeStream:
@@ -112,12 +142,34 @@ def rejections(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_the_prompt_and_tool_are_the_prototypes() -> None:
     assert (
         hashlib.sha256(SCRIPT_PROMPT.encode()).hexdigest()
-        == "764987bb8614e07286519bf73045207e68161ccc945d2f92c4af93fde75f6b54"
+        == "6e61ec113f79a9850ce075de2eac22f6aa2802d5b9e8a71c9595e2e3d4bddd12"
     )
     tools = json.dumps(SCRIPT_TOOLS, sort_keys=True, separators=(",", ":")).encode()
     assert (
         hashlib.sha256(tools).hexdigest()
         == "f48809440e49f396ab1ff0ab39de4939a3dc20de7e8600bfe8c664b62ff2d025"
+    )
+
+
+def test_the_prompt_carries_the_owner_rule_verbatim() -> None:
+    assert OWNER_RULE in SCRIPT_PROMPT.splitlines()
+    assert "say what that step's picture shows" not in SCRIPT_PROMPT
+    assert "Narrate exactly that step" not in SCRIPT_PROMPT
+
+
+def test_the_writer_input_carries_teach_before_the_drawing() -> None:
+    text = script_prompt("PPO", STARTING, TAUGHT, 1, None).user_text
+    assert text.split("Its steps:\n", 1)[1] == (
+        "1. Teach: The ratio compares how likely the new policy makes an action.\n"
+        "   Drawn meanwhile: The old and the new policy over three actions\n"
+        "2. Teach: Where the two policies agree, the ratio is exactly one.\n"
+        "   Drawn meanwhile: Their ratio at one action\n"
+        "   Step 2 asks first: What is the ratio where they agree?\n"
+        "   Step 2's teach line and drawing are the answer: no chunk before the question may "
+        "give them.\n"
+        "3. Teach: A ratio far from one means the update moved the policy a lot.\n"
+        "   Drawn meanwhile: The ratio across all three actions\n"
+        "Write the chunks in this order: step 1, question 2, step 2, step 3."
     )
 
 
@@ -186,6 +238,75 @@ def test_each_text_rule_refuses() -> None:
     for script, reason in cases:
         assert script_fault(scene, script) == reason
     assert script_fault(scene, edited(3, "  Across all three it moves.  ")) is None
+
+
+def test_screen_phrases_are_found() -> None:
+    cases = [
+        ("You can see the curve.", "you can see"),
+        ("A box appears for the old policy.", "appears"),
+        ("It is labeled old prob.", "labeled"),
+        ("On the left a dot sits.", "on the left"),
+        ("It reads best x is four.", "it reads"),
+        ("We now see a line.", "we now see"),
+        ("Here we have the axes.", "here we have"),
+    ]
+    assert [screen_phrase(text) for text, _ in cases] == [phrase for _, phrase in cases]
+
+
+def test_teaching_sentences_pass() -> None:
+    for text in [
+        "The ratio is one point five, so the new policy makes this action half again as likely.",
+        "Gradient descent moves against the slope, because the slope points uphill.",
+        (
+            "If the advantage is negative, clipping stops the update from pushing the action "
+            "too far down."
+        ),
+        "So where do you think the minimum sits?",
+    ]:
+        assert screen_phrase(text) is None
+
+
+def test_a_screen_describing_chunk_is_refused() -> None:
+    scene = LESSON.scenes[0]
+    assert script_fault(scene, edited(0, "A box appears for the old policy.")) == (
+        "the chunk for step 1 describes the screen ('appears'); teach the idea and never say "
+        "what is drawn"
+    )
+    assert script_fault(scene, edited(1, "What do you see?")) == (
+        "the question for step 2 describes the screen ('you see'); teach the idea and never say "
+        "what is drawn"
+    )
+
+
+async def test_a_screen_refusal_retries_with_its_reason(caplog: pytest.LogCaptureFixture) -> None:
+    rows = [dict(row) for row in GOOD]
+    rows[0]["text"] = "A box appears for the old policy."
+    writer = FakeWriter([FakeStream([call(rows)]), FakeStream([call(GOOD)])])
+    with caplog.at_level(logging.INFO, logger="tutor.script"):
+        assert await write(writer) == chunks(GOOD)
+    assert rejections(caplog) == ["script.rejected scene_id=ratio attempt=1 reason=screen"]
+    assert writer.prompts[1].user_text.endswith(
+        "Your previous call was rejected: the chunk for step 1 describes the screen ('appears'); "
+        "teach the idea and never say what is drawn. Call write_script again with the whole scene."
+    )
+
+
+async def test_two_screen_drafts_fail_the_script(caplog: pytest.LogCaptureFixture) -> None:
+    first = [dict(row) for row in GOOD]
+    first[0]["text"] = "A box appears for the old policy."
+    second = [dict(row) for row in GOOD]
+    second[1]["text"] = "What do you see?"
+    writer = FakeWriter([FakeStream([call(first)]), FakeStream([call(second)])])
+    with caplog.at_level(logging.INFO, logger="tutor.script"):
+        result = await write(writer)
+    assert result == (
+        "script: error: the question for step 2 describes the screen ('you see'); teach the idea "
+        "and never say what is drawn"
+    )
+    assert rejections(caplog) == [
+        "script.rejected scene_id=ratio attempt=1 reason=screen",
+        "script.rejected scene_id=ratio attempt=2 reason=screen",
+    ]
 
 
 async def test_the_retry_carries_the_rejection_line(caplog: pytest.LogCaptureFixture) -> None:

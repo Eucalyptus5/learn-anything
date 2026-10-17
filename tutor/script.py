@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import time
 
 import httpx2
@@ -19,22 +20,29 @@ _CALL_ERRORS = (APIError, TimeoutError, httpx2.ReadError, httpx2.RemoteProtocolE
 
 SCRIPT_PROMPT = """
 You write the spoken script for one scene of a lesson that a tutor teaches aloud to one
-learner. A picture beside the learner is built up in steps, and each piece of your script plays
-as its step appears. You produce exactly one call to write_script and no prose.
+learner. Each step of the scene has a teach line, the idea the voice teaches, and a drawing that
+plays beside the learner while that idea is taught. You produce exactly one call to write_script
+and no prose.
+
+IT EXPLAINS THE TOPIC, AND THE ANIMATION GOES WITH IT. It doesnt explain the animation, the animation explains the topic.
 
 Write the chunks in playing order. Every step gets one chunk: two to four spoken sentences that
-say what that step's picture shows as it appears, and what it means. Narrate exactly that step:
-nothing a later step draws, and nothing the step does not show. A step that asks gets a second
-chunk, its question, placed just before the step's own chunk and marked question true. The
-question chunk may lead in with one short sentence and ends on the question, put in words close
-to the ask line. Every other chunk is marked question false.
+teach that step's teach line, saying the idea, why it holds and what follows from it, while the
+drawing plays beside it. A chunk never says what appears, where anything sits, what a label or
+caption reads, or what colour or shape something is, and never says "you see", "look at" or
+"here we have". Numbers and quantities are spoken as part of the explanation, never as a reading
+of the screen. Teach only this step's idea and never get ahead of a later step's teach line. A
+step given without a teach line is taught from the idea its drawing stands for, under the same
+rules. A step that asks gets a second chunk, its question, placed just before the step's own
+chunk and marked question true. The question chunk may lead in with one short sentence and ends
+on the question, put in words close to the ask line. Every other chunk is marked question false.
 
-The step that asks is the step whose picture answers its question, and you are told that
-picture so you can hold it back. No chunk before the question, the question itself included,
-may state, hint at or work out the answer, give the numbers that answer it, or describe what
-that step draws. The step's own chunk, after the question, shows and explains the answer. It
-plays after the learner has answered and the tutor has already said whether they were right, so
-it never says whether they were right, and it must also make sense if the question was skipped.
+The step that asks is the step whose teach line and drawing are the answer to its question, and
+you are told them so you can hold them back. No chunk before the question, the question itself
+included, may state, hint at or work out the answer, or give the numbers that answer it. The
+step's own chunk, after the question, teaches the answer. It plays after the learner has
+answered and the tutor has already said whether they were right, so it never says whether they
+were right, and it must also make sense if the question was skipped.
 
 The first chunk opens the scene. It may play straight after the end of the previous scene, so
 it can begin with a short turn from that scene, but it never repeats it. It never refers to an
@@ -90,6 +98,35 @@ SCRIPT_TOOLS: list[dict[str, object]] = [
 ]
 
 
+SCREEN_PHRASES: tuple[str, ...] = (
+    r"(you|we) (can |now |will )?see",
+    r"look at",
+    r"on (the )?screen",
+    r"the screen",
+    r"the (picture|canvas|board|diagram|animation|drawing)",
+    r"appears",
+    r"pops up",
+    r"is drawn",
+    r"we (just )?(draw|drew)",
+    r"labell?ed",
+    r"(a|the) label",
+    r"(it|that|which) (reads|says)",
+    r"on the (left|right)",
+    r"in the corner",
+    r"here (we have|is our picture|are our axes)",
+)
+_SCREEN_FAULT = "; teach the idea and never say what is drawn"
+_SCREEN = [re.compile(rf"\b{phrase}\b", re.IGNORECASE) for phrase in SCREEN_PHRASES]
+
+
+def screen_phrase(text: str) -> str | None:
+    for pattern in _SCREEN:
+        found = pattern.search(text)
+        if found is not None:
+            return found.group(0).lower()
+    return None
+
+
 class _Script(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -128,6 +165,11 @@ def script_fault(scene: Scene, chunks: list[ScriptChunk]) -> str | None:
             return f"{name} does not end with a full stop, a question mark or an exclamation mark"
         if chunk.question and not text.endswith("?"):
             return f"{name} does not end with a question mark"
+    for chunk in chunks:
+        phrase = screen_phrase(chunk.text)
+        if phrase is not None:
+            name = f"the {'question' if chunk.question else 'chunk'} for step {chunk.step}"
+            return f"{name} describes the screen ('{phrase}'){_SCREEN_FAULT}"
     return None
 
 
@@ -146,12 +188,19 @@ def script_prompt(
         "Its steps:",
     ]
     for k, step in enumerate(scene.steps, start=1):
-        lines.append(f"{k}. {step.show}")
+        taught = bool(step.teach.strip())
+        if taught:
+            lines += [f"{k}. Teach: {step.teach}", f"   Drawn meanwhile: {step.show}"]
+        else:
+            lines.append(f"{k}. {step.show}")
         if step.ask:
             lines.append(f"   Step {k} asks first: {step.ask}")
             lines.append(
-                f"   Step {k}'s picture, above, is the answer: no chunk before the question may "
-                "give it."
+                f"   Step {k}'s teach line and drawing are the answer: no chunk before the "
+                "question may give them."
+                if taught
+                else f"   Step {k}'s picture, above, is the answer: no chunk before the question "
+                "may give it."
             )
     lines.append(f"Write the chunks in this order: {_spell(chunk_order(scene))}.")
     text = "\n".join(lines)
@@ -210,7 +259,9 @@ async def _attempt(
     fault = script_fault(scene, chunks)
     if fault is not None:
         ordered = [(chunk.step, chunk.question) for chunk in chunks] == chunk_order(scene)
-        return ("text" if ordered else "order"), fault
+        if not ordered:
+            return "order", fault
+        return ("screen" if fault.endswith(_SCREEN_FAULT) else "text"), fault
     if await asyncio.to_thread(named_paths, [chunk.text for chunk in chunks]):
         return "position", "the script names a source position"
     return chunks
