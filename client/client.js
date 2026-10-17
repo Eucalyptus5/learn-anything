@@ -15,6 +15,7 @@ const stage = document.querySelector(".stage");
 const canvas = stage.querySelector(".canvas");
 const canvasTitle = canvas.querySelector(".title");
 const expandButton = canvas.querySelector(".expand");
+const band = stage.querySelector(".band");
 const liveText = stage.querySelector(".band .chip.live").lastElementChild;
 const reply = stage.querySelector(".reply");
 const you = reply.querySelector(".you");
@@ -64,7 +65,7 @@ let epoch = 0;
 let position = UNPLACED;
 let lastCue = 0;
 let chain = Promise.resolve();
-let settle = null;
+let glides = [];
 
 function after(run) {
   chain = chain.then(run).catch((error) => console.warn("lesson message failed: " + error));
@@ -217,33 +218,44 @@ function toggleKeys(open = keys.hidden) {
 }
 
 function unfold() {
-  settle = null;
-  app.classList.remove("folding", "collapsed");
+  app.classList.remove("collapsed");
   side.inert = false;
   collapseButton.setAttribute("aria-expanded", "true");
 }
 
-function toggleOutline() {
-  for (const slide of side.getAnimations()) slide.finish();
-  settle?.();
-  if (app.classList.contains("collapsed")) {
-    unfold();
-    return;
-  }
+function fold() {
   toggleKeys(false);
+  app.classList.add("collapsed");
+  side.inert = true;
   collapseButton.setAttribute("aria-expanded", "false");
-  app.classList.add("folding");
-  const fold = () => {
-    if (settle !== fold) return;
-    settle = null;
-    app.classList.replace("folding", "collapsed");
-    side.inert = true;
-  };
-  settle = fold;
+}
+
+function toggleOutline() {
+  for (const running of [...side.getAnimations(), ...glides]) running.finish();
+  const moving = [...canvas.children, ...band.children];
+  const first = moving.map((each) => each.getBoundingClientRect());
+  if (app.classList.contains("collapsed")) unfold();
+  else fold();
+  glides = [];
   // getAnimations flushes style, so it holds the slide just started; none runs under reduced motion.
-  const slides = side.getAnimations();
-  if (slides.length === 0) fold();
-  else Promise.all(slides.map((slide) => slide.finished)).then(fold, fold);
+  const [slide] = side.getAnimations();
+  if (slide === undefined) return;
+  const { duration, easing } = slide.effect.getTiming();
+  const fit = (box) => Math.min(box.width / 1600, box.height / 900);
+  moving.forEach((each, i) => {
+    const last = each.getBoundingClientRect();
+    if (last.width === 0) return;
+    // A frame centres a 1600 by 900 drawing at its fit, so the drawing holds its centre and scale.
+    const frame = each.tagName === "IFRAME";
+    const x = first[i].x - last.x + (frame ? (first[i].width - last.width) / 2 : 0);
+    const y = first[i].y - last.y + (frame ? (first[i].height - last.height) / 2 : 0);
+    const scale = frame ? fit(first[i]) / fit(last) : 1;
+    const from = `translate(${x}px, ${y}px) scale(${scale})`;
+    // A caption that widens keeps its old wrap until it lands, so no line runs into the box beside it.
+    const hold = !frame && first[i].width < last.width ? { maxWidth: `${first[i].width}px` } : {};
+    const frames = [{ transform: from, ...hold }, { transform: "none", ...hold }];
+    glides.push(each.animate(frames, { duration, easing }));
+  });
 }
 
 function sendTheme() {

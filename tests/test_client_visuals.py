@@ -476,7 +476,9 @@ def test_the_board_alignment_is_css_on_container_units() -> None:
         body = css_rule(selector)
         assert "cqw" in body or "cqh" in body, selector
     client = CLIENT.read_text()
-    assert "getBoundingClientRect" not in client
+    assert "getBoundingClientRect" not in client.replace(
+        function_body(client, "toggleOutline()"), ""
+    )
     assert "ResizeObserver" not in client
 
 
@@ -1396,46 +1398,219 @@ def test_o_toggles_the_outline_and_escape_closes_the_keys() -> None:
     assert handler.count("toggleKeys(") == 1
 
 
+OUTLINE_HARNESS = """
+const EASE = "cubic-bezier(0.2, 0.7, 0.2, 1)";
+const log = [];
+const running = new Set();
+const classes = new Set(COLLAPSED ? ["collapsed"] : []);
+let styled = COLLAPSED;
+function animation(target, keyframes, timing) {
+  const made = {
+    target,
+    keyframes,
+    timing,
+    effect: { getTiming: () => timing },
+    finish() {
+      log.push(["finish", target.name]);
+      running.delete(made);
+    },
+    cancel() {
+      log.push(["cancel", target.name]);
+      running.delete(made);
+    },
+  };
+  running.add(made);
+  return made;
+}
+function flush() {
+  if (classes.has("collapsed") === styled) return;
+  styled = classes.has("collapsed");
+  if (REDUCED) return;
+  if ([...running].some((each) => each.target === side)) log.push(["interrupted"]);
+  animation(side, [], { delay: 0, duration: 460, easing: EASE, fill: "backwards" });
+}
+function place(name) {
+  const x = styled ? 0 : 272;
+  const width = styled ? 1440 : 1168;
+  const u = Math.min(width / 1600, 788 / 900);
+  const centre = x + width / 2;
+  return {
+    stage: { x, y: 0, width, height: 788 },
+    hidden: { x: 0, y: 0, width: 0, height: 0 },
+    title: { x: centre - 736 * u, y: 394 - 418 * u - 10, width: 180, height: 20 },
+    expand: { x: x + 12, y: Math.max(4, 394 - 418 * u - 16), width: 32, height: 32 },
+    chip: { x: centre - 736 * u, y: 810, width: 95, height: 26 },
+    reply: { x: centre - 736 * u + 117, y: 780, width: styled ? 600 : 442, height: 90 },
+    say: { x: centre + 736 * u - 176, y: 806, width: 176, height: 32 },
+  }[name];
+}
+function element(name, tagName) {
+  const made = {
+    name,
+    tagName,
+    style: {},
+    getBoundingClientRect() {
+      flush();
+      log.push(["measure", name, styled, [...running].some((each) => each.target === made)]);
+      return place(name);
+    },
+    animate: (keyframes, timing) => animation(made, keyframes, timing),
+    getAnimations() {
+      flush();
+      return [...running].filter((each) => each.target === made);
+    },
+  };
+  return made;
+}
+const app = {
+  classList: {
+    contains: (name) => classes.has(name),
+    add: (...names) => names.forEach((name) => classes.add(name)),
+    remove: (...names) => names.forEach((name) => classes.delete(name)),
+  },
+};
+const side = element("side", "ASIDE");
+side.inert = COLLAPSED;
+const canvas = {
+  children: [
+    element("title", "P"),
+    element("expand", "BUTTON"),
+    element("hidden", "IFRAME"),
+    element("stage", "IFRAME"),
+  ],
+};
+const band = {
+  children: [element("chip", "SPAN"), element("reply", "DIV"), element("say", "INPUT")],
+};
+const everything = [side, ...canvas.children, ...band.children];
+const keys = { hidden: false };
+const keysButton = { setAttribute() {} };
+const collapseButton = {
+  attributes: {},
+  setAttribute(name, value) {
+    this.attributes[name] = value;
+  },
+};
+let glides = [];
+"""
+
+OUTLINE_REPORT = """
+console.log(JSON.stringify({
+  log,
+  classes: [...classes],
+  inert: side.inert,
+  expanded: collapseButton.attributes["aria-expanded"] ?? null,
+  keys: keys.hidden,
+  running: [...running].map((each) => each.target.name),
+  glides: glides.map((each) => ({
+    target: each.target.name,
+    keyframes: each.keyframes,
+    timing: each.timing,
+  })),
+  styled: everything.filter((each) => Object.keys(each.style).length > 0).map((each) => each.name),
+}));
+"""
+
+GLIDE = re.compile(r"translate\((-?[\d.e+-]+)px, (-?[\d.e+-]+)px\) scale\(([\d.e+-]+)\)")
+EASE = "cubic-bezier(0.2, 0.7, 0.2, 1)"
+WIDE_FIT = 788 / 900
+NARROW_FIT = 1168 / 1600
+
+
+def run_outline(probe: str, *, collapsed: bool = False, reduced: bool = False) -> dict:
+    client = CLIENT.read_text()
+    functions = [
+        re.search(rf"\nfunction {re.escape(signature)} \{{.*?\n\}}", client, re.DOTALL)
+        for signature in ("toggleKeys(open = keys.hidden)", "unfold()", "fold()", "toggleOutline()")
+    ]
+    assert all(found is not None for found in functions)
+    harness = OUTLINE_HARNESS.replace("COLLAPSED", str(collapsed).lower()).replace(
+        "REDUCED", str(reduced).lower()
+    )
+    source = harness + "\n".join(found[0] for found in functions) + probe + OUTLINE_REPORT
+    run = subprocess.run(["node", "-e", source], capture_output=True, text=True, check=True)
+    return json.loads(run.stdout)
+
+
+def glide_of(out: dict, target: str, hold: str | None = None) -> tuple[float, float, float]:
+    found = [each for each in out["glides"] if each["target"] == target]
+    assert len(found) == 1, target
+    start, end = found[0]["keyframes"]
+    held = {} if hold is None else {"maxWidth": hold}
+    assert end == {"transform": "none", **held}
+    assert start.keys() == {"transform", *held}
+    assert start.get("maxWidth") == hold
+    move = GLIDE.fullmatch(start["transform"])
+    assert move is not None, start
+    return float(move[1]), float(move[2]), float(move[3])
+
+
 def test_the_outline_folds_with_one_stage_resize() -> None:
     client = CLIENT.read_text()
     toggle = re.search(r"function toggleOutline\(\) \{(.*?)\n\}", client, re.DOTALL)
-    unfold = re.search(r"function unfold\(\) \{(.*?)\n\}", client, re.DOTALL)
     release = re.search(r"function release\(reason\) \{(.*?)\n\}", client, re.DOTALL)
-    assert toggle is not None and unfold is not None and release is not None
-    body = toggle[1]
-    expanding = re.search(
-        r'if \(app\.classList\.contains\("collapsed"\)\) \{\s*unfold\(\);\s*return;\s*\}', body
+    assert toggle is not None and release is not None
+    assert re.search(
+        r'if \(app\.classList\.contains\("collapsed"\)\) unfold\(\);\s*else fold\(\);', toggle[1]
     )
-    assert expanding is not None
     assert "unfold();" in release[1]
-    assert 'app.classList.remove("folding", "collapsed");' in unfold[1]
-    assert "side.inert = false;" in unfold[1]
-    assert 'collapseButton.setAttribute("aria-expanded", "true");' in unfold[1]
-    assert "settle = null;" in unfold[1]
-    collapsing = body[expanding.end() :]
-    assert 'collapseButton.setAttribute("aria-expanded", "false");' in collapsing
-    fold = re.search(r"const fold = \(\) => \{(.*?)\n  \};", collapsing, re.DOTALL)
-    assert fold is not None
-    assert fold[1].strip().startswith("if (settle !== fold) return;")
-    assert 'app.classList.replace("folding", "collapsed");' in fold[1]
-    assert "side.inert = true;" in fold[1]
     assert "transitionend" not in client
+    assert "requestAnimationFrame" not in client
+    assert "folding" not in client and "folding" not in INDEX.read_text()
     for button in ("collapseButton", "expandButton"):
         assert f'{button}.addEventListener("click", toggleOutline);' in client, button
+    out = run_outline("toggleOutline();")
+    assert out["classes"] == ["collapsed"]
+    assert out["inert"] is True and out["expanded"] == "false" and out["keys"] is True
+    switched = out["log"].index(["measure", "title", True, False])
+    assert all(entry[2] is False for entry in out["log"][:switched] if entry[0] == "measure")
+    assert all(entry[2] is True for entry in out["log"][switched:] if entry[0] == "measure")
+    assert [each["target"] for each in out["glides"]] == [
+        "title",
+        "expand",
+        "stage",
+        "chip",
+        "reply",
+        "say",
+    ]
+    assert sorted(out["running"]) == sorted(
+        ["side", "title", "expand", "stage", "chip", "reply", "say"]
+    )
+    for each in out["glides"]:
+        assert each["timing"] == {"duration": 460, "easing": EASE}, each
+    x, y, scale = glide_of(out, "stage")
+    assert (x, y) == (136, 0)
+    assert abs(scale - NARROW_FIT / WIDE_FIT) < 1e-9
+    x, y, scale = glide_of(out, "title")
+    assert abs(x - (136 - 736 * (NARROW_FIT - WIDE_FIT))) < 1e-9
+    assert abs(y + 418 * (NARROW_FIT - WIDE_FIT)) < 1e-9
+    assert scale == 1
+    assert glide_of(out, "expand")[0] == 272
+    reduced = run_outline("toggleOutline();", reduced=True)
+    assert reduced["classes"] == ["collapsed"] and reduced["inert"] is True
+    assert reduced["glides"] == [] and reduced["running"] == []
     sheet = stylesheet()
     transitions = re.findall(r"(?<![\w-])transition(?:-property)?:\s*([^;]*);", sheet)
     assert transitions
     for value in transitions:
         for banned in ("grid-template-columns", "all", "width"):
             assert not re.search(rf"(?<![\w-]){banned}(?![\w-])", value), value
+    assert not re.search(r"\b(width|left|gridTemplateColumns)\s*:", client)
+    x, y, _ = glide_of(out, "reply", hold="442px")
+    assert abs(x - (136 - 736 * (NARROW_FIT - WIDE_FIT))) < 1e-9 and y == 0
     side = css_rule(".side")
     assert re.search(r"(?<![\w-])width: var\(--side-w\);", side)
     assert re.search(r"(?<![\w-])transition: transform 460ms cubic-bezier\(\.2,\.7,\.2,1\);", side)
-    assert "transform: translateX(-100%);" in css_rule(".app.folding .side, .app.collapsed .side")
+    assert "position: relative;" in side and "z-index: 1;" in side
+    assert "isolation: isolate;" in css_rule(".main")
+    drawer = css_rule(".drawer")
+    assert "position: relative;" in drawer and "z-index: 1;" in drawer
+    assert "transform: translateX(-100%);" in css_rule(".app.collapsed .side")
     assert "grid-template-columns: 0 minmax(0, 1fr);" in css_rule(".app.collapsed")
     wide = css_rule(".app.collapsed.with-drawer")
     assert "grid-template-columns: 0 minmax(0, 1fr) 400px;" in wide
-    assert "visibility: visible;" in css_rule(".app.collapsed .expand")
+    shown = css_rule(".app.collapsed .expand")
+    assert "visibility: visible;" in shown and "transition-delay: 460ms;" in shown
     assert "50cqh - var(--band-h) / 2 - 418 * var(--u)" in css_rule(".expand")
     assert ".side, .expand { transition: none; }" in reduced_motion()
     index = INDEX.read_text()
@@ -1444,21 +1619,76 @@ def test_the_outline_folds_with_one_stage_resize() -> None:
     assert expand is not None and 'aria-label="Show the outline"' in expand[0]
 
 
+def test_the_unfold_glides_the_drawing_back_with_the_sidebar() -> None:
+    out = run_outline("toggleOutline();", collapsed=True)
+    assert out["classes"] == [] and out["inert"] is False and out["expanded"] == "true"
+    assert out["keys"] is False
+    assert [each["target"] for each in out["glides"]] == [
+        "title",
+        "expand",
+        "stage",
+        "chip",
+        "reply",
+        "say",
+    ]
+    for each in out["glides"]:
+        assert each["timing"] == {"duration": 460, "easing": EASE}, each
+    x, y, scale = glide_of(out, "stage")
+    assert (x, y) == (-136, 0)
+    assert abs(scale - WIDE_FIT / NARROW_FIT) < 1e-9
+    x, y, _ = glide_of(out, "expand")
+    assert x == -272 and abs(y - 418 * (NARROW_FIT - WIDE_FIT)) < 1e-9
+    x, _, _ = glide_of(out, "chip")
+    assert abs(x + 136 - 736 * (NARROW_FIT - WIDE_FIT)) < 1e-9
+    assert glide_of(out, "reply")[0] == glide_of(out, "chip")[0]
+    reduced = run_outline("toggleOutline();", collapsed=True, reduced=True)
+    assert reduced["classes"] == [] and reduced["glides"] == [] and reduced["running"] == []
+
+
+def test_a_fold_then_an_unfold_mid_glide_leaves_nothing_stuck() -> None:
+    out = run_outline(
+        """
+toggleOutline();
+log.push(["again"]);
+toggleOutline();
+log.push(["landed", [...running].map((each) => each.target.name)]);
+for (const each of [...running]) each.finish();
+"""
+    )
+    assert ["interrupted"] not in out["log"]
+    again = out["log"].index(["again"])
+    second = out["log"][again:]
+    measured = next(i for i, entry in enumerate(second) if entry[0] == "measure")
+    finished = sorted(entry[1] for entry in second[:measured] if entry[0] == "finish")
+    assert finished == sorted(["side", "title", "expand", "stage", "chip", "reply", "say"])
+    assert all(entry[3] is False for entry in second if entry[0] == "measure")
+    landed = next(entry for entry in second if entry[0] == "landed")
+    assert sorted(landed[1]) == sorted(["side", "title", "expand", "stage", "chip", "reply", "say"])
+    x, y, scale = glide_of(out, "stage")
+    assert (x, y) == (-136, 0)
+    assert abs(scale - WIDE_FIT / NARROW_FIT) < 1e-9
+    assert out["classes"] == [] and out["inert"] is False and out["expanded"] == "true"
+    assert out["running"] == [] and out["styled"] == []
+
+
 def test_a_toggle_mid_slide_finishes_the_running_slide_first() -> None:
     client = CLIENT.read_text()
     toggle = re.search(r"function toggleOutline\(\) \{(.*?)\n\}", client, re.DOTALL)
     assert toggle is not None
     body = toggle[1]
-    finish = body.index("for (const slide of side.getAnimations()) slide.finish();")
-    assert finish < body.index("settle?.();") < body.index('app.classList.contains("collapsed")')
-    assert body.count("slide.finish()") == 1
-    collapsing = body[body.index("return;") :]
-    started = collapsing.index('app.classList.add("folding");')
-    listed = collapsing.index("const slides = side.getAnimations();")
-    assert started < collapsing.index("settle = fold;") < listed
-    tail = collapsing[listed:]
-    assert re.search(r"if \(slides\.length === 0\) fold\(\);", tail)
-    assert "Promise.all(slides.map((slide) => slide.finished)).then(fold, fold);" in tail
+    finish = body.index(
+        "for (const running of [...side.getAnimations(), ...glides]) running.finish();"
+    )
+    measured = body.index("getBoundingClientRect()")
+    assert finish < measured < body.index('app.classList.contains("collapsed")')
+    assert body.count(".finish()") == 1
+    switched = body.index("else fold();")
+    listed = body.index("const [slide] = side.getAnimations();")
+    assert switched < body.index("glides = [];") < listed
+    tail = body[listed:]
+    assert re.search(r"if \(slide === undefined\) return;", tail)
+    assert "const { duration, easing } = slide.effect.getTiming();" in tail
+    assert "{ duration, easing }" in tail[tail.index(".animate(") :]
     assert "prefers-reduced-motion" not in body
     assert ".side, .expand { transition: none; }" in reduced_motion()
 
@@ -1650,8 +1880,11 @@ def test_the_first_outline_moves_the_loading_screen_to_preparing() -> None:
     assert "min-height: 0;" in clipped and "overflow: hidden;" in clipped
     assert "padding: 0;" in clipped
     assert ".loading-reveal { transition: none; }" in reduced_motion()
-    for gone in ("loading-reveal", "getBoundingClientRect", "ResizeObserver"):
+    for gone in ("loading-reveal", "ResizeObserver"):
         assert gone not in client, gone
+    assert "getBoundingClientRect" not in client.replace(
+        function_body(client, "toggleOutline()"), ""
+    )
     reduced = reduced_motion()
     assert '.loading-outline li[data-status="building"]::before { animation: none; }' in reduced
 
@@ -1722,7 +1955,7 @@ def test_release_closes_the_loading_screen() -> None:
         "unfold();",
     ):
         assert line in body, line
-    assert 'app.classList.remove("folding", "collapsed");' in function_body(client, "unfold()")
+    assert 'app.classList.remove("collapsed");' in function_body(client, "unfold()")
 
 
 def test_the_waiting_line_runs_on_css_alone() -> None:

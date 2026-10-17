@@ -96,6 +96,8 @@
   .side[hidden] + .main { grid-column: 1 / span 2; }
 
   .side {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
     width: var(--side-w);
@@ -105,7 +107,7 @@
     box-shadow: inset -1px 0 0 var(--hair);
     transition: transform 460ms cubic-bezier(.2,.7,.2,1);
   }
-  .app.folding .side, .app.collapsed .side { transform: translateX(-100%); }
+  .app.collapsed .side { transform: translateX(-100%); }
   .app.entering .side { animation: side-in 620ms cubic-bezier(.2,.7,.2,1) 160ms backwards; }
   @keyframes side-in {
     from { transform: translateX(-100%); }
@@ -259,7 +261,9 @@
     color: var(--ink-2);
   }
 
+  /* The fold glides main's content under the sliding outline and past the drawer's edge. */
   .main {
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -342,7 +346,7 @@
     visibility: hidden;
     transition: opacity 200ms ease, visibility 200ms;
   }
-  .app.collapsed .expand { opacity: 1; visibility: visible; }
+  .app.collapsed .expand { opacity: 1; visibility: visible; transition-delay: 460ms; }
   .canvas iframe {
     grid-area: 1 / 1;
     width: 100%;
@@ -498,6 +502,8 @@
   }
 
   .drawer {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
     min-height: 0;
