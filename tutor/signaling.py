@@ -50,6 +50,7 @@ MOTION_MODULES: tuple[str, ...] = (
     "look.mjs",
 )
 CORS = {"Access-Control-Allow-Origin": "*"}
+NO_CACHE = {"Cache-Control": "no-cache"}
 
 logger = logging.getLogger(__name__)
 
@@ -109,31 +110,31 @@ def create_app(
     theme_path = THEME_PATH
 
     async def index(request: web.Request) -> web.FileResponse:
-        return web.FileResponse(client_root / "index.html")
+        return web.FileResponse(client_root / "index.html", headers=NO_CACHE)
 
     async def script(request: web.Request) -> web.FileResponse:
-        return web.FileResponse(client_root / "client.js")
+        return web.FileResponse(client_root / "client.js", headers=NO_CACHE)
 
     async def frame(request: web.Request) -> web.FileResponse:
         return web.FileResponse(
             client_root / "frame.html",
-            headers={"Content-Security-Policy": "frame-ancestors 'self'"},
+            headers={**NO_CACHE, "Content-Security-Policy": "frame-ancestors 'self'"},
         )
 
     async def visuals(request: web.Request) -> web.FileResponse:
-        return web.FileResponse(client_root / "visuals.js")
+        return web.FileResponse(client_root / "visuals.js", headers=NO_CACHE)
 
     async def cues(request: web.Request) -> web.FileResponse:
-        return web.FileResponse(client_root / "cues.js")
+        return web.FileResponse(client_root / "cues.js", headers=NO_CACHE)
 
     async def visual_check(request: web.Request) -> web.FileResponse:
-        return web.FileResponse(client_root / "visual_check.html")
+        return web.FileResponse(client_root / "visual_check.html", headers=NO_CACHE)
 
     async def bench_mermaid(request: web.Request) -> web.FileResponse:
-        return web.FileResponse(client_root / "bench_mermaid.html")
+        return web.FileResponse(client_root / "bench_mermaid.html", headers=NO_CACHE)
 
     async def look_page(request: web.Request) -> web.FileResponse:
-        return web.FileResponse(client_root / "look.html")
+        return web.FileResponse(client_root / "look.html", headers=NO_CACHE)
 
     async def vendor(request: web.Request) -> web.FileResponse:
         root = (client_root / "vendor").resolve()
@@ -146,12 +147,16 @@ def create_app(
 
     def motion_module(path: Path) -> Callable[[web.Request], Awaitable[web.FileResponse]]:
         async def handler(request: web.Request) -> web.FileResponse:
-            return web.FileResponse(path, headers={**CORS, "Content-Type": "text/javascript"})
+            return web.FileResponse(
+                path, headers={**CORS, **NO_CACHE, "Content-Type": "text/javascript"}
+            )
 
         return handler
 
     async def motion_theme(request: web.Request) -> web.FileResponse:
-        return web.FileResponse(theme_path, headers={**CORS, "Content-Type": "application/json"})
+        return web.FileResponse(
+            theme_path, headers={**CORS, **NO_CACHE, "Content-Type": "application/json"}
+        )
 
     async def offer(request: web.Request) -> web.Response:
         origin = request.headers.get("Origin")

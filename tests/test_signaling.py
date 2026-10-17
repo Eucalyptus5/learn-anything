@@ -337,6 +337,75 @@ async def test_the_look_app_serves_only_the_look_routes(tmp_path: Path) -> None:
         await look_client.close()
 
 
+async def test_every_page_route_revalidates(client: TestClient) -> None:
+    paths = {
+        route.resource.canonical
+        for route in client.app.router.routes()
+        if route.method == "GET"
+        and route.resource.canonical != "/vendor/{path}"
+        and not route.resource.canonical.startswith("/motion/")
+    }
+
+    assert paths
+    for path in sorted(paths):
+        response = await client.get(path)
+        assert response.status == 200, path
+        assert response.headers["Cache-Control"] == "no-cache", path
+    frame = await client.get("/frame.html")
+    assert frame.headers["Content-Security-Policy"] == "frame-ancestors 'self'"
+
+
+async def test_every_motion_module_and_the_theme_revalidate(motion_client: TestClient) -> None:
+    for name in signaling.MOTION_MODULES:
+        module = await motion_client.get(f"/motion/{name}", headers={"Origin": "null"})
+        assert module.status == 200, name
+        assert module.headers["Cache-Control"] == "no-cache", name
+        assert module.headers["Access-Control-Allow-Origin"] == "*", name
+        assert module.headers["Content-Type"].split(";")[0] == "text/javascript", name
+    table = await motion_client.get("/motion/theme.json", headers={"Origin": "null"})
+    assert table.status == 200
+    assert table.headers["Cache-Control"] == "no-cache"
+    assert table.headers["Access-Control-Allow-Origin"] == "*"
+    assert table.headers["Content-Type"].split(";")[0] == "application/json"
+
+
+async def test_the_look_page_revalidates(tmp_path: Path) -> None:
+    (tmp_path / "look.html").write_text(LOOK)
+    look_client = TestClient(TestServer(create_app(tmp_path, look=True)))
+    await look_client.start_server()
+    try:
+        page = await look_client.get("/look.html")
+        assert page.status == 200
+        assert page.headers["Cache-Control"] == "no-cache"
+    finally:
+        await look_client.close()
+
+
+async def test_vendor_files_keep_their_headers(client: TestClient, tmp_path: Path) -> None:
+    (tmp_path / "vendor" / "katex.css").write_text("body {}\n")
+
+    script = await client.get("/vendor/mermaid.min.js", headers={"Origin": "null"})
+    sheet = await client.get("/vendor/katex.css", headers={"Origin": "null"})
+
+    for response in (script, sheet):
+        assert response.status == 200
+        assert "Cache-Control" not in response.headers
+        assert response.headers["Access-Control-Allow-Origin"] == "*"
+    assert script.headers["Content-Type"].split(";")[0] == "text/javascript"
+    assert sheet.headers["Content-Type"].split(";")[0] == "text/css"
+
+
+async def test_an_unchanged_file_revalidates_as_not_modified(client: TestClient) -> None:
+    first = await client.get("/client.js")
+    assert first.status == 200
+
+    again = await client.get(
+        "/client.js", headers={"If-Modified-Since": first.headers["Last-Modified"]}
+    )
+
+    assert again.status == 304
+
+
 async def test_an_offer_is_answered_with_a_gathered_answer(client: TestClient) -> None:
     pc = offering_peer()
 
