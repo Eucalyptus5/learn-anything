@@ -235,6 +235,21 @@ def test_an_iterate_at_the_count_cap_compiles_and_one_past_it_does_not() -> None
     assert errors(text(cap + 1))[0].code == "over_cap"
 
 
+def test_bars_stays_within_the_work_caps() -> None:
+    cap = THEME.caps.list_length
+
+    def text(pairs: list[str]) -> str:
+        return f"s = bars items [{', '.join(pairs)}] range -1..{cap}\nstep 1: draw s"
+
+    assert compiled(text([f"(b{n}, {n})" for n in range(cap)]), DRAFTS)[1] == []
+    twins = compiled(text(["(b, 0)"] * cap), DRAFTS)[1]
+    assert [p.code for p in twins] == ["bars_items"]
+    past = compiled(text(["(b, -2)"] * (cap + 1)), DRAFTS)[1]
+    assert [(p.code, p.message) for p in past] == [
+        ("over_cap", f"items holds {cap + 1} items; at most {cap}")
+    ]
+
+
 def test_an_append_past_the_list_cap_is_over_cap_at_its_motion() -> None:
     moves = ["enqueue q, b"] * THEME.caps.list_length
     stages = " then ".join("; ".join(moves[i : i + 8]) for i in range(0, len(moves), 8))

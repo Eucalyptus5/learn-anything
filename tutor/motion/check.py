@@ -650,6 +650,49 @@ def _touching(
     return [_problem("wrong_kind", declaration.line, declaration.column, message, example)]
 
 
+def _bars(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    items = checked["items"].items
+    if not items:
+        message = f"{name} holds no bars; items lists each bar as a name and its height"
+        return [_problem("bars_items", *place, message, example)]
+    heights: dict[str, float] = {}
+    twice: list[str] = []
+    for item in items:
+        pair = item.items if isinstance(item, Seq) and item.kind == "tuple" else []
+        word = _word(pair[0]) if len(pair) == 2 else None
+        if word is None or not isinstance(pair[1], Number):
+            message = f"{name}'s items are pairs of a name and a number, such as (cat, 1.0)"
+            return [_problem("bars_items", *place, message, example)]
+        if word in heights and word not in twice:
+            twice.append(word)
+        heights.setdefault(word, pair[1].value)
+    if twice:
+        return [
+            _problem("bars_items", *place, f"{name} names two bars {word}; name each once", example)
+            for word in twice
+        ]
+    span = checked.get("range")
+    if not isinstance(span, Span):
+        return []
+    shown = f"range {span.low:g}..{span.high:g}"
+    if span.low >= span.high:
+        message = f"{name}'s {shown} needs its low below its high"
+        return [_problem("bars_range", *place, message, example)]
+    if not span.low <= 0 <= span.high:
+        message = f"{name}'s {shown} must include 0, the baseline its bars rise from"
+        return [_problem("bars_range", *place, message, example)]
+    return [
+        _problem(
+            "bars_range", *place, f"{name}'s bar {word} at {h:g} is outside its {shown}", example
+        )
+        for word, h in heights.items()
+        if not span.low <= h <= span.high
+    ]
+
+
 def _placement(
     declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
 ) -> list[Problem]:
@@ -659,6 +702,8 @@ def _placement(
         return _point(declaration, card, checked, known)
     if declaration.kind == "tangent":
         return _touching(declaration, checked, known, card.example)
+    if declaration.kind == "bars":
+        return _bars(declaration, checked, card.example)
     return []
 
 

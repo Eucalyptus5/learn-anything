@@ -5,11 +5,12 @@ import { radius } from "./primitives.mjs";
 import { STRUCTURES } from "./structures.mjs";
 import { SYSTEMS } from "./systems.mjs";
 import { TEXT } from "./text.mjs";
+import { DATA } from "./data.mjs";
 
 const GHOST = 0.6;
 const GHOSTED = ".ghost";
 
-export const BLOCKS = { ...DESCENT, ...STRUCTURES, ...SYSTEMS, ...TEXT, ...PIECES };
+export const BLOCKS = { ...DESCENT, ...STRUCTURES, ...SYSTEMS, ...TEXT, ...DATA, ...PIECES };
 
 function heavier(width, theme) {
   const order = Object.keys(theme.widths).sort((a, b) => theme.widths[a] - theme.widths[b]);

@@ -217,6 +217,85 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("write", "highlight", "pulse"),
     ),
+    "bars": Grown(
+        role="block",
+        examples=(
+            'board side\nscores = bars items [(cat, 1.0), (box, 1.9)] range 0..2 label "attention scores" in stage\nsoft = math "w_i = \\frac{e^{s_i}}{\\sum_j e^{s_j}}" in side\nstep 1: draw scores\nstep 2: highlight scores; write soft',
+            'tosses = bars items [(heads, 500)] label "heads in 1000 tosses"\nstep 1: draw tosses',
+            'probs = bars items [(t0, 0.0), (t1, 0.025), (t2, 0.05), (t3, 0.075), (t4, 0.1), (t5, 0.125), (t6, 0.15), (t7, 0.175), (t8, 0.2), (t9, 0.225), (t10, 0.25), (t11, 0.275), (t12, 0.3), (t13, 0.325), (t14, 0.35), (t15, 0.375), (t16, 0.4), (t17, 0.425), (t18, 0.45), (t19, 0.475), (t20, 0.5), (t21, 0.525), (t22, 0.55), (t23, 0.575), (t24, 0.6), (t25, 0.625), (t26, 0.65), (t27, 0.675), (t28, 0.7), (t29, 0.725), (t30, 0.75), (t31, 1.0)] range 0..1 label "next token"\nstep 1: draw probs',
+            'loss = bars items [(old, -2), (new, -0.5)] range -2..0 label "log probability"\nstep 1: draw loss then highlight loss',
+        ),
+        broken=(
+            ("scores = bars items [] range 0..2\nstep 1: draw scores", "holds no bars"),
+            (
+                "scores = bars items [(t0, 0.5), (t1, 0.5), (t2, 0.5), (t3, 0.5), (t4, 0.5), (t5, 0.5), (t6, 0.5), (t7, 0.5), (t8, 0.5), (t9, 0.5), (t10, 0.5), (t11, 0.5), (t12, 0.5), (t13, 0.5), (t14, 0.5), (t15, 0.5), (t16, 0.5), (t17, 0.5), (t18, 0.5), (t19, 0.5), (t20, 0.5), (t21, 0.5), (t22, 0.5), (t23, 0.5), (t24, 0.5), (t25, 0.5), (t26, 0.5), (t27, 0.5), (t28, 0.5), (t29, 0.5), (t30, 0.5), (t31, 0.5), (t32, 0.5)] range 0..1\nstep 1: draw scores",
+                "items holds 33 items; at most 32",
+            ),
+            (
+                "scores = bars items [cat, box] range 0..2\nstep 1: draw scores",
+                "pairs of a name and a number",
+            ),
+            (
+                "scores = bars items [(cat, 1.0), (cat, 1.9)] range 0..2\nstep 1: draw scores",
+                "names two bars",
+            ),
+            (
+                "scores = bars items [(cat, 1.0), (box, 1.9)] range 0..1.8\nstep 1: draw scores",
+                "outside its range",
+            ),
+            (
+                "scores = bars items [(cat, -0.1), (box, 1.9)] range 0..2\nstep 1: draw scores",
+                "outside its range",
+            ),
+            (
+                "scores = bars items [(cat, 1.0), (box, 1.9)] range 0.1..2\nstep 1: draw scores",
+                "must include 0",
+            ),
+            (
+                "scores = bars items [(old, -2), (new, -0.5)] range -2..-0.1\nstep 1: draw scores",
+                "must include 0",
+            ),
+            (
+                "scores = bars items [(cat, 0), (box, 0)] range 0..0\nstep 1: draw scores",
+                "low below its high",
+            ),
+            (
+                "scores = bars items [(cat, 1.0), (box, 1.9)] range 2\nstep 1: draw scores",
+                "range takes a range such as 0..1",
+            ),
+            ("scores = bars range 0..2\nstep 1: draw scores", "bars needs the setting items"),
+            (
+                "ax = axes x 0..3 y 0..2\nscores = bars items [(cat, 1.0), (box, 1.9)] range 0..2 on ax\nstep 1: draw scores",
+                "on is not a setting of bars",
+            ),
+            (
+                "ax = axes x 0..3 y 0..2\nscores = bars items [(cat, 1.0), (box, 1.9)] range 0..2 of ax\nstep 1: draw scores",
+                "of is not a setting of bars",
+            ),
+            (
+                "scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2\nstep 1: draw scores; pop scores",
+                "pop applies to point; scores is of kind bars",
+            ),
+            (
+                "scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2\nstep 1: draw scores then visit scores, cat",
+                "visit applies to graph; scores is of kind bars",
+            ),
+            (
+                'scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2 below w\nw = math "w = 0.71"\nstep 1: draw scores',
+                "w is not declared; declare it before this line",
+            ),
+            (
+                "scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2\nstep 1: draw chart",
+                "chart is not declared; declare it before the steps",
+            ),
+            (
+                'scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2 label "sum {total}"\nstep 1: draw scores',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

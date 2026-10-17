@@ -3,6 +3,9 @@
   "axes": {
    "attach": null
   },
+  "bars": {
+   "attach": null
+  },
   "containers": {
    "attach": null
   },
@@ -63,7 +66,8 @@
     "containers",
     "flow",
     "custom",
-    "vector"
+    "vector",
+    "bars"
    ],
    "extra": "none"
   },
@@ -94,7 +98,8 @@
     "containers",
     "flow",
     "vector",
-    "prose"
+    "prose",
+    "bars"
    ],
    "extra": "none"
   },
