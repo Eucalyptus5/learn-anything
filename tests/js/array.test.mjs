@@ -105,6 +105,7 @@ test("an array lays its cells left to right, one size, edge to edge inside its b
 });
 
 const CLEAR = THEME.spacing[1];
+const CAPTIONS = 2 * THEME.spacing[2];
 
 function separation(a, b) {
   const dx = Math.max(0, b.x - (a.x + a.w), a.x - (b.x + b.w));
@@ -146,12 +147,12 @@ test("every array label sits unmoved by what it names, nearer it than anything e
   }
 });
 
-test("array labels keep a spacing step from each other and from what they do not name", () => {
+test("array labels keep two gaps from each other and a step from what they do not name", () => {
   for (const [when, report] of endings()) {
     for (const [i, label] of report.labels.entries()) {
       for (const other of report.labels.slice(i + 1)) {
         const apart = separation(label.box, other.box);
-        assert.ok(apart >= CLEAR, `${when}: ${label.text} is ${apart} from ${other.text}`);
+        assert.ok(apart >= CAPTIONS, `${when}: ${label.text} is ${apart} from ${other.text}`);
       }
       for (const object of subjects(report).filter((each) => each.name !== label.owner)) {
         const apart = separation(label.box, object.box);

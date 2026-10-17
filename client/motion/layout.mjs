@@ -111,7 +111,8 @@ function unread(value) {
 
 // A caption's room is kept whether or not it shows yet, so nothing moves when it appears. A
 // caption centred under a narrower object overhangs both its sides by the same amount, which an
-// object placed beside it clears.
+// object placed beside it clears; two captions side by side keep two gaps apart, since one gap
+// between them reads as a word space and runs them into one phrase.
 function reserved(objects, extent, theme) {
   const byName = new Map(objects.map((object) => [object.name, object]));
   const under = (object) =>
@@ -162,7 +163,11 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       .map((object) => [object.name, { ...measure(object, values) }]),
   );
   const { reserves, widths } = reserved(objects, extent, theme);
-  const overhang = (name) => Math.max(0, ((widths.get(name) ?? 0) - sizes.get(name).w) / 2);
+  const reach = (name) => ((widths.get(name) ?? 0) - sizes.get(name).w) / 2;
+  const apart = (left, name) =>
+    widths.has(left) && widths.has(name)
+      ? Math.max(gap, reach(left) + 2 * gap + reach(name))
+      : Math.max(0, reach(left)) + gap + Math.max(0, reach(name));
   const inflows = new Map();
   for (const object of objects) {
     if (object.kind !== "flow" || named(object, "from") !== null) continue;
@@ -181,7 +186,7 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       let x = area.x + inset;
       let y = floors.has(object.region) ? floors.get(object.region) + gap : area.y + inset;
       if (beside !== undefined) {
-        x = right(beside) + overhang(named(object, "beside")) + gap + overhang(object.name);
+        x = right(beside) + apart(named(object, "beside"), object.name);
         y = beside.y;
       } else if (below !== undefined) {
         x = below.x;
