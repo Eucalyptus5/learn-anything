@@ -101,8 +101,7 @@
    "applies": [
     "point",
     "plot",
-    "tangent",
-    "brace"
+    "tangent"
    ],
    "extra": "none"
   },

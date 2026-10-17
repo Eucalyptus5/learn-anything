@@ -49,7 +49,7 @@ export const APPLIES = {
   enqueue: ["queue"],
   dequeue: ["queue"],
   zoom: ["graph", "containers"],
-  ghost: ["point", "plot", "tangent", "brace"],
+  ghost: ["point", "plot", "tangent"],
 };
 
 export const EXTRA = {

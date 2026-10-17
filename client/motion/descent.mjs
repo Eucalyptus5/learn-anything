@@ -1,4 +1,5 @@
 import { glyphRecords } from "./glyphs.mjs";
+import { radius } from "./primitives.mjs";
 
 const EM = 1000;
 const ASPECT = 16 / 10;
@@ -347,19 +348,20 @@ const brace = {
       placement(ctx.objects.get(item.name), ctx),
     );
     if (ends.includes(null)) return failed(object);
-    const side = Object.hasOwn(object.settings, "side") ? object.settings.side.name : "below";
-    const out = BOWS[side];
-    const across = out[0] === 0 ? 0 : 1;
-    const length = Math.abs(ends[0].at[across] - ends[1].at[across]);
-    const dials = { [`${object.name}.length`]: length };
+    const [from, to] = ends.map(({ at }) => at);
+    const dials = { [`${object.name}.length`]: Math.hypot(to[0] - from[0], to[1] - from[1]) };
     const [a, b] = ends.map(({ frame, at }) => stage(frame, at));
+    const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (span === 0) return empty({ dials });
+    const side = Object.hasOwn(object.settings, "side") ? object.settings.side.name : "below";
+    const bow = BOWS[side];
+    const normal = [(a[1] - b[1]) / span, (b[0] - a[0]) / span];
+    const out = normal[0] * bow[0] + normal[1] * bow[1] < 0 ? [-normal[0], -normal[1]] : normal;
     const [gap, depth] = ctx.theme.spacing;
-    const levels = [a[1 - across], b[1 - across]];
-    const level = out[1 - across] < 0 ? Math.min(...levels) - gap : Math.max(...levels) + gap;
-    const [start, end] = [a, b]
-      .map((point) => (across === 0 ? [point[0], level] : [level, point[1]]))
-      .sort((p, q) => p[across] - q[across]);
-    if (end[across] - start[across] === 0) return empty({ dials });
+    const clear = radius("regular", ctx.theme) + gap;
+    const [start, end] = [a, b].map((point) =>
+      [0, 1].map((axis) => point[axis] + out[axis] * clear),
+    );
     const points = curly(start, end, out, depth);
     return empty({
       records: [

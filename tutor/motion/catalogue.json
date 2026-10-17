@@ -923,7 +923,7 @@
     "brace": {
       "kind": "brace",
       "family": "attached",
-      "summary": "a curly brace marking the gap between two points, with its length as a label",
+      "summary": "a curly brace along the segment between two points, with its length as a label",
       "value": null,
       "settings": [
         {
@@ -965,19 +965,13 @@
           "value": 0.0,
           "low": 0.0,
           "high": 1.0
-        },
-        {
-          "name": "ghost",
-          "value": 0.0,
-          "low": 0.0,
-          "high": 1.0
         }
       ],
       "attach": "between",
       "major": false,
       "live_drawable": false,
-      "card": "brace: a curly brace marking the gap between two points, with its length as a label. It follows the points when they move, so it can never drift.\n\nSettings:\n- between (tuple of two points, required): the two points it spans, such as (a, p), both on plots of one axes.\n- side (side): the side it bows out on; below or above spans the horizontal gap, left or right the vertical gap. Below when left out.\n- label (text): a short label written beside the brace; {length} shows the gap it spans.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches between two points on one axes.\nMotions: draw strokes it in, highlight brightens it, ghost leaves a faded copy.",
-      "example": "d = brace between (a, p) side below label \"|x - 2| = {length}\"",
+      "card": "brace: a curly brace along the segment between two points, with its length as a label. It follows the points when they move, so it can never drift.\n\nSettings:\n- between (tuple of two points, required): the two points it spans, such as (a, p), both on plots of one axes.\n- side (side): the side of that segment it bows out on, such as below a rising line or left of an upright gap. Below when left out.\n- label (text): a short label written beside the brace; {length} shows the distance between the two points.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches between two points on one axes.\nMotions: draw strokes it in, highlight brightens it.",
+      "example": "d = brace between (a, p) side below label \"distance {length}\"",
       "approved": false
     },
     "array": {
