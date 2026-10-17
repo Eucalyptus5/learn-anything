@@ -114,6 +114,11 @@ ASSETS = [
             / "dynamic"
             / "double-struck.js",
             "package/svg/dynamic/script.js": VENDOR / "mathjax" / "svg" / "dynamic" / "script.js",
+            "package/svg/dynamic/monospace.js": VENDOR
+            / "mathjax"
+            / "svg"
+            / "dynamic"
+            / "monospace.js",
         },
     ),
     Asset(

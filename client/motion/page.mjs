@@ -8,7 +8,7 @@ import { createRuntime } from "./runtime.mjs";
 import { createSurface } from "./surface.mjs";
 import { createTypeset } from "./typeset.mjs";
 
-const WARM = ["double-struck", "script"].map(
+const WARM = ["double-struck", "script", "monospace"].map(
   (variant) => `<math><mi mathvariant="${variant}">R</mi></math>`,
 );
 
@@ -25,7 +25,7 @@ function loaded(script, src) {
   return done;
 }
 
-// MathJax asks for a font range by a path under its own root; only the two vendored ranges are
+// MathJax asks for a font range by a path under its own root; only the vendored ranges are
 // answered, each by its literal route, so the loader never builds a URL from what it is handed.
 function requireRange(path) {
   if (path.endsWith("svg/dynamic/double-struck.js")) {
@@ -38,6 +38,12 @@ function requireRange(path) {
     return loaded(
       document.createElement("script"),
       "/vendor/mathjax/svg/dynamic/script.js",
+    ).then(() => ({}));
+  }
+  if (path.endsWith("svg/dynamic/monospace.js")) {
+    return loaded(
+      document.createElement("script"),
+      "/vendor/mathjax/svg/dynamic/monospace.js",
     ).then(() => ({}));
   }
   return Promise.reject(new Error(`${path} is not a vendored range`));

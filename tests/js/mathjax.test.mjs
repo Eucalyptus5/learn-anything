@@ -194,6 +194,31 @@ test("double-struck and script letters typeset after their ranges load", async (
   }
 });
 
+function counted(node, tally = { path: 0, text: 0, error: 0 }) {
+  const kind = adaptor.kind(node);
+  if (kind === "#text") return tally;
+  if (kind === "path") tally.path += 1;
+  if (kind === "text") tally.text += 1;
+  const names = adaptor.allAttributes(node).map(({ name }) => name);
+  if (kind === "merror" || names.includes("data-mjx-error")) tally.error += 1;
+  for (const child of adaptor.childNodes(node)) counted(child, tally);
+  return tally;
+}
+
+test("monospace printable ASCII typesets to paths with no error node", async () => {
+  const ENTITIES = { "<": "&lt;", ">": "&gt;", "&": "&amp;" };
+  const mono = (from) => {
+    const chars = Array.from({ length: 0x7f - from }, (_, i) => String.fromCharCode(from + i));
+    const text = chars.map((each) => ENTITIES[each] ?? each).join("");
+    return `<math><mtext mathvariant="monospace">${text}</mtext></math>`;
+  };
+  for (const mathml of [mono(0x21), mono(0x20)]) {
+    const tally = counted(await MathJax.mathml2svgPromise(mathml));
+    assert.deepEqual(tally, { path: 94, text: 0, error: 0 });
+    assert.deepEqual(counted(MathJax.mathml2svg(mathml)), { path: 94, text: 0, error: 0 });
+  }
+});
+
 test("a character the font lacks is unsupported", async () => {
   assert.deepEqual(typeset({ label: "\u4e2d" }), { error: "unsupported" });
   assert.deepEqual(typeset({ label: "caf\u00e9" }), { error: "unsupported" });

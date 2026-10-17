@@ -70,6 +70,21 @@ def test_mathjax_is_the_full_mathml_to_svg_component() -> None:
     assert all("nofont" not in member for member in mathjax.members)
 
 
+def test_mathjax_font_extracts_the_three_dynamic_ranges() -> None:
+    by_name = {asset.name: asset for asset in fetch_client_assets.ASSETS}
+    font = by_name["mathjax-font"]
+    dynamic = fetch_client_assets.VENDOR / "mathjax" / "svg" / "dynamic"
+
+    assert font.url == (
+        f"{fetch_client_assets.NPM}/@mathjax/mathjax-newcm-font/-/mathjax-newcm-font-4.1.3.tgz"
+    )
+    assert font.sha256 == "87d7b869c6a2a6169d9a53acc4eab6c846a9cbe11752738226461bb5070c8b88"
+    assert font.members == {
+        f"package/svg/dynamic/{name}": dynamic / name
+        for name in ["double-struck.js", "script.js", "monospace.js"]
+    }
+
+
 def test_extract_writes_only_the_listed_members(tmp_path: Path) -> None:
     tar_path = tmp_path / "pkg.tgz"
     write_tarball(

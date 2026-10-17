@@ -87,6 +87,7 @@ test("only page.mjs creates script elements, each beside one of its literal vend
     [
       "/vendor/mathjax/svg/dynamic/double-struck.js",
       "/vendor/mathjax/svg/dynamic/script.js",
+      "/vendor/mathjax/svg/dynamic/monospace.js",
       "/vendor/mathjax/mml-svg.js",
       "/vendor/dagre.min.js",
       "/vendor/d3.min.js",

@@ -5,7 +5,12 @@ import vm from "node:vm";
 import { mathjaxConfig } from "../../client/motion/libs.mjs";
 
 const VENDOR = fileURLToPath(new URL("../../client/vendor/", import.meta.url));
-const RANGES = ["svg/dynamic/double-struck.js", "svg/dynamic/script.js", "adaptors/liteDOM.js"];
+const RANGES = [
+  "svg/dynamic/double-struck.js",
+  "svg/dynamic/script.js",
+  "svg/dynamic/monospace.js",
+  "adaptors/liteDOM.js",
+];
 const ran = new Set();
 let started = null;
 
