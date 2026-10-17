@@ -27,12 +27,17 @@ on the machine. The only network call is the reasoning model, and it receives te
 
 The lesson is planned at connect: a planner call writes the whole plan through a `write_plan` tool,
 from the subject and the starting-from line, as scenes of three to five steps, and is tried once
-more if its plan fails. A script writer then writes each scene's narration ahead of the page, one
-chunk per step and a question chunk before each step that asks, and the tutor opens scene one
-unasked from its chunks. Every later turn makes one short live call, which sees the subject, the
-scene's title, the question waiting for an answer and the last six messages, and streams a label for
-what the learner did: answered right, wrong or partly, asked a side question, asked to go on or to
-be told, or something else. On go on, a right answer or tell me, code ends the call at the label; a
+more if its plan fails. Each step carries a teach line, what the voice teaches while the step is
+drawn, and a drawing line, the one change the step makes to the picture; a plan with a blank teach
+line is refused. A script writer then writes each scene's narration ahead of the page, one chunk per
+step and a question chunk before each step that asks, and the tutor opens scene one unasked from its
+chunks. Each chunk teaches its step's teach line and never says what is drawn: code refuses a draft
+in which a chunk or a question describes the screen, with phrases such as "you see", "look at" or
+"on the screen", and asks once more with the reason; a scene whose second draft is refused too is
+left unscripted. Every later turn makes one short live call, which sees the subject, the scene's
+title, the question waiting for an answer and the last six messages, and streams a label for what
+the learner did: answered right, wrong or partly, asked a side question, asked to go on or to be
+told, or something else. On go on, a right answer or tell me, code ends the call at the label; a
 right answer and tell me also get a fixed short bridge such as "Yes, that's right." On a wrong or
 partial answer the call's short reaction is spoken first; on a side question or anything else the
 reaction is all that is spoken, and the lesson waits. After any other label, code then plays the
@@ -40,8 +45,11 @@ prepared chunks that follow. When the next scene's narration is still being writ
 it; when that script failed, the tutor says the next part is not ready and the script writer tries
 the scene again. Code, not the voice, puts each picture cue at the start of its chunk; the page
 fires it on that chunk's timer and acknowledges it, so a barge-in resumes from what the page
-actually showed. Scenes build one ahead of the page from the plan's own step lines. A builder call
-writes each scene as typed blocks in a small checked language, and code compiles the script into
+actually showed, and a cue left unacknowledged past its lead time and a grace period is logged as a
+warning. Scenes build one ahead of the page from the plan's drawing lines alone: the builder gets
+the scene's title, its show line and each step's drawing line but never a teach line. A builder call
+writes each scene as typed blocks in a small checked language, with one say line per step, checked
+for count and source positions and never spoken or captioned, and code compiles the script into
 scene data. Admission then lays the scene out in a separate headless Chrome and checks that every
 step restores to where playing it ends and that the geometry holds; only an admitted scene reaches
 the page. The page runs that checked scene data in the motion runtime and never runs model code. The
@@ -52,17 +60,22 @@ usable (admitted with at most one repair and no custom piece, then passing an in
 preferred the library scene in 14 of 14 pairs, and the 15 admitted scenes took a median 44.8 s and
 a 90th percentile of 61.2 s to build (n=15). The scores and pair choices are the owner's one
 overall verdict, entered as a 4 in every dimension and the library in every pair. Two earlier runs
-under earlier criteria each stopped with 2 of 15 usable. The opening waits up to 60 s for scene one
-to build or fail before it speaks. A scene that is still not built when its narration starts, or
-whose build failed, leaves an empty board under its title while its narration plays, until the
-scene lands. The motion runtime draws in a sandboxed stage frame, which receives only checked scene
-data and never runs model code. The look check alone may evaluate a custom piece, in a blob worker
-inside its own sandboxed stage frame; such a scene is experimental and never reaches a learner.
-Diagrams and small apps render only inside a sandboxed iframe with no network and no bridge to the
-host page. The planner runs again after the learner's first turn and at every scene boundary, keeps
-every scene up to the last one whose build or script has started or that the page is showing, and
-rewrites only the scenes after it. Without a plan, or once the last scene is done, a turn is one
-streamed voice call built from the last ten turns.
+under earlier criteria each stopped with 2 of 15 usable. Once the plan exists and scene one's
+narration is written, the opening waits up to 60 s for scene one to build or fail before it speaks.
+In three typed live sessions on 2026-10-16, the two that reached first sound took a median 277.1 s
+from connect to it (range 259.9 to 294.3 s, n=2), and the planner call was most of that time: 70 and
+67 percent. The other produced no sound: its planner call hit the 300 s planner timeout and the
+retry had not returned when the 360 s session ended. The planner runs at high effort by owner
+ruling. A scene that is still not built when its narration starts, or whose build failed, leaves an
+empty board under its title while its narration plays, until the scene lands. The motion runtime
+draws in a sandboxed stage frame, which receives only checked scene data and never runs model code.
+The look check alone may evaluate a custom piece, in a blob worker inside its own sandboxed stage
+frame; such a scene is experimental and never reaches a learner. Diagrams and small apps render only
+inside a sandboxed iframe with no network and no bridge to the host page. The planner runs again
+after the learner's first turn and at every scene boundary, keeps every scene up to the last one
+whose build or script has started or that the page is showing, and rewrites only the scenes after
+it. Without a plan, or once the last scene is done, a turn is one streamed voice call built from the
+last ten turns.
 
 In folder mode, when a turn takes the voice call, the model gets a `search_code` tool. A gate
 between the model's text and the synthesizer withholds any clause that names a file path, symbol
@@ -109,6 +122,14 @@ with the machine deep in swap. The sample count is stated with each figure.
   was built 1.0 s before its first scene cue. Scenes two to five were built 70.2, 5.6, 37.8 and
   52.2 s before they opened. Four of the six scene builds started while a planner call was
   running.
+- Live connect to first sound on 2026-10-16: three typed live sessions through
+  `scripts/live_session.py`, 360 s each, every model call on `muse-spark-1.3-contributor` with
+  the planner at effort high, each timed from the `session.started` log line to the first
+  `tts.first_audio`, the first synthesized audio. The two runs that reached first sound took
+  259.9 and 294.3 s, median 277.1 s, range 259.9 to 294.3 s, n=2; the connect planner call was
+  182.7 s of the first (70 percent) and 198.5 s of the second (67 percent). The other run
+  produced no sound: its planner call hit the 300 s planner timeout and the retry had not
+  returned when the 360 s session ended.
 - Silero per 512-sample frame: median 98 us, n=269. Whisper on 2.9 s of speech: median 405 ms,
   n=30. Kokoro runs at RTF 0.75 to 0.91 here and is the local bottleneck.
 - Thirty-minute soak, 95 turns: first sound did not degrade between the first and last five
