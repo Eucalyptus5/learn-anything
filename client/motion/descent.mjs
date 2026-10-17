@@ -238,8 +238,15 @@ const vector = {
     const head = Math.min(ctx.theme.spacing[1], length / 2);
     const base = [tip[0] - ux * head, tip[1] - uy * head];
     const [nx, ny] = [(-uy * head) / 2, (ux * head) / 2];
+    // The shaft's stroke grows with drawn as it is dressed, so the head rides its drawn end.
+    const drawn = ctx.values[`${object.name}.drawn`] ?? 1;
+    const [ex, ey] = [tail[0] + (base[0] - tail[0]) * drawn, tail[1] + (base[1] - tail[1]) * drawn];
     const color = role(object, "primary");
-    const corners = [tip, [base[0] + nx, base[1] + ny], [base[0] - nx, base[1] - ny]];
+    const corners = [
+      [ex + ux * head, ey + uy * head],
+      [ex + nx, ey + ny],
+      [ex - nx, ey - ny],
+    ];
     return empty({
       records: [
         { id: `${object.name}:shaft`, record: stroke([tail, base], "regular", color) },

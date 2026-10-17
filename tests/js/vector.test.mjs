@@ -16,11 +16,13 @@ const FRAME = 50;
 const SETTLE = 10000;
 const TOLERANCE = THEME.geometry.restore_tolerance;
 const STEPS = FIXTURE.scene.steps.length;
+const BESIDE = THEME.spacing[0] + THEME.geometry.label_gap;
 
 function mount() {
   const clock = manualClock(FRAME);
+  const surface = recordingSurface();
   const runtime = createRuntime({
-    surface: recordingSurface(),
+    surface,
     clock,
     typeset: fixedTypeset(),
     theme: THEME,
@@ -29,7 +31,7 @@ function mount() {
   });
   const loaded = runtime.load({ scene_id: "vector", version: 1, data: FIXTURE.scene });
   assert.equal(loaded.outcome, "fired", JSON.stringify(loaded).slice(0, 400));
-  return { clock, runtime };
+  return { clock, runtime, surface };
 }
 
 function settled({ clock, runtime }, fired) {
@@ -71,6 +73,12 @@ function within(actual, expected, path) {
   for (const key of Object.keys(expected)) within(actual[key], expected[key], `${path}.${key}`);
 }
 
+function apart([x, y], box) {
+  const dx = Math.max(box.x - x, 0, x - (box.x + box.w));
+  const dy = Math.max(box.y - y, 0, y - (box.y + box.h));
+  return Math.hypot(dx, dy);
+}
+
 function units({ origin, scale }, [x, y]) {
   return [(x - origin[0]) / scale[0], (origin[1] - y) / scale[1]];
 }
@@ -98,4 +106,38 @@ test("each vector's segment runs from its tail to its tip in its axes", () => {
       assert.ok(report.labels.some((label) => label.owner === name), `${name} has a label`);
     }
   }
+});
+
+test("each vector's label sits beside its tip at every step endpoint", () => {
+  const owners = new Set(Object.keys(FIXTURE.expected.ends));
+  for (let n = 1; n <= STEPS; n += 1) {
+    for (const report of [shownAt(n), playedTo(n)]) {
+      for (const label of report.labels.filter(({ owner }) => owners.has(owner))) {
+        const tip = report.positions.segments[label.owner][1];
+        const gap = apart(tip, label.box);
+        assert.ok(gap <= BESIDE, `step ${n}: ${label.owner}'s label is ${gap} from its tip`);
+      }
+    }
+  }
+});
+
+test("a vector's head rides the drawn end of its shaft while it draws", () => {
+  const mounted = mount();
+  settled(mounted, mounted.runtime.play(1));
+  const { clock, runtime, surface } = mounted;
+  assert.equal(runtime.play(2).outcome, "fired");
+  const seen = [];
+  for (let frames = 0; !runtime.probe().settled; frames += 1) {
+    assert.ok(frames < SETTLE / FRAME, "the motion never settled");
+    clock.advance(FRAME);
+    const shaft = surface.records.get("a:shaft");
+    const head = surface.records.get("a:head");
+    if (shaft === undefined || head === undefined || shaft.progress >= 1) continue;
+    const [[x1, y1], [x2, y2]] = shaft.points;
+    const reached = [x1 + (x2 - x1) * shaft.progress, y1 + (y2 - y1) * shaft.progress];
+    const [, [bx1, by1], [bx2, by2]] = head.points;
+    within([(bx1 + bx2) / 2, (by1 + by2) / 2], reached, `progress ${shaft.progress}`);
+    seen.push(shaft.progress);
+  }
+  assert.ok(seen.length > 0, "no frame caught the shaft part drawn");
 });

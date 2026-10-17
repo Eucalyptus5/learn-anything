@@ -2,6 +2,7 @@ from collections.abc import Callable
 from typing import Any
 
 from tests.motion_fakes import CARDS, box, report
+from tests.test_catalogue_growth import DRAFTS
 from tutor.motion.catalogue import CATALOGUE, Catalogue
 from tutor.motion.check import compile_scene
 from tutor.motion.geometry import (
@@ -489,6 +490,15 @@ def test_touching_within_tolerance_passes() -> None:
 def test_a_labels_own_chain_and_lines_are_not_read() -> None:
     over = [label("p", "start", box(960, 500, 60, 30)), label("t", "slope", box(600, 300, 60, 30))]
     assert label_block_problems(scene_of(GEO), [end(labels=over)]) == []
+
+
+def test_a_vector_label_inside_its_axes_is_not_read() -> None:
+    text = 'ax = axes x -3..3 y 0..9\nv = vector on ax to (2, 6) label "v"\nstep 1: draw ax; draw v'
+    positions = Positions(axes=AXES, points={}, segments={"v": (at(0, 0), at(2, 6))}, curves={})
+    shown = {"ax": AX, "v": ("vector", "stage", box(800, 340, 200, 360))}
+    beside = [label("v", "v", box(1010, 325, 30, 30))]
+    sample = report(1, shown, labels=beside, positions=positions)
+    assert label_block_problems(scene_of(text, DRAFTS), [sample]) == []
 
 
 def test_an_unseen_block_and_an_unsettled_sample_are_not_read() -> None:

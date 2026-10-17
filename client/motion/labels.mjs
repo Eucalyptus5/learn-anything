@@ -18,6 +18,10 @@ export const PREFERRED_SIDE = {
 // label of the node nearest it.
 export const TITLES = { graph: "muted" };
 
+// A vector's label starts beside its tip, not beside the middle of the box its shaft spans; it is
+// still offset from that box, so a label mixed mid-motion keeps to the same spot.
+const AT_TIP = new Set(["vector"]);
+
 const AWAY = { right: [1, 0], left: [-1, 0], above: [0, -1], below: [0, 1], title: [0, -1] };
 const ATTACH = { point: "on", tangent: "of", plot: "on", label: "on", vector: "on" };
 
@@ -128,12 +132,15 @@ export function labelInputs({ scene, live, values, computed, layout, positions, 
     const measured = extent(text);
     if (measured === null) continue;
     const { kind } = byName.get(owner);
+    const shaft = AT_TIP.has(kind) ? positions.segments[owner] : undefined;
+    const tip = shaft === undefined ? null : shaft.at(-1);
     const titled = !marked && Object.hasOwn(TITLES, kind);
     items.push({
       owner,
       text,
       ...measured,
       anchor: laid.get(owner).box,
+      beside: tip === null ? null : { x: tip[0], y: tip[1], w: 0, h: 0 },
       side: titled ? "title" : (PREFERRED_SIDE[kind] ?? "below"),
       hang: flowHang(byName.get(owner)),
       through: titled ? [owner] : chain(byName, owner),
@@ -216,7 +223,7 @@ export function createLabelSolver({ theme }) {
     const leaders = [];
     for (const item of items) {
       const { bound } = item;
-      const start = spot(item, step, room);
+      const start = spot({ ...item, anchor: item.beside ?? item.anchor }, step, room);
       const blocks = obstacles
         .filter((obstacle) => !item.through.includes(obstacle.name))
         .map((obstacle) => obstacle.box);

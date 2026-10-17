@@ -730,8 +730,8 @@ def test_vector_stays_within_the_work_caps() -> None:
         return f"ax = axes x -3..3 y -2..2\nv = vector on ax to ({', '.join(tip)})\nstep 1: draw v"
 
     assert drafted(text(["3", "2"])) == []
-    assert drafted(text(["9", "9", "9"])) == [
-        ("setting_type", "to takes two numbers such as (3, 1)")
-    ]
+    two = [("setting_type", "to takes two numbers such as (3, 1)")]
+    assert drafted(text(["9", "9", "9"])) == two
+    assert drafted(text(["9"] * THEME.caps.list_length)) == two
     past = drafted(text(["9"] * (THEME.caps.list_length + 1)))
     assert [code for code, _ in past] == ["over_cap"]
