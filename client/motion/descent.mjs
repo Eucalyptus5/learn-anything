@@ -102,16 +102,42 @@ const axes = {
     });
     const size = theme.text.small;
     const scale = size / EM;
+    const origin = [x.low, x.high].includes(0) && [y.low, y.high].includes(0);
     const ends = [
       ["xlow", x.low, (w, h) => [stage(frame, [x.low, y0])[0], ay - tick - h]],
       ["xhigh", x.high, (w, h) => [stage(frame, [x.high, y0])[0] - w, ay - tick - h]],
       ["ylow", y.low, (w, h) => [ax + tick, stage(frame, [x0, y.low])[1] - tick - h]],
       ["yhigh", y.high, () => [ax + tick, stage(frame, [x0, y.high])[1]]],
-    ];
+    ].filter(([, value]) => !(origin && value === 0));
+    if (origin) {
+      ends.push([
+        "origin",
+        0,
+        (w, h) => [
+          x0 === x.low ? ax + tick : ax - tick - w,
+          y0 === y.low ? ay - tick - h : ay + tick,
+        ],
+      ]);
+    }
+    const labels = [];
     for (const [part, value, place] of ends) {
       const result = ctx.glyphs.get({ label: String(Number(value.toPrecision(DIGITS))) });
       if (Object.hasOwn(result, "error")) return failed(object);
-      const [left, top] = place(result.width * scale, (result.height + result.depth) * scale);
+      const [w, h] = [result.width * scale, (result.height + result.depth) * scale];
+      const [left, top] = place(w, h);
+      labels.push({ part, result, left, top, w, h });
+    }
+    const apart = (a, b) =>
+      a.left >= b.left + b.w ||
+      b.left >= a.left + a.w ||
+      a.top >= b.top + b.h ||
+      b.top >= a.top + a.h;
+    for (const label of labels.filter(({ part }) => part.startsWith("x"))) {
+      if (labels.some((other) => other.part.startsWith("y") && !apart(label, other))) {
+        label.top = ay + tick;
+      }
+    }
+    for (const { part, result, left, top } of labels) {
       records.push(...lettering(result, `${name}:${part}`, { x: left, y: top }, size, "muted"));
     }
     return empty({ records, positions: { axes: { [name]: frame } } });

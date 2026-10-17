@@ -466,3 +466,82 @@ test("a point on axes whose at is not a pair draws the failed placeholder", () =
     assert.equal(loaded.report.failed, "runtime: q could not be evaluated");
   }
 });
+
+function axesOnly([xlow, xhigh], [ylow, yhigh]) {
+  const scene = structuredClone(DESCENT.scene);
+  const span = (low, high) => ({ kind: "span", low, high });
+  const settings = { x: span(xlow, xhigh), y: span(ylow, yhigh) };
+  scene.objects = [{ ...structuredClone(OBJECTS.ax), settings }];
+  scene.dials = scene.dials.filter((dial) => dial.owner === "ax");
+  scene.snapshots = scene.snapshots
+    .slice(0, 2)
+    .map((snapshot) =>
+      Object.fromEntries(Object.entries(snapshot).filter(([dial]) => dial.startsWith("ax."))),
+    );
+  const [[draw]] = scene.steps[0].stages;
+  const moves = [{ dial: "ax.drawn", to: 1 }];
+  scene.steps = [{ n: 1, stages: [[{ ...draw, moves, targets: ["ax"] }]] }];
+  return scene;
+}
+
+function endLabels(x, y) {
+  const { clock, surface, runtime } = mount(axesOnly(x, y), "corner");
+  const report = shown(runtime, clock, 1);
+  const parts = new Map();
+  for (const [id, record] of owned(surface, "ax:")) {
+    const part = id.split(":")[1];
+    if (["xaxis", "yaxis", "xtick", "ytick"].includes(part)) continue;
+    parts.set(part, [...(parts.get(part) ?? []), ...inked(record)]);
+  }
+  const boxes = [...parts].map(([part, points]) => {
+    const [xs, ys] = [points.map((point) => point[0]), points.map((point) => point[1])];
+    const [left, top] = [Math.min(...xs), Math.min(...ys)];
+    return { part, x: left, y: top, w: Math.max(...xs) - left, h: Math.max(...ys) - top };
+  });
+  const crossing = ([low, high]) => (low <= 0 && high >= 0 ? 0 : low);
+  const [cx, cy] = stage(report.positions.axes.ax, [crossing(x), crossing(y)]);
+  const near = boxes.filter((box) => {
+    const middle = centre(box);
+    return Math.hypot(middle.x - cx, middle.y - cy) <= 2 * THEME.text.small;
+  });
+  return { boxes, near, corner: [cx, cy], box: boxOf(report, "ax") };
+}
+
+function overlapping(a, b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+test("axes whose ends meet at zero label their corner with a single 0 clear of both axes", () => {
+  for (const [x, y] of [
+    [[0, 4], [0, 8]],
+    [[-4, 0], [0, 8]],
+    [[0, 4], [-8, 0]],
+    [[-4, 0], [-8, 0]],
+  ]) {
+    const { near, corner, box } = endLabels(x, y);
+    const where = JSON.stringify({ x, y });
+    assert.equal(near.length, 1, `${where}: ${JSON.stringify(near)}`);
+    const [label] = near;
+    assert.ok(label.x > corner[0] || label.x + label.w < corner[0], `${where} crosses the y axis`);
+    assert.ok(label.y > corner[1] || label.y + label.h < corner[1], `${where} crosses the x axis`);
+    within([[label.x, label.y], [label.x + label.w, label.y + label.h]], box);
+  }
+});
+
+test("end labels never overlap, and a corner of two non-zero ends keeps both", () => {
+  for (const [x, y] of [
+    [[1, 5], [2, 8]],
+    [[0, 4], [-0.2, 10]],
+    [[0, 4], [0, 8]],
+    [[-3, 3], [-1, 9]],
+  ]) {
+    const { boxes, near } = endLabels(x, y);
+    const where = JSON.stringify({ x, y });
+    for (const [n, a] of boxes.entries()) {
+      for (const b of boxes.slice(n + 1)) {
+        assert.ok(!overlapping(a, b), `${where}: ${a.part} overlaps ${b.part}`);
+      }
+    }
+    if (x[0] === 1) assert.equal(near.length, 2, `${where}: ${JSON.stringify(near)}`);
+  }
+});
