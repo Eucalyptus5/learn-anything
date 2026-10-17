@@ -301,7 +301,7 @@ GROWN: dict[str, Grown] = {
     "brace": Grown(
         role="block",
         examples=(
-            'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\ndx = dial 0.3 range 0.05..0.5 by 0.05\na = point on f at 2 label "a = 2"\np = point on f at "2 + dx"\nd = brace between (a, p) side below label "distance {length}"\nstep 1: draw ax; draw f\nstep 2: pop a; pop p\nstep 3: draw d\nstep 4: turn dx to 0.1\n',
+            'ax = axes x 0..3.5 y 0..4.5\nf = plot "x + 1" on ax label "f(x) = x + 1"\ndx = dial 1 range 0.25..1.25 by 0.25\na = point on f at 2 label "a = 2"\np = point on f at "2 + dx"\nd = brace between (a, p) side above label "distance {length}"\nstep 1: draw ax; draw f\nstep 2: pop a; pop p\nstep 3: draw d\nstep 4: turn dx to 0.5\n',
             'ax = axes x 0..4 y 0..5\nf = plot "x^2 / 2 + 1" on ax label "f(x)"\na = point on f at 2\nb = point on f at 2.5\nh = brace between (a, b) side above label "chord {length}" color accent\nstep 1: draw ax; draw f\nstep 2: pop a; pop b then draw h\n',
             'ax = axes x -2..2 y -1..4\nF = plot "x^2 / 2 + 1" on ax label "F(x) + 1"\nG = plot "x^2 / 2" on ax label "F(x)"\np = point on F at 1\nq = point on G at 1\nc = brace between (q, p) side left label "gap {length}"\nstep 1: draw ax; draw F\nstep 2: draw G\nstep 3: pop p; pop q then draw c\n',
             'ax = axes x -2..2 y -2..2\nf = plot "sin(x)" on ax label "sin(x)"\ng = plot "x" on ax label "x"\np = point on f at 1\nq = point on g at 1\ngap = brace between (p, q) side right label "gap {length}"\nstep 1: draw ax; draw f\nstep 2: draw g\nstep 3: pop p; pop q\nstep 4: draw gap then highlight gap\n',

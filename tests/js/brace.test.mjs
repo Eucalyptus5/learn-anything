@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { createLabelSolver } from "../../client/motion/labels.mjs";
+import { radius } from "../../client/motion/primitives.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
 
@@ -155,21 +156,111 @@ test("a brace bows out on its side of the segment and stays within its ends", ()
   }
 });
 
-test("a brace leaves no faded copy behind and runs through no label", () => {
+function between(data, ends) {
+  braceOf(data).brace.settings.between.items = ends.map((name) => ({
+    index: null,
+    kind: "ref",
+    name,
+  }));
+}
+
+function sided(data, side) {
+  braceOf(data).brace.settings.side = { kind: "ref", name: side, index: null };
+}
+
+function constant(value) {
+  return { kind: "num", value };
+}
+
+test("a level pair named left or right bows below, whichever point comes first", () => {
+  for (const side of ["left", "right"]) {
+    for (const ends of [
+      ["a", "p"],
+      ["p", "a"],
+    ]) {
+      const data = structuredClone(FIXTURE.scene);
+      data.objects.find((object) => object.kind === "plot").settings.value.tree = constant(3);
+      sided(data, side);
+      between(data, ends);
+      const { report } = shownAt(STEPS, data);
+      const lowest = Math.max(...ends.map((name) => report.positions.points[name][1]));
+      const curve = report.positions.curves[braceOf(data).brace.name];
+      assert.ok(curve.every(([, y]) => y > lowest), `${side} ${ends}`);
+    }
+  }
+});
+
+test("an upright pair named above or below bows right, whichever point comes first", () => {
+  for (const side of ["above", "below"]) {
+    for (const ends of [
+      ["a", "p"],
+      ["p", "a"],
+    ]) {
+      const data = structuredClone(FIXTURE.scene);
+      const plot = data.objects.find((object) => object.kind === "plot");
+      const level = structuredClone(plot);
+      level.name = "g";
+      level.settings.value.tree = constant(2);
+      delete level.settings.label;
+      data.objects.splice(data.objects.indexOf(plot) + 1, 0, level);
+      const under = data.objects.find((object) => object.name === "p");
+      under.settings.on.name = "g";
+      under.settings.at.tree = constant(2);
+      sided(data, side);
+      between(data, ends);
+      const { report } = shownAt(STEPS, data);
+      const rightmost = Math.max(...ends.map((name) => report.positions.points[name][0]));
+      const curve = report.positions.curves[braceOf(data).brace.name];
+      assert.ok(curve.every(([x]) => x > rightmost), `${side} ${ends}`);
+    }
+  }
+});
+
+test("a short brace bows at most a quarter of its span", () => {
+  const data = structuredClone(FIXTURE.scene);
+  data.objects.find((object) => object.name === "p").settings.at.tree = constant(2.05);
+  const { report } = shownAt(STEPS, data);
+  const curve = report.positions.curves[braceOf(data).brace.name];
+  const [start, end] = [curve[0], curve.at(-1)];
+  const span = Math.hypot(end[0] - start[0], end[1] - start[1]);
+  const square = [(start[1] - end[1]) / span, (end[0] - start[0]) / span];
+  const bows = curve.map(([x, y]) => Math.abs(dot([x - start[0], y - start[1]], square)));
+  assert.ok(Math.max(...bows) > 0, "it bows at all");
+  assert.ok(Math.max(...bows) <= span / 4 + TOLERANCE, `${Math.max(...bows)} of ${span}`);
+});
+
+test("at every step the brace leaves no faded copy and the labels clear each other", () => {
   const { brace } = braceOf(FIXTURE.scene);
-  for (const { report, drawn } of [shownAt(STEPS), playedTo(STEPS)]) {
-    const strokes = [...drawn].filter(
-      ([id, record]) => id.startsWith(`${brace.name}:`) && record.kind === "stroke",
-    );
-    assert.deepEqual(strokes.map(([id]) => id), [`${brace.name}:brace`]);
-    const pieces = strokes.flatMap(([, { points }]) =>
-      points.slice(1).map((point, n) => [points[n], point]),
-    );
-    for (const [n, label] of report.labels.entries()) {
-      for (const other of report.labels.slice(n + 1)) {
-        assert.ok(!overlaps(label.box, other.box), `${label.text} overlaps ${other.text}`);
+  const lined = FIXTURE.scene.objects
+    .filter((object) => object.kind === "plot" || object.kind === "brace")
+    .map((object) => `${object.name}:`);
+  const dotted = FIXTURE.scene.objects.filter((object) => object.kind === "point");
+  const reach = radius("regular", THEME) + THEME.widths.thin;
+  for (let n = 1; n <= STEPS; n += 1) {
+    for (const { report, drawn } of [shownAt(n), playedTo(n)]) {
+      const strokes = [...drawn].filter(([, record]) => record.kind === "stroke");
+      const owned = strokes.map(([id]) => id).filter((id) => id.startsWith(`${brace.name}:`));
+      assert.deepEqual(
+        owned.filter((id) => id !== `${brace.name}:brace`),
+        [],
+        `step ${n}`,
+      );
+      const pieces = strokes
+        .filter(([id, record]) => lined.some((prefix) => id.startsWith(prefix)))
+        .filter(([, record]) => record.progress > 0 && record.opacity > 0)
+        .flatMap(([, { points }]) => points.slice(1).map((point, k) => [points[k], point]));
+      const dots = dotted
+        .map((object) => drawn.get(`${object.name}:dot`))
+        .filter((record) => record !== undefined && record.opacity > 0)
+        .map(({ at }) => ({ x: at[0] - reach, y: at[1] - reach, w: 2 * reach, h: 2 * reach }));
+      for (const [k, label] of report.labels.entries()) {
+        const where = `step ${n}: ${label.text}`;
+        for (const other of report.labels.slice(k + 1)) {
+          assert.ok(!overlaps(label.box, other.box), `${where} overlaps ${other.text}`);
+        }
+        assert.ok(!pieces.some((piece) => crosses(piece, label.box)), `${where} is crossed`);
+        assert.ok(!dots.some((box) => overlaps(box, label.box)), `${where} covers a dot`);
       }
-      assert.ok(!pieces.some((piece) => crosses(piece, label.box)), `${label.text} is crossed`);
     }
   }
 });

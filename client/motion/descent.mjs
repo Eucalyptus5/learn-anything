@@ -312,6 +312,8 @@ const vector = {
 };
 
 const BOWS = { below: [0, 1], above: [0, -1], left: [-1, 0], right: [1, 0] };
+const TIES = { left: "below", right: "below", above: "right", below: "right" };
+const SQUARE = 1e-9;
 const BEND = 6;
 
 function bend(from, control, to) {
@@ -326,7 +328,7 @@ function bend(from, control, to) {
 function curly(start, end, out, depth) {
   const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
   const along = [(end[0] - start[0]) / length, (end[1] - start[1]) / length];
-  const r = Math.min(depth / 2, length / 4);
+  const r = Math.min(depth / 2, length / 8);
   const at = (s, h) => [0, 1].map((axis) => start[axis] + along[axis] * s + out[axis] * h);
   const half = length / 2;
   return [
@@ -354,9 +356,10 @@ const brace = {
     const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (span === 0) return empty({ dials });
     const side = Object.hasOwn(object.settings, "side") ? object.settings.side.name : "below";
-    const bow = BOWS[side];
     const normal = [(a[1] - b[1]) / span, (b[0] - a[0]) / span];
-    const out = normal[0] * bow[0] + normal[1] * bow[1] < 0 ? [-normal[0], -normal[1]] : normal;
+    const lean = (toward) => normal[0] * toward[0] + normal[1] * toward[1];
+    const toward = Math.abs(lean(BOWS[side])) < SQUARE ? BOWS[TIES[side]] : BOWS[side];
+    const out = lean(toward) < 0 ? [-normal[0], -normal[1]] : normal;
     const [gap, depth] = ctx.theme.spacing;
     const clear = radius("regular", ctx.theme) + gap;
     const [start, end] = [a, b].map((point) =>

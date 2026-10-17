@@ -1,7 +1,7 @@
 {
  "expected": {
   "labels": {
-   "d": "distance 0.14"
+   "d": "distance 0.71"
   }
  },
  "scene": {
@@ -81,13 +81,13 @@
     "value": 0.0
    },
    {
-    "by": 0.05,
-    "high": 0.5,
+    "by": 0.25,
+    "high": 1.25,
     "live": false,
-    "low": 0.05,
+    "low": 0.25,
     "name": "dx",
     "owner": null,
-    "value": 0.3
+    "value": 1.0
    },
    {
     "by": null,
@@ -190,12 +190,12 @@
     "region": "stage",
     "settings": {
      "x": {
-      "high": 4.0,
+      "high": 3.5,
       "kind": "span",
       "low": 0.0
      },
      "y": {
-      "high": 5.0,
+      "high": 4.5,
       "kind": "span",
       "low": 0.0
      }
@@ -360,7 +360,7 @@
      "side": {
       "index": null,
       "kind": "ref",
-      "name": "below"
+      "name": "above"
      }
     }
    }
@@ -380,7 +380,7 @@
     "d.drawn": 0.0,
     "d.highlight": 0.0,
     "d.opacity": 1.0,
-    "dx": 0.3,
+    "dx": 1.0,
     "f.drawn": 0.0,
     "f.ghost": 0.0,
     "f.highlight": 0.0,
@@ -400,7 +400,7 @@
     "d.drawn": 0.0,
     "d.highlight": 0.0,
     "d.opacity": 1.0,
-    "dx": 0.3,
+    "dx": 1.0,
     "f.drawn": 1.0,
     "f.ghost": 0.0,
     "f.highlight": 0.0,
@@ -420,7 +420,7 @@
     "d.drawn": 0.0,
     "d.highlight": 0.0,
     "d.opacity": 1.0,
-    "dx": 0.3,
+    "dx": 1.0,
     "f.drawn": 1.0,
     "f.ghost": 0.0,
     "f.highlight": 0.0,
@@ -440,7 +440,7 @@
     "d.drawn": 1.0,
     "d.highlight": 0.0,
     "d.opacity": 1.0,
-    "dx": 0.3,
+    "dx": 1.0,
     "f.drawn": 1.0,
     "f.ghost": 0.0,
     "f.highlight": 0.0,
@@ -460,7 +460,7 @@
     "d.drawn": 1.0,
     "d.highlight": 0.0,
     "d.opacity": 1.0,
-    "dx": 0.1,
+    "dx": 0.5,
     "f.drawn": 1.0,
     "f.ghost": 0.0,
     "f.highlight": 0.0,
@@ -601,7 +601,7 @@
        "moves": [
         {
          "dial": "dx",
-         "to": 0.1
+         "to": 0.5
         }
        ],
        "steps": 1,
