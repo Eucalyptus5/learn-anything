@@ -940,3 +940,23 @@ def test_brace_stays_within_the_work_caps() -> None:
     past = drafted(text([f"q{n}" for n in range(THEME.caps.list_length + 1)]))
     assert [code for code, _ in past] == ["over_cap"]
     assert "a brace spans" not in past[0][1]
+
+
+def test_array_stays_within_the_work_caps() -> None:
+    cap = THEME.caps.list_length
+
+    def text(n: int) -> str:
+        return f"xs = array items [{', '.join(map(str, range(n)))}]\nstep 1: draw xs"
+
+    assert drafted(text(cap)) == []
+    assert [code for code, _ in drafted(text(cap + 1))] == ["over_cap"]
+
+
+def test_an_array_may_repeat_a_value() -> None:
+    assert drafted("xs = array items [5, 5, cat, cat]\nstep 1: draw xs") == []
+
+
+def test_an_array_cell_named_like_a_source_symbol_is_refused() -> None:
+    problems = drafted("xs = array items [cat, learning_rate]\nstep 1: draw xs")
+    assert [code for code, _ in problems] == ["source_shape"]
+    assert drafted("xs = array items [cat, page_0]\nstep 1: draw xs") == []

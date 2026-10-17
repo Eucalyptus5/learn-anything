@@ -317,4 +317,83 @@ const queue = {
   },
 };
 
-export const STRUCTURES = { graph, queue };
+function written(item) {
+  if (item.kind === "number") return String(item.value);
+  return item.kind === "text" ? item.text : item.name;
+}
+
+function typeset(items, ctx) {
+  const texts = items.map((item) => ctx.glyphs.get({ label: written(item) }));
+  return texts.some((result) => Object.hasOwn(result, "error")) ? null : texts;
+}
+
+function laidArray(object, ctx) {
+  const { theme } = ctx;
+  const size = theme.text.body;
+  const texts = typeset(object.settings.items.items, ctx);
+  if (texts === null) return null;
+  const widest = (key) => Math.max(...texts.map((result) => result[key]));
+  // The heaviest width leaves room for half of a highlight's heavier stroke on each side.
+  const around = 2 * theme.spacing[0] + Math.max(...Object.values(theme.widths));
+  const h = ((widest("height") + widest("depth")) * size) / EM + around;
+  return {
+    cell: Math.max((widest("width") * size) / EM + around, h),
+    h,
+    drop: ((widest("height") - widest("depth")) * size) / EM / 2,
+    texts,
+  };
+}
+
+// One stroke runs cell by cell, retracing a shared wall or edge, so drawing it in fills the cells
+// left to right and a fade never darkens a wall drawn twice.
+function cellPath(left, top, cell, h, count) {
+  const bottom = top + h;
+  const points = [
+    [left, bottom],
+    [left, top],
+  ];
+  for (let i = 0; i < count; i += 1) {
+    const [a, b] = [left + i * cell, left + (i + 1) * cell];
+    points.push([b, top], [b, bottom], [a, bottom]);
+    if (i + 1 < count) points.push([b, bottom], [b, top]);
+  }
+  return points;
+}
+
+const array = {
+  attach: null,
+  measure(object, ctx) {
+    const laid = laidArray(object, ctx);
+    const texts = [ctx.theme.text.body];
+    if (laid === null) return { w: 0, h: 0, texts };
+    return { w: laid.cell * laid.texts.length, h: laid.h, texts };
+  },
+  draw(object, ctx) {
+    const laid = laidArray(object, ctx);
+    if (laid === null) return failed(object);
+    const { box, theme } = ctx;
+    const name = object.name;
+    const count = laid.texts.length;
+    const scale = Math.min(box.w / (laid.cell * count), box.h / laid.h);
+    const [cell, h] = [laid.cell * scale, laid.h * scale];
+    const size = theme.text.body * scale;
+    const path = cellPath(box.x, box.y, cell, h, count);
+    const records = [{ id: `${name}:cells`, record: stroke(path, "primary", 1, false) }];
+    const glyphs = [];
+    const parts = [];
+    laid.texts.forEach((text, i) => {
+      const at = { x: box.x + i * cell, y: box.y, w: cell, h };
+      const placed = {
+        x: at.x + (at.w - (text.width * size) / EM) / 2,
+        y: at.y + at.h / 2 + laid.drop * scale - (text.height * size) / EM,
+        size,
+        opacity: 1,
+      };
+      glyphs.push(...lettering(text, `${name}:text`, glyphs.length, placed));
+      parts.push({ name: `${name}.${i}`, kind: "cell", box: at });
+    });
+    return empty({ records: [...records, ...glyphs], parts });
+  },
+};
+
+export const STRUCTURES = { graph, queue, array };

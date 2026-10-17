@@ -357,6 +357,67 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight", "ghost"),
     ),
+    "array": Grown(
+        role="block",
+        examples=(
+            'xs = array items [5, 2, 8, 3, 9, 1, 7] label "input"\npivot = label "pivot" on xs\nsmall = array items [2, 3, 1] label "smaller than 5" below xs\nlarge = array items [8, 9, 7] label "larger than 5" beside small\nstep 1: draw xs; write pivot\nstep 2: draw small\nstep 3: draw large then highlight xs',
+            'word = array items [cat] label "one token"\nstep 1: draw word',
+            'tokens = array items [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31] label "long text"\nstep 1: draw tokens then highlight tokens',
+        ),
+        broken=(
+            ("xs = array items []\nstep 1: draw xs", "holds no cells"),
+            (
+                "xs = array items [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]\nstep 1: draw xs",
+                "items holds 33 items; at most 32",
+            ),
+            (
+                'xs = array items ["page 0", "page 1"]\nstep 1: draw xs',
+                "items are numbers or names",
+            ),
+            ("xs = array items [(a, 1), (b, 2)]\nstep 1: draw xs", "items are numbers or names"),
+            ("xs = array items 5\nstep 1: draw xs", "items takes a list such as [a, b]"),
+            ("xs = array items (5, 2, 8)\nstep 1: draw xs", "items takes a list such as [a, b]"),
+            ('xs = array label "input"\nstep 1: draw xs', "array needs the setting items"),
+            (
+                'ax = axes x 0..3 y 0..2\nxs = array items [5, 2, 8] label "input" on ax\nstep 1: draw ax; draw xs',
+                "on is not a setting of array",
+            ),
+            (
+                'ax = axes x 0..3 y 0..2\nxs = array items [5, 2, 8] label "input" of ax\nstep 1: draw ax; draw xs',
+                "of is not a setting of array",
+            ),
+            (
+                'ax = axes x 0..3 y 0..2\nys = array items [1]\nxs = array items [5, 2, 8] label "input" between (ax, ys)\nstep 1: draw ax; draw xs',
+                "between is not a setting of array",
+            ),
+            (
+                'xs = array items [5, 2, 8] label "input"\nstep 1: draw xs; pop xs',
+                "pop applies to point; xs is of kind array",
+            ),
+            (
+                'xs = array items [5, 2, 8] label "input"\nstep 1: draw xs then visit xs, cat',
+                "visit applies to graph; xs is of kind array",
+            ),
+            (
+                'xs = array items [5, 2, 8] label "input"\nstep 1: draw xs then enqueue xs, cat',
+                "enqueue applies to queue; xs is of kind array",
+            ),
+            (
+                'xs = array items [5, 2, 8] label "input" below m\nm = math "x_0"\nstep 1: draw xs',
+                "m is not declared; declare it before this line",
+            ),
+            (
+                'xs = array items [5, 2, 8] label "input"\nstep 1: draw row',
+                "row is not declared; declare it before the steps",
+            ),
+            (
+                'xs = array items [5, 2, 8] label "sum {total}"\nstep 1: draw xs',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

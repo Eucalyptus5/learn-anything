@@ -978,6 +978,65 @@
       "card": "brace: a curly brace marking the gap between two points, with its length as a label. It follows the points when they move, so it can never drift.\n\nSettings:\n- between (tuple of two points, required): the two points it spans, such as (a, p), both on plots of one axes.\n- side (side): the side it bows out on; below or above spans the horizontal gap, left or right the vertical gap. Below when left out.\n- label (text): a short label written beside the brace; {length} shows the gap it spans.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches between two points on one axes.\nMotions: draw strokes it in, highlight brightens it, ghost leaves a faded copy.",
       "example": "d = brace between (a, p) side below label \"|x - 2| = {length}\"",
       "approved": false
+    },
+    "array": {
+      "kind": "array",
+      "family": "structures",
+      "summary": "a row of cells, each holding one written-out value",
+      "value": null,
+      "settings": [
+        {
+          "key": "items",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": false,
+      "live_drawable": false,
+      "card": "array: a row of cells, each holding one value written out in order, such as a list being sorted, a sample of numbers or the tokens of a sentence. Its values stay fixed for the scene.\n\nSettings:\n- items (list, required): the cells from left to right, each a number or a name, such as [5, 2, 8] or [cat, box, it]; 1 to 32 cells, and a value may repeat.\n- label (text): a caption for the array.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes it in cell by cell, highlight brightens it.",
+      "example": "xs = array items [5, 2, 8, 3, 9, 1, 7] label \"input\"",
+      "approved": false
     }
   },
   "motions": {

@@ -1,0 +1,475 @@
+{
+ "expected": {
+  "cells": {
+   "large": 3,
+   "small": 3,
+   "xs": 7
+  }
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "xs.drawn",
+    "owner": "xs",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "xs.opacity",
+    "owner": "xs",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "xs.highlight",
+    "owner": "xs",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pivot.drawn",
+    "owner": "pivot",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pivot.opacity",
+    "owner": "pivot",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pivot.highlight",
+    "owner": "pivot",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "small.drawn",
+    "owner": "small",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "small.opacity",
+    "owner": "small",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "small.highlight",
+    "owner": "small",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "large.drawn",
+    "owner": "large",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "large.opacity",
+    "owner": "large",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "large.highlight",
+    "owner": "large",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "array",
+    "line": 1,
+    "major": false,
+    "name": "xs",
+    "pattern": null,
+    "props": [
+     "xs.drawn",
+     "xs.opacity",
+     "xs.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "items": {
+      "items": [
+       {
+        "kind": "number",
+        "value": 5.0
+       },
+       {
+        "kind": "number",
+        "value": 2.0
+       },
+       {
+        "kind": "number",
+        "value": 8.0
+       },
+       {
+        "kind": "number",
+        "value": 3.0
+       },
+       {
+        "kind": "number",
+        "value": 9.0
+       },
+       {
+        "kind": "number",
+        "value": 1.0
+       },
+       {
+        "kind": "number",
+        "value": 7.0
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 46,
+      "kind": "text",
+      "line": 1,
+      "text": "input"
+     }
+    }
+   },
+   {
+    "kind": "label",
+    "line": 2,
+    "major": false,
+    "name": "pivot",
+    "pattern": null,
+    "props": [
+     "pivot.drawn",
+     "pivot.opacity",
+     "pivot.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "xs"
+     },
+     "value": {
+      "column": 15,
+      "kind": "text",
+      "line": 2,
+      "text": "pivot"
+     }
+    }
+   },
+   {
+    "kind": "array",
+    "line": 3,
+    "major": false,
+    "name": "small",
+    "pattern": null,
+    "props": [
+     "small.drawn",
+     "small.opacity",
+     "small.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "xs"
+     },
+     "items": {
+      "items": [
+       {
+        "kind": "number",
+        "value": 2.0
+       },
+       {
+        "kind": "number",
+        "value": 3.0
+       },
+       {
+        "kind": "number",
+        "value": 1.0
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 37,
+      "kind": "text",
+      "line": 3,
+      "text": "smaller than 5"
+     }
+    }
+   },
+   {
+    "kind": "array",
+    "line": 4,
+    "major": false,
+    "name": "large",
+    "pattern": null,
+    "props": [
+     "large.drawn",
+     "large.opacity",
+     "large.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "beside": {
+      "index": null,
+      "kind": "ref",
+      "name": "small"
+     },
+     "items": {
+      "items": [
+       {
+        "kind": "number",
+        "value": 8.0
+       },
+       {
+        "kind": "number",
+        "value": 9.0
+       },
+       {
+        "kind": "number",
+        "value": 7.0
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 37,
+      "kind": "text",
+      "line": 4,
+      "text": "larger than 5"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "large.drawn": 0.0,
+    "large.highlight": 0.0,
+    "large.opacity": 1.0,
+    "pivot.drawn": 0.0,
+    "pivot.highlight": 0.0,
+    "pivot.opacity": 1.0,
+    "small.drawn": 0.0,
+    "small.highlight": 0.0,
+    "small.opacity": 1.0,
+    "xs.drawn": 0.0,
+    "xs.highlight": 0.0,
+    "xs.opacity": 1.0
+   },
+   {
+    "large.drawn": 0.0,
+    "large.highlight": 0.0,
+    "large.opacity": 1.0,
+    "pivot.drawn": 1.0,
+    "pivot.highlight": 0.0,
+    "pivot.opacity": 1.0,
+    "small.drawn": 0.0,
+    "small.highlight": 0.0,
+    "small.opacity": 1.0,
+    "xs.drawn": 1.0,
+    "xs.highlight": 0.0,
+    "xs.opacity": 1.0
+   },
+   {
+    "large.drawn": 0.0,
+    "large.highlight": 0.0,
+    "large.opacity": 1.0,
+    "pivot.drawn": 1.0,
+    "pivot.highlight": 0.0,
+    "pivot.opacity": 1.0,
+    "small.drawn": 1.0,
+    "small.highlight": 0.0,
+    "small.opacity": 1.0,
+    "xs.drawn": 1.0,
+    "xs.highlight": 0.0,
+    "xs.opacity": 1.0
+   },
+   {
+    "large.drawn": 1.0,
+    "large.highlight": 0.0,
+    "large.opacity": 1.0,
+    "pivot.drawn": 1.0,
+    "pivot.highlight": 0.0,
+    "pivot.opacity": 1.0,
+    "small.drawn": 1.0,
+    "small.highlight": 0.0,
+    "small.opacity": 1.0,
+    "xs.drawn": 1.0,
+    "xs.highlight": 1.0,
+    "xs.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "xs.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "xs"
+       ],
+       "verb": "draw"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "pivot.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "pivot"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "small.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "small"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "large.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "large"
+       ],
+       "verb": "draw"
+      }
+     ],
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "xs.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "xs"
+       ],
+       "verb": "highlight"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

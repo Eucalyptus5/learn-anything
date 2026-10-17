@@ -749,6 +749,22 @@ def _brace(
     return []
 
 
+def _array(
+    declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
+) -> list[Problem]:
+    place = (declaration.line, declaration.column)
+    items = checked["items"].items
+    if not items:
+        cap = known.theme.caps.list_length
+        message = f"{declaration.name} holds no cells; an array holds 1 to {cap}"
+        return [_problem("too_few", *place, message, example)]
+    if not all(isinstance(item, Number) or _word(item) for item in items):
+        message = "an array's items are numbers or names, such as [5, 2, 8] or [cat, box]"
+        return [_problem("setting_type", *place, message, example)]
+    words = [word for item in items if (word := _word(item))]
+    return [problem for word in words for problem in source_problems(word, *place)]
+
+
 def _placement(
     declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
 ) -> list[Problem]:
@@ -762,6 +778,8 @@ def _placement(
         return _bars(declaration, checked, card.example)
     if declaration.kind == "brace":
         return _brace(declaration, card, checked, known)
+    if declaration.kind == "array":
+        return _array(declaration, checked, known, card.example)
     return []
 
 
