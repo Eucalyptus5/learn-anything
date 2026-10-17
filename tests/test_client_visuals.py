@@ -1386,26 +1386,19 @@ def test_the_outline_folds_with_one_stage_resize() -> None:
         r'if \(app\.classList\.contains\("collapsed"\)\) \{\s*unfold\(\);\s*return;\s*\}', body
     )
     assert expanding is not None
-    assert body.index("settle?.();") < expanding.start()
-    collapsing = body[expanding.end() :]
-    assert 'collapseButton.setAttribute("aria-expanded", "false");' in collapsing
-    assert 'app.classList.add("folding");' in collapsing
-    settle = re.search(r"settle = \(\) => \{(.*?)\n  \};", collapsing, re.DOTALL)
-    assert settle is not None
-    assert 'app.classList.replace("folding", "collapsed");' in settle[1]
-    assert "side.inert = true;" in settle[1]
-    after = collapsing[settle.end() :]
-    assert after.index("prefers-reduced-motion") < after.index("settle();")
+    assert "unfold();" in release[1]
     assert 'app.classList.remove("folding", "collapsed");' in unfold[1]
     assert "side.inert = false;" in unfold[1]
     assert 'collapseButton.setAttribute("aria-expanded", "true");' in unfold[1]
     assert "settle = null;" in unfold[1]
-    assert "unfold();" in release[1]
-    ended = re.search(
-        r'side\.addEventListener\("transitionend", \(event\) => \{(.*?)\n\}\);', client, re.DOTALL
-    )
-    assert ended is not None
-    assert "event.target === side" in ended[1] and "settle?.();" in ended[1]
+    collapsing = body[expanding.end() :]
+    assert 'collapseButton.setAttribute("aria-expanded", "false");' in collapsing
+    fold = re.search(r"const fold = \(\) => \{(.*?)\n  \};", collapsing, re.DOTALL)
+    assert fold is not None
+    assert fold[1].strip().startswith("if (settle !== fold) return;")
+    assert 'app.classList.replace("folding", "collapsed");' in fold[1]
+    assert "side.inert = true;" in fold[1]
+    assert "transitionend" not in client
     for button in ("collapseButton", "expandButton"):
         assert f'{button}.addEventListener("click", toggleOutline);' in client, button
     sheet = stylesheet()
@@ -1428,6 +1421,25 @@ def test_the_outline_folds_with_one_stage_resize() -> None:
     canvas = index[index.index('<div class="canvas">') : index.index('<div class="band">')]
     expand = re.search(r'<button class="[^"]*(?<![\w-])expand(?![\w-])[^"]*"[^>]*>', canvas)
     assert expand is not None and 'aria-label="Show the outline"' in expand[0]
+
+
+def test_a_toggle_mid_slide_finishes_the_running_slide_first() -> None:
+    client = CLIENT.read_text()
+    toggle = re.search(r"function toggleOutline\(\) \{(.*?)\n\}", client, re.DOTALL)
+    assert toggle is not None
+    body = toggle[1]
+    finish = body.index("for (const slide of side.getAnimations()) slide.finish();")
+    assert finish < body.index("settle?.();") < body.index('app.classList.contains("collapsed")')
+    assert body.count("slide.finish()") == 1
+    collapsing = body[body.index("return;") :]
+    started = collapsing.index('app.classList.add("folding");')
+    listed = collapsing.index("const slides = side.getAnimations();")
+    assert started < collapsing.index("settle = fold;") < listed
+    tail = collapsing[listed:]
+    assert re.search(r"if \(slides\.length === 0\) fold\(\);", tail)
+    assert "Promise.all(slides.map((slide) => slide.finished)).then(fold, fold);" in tail
+    assert "prefers-reduced-motion" not in body
+    assert ".side, .expand { transition: none; }" in reduced_motion()
 
 
 def test_the_history_handler_keeps_only_the_scene_line() -> None:

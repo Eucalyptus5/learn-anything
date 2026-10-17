@@ -196,6 +196,7 @@ function unfold() {
 }
 
 function toggleOutline() {
+  for (const slide of side.getAnimations()) slide.finish();
   settle?.();
   if (app.classList.contains("collapsed")) {
     unfold();
@@ -204,12 +205,17 @@ function toggleOutline() {
   toggleKeys(false);
   collapseButton.setAttribute("aria-expanded", "false");
   app.classList.add("folding");
-  settle = () => {
+  const fold = () => {
+    if (settle !== fold) return;
     settle = null;
     app.classList.replace("folding", "collapsed");
     side.inert = true;
   };
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) settle();
+  settle = fold;
+  // getAnimations flushes style, so it holds the slide just started; none runs under reduced motion.
+  const slides = side.getAnimations();
+  if (slides.length === 0) fold();
+  else Promise.all(slides.map((slide) => slide.finished)).then(fold, fold);
 }
 
 function sendTheme() {
@@ -405,10 +411,6 @@ document.addEventListener("keydown", (event) => {
 keysButton.addEventListener("click", () => toggleKeys());
 collapseButton.addEventListener("click", toggleOutline);
 expandButton.addEventListener("click", toggleOutline);
-
-side.addEventListener("transitionend", (event) => {
-  if (event.target === side) settle?.();
-});
 
 say.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.isComposing) {
