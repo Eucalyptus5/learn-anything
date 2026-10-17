@@ -1,0 +1,202 @@
+import re
+from typing import Literal, NamedTuple
+
+import pytest
+
+from tests.test_catalogue import DROPPED, FIRST_MOTIONS, FIRST_PATTERNS, FIRST_SLICE, script
+from tutor.motion.catalogue import CATALOGUE, Card, Catalogue, Expanded
+from tutor.motion.check import quick_check
+from tutor.motion.language import LineError, parse_line, parse_tag
+from tutor.motion.schema import DrawTag
+from tutor.motion.theme import THEME
+
+Role = Literal["block", "source", "motion", "pattern", "live"]
+
+
+class Grown(NamedTuple):
+    role: Role
+    examples: tuple[str, ...]
+    broken: tuple[tuple[str, str], ...]
+    extends: str | None = None
+    applies: tuple[str, ...] = ()
+
+
+APPROVED: frozenset[str] = frozenset()
+GROWN: dict[str, Grown] = {}
+
+SCRIPTED = ("block", "motion", "pattern")
+CARDED = (*SCRIPTED, "source")
+SOURCE_FILE = re.compile(r"\b[\w-]+\.(py|js|mjs|ts|tsx|rs|go|c|h|cpp|java|rb|toml|md|json)\b")
+
+
+def kind_of(name: str, row: Grown) -> str:
+    return row.extends or name.removeprefix("live:")
+
+
+def _drafts() -> Catalogue:
+    motions = {}
+    for verb, motion in CATALOGUE.motions.items():
+        applies = list(motion.applies)
+        for name, row in GROWN.items():
+            if verb in row.applies and kind_of(name, row) not in applies:
+                applies.append(kind_of(name, row))
+        motions[verb] = motion.model_copy(update={"applies": applies})
+    return CATALOGUE.model_copy(update={"motions": motions}).with_drafts()
+
+
+DRAFTS = _drafts()
+
+
+def card_of(name: str, row: Grown, catalogue: Catalogue = DRAFTS) -> Card | None:
+    if row.role == "motion":
+        return catalogue.motion(kind_of(name, row))
+    if row.role == "pattern":
+        return catalogue.pattern(kind_of(name, row))
+    return catalogue.block(kind_of(name, row))
+
+
+def errors(text: str, catalogue: Catalogue) -> list[str]:
+    problems = quick_check(script(text), catalogue, THEME)
+    return [problem.message for problem in problems if problem.severity == "error"]
+
+
+NEW_CARDED = [name for name, row in GROWN.items() if row.role in CARDED and row.extends is None]
+NEW_SCRIPTED = [name for name in NEW_CARDED if GROWN[name].role in SCRIPTED]
+LIVE = [name for name, row in GROWN.items() if row.role == "live"]
+SOURCE = [name for name, row in GROWN.items() if row.role == "source"]
+EXTENSIONS = [name for name, row in GROWN.items() if row.extends is not None]
+CARDED_ROWS = [name for name, row in GROWN.items() if row.role in CARDED]
+RULED = [name for name in CARDED_ROWS if GROWN[name].extends is None or name in APPROVED]
+PATTERNS = [name for name in RULED if GROWN[name].role == "pattern"]
+SOURCE_BROKEN = [(name, text) for name in SOURCE for text, _ in GROWN[name].broken]
+SCRIPTED_EXAMPLES = [(name, example) for name in NEW_SCRIPTED for example in GROWN[name].examples]
+BLOCK_VERBS = [
+    (name, verb)
+    for name in NEW_CARDED
+    if GROWN[name].role == "block"
+    for verb in GROWN[name].applies
+]
+BROKEN = [(name, text, expected) for name in RULED for text, expected in GROWN[name].broken]
+
+
+def library_names(catalogue: Catalogue) -> list[str]:
+    blocks = [kind for kind, card in catalogue.blocks.items() if not card.experimental]
+    return [*blocks, *catalogue.motions, *catalogue.patterns]
+
+
+def test_every_row_names_a_card_and_every_approval_a_row() -> None:
+    assert [name for name, row in GROWN.items() if card_of(name, row) is None] == []
+    assert sorted(APPROVED - GROWN.keys()) == []
+
+
+def test_every_unapproved_card_is_a_row_awaiting_its_ruling() -> None:
+    cards = {**CATALOGUE.blocks, **CATALOGUE.motions, **CATALOGUE.patterns}
+    unapproved = [
+        name
+        for name in library_names(CATALOGUE)
+        if not cards[name].approved and name not in DROPPED
+    ]
+    assert sorted(unapproved) == sorted(name for name in NEW_CARDED if name not in APPROVED)
+
+
+def test_every_card_outside_the_first_slice_is_a_grown_row() -> None:
+    first = {*FIRST_SLICE, *FIRST_MOTIONS, *FIRST_PATTERNS, *DROPPED}
+    outside = [name for name in library_names(CATALOGUE) if name not in first]
+    assert [name for name in outside if name not in NEW_CARDED] == []
+
+
+@pytest.mark.parametrize("name", NEW_CARDED)
+def test_a_grown_card_is_approved_only_when_ruled(name: str) -> None:
+    card = card_of(name, GROWN[name])
+    assert card is not None
+    assert card.approved == (name in APPROVED)
+    assert (card_of(name, GROWN[name], CATALOGUE) is not None) == (name in APPROVED)
+
+
+@pytest.mark.parametrize("name", LIVE)
+def test_a_live_kind_is_drawable_only_when_ruled(name: str) -> None:
+    card = CATALOGUE.block(kind_of(name, GROWN[name]))
+    assert card is not None
+    assert card.live_drawable == (name in APPROVED)
+
+
+@pytest.mark.parametrize("name", NEW_SCRIPTED)
+def test_the_builder_index_lists_a_grown_item_only_once_approved(name: str) -> None:
+    line = re.compile(rf"{GROWN[name].role} {re.escape(name)}[ :]")
+    listed = [text for text in CATALOGUE.index_lines() if line.match(text)]
+    assert len(listed) == (1 if name in APPROVED else 0)
+    assert (DRAFTS.docs(name) in CATALOGUE.cards_text()) == (name in APPROVED)
+
+
+@pytest.mark.parametrize("name", SOURCE)
+def test_a_source_bound_card_is_live_only_and_never_offered(name: str) -> None:
+    for example in GROWN[name].examples:
+        tag = parse_tag("draw " + example)
+        assert isinstance(tag, DrawTag), tag
+        assert tag.declaration.kind == name
+        assert isinstance(parse_line(example), LineError)
+    line = re.compile(rf"block {re.escape(name)}[ :]")
+    assert [text for text in DRAFTS.index_lines() if line.match(text)] == []
+    assert DRAFTS.docs(name).startswith(f"no card named {name};")
+
+
+@pytest.mark.parametrize(("name", "text"), SOURCE_BROKEN)
+def test_a_source_bound_declaration_is_unknown_until_approved(name: str, text: str) -> None:
+    codes = {problem.code for problem in quick_check(script(text), CATALOGUE, THEME)}
+    assert ("source_unbound" if name in APPROVED else "unknown_kind") in codes
+
+
+@pytest.mark.parametrize(("name", "example"), SCRIPTED_EXAMPLES)
+def test_every_example_passes_where_the_item_is_loaded(name: str, example: str) -> None:
+    assert errors(example, DRAFTS) == []
+    assert (errors(example, CATALOGUE) == []) == (name in APPROVED)
+
+
+@pytest.mark.parametrize(("name", "verb"), BLOCK_VERBS)
+def test_a_grown_kind_joins_its_motions_only_when_ruled(name: str, verb: str) -> None:
+    motion = CATALOGUE.motion(verb)
+    assert motion is not None
+    assert motion.approved
+    named = [kind for kind in motion.applies if not CATALOGUE.blocks[kind].experimental]
+    joined = named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
+    closing = motion.card.rsplit("\n\n", 1)[-1]
+    assert closing == f"Applies to {joined}."
+    assert (name in motion.applies) == (name in APPROVED)
+    assert (name in named) == (name in APPROVED)
+
+
+@pytest.mark.parametrize("name", EXTENSIONS)
+def test_an_extension_row_reads_its_extended_card(name: str) -> None:
+    row = GROWN[name]
+    extended = card_of(name, row, CATALOGUE)
+    assert row.extends != name
+    assert extended is not None
+    assert extended.approved
+    assert name not in {*CATALOGUE.blocks, *CATALOGUE.motions, *CATALOGUE.patterns}
+    for example in row.examples:
+        assert (errors(example, DRAFTS) == []) == (name in APPROVED)
+        assert (errors(example, CATALOGUE) == []) == (name in APPROVED)
+
+
+@pytest.mark.parametrize(("name", "text", "expected"), BROKEN)
+def test_every_broken_example_names_its_problem(name: str, text: str, expected: str) -> None:
+    found = errors(text, DRAFTS)
+    assert any(expected in message for message in found), (name, found)
+
+
+@pytest.mark.parametrize("name", CARDED_ROWS)
+def test_a_grown_card_is_ascii_and_names_no_source_file(name: str) -> None:
+    card = card_of(name, GROWN[name])
+    assert card is not None
+    dumped = card.model_dump_json()
+    assert dumped.isascii()
+    assert SOURCE_FILE.search(dumped) is None
+
+
+@pytest.mark.parametrize("name", PATTERNS)
+def test_a_grown_pattern_expands_into_blocks_and_three_to_five_steps(name: str) -> None:
+    expanded = DRAFTS.expand(script(GROWN[name].examples[0]))
+    assert isinstance(expanded, Expanded), expanded
+    kinds = [declaration.kind for declaration, _ in expanded.declarations]
+    assert [kind for kind in kinds if DRAFTS.block(kind) is None] == []
+    assert 3 <= len(expanded.steps) <= 5

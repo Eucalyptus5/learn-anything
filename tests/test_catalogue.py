@@ -80,19 +80,18 @@ def script(text: str) -> Script:
 
 def test_the_shipped_catalogue_holds_the_first_slice() -> None:
     library = [kind for kind, card in CATALOGUE.blocks.items() if not card.experimental]
-    assert sorted(library) == sorted(FIRST_SLICE)
+    assert [kind for kind in FIRST_SLICE if kind not in library] == []
     assert [kind for kind, card in CATALOGUE.blocks.items() if card.experimental] == ["custom"]
-    assert sorted(CATALOGUE.motions) == sorted(FIRST_MOTIONS)
-    assert sorted(CATALOGUE.patterns) == sorted(FIRST_PATTERNS)
+    assert [verb for verb in FIRST_MOTIONS if verb not in CATALOGUE.motions] == []
+    assert [name for name in FIRST_PATTERNS if name not in CATALOGUE.patterns] == []
     assert not CATALOGUE.blocks["custom"].approved
     assert CATALOGUE.drafts is False
     assert CATALOGUE_PATH.read_bytes().isascii()
 
 
 def test_every_first_slice_card_is_approved() -> None:
-    library = [name for name, card in CATALOGUE.blocks.items() if not card.experimental]
     cards = {**CATALOGUE.blocks, **CATALOGUE.motions, **CATALOGUE.patterns}
-    names = [*library, *CATALOGUE.motions, *CATALOGUE.patterns]
+    names = [*FIRST_SLICE, *FIRST_MOTIONS, *FIRST_PATTERNS]
     assert [name for name in names if not cards[name].approved and name not in DROPPED] == []
     assert not any(cards[name].approved for name in DROPPED)
 
@@ -239,10 +238,12 @@ def test_docs_returns_the_card_or_names_the_nearest() -> None:
 def test_cards_text_is_every_offered_card_in_index_order() -> None:
     drafts = CATALOGUE.with_drafts()
     kinds = [line.split(" ")[1].rstrip(":") for line in drafts.index_lines()]
+    offered = [line.split(" ")[1].rstrip(":") for line in CATALOGUE.index_lines()]
+    first = {*FIRST_SLICE, *FIRST_MOTIONS, *FIRST_PATTERNS}
 
-    assert len(kinds) == 27
+    assert len([kind for kind in kinds if kind in first]) == 27
     assert drafts.cards_text() == "\n\n".join(drafts.docs(kind) for kind in kinds)
-    assert CATALOGUE.cards_text() == drafts.cards_text()
+    assert CATALOGUE.cards_text() == "\n\n".join(CATALOGUE.docs(kind) for kind in offered)
     plot = CATALOGUE.blocks["plot"].model_copy(update={"approved": False})
     unapproved = CATALOGUE.model_copy(update={"blocks": {**CATALOGUE.blocks, "plot": plot}})
     assert CATALOGUE.docs("plot") not in unapproved.cards_text()
