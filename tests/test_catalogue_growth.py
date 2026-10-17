@@ -21,7 +21,9 @@ class Grown(NamedTuple):
     applies: tuple[str, ...] = ()
 
 
-APPROVED: frozenset[str] = frozenset()
+APPROVED: frozenset[str] = frozenset(
+    {"vector", "bars", "number_line", "table", "pipeline", "point_on", "prose"}
+)
 GROWN: dict[str, Grown] = {
     "vector": Grown(
         role="block",
@@ -642,7 +644,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "link = pipeline nodes [sender, bottleneck, receiver]\np = point on link at 1\nstep 1: draw link then pop p",
-                "on takes a plot; link is of kind pipeline",
+                "on takes a plot or axes; link is of kind pipeline",
             ),
             (
                 'link = pipeline nodes [sender, bottleneck, receiver] below rule\nrule = math "\\text{in flight} \\leq 5"\nstep 1: draw link',

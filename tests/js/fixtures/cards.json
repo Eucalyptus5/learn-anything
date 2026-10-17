@@ -83,11 +83,11 @@
     "custom",
     "vector",
     "bars",
-    "brace",
-    "array",
     "number_line",
     "table",
-    "pipeline"
+    "pipeline",
+    "brace",
+    "array"
    ],
    "extra": "none"
   },
@@ -121,11 +121,11 @@
     "vector",
     "prose",
     "bars",
-    "brace",
-    "array",
     "number_line",
     "table",
-    "pipeline"
+    "pipeline",
+    "brace",
+    "array"
    ],
    "extra": "none"
   },

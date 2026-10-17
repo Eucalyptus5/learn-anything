@@ -227,6 +227,7 @@ step 3: write m then pulse m
     "number_line": 'nl = number_line x -0.3..0.3 label "position in metres"\namp = math "A = 0.3" below nl\nstep 1: draw nl\nstep 2: write amp then highlight nl',
     "table": 'board side\npages = table items [("page", "frame"), (0, 2), (1, 0), (2, 1), (3, 3)] label "page table" in stage\nm = math "\\text{address} = \\text{frame} \\cdot 64 + \\text{offset}" in side\nstep 1: draw pages\nstep 2: highlight pages; write m',
     "pipeline": 'board side\nlink = pipeline nodes [sender, bottleneck, receiver] label "capacity 5 packets" in stage\nrule = math "\\text{in flight} \\leq 5" in side\nstep 1: draw link\nstep 2: visit link, sender then visit link, bottleneck\nstep 3: highlight link; write rule',
+    "point_on": 'ax = axes x 0..1.6 y 0..0.2 label "loss against one weight"\np = point on ax at "(0.8, 0.04)" label "w2 = {x}, L = {y}" color accent\nstep 1: draw ax\nstep 2: pop p then pulse p',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -289,6 +290,7 @@ EXPECTED: dict[str, dict[str, object]] = {
         "stages": ["sender", "bottleneck", "receiver"],
         "visited": ["sender", "bottleneck"],
     },
+    "point_on": {"at": {"p": [0.8, 0.04]}, "labels": {"p": "w2 = 0.8, L = 0.04"}},
 }
 
 

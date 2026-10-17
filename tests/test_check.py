@@ -811,8 +811,9 @@ def test_the_axes_point_card_changes_only_what_it_adds() -> None:
 
 @pytest.mark.parametrize("text", GROWN["point_on"].examples)
 def test_a_point_on_axes_passes_only_under_its_extended_card(text: str) -> None:
+    assert CATALOGUE.blocks["point"] == AXES_POINT
     assert drafted(text, WITH_AXES_POINT) == []
-    assert ("wrong_kind", "on takes a plot; ax is of kind axes") in drafted(text)
+    assert drafted(text, CATALOGUE) == []
 
 
 @pytest.mark.parametrize(("text", "expected"), GROWN["point_on"].broken)
@@ -834,8 +835,7 @@ def test_a_pair_on_a_plot_is_refused_only_once_on_takes_axes() -> None:
         'ax = axes x 0..4 y 0..3\nf = plot "x/2" on ax\np = point on f at "(1, 0.5)"\n'
         "step 1: draw ax; draw f; pop p"
     )
-    assert drafted(text) == []
-    assert drafted(text, WITH_AXES_POINT) == [
+    assert drafted(text, CATALOGUE) == [
         ("setting_type", "p sits on a plot, so at takes one x such as 0.5")
     ]
 
@@ -877,8 +877,7 @@ def test_a_live_point_on_axes_outside_them_is_refused() -> None:
     for at in ["(4, 3)", "(0, 0)"]:
         assert drawn(at, WITH_AXES_POINT) is None
     for at in ["(4.5, 1)", "(1, -0.5)", "(t, 1)", "(4, 3)", "(0, 0)"]:
-        problem = drawn(at, CATALOGUE)
-        assert problem is not None and problem.code == "wrong_kind", at
+        assert drawn(at, CATALOGUE) == drawn(at, WITH_AXES_POINT), at
 
 
 def test_a_live_point_on_axes_reads_the_iterates_it_needs_at_the_live_values() -> None:

@@ -201,14 +201,15 @@
     "point": {
       "kind": "point",
       "family": "attached",
-      "summary": "a dot that sits on a plot at an x position",
+      "summary": "a dot on a plot at an x, or on axes at an (x, y) pair",
       "value": null,
       "settings": [
         {
           "key": "on",
           "type": "ref",
           "kinds": [
-            "plot"
+            "plot",
+            "axes"
           ],
           "required": true
         },
@@ -250,7 +251,7 @@
       "attach": "on",
       "major": false,
       "live_drawable": true,
-      "card": "point: a dot on a plot at a chosen x, so it can never drift off its curve.\n\nSettings:\n- on (ref to plot, required): the plot it sits on.\n- at (expr, required): its x position: a number, a dial, or one entry of a list such as xs[k].\n- label (text): a short label written beside the dot; {x} and {y} show where it is.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on a plot. A tangent can be drawn at a point.\nMotions: pop brings it in, highlight and pulse draw the eye, ghost leaves a faded copy where it stands.",
+      "card": "point: a dot on a plot at a chosen x, so it can never drift off its curve, or on axes at a chosen pair (x, y), so it can never leave them.\n\nSettings:\n- on (ref to plot or axes, required): the plot or the axes it sits on.\n- at (expr, required): on a plot, its x position: a number, a dial, or one entry of a list such as xs[k]; on axes, its position as a pair in double quotes, such as \"(0.8, 0.04)\" or \"(t, 2)\", inside the ranges of the axes.\n- label (text): a short label written beside the dot; {x} and {y} show where it is.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on a plot or on axes. A tangent can be drawn at a point on a plot.\nMotions: pop brings it in, highlight and pulse draw the eye, ghost leaves a faded copy where it stands.",
       "example": "p = point on f at 0.75 label \"x = 0.75, sin(x) = 0.68\"",
       "approved": true
     },
@@ -796,7 +797,7 @@
       "live_drawable": false,
       "card": "vector: an arrow on a pair of axes from its tail to its tip, such as a basis direction, a column of a matrix or one step of a method. It sits in the axes' own coordinates, so it can never drift off them.\n\nSettings:\n- on (ref to axes, required): the axes it is drawn on.\n- to (tuple, required): its tip, two numbers such as (3, 1), inside the axes' x and y ranges.\n- from (tuple): its tail, two numbers inside the same ranges; the origin (0, 0) when left out.\n- label (text): a short label written beside the tip, such as \"v\".\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on axes. Its tip and tail are never the same place.\nMotions: draw strokes it in from its tail, highlight brightens it.",
       "example": "v = vector on ax to (3, 1) label \"v\"",
-      "approved": false
+      "approved": true
     },
     "prose": {
       "kind": "prose",
@@ -854,7 +855,7 @@
       "live_drawable": false,
       "card": "prose: a short line of plain words standing on its own, such as a claim, a case or a result.\n\nValue (text, required): the words in double quotes, such as \"every eps has a delta\"; keep it to a few words and say the rest aloud. A free dial's name in braces, such as {lr}, shows its value as it changes.\n\nSettings:\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; place it with in, below or beside. Words that name a part of another object are a label pinned on it.\nMotions: write writes it in, highlight and pulse draw the eye.",
       "example": "claim = prose \"every eps has a delta\" in side",
-      "approved": false
+      "approved": true
     },
     "bars": {
       "kind": "bars",
@@ -917,7 +918,7 @@
       "live_drawable": false,
       "card": "bars: a bar chart, one bar per named value, each rising from a zero baseline, such as the scores of two words, the counts behind a probability or the errors of a fit.\n\nSettings:\n- items (list, required): the bars from left to right, each a pair of a name and its height, such as [(cat, 1.0), (box, 1.9)]; 1 to 32 bars, each name once.\n- range (span): the value scale, such as 0..2. It includes 0 and every height; without it the scale runs from 0 to the furthest bar.\n- label (text): a caption for the chart.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw raises its bars from the baseline, highlight brightens it.",
       "example": "scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2 label \"attention scores\"",
-      "approved": false
+      "approved": true
     },
     "brace": {
       "kind": "brace",
@@ -1095,7 +1096,7 @@
       "live_drawable": false,
       "card": "number_line: a single horizontal number line whose ticks fall on round numbers, each written beneath it, a one-dimensional scale for one quantity.\n\nSettings:\n- x (span, required): the stretch of numbers shown, such as -2..2; its low is below its high.\n- label (text): a caption for the line.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes it in, highlight brightens it.",
       "example": "nl = number_line x -2..2 label \"advantage A\"",
-      "approved": false
+      "approved": true
     },
     "table": {
       "kind": "table",
@@ -1154,7 +1155,7 @@
       "live_drawable": false,
       "card": "table: a grid of short cells under a header row, such as a page table mapping pages to frames, a data set of x and y values or the derivatives of a function at a point.\n\nSettings:\n- items (list, required): the rows from top to bottom, each a tuple of cells, the first row being the header, such as [(\"page\", \"frame\"), (0, 2), (1, 0)]. A cell is a number, a name or quoted text of at most 12 characters; 2 to 12 rows, 2 to 8 columns, every row with as many cells as the header.\n- label (text): a caption for the table.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw rules the grid and writes its cells row by row, highlight brightens it.",
       "example": "pages = table items [(\"page\", \"frame\"), (0, 2), (1, 0), (2, 1), (3, 3)] label \"page table\"",
-      "approved": false
+      "approved": true
     },
     "pipeline": {
       "kind": "pipeline",
@@ -1217,7 +1218,7 @@
       "live_drawable": false,
       "card": "pipeline: a row of named stages joined first to last by arrows, each stage a box, for anything that passes through steps in order, such as a request through a server, a value through the layers of a network or packets through a link. It keeps the list of stages reached, so a value can be followed stage by stage.\n\nSettings:\n- nodes (list, required): the stages from first to last, such as [sender, link, receiver]; 2 to 6 stages, each name once. A box shows its stage's name.\n- label (text): a caption for the pipeline.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes its boxes and arrows in from first to last, highlight brightens it, visit marks one stage reached.",
       "example": "link = pipeline nodes [sender, bottleneck, receiver] label \"capacity 5 packets\"",
-      "approved": false
+      "approved": true
     }
   },
   "motions": {
@@ -1233,7 +1234,12 @@
         "queue",
         "containers",
         "flow",
-        "custom"
+        "custom",
+        "vector",
+        "bars",
+        "number_line",
+        "table",
+        "pipeline"
       ],
       "settings": [],
       "moves": [
@@ -1245,7 +1251,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers and flow.",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table and pipeline.",
       "example": "step 1: draw ax; draw f",
       "approved": true
     },
@@ -1255,7 +1261,8 @@
       "summary": "writes text or an equation in, glyph by glyph",
       "applies": [
         "math",
-        "label"
+        "label",
+        "prose"
       ],
       "settings": [],
       "moves": [
@@ -1267,7 +1274,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "write: writes an equation or a label in, glyph by glyph. Add over clause to fit it to the sentence it starts.\n\nApplies to math and label.",
+      "card": "write: writes an equation or a label in, glyph by glyph. Add over clause to fit it to the sentence it starts.\n\nApplies to math, label and prose.",
       "example": "step 2: write rule over clause",
       "approved": true
     },
@@ -1306,7 +1313,13 @@
         "graph",
         "queue",
         "containers",
-        "flow"
+        "flow",
+        "vector",
+        "prose",
+        "bars",
+        "number_line",
+        "table",
+        "pipeline"
       ],
       "settings": [],
       "moves": [
@@ -1318,7 +1331,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers and flow.",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table and pipeline.",
       "example": "step 2: highlight f",
       "approved": true
     },
@@ -1329,13 +1342,14 @@
       "applies": [
         "point",
         "label",
-        "math"
+        "math",
+        "prose"
       ],
       "settings": [],
       "moves": [],
       "flourish": true,
       "extra": "none",
-      "card": "pulse: a brief swell that draws the eye and settles back exactly where it started, so it changes nothing that stays on screen.\n\nApplies to point, label and math.",
+      "card": "pulse: a brief swell that draws the eye and settles back exactly where it started, so it changes nothing that stays on screen.\n\nApplies to point, label, math and prose.",
       "example": "step 2: pulse p",
       "approved": true
     },
@@ -1390,7 +1404,8 @@
       "family": "change",
       "summary": "marks one node of a graph visited",
       "applies": [
-        "graph"
+        "graph",
+        "pipeline"
       ],
       "settings": [],
       "moves": [
@@ -1402,7 +1417,7 @@
       ],
       "flourish": false,
       "extra": "node",
-      "card": "visit: marks one node of a graph visited; it stays marked. The second target is the node name, as in visit g, shop.\n\nApplies to graph.",
+      "card": "visit: marks one node of a graph visited; it stays marked. The second target is the node name, as in visit g, shop.\n\nApplies to graph and pipeline.",
       "example": "step 2: visit g, shop",
       "approved": true
     },
