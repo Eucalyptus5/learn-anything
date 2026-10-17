@@ -960,3 +960,19 @@ def test_an_array_cell_named_like_a_source_symbol_is_refused() -> None:
     problems = drafted("xs = array items [cat, learning_rate]\nstep 1: draw xs")
     assert [code for code, _ in problems] == ["source_shape"]
     assert drafted("xs = array items [cat, page_0]\nstep 1: draw xs") == []
+
+
+def test_table_stays_within_the_work_caps() -> None:
+    def text(rows: int, columns: int, cell: str = '"twelve chars"') -> str:
+        row = f"({', '.join([cell] * columns)})"
+        return f"t = table items [{', '.join([row] * rows)}]\nstep 1: draw t"
+
+    assert drafted(text(12, 8)) == []
+    for wide in (text(13, 8), text(12, 9), text(12, 8, '"thirteen char"')):
+        assert [code for code, _ in drafted(wide)] == ["over_cap"]
+
+
+def test_a_table_cell_named_like_a_source_symbol_is_refused() -> None:
+    problems = drafted("t = table items [(x, y), (1, learning_rate)]\nstep 1: draw t")
+    assert [code for code, _ in problems] == ["source_shape"]
+    assert drafted('t = table items [(x, "y = 2x"), (1, 2)]\nstep 1: draw t') == []

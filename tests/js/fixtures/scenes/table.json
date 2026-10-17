@@ -1,0 +1,337 @@
+{
+ "expected": {
+  "rows": {
+   "pages": 5
+  }
+ },
+ "scene": {
+  "board": "side",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pages.drawn",
+    "owner": "pages",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pages.opacity",
+    "owner": "pages",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pages.highlight",
+    "owner": "pages",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "m.drawn",
+    "owner": "m",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "m.opacity",
+    "owner": "m",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "m.highlight",
+    "owner": "m",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "table",
+    "line": 2,
+    "major": true,
+    "name": "pages",
+    "pattern": null,
+    "props": [
+     "pages.drawn",
+     "pages.opacity",
+     "pages.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "stage"
+     },
+     "items": {
+      "items": [
+       {
+        "items": [
+         {
+          "column": 23,
+          "kind": "text",
+          "line": 2,
+          "text": "page"
+         },
+         {
+          "column": 31,
+          "kind": "text",
+          "line": 2,
+          "text": "frame"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "kind": "number",
+          "value": 0.0
+         },
+         {
+          "kind": "number",
+          "value": 2.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "kind": "number",
+          "value": 1.0
+         },
+         {
+          "kind": "number",
+          "value": 0.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "kind": "number",
+          "value": 2.0
+         },
+         {
+          "kind": "number",
+          "value": 1.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "kind": "number",
+          "value": 3.0
+         },
+         {
+          "kind": "number",
+          "value": 3.0
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 79,
+      "kind": "text",
+      "line": 2,
+      "text": "page table"
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 3,
+    "major": true,
+    "name": "m",
+    "pattern": null,
+    "props": [
+     "m.drawn",
+     "m.opacity",
+     "m.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "side"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "text",
+         "style": "text",
+         "text": "physical"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "text",
+         "style": "text",
+         "text": "frame"
+        },
+        {
+         "kind": "symbol",
+         "name": "cdot"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "64"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "+"
+        },
+        {
+         "kind": "text",
+         "style": "text",
+         "text": "offset"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage",
+   "side"
+  ],
+  "snapshots": [
+   {
+    "m.drawn": 0.0,
+    "m.highlight": 0.0,
+    "m.opacity": 1.0,
+    "pages.drawn": 0.0,
+    "pages.highlight": 0.0,
+    "pages.opacity": 1.0
+   },
+   {
+    "m.drawn": 0.0,
+    "m.highlight": 0.0,
+    "m.opacity": 1.0,
+    "pages.drawn": 1.0,
+    "pages.highlight": 0.0,
+    "pages.opacity": 1.0
+   },
+   {
+    "m.drawn": 1.0,
+    "m.highlight": 0.0,
+    "m.opacity": 1.0,
+    "pages.drawn": 1.0,
+    "pages.highlight": 1.0,
+    "pages.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "pages.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "pages"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "pages.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "pages"
+       ],
+       "verb": "highlight"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "m.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "m"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -491,6 +491,109 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "table": Grown(
+        role="block",
+        examples=(
+            'board side\npages = table items [("page", "frame"), (0, 2), (1, 0), (2, 1), (3, 3)] label "page table" in stage\nm = math "\\text{physical} = \\text{frame} \\cdot 64 + \\text{offset}" in side\nstep 1: draw pages\nstep 2: highlight pages; write m',
+            "stats = table items [(n, mean), (10, 6.2)]\nstep 1: draw stats",
+            'hashed = table items [("slot", "key"), (0, "apple"), (1, "banana"), (2, "cherry"), (3, "date"), (4, "fig"), (5, "grape"), (6, "kiwi"), (7, "lemon"), (8, "mango"), (9, "olive"), (10, "passionfruit")] label "eleven slots"\nstep 1: draw hashed then highlight hashed',
+            'derivs = table items [(n, 0, 1, 2, 3, 4, 5, 6), ("sin at 0", 0, 1, 0, -1, 0, 1, 0)] label "derivatives of sin at 0"\nstep 1: draw derivs',
+            'times = table items [(x, 1, 2, 3, 4, 5, 6, 7), (1, 1, 2, 3, 4, 5, 6, 7), (2, 2, 4, 6, 8, 10, 12, 14), (3, 3, 6, 9, 12, 15, 18, 21), (4, 4, 8, 12, 16, 20, 24, 28), (5, 5, 10, 15, 20, 25, 30, 35), (6, 6, 12, 18, 24, 30, 36, 42), (7, 7, 14, 21, 28, 35, 42, 49), (8, 8, 16, 24, 32, 40, 48, 56), (9, 9, 18, 27, 36, 45, 54, 63), (10, 10, 20, 30, 40, 50, 60, 70), (11, 11, 22, 33, 44, 55, 66, 77)] label "times table"\nstep 1: draw times',
+        ),
+        broken=(
+            (
+                'pages = table items [] label "page table"\nstep 1: draw pages',
+                "needs a header and at least one row",
+            ),
+            (
+                'pages = table items [("page", "frame")]\nstep 1: draw pages',
+                "needs a header and at least one row",
+            ),
+            (
+                'pages = table items [("page", "frame"), (0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6), (7, 7), (8, 8), (9, 9), (10, 10), (11, 11)]\nstep 1: draw pages',
+                "holds 13 rows; at most 12",
+            ),
+            (
+                "pages = table items [(c0, c1, c2, c3, c4, c5, c6, c7, c8), (0, 0, 0, 0, 0, 0, 0, 0, 0)]\nstep 1: draw pages",
+                "holds 9 columns; at most 8",
+            ),
+            (
+                "pages = table items [page, frame]\nstep 1: draw pages",
+                "each row is a tuple of cells",
+            ),
+            (
+                "pages = table items [[page], [0]]\nstep 1: draw pages",
+                "each row is a tuple of cells",
+            ),
+            (
+                'pages = table items [("page", "frame"), (0, 2, 5)]\nstep 1: draw pages',
+                "as many cells as its header",
+            ),
+            (
+                'pages = table items [("page", "frame"), (0, 0..3)]\nstep 1: draw pages',
+                "a cell is a number, a name or quoted text",
+            ),
+            (
+                'pages = table items [("page", "frame"), (0, "physical page")]\nstep 1: draw pages',
+                "a cell holds at most 12 characters",
+            ),
+            (
+                'pages = table items [("page", "frame"), ("main.py", 2)]\nstep 1: draw pages',
+                "reads like a source name or path",
+            ),
+            (
+                'pages = table label "page table"\nstep 1: draw pages',
+                "table needs the setting items",
+            ),
+            ("pages = table items 4\nstep 1: draw pages", "items takes a list such as [a, b]"),
+            (
+                'ax = axes x 0..3 y 0..3\npages = table items [("page", "frame"), (0, 2)] on ax\nstep 1: draw pages',
+                "on is not a setting of table",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\npages = table items [("page", "frame"), (0, 2)] of ax\nstep 1: draw pages',
+                "of is not a setting of table",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\npages = table items [("page", "frame"), (0, 2)] between (ax, ax)\nstep 1: draw pages',
+                "between is not a setting of table",
+            ),
+            (
+                'pages = table items [("page", "frame"), (0, 2)]\nstep 1: draw pages; pop pages',
+                "pop applies to point; pages is of kind table",
+            ),
+            (
+                'pages = table items [("page", "frame"), (0, 2)]\nstep 1: draw pages then visit pages, page',
+                "visit applies to graph; pages is of kind table",
+            ),
+            (
+                'pages = table items [("page", "frame"), (0, 2)]\nstep 1: write pages',
+                "write applies to math, label, prose; pages is of kind table",
+            ),
+            (
+                'pages = table items [("page", "frame"), (0, 2)] below w\nw = math "64 + 19 = 83"\nstep 1: draw pages',
+                "w is not declared; declare it before this line",
+            ),
+            (
+                'pages = table items [("page", "frame"), (0, 2)]\nstep 1: draw chart',
+                "chart is not declared; declare it before the steps",
+            ),
+            (
+                'pages = table items [("page", "frame"), (0, 2)] label "{rows} rows"\nstep 1: draw pages',
+                "in braces write a free dial's name",
+            ),
+            (
+                'pages = table items [("page", "frame"), (0, 2)] live\nstep 1: draw pages',
+                "a table is never live",
+            ),
+            (
+                'pages = table [("page", "frame"), (0, 2)]\nstep 1: draw pages',
+                "a table takes no value before its settings",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

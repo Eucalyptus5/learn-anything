@@ -51,6 +51,9 @@
   "queue": {
    "attach": null
   },
+  "table": {
+   "attach": null
+  },
   "tangent": {
    "attach": "of"
   },
@@ -79,7 +82,8 @@
     "bars",
     "brace",
     "array",
-    "number_line"
+    "number_line",
+    "table"
    ],
    "extra": "none"
   },
@@ -115,7 +119,8 @@
     "bars",
     "brace",
     "array",
-    "number_line"
+    "number_line",
+    "table"
    ],
    "extra": "none"
   },

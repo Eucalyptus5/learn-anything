@@ -116,6 +116,9 @@ _CAMEL = re.compile(r"[a-z]{2,}[A-Z]|[a-z][A-Z][a-z]")
 _LETTER = re.compile(r"[A-Za-z]")
 _SLOT = re.compile(r"\{([A-Za-z][A-Za-z0-9_]*)\}")
 _SLOTS_MAX = 4
+_TABLE_ROWS = 12
+_TABLE_COLUMNS = 8
+_CELL_CHARS = 12
 _EVAL_CODES = {
     "nonfinite": "not_finite",
     "domain": "domain",
@@ -765,6 +768,53 @@ def _array(
     return [problem for word in words for problem in source_problems(word, *place)]
 
 
+def _cell(cell: Value, place: tuple[int, int], example: str) -> list[Problem]:
+    if isinstance(cell, Number):
+        return []
+    word = _word(cell)
+    if word:
+        return source_problems(word, *place)
+    if not isinstance(cell, Text):
+        message = 'a cell is a number, a name or quoted text, such as 0, x or "page"'
+        return [_problem("setting_type", *place, message, example)]
+    if len(cell.text) > _CELL_CHARS:
+        message = f"a cell holds at most {_CELL_CHARS} characters; {cell.text[:_SHOWN_MAX]!r} "
+        message += f"holds {len(cell.text)}"
+        return [_problem("over_cap", cell.line, cell.column, message, example)]
+    return source_problems(cell.text, cell.line, cell.column)
+
+
+def _table(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    rows = checked["items"].items
+    if len(rows) < 2:
+        message = f"{name} holds {len(rows)} rows; a table needs a header and at least one row"
+        return [_problem("too_few", *place, message, example)]
+    if len(rows) > _TABLE_ROWS:
+        message = f"{name} holds {len(rows)} rows; at most {_TABLE_ROWS}, the header included"
+        return [_problem("over_cap", *place, message, example)]
+    if not all(isinstance(row, Seq) and row.kind == "tuple" for row in rows):
+        message = 'each row is a tuple of cells, such as ("page", "frame"); the first is the header'
+        return [_problem("setting_type", *place, message, example)]
+    widest = max(len(row.items) for row in rows)
+    if widest > _TABLE_COLUMNS:
+        message = f"{name} holds {widest} columns; at most {_TABLE_COLUMNS}"
+        return [_problem("over_cap", *place, message, example)]
+    header = len(rows[0].items)
+    for n, row in enumerate(rows[1:], start=2):
+        if len(row.items) != header:
+            message = f"row {n} of {name} holds {len(row.items)} cells; each row holds as many "
+            message += f"cells as its header, {header}"
+            return [_problem("setting_type", *place, message, example)]
+    for row in rows:
+        for cell in row.items:
+            if problems := _cell(cell, place, example):
+                return problems
+    return []
+
+
 def _placement(
     declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
 ) -> list[Problem]:
@@ -780,6 +830,8 @@ def _placement(
         return _brace(declaration, card, checked, known)
     if declaration.kind == "array":
         return _array(declaration, checked, known, card.example)
+    if declaration.kind == "table":
+        return _table(declaration, checked, card.example)
     if declaration.kind == "number_line" and checked["x"].low >= checked["x"].high:
         message = f"{declaration.name}'s x needs its low below its high"
         place = (declaration.line, declaration.column)

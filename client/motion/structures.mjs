@@ -318,7 +318,8 @@ const queue = {
 };
 
 function written(item) {
-  return item.kind === "number" ? String(item.value) : item.name;
+  if (item.kind === "number") return String(item.value);
+  return item.kind === "text" ? item.text : item.name;
 }
 
 function typeset(items, ctx) {
@@ -395,4 +396,94 @@ const array = {
   },
 };
 
-export const STRUCTURES = { graph, queue, array };
+function laidTable(object, ctx) {
+  const { theme } = ctx;
+  const size = theme.text.body;
+  const rows = object.settings.items.items.map((row) => typeset(row.items, ctx));
+  if (rows.some((row) => row === null)) return null;
+  const all = rows.flat();
+  const widest = (key) => Math.max(...all.map((result) => result[key]));
+  const pad = Math.max(...Object.values(theme.widths));
+  const columns = rows[0].map(
+    (_, c) =>
+      (Math.max(...rows.map((row) => row[c].width)) * size) / EM + 2 * theme.spacing[1] + pad,
+  );
+  return {
+    columns,
+    row: ((widest("height") + widest("depth")) * size) / EM + 2 * theme.spacing[0] + pad,
+    drop: ((widest("height") - widest("depth")) * size) / EM / 2,
+    rows,
+  };
+}
+
+function rule(from, to, width, role) {
+  return { ...stroke([from, to], role, 1, false), width };
+}
+
+const table = {
+  attach: null,
+  measure(object, ctx) {
+    const laid = laidTable(object, ctx);
+    const texts = [ctx.theme.text.body];
+    if (laid === null) return { w: 0, h: 0, texts };
+    const w = laid.columns.reduce((sum, each) => sum + each, 0);
+    return { w, h: laid.row * laid.rows.length, texts };
+  },
+  draw(object, ctx) {
+    const laid = laidTable(object, ctx);
+    if (laid === null) return failed(object);
+    const { box, theme } = ctx;
+    const name = object.name;
+    const across = laid.columns.reduce((sum, each) => sum + each, 0);
+    const scale = Math.min(box.w / across, box.h / (laid.row * laid.rows.length));
+    const [w, row] = [across * scale, laid.row * scale];
+    const h = row * laid.rows.length;
+    const size = theme.text.body * scale;
+    const [left, top, right, bottom] = [box.x, box.y, box.x + w, box.y + h];
+    const edges = laid.columns.reduce((at, each) => [...at, at.at(-1) + each * scale], [left]);
+    const band = [
+      [left, top],
+      [right, top],
+      [right, top + row],
+      [left, top + row],
+    ];
+    const frame = [
+      [left, top],
+      [right, top],
+      [right, bottom],
+      [left, bottom],
+    ];
+    const header = { kind: "fill", points: band, role: "muted", opacity: RESTING };
+    const records = [
+      { id: `${name}:header`, record: header },
+      { id: `${name}:frame`, record: stroke(frame, "primary", 1, true) },
+      { id: `${name}:rule`, record: rule(band[3], band[2], "regular", "primary") },
+    ];
+    for (let r = 2; r < laid.rows.length; r += 1) {
+      const line = rule([left, top + r * row], [right, top + r * row], "thin", "muted");
+      records.push({ id: `${name}:row:${r}`, record: line });
+    }
+    for (const [c, x] of edges.slice(1, -1).entries()) {
+      const line = rule([x, top], [x, bottom], "thin", "muted");
+      records.push({ id: `${name}:column:${c}`, record: line });
+    }
+    const glyphs = [];
+    const parts = [];
+    laid.rows.forEach((texts, r) => {
+      const y = top + r * row;
+      texts.forEach((text, c) => {
+        const placed = {
+          x: (edges[c] + edges[c + 1] - (text.width * size) / EM) / 2,
+          y: y + row / 2 + laid.drop * scale - (text.height * size) / EM,
+          size,
+          opacity: 1,
+        };
+        glyphs.push(...lettering(text, `${name}:text`, glyphs.length, placed));
+      });
+      parts.push({ name: `${name}.${r}`, kind: "row", box: { x: left, y, w, h: row } });
+    });
+    return empty({ records: [...records, ...glyphs], parts });
+  },
+};
+
+export const STRUCTURES = { graph, queue, array, table };
