@@ -821,3 +821,49 @@ def test_point_on_stays_within_the_work_caps() -> None:
     assert size(parse_expr(past)) == THEME.caps.expr_nodes + 1
     assert drafted(text(full), WITH_AXES_POINT) == []
     assert [code for code, _ in drafted(text(past), WITH_AXES_POINT)] == ["over_cap"]
+
+
+def test_a_live_point_on_axes_outside_them_is_refused() -> None:
+    board = "ax = axes x 0..4 y 0..3\nt = dial 1 range 0..5\nstep 1: draw ax"
+    scene, _ = compiled(board, WITH_AXES_POINT)
+    assert scene is not None
+    turned = Live(scene=scene, dials={**{d.name: d.value for d in scene.dials}, "t": 4.5})
+
+    def drawn(at: str, cards: Catalogue, state: Live = turned) -> Problem | None:
+        tag = parse_tag(f'draw p = point on ax at "{at}"')
+        assert isinstance(tag, DrawTag), tag
+        return check_tag(tag, state, cards, THEME)
+
+    whose = "p's at puts it outside ax, whose x runs 0..4 and y 0..3"
+    for at in ["(4.5, 1)", "(1, -0.5)", "(t, 1)"]:
+        problem = drawn(at, WITH_AXES_POINT)
+        assert problem is not None and (problem.code, problem.message) == ("outside", whose), at
+    at_rest = Live(scene=scene, dials={d.name: d.value for d in scene.dials})
+    assert drawn("(t, 1)", WITH_AXES_POINT, at_rest) is None
+    for at in ["(4, 3)", "(0, 0)"]:
+        assert drawn(at, WITH_AXES_POINT) is None
+    for at in ["(4.5, 1)", "(1, -0.5)", "(t, 1)", "(4, 3)", "(0, 0)"]:
+        problem = drawn(at, CATALOGUE)
+        assert problem is not None and problem.code == "wrong_kind", at
+
+
+def test_a_live_point_on_axes_reads_the_iterates_it_needs_at_the_live_values() -> None:
+    board = (
+        'ax = axes x 0..4 y 0..3\nlr = dial 0.5 range 0..1\nxs = iterate from 4 next "x - lr*x" '
+        'count 3\nys = iterate from 1 next "x + xs[0]" count 3\nk = dial 0 range 0..2 by 1\n'
+        "step 1: draw ax"
+    )
+    scene, _ = compiled(board, WITH_AXES_POINT)
+    assert scene is not None
+
+    def drawn(at: str, k: float) -> tuple[str, str] | None:
+        tag = parse_tag(f'draw p = point on ax at "{at}"')
+        assert isinstance(tag, DrawTag), tag
+        state = Live(scene=scene, dials={**{d.name: d.value for d in scene.dials}, "k": k})
+        problem = check_tag(tag, state, WITH_AXES_POINT, THEME)
+        return problem and (problem.code, problem.message)
+
+    assert drawn("(1, ys[k])", 0) is None
+    whose = "p's at puts it outside ax, whose x runs 0..4 and y 0..3"
+    assert drawn("(1, ys[k])", 2) == ("outside", whose)
+    assert drawn("(xs[k], 1/(k - 1))", 1) == ("domain", "p's at leaves its domain")

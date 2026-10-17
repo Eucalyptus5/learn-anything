@@ -844,6 +844,14 @@ def _within(axes: SceneObject) -> Callable[[float | list[float]], bool]:
     return fits
 
 
+def _outside(name: str, axes: SceneObject, where: str) -> str:
+    x, y = axes.settings["x"], axes.settings["y"]
+    return (
+        f"{name}'s at puts it outside {axes.name}, whose x runs "
+        f"{x.low:g}..{x.high:g} and y {y.low:g}..{y.high:g}{where}"
+    )
+
+
 def _bounds(known: _Known) -> list[Problem]:
     caps = known.theme.caps
     problems = []
@@ -908,11 +916,7 @@ def _bounds(known: _Known) -> list[Problem]:
             line, column = known.places[scene_object.name]
             example = _example(known, scene_object.kind)
             if kind == "outside":
-                x, y = axes.settings["x"], axes.settings["y"]
-                message = (
-                    f"{scene_object.name}'s at puts it outside {axes.name}, whose x runs "
-                    f"{x.low:g}..{x.high:g} and y {y.low:g}..{y.high:g}{where}"
-                )
+                message = _outside(scene_object.name, axes, where)
                 problems.append(_problem("outside", line, column, message, example))
                 break
             message = f"{scene_object.name}'s {key} {_EVAL_WORDS[kind]}{where}"
@@ -1365,7 +1369,29 @@ def compile_drawing(
     if isinstance(made, list):
         return made[0]
     scene_object, _ = made
-    return scene_object
+    axes = _axes_under(scene_object, known)
+    if axes is None:
+        return scene_object
+    tree = scene_object.settings["at"].tree
+    base = {
+        dial.name: _copied(live.dials[dial.name])
+        for dial in dials
+        if dial.owner is None and not _names_list(live.dials[dial.name])
+    }
+    iterates = [o for o in objects if o.kind == "iterate"]
+    needed = names(tree)
+    for each in reversed(iterates):
+        if each.name in needed:
+            needed |= names(each.settings["next"].tree)
+    order = [o.name for o in iterates if o.name in needed]
+    failure = _probe(tree, order, set(), base, known, _within(axes))
+    if failure is None:
+        return scene_object
+    kind = failure[0]
+    if kind == "outside":
+        return _problem("outside", line, column, _outside(name, axes, ""), card.example)
+    message = f"{name}'s at {_EVAL_WORDS[kind]}"
+    return _problem(_EVAL_CODES[kind], line, column, message, card.example)
 
 
 def _tag_problem(code: str, message: str, example: str = "") -> Problem:
