@@ -181,3 +181,10 @@ async def test_key_absent_from_debug_logs(tmp_path: Path, caplog: pytest.LogCapt
     await _rejected_call(tmp_path)
 
     assert FAKE_KEY not in caplog.text
+
+
+def test_the_planner_keeps_high_effort(tmp_path: Path) -> None:
+    cfg = Settings(_env_file=_filled_template(tmp_path))
+
+    assert cfg.planner_effort == "high"
+    assert "# PLANNER_EFFORT=high" in (REPO_ROOT / ".env.example").read_text().splitlines()

@@ -4,6 +4,7 @@ import base64
 import contextlib
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -11,8 +12,10 @@ import sys
 import tempfile
 import time
 import wave
+from collections.abc import Iterable
+from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import aiohttp
 from pydantic import ValidationError
@@ -78,6 +81,67 @@ SNAP = r"""
 """
 
 LOADED = "document.readyState === 'complete'"
+
+LOG_LINE = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}) \S+ \S+ (\S+)(.*)")
+
+
+class Timeline(NamedTuple):
+    planner_s: float | None
+    script_one_s: float | None
+    build_one_s: float | None
+    held_s: float | None
+    held_outcome: str | None
+    first_sound_s: float | None
+    after_plan_s: float | None
+    cue_one_acked: str | None
+
+
+def timeline(lines: Iterable[str]) -> Timeline:
+    events: list[tuple[datetime, str, dict[str, str]]] = []
+    for line in lines:
+        match = LOG_LINE.match(line)
+        if match is None:
+            continue
+        stamp, name, rest = match.groups()
+        fields = dict(token.split("=", 1) for token in rest.split() if "=" in token)
+        events.append((datetime.fromisoformat(stamp.replace(",", ".")), name, fields))
+
+    def find(name: str, start: int | None = 0, **want: str | None) -> int | None:
+        if start is None:
+            return None
+        for i in range(start, len(events)):
+            if events[i][1] == name and want.items() <= events[i][2].items():
+                return i
+        return None
+
+    def field(i: int | None, key: str) -> str | None:
+        return None if i is None else events[i][2].get(key)
+
+    def seconds(ms: str | None) -> float | None:
+        return None if ms is None else round(int(ms) / 1000, 1)
+
+    def span(a: int | None, b: int | None) -> float | None:
+        if a is None or b is None:
+            return None
+        return round((events[b][0] - events[a][0]).total_seconds(), 1)
+
+    started = find("session.started")
+    planned = find("planner.result", stage="connect")
+    script = find("script.started", find("lesson.planned"))
+    scene = field(script, "scene_id")
+    build = find("scene.build", script, scene_id=scene)
+    held = find("speech.held", turn_id="turn-1")
+    sound = find("tts.first_audio")
+    return Timeline(
+        planner_s=seconds(field(planned, "ms")),
+        script_one_s=seconds(field(find("script.written", script, scene_id=scene), "ms")),
+        build_one_s=span(build, find("scene.built", build, scene_id=scene)),
+        held_s=seconds(field(held, "ms")),
+        held_outcome=field(held, "outcome"),
+        first_sound_s=span(started, sound),
+        after_plan_s=span(planned, sound),
+        cue_one_acked=field(find("lesson.ack", cue_id="1"), "outcome"),
+    )
 
 
 class Cdp:
@@ -399,6 +463,8 @@ async def main() -> int:
             await stop(chrome)
         await stop(tutor)
         shutil.rmtree(profile, ignore_errors=True)
+        lines = log.read_text(errors="replace").splitlines()
+        (out / "timeline.json").write_text(json.dumps(timeline(lines)._asdict(), indent=2) + "\n")
 
 
 if __name__ == "__main__":
