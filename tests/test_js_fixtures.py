@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tutor.motion.catalogue import CATALOGUE
+from tests.test_catalogue_growth import DRAFTS
 from tutor.motion.check import compile_scene
 from tutor.motion.language import parse_script
 from tutor.motion.tex import _ACCENTS, _ENVIRONMENTS, DELIMITERS, SYMBOLS
@@ -276,7 +276,7 @@ EXPECTED: dict[str, dict[str, object]] = {
 def scene_fixture(name: str) -> str:
     script = parse_script(SCRIPTS[name])
     assert not isinstance(script, list), "\n".join(error.render() for error in script)
-    data, problems = compile_scene(script, CATALOGUE.with_drafts(), THEME)
+    data, problems = compile_scene(script, DRAFTS, THEME)
     assert data is not None, "\n".join(problem.render() for problem in problems)
     dump = json.loads(
         json.dumps({"scene": data.model_dump(mode="json"), "expected": EXPECTED[name]})
@@ -298,9 +298,9 @@ def cards_fixture() -> str:
     tables = {
         "motions": {
             verb: {"applies": card.applies, "extra": card.extra}
-            for verb, card in CATALOGUE.motions.items()
+            for verb, card in DRAFTS.motions.items()
         },
-        "blocks": {kind: {"attach": card.attach} for kind, card in CATALOGUE.blocks.items()},
+        "blocks": {kind: {"attach": card.attach} for kind, card in DRAFTS.blocks.items()},
     }
     return json.dumps(tables, indent=1, sort_keys=True) + "\n"
 

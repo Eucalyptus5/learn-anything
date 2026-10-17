@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { manualClock } from "../../client/motion/clock.mjs";
 
 export { manualClock };
@@ -27,10 +29,9 @@ const NATURAL = { w: 240, h: 120, texts: [30] };
 const ARROW = { w: 64, h: 0, texts: [] };
 
 const ATTACH = { point: "on", tangent: "of", label: "on" };
-const KINDS = [
-  ...["axes", "plot", "dial", "iterate", "point", "tangent", "label", "math"],
-  ...["graph", "queue", "containers", "flow"],
-];
+const KINDS = Object.keys(
+  JSON.parse(readFileSync(new URL("./fixtures/cards.json", import.meta.url), "utf8")).blocks,
+);
 
 export function fixedMeasure(sizes = {}) {
   return (object) =>
