@@ -494,7 +494,7 @@ GROWN: dict[str, Grown] = {
     "table": Grown(
         role="block",
         examples=(
-            'board side\npages = table items [("page", "frame"), (0, 2), (1, 0), (2, 1), (3, 3)] label "page table" in stage\nm = math "\\text{physical} = \\text{frame} \\cdot 64 + \\text{offset}" in side\nstep 1: draw pages\nstep 2: highlight pages; write m',
+            'board side\npages = table items [("page", "frame"), (0, 2), (1, 0), (2, 1), (3, 3)] label "page table" in stage\nm = math "\\text{address} = \\text{frame} \\cdot 64 + \\text{offset}" in side\nstep 1: draw pages\nstep 2: highlight pages; write m',
             "stats = table items [(n, mean), (10, 6.2)]\nstep 1: draw stats",
             'hashed = table items [("slot", "key"), (0, "apple"), (1, "banana"), (2, "cherry"), (3, "date"), (4, "fig"), (5, "grape"), (6, "kiwi"), (7, "lemon"), (8, "mango"), (9, "olive"), (10, "passionfruit")] label "eleven slots"\nstep 1: draw hashed then highlight hashed',
             'derivs = table items [(n, 0, 1, 2, 3, 4, 5, 6), ("sin at 0", 0, 1, 0, -1, 0, 1, 0)] label "derivatives of sin at 0"\nstep 1: draw derivs',
