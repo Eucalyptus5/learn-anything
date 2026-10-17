@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.motion_fakes import BFS, CARDS, DESCENT, DOT, FACTS, block, prop, spec
+from tests.motion_fakes import BFS, CARDS, DESCENT, DOT, FACTS, block, spec
 from tests.test_catalogue_growth import DRAFTS, GROWN
 from tutor.motion.catalogue import CATALOGUE, Catalogue, load_catalogue
 from tutor.motion.check import (
@@ -771,54 +771,14 @@ def test_vector_stays_within_the_work_caps() -> None:
     assert [code for code, _ in past] == ["over_cap"]
 
 
-AXES_POINT = block(
-    "point",
-    "attached",
-    'p = point on f at 0.75 label "x = 0.75, sin(x) = 0.68"',
-    summary="a dot on a plot at an x, or on axes at an (x, y) pair",
-    settings=[
-        spec("on", "ref", kinds=["plot", "axes"], required=True),
-        spec("at", "expr", required=True, dial=True),
-        spec("label", "text"),
-        spec("color", "role"),
-    ],
-    props=[*DOT, prop("ghost", 0.0)],
-    attach="on",
-    live_drawable=True,
-    card=(
-        "point: a dot on a plot at a chosen x, so it can never drift off its curve, or on axes at "
-        "a chosen pair (x, y), so it can never leave them.\n\nSettings:\n"
-        "- on (ref to plot or axes, required): the plot or the axes it sits on.\n"
-        "- at (expr, required): on a plot, its x position: a number, a dial, or one entry of a "
-        "list such as xs[k]; on axes, its position as a pair in double quotes, such as "
-        '"(0.8, 0.04)" or "(t, 2)", inside the ranges of the axes.\n'
-        "- label (text): a short label written beside the dot; {x} and {y} show where it is.\n"
-        "- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\n"
-        "Attaches on a plot or on axes. A tangent can be drawn at a point on a plot.\n"
-        "Motions: pop brings it in, highlight and pulse draw the eye, ghost leaves a faded copy "
-        "where it stands."
-    ),
-)
-WITH_AXES_POINT = DRAFTS.model_copy(update={"blocks": {**DRAFTS.blocks, "point": AXES_POINT}})
-
-
-def test_the_axes_point_card_changes_only_what_it_adds() -> None:
-    shipped = CATALOGUE.blocks["point"]
-    kept = {"summary": shipped.summary, "settings": shipped.settings, "card": shipped.card}
-    assert AXES_POINT.model_copy(update=kept) == shipped
-    assert AXES_POINT.settings[1:] == shipped.settings[1:]
-
-
 @pytest.mark.parametrize("text", GROWN["point_on"].examples)
-def test_a_point_on_axes_passes_only_under_its_extended_card(text: str) -> None:
-    assert CATALOGUE.blocks["point"] == AXES_POINT
-    assert drafted(text, WITH_AXES_POINT) == []
+def test_a_point_on_axes_passes_under_the_shipped_catalogue(text: str) -> None:
     assert drafted(text, CATALOGUE) == []
 
 
 @pytest.mark.parametrize(("text", "expected"), GROWN["point_on"].broken)
 def test_a_point_on_axes_names_its_problem(text: str, expected: str) -> None:
-    found = [message for _, message in drafted(text, WITH_AXES_POINT)]
+    found = [message for _, message in drafted(text)]
     assert any(expected in message for message in found), found
 
 
@@ -826,11 +786,11 @@ def test_a_point_outside_its_axes_names_their_ranges_and_the_dial_that_moved_it(
     fixed = 'ax = axes x 0..4 y 0..3\np = point on ax at "(4.5, 1)"\nstep 1: draw ax; pop p'
     turned = fixed.replace('"(4.5, 1)"', '"(t, 1)"').replace("\np", "\nt = dial 2 range 0..5\np")
     whose = "p's at puts it outside ax, whose x runs 0..4 and y 0..3"
-    assert drafted(fixed, WITH_AXES_POINT) == [("outside", whose)]
-    assert drafted(turned, WITH_AXES_POINT) == [("outside", f"{whose} at t = 5")]
+    assert drafted(fixed) == [("outside", whose)]
+    assert drafted(turned) == [("outside", f"{whose} at t = 5")]
 
 
-def test_a_pair_on_a_plot_is_refused_only_once_on_takes_axes() -> None:
+def test_a_point_on_a_plot_refuses_a_pair() -> None:
     text = (
         'ax = axes x 0..4 y 0..3\nf = plot "x/2" on ax\np = point on f at "(1, 0.5)"\n'
         "step 1: draw ax; draw f; pop p"
@@ -844,8 +804,8 @@ def test_point_on_stays_within_the_work_caps() -> None:
     def text(at: str) -> str:
         return f'ax = axes x 0..4 y 0..3\np = point on ax at "{at}"\nstep 1: draw ax; pop p'
 
-    assert drafted(text("(4, 3)"), WITH_AXES_POINT) == []
-    assert drafted(text("(9, 9, 9)"), WITH_AXES_POINT) == [
+    assert drafted(text("(4, 3)")) == []
+    assert drafted(text("(9, 9, 9)")) == [
         ("setting_type", 'p sits on axes, so at takes a pair such as "(1, 2)"')
     ]
     ones = "*".join(["1"] * 8)
@@ -853,13 +813,13 @@ def test_point_on_stays_within_the_work_caps() -> None:
     full, past = f"({first}, abs({ones}))", f"({first}, {ones}*1)"
     assert size(parse_expr(full)) == THEME.caps.expr_nodes
     assert size(parse_expr(past)) == THEME.caps.expr_nodes + 1
-    assert drafted(text(full), WITH_AXES_POINT) == []
-    assert [code for code, _ in drafted(text(past), WITH_AXES_POINT)] == ["over_cap"]
+    assert drafted(text(full)) == []
+    assert [code for code, _ in drafted(text(past))] == ["over_cap"]
 
 
 def test_a_live_point_on_axes_outside_them_is_refused() -> None:
     board = "ax = axes x 0..4 y 0..3\nt = dial 1 range 0..5\nstep 1: draw ax"
-    scene, _ = compiled(board, WITH_AXES_POINT)
+    scene, _ = compiled(board, DRAFTS)
     assert scene is not None
     turned = Live(scene=scene, dials={**{d.name: d.value for d in scene.dials}, "t": 4.5})
 
@@ -870,14 +830,12 @@ def test_a_live_point_on_axes_outside_them_is_refused() -> None:
 
     whose = "p's at puts it outside ax, whose x runs 0..4 and y 0..3"
     for at in ["(4.5, 1)", "(1, -0.5)", "(t, 1)"]:
-        problem = drawn(at, WITH_AXES_POINT)
+        problem = drawn(at, DRAFTS)
         assert problem is not None and (problem.code, problem.message) == ("outside", whose), at
     at_rest = Live(scene=scene, dials={d.name: d.value for d in scene.dials})
-    assert drawn("(t, 1)", WITH_AXES_POINT, at_rest) is None
+    assert drawn("(t, 1)", DRAFTS, at_rest) is None
     for at in ["(4, 3)", "(0, 0)"]:
-        assert drawn(at, WITH_AXES_POINT) is None
-    for at in ["(4.5, 1)", "(1, -0.5)", "(t, 1)", "(4, 3)", "(0, 0)"]:
-        assert drawn(at, CATALOGUE) == drawn(at, WITH_AXES_POINT), at
+        assert drawn(at, DRAFTS) is None
 
 
 def test_a_live_point_on_axes_reads_the_iterates_it_needs_at_the_live_values() -> None:
@@ -886,14 +844,14 @@ def test_a_live_point_on_axes_reads_the_iterates_it_needs_at_the_live_values() -
         'count 3\nys = iterate from 1 next "x + xs[0]" count 3\nk = dial 0 range 0..2 by 1\n'
         "step 1: draw ax"
     )
-    scene, _ = compiled(board, WITH_AXES_POINT)
+    scene, _ = compiled(board, DRAFTS)
     assert scene is not None
 
     def drawn(at: str, k: float) -> tuple[str, str] | None:
         tag = parse_tag(f'draw p = point on ax at "{at}"')
         assert isinstance(tag, DrawTag), tag
         state = Live(scene=scene, dials={**{d.name: d.value for d in scene.dials}, "k": k})
-        problem = check_tag(tag, state, WITH_AXES_POINT, THEME)
+        problem = check_tag(tag, state, DRAFTS, THEME)
         return problem and (problem.code, problem.message)
 
     assert drawn("(1, ys[k])", 0) is None

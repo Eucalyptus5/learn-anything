@@ -3,7 +3,6 @@ from typing import Any
 
 from tests.motion_fakes import CARDS, box, report
 from tests.test_catalogue_growth import DRAFTS
-from tests.test_check import WITH_AXES_POINT
 from tutor.motion.catalogue import CATALOGUE, Catalogue
 from tutor.motion.check import compile_scene
 from tutor.motion.geometry import (
@@ -115,7 +114,7 @@ def test_the_point_tolerance_is_a_bound_in_stage_units() -> None:
 def test_a_point_on_axes_is_judged_at_its_pair() -> None:
     scene = scene_of(
         'ax = axes x -3..3 y 0..9\np = point on ax at "(1.5, 4)"\nstep 1: draw ax; pop p',
-        WITH_AXES_POINT,
+        CATALOGUE,
     )
 
     def sample(point: Point) -> LayoutReport:
