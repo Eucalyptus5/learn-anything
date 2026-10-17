@@ -130,13 +130,14 @@ def test_the_builder_index_lists_a_grown_item_only_once_approved(name: str) -> N
 
 @pytest.mark.parametrize("name", SOURCE)
 def test_a_source_bound_card_is_live_only_and_never_offered(name: str) -> None:
+    kind = kind_of(name, GROWN[name])
     for example in GROWN[name].examples:
         tag = parse_tag("draw " + example)
         assert isinstance(tag, DrawTag), tag
-        assert tag.declaration.kind == name
+        assert tag.declaration.kind == kind
         assert isinstance(parse_line(example), LineError)
-    line = re.compile(rf"block {re.escape(name)}[ :]")
-    assert [text for text in DRAFTS.index_lines() if line.match(text)] == []
+    named = re.compile(rf"\b{re.escape(kind)}\b")
+    assert [text for text in DRAFTS.index_lines() if named.search(text)] == []
     assert DRAFTS.docs(name).startswith(f"no card named {name};")
 
 
