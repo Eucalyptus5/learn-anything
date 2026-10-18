@@ -22,7 +22,27 @@ class Grown(NamedTuple):
 
 
 APPROVED: frozenset[str] = frozenset(
-    {"vector", "bars", "number_line", "table", "pipeline", "point_on", "prose", "brace", "array"}
+    {
+        "vector",
+        "bars",
+        "number_line",
+        "table",
+        "pipeline",
+        "point_on",
+        "prose",
+        "brace",
+        "array",
+        "code",
+        "scatter",
+        "parametric_curve",
+        "area_under",
+        "projection",
+        "callout",
+        "plane",
+        "matrix_grid",
+        "histogram",
+        "matrix_on_space",
+    }
 )
 GROWN: dict[str, Grown] = {
     "vector": Grown(
