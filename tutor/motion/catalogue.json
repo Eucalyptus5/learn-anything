@@ -972,7 +972,7 @@
       "live_drawable": false,
       "card": "brace: a curly brace along the segment between two points, with its length as a label. It follows the points when they move, so it can never drift.\n\nSettings:\n- between (tuple of two points, required): the two points it spans, such as (a, p), both on plots of one axes.\n- side (side): the side of that segment it bows out on, such as below a rising line or left of an upright gap. A level pair named left or right bows below, and an upright pair named above or below bows right. Below when left out.\n- label (text): a short label written beside the brace; {length} shows the distance between the two points.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches between two points on one axes.\nMotions: draw strokes it in, highlight brightens it.",
       "example": "d = brace between (a, p) side below label \"distance {length}\"",
-      "approved": false
+      "approved": true
     },
     "array": {
       "kind": "array",
@@ -1031,7 +1031,7 @@
       "live_drawable": false,
       "card": "array: a row of cells, each holding one value written out in order, such as a list being sorted, a sample of numbers or the tokens of a sentence. Its values stay fixed for the scene.\n\nSettings:\n- items (list, required): the cells from left to right, each a number or a name, such as [5, 2, 8] or [cat, box, it]; 1 to 32 cells, and a value may repeat.\n- label (text): a caption for the array.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes it in cell by cell, highlight brightens it.",
       "example": "xs = array items [5, 2, 8, 3, 9, 1, 7] label \"input\"",
-      "approved": false
+      "approved": true
     },
     "number_line": {
       "kind": "number_line",
@@ -1233,7 +1233,9 @@
         "bars",
         "number_line",
         "table",
-        "pipeline"
+        "pipeline",
+        "brace",
+        "array"
       ],
       "settings": [],
       "moves": [
@@ -1245,7 +1247,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table and pipeline.",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace and array.",
       "example": "step 1: draw ax; draw f",
       "approved": true
     },
@@ -1313,7 +1315,9 @@
         "bars",
         "number_line",
         "table",
-        "pipeline"
+        "pipeline",
+        "brace",
+        "array"
       ],
       "settings": [],
       "moves": [
@@ -1325,7 +1329,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table and pipeline.",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace and array.",
       "example": "step 2: highlight f",
       "approved": true
     },
