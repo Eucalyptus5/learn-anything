@@ -287,7 +287,11 @@ def _sample_problems(
         if name in shown
         for pair in itertools.pairwise(points)
     ]
-    lines += [(name, pair) for name, pair in positions.segments.items() if name in shown]
+    lines += [
+        (owner, pair)
+        for name, pair in positions.segments.items()
+        if (owner := name.partition(".")[0]) in shown
+    ]
     labels = [label for label in sample.labels if label.owner in shown]
     t = g.tolerance
     insets = [

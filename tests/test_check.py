@@ -1429,7 +1429,7 @@ def test_an_indexed_callout_target_is_told_to_name_the_part_with_at() -> None:
     ]
     arrayed = "xs = array items [5, 2, 8]"
     assert drafted(called(arrayed, "xs[1]")) == [
-        ("setting_type", "on takes a name; name the part with at, as in on xs at 1")
+        ("setting_type", "on takes a name; name the part with at, as in on gains at split_b")
     ]
     pinned = f'{GAINS}\nv = label "gain" on gains[split_b]\nstep 1: draw gains'
     assert [message for _, message in drafted(pinned)] == ["on takes a name"]

@@ -241,6 +241,33 @@ def test_only_shown_lines_count() -> None:
     assert codes(scene, [hidden]) == []
 
 
+CALLED = """board full
+nl = number_line x 0..14 label "wait minutes"
+tail = callout "tail missed" on nl x 9..14 side below
+step 1: draw nl; draw tail
+"""
+
+
+def test_a_label_over_a_callouts_arrow_fails_while_the_callout_shows() -> None:
+    scene = scene_of(CALLED, DRAFTS)
+    line = ("number_line", "stage", box(100, 400, 1400, 40))
+    note = ("callout", "stage", box(1000, 420, 300, 200))
+    positions = Positions(
+        axes={"nl": AxesFrame(origin=(100, 420), scale=(100, 1))},
+        points={},
+        segments={"tail.arrow": ((1100, 560), (1100, 425))},
+        curves={},
+    )
+    crossing = [caption("nl", box(1080, 470, 40, 30))]
+    shown = report(1, {"nl": line, "tail": note}, labels=crossing, positions=positions)
+    problems = geometry_problems(scene, [shown])
+    assert [problem.message for problem in problems] == [
+        "the label of nl sits on tail's line at step 1, progress 1.00"
+    ]
+    hidden = report(1, {"nl": line}, labels=crossing, positions=positions, hidden={"tail": note})
+    assert codes(scene, [hidden]) == []
+
+
 def test_label_rules_wait_for_a_settled_sample() -> None:
     scene = scene_of(GEO)
     moving = {"settled": False, "progress": 0.5}

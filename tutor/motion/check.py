@@ -474,7 +474,7 @@ def _fill(
         value = setting.value
         indexed = isinstance(value, Ref) and value.index is not None
         if isinstance(result, list) and indexed and owner == "callout" and spec.key == "on":
-            hint = f"; name the part with at, as in on {value.name} at {value.index}"
+            hint = "; name the part with at, as in on gains at split_b"
             result = [
                 each.model_copy(update={"message": cut(each.message + hint, _MESSAGE_MAX)})
                 for each in result
@@ -954,7 +954,7 @@ def _projection(
 def _parts(target: SceneObject) -> tuple[str, list[str]] | None:
     if target.kind == "bars":
         items = target.settings["items"].items
-        return "bars", [_word(item.items[0]) or "" for item in items if isinstance(item, Seq)]
+        return "bars", [item.items[0].name for item in items]
     if target.kind in _PARTED:
         return _PARTED[target.kind], [_word(item) or "" for item in target.settings["nodes"].items]
     return None

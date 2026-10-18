@@ -97,6 +97,20 @@ function boxOf(report, name) {
   return report.objects.find((object) => object.name === name).box;
 }
 
+function calledOut(path, change) {
+  const { scene } = read(path);
+  const best = structuredClone(FIXTURE.scene.objects.find((object) => object.name === "best"));
+  delete best.settings.at;
+  change(scene, best.settings);
+  scene.objects.push(best);
+  const drawn = { "best.drawn": 1, "best.opacity": 1, "best.highlight": 0 };
+  for (const dial of FIXTURE.scene.dials.filter(({ owner }) => owner === "best")) {
+    scene.dials.push({ ...dial, value: drawn[dial.name] });
+  }
+  for (const snapshot of scene.snapshots) Object.assign(snapshot, drawn);
+  return scene;
+}
+
 function aimedAt(change) {
   const scene = structuredClone(FIXTURE.scene);
   change(scene.objects.find((object) => object.name === "best").settings);
@@ -111,7 +125,30 @@ test("show of each step restores what playing up to it leaves", () => {
     within(shown.positions, played.positions, `step ${n} positions`);
     within(shown.objects, played.objects, `step ${n} objects`);
     within(shown.labels, played.labels, `step ${n} labels`);
+    for (const name of Object.keys(AIMS)) {
+      const note = played.objects.find((object) => object.name === `${name}.note`);
+      const arrow = played.positions.segments[`${name}.arrow`];
+      assert.ok(note !== undefined && arrow !== undefined, `step ${n}: ${name}'s note is reported`);
+      within(boxOf(shown, `${name}.note`), note.box, `step ${n} ${name}'s note`);
+      within(shown.positions.segments[`${name}.arrow`], arrow, `step ${n} ${name}'s arrow`);
+    }
   }
+});
+
+test("the report carries the note's box and its arrow from tail to tip", () => {
+  const report = playedTo(STEPS);
+  for (const name of Object.keys(AIMS)) {
+    const note = report.objects.find((object) => object.name === `${name}.note`);
+    assert.equal(note.kind, "note");
+    assert.equal(note.region, "stage");
+    assert.equal(note.visible, true);
+    within(note.box, framed(report.surface, name), `${name}'s note box`);
+    const [tip] = report.surface.records.get(`${name}:arrow:head`).points;
+    const [tail] = report.surface.records.get(`${name}:arrow:shaft`).points;
+    within(report.positions.segments[`${name}.arrow`], [tail, tip], `${name}'s arrow`);
+  }
+  const undrawn = playedTo(STEPS - 1).objects.find((object) => object.name === "best.note");
+  assert.equal(undrawn.visible, false, "an undrawn note is reported unseen");
 });
 
 test("a callout's arrow runs from its note to the part it names", () => {
@@ -177,15 +214,46 @@ test("draw strokes the arrow from the note toward its target and writes the note
     if (drawn <= 0 || drawn >= 1) continue;
     const { records } = mounted.surface;
     const shaft = records.get("best:arrow:shaft");
-    const [head] = records.get("best:arrow:head").points;
     const [tail, base] = shaft.points;
     const glyphs = [...records.keys()].filter((id) => id.startsWith("best:g:")).length;
     within(shaft.progress, drawn, "the shaft is stroked as far as the callout is drawn");
-    const shaftLength = Math.hypot(base[0] - tail[0], base[1] - tail[1]);
-    const point = Math.min(THEME.spacing[1], (shaftLength + THEME.spacing[1]) / 2);
-    const reached = Math.hypot(head[0] - tail[0], head[1] - tail[1]);
-    within(reached, shaft.progress * shaftLength + point, "the head rides the shaft's drawn end");
+    const reached = [0, 1].map((k) => tail[k] + (base[k] - tail[k]) * shaft.progress);
+    const [, [bx1, by1], [bx2, by2]] = records.get("best:arrow:head").points;
+    within([(bx1 + bx2) / 2, (by1 + by2) / 2], reached, "the head rides the shaft's drawn end");
     if (glyphs > 0 && glyphs < total) partway += 1;
   }
   assert.ok(partway > 0, "the note was never seen part written");
+});
+
+test("x strokes the stretch of a number line and the arrow lands on it", () => {
+  const scene = calledOut("./fixtures/scenes/number_line.json", (scene, settings) => {
+    scene.objects.find((object) => object.name === "nl").settings.x = {
+      kind: "span",
+      low: 0,
+      high: 14,
+    };
+    settings.on.name = "nl";
+    settings.x = { kind: "span", low: 9, high: 14 };
+    settings.side.name = "below";
+  });
+  const report = playedTo(scene.steps.length, scene);
+  const { origin, scale } = report.positions.axes.nl;
+  const [low, high] = [9, 14].map((x) => [origin[0] + scale[0] * x, origin[1]]);
+  within(report.surface.records.get("best:span").points, [low, high], "the span stroke");
+  const [tip] = report.surface.records.get("best:arrow:head").points;
+  const half = THEME.spacing[0] / 2 + TOLERANCE;
+  assert.ok(tip[0] >= low[0] - TOLERANCE && tip[0] <= high[0] + TOLERANCE, `tip x ${tip[0]}`);
+  assert.ok(Math.abs(tip[1] - low[1]) <= half, `tip y ${tip[1]} is off the stretch`);
+});
+
+test("at on a pipeline stage aims the arrow at that stage's box", () => {
+  for (const stage of ["sender", "bottleneck", "receiver"]) {
+    const scene = calledOut("./fixtures/scenes/pipeline.json", (_, settings) => {
+      settings.on.name = "link";
+      settings.at = { column: 1, kind: "text", line: 4, text: stage };
+    });
+    const report = playedTo(scene.steps.length, scene);
+    const [tip] = report.surface.records.get("best:arrow:head").points;
+    onEdge(tip, boxOf(report, `link.${stage}`), stage);
+  }
 });

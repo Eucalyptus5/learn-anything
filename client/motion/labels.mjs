@@ -171,7 +171,7 @@ export function labelInputs({ scene, live, values, computed, layout, positions, 
   }
   const lines = ["curves", "segments"]
     .flatMap((key) => Object.entries(positions[key]))
-    .filter(([name]) => seen(name, values))
+    .filter(([name]) => seen(name.split(".")[0], values))
     .map(([name, points]) => ({ name, points }));
   const lined = new Set(lines.map((line) => line.name));
   const obstacles = layout.objects

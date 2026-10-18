@@ -615,7 +615,6 @@ function inside(at, size, low, room) {
   return size > room ? low : Math.min(Math.max(at, low), low + room - size);
 }
 
-// A slot shows the dial value at the endpoint the frame is heading to, as a label's does.
 const callout = {
   attach: "on",
   measure: () => ({ w: 0, h: 0, texts: [] }),
@@ -623,6 +622,8 @@ const callout = {
     const { theme } = ctx;
     const target = ctx.objects.get(object.settings.on.name);
     const anchor = aimed(object, target, ctx);
+    // A slot shows the dial value at the endpoint the frame is heading to, as a label's does, so
+    // a turning dial never typesets the values it passes through.
     const text = rendered(object.settings.value, {}, ctx.ends ?? ctx.values);
     const result = ctx.glyphs.get({ label: text });
     if (anchor === null || Object.hasOwn(result, "error")) return failed(object);
@@ -654,12 +655,15 @@ const callout = {
       ];
       records.push({ id: `${object.name}:span`, record: stroke(span, "regular", color) });
     }
+    const parts = [{ name: `${object.name}.note`, kind: "note", box: note }];
     const [tip, tail] = leaderLine(anchor, note);
-    if (Math.hypot(tip[0] - tail[0], tip[1] - tail[1]) > 0) {
-      const drawn = ctx.values[`${object.name}.drawn`] ?? 1;
-      records.push(...arrow(`${object.name}:arrow`, tail, tip, drawn, color, theme));
-    }
-    return empty({ records });
+    if (Math.hypot(tip[0] - tail[0], tip[1] - tail[1]) === 0) return empty({ records, parts });
+    const drawn = ctx.values[`${object.name}.drawn`] ?? 1;
+    records.push(...arrow(`${object.name}:arrow`, tail, tip, drawn, color, theme));
+    // A line under the callout's own name would make labels treat its box as no obstacle, so the
+    // arrow goes under a part name.
+    const segments = { [`${object.name}.arrow`]: [tail, tip] };
+    return empty({ records, parts, positions: { segments } });
   },
 };
 

@@ -504,6 +504,32 @@ test("a hidden object is no obstacle to a label, and a shown one is", () => {
   assert.deepEqual(inputs({ "k.opacity": 0 }).items, shown);
 });
 
+test("a part's line shows with its owner and leaves the owner an obstacle", () => {
+  const note = { x: 200, y: 10, w: 100, h: 40 };
+  const arrow = [
+    [250, 50],
+    [250, 120],
+  ];
+  const inputs = (values) =>
+    labelInputs({
+      scene: { objects: [{ name: "c", kind: "callout", region: "stage", settings: {} }] },
+      live: {},
+      values,
+      computed: {},
+      layout: {
+        objects: [{ name: "c", kind: "callout", region: "stage", box: note }],
+        regions: [{ name: "stage", box: { x: 0, y: 0, w: 400, h: 300 } }],
+      },
+      positions: { curves: {}, segments: { "c.arrow": arrow } },
+      extent: (text) => ({ w: 10 * text.length, h: 20, size: 24 }),
+    });
+  const shown = inputs({ "c.drawn": 1 });
+  assert.deepEqual(shown.lines, [{ name: "c.arrow", points: arrow }]);
+  assert.deepEqual(shown.obstacles.map((obstacle) => obstacle.name), ["c"]);
+  assert.deepEqual(inputs({ "c.drawn": 0 }).lines, []);
+  assert.deepEqual(inputs({ "c.opacity": 0 }).lines, []);
+});
+
 test("a label leaving with its owner keeps its offset until it is gone", () => {
   const leaving = {
     owner: "a",
