@@ -54,6 +54,9 @@
   "pipeline": {
    "attach": null
   },
+  "plane": {
+   "attach": null
+  },
   "plot": {
    "attach": null
   },
@@ -110,7 +113,8 @@
     "parametric_curve",
     "area_under",
     "projection",
-    "callout"
+    "callout",
+    "plane"
    ],
    "extra": "none"
   },
@@ -152,7 +156,8 @@
     "parametric_curve",
     "area_under",
     "projection",
-    "callout"
+    "callout",
+    "plane"
    ],
    "extra": "none"
   },

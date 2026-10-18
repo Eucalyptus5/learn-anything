@@ -15,6 +15,8 @@ const TANGENT = 0.35;
 const LINE_ASPECT = 6;
 const WHOLE = { low: 0, high: 1 };
 const FILL = 0.35;
+const FAINT = 0.4;
+const STROKED = 0.5;
 
 function empty(extra = {}) {
   return { records: [], positions: {}, labels: [], dials: {}, ...extra };
@@ -47,11 +49,11 @@ function lettering(result, prefix, at, size, color) {
   );
 }
 
-function ticks(low, high) {
+function ticks(low, high, least = 0) {
   const magnitude = 10 ** Math.floor(Math.log10(high - low));
-  const steps = [magnitude / 10, magnitude, magnitude * 10].flatMap((base) =>
-    NICE.map((nice) => base * nice),
-  );
+  const steps = [magnitude / 10, magnitude, magnitude * 10]
+    .flatMap((base) => NICE.map((nice) => base * nice))
+    .filter((step) => step >= least);
   const values = (step) => {
     const first = Math.ceil(low / step - 1e-9);
     const last = Math.floor(high / step + 1e-9);
@@ -179,6 +181,97 @@ const number_line = {
       if (Object.hasOwn(result, "error")) return failed(object);
       const place = { x: at - (result.width * size) / EM / 2, y: y + tick };
       records.push(...lettering(result, `${name}:number:${n}`, place, size, "muted"));
+    }
+    return empty({ records, positions: { axes: { [name]: frame } } });
+  },
+};
+
+function numeral(value, ctx) {
+  return ctx.glyphs.get({ label: String(Number(value.toPrecision(DIGITS))) });
+}
+
+// A grid line at every whole unit and one scale on both axes, so a unit square draws square; the
+// numbers stand beside the axis lines, and a margin is kept for them where an axis runs along the
+// low edge. dressed() scales each stroke's progress by the drawn dial, so the axes take the first
+// part of draw and the grid the rest.
+const plane = {
+  attach: null,
+  measure(object, ctx) {
+    const { x, y } = object.settings;
+    const aspect = (x.high - x.low) / (y.high - y.low);
+    return { w: 0, h: 0, texts: [ctx.theme.text.small], aspect };
+  },
+  draw(object, ctx) {
+    const { x, y } = object.settings;
+    const { box, theme } = ctx;
+    const name = object.name;
+    const [tick, inset] = theme.spacing;
+    const size = theme.text.small;
+    const [x0, y0] = [crossing(x), crossing(y)];
+    const origin = x0 === 0 && y0 === 0;
+    const numbers = [];
+    for (const [axis, span] of [
+      ["x", x],
+      ["y", y],
+    ]) {
+      for (const [n, value] of ticks(span.low, span.high, 1).entries()) {
+        if (origin && value === 0) continue;
+        const result = numeral(value, ctx);
+        if (Object.hasOwn(result, "error")) return failed(object);
+        numbers.push({ part: `${axis}number:${n}`, axis, value, result });
+      }
+    }
+    if (origin) {
+      const result = numeral(0, ctx);
+      if (Object.hasOwn(result, "error")) return failed(object);
+      numbers.push({ part: "origin", axis: "origin", value: 0, result });
+    }
+    for (const number of numbers) {
+      number.w = (number.result.width * size) / EM;
+      number.h = ((number.result.height + number.result.depth) * size) / EM;
+    }
+    const widest = (kept) => Math.max(0, ...numbers.filter(kept).map(({ w }) => w));
+    const tallest = Math.max(0, ...numbers.map(({ h }) => h));
+    const [half, high] = [widest(({ axis }) => axis === "x") / 2, Math.max(inset, tallest / 2)];
+    const left =
+      x0 === x.low ? inset + widest(({ axis }) => axis !== "x") + tick : Math.max(inset, half);
+    const right = Math.max(inset, half);
+    const bottom = y0 === y.low ? inset + tallest + tick : high;
+    const [roomW, roomH] = [box.w - left - right, box.h - bottom - high];
+    const unit = Math.max(0, Math.min(roomW / (x.high - x.low), roomH / (y.high - y.low)));
+    const gx = box.x + left + (roomW - unit * (x.high - x.low)) / 2;
+    const gy = box.y + high + (roomH - unit * (y.high - y.low)) / 2;
+    const frame = { origin: [gx - unit * x.low, gy + unit * y.high], scale: [unit, unit] };
+    const drawn = ctx.values[`${name}.drawn`] ?? 1;
+    const share = (from, to) =>
+      drawn > 0 ? Math.min(Math.max((drawn - from) / (to - from), 0), 1) / drawn : 0;
+    const line = (from, to, width, opacity, progress) => ({
+      ...stroke([stage(frame, from), stage(frame, to)], width, "muted"),
+      opacity,
+      progress,
+    });
+    const axes = share(0, STROKED);
+    const records = [
+      { id: `${name}:xaxis`, record: line([x.low, y0], [x.high, y0], "regular", 1, axes) },
+      { id: `${name}:yaxis`, record: line([x0, y.low], [x0, y.high], "regular", 1, axes) },
+    ];
+    const grid = share(STROKED, 1);
+    for (let n = 0, at = x.low; at <= x.high; n += 1, at += 1) {
+      if (at === x0) continue;
+      const record = line([at, y.low], [at, y.high], "thin", FAINT, grid);
+      records.push({ id: `${name}:xgrid:${n}`, record });
+    }
+    for (let n = 0, at = y.low; at <= y.high; n += 1, at += 1) {
+      if (at === y0) continue;
+      const record = line([x.low, at], [x.high, at], "thin", FAINT, grid);
+      records.push({ id: `${name}:ygrid:${n}`, record });
+    }
+    const [ax, ay] = stage(frame, [x0, y0]);
+    for (const { part, axis, value, result, w, h } of numbers) {
+      let at = { x: ax - tick - w, y: ay + tick };
+      if (axis === "x") at = { x: stage(frame, [value, y0])[0] - w / 2, y: ay + tick };
+      if (axis === "y") at = { x: ax - tick - w, y: stage(frame, [x0, value])[1] - h / 2 };
+      records.push(...lettering(result, `${name}:${part}`, at, size, "muted"));
     }
     return empty({ records, positions: { axes: { [name]: frame } } });
   },
@@ -721,6 +814,7 @@ const math = {
 export const DESCENT = {
   axes,
   number_line,
+  plane,
   plot,
   parametric_curve,
   point,

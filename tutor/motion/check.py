@@ -119,6 +119,7 @@ _SLOT = re.compile(r"\{([A-Za-z][A-Za-z0-9_]*)\}")
 _SLOTS_MAX = 4
 _TABLE_ROWS = 12
 _TABLE_COLUMNS = 8
+_PLANE_UNITS = 12
 _CELL_CHARS = 12
 _STAGES = (2, 6)
 _STACK = 6
@@ -993,6 +994,32 @@ def _callout(
     return [_problem("outside", *place, message, example)]
 
 
+def _spans(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    plane = declaration.kind == "plane"
+    for key in ("x", "y") if plane else ("x",):
+        span = checked[key]
+        width = span.high - span.low
+        if span.low >= span.high:
+            code, message = "setting_type", f"{name}'s {key} needs its low below its high"
+        elif not plane:
+            continue
+        elif not (span.low.is_integer() and span.high.is_integer()):
+            code = "setting_type"
+            message = f"{name}'s {key} ends must be whole numbers, such as -1..5"
+        elif width > _PLANE_UNITS:
+            code, message = (
+                "over_cap",
+                f"{name}'s {key} spans {width:g} units; at most {_PLANE_UNITS}",
+            )
+        else:
+            continue
+        return [_problem(code, *place, message, example)]
+    return []
+
+
 def _placement(
     declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
 ) -> list[Problem]:
@@ -1020,10 +1047,8 @@ def _placement(
         return _table(declaration, checked, card.example)
     if declaration.kind == "pipeline":
         return _pipeline(declaration, checked, card.example)
-    if declaration.kind == "number_line" and checked["x"].low >= checked["x"].high:
-        message = f"{declaration.name}'s x needs its low below its high"
-        place = (declaration.line, declaration.column)
-        return [_problem("setting_type", *place, message, card.example)]
+    if declaration.kind in ("number_line", "plane"):
+        return _spans(declaration, checked, card.example)
     return []
 
 
@@ -1634,9 +1659,10 @@ def _motion(
             message = f"{target.name} is not declared; declare it before the steps"
             return [_problem("unknown_name", line, column, message, example)]
         if kind not in card.applies:
-            message = (
-                f"{verb} applies to {', '.join(card.applies)}; {target.name} is of kind {kind}"
-            )
+            # The list gives way when the message is cut, so the target's kind is still read.
+            tail = f"; {target.name} is of kind {kind}"
+            room = max(_MESSAGE_MAX - len(f"{verb} applies to {tail}"), _SHOWN_MAX)
+            message = f"{verb} applies to {cut(', '.join(card.applies), room)}{tail}"
             return [_problem("wrong_target", line, column, message, example)]
     if verb == "zoom" and (shared := _shared(motion, known, example)):
         return shared

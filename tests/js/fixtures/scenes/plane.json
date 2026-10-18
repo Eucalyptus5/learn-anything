@@ -1,0 +1,281 @@
+{
+ "expected": {
+  "numbers": {
+   "pl": 8
+  },
+  "spans": {
+   "pl": [
+    [
+     0,
+     4
+    ],
+    [
+     0,
+     3
+    ]
+   ]
+  }
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pl.drawn",
+    "owner": "pl",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pl.opacity",
+    "owner": "pl",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pl.highlight",
+    "owner": "pl",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "area.drawn",
+    "owner": "area",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "area.opacity",
+    "owner": "area",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "area.highlight",
+    "owner": "area",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "plane",
+    "line": 1,
+    "major": false,
+    "name": "pl",
+    "pattern": null,
+    "props": [
+     "pl.drawn",
+     "pl.opacity",
+     "pl.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "label": {
+      "column": 32,
+      "kind": "text",
+      "line": 1,
+      "text": "a 4 by 3 rectangle"
+     },
+     "x": {
+      "high": 4.0,
+      "kind": "span",
+      "low": 0.0
+     },
+     "y": {
+      "high": 3.0,
+      "kind": "span",
+      "low": 0.0
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 2,
+    "major": true,
+    "name": "area",
+    "pattern": null,
+    "props": [
+     "area.drawn",
+     "area.opacity",
+     "area.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "pl"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "text",
+         "style": "text",
+         "text": "area"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "4"
+        },
+        {
+         "kind": "symbol",
+         "name": "times"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "3"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "12"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "area.drawn": 0.0,
+    "area.highlight": 0.0,
+    "area.opacity": 1.0,
+    "pl.drawn": 0.0,
+    "pl.highlight": 0.0,
+    "pl.opacity": 1.0
+   },
+   {
+    "area.drawn": 0.0,
+    "area.highlight": 0.0,
+    "area.opacity": 1.0,
+    "pl.drawn": 1.0,
+    "pl.highlight": 0.0,
+    "pl.opacity": 1.0
+   },
+   {
+    "area.drawn": 1.0,
+    "area.highlight": 0.0,
+    "area.opacity": 1.0,
+    "pl.drawn": 1.0,
+    "pl.highlight": 1.0,
+    "pl.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "pl.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "pl"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "area.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "area"
+       ],
+       "verb": "write"
+      }
+     ],
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "pl.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "pl"
+       ],
+       "verb": "highlight"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

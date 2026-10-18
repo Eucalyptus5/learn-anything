@@ -1448,3 +1448,25 @@ def test_a_callout_value_shows_only_a_free_dial_in_braces() -> None:
     assert drafted(called(f"{GAINS}\nlr = dial (0, 1) range 0..1", "gains", '"at {lr}"')) == [
         ("label_slot", "the label of c shows {lr}; in braces write a free dial's name")
     ]
+
+
+def test_plane_stays_within_the_work_caps() -> None:
+    def text(x: str, y: str) -> str:
+        return f"pl = plane x {x} y {y}\nstep 1: draw pl"
+
+    assert drafted(text("-6..6", "-6..6")) == []
+    assert drafted(text("-6..7", "-6..6")) == [("over_cap", "pl's x spans 13 units; at most 12")]
+    assert drafted(text("-6..6", "-7..6")) == [("over_cap", "pl's y spans 13 units; at most 12")]
+    assert drafted(text("0..1000000000", "0..1")) == [
+        ("over_cap", "pl's x spans 1e+09 units; at most 12")
+    ]
+
+
+def test_a_wrong_target_keeps_its_kind_when_the_applies_list_is_cut() -> None:
+    [(code, message)] = drafted(
+        'a_note_near_the_top = prose "near"\nstep 1: draw a_note_near_the_top'
+    )
+    assert code == "wrong_target"
+    assert message.startswith("draw applies to axes, plot, ")
+    assert message.endswith("...; a_note_near_the_top is of kind prose")
+    assert len(message) <= 220

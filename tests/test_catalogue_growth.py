@@ -1242,6 +1242,77 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight", "pulse"),
     ),
+    "plane": Grown(
+        role="block",
+        examples=(
+            'pl = plane x 0..4 y 0..3 label "a 4 by 3 rectangle"\narea = math "\\text{area} = 4 \\times 3 = 12" below pl\nstep 1: draw pl\nstep 2: write area then highlight pl',
+            'board full\nsq = plane x 0..1 y 0..1 label "the unit square"\none = label "area 1" on sq\nstep 1: draw sq then write one',
+            'pl = plane x -6..6 y -6..6 label "twelve units each way"\nstep 1: draw pl then highlight pl',
+            'board side\npl = plane x -1..5 y -1..4 in stage\nd = math "\\text{det} \\begin{pmatrix} 3 & 1 \\\\ 1 & 2 \\end{pmatrix} = 5" in side\nstep 1: draw pl\nstep 2: write d',
+            'pl = plane x 1..7 y 1..3 label "x from 1 to 7" align left\nstep 1: draw pl then highlight pl',
+        ),
+        broken=(
+            ("pl = plane x 0..0 y 0..3\nstep 1: draw pl", "pl's x needs its low below its high"),
+            ("pl = plane x 3..1 y 0..3\nstep 1: draw pl", "pl's x needs its low below its high"),
+            ("pl = plane x 0..4 y 2..2\nstep 1: draw pl", "pl's y needs its low below its high"),
+            ("pl = plane x -6..7 y 0..3\nstep 1: draw pl", "pl's x spans 13 units; at most 12"),
+            ("pl = plane x 0..4 y -7..6\nstep 1: draw pl", "pl's y spans 13 units; at most 12"),
+            (
+                "pl = plane x 0.5..4 y 0..3\nstep 1: draw pl",
+                "pl's x ends must be whole numbers, such as -1..5",
+            ),
+            (
+                "pl = plane x 0..4 y 0..2.5\nstep 1: draw pl",
+                "pl's y ends must be whole numbers, such as -1..5",
+            ),
+            ("pl = plane x 4 y 0..3\nstep 1: draw pl", "x takes a range such as 0..1"),
+            ("pl = plane x 0..4\nstep 1: draw pl", "plane needs the setting y"),
+            ("pl = plane x 0..4 y 0..3 z 0..2\nstep 1: draw pl", "z is not a setting of plane"),
+            (
+                "ax = axes x 0..4 y 0..3\npl = plane x 0..4 y 0..3 on ax\nstep 1: draw pl",
+                "on is not a setting of plane",
+            ),
+            (
+                "ax = axes x 0..4 y 0..3\npl = plane x 0..4 y 0..3 of ax\nstep 1: draw pl",
+                "of is not a setting of plane",
+            ),
+            (
+                'pl = plane x 0..4 y 0..3 label "a 4 by 3 rectangle"\nv = vector on pl to (3, 1)\nstep 1: draw pl; draw v',
+                "on takes a axes; pl is of kind plane",
+            ),
+            (
+                'pl = plane x 0..4 y 0..3 label "a 4 by 3 rectangle"\np = point on pl at 1\nstep 1: draw pl; pop p',
+                "on takes a plot or axes; pl is of kind plane",
+            ),
+            ("pl = plane x 0..4 y 0..3 in nowhere\nstep 1: draw pl", "there is no region nowhere"),
+            (
+                "pl = plane x 0..4 y 0..3 align up\nstep 1: draw pl",
+                "align takes one of left, right, above, below",
+            ),
+            (
+                'pl = plane x 0..4 y 0..3 label "a 4 by 3 rectangle"\nstep 1: pop pl',
+                "pop applies to point; pl is of kind plane",
+            ),
+            (
+                'pl = plane x 0..4 y 0..3 label "a 4 by 3 rectangle"\nstep 1: draw pl then write pl',
+                "write applies to math, label, prose; pl is of kind plane",
+            ),
+            (
+                'pl = plane x 0..4 y 0..3 below m\nm = math "A = 12"\nstep 1: draw pl',
+                "m is not declared; declare it before this line",
+            ),
+            (
+                'pl = plane x 0..4 y 0..3 label "a 4 by 3 rectangle"\nstep 1: draw grid',
+                "grid is not declared; declare it before the steps",
+            ),
+            (
+                'pl = plane x 0..4 y 0..3 label "area {x}"\nstep 1: draw pl',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

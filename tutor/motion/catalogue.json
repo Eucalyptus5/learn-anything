@@ -1573,6 +1573,70 @@
       "card": "callout: a short note in a box set off from another object, with an arrow from the note to that object or to one named part of it, such as one bar of a chart, one stage of a pipeline or a stretch of a number line. The arrow follows its target, so it never points at the wrong place.\n\nValue (text, required): the words in double quotes, such as \"best split\"; keep it to a few words and say the rest aloud. A free dial's name in braces, such as {lr}, shows its value as it changes.\n\nSettings:\n- on (ref, required): the object it points at: bars, a pipeline, a graph, containers, a number line, math, a point, a table, an array or a queue.\n- at (text): the one part of that object the arrow lands on, by its name: a bar of bars, a stage of a pipeline or a node of a graph, such as split_b.\n- x (span): on a number line, the stretch the arrow lands on, such as 9..14, inside the line's own span.\n- side (side): the side of its target the note sits on, one of above, below, left or right. Above when left out.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on another object. Words that name a whole object need no arrow: they are a label pinned on it. Words standing alone are prose.\nMotions: draw strokes the arrow from the note to its target and writes the note, highlight and pulse draw the eye.",
       "example": "best = callout \"best split\" on gains at split_b side above",
       "approved": false
+    },
+    "plane": {
+      "kind": "plane",
+      "family": "spaces",
+      "summary": "a coordinate plane ruled into unit squares, x and y on one scale",
+      "value": null,
+      "settings": [
+        {
+          "key": "x",
+          "type": "span",
+          "required": true
+        },
+        {
+          "key": "y",
+          "type": "span",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": false,
+      "live_drawable": false,
+      "card": "plane: a coordinate plane ruled into unit squares, its x and y units the same length, the space where areas are counted and where a linear map moves every point at once.\n\nSettings:\n- x (span, required): the stretch of x shown, whole numbers such as -1..5, from 1 to 12 units wide.\n- y (span, required): the stretch of y shown, whole numbers such as -1..4, from 1 to 12 units tall.\n- label (text): a caption for the plane.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nUnlike axes, a grid line runs across it at every whole unit and one unit is as long across as up, so a unit square is square and a shape's area can be read off it.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes in its axes then its grid, highlight brightens it.",
+      "example": "pl = plane x -1..5 y -1..4 label \"unit squares\"",
+      "approved": false
     }
   },
   "motions": {
