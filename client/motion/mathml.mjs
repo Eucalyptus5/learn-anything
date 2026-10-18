@@ -119,6 +119,9 @@ export const DELIMITER_CODES = {
 };
 
 const ATOMS = { ident: "mi", number: "mn", op: "mo" };
+// The vendored font draws an ASCII star in a script from a range it does not ship, and the
+// asterisk operator from its base table.
+const OPERATORS = { "*": "\u2217" };
 const FONTS = { mathbb: "double-struck", mathcal: "script" };
 const TEXTS = {
   text: { element: "mtext", attributes: {} },
@@ -200,7 +203,12 @@ function writer() {
     count += 1;
     const kind = text(node.kind);
     if (kind === "row") return element("mrow", { id }, list(node.items).map(write).join(""));
-    if (kind === "atom") return leaf(own(ATOMS, node.role), { id }, text(node.text));
+    if (kind === "atom") {
+      const name = own(ATOMS, node.role);
+      const value = text(node.text);
+      const shown = name === "mo" && Object.hasOwn(OPERATORS, value) ? OPERATORS[value] : value;
+      return leaf(name, { id }, shown);
+    }
     if (kind === "symbol") {
       const { element: name, text: code, attributes = {} } = own(SYMBOL_CODES, node.name);
       return leaf(name, { id, ...attributes }, code);

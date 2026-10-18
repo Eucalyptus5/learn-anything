@@ -84,6 +84,18 @@ test("the symbol table covers exactly the parsed subset", () => {
   assert.deepEqual(Object.keys(DELIMITER_CODES).sort(), [...TEX.delimiters].sort());
 });
 
+test("a star operator is written as the asterisk operator", () => {
+  assert.deepEqual(buildMath(row(atom("x"), atom("*", "op"), atom("y"))), {
+    ok: true,
+    mathml:
+      '<math display="block"><mrow id="t0"><mi id="t1">x</mi><mo id="t2">&#x2217;</mo>' +
+      '<mi id="t3">y</mi></mrow></math>',
+  });
+  const run = buildMath(row({ kind: "text", text: "a*b", style: "text" }));
+  assert.ok(run.mathml.includes("a*b"), run.mathml);
+  assert.ok(buildMath(row(atom("*"))).mathml.includes('<mi id="t1">*</mi>'));
+});
+
 test("fences, matrices and accents build from the fixed table", () => {
   const fence = buildMath(row({ kind: "fence", open: ".", close: "\\}", body: row(atom("a")) }));
   assert.equal(

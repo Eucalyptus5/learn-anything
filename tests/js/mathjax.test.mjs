@@ -177,6 +177,12 @@ test("every symbol, accent and delimiter of the tables typesets from the base fo
   }
 });
 
+test("a starred superscript typesets from the base font", () => {
+  const base = { kind: "accent", accent: "bar", body: atom("x") };
+  const starred = row({ kind: "scripts", base, sup: row(atom("*", "op")) });
+  assert.equal(placed(starred).glyphs.length, 3);
+});
+
 test("double-struck and script letters typeset after their ranges load", async () => {
   const fonts = ["mathbb", "mathcal"].map((font) => row({ kind: "font", font, letter: "R" }));
   for (const tree of fonts) {
