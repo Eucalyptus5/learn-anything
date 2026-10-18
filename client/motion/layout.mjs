@@ -301,7 +301,6 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
 
   // A live drawing takes only free space at its natural size, and the camera would shrink a region
   // whose content plus its padding outgrew it, so a spot counts as free only while that still fits.
-  // Its own region is searched first, then the rest in board order.
   function vacancy(size, home) {
     const taken = [...boxes.keys()].map(framed);
     const order = [

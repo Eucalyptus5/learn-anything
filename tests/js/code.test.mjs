@@ -146,6 +146,22 @@ test("a code drawing is dropped unless its view is printable ASCII within the ca
   fired(runtime.draw({ [code]: drawing(edges) }));
 });
 
+test("a prepared scene holding a code object is refused by load and by transition", () => {
+  const { code, view } = CODE.expected;
+  const panel = { ...drawing(view), name: code, pattern: null, line: 0 };
+  delete panel.view;
+  const data = { ...CODE.scene, objects: [...CODE.scene.objects, panel] };
+  const holding = { scene_id: "holding", version: 1, data };
+  const { runtime } = mount();
+  const loaded = runtime.load(holding);
+  assert.equal(loaded.outcome, "dropped", JSON.stringify(loaded).slice(0, 400));
+  assert.equal(loaded.reason, "invalid");
+  fired(runtime.load(scene()));
+  const moved = runtime.transition(holding, []);
+  assert.equal(moved.outcome, "dropped", JSON.stringify(moved).slice(0, 400));
+  assert.equal(moved.reason, "invalid");
+});
+
 test("a code panel numbers its lines in a muted gutter only when first is given", () => {
   const glyphs = createGlyphCache(lettered());
   const box = { x: 0, y: 0, w: 2000, h: 2000 };
@@ -156,7 +172,8 @@ test("a code panel numbers its lines in a muted gutter only when first is given"
   const bare = BLOCKS.code.draw(object({ ...view, first: null }), ctx).records;
   const roles = (records) =>
     records.filter(({ record }) => record.kind === "glyph").map(({ record }) => record.role);
-  const [muted, primary] = [(n) => Array(n).fill("muted"), (n) => Array(n).fill("primary")];
+  const muted = (n) => Array(n).fill("muted");
+  const primary = (n) => Array(n).fill("primary");
   assert.deepEqual(roles(bare), [...muted(9), ...primary(4)]);
   assert.deepEqual(roles(numbered), [
     ...muted(9),
