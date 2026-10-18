@@ -94,7 +94,7 @@ const axes = {
     const sx = w / xr;
     // Within the cap aspect is the range ratio itself, so the factor below is exactly 1 and sy is
     // sx to the bit; past the cap it stretches y just enough to hold the frame at the cap.
-    const sy = (sx * (xr / yr)) / aspect;
+    const sy = sx * ((xr / yr) / aspect);
     const h = sy * yr;
     const frame = {
       origin: [box.x + (box.w - w) / 2 - sx * x.low, box.y + (box.h + h) / 2 + sy * y.low],

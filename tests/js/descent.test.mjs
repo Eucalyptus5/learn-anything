@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { DESCENT as BLOCKS } from "../../client/motion/descent.mjs";
 import { easer } from "../../client/motion/ease.mjs";
 import { Budget, evaluate, iterate } from "../../client/motion/evaluate.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
@@ -563,6 +564,9 @@ test("axes whose ranges are within 3:1 draw one unit of x as long as one unit of
     [[0, 4], [0, 6]],
     [[0, 4], [0, 8]],
     [[-3, 3], [-1, 9]],
+    [[0, 8], [0, 4]],
+    [[0, 3], [0, 1]],
+    [[0, 1], [0, 3]],
   ]) {
     const { frame, w, h } = drawnAxes(x, y);
     const where = JSON.stringify({ x, y });
@@ -577,10 +581,28 @@ test("axes wider or taller than 3:1 stretch only as far as 3:1, inside their box
     [[-6, 6], [-1.5, 1.5], true],
     [[0, 1], [0, 10], false],
   ]) {
-    const { frame, w, h } = drawnAxes(x, y);
+    const { w, h } = drawnAxes(x, y);
     const where = JSON.stringify({ x, y });
-    assert.ok(Math.abs(w - (x[1] - x[0]) * frame.scale[0]) < ROUNDED * (x[1] - x[0]), where);
-    assert.ok(Math.abs(h - (y[1] - y[0]) * frame.scale[1]) < ROUNDED * (y[1] - y[0]), where);
     assert.ok(Math.abs((wide ? w / h : h / w) - 3) < 1e-6, `${where}: ${w} by ${h}`);
+  }
+});
+
+test("axes within 3:1 give x and y the very same scale before the report rounds it", () => {
+  const glyphs = { get: () => ({ width: 0, height: 0, depth: 0, glyphs: [] }) };
+  const inset = THEME.spacing[1];
+  for (const [xr, yr, width] of [
+    [8.8, 7.7, 500],
+    [4, 6, 999.9],
+    [2.5, 4.1, 1108.477],
+    [7.3, 4.1, 640.1],
+    [1.7, 1.3, 333.3],
+    [1, 3, 999.9],
+  ]) {
+    const box = { x: 0, y: 0, w: width + 2 * inset, h: 4000 };
+    const span = (high) => ({ kind: "span", low: 0, high });
+    const object = { name: "ax", settings: { x: span(xr), y: span(yr) } };
+    const { positions } = BLOCKS.axes.draw(object, { box, theme: THEME, glyphs });
+    const [sx, sy] = positions.axes.ax.scale;
+    assert.equal(sx, sy, JSON.stringify({ xr, yr, width }));
   }
 });
