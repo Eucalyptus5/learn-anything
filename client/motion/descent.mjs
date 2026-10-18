@@ -1,6 +1,6 @@
 import { DATA } from "./data.mjs";
 import { glyphRecords } from "./glyphs.mjs";
-import { leaderLine, PREFERRED_SIDE, rendered } from "./labels.mjs";
+import { crosses, leaderLine, PREFERRED_SIDE, rendered } from "./labels.mjs";
 import { radius } from "./primitives.mjs";
 import { rounded, STRUCTURES } from "./structures.mjs";
 import { SYSTEMS } from "./systems.mjs";
@@ -76,6 +76,24 @@ function framing({ x, y }) {
   return Math.min(Math.max(ratio, 1 / STRETCH_CAP), STRETCH_CAP);
 }
 
+// Each curve on the axes is drawn once more here, in the frame just set, whether or not it is shown
+// yet, so a number keeps its place while a curve is drawn in.
+function traced(name, frame, ctx) {
+  const strokes = [];
+  for (const object of ctx.objects.values()) {
+    if (!Object.hasOwn(CURVED, object.kind)) continue;
+    const under = object.kind === "area_under" ? ctx.objects.get(object.settings.of.name) : object;
+    if (under.settings.on.name !== name) continue;
+    const positions = { ...ctx.positions, axes: { ...ctx.positions.axes, [name]: frame } };
+    const drawn = CURVED[object.kind].draw(object, { ...ctx, positions });
+    if (Object.hasOwn(drawn, "error")) continue;
+    for (const { record } of drawn.records) {
+      if (record.kind === "stroke") strokes.push(record.points);
+    }
+  }
+  return strokes;
+}
+
 const axes = {
   attach: null,
   measure: (object, ctx) => ({
@@ -127,44 +145,67 @@ const axes = {
     const size = theme.text.small;
     const scale = size / EM;
     const origin = [x.low, x.high].includes(0) && [y.low, y.high].includes(0);
+    const [left, right] = [stage(frame, [x.low, y0])[0], stage(frame, [x.high, y0])[0]];
+    const [bottom, top] = [stage(frame, [x0, y.low])[1], stage(frame, [x0, y.high])[1]];
+    const flank = (h) => [ay - tick - h, ay + tick];
+    const beside = (w) => [ax + tick, ax - tick - w];
+    const spots = (sides, levels) =>
+      [0, tick].flatMap((nudge) =>
+        sides(nudge).flatMap((side) => levels(nudge).map((level) => [side, level])),
+      );
+    // Each number lists its spots, its own side first and then the same spots nudged a tick along
+    // its axis; it takes the first that touches no axis line, no other number and no curve on the
+    // axes, and is left out when every spot is taken.
     const ends = [
-      ["xlow", x.low, (w, h) => [stage(frame, [x.low, y0])[0], ay - tick - h]],
-      ["xhigh", x.high, (w, h) => [stage(frame, [x.high, y0])[0] - w, ay - tick - h]],
-      ["ylow", y.low, (w, h) => [ax + tick, stage(frame, [x0, y.low])[1] - tick - h]],
-      ["yhigh", y.high, () => [ax + tick, stage(frame, [x0, y.high])[1]]],
+      ["xlow", x.low, (w, h) => spots((nudge) => [left + nudge], () => flank(h))],
+      ["xhigh", x.high, (w, h) => spots((nudge) => [right - w - nudge], () => flank(h))],
+      ["ylow", y.low, (w, h) => spots(() => beside(w), (nudge) => [bottom - tick - h - nudge])],
+      ["yhigh", y.high, (w) => spots(() => beside(w), (nudge) => [top + nudge])],
     ].filter(([, value]) => !(origin && value === 0));
     if (origin) {
+      const across = x0 === x.low ? beside : (w) => beside(w).reverse();
+      const down = y0 === y.low ? flank : (h) => flank(h).reverse();
       ends.push([
         "origin",
         0,
-        (w, h) => [
-          x0 === x.low ? ax + tick : ax - tick - w,
-          y0 === y.low ? ay - tick - h : ay + tick,
-        ],
+        (w, h) => down(h).flatMap((level) => across(w).map((side) => [side, level])),
       ]);
     }
+    const lines = [
+      { x: left, y: ay - tick / 2, w: right - left, h: tick },
+      { x: ax - tick / 2, y: top, w: tick, h: bottom - top },
+    ];
+    const strokes = traced(name, frame, ctx);
+    const clear = theme.widths.regular / 2;
+    const crossed = ({ x: at, y: level, w, h }) => {
+      const grown = { x: at - clear, y: level - clear, w: w + 2 * clear, h: h + 2 * clear };
+      return strokes.some((points) =>
+        points.slice(1).some((point, n) => crosses([points[n], point], grown)),
+      );
+    };
     const labels = [];
     for (const [part, value, place] of ends) {
       const result = ctx.glyphs.get({ label: String(Number(value.toPrecision(DIGITS))) });
       if (Object.hasOwn(result, "error")) return failed(object);
       const [w, h] = [result.width * scale, (result.height + result.depth) * scale];
-      const [left, top] = place(w, h);
-      labels.push({ part, result, left, top, w, h });
+      const boxes = place(w, h).map(([at, level]) => ({ x: at, y: level, w, h }));
+      labels.push({ part, result, boxes, box: null });
     }
-    const apart = (a, b) =>
-      a.left >= b.left + b.w ||
-      b.left >= a.left + a.w ||
-      a.top >= b.top + b.h ||
-      b.top >= a.top + a.h;
-    for (const label of labels.filter(({ part }) => part.startsWith("x"))) {
-      if (labels.some((other) => other.part.startsWith("y") && !apart(label, other))) {
-        label.top = ay + tick;
-      }
+    const placing = [
+      ...labels.filter(({ part }) => part.startsWith("y")),
+      ...labels.filter(({ part }) => !part.startsWith("y")),
+    ];
+    for (const label of placing) {
+      const taken = placing.filter((other) => other.box !== null).map((other) => other.box);
+      const free = (box) => ![...lines, ...taken].some((other) => overlaps(box, other));
+      label.box = label.boxes.find((box) => free(box) && !crossed(box)) ?? null;
     }
-    for (const { part, result, left, top } of labels) {
-      records.push(...lettering(result, `${name}:${part}`, { x: left, y: top }, size, "muted"));
+    const kept = labels.filter(({ box }) => box !== null);
+    for (const { part, result, box } of kept) {
+      records.push(...lettering(result, `${name}:${part}`, box, size, "muted"));
     }
-    return empty({ records, positions: { axes: { [name]: frame } } });
+    const marks = { [name]: { lines, numerals: kept.map(({ box }) => box) } };
+    return empty({ records, positions: { axes: { [name]: frame }, marks } });
   },
 };
 
@@ -826,6 +867,8 @@ const math = {
     return empty({ records });
   },
 };
+
+const CURVED = { plot, parametric_curve, area_under };
 
 export const DESCENT = {
   axes,

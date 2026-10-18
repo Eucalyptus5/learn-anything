@@ -18,6 +18,10 @@ function read(path) {
 const THEME = read("../../tutor/motion/theme.json");
 const DESCENT = read("./fixtures/scenes/descent.json");
 const ZOOM = read("./fixtures/scenes/zoom.json");
+const PATTERN = read("./fixtures/scenes/pattern_descent.json");
+const MATRIX = read("./fixtures/scenes/matrix_on_space.json");
+const PROJECTION = read("./fixtures/scenes/projection.json");
+const PROSE = read("./fixtures/scenes/prose.json");
 const TYPESET = createTypeset(await mathjax());
 const LIBS = { d3: classic("d3.min.js", "d3"), dagre: classic("dagre.min.js", "dagre") };
 const FRAME = 1000 / 30;
@@ -485,6 +489,12 @@ function axesOnly([xlow, xhigh], [ylow, yhigh]) {
   return scene;
 }
 
+function bounds(points) {
+  const [xs, ys] = [points.map((point) => point[0]), points.map((point) => point[1])];
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  return { x: left, y: top, w: Math.max(...xs) - left, h: Math.max(...ys) - top };
+}
+
 function endLabels(x, y) {
   const { clock, surface, runtime } = mount(axesOnly(x, y), "corner");
   const report = shown(runtime, clock, 1);
@@ -494,11 +504,7 @@ function endLabels(x, y) {
     if (["xaxis", "yaxis", "xtick", "ytick"].includes(part)) continue;
     parts.set(part, [...(parts.get(part) ?? []), ...inked(record)]);
   }
-  const boxes = [...parts].map(([part, points]) => {
-    const [xs, ys] = [points.map((point) => point[0]), points.map((point) => point[1])];
-    const [left, top] = [Math.min(...xs), Math.min(...ys)];
-    return { part, x: left, y: top, w: Math.max(...xs) - left, h: Math.max(...ys) - top };
-  });
+  const boxes = [...parts].map(([part, points]) => ({ part, ...bounds(points) }));
   const crossing = ([low, high]) => (low <= 0 && high >= 0 ? 0 : low);
   const [cx, cy] = stage(report.positions.axes.ax, [crossing(x), crossing(y)]);
   const near = boxes.filter((box) => {
@@ -601,8 +607,84 @@ test("axes within 3:1 give x and y the very same scale before the report rounds 
     const box = { x: 0, y: 0, w: width + 2 * inset, h: 4000 };
     const span = (high) => ({ kind: "span", low: 0, high });
     const object = { name: "ax", settings: { x: span(xr), y: span(yr) } };
-    const { positions } = BLOCKS.axes.draw(object, { box, theme: THEME, glyphs });
+    const ctx = { box, theme: THEME, glyphs, objects: new Map([["ax", object]]) };
+    const { positions } = BLOCKS.axes.draw(object, ctx);
     const [sx, sy] = positions.axes.ax.scale;
     assert.equal(sx, sy, JSON.stringify({ xr, yr, width }));
+  }
+});
+
+// The curve_descent card's script: axes reaching below zero, and a rate that walks the point down
+// to the bottom of the bowl, where its label and its tangent's meet both axes.
+function descentCard() {
+  const scene = structuredClone(PATTERN.scene);
+  const named = Object.fromEntries(scene.objects.map((object) => [object.name, object]));
+  named.ax.settings.y.low = -1;
+  named.d_xs.settings.from.value = 2.6;
+  for (const dial of scene.dials) if (dial.name === "lr") dial.value = 0.3;
+  scene.steps = scene.steps.slice(0, 3);
+  scene.snapshots = scene.snapshots.slice(0, 4).map((snapshot) => ({ ...snapshot, lr: 0.3 }));
+  return scene;
+}
+
+function finished(scene, scene_id) {
+  const { clock, surface, runtime } = mount(scene, scene_id);
+  return { surface, report: shown(runtime, clock, scene.steps.length) };
+}
+
+function marks(surface) {
+  const groups = new Map();
+  for (const [id, record] of owned(surface, "ax:")) {
+    const part = id.split(":")[1];
+    const group = { xtick: "xaxis", ytick: "yaxis" }[part] ?? part;
+    groups.set(group, [...(groups.get(group) ?? []), ...inked(record)]);
+  }
+  const all = [...groups].map(([part, points]) => ({ part, ...bounds(points) }));
+  const lines = all.filter(({ part }) => part === "xaxis" || part === "yaxis");
+  return { lines, numerals: all.filter((each) => !lines.includes(each)) };
+}
+
+test("a label keeps clear of the axis lines and tick numerals", () => {
+  for (const [scene, scene_id] of [
+    [descentCard(), "curve_descent"],
+    [MATRIX.scene, "matrix_on_space"],
+  ]) {
+    const { surface, report } = finished(scene, scene_id);
+    const { lines, numerals } = marks(surface);
+    assert.equal(lines.length, 2);
+    assert.ok(numerals.length >= 4, `${scene_id}: ${JSON.stringify(numerals)}`);
+    assert.ok(report.labels.length >= 2, `${scene_id}: ${JSON.stringify(report.labels)}`);
+    for (const label of report.labels) {
+      for (const mark of [...lines, ...numerals]) {
+        assert.ok(!overlapping(label.box, mark), `${scene_id}: "${label.text}" on ${mark.part}`);
+      }
+    }
+  }
+});
+
+test("labels on one axes keep a gap between them", () => {
+  const { report } = finished(PROJECTION.scene, "projection");
+  const [word, line] = [THEME.spacing[2], THEME.geometry.label_gap];
+  assert.equal(report.labels.length, 5);
+  for (const [n, { box: a, text }] of report.labels.entries()) {
+    for (const { box: b, text: other } of report.labels.slice(n + 1)) {
+      const across = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
+      const down = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
+      assert.ok(across >= word || down >= line, `"${text}" and "${other}": ${across}, ${down}`);
+    }
+  }
+});
+
+test("a curve never runs through a tick numeral", () => {
+  const { surface } = finished(PROSE.scene, "prose");
+  const { numerals } = marks(surface);
+  assert.equal(numerals.length, 4);
+  const curve = owned(surface, "f:curve:").flatMap(([, record]) => record.points);
+  assert.ok(curve.length > 0);
+  for (const [x, y] of curve) {
+    for (const box of numerals) {
+      const inside = x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h;
+      assert.ok(!inside, `the curve at ${x}, ${y} runs through ${box.part}`);
+    }
   }
 });

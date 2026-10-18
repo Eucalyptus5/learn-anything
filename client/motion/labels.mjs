@@ -178,7 +178,15 @@ export function labelInputs({ scene, live, values, computed, layout, positions, 
     .filter((object) => object.kind !== "label" && !lined.has(object.name))
     .filter((object) => seen(object.name, values))
     .map(({ name, box }) => ({ name, box }));
-  return { items, obstacles, lines };
+  // An axes' lines and numbers are kept clear even by the labels of what sits on the axes, which
+  // may lie anywhere else in the axes' box.
+  const marks = Object.entries(positions.marks ?? {})
+    .filter(([name]) => seen(name, values))
+    .flatMap(([name, { lines: rules, numerals }]) => [
+      ...rules.map((box) => ({ name: `${name}.axis`, box, keep: "line" })),
+      ...numerals.map((box) => ({ name: `${name}.numeral`, box, keep: "text" })),
+    ]);
+  return { items, obstacles: [...obstacles, ...marks], lines };
 }
 
 function apart(a, b, gap) {
@@ -196,7 +204,7 @@ function separation(a, b) {
   return Math.hypot(dx, dy);
 }
 
-function crosses([a, b], box) {
+export function crosses([a, b], box) {
   const d = [b[0] - a[0], b[1] - a[1]];
   let [low, high] = [0, 1];
   const sides = [
@@ -218,6 +226,14 @@ function crosses([a, b], box) {
   return x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h;
 }
 
+function turn(a, b, c) {
+  return Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+}
+
+function meets([a, b], [c, d]) {
+  return turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
+}
+
 function steps(from, low, high, step) {
   const first = Math.ceil((low - from) / step);
   const last = Math.floor((high - from) / step);
@@ -235,20 +251,34 @@ export function createLabelSolver({ theme }) {
   const gap = theme.geometry.label_gap;
   const reach = theme.geometry.leader_distance;
   const room = flowRoom(theme);
+  // Two lines of text side by side need more than a word space between them, or they read as one.
+  const word = theme.spacing[2];
+  const spaced = (a, b) =>
+    b.x - (a.x + a.w) >= word ||
+    a.x - (b.x + b.w) >= word ||
+    b.y - (a.y + a.h) >= gap ||
+    a.y - (b.y + b.h) >= gap;
+  const clear = (box, { box: other, keep }) => {
+    if (keep === "text") return spaced(box, other);
+    if (keep === "line") return apart(box, other, gap);
+    return !overlaps(box, other);
+  };
 
   function solve(items, obstacles, lines) {
     count += 1;
-    const segments = lines.flatMap(({ points }) =>
-      points.slice(1).map((point, n) => [points[n], point]),
+    const segments = lines.flatMap(({ name, points }) =>
+      points.slice(1).map((point, n) => ({ owner: name.split(".")[0], ends: [points[n], point] })),
     );
     const placed = [];
     const leaders = [];
     for (const item of items) {
       const { bound } = item;
       const start = spot({ ...item, anchor: item.beside ?? item.anchor }, step, room);
-      const blocks = obstacles
-        .filter((obstacle) => !item.through.includes(obstacle.name))
-        .map((obstacle) => obstacle.box);
+      const blocks = obstacles.filter((obstacle) => !item.through.includes(obstacle.name));
+      // A leader may leave its subject across the lines it hangs on, but across no other line.
+      const crossing = segments
+        .filter(({ owner }) => owner !== item.owner && !item.through.includes(owner))
+        .map(({ ends }) => ends);
       const [ux, uy] = AWAY[item.side];
       const across = steps(start.x, bound.x, bound.x + bound.w - item.w, step);
       const down = steps(start.y, bound.y, bound.y + bound.h - item.h, step);
@@ -262,11 +292,13 @@ export function createLabelSolver({ theme }) {
         const grown = { x: box.x - gap, y: box.y - gap, w: box.w + 2 * gap, h: box.h + 2 * gap };
         const own = led(box) ? leaderLine(item.anchor, box) : null;
         return (
-          placed.every((label) => apart(box, label.box, gap)) &&
-          !blocks.some((other) => overlaps(box, other)) &&
-          !segments.some((segment) => crosses(segment, grown)) &&
+          placed.every((label) => spaced(box, label.box)) &&
+          blocks.every((other) => clear(box, other)) &&
+          !segments.some(({ ends }) => crosses(ends, grown)) &&
           !leaders.some((leader) => crosses(leader, box)) &&
-          (own === null || !placed.some((label) => crosses(own, label.box)))
+          (own === null ||
+            (!placed.some((label) => crosses(own, label.box)) &&
+              !crossing.some((ends) => meets(own, ends))))
         );
       };
       let box = null;

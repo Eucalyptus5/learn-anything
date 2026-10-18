@@ -282,6 +282,26 @@ test("a label pushed past the leader distance from its subject gets a leader", (
   assert.equal(placed.leader, true);
 });
 
+test("a leader never crosses a line its label does not hang on", () => {
+  const anchor = { x: 400, y: 300, w: 10, h: 10 };
+  const solver = createLabelSolver({ theme: THEME });
+  const line = { name: "rule", points: [[470, 0], [470, 900]] };
+  const [placed] = solver.solve(
+    [item("p", anchor, 40, 20, "right")],
+    [{ name: "block", box: { x: 330, y: 250, w: 105, h: 110 } }],
+    [line],
+  );
+  assert.equal(placed.leader, true);
+  assert.ok(placed.box.x + placed.box.w < 470, JSON.stringify(placed.box));
+  const hung = createLabelSolver({ theme: THEME });
+  const [across] = hung.solve(
+    [{ ...item("p", anchor, 40, 20, "right"), through: ["rule"] }],
+    [{ name: "block", box: { x: 330, y: 250, w: 105, h: 110 } }],
+    [line],
+  );
+  assert.ok(across.box.x > 470, JSON.stringify(across.box));
+});
+
 test("an outside flow's label keeps its room from the container end, centred when it can be", () => {
   const room = THEME.spacing[1] + Math.max(...Object.values(THEME.widths)) / 2;
   const solver = createLabelSolver({ theme: THEME });

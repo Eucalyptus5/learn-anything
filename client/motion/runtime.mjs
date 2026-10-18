@@ -234,6 +234,8 @@ export function createRuntime({
     const placed = attached(layout, drawn.boxes);
     const endpoint = at ?? { computed: readings(objects, drawn.dials), values };
     const solved = lettered(placed, drawn.positions, endpoint.computed);
+    // An axes' marks are for the label solver alone; the report carries where things are.
+    const { marks, ...positions } = drawn.positions;
     const subjects = new Map(placed.objects.map((object) => [object.name, object.box]));
     const named = drawLabels({ objects, labels: solved, subjects, values, endpoint, kit, blocks });
     if (Object.hasOwn(named, "error")) return crashed(named.error);
@@ -242,7 +244,7 @@ export function createRuntime({
       ...attached(placed, named.boxes),
       parts: drawn.parts.map((part) => ({ ...part, region: regions.get(part.owner) })),
       labels: solved,
-      positions: drawn.positions,
+      positions,
       computed: drawn.dials,
       endpoint,
       records: [...drawn.records, ...named.records],
