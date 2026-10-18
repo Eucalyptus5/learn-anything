@@ -191,8 +191,8 @@ def test_the_patterns_and_examples_keep_their_live_dials() -> None:
     )
     flows = CATALOGUE.patterns["stocks_and_flows"]
     beats = "\n".join(f"step {n}: {beat} w" for n, beat in enumerate(flows.beats, 1))
-    battery = (EXAMPLES / "phone_battery.motion").read_text()
-    for text in (dial, f"board full\n{flows.example}\n{beats}", battery):
+    examples = [path.read_text() for path in sorted(EXAMPLES.glob("*.motion"))]
+    for text in (dial, f"board full\n{flows.example}\n{beats}", *examples):
         assert unused_live(text) == [], text
 
 

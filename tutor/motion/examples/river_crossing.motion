@@ -1,0 +1,12 @@
+board side
+ax = axes x -1..5 y -1..5 label "metres east against north" in stage
+boat = vector on ax to (0, 4) label "heading" color primary
+river = vector on ax from (0, 4) to (3, 4) label "current"
+drift = vector on ax to (3, 4) label "where the boat goes" color highlight
+total = math "\vec{v} = \vec{b} + \vec{c}" in side
+speed = math "|\vec{v}| = \sqrt{4^2 + 3^2} = 5" below total
+step 1: draw ax; draw boat
+step 2: draw river
+step 3: draw drift then highlight drift
+step 4: write total over clause
+step 5: write speed over clause

@@ -94,6 +94,13 @@ from tutor.motion.repair import REPAIR_LOOKS_MAX
 from tutor.motion.schema import SceneData, Script
 from tutor.motion.theme import THEME
 
+EXAMPLE_FAMILIES: dict[str, str] = {
+    "newtons_method": "functions",
+    "parking_garage": "systems",
+    "topological_sort": "structures",
+    "river_crossing": "attached",
+}
+
 
 def titles(value: object) -> list[object]:
     if isinstance(value, dict):
@@ -140,17 +147,32 @@ def test_every_example_script_passes_the_quick_check(name: str) -> None:
     script = parse_script(EXAMPLES[name])
     assert not isinstance(script, list), script
 
-    scene, problems = compile_scene(script, CATALOGUE.with_drafts(), THEME)
+    scene, problems = compile_scene(script, CATALOGUE, THEME)
 
     assert scene is not None
     assert [p for p in problems if p.severity == "error"] == []
 
 
-def test_there_are_three_or_four_examples_and_none_is_on_a_case_subject() -> None:
-    assert 3 <= len(EXAMPLES) <= 4
-    assert not set(EXAMPLES) & {"descent", "bfs", "water_balance", "water-balance"}
+def test_there_are_three_to_six_examples_and_none_is_on_a_case_subject() -> None:
+    assert 3 <= len(EXAMPLES) <= 6
+    assert not set(EXAMPLES) & {"descent", "bfs", "water_balance", "water-balance", "ppo_clipping"}
+    subject = r"gradient descent|breadth-first|tank|\bPPO\b|surrogate"
+    source = r"\b[\w-]+\.(py|js|mjs|ts|tsx|rs|go|c|h|cpp|java|rb|toml|md|json)\b"
     for text in EXAMPLES.values():
-        assert not re.search("gradient descent|breadth-first|tank", text, re.IGNORECASE)
+        assert not re.search(subject, text, re.IGNORECASE)
+        assert not re.search(source, text)
+
+
+def test_each_example_has_its_own_primary_family() -> None:
+    assert set(EXAMPLE_FAMILIES) == set(EXAMPLES)
+    assert len(set(EXAMPLE_FAMILIES.values())) == len(EXAMPLE_FAMILIES)
+    for name, text in EXAMPLES.items():
+        script = parse_script(text)
+        assert isinstance(script, Script), script
+        expanded = CATALOGUE.expand(script)
+        assert not isinstance(expanded, list), expanded
+        cards = [CATALOGUE.block(d.kind) for d, _ in expanded.declarations]
+        assert EXAMPLE_FAMILIES[name] in {c.family for c in cards if c is not None}, name
 
 
 def test_the_prompt_is_the_rules_grammar_index_and_examples_then_the_planned_scene() -> None:
