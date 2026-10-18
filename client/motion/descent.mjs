@@ -6,7 +6,7 @@ import { rounded, STRUCTURES } from "./structures.mjs";
 import { SYSTEMS } from "./systems.mjs";
 
 const EM = 1000;
-const ASPECT = 16 / 10;
+const STRETCH_CAP = 3;
 const NICE = [1, 2, 5];
 const TICKS = [4, 8];
 const DIGITS = 3;
@@ -71,17 +71,33 @@ function crossing(span) {
   return span.low <= 0 && span.high >= 0 ? 0 : span.low;
 }
 
+function framing({ x, y }) {
+  const ratio = (x.high - x.low) / (y.high - y.low);
+  return Math.min(Math.max(ratio, 1 / STRETCH_CAP), STRETCH_CAP);
+}
+
 const axes = {
   attach: null,
-  measure: (object, ctx) => ({ w: 0, h: 0, texts: [ctx.theme.text.small], aspect: ASPECT }),
+  measure: (object, ctx) => ({
+    w: 0,
+    h: 0,
+    texts: [ctx.theme.text.small],
+    aspect: framing(object.settings),
+  }),
   draw(object, ctx) {
     const { x, y } = object.settings;
     const { box, theme } = ctx;
     const [tick, inset] = theme.spacing;
-    const sx = (box.w - 2 * inset) / (x.high - x.low);
-    const sy = (box.h - 2 * inset) / (y.high - y.low);
+    const [xr, yr] = [x.high - x.low, y.high - y.low];
+    const aspect = framing(object.settings);
+    const w = Math.min(box.w - 2 * inset, (box.h - 2 * inset) * aspect);
+    const sx = w / xr;
+    // Within the cap aspect is the range ratio itself, so the factor below is exactly 1 and sy is
+    // sx to the bit; past the cap it stretches y just enough to hold the frame at the cap.
+    const sy = (sx * (xr / yr)) / aspect;
+    const h = sy * yr;
     const frame = {
-      origin: [box.x + inset - sx * x.low, box.y + box.h - inset + sy * y.low],
+      origin: [box.x + (box.w - w) / 2 - sx * x.low, box.y + (box.h + h) / 2 + sy * y.low],
       scale: [sx, sy],
     };
     const [x0, y0] = [crossing(x), crossing(y)];

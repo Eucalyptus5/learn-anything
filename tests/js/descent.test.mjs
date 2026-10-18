@@ -545,3 +545,42 @@ test("end labels never overlap, and a corner of two non-zero ends keeps both", (
     if (x[0] === 1) assert.equal(near.length, 2, `${where}: ${JSON.stringify(near)}`);
   }
 });
+
+function drawnAxes(x, y) {
+  const { clock, surface, runtime } = mount(axesOnly(x, y), "units");
+  const report = shown(runtime, clock, 1);
+  const length = (id) => {
+    const [[x1, y1], [x2, y2]] = surface.records.get(id).points;
+    return Math.hypot(x2 - x1, y2 - y1);
+  };
+  const box = boxOf(report, "ax");
+  for (const [, record] of owned(surface, "ax:")) within(inked(record), box, ROUNDED);
+  return { frame: report.positions.axes.ax, w: length("ax:xaxis"), h: length("ax:yaxis") };
+}
+
+test("axes whose ranges are within 3:1 draw one unit of x as long as one unit of y", () => {
+  for (const [x, y] of [
+    [[0, 4], [0, 6]],
+    [[0, 4], [0, 8]],
+    [[-3, 3], [-1, 9]],
+  ]) {
+    const { frame, w, h } = drawnAxes(x, y);
+    const where = JSON.stringify({ x, y });
+    assert.ok(Math.abs(frame.scale[0] - frame.scale[1]) < 1e-9, `${where}: ${frame.scale}`);
+    const ratio = (x[1] - x[0]) / (y[1] - y[0]);
+    assert.ok(Math.abs(w / h - ratio) < 1e-6, `${where}: ${w} by ${h}`);
+  }
+});
+
+test("axes wider or taller than 3:1 stretch only as far as 3:1, inside their box", () => {
+  for (const [x, y, wide] of [
+    [[-6, 6], [-1.5, 1.5], true],
+    [[0, 1], [0, 10], false],
+  ]) {
+    const { frame, w, h } = drawnAxes(x, y);
+    const where = JSON.stringify({ x, y });
+    assert.ok(Math.abs(w - (x[1] - x[0]) * frame.scale[0]) < ROUNDED * (x[1] - x[0]), where);
+    assert.ok(Math.abs(h - (y[1] - y[0]) * frame.scale[1]) < ROUNDED * (y[1] - y[0]), where);
+    assert.ok(Math.abs((wide ? w / h : h / w) - 3) < 1e-6, `${where}: ${w} by ${h}`);
+  }
+});
