@@ -1118,6 +1118,130 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "callout": Grown(
+        role="block",
+        examples=(
+            'board side\ng = math "G_{\\text{parent}} = 0.44" in side\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain" in stage\nbest = callout "best objective" on gains at split_b side above color accent\nstep 1: write g\nstep 2: draw gains\nstep 3: draw best then pulse best\n',
+            'board full\nnet = pipeline nodes [inputs, hidden, loss] label "forward pass"\nextra = callout "one extra pass" on net at loss side below\nstep 1: draw net\nstep 2: draw extra then visit net, loss\n',
+            'board full\ncopy_a = containers capacity 30 level "20" label "copy A"\nlead = callout "leader" on copy_a side above color highlight\nstep 1: draw copy_a\nstep 2: draw lead then highlight lead\n',
+            'board full\nnl = number_line x 0..14 label "wait minutes"\ntail = callout "tail missed" on nl x 9..14 side below color warning\nstep 1: draw nl\nstep 2: draw tail\n',
+            'board full\nnl = number_line x 0..14 label "wait minutes"\nbulk = callout "most waits" on nl x 0..5 side above\nstep 1: draw nl\nstep 2: draw bulk then highlight bulk\n',
+            'board full\ng = graph nodes [a, b, c] edges [(a, b), (b, c)] label "path"\nstart = callout "start here" on g at a side left color muted\nstep 1: draw g\nstep 2: draw start then visit g, a\n',
+            'board side\nlr = dial 0.3 range 0.05..0.9 by 0.05\nm = math "x_{k+1} = x_k - \\alpha g" in side\nstride = callout "step size {lr}" on m side right\nstep 1: write m\nstep 2: draw stride; turn lr to 0.5\n',
+        ),
+        broken=(
+            (
+                'board full\nbest = callout "best objective" on gains at split_b\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nstep 1: draw gains; draw best\n',
+                "gains is not declared; declare it before this line",
+            ),
+            (
+                'board full\nlr = dial 0.3 range 0.05..0.9 by 0.05\nbest = callout "step size" on lr\nstep 1: draw best\n',
+                "lr is of kind dial",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\ncap = label "gain" on gains\nbest = callout "best objective" on cap\nstep 1: draw gains; write cap\nstep 2: draw best\n',
+                "cap is of kind label",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" to gains\nstep 1: draw gains; draw best\n',
+                "to is not a setting of callout; its settings are on, at, x, side, color",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" between (gains, gains)\nstep 1: draw gains; draw best\n',
+                "between is not a setting of callout",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" side above\nstep 1: draw gains; draw best\n',
+                "callout needs the setting on",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout on gains at split_b\nstep 1: draw gains; draw best\n',
+                "a callout needs a value after its kind: text in double quotes",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout 3 on gains at split_b\nstep 1: draw gains; draw best\n',
+                "value takes text in double quotes",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" on gains at split_c\nstep 1: draw gains; draw best\n',
+                "at names split_c; gains has the bars split_a, split_b",
+            ),
+            (
+                'board full\nnet = pipeline nodes [inputs, hidden, loss]\nextra = callout "one extra pass" on net at output\nstep 1: draw net; draw extra\n',
+                "at names output; net has the stages inputs, hidden, loss",
+            ),
+            (
+                'board full\ng = graph nodes [a, b, c] edges [(a, b), (b, c)]\nstart = callout "start here" on g at d\nstep 1: draw g; draw start\n',
+                "at names d; g has the nodes a, b, c",
+            ),
+            (
+                'board full\ncopy_a = containers capacity 30 level "20" label "copy A"\nlead = callout "leader" on copy_a at top\nstep 1: draw copy_a; draw lead\n',
+                "at names a bar, a stage or a node; copy_a is of kind containers, so leave at out",
+            ),
+            (
+                'board full\nnl = number_line x 0..14 label "wait minutes"\ntail = callout "tail missed" on nl at tail\nstep 1: draw nl; draw tail\n',
+                "at names a bar, a stage or a node; nl is of kind number_line, so mark its stretch with x",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" on gains at 2\nstep 1: draw gains; draw best\n',
+                "at takes text in double quotes",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" on gains[split_b]\nstep 1: draw gains; draw best\n',
+                "on takes a name; name the part with at, as in on gains at split_b",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" on gains x 0..1\nstep 1: draw gains; draw best\n',
+                "x marks a stretch of a number line; gains is of kind bars",
+            ),
+            (
+                'board full\nnl = number_line x 0..14 label "wait minutes"\ntail = callout "tail missed" on nl x -1..3\nstep 1: draw nl; draw tail\n',
+                "tail's x -1..3 runs outside nl, whose x runs 0..14",
+            ),
+            (
+                'board full\nnl = number_line x 0..14 label "wait minutes"\ntail = callout "tail missed" on nl x 9..15\nstep 1: draw nl; draw tail\n',
+                "tail's x 9..15 runs outside nl, whose x runs 0..14",
+            ),
+            (
+                'board full\nnl = number_line x 0..14 label "wait minutes"\ntail = callout "tail missed" on nl x 14..9\nstep 1: draw nl; draw tail\n',
+                "tail's x needs its low below its high",
+            ),
+            (
+                'board full\nnl = number_line x 0..14 label "wait minutes"\ntail = callout "tail missed" on nl x 9\nstep 1: draw nl; draw tail\n',
+                "x takes a range such as 0..1",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" on gains side up\nstep 1: draw gains; draw best\n',
+                "side takes one of left, right, above, below",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" on gains color red\nstep 1: draw gains; draw best\n',
+                "there is no colour role red",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "gain {x}" on gains at split_b\nstep 1: draw gains; draw best\n',
+                "the label of best shows {x}; in braces write a free dial's name",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "call splitGain first" on gains\nstep 1: draw gains; draw best\n',
+                "reads like a source name or path",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" on gains live\nstep 1: draw gains; draw best\n',
+                "live marks a dial the tutor may turn; a callout is never live",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" on gains\nstep 1: draw gains; pop best\n',
+                "pop applies to point; best is of kind callout",
+            ),
+            (
+                'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" on gains\nstep 1: draw gains; write best\n',
+                "best is of kind callout",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight", "pulse"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

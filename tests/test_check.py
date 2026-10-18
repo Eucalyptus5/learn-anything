@@ -1352,3 +1352,99 @@ def test_only_a_projection_label_reads_x_y_and_length() -> None:
             "the label of d shows {area}; in braces write x, y, length or a free dial's name",
         )
     ]
+
+
+GAINS = 'gains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"'
+LINE = 'nl = number_line x 0..14 label "wait minutes"'
+
+
+def called(target: str, setting: str, value: str = '"best objective"') -> str:
+    return f"board full\n{target}\nc = callout {value} on {setting}\nstep 1: draw c"
+
+
+def test_a_callout_at_names_a_part_of_its_target() -> None:
+    graph = "g = graph nodes [a, b, c] edges [(a, b), (b, c)]"
+    pipeline = "net = pipeline nodes [inputs, hidden, loss]"
+    for target, setting in (
+        (GAINS, "gains at split_b"),
+        (graph, "g at a"),
+        (pipeline, "net at loss"),
+    ):
+        assert drafted(called(target, setting)) == []
+    assert drafted(called(GAINS, 'gains at "split_b"')) == []
+    assert drafted(called(GAINS, "gains at split_c")) == [
+        ("unknown_part", "at names split_c; gains has the bars split_a, split_b")
+    ]
+    assert drafted(called(pipeline, "net at output")) == [
+        ("unknown_part", "at names output; net has the stages inputs, hidden, loss")
+    ]
+    assert drafted(called(graph, "g at d")) == [
+        ("unknown_part", "at names d; g has the nodes a, b, c")
+    ]
+    cap = THEME.caps.list_length
+    names = [f"segment{chr(97 + n // 26)}{chr(97 + n % 26)}" for n in range(cap)]
+    wide = f"w = bars items [{', '.join(f'({name}, 1)' for name in names)}]"
+    assert drafted(called(wide, f"w at {names[-1]}")) == []
+    [(code, message)] = drafted(called(wide, "w at other"))
+    assert code == "unknown_part" and message.startswith("at names other; w has the bars")
+    assert len(message) <= 220
+
+
+def test_a_callout_at_is_refused_on_a_target_without_named_parts() -> None:
+    leave = "at names a bar, a stage or a node"
+    boxes = 'copy_a = containers capacity 30 level "20" label "copy A"'
+    assert drafted(called(boxes, "copy_a")) == []
+    assert drafted(called(boxes, "copy_a at top")) == [
+        ("wrong_kind", f"{leave}; copy_a is of kind containers, so leave at out")
+    ]
+    assert drafted(called("q = queue items [a, b]", "q at a")) == [
+        ("wrong_kind", f"{leave}; q is of kind queue, so leave at out")
+    ]
+    assert drafted(called(LINE, "nl at tail")) == [
+        ("wrong_kind", f"{leave}; nl is of kind number_line, so mark its stretch with x")
+    ]
+
+
+def test_a_callout_x_marks_a_stretch_inside_its_number_line() -> None:
+    for span in ("9..14", "0..5", "0..14"):
+        assert drafted(called(LINE, f"nl x {span}")) == []
+    assert drafted(called(GAINS, "gains x 0..1")) == [
+        ("wrong_kind", "x marks a stretch of a number line; gains is of kind bars")
+    ]
+    for span in ("-1..3", "9..15"):
+        assert drafted(called(LINE, f"nl x {span}")) == [
+            ("outside", f"c's x {span} runs outside nl, whose x runs 0..14")
+        ]
+    assert drafted(called(LINE, "nl x 14..9")) == [
+        ("setting_type", "c's x needs its low below its high")
+    ]
+    assert drafted(called(LINE, "nl x 9..9")) == [
+        ("setting_type", "c's x needs its low below its high")
+    ]
+
+
+def test_an_indexed_callout_target_is_told_to_name_the_part_with_at() -> None:
+    assert drafted(called(GAINS, "gains[split_b]")) == [
+        ("setting_type", "on takes a name; name the part with at, as in on gains at split_b")
+    ]
+    arrayed = "xs = array items [5, 2, 8]"
+    assert drafted(called(arrayed, "xs[1]")) == [
+        ("setting_type", "on takes a name; name the part with at, as in on xs at 1")
+    ]
+    pinned = f'{GAINS}\nv = label "gain" on gains[split_b]\nstep 1: draw gains'
+    assert [message for _, message in drafted(pinned)] == ["on takes a name"]
+
+
+def test_a_callout_value_shows_only_a_free_dial_in_braces() -> None:
+    dial = "lr = dial 0.3 range 0.05..0.9 by 0.05"
+    scene, problems = compiled(called(f"{dial}\n{GAINS}", "gains", '"step {lr}"'), DRAFTS)
+    assert scene is not None, problems
+    text = next(o.settings["value"] for o in scene.objects if o.name == "c")
+    assert isinstance(text, LiveText)
+    assert text.parts == ["step ", Readout(name="lr", owner=None)]
+    assert drafted(called(GAINS, "gains at split_b", '"gain {x}"')) == [
+        ("label_slot", "the label of c shows {x}; in braces write a free dial's name")
+    ]
+    assert drafted(called(f"{GAINS}\nlr = dial (0, 1) range 0..1", "gains", '"at {lr}"')) == [
+        ("label_slot", "the label of c shows {lr}; in braces write a free dial's name")
+    ]

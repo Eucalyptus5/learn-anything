@@ -1,0 +1,411 @@
+{
+ "expected": {
+  "aims": {
+   "best": "gains.split_b"
+  },
+  "notes": {
+   "best": "best objective"
+  }
+ },
+ "scene": {
+  "board": "side",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.drawn",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.opacity",
+    "owner": "g",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.highlight",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "gains.drawn",
+    "owner": "gains",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "gains.opacity",
+    "owner": "gains",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "gains.highlight",
+    "owner": "gains",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "best.drawn",
+    "owner": "best",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "best.opacity",
+    "owner": "best",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "best.highlight",
+    "owner": "best",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "math",
+    "line": 2,
+    "major": true,
+    "name": "g",
+    "pattern": null,
+    "props": [
+     "g.drawn",
+     "g.opacity",
+     "g.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "side"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "base": {
+          "kind": "atom",
+          "role": "ident",
+          "text": "G"
+         },
+         "kind": "scripts",
+         "sub": {
+          "items": [
+           {
+            "kind": "text",
+            "style": "text",
+            "text": "parent"
+           }
+          ],
+          "kind": "row"
+         },
+         "sup": null
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "0.44"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   },
+   {
+    "kind": "bars",
+    "line": 3,
+    "major": true,
+    "name": "gains",
+    "pattern": null,
+    "props": [
+     "gains.drawn",
+     "gains.opacity",
+     "gains.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "stage"
+     },
+     "items": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "split_a"
+         },
+         {
+          "kind": "number",
+          "value": 0.02
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "split_b"
+         },
+         {
+          "kind": "number",
+          "value": 0.11
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 75,
+      "kind": "text",
+      "line": 3,
+      "text": "Gini gain"
+     },
+     "range": {
+      "high": 0.15,
+      "kind": "span",
+      "low": 0.0
+     }
+    }
+   },
+   {
+    "kind": "callout",
+    "line": 4,
+    "major": false,
+    "name": "best",
+    "pattern": null,
+    "props": [
+     "best.drawn",
+     "best.opacity",
+     "best.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "at": {
+      "column": 1,
+      "kind": "text",
+      "line": 4,
+      "text": "split_b"
+     },
+     "color": {
+      "index": null,
+      "kind": "ref",
+      "name": "accent"
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "gains"
+     },
+     "side": {
+      "index": null,
+      "kind": "ref",
+      "name": "above"
+     },
+     "value": {
+      "column": 16,
+      "kind": "text",
+      "line": 4,
+      "text": "best objective"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage",
+   "side"
+  ],
+  "snapshots": [
+   {
+    "best.drawn": 0.0,
+    "best.highlight": 0.0,
+    "best.opacity": 1.0,
+    "g.drawn": 0.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "gains.drawn": 0.0,
+    "gains.highlight": 0.0,
+    "gains.opacity": 1.0
+   },
+   {
+    "best.drawn": 0.0,
+    "best.highlight": 0.0,
+    "best.opacity": 1.0,
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "gains.drawn": 0.0,
+    "gains.highlight": 0.0,
+    "gains.opacity": 1.0
+   },
+   {
+    "best.drawn": 0.0,
+    "best.highlight": 0.0,
+    "best.opacity": 1.0,
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "gains.drawn": 1.0,
+    "gains.highlight": 0.0,
+    "gains.opacity": 1.0
+   },
+   {
+    "best.drawn": 1.0,
+    "best.highlight": 0.0,
+    "best.opacity": 1.0,
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "gains.drawn": 1.0,
+    "gains.highlight": 0.0,
+    "gains.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "g.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "g"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "gains.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "gains"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "best.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "best"
+       ],
+       "verb": "draw"
+      }
+     ],
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": true,
+       "line": 7,
+       "moves": [],
+       "steps": 1,
+       "targets": [
+        "best"
+       ],
+       "verb": "pulse"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

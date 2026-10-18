@@ -122,6 +122,7 @@ _TABLE_COLUMNS = 8
 _CELL_CHARS = 12
 _STAGES = (2, 6)
 _STACK = 6
+_PARTED = {"pipeline": "stages", "graph": "nodes"}
 _EVAL_CODES = {
     "nonfinite": "not_finite",
     "domain": "domain",
@@ -470,6 +471,14 @@ def _fill(
             problems.append(_problem("unknown_setting", line, column, message, example))
             continue
         result = _convert(setting.value, spec, line, column, scope, known, example)
+        value = setting.value
+        indexed = isinstance(value, Ref) and value.index is not None
+        if isinstance(result, list) and indexed and owner == "callout" and spec.key == "on":
+            hint = f"; name the part with at, as in on {value.name} at {value.index}"
+            result = [
+                each.model_copy(update={"message": cut(each.message + hint, _MESSAGE_MAX)})
+                for each in result
+            ]
         if isinstance(result, list):
             problems += result
         else:
@@ -586,7 +595,7 @@ def _live_labels(
         if pinned is None and owner not in known.dials:
             return checked
         readouts = _readouts(pinned.kind, owner, pinned.settings) if pinned else {}
-    elif declaration.kind == "prose":
+    elif declaration.kind in ("prose", "callout"):
         key, owner, readouts = "value", declaration.name, {}
     else:
         key, owner = "label", declaration.name
@@ -942,6 +951,48 @@ def _projection(
     return [_problem(code, *place, message, example)]
 
 
+def _parts(target: SceneObject) -> tuple[str, list[str]] | None:
+    if target.kind == "bars":
+        items = target.settings["items"].items
+        return "bars", [_word(item.items[0]) or "" for item in items if isinstance(item, Seq)]
+    if target.kind in _PARTED:
+        return _PARTED[target.kind], [_word(item) or "" for item in target.settings["nodes"].items]
+    return None
+
+
+def _callout(
+    declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    target = known.objects.get(checked["on"].name) if "on" in checked else None
+    if target is None:
+        return []
+    at, x = checked.get("at"), checked.get("x")
+    parts = _parts(target)
+    if isinstance(at, Text) and parts is None:
+        leave = "mark its stretch with x" if target.kind == "number_line" else "leave at out"
+        message = f"at names a bar, a stage or a node; {target.name} is of kind {target.kind}, "
+        message += f"so {leave}"
+        return [_problem("wrong_kind", *place, message, example)]
+    if isinstance(at, Text) and parts is not None and at.text not in parts[1]:
+        message = f"at names {at.text}; {target.name} has the {parts[0]} {', '.join(parts[1])}"
+        return [_problem("unknown_part", *place, message, example)]
+    if not isinstance(x, Span):
+        return []
+    if target.kind != "number_line":
+        message = f"x marks a stretch of a number line; {target.name} is of kind {target.kind}"
+        return [_problem("wrong_kind", *place, message, example)]
+    if x.low >= x.high:
+        message = f"{name}'s x needs its low below its high"
+        return [_problem("setting_type", *place, message, example)]
+    line = target.settings["x"]
+    if line.low <= x.low and x.high <= line.high:
+        return []
+    message = f"{name}'s x {x.low:g}..{x.high:g} runs outside {target.name}, whose x runs "
+    message += f"{line.low:g}..{line.high:g}"
+    return [_problem("outside", *place, message, example)]
+
+
 def _placement(
     declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
 ) -> list[Problem]:
@@ -961,6 +1012,8 @@ def _placement(
         return _brace(declaration, card, checked, known)
     if declaration.kind == "projection":
         return _projection(declaration, checked, known, card.example)
+    if declaration.kind == "callout":
+        return _callout(declaration, checked, known, card.example)
     if declaration.kind == "array":
         return _array(declaration, checked, known, card.example)
     if declaration.kind == "table":

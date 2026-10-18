@@ -12,6 +12,7 @@ const SUBJECT = {
   parametric_curve: "on",
   area_under: "of",
   projection: "of",
+  callout: "on",
 };
 const UNPLACED = new Set(["iterate", "dial"]);
 const FAILED_MAX = 200;

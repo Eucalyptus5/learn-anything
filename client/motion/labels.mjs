@@ -15,6 +15,7 @@ export const PREFERRED_SIDE = {
   parametric_curve: "above",
   area_under: "above",
   projection: "below",
+  callout: "above",
 };
 
 // A graph's own caption is a title in the band its block reserves at the top of its box, centred
@@ -39,6 +40,7 @@ const ATTACH = {
   parametric_curve: "on",
   area_under: "of",
   projection: "of",
+  callout: "on",
 };
 
 function printed(value) {

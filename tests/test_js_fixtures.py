@@ -233,6 +233,7 @@ step 3: write m then pulse m
     "parametric_curve": 'ax = axes x -0.24..0.24 y -0.15..0.15 label "position in metres"\nq = point on ax at "(0, 0)" label "+q"\ns = parametric_curve "(0.1*cos(2*pi*t), 0.1*sin(2*pi*t))" on ax label "Gaussian surface"\nstep 1: draw ax; pop q\nstep 2: draw s then highlight s',
     "area_under": 'ax = axes x 0..4 y 0..4\nf = plot "x" on ax label "f(x) = x"\nt = dial 2 range 1..4 by 0.5\np = point on f at t label "x = {x}"\nA = area_under of f from 0 to t label "A = {area}"\nstep 1: draw ax; draw f\nstep 2: pop p then draw A\nstep 3: turn t to 3\n',
     "projection": 'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 1.7\nb = point on f at 2.3\nda = projection of a label "x = {x}"\ndb = projection of b label "x = {x}"\nha = projection of a side left label "f = {y}"\nhb = projection of b side left label "f = {y}"\nstep 1: draw ax; draw f\nstep 2: pop a; pop b\nstep 3: draw da; draw db\nstep 4: draw ha; draw hb\n',
+    "callout": 'board side\ng = math "G_{\\text{parent}} = 0.44" in side\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain" in stage\nbest = callout "best objective" on gains at split_b side above color accent\nstep 1: write g\nstep 2: draw gains\nstep 3: draw best then pulse best\n',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -334,6 +335,7 @@ EXPECTED: dict[str, dict[str, object]] = {
             "hb": [2.3, 2.3, 2.3, 2.3],
         },
     },
+    "callout": {"aims": {"best": "gains.split_b"}, "notes": {"best": "best objective"}},
 }
 
 

@@ -218,6 +218,7 @@ export function createRuntime({
   function composed(scene, values, live, layout, lettered, at = null) {
     const data = scene === null ? BLANK : scene.data;
     const objects = [...data.objects, ...additions(live)];
+    const areas = new Map(layout.regions.map(({ name, box }) => [name, box]));
     const drawn = drawObjects({
       objects,
       values,
@@ -226,7 +227,7 @@ export function createRuntime({
       boxes: layout.objects.map((object) => [object.name, object.box]),
       ghosts: scene === null ? {} : scene.ghosts,
       custom: data.custom ?? [],
-      kit: at === null ? kit : { ...kit, ends: at.values },
+      kit: { ...kit, ...(at === null ? {} : { ends: at.values }), areas },
       blocks,
     });
     if (Object.hasOwn(drawn, "error")) return crashed(drawn.error);
@@ -447,7 +448,7 @@ export function createRuntime({
     if (objects.some(untabled)) return dropped("invalid");
     const typed = objects.flatMap((object) => {
       if (object.kind === "math") return [glyphs.get(object.settings.value.tree)];
-      const valued = object.kind === "label" || object.kind === "prose";
+      const valued = ["label", "prose", "callout"].includes(object.kind);
       const text = valued ? object.settings.value : object.settings.label;
       return text === undefined ? [] : [glyphs.get({ label: rendered(text, {}, {}) })];
     });

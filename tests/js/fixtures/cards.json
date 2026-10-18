@@ -15,6 +15,9 @@
   "brace": {
    "attach": "between"
   },
+  "callout": {
+   "attach": "on"
+  },
   "code": {
    "attach": null
   },
@@ -106,7 +109,8 @@
     "scatter",
     "parametric_curve",
     "area_under",
-    "projection"
+    "projection",
+    "callout"
    ],
    "extra": "none"
   },
@@ -147,7 +151,8 @@
     "scatter",
     "parametric_curve",
     "area_under",
-    "projection"
+    "projection",
+    "callout"
    ],
    "extra": "none"
   },
@@ -162,7 +167,8 @@
     "point",
     "label",
     "math",
-    "prose"
+    "prose",
+    "callout"
    ],
    "extra": "none"
   },

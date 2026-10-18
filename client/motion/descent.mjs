@@ -1,5 +1,9 @@
+import { DATA } from "./data.mjs";
 import { glyphRecords } from "./glyphs.mjs";
+import { leaderLine, PREFERRED_SIDE, rendered } from "./labels.mjs";
 import { radius } from "./primitives.mjs";
+import { rounded, STRUCTURES } from "./structures.mjs";
+import { SYSTEMS } from "./systems.mjs";
 
 const EM = 1000;
 const ASPECT = 16 / 10;
@@ -574,6 +578,91 @@ const brace = {
   },
 };
 
+const SIDES = ["above", "below", "right", "left"];
+const PARTED = { bars: DATA.bars, pipeline: SYSTEMS.pipeline, graph: STRUCTURES.graph };
+
+// The target is drawn again only to read its part boxes, so the note aims at the very box the
+// target drew, whatever it measures.
+function aimed(object, target, ctx) {
+  const whole = ctx.boxes.get(target.name);
+  const { at, x } = object.settings;
+  if (x !== undefined) {
+    const frame = ctx.positions.axes[target.name];
+    const [[low, y], [high]] = [x.low, x.high].map((value) => stage(frame, [value, 0]));
+    const [tick] = ctx.theme.spacing;
+    return { x: low, y: y - tick / 2, w: high - low, h: tick };
+  }
+  if (at === undefined) return whole;
+  const drawn = PARTED[target.kind].draw(target, { ...ctx, box: whole });
+  if (Object.hasOwn(drawn, "error")) return null;
+  const part = drawn.parts.find(({ name }) => name === `${target.name}.${at.text}`);
+  return part === undefined ? null : part.box;
+}
+
+function beside(anchor, side, w, h, reach) {
+  const middle = [anchor.x + anchor.w / 2 - w / 2, anchor.y + anchor.h / 2 - h / 2];
+  if (side === "left") return { x: anchor.x - reach - w, y: middle[1] };
+  if (side === "right") return { x: anchor.x + anchor.w + reach, y: middle[1] };
+  if (side === "below") return { x: middle[0], y: anchor.y + anchor.h + reach };
+  return { x: middle[0], y: anchor.y - reach - h };
+}
+
+function overlaps(a, b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+function inside(at, size, low, room) {
+  return size > room ? low : Math.min(Math.max(at, low), low + room - size);
+}
+
+// A slot shows the dial value at the endpoint the frame is heading to, as a label's does.
+const callout = {
+  attach: "on",
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw(object, ctx) {
+    const { theme } = ctx;
+    const target = ctx.objects.get(object.settings.on.name);
+    const anchor = aimed(object, target, ctx);
+    const text = rendered(object.settings.value, {}, ctx.ends ?? ctx.values);
+    const result = ctx.glyphs.get({ label: text });
+    if (anchor === null || Object.hasOwn(result, "error")) return failed(object);
+    const [pad, , , reach] = theme.spacing;
+    const size = theme.text.body;
+    const w = (result.width * size) / EM + 2 * pad;
+    const h = ((result.height + result.depth) * size) / EM + 2 * pad;
+    const side = Object.hasOwn(object.settings, "side")
+      ? object.settings.side.name
+      : PREFERRED_SIDE.callout;
+    const bound = ctx.areas.get(object.region);
+    const notes = [side, ...SIDES.filter((each) => each !== side)].map((each) => {
+      const start = beside(anchor, each, w, h, reach);
+      const x = inside(start.x, w, bound.x, bound.w);
+      return { x, y: inside(start.y, h, bound.y, bound.h), w, h };
+    });
+    const note = notes.find((each) => !overlaps(each, anchor)) ?? notes[0];
+    const color = role(object, "primary");
+    const frame = rounded(note.x, note.y, w, h, pad);
+    const records = [
+      { id: `${object.name}:frame`, record: { ...stroke(frame, "thin", color), closed: true } },
+      ...lettering(result, `${object.name}:g`, { x: note.x + pad, y: note.y + pad }, size, color),
+    ];
+    if (object.settings.x !== undefined) {
+      const y = anchor.y + anchor.h / 2;
+      const span = [
+        [anchor.x, y],
+        [anchor.x + anchor.w, y],
+      ];
+      records.push({ id: `${object.name}:span`, record: stroke(span, "regular", color) });
+    }
+    const [tip, tail] = leaderLine(anchor, note);
+    if (Math.hypot(tip[0] - tail[0], tip[1] - tail[1]) > 0) {
+      const drawn = ctx.values[`${object.name}.drawn`] ?? 1;
+      records.push(...arrow(`${object.name}:arrow`, tail, tip, drawn, color, theme));
+    }
+    return empty({ records });
+  },
+};
+
 const label = {
   attach: "on",
   measure: () => ({ w: 0, h: 0, texts: [] }),
@@ -636,6 +725,7 @@ export const DESCENT = {
   vector,
   projection,
   brace,
+  callout,
   label,
   iterate,
   dial,
