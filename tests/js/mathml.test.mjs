@@ -96,6 +96,37 @@ test("a star operator is written as the asterisk operator", () => {
   assert.ok(buildMath(row(atom("*"))).mathml.includes('<mi id="t1">*</mi>'));
 });
 
+test("a plain bracket beside a fraction keeps its text height", () => {
+  const frac = { kind: "frac", num: row(atom("b")), den: row(atom("c")) };
+  const tail =
+    '<mfrac id="t4"><mrow id="t5"><mi id="t6">b</mi></mrow><mrow id="t7"><mi id="t8">c</mi>' +
+    "</mrow></mfrac></mrow></math>";
+  for (const [open, close] of [
+    ["(", ")"],
+    ["[", "]"],
+  ]) {
+    assert.deepEqual(buildMath(row(atom(open, "op"), atom("a"), atom(close, "op"), frac)), {
+      ok: true,
+      mathml:
+        `<math display="block"><mrow id="t0"><mo id="t1" stretchy="false">${open}</mo>` +
+        `<mi id="t2">a</mi><mo id="t3" stretchy="false">${close}</mo>${tail}`,
+    });
+  }
+  assert.ok(buildMath(row(atom("|", "op"))).mathml.includes('<mo id="t1">|</mo>'));
+});
+
+test("a fence keeps its stretchy delimiters", () => {
+  assert.deepEqual(
+    buildMath(row({ kind: "fence", open: "(", close: ")", body: row(atom("a")) })),
+    {
+      ok: true,
+      mathml:
+        '<math display="block"><mrow id="t0"><mrow id="t1"><mo stretchy="true">(</mo>' +
+        '<mrow id="t2"><mi id="t3">a</mi></mrow><mo stretchy="true">)</mo></mrow></mrow></math>',
+    },
+  );
+});
+
 test("fences, matrices and accents build from the fixed table", () => {
   const fence = buildMath(row({ kind: "fence", open: ".", close: "\\}", body: row(atom("a")) }));
   assert.equal(

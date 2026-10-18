@@ -122,6 +122,8 @@ const ATOMS = { ident: "mi", number: "mn", op: "mo" };
 // The vendored font draws an ASCII star in a script from a range it does not ship, and the
 // asterisk operator from its base table.
 const OPERATORS = { "*": "\u2217" };
+// MathJax stretches a bracket to the tallest item in its row; only a fence should grow.
+const BRACKETS = new Set(["(", ")", "[", "]"]);
 const FONTS = { mathbb: "double-struck", mathcal: "script" };
 const TEXTS = {
   text: { element: "mtext", attributes: {} },
@@ -207,7 +209,8 @@ function writer() {
       const name = own(ATOMS, node.role);
       const value = text(node.text);
       const shown = name === "mo" && Object.hasOwn(OPERATORS, value) ? OPERATORS[value] : value;
-      return leaf(name, { id }, shown);
+      const plain = name === "mo" && BRACKETS.has(value);
+      return leaf(name, plain ? { id, stretchy: "false" } : { id }, shown);
     }
     if (kind === "symbol") {
       const { element: name, text: code, attributes = {} } = own(SYMBOL_CODES, node.name);

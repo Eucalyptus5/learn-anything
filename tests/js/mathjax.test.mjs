@@ -183,6 +183,15 @@ test("a starred superscript typesets from the base font", () => {
   assert.equal(placed(starred).glyphs.length, 3);
 });
 
+test("a plain bracket beside a fraction typesets at its text height", () => {
+  const height = (tree) => {
+    const box = bounds(placed(tree).glyphs.find((glyph) => glyph.id === "t1"));
+    return box.bottom - box.top;
+  };
+  const brackets = [atom("(", "op"), atom("a"), atom(")", "op")];
+  near(height(row(...brackets, frac(nested(["b", "c"]), atom("d")))), height(row(...brackets)));
+});
+
 test("double-struck and script letters typeset after their ranges load", async () => {
   const fonts = ["mathbb", "mathcal"].map((font) => row({ kind: "font", font, letter: "R" }));
   for (const tree of fonts) {
