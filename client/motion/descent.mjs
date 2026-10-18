@@ -217,7 +217,7 @@ const plot = {
   },
 };
 
-// Unlike a plot, the curve is never clipped: the check refuses a sample outside its axes.
+// Unlike a plot, the curve is never clipped: the check refuses a curve that leaves its axes at its probed dial values.
 const parametric_curve = {
   attach: null,
   measure: () => ({ w: 0, h: 0, texts: [] }),
