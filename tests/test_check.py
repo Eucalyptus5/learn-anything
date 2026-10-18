@@ -994,10 +994,16 @@ def test_scatter_stays_within_the_work_caps() -> None:
     cap = THEME.caps.list_length
 
     def on_axes(pairs: list[str]) -> str:
-        return f"ax = axes x 0..{cap} y 0..1\nd = scatter on ax items [{', '.join(pairs)}]\nstep 1: draw d"
+        return (
+            f"ax = axes x 0..{cap} y 0..1\nd = scatter on ax items [{', '.join(pairs)}]\n"
+            "step 1: draw d"
+        )
 
     def on_line(numbers: list[str]) -> str:
-        return f"nl = number_line x 0..12\nd = scatter on nl items [{', '.join(numbers)}]\nstep 1: draw d"
+        return (
+            f"nl = number_line x 0..12\nd = scatter on nl items [{', '.join(numbers)}]\n"
+            "step 1: draw d"
+        )
 
     assert drafted(on_axes([f"({n}, 1)" for n in range(cap)])) == []
     assert drafted(on_axes(["(99, 99)"] * (cap + 1))) == [
