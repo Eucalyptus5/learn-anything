@@ -819,6 +819,137 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "parametric_curve": Grown(
+        role="block",
+        examples=(
+            'ax = axes x -0.24..0.24 y -0.15..0.15 label "position in metres"\nq = point on ax at "(0, 0)" label "+q"\ns = parametric_curve "(0.1*cos(2*pi*t), 0.1*sin(2*pi*t))" on ax label "Gaussian surface"\nstep 1: draw ax; pop q\nstep 2: draw s then highlight s',
+            'ax = axes x 0..2 y 0..2 label "objective against ratio r"\nf = plot "x" on ax label "r A"\ncap = parametric_curve "(1.2, 2*t)" on ax label "1 + epsilon" color accent\nstep 1: draw ax; draw f\nstep 2: draw cap then highlight cap',
+            'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(1.6*cos(2*pi*t), sin(2*pi*t))" on ax label "touches every edge"\nstep 1: draw ax; draw c',
+            'ax = axes x -0.6..0.6 y -1.2..0\narc = parametric_curve "(0.3*sin(t), -0.3*cos(t))" on ax range 0..0.35 label "theta"\nstep 1: draw ax; draw arc then highlight arc',
+            'ax = axes x -1..1 y -1..1\nup = parametric_curve "(0.5, t)" on ax range -1..1 color muted\nstep 1: draw ax; draw up',
+            'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax\ns = dial 0 range 0..1\np = point on ax at "(cos(2*pi*s), sin(2*pi*s))" label "({x}, {y})"\nstep 1: draw ax; draw c\nstep 2: pop p then turn s to 0.25',
+        ),
+        broken=(
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax range 1..1\nstep 1: draw c',
+                "c's range 1..1 needs its low below its high",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax range 1..0\nstep 1: draw c',
+                "c's range 1..0 needs its low below its high",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax range 1\nstep 1: draw c',
+                "range takes a range such as 0..1",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t) + 0.7, sin(2*pi*t))" on ax\nstep 1: draw c',
+                "c's curve leaves ax at t = 0, whose x runs -1.6..1.6 and y -1..1",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(-cos(2*pi*t) - 0.7, sin(2*pi*t))" on ax\nstep 1: draw c',
+                "c's curve leaves ax at t = 0, whose x runs -1.6..1.6 and y -1..1",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(1.6*sin(2*pi*t), cos(2*pi*t) + 0.1)" on ax\nstep 1: draw c',
+                "c's curve leaves ax at t = 0, whose x runs -1.6..1.6 and y -1..1",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(1.6*sin(2*pi*t), -cos(2*pi*t) - 0.1)" on ax\nstep 1: draw c',
+                "c's curve leaves ax at t = 0, whose x runs -1.6..1.6 and y -1..1",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(t, 0)" on ax range -1.7..0\nstep 1: draw c',
+                "c's curve leaves ax at t = -1.7, whose x runs -1.6..1.6 and y -1..1",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nr = dial 1 range 0.5..1.7\nc = parametric_curve "(r*cos(2*pi*t), 0.5*r*sin(2*pi*t))" on ax\nstep 1: draw c',
+                "c's curve leaves ax at t = 0, whose x runs -1.6..1.6 and y -1..1 at r = 1.7",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "t^2" on ax\nstep 1: draw c',
+                'c\'s value takes a pair such as "(cos(2*pi*t), sin(2*pi*t))"',
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(t, t, t)" on ax\nstep 1: draw c',
+                'c\'s value takes a pair such as "(cos(2*pi*t), sin(2*pi*t))"',
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(x, x^2)" on ax\nstep 1: draw c',
+                "x is not a number dial, an iterate or a constant; its parameters are t",
+            ),
+            (
+                "ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve on ax\nstep 1: draw c",
+                "a parametric_curve needs a value after its kind",
+            ),
+            (
+                'c = parametric_curve "(cos(2*pi*t), sin(2*pi*t))"\nstep 1: draw c',
+                "parametric_curve needs the setting on",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nf = plot "x/2" on ax\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on f\nstep 1: draw c',
+                "on takes a axes; f is of kind plot",
+            ),
+            (
+                'nl = number_line x -2..2\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on nl\nstep 1: draw nl; draw c',
+                "on takes a axes; nl is of kind number_line",
+            ),
+            (
+                'm = math "x^2 + y^2 = 1"\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on m\nstep 1: draw c',
+                "on takes a axes; m is of kind math",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" of ax\nstep 1: draw c',
+                "of is not a setting of parametric_curve",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax x 0..1\nstep 1: draw c',
+                "x is not a setting of parametric_curve",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax in stage\nstep 1: draw c',
+                "in is not a setting of parametric_curve",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax color red\nstep 1: draw c',
+                "there is no colour role red",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax\np = point on c at 0.25\nstep 1: draw c; pop p',
+                "on takes a plot or axes; c is of kind parametric_curve",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax\np = point on ax at "(1, 0)"\nk = tangent of c at p\nstep 1: draw c; draw k',
+                "of takes a plot; c is of kind parametric_curve",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax\nstep 1: pop c',
+                "pop applies to point; c is of kind parametric_curve",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax\nstep 1: draw c then write c',
+                "write applies to math, label, prose; c is of kind parametric_curve",
+            ),
+            (
+                'c = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax\nax = axes x -1.6..1.6 y -1..1\nstep 1: draw c',
+                "ax is not declared; declare it before this line",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(r*cos(2*pi*t), r*sin(2*pi*t))" on ax\nr = dial 0.5 range 0.1..1\nstep 1: draw c',
+                "r is not a number dial, an iterate or a constant; its parameters are t; declare it before this line",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax\nstep 1: draw loop',
+                "loop is not declared; declare it before the steps",
+            ),
+            (
+                'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax label "radius {x}"\nstep 1: draw c',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

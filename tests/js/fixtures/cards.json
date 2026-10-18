@@ -42,6 +42,9 @@
   "number_line": {
    "attach": null
   },
+  "parametric_curve": {
+   "attach": null
+  },
   "pipeline": {
    "attach": null
   },
@@ -94,7 +97,8 @@
     "pipeline",
     "brace",
     "array",
-    "scatter"
+    "scatter",
+    "parametric_curve"
    ],
    "extra": "none"
   },
@@ -132,7 +136,8 @@
     "pipeline",
     "brace",
     "array",
-    "scatter"
+    "scatter",
+    "parametric_curve"
    ],
    "extra": "none"
   },

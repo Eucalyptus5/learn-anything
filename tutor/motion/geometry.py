@@ -35,6 +35,7 @@ _ATTACH = {
     "vector": "on",
     "brace": "between",
     "scatter": "on",
+    "parametric_curve": "on",
 }
 # The atomic group keeps a number whole, so 12x or 1.28x never states 1 or 1.2.
 _STATED = re.compile(r"(?<![\w^{.\u2212-])[-\u2212]?(?>\d+(?:\.\d+)?)(?![^\W\d])")

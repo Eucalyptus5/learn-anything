@@ -1,3 +1,4 @@
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -1049,3 +1050,95 @@ def test_a_scatter_item_takes_the_shape_its_host_reads() -> None:
     assert drafted("nl = number_line x 0..9\nd = scatter on nl items [3, cat]\nstep 1: draw d") == [
         ("setting_type", "on a number line each item is one number")
     ]
+
+
+def test_parametric_curve_stays_within_the_work_caps() -> None:
+    caps = THEME.caps
+
+    def text(dials: str, value: str, y: str = "-2..2") -> str:
+        declared = "".join(f"{name} = dial 1 range 0..1\n" for name in dials)
+        return f'ax = axes x -2..2 y {y}\n{declared}c = parametric_curve "{value}" on ax\nstep 1: draw c'
+
+    def pair(dials: str, factors: int, second: str) -> str:
+        named = [*dials, *["1"] * (factors - len(dials) - 1), "t"]
+        groups = ["*".join(named[i : i + 8]) for i in range(0, factors, 8)]
+        return f"({'*'.join(f'({group})' for group in groups)}, {second})"
+
+    full, past = pair("uvw", 79, "-t"), pair("uvw", 80, "t")
+    assert size(parse_expr(full)) == caps.expr_nodes
+    assert size(parse_expr(past)) == caps.expr_nodes + 1
+    assert drafted(text("uvw", full)) == []
+    assert drafted(text("uvw", full, "1..2")) == [
+        ("outside", "c's curve leaves ax at t = 0, whose x runs -2..2 and y 1..2 at u = 0")
+    ]
+    assert [code for code, _ in drafted(text("uvw", past, "1..2"))] == ["over_cap"]
+    assert (
+        12 * caps.curve_samples * caps.expr_nodes
+        > caps.work
+        >= 9 * caps.curve_samples * caps.expr_nodes
+    )
+    message = (
+        f"c's curve is sampled {caps.curve_samples} times at each of 12 dial settings, "
+        f"{caps.expr_nodes} terms each; the work cap is {caps.work}"
+    )
+    assert drafted(text("uvwk", pair("uvwk", 79, "-t"), "1..2")) == [("over_cap", message)]
+
+
+def test_a_parametric_curve_value_is_a_pair_of_expressions_in_t() -> None:
+    def text(value: str) -> str:
+        return f'ax = axes x -2..2 y -2..2\nc = parametric_curve "{value}" on ax\nstep 1: draw c'
+
+    assert drafted(text("(t, 2*t - 1)")) == []
+    pair = 'c\'s value takes a pair such as "(cos(2*pi*t), sin(2*pi*t))"'
+    for value in ["t", "sin(t) + 1", "(t, t, t)", "1"]:
+        assert drafted(text(value)) == [("setting_type", pair)], value
+
+
+def test_a_parametric_curve_range_runs_from_its_low_up_to_its_high() -> None:
+    def text(span: str) -> str:
+        return (
+            'ax = axes x -2..2 y -2..2\nc = parametric_curve "(t, 0)" on ax '
+            f"range {span}\nstep 1: draw c"
+        )
+
+    assert drafted(text("-1..1")) == []
+    for span in ["0.5..0.5", "0.2..-0.4"]:
+        message = f"c's range {span} needs its low below its high"
+        assert drafted(text(span)) == [("setting_type", message)]
+
+
+def test_a_parametric_curve_names_the_first_t_outside_its_axes_and_the_dial_that_moved_it() -> None:
+    last = THEME.caps.curve_samples - 1
+    whose = "whose x runs 0..1 and y 0..1"
+
+    def text(value: str, extra: str = "") -> str:
+        curve = f'c = parametric_curve "{value}" on ax'
+        return f"ax = axes x 0..1 y 0..1\n{extra}{curve}\nstep 1: draw c"
+
+    def leaves(t: float, where: str = "") -> list[tuple[str, str]]:
+        return [("outside", f"c's curve leaves ax at t = {t:g}, {whose}{where}")]
+
+    assert drafted(text("(t, t)")) == []
+    assert drafted(text("(t, 1 - t)")) == []
+    assert drafted(text("(t, t)", "t = dial 3 range 2..5\n")) == []
+    assert drafted(text("(t + 0.1, t)")) == leaves((1 + math.floor(0.9 * last)) / last)
+    assert drafted(text("(t, t)").replace("on ax", "on ax range -0.5..0.5")) == leaves(-0.5)
+    turned = text("(k*t, t)", "k = dial 1 range 0.5..2\n")
+    assert drafted(turned) == leaves((1 + math.floor(0.5 * last)) / last, " at k = 2")
+
+
+def test_a_parametric_curve_that_breaks_inside_its_range_warns_as_a_plot_does() -> None:
+    def text(value: str, extra: str = "") -> str:
+        curve = f'c = parametric_curve "{value}" on ax'
+        return f"ax = axes x -1..1 y -1..1\n{extra}{curve}\nstep 1: draw c"
+
+    broken = "the curve breaks inside its range"
+    for script, where in [
+        (text("(sqrt(t - 0.5), 0)"), ""),
+        (text("(sqrt(t - r), 0)", "r = dial 0 range 0..1\n"), " at r = 0.5"),
+    ]:
+        scene, problems = compiled(script, DRAFTS)
+        assert scene is not None
+        assert [(p.severity, p.code, p.message) for p in problems] == [
+            ("warning", "plot_domain", f"c leaves its domain at t = 0{where}; {broken}")
+        ]

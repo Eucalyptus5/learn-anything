@@ -9,6 +9,7 @@ const SUBJECT = {
   vector: "on",
   brace: "between",
   scatter: "on",
+  parametric_curve: "on",
 };
 const UNPLACED = new Set(["iterate", "dial"]);
 const FAILED_MAX = 200;

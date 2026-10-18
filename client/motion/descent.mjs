@@ -9,6 +9,7 @@ const DIGITS = 3;
 const CURVE_POINTS = 64;
 const TANGENT = 0.35;
 const LINE_ASPECT = 6;
+const WHOLE = { low: 0, high: 1 };
 
 function empty(extra = {}) {
   return { records: [], positions: {}, labels: [], dials: {}, ...extra };
@@ -213,6 +214,34 @@ const plot = {
     const curve = resampled(drawn.flat());
     const curves = curve.length >= 2 ? { [object.name]: curve } : {};
     return empty({ records, positions: { curves } });
+  },
+};
+
+// Unlike a plot, the curve is never clipped: the check refuses a sample outside its axes.
+const parametric_curve = {
+  attach: null,
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw(object, ctx) {
+    const { value, on, range } = object.settings;
+    const frame = ctx.positions.axes[on.name];
+    const { low, high } = range ?? WHOLE;
+    const samples = ctx.theme.caps.curve_samples;
+    const points = [];
+    for (let i = 0; i < samples; i += 1) {
+      const t = low + ((high - low) * i) / (samples - 1);
+      const at = pair(value.tree, { ...ctx.env, t }, ctx);
+      if (at === null) return failed(object);
+      points.push(stage(frame, at));
+    }
+    return empty({
+      records: [
+        {
+          id: `${object.name}:curve`,
+          record: stroke(points, "regular", role(object, "primary")),
+        },
+      ],
+      positions: { curves: { [object.name]: resampled(points) } },
+    });
   },
 };
 
@@ -457,6 +486,7 @@ export const DESCENT = {
   axes,
   number_line,
   plot,
+  parametric_curve,
   point,
   tangent,
   vector,

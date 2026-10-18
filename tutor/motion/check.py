@@ -759,6 +759,22 @@ def _scatter(
     ]
 
 
+def _parametric(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    tree = checked["value"].tree
+    problems = []
+    if not (isinstance(tree, Tuple) and len(tree.items) == 2):
+        message = f'{name}\'s value takes a pair such as "(cos(2*pi*t), sin(2*pi*t))"'
+        problems.append(_problem("setting_type", *place, message, example))
+    span = checked.get("range")
+    if isinstance(span, Span) and span.low >= span.high:
+        message = f"{name}'s range {span.low:g}..{span.high:g} needs its low below its high"
+        problems.append(_problem("setting_type", *place, message, example))
+    return problems
+
+
 def _axes_name(name: str, known: _Known) -> str | None:
     seen = known.objects.get(name)
     while seen is not None and seen.kind != "axes":
@@ -907,6 +923,8 @@ def _placement(
         return _bars(declaration, checked, card.example)
     if declaration.kind == "scatter":
         return _scatter(declaration, checked, known, card.example)
+    if declaration.kind == "parametric_curve":
+        return _parametric(declaration, checked, card.example)
     if declaration.kind == "brace":
         return _brace(declaration, card, checked, known)
     if declaration.kind == "array":
@@ -1111,18 +1129,20 @@ def _within(axes: SceneObject) -> Callable[[float | list[float]], bool]:
     return fits
 
 
-def _outside(name: str, axes: SceneObject, where: str) -> str:
+def _runs(axes: SceneObject) -> str:
     x, y = axes.settings["x"], axes.settings["y"]
-    return (
-        f"{name}'s at puts it outside {axes.name}, whose x runs "
-        f"{x.low:g}..{x.high:g} and y {y.low:g}..{y.high:g}{where}"
-    )
+    return f"whose x runs {x.low:g}..{x.high:g} and y {y.low:g}..{y.high:g}"
+
+
+def _outside(name: str, axes: SceneObject, where: str) -> str:
+    return f"{name}'s at puts it outside {axes.name}, {_runs(axes)}{where}"
 
 
 def _bounds(known: _Known) -> list[Problem]:
     caps = known.theme.caps
     problems = []
     iterates = [o for o in known.objects.values() if o.kind == "iterate"]
+    costs: dict[str, float] = {}
     for scene_object in iterates:
         line, column = known.places[scene_object.name]
         count = scene_object.settings["count"]
@@ -1133,6 +1153,7 @@ def _bounds(known: _Known) -> list[Problem]:
         else:
             top = count.value
             message = f"{scene_object.name} counts {top:g} values"
+        costs[scene_object.name] = size(following.tree) * top
         if top > caps.iterate_count:
             message += f"; an iterate counts at most {caps.iterate_count}"
             problems.append(_problem("over_cap", line, column, message, _example(known, "iterate")))
@@ -1220,6 +1241,45 @@ def _bounds(known: _Known) -> list[Problem]:
                 example = _example(known, scene_object.kind)
                 problems.append(_problem("plot_domain", line, column, message, example, "warning"))
                 break
+    for scene_object in known.objects.values():
+        if scene_object.kind != "parametric_curve":
+            continue
+        name, tree = scene_object.name, scene_object.settings["value"].tree
+        axes = known.objects[scene_object.settings["on"].name]
+        span = scene_object.settings.get("range", Span(low=0.0, high=1.0))
+        line, column = known.places[name]
+        example = _example(known, scene_object.kind)
+        read, needed = reach(tree)
+        read.discard("t")
+        sequences = [n for n in order if n in needed]
+        samples, settings = caps.curve_samples, 3 * len(read) or 1
+        terms = size(tree) + sum(costs[inner] for inner in needed)
+        if samples * settings * terms > caps.work:
+            message = (
+                f"{name}'s curve is sampled {samples} times at each of {settings} dial settings, "
+                f"{terms:g} terms each; the work cap is {caps.work}"
+            )
+            problems.append(_problem("over_cap", line, column, message, example))
+            continue
+        broken = False
+        for i in range(samples):
+            t = span.low + (span.high - span.low) * i / (samples - 1)
+            failure = _probe(tree, sequences, read, {**base, "t": t}, known, _within(axes))
+            if failure is None:
+                continue
+            kind, dial, level = failure
+            where = f" at {dial} = {level:g}" if dial else ""
+            if kind == "outside":
+                message = f"{name}'s curve leaves {axes.name} at t = {t:g}, {_runs(axes)}{where}"
+                problems.append(_problem("outside", line, column, message, example))
+                break
+            if not broken:
+                message = (
+                    f"{name} {_EVAL_WORDS[kind]} at t = {t:g}{where}; "
+                    "the curve breaks inside its range"
+                )
+                problems.append(_problem("plot_domain", line, column, message, example, "warning"))
+                broken = True
     return problems
 
 
