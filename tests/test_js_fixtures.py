@@ -237,6 +237,7 @@ step 3: write m then pulse m
     "plane": 'pl = plane x 0..4 y 0..3 label "a 4 by 3 rectangle"\narea = math "\\text{area} = 4 \\times 3 = 12" below pl\nstep 1: draw pl\nstep 2: write area then highlight pl',
     "matrix_grid": 'board side\nP = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nxnew = matrix_grid items [[2], [1]] label "new coordinates" beside P\nm = math "x_{\\text{old}} = P x_{\\text{new}} = \\begin{pmatrix} 3 \\\\ 1 \\end{pmatrix}" in side\nstep 1: draw P\nstep 2: draw xnew\nstep 3: write m then highlight P',
     "histogram": 'means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] range 0..400 label "1000 resample means"\nmid = math "\\bar{x} \\approx 6.2" below means\nstep 1: draw means\nstep 2: write mid then highlight means',
+    "matrix_on_space": 'ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2)\nd = math "\\text{det} \\begin{pmatrix} 3 & 1 \\\\ 1 & 2 \\end{pmatrix} = 3 \\cdot 2 - 1 \\cdot 1 = 5" below ax\nstep 1: draw ax\nstep 2: arrive m\nstep 3: map m\nstep 4: write d\n',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -342,6 +343,14 @@ EXPECTED: dict[str, dict[str, object]] = {
     "plane": {"spans": {"pl": [[0, 4], [0, 3]]}, "numbers": {"pl": 8}},
     "matrix_grid": {"grids": {"P": [2, 2], "xnew": [2, 1]}},
     "histogram": {"bins": {"means": [12, 74, 236, 348, 231, 86, 13]}},
+    "matrix_on_space": {
+        "ends": {
+            "m_i_hat": [[0, 0], [1, 0]],
+            "m_j_hat": [[0, 0], [0, 1]],
+            "m_col1": [[0, 0], [3, 1]],
+            "m_col2": [[0, 0], [1, 2]],
+        }
+    },
 }
 
 

@@ -1540,6 +1540,107 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "matrix_on_space": Grown(
+        role="pattern",
+        examples=(
+            'ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2)\nd = math "\\text{det} \\begin{pmatrix} 3 & 1 \\\\ 1 & 2 \\end{pmatrix} = 3 \\cdot 2 - 1 \\cdot 1 = 5" below ax\nstep 1: draw ax\nstep 2: arrive m\nstep 3: map m\nstep 4: write d\n',
+            "ax = axes x -3..3 y -2..2\nuse pattern matrix_on_space as m with space ax, first (-3, -2), second (3, -2)\nstep 1: draw ax; arrive m then map m\n",
+            "ax = axes x -3..3 y -2..2\nuse pattern matrix_on_space as m with space ax, first (3, 2), second (-3, 2)\nstep 1: draw ax; arrive m then map m\n",
+            "ax = axes x -2..2 y -2..2\nuse pattern matrix_on_space as swap with space ax, first (0, 1), second (1, 0)\nstep 1: draw ax; arrive swap\nstep 2: map swap then highlight swap_col1\n",
+        ),
+        broken=(
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1)\nstep 1: draw ax; arrive m then map m\n",
+                "pattern matrix_on_space needs the slot second",
+            ),
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with first (3, 1), second (1, 2)\nstep 1: draw ax; arrive m then map m\n",
+                "pattern matrix_on_space needs the slot space",
+            ),
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2), third (1, 1)\nstep 1: draw ax; arrive m then map m\n",
+                "third is not a slot of matrix_on_space; its slots are space, first, second",
+            ),
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first 3, second (1, 2)\nstep 1: draw ax; arrive m then map m\n",
+                "the slot first takes a tuple such as (a, b)",
+            ),
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1), second [1, 2]\nstep 1: draw ax; arrive m then map m\n",
+                "the slot second takes a tuple such as (a, b)",
+            ),
+            (
+                'ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space "ax", first (3, 1), second (1, 2)\nstep 1: draw ax; arrive m then map m\n',
+                "the slot space takes a name",
+            ),
+            (
+                'ax = axes x -1..4 y -1..4\nf = plot "x" on ax\nuse pattern matrix_on_space as m with space f, first (3, 1), second (1, 2)\nstep 1: draw ax; arrive m then map m\n',
+                "on takes a axes; f is of kind plot",
+            ),
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (5, 1), second (1, 2)\nstep 1: draw ax; arrive m then map m\n",
+                "m_col1's tip (5, 1) lies outside ax",
+            ),
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 5), second (1, 2)\nstep 1: draw ax; arrive m then map m\n",
+                "m_col1's tip (3, 5) lies outside ax",
+            ),
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1), second (-2, 2)\nstep 1: draw ax; arrive m then map m\n",
+                "m_col2's tip (-2, 2) lies outside ax",
+            ),
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1), second (1, -2)\nstep 1: draw ax; arrive m then map m\n",
+                "m_col2's tip (1, -2) lies outside ax",
+            ),
+            (
+                "ax = axes x -1..0.5 y -1..4\nuse pattern matrix_on_space as m with space ax, first (0.5, 1), second (0, 2)\nstep 1: draw ax; arrive m then map m\n",
+                "m_i_hat's tip (1, 0) lies outside ax",
+            ),
+            (
+                "ax = axes x -1..4 y -1..0.5\nuse pattern matrix_on_space as m with space ax, first (3, 0.5), second (2, 0)\nstep 1: draw ax; arrive m then map m\n",
+                "m_j_hat's tip (0, 1) lies outside ax",
+            ),
+            (
+                "ax = axes x 0.5..4 y 0.5..4\nuse pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2)\nstep 1: draw ax; arrive m then map m\n",
+                "m_i_hat's tail (0, 0) lies outside ax",
+            ),
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (0, 0), second (1, 2)\nstep 1: draw ax; arrive m then map m\n",
+                "m_col1 has no length; its tip and tail are both (0, 0)",
+            ),
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1, 0), second (1, 2)\nstep 1: draw ax; arrive m then map m\n",
+                "to takes two numbers such as (3, 1)",
+            ),
+            (
+                "use pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2)\nax = axes x -1..4 y -1..4\nstep 1: draw ax; arrive m then map m\n",
+                "ax is not declared; declare it before this line",
+            ),
+            (
+                'ax = axes x -1..4 y -1..4\nm_col1 = math "x"\nuse pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2)\nstep 1: draw ax; arrive m then map m\n',
+                "m_col1, which use pattern matrix_on_space as m creates, is already a name",
+            ),
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as a_very_long_instance_name_x with space ax, first (3, 1), second (1, 2)\nstep 1: draw ax; arrive a_very_long_instance_name_x\n",
+                "is over 32 characters; choose a shorter instance name",
+            ),
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2)\nstep 1: draw ax; arrive m then apply m\n",
+                "there is no motion apply",
+            ),
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2)\nstep 1: draw ax; arrive m then pop m_col1\n",
+                "pop applies to point; m_col1 is of kind vector",
+            ),
+            (
+                "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2)\nstep 1: draw ax; arrive m then map m; highlight m_col1; highlight m_col2\n",
+                "keep 1 highlighted or accent object at a time",
+            ),
+        ),
+        extends=None,
+        applies=(),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

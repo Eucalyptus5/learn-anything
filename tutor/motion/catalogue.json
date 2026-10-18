@@ -2178,6 +2178,43 @@
       "card": "stocks_and_flows: a container with an inflow and an outflow, and a time dial that runs its level forward.\n\nSlots:\n- capacity (number, required): the most the container holds.\n- start (number, required): the level at time 0.\n- inflow (number, required): the amount in per unit of time.\n- outflow (number, required): the amount out per unit of time.\nChoose numbers that keep the level between 0 and capacity for times 0 to 10.\n\nUsed as w, it creates w_t (the live time dial, 0 to 10), w_jar (captioned with its level and capacity), w_fill and w_drain. The tutor can turn w_t while speaking.\n\nBeats: arrive w draws the container and both flows; run w walks time forward, best with over clause.",
       "example": "use pattern stocks_and_flows as w with capacity 60, start 24, inflow 8, outflow 6",
       "approved": true
+    },
+    "matrix_on_space": {
+      "name": "matrix_on_space",
+      "summary": "a 2x2 matrix acting on a pair of axes: the basis directions, then their images",
+      "slots": [
+        {
+          "key": "space",
+          "type": "ref",
+          "kinds": [
+            "axes"
+          ],
+          "required": true
+        },
+        {
+          "key": "first",
+          "type": "tuple",
+          "required": true
+        },
+        {
+          "key": "second",
+          "type": "tuple",
+          "required": true
+        }
+      ],
+      "lines": [
+        "i_hat = vector on space to (1, 0) label \"(1, 0)\" color muted",
+        "j_hat = vector on space to (0, 1) label \"(0, 1)\" color muted",
+        "col1 = vector on space to first label \"image of (1, 0)\" color primary",
+        "col2 = vector on space to second label \"image of (0, 1)\" color primary"
+      ],
+      "beats": {
+        "arrive": "draw i_hat; draw j_hat",
+        "map": "draw col1; draw col2"
+      },
+      "card": "matrix_on_space: a 2x2 matrix acting on the plane, shown by where it sends the two basis directions. The images of (1, 0) and (0, 1) are the matrix's columns, and every other input follows from them.\n\nSlots:\n- space (ref to axes, required): the axes the map acts on; their ranges hold the origin, (1, 0), (0, 1) and both columns.\n- first (tuple, required): the first column, where (1, 0) lands, such as (3, 1).\n- second (tuple, required): the second column, where (0, 1) lands, such as (1, 2).\nNeither column is (0, 0).\n\nUsed as m, it creates m_i_hat and m_j_hat (the basis arrows, muted, labelled (1, 0) and (0, 1)), m_col1 and m_col2 (the columns, primary, labelled image of (1, 0) and image of (0, 1)). Steps may name these; a determinant or the matrix itself goes in a math block of the scene's own.\n\nBeats: arrive m draws the two basis arrows; map m draws the two columns where the basis arrows land.",
+      "example": "use pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2)",
+      "approved": false
     }
   }
 }
