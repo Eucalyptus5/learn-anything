@@ -710,6 +710,115 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=(),
     ),
+    "scatter": Grown(
+        role="block",
+        examples=(
+            'ax = axes x 0..4 y 0..6 label "y against x"\ndata = scatter on ax items [(1, 2), (2, 3.2), (3, 5), (4, 4.3)] label "data"\nfit = plot "1.4 + 0.9*x" on ax label "fit"\nstep 1: draw ax\nstep 2: draw data\nstep 3: draw fit then highlight data',
+            'ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(0, 0)] label "one sample"\nstep 1: draw ax\nstep 2: draw data',
+            'ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(0, 0), (0, 6), (4, 0), (4, 6), (0.25, 2.125), (0.25, 1.125), (0.5, 2.35), (0.5, 1.35), (0.75, 2.575), (0.75, 1.575), (1, 2.8), (1, 1.8), (1.25, 3.025), (1.25, 2.025), (1.5, 3.25), (1.5, 2.25), (1.75, 3.475), (1.75, 2.475), (2, 3.7), (2, 2.7), (2.25, 3.925), (2.25, 2.925), (2.5, 4.15), (2.5, 3.15), (2.75, 4.375), (2.75, 3.375), (3, 4.6), (3, 3.6), (3.25, 4.825), (3.25, 3.825), (3.5, 5.05), (3.5, 4.05)] label "noisy data" color accent\nstep 1: draw ax\nstep 2: draw data then highlight data',
+            'nl = number_line x 0..12 label "wait minutes"\nsample = scatter on nl items [0, 5, 5, 5, 5, 5, 5, 12] label "eight waits" color highlight\nstep 1: draw nl\nstep 2: draw sample',
+        ),
+        broken=(
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter on ax items []\nstep 1: draw ax\nstep 2: draw data",
+                "holds no dots",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(0, 0), (0, 6), (4, 0), (4, 6), (0.25, 2.125), (0.25, 1.125), (0.5, 2.35), (0.5, 1.35), (0.75, 2.575), (0.75, 1.575), (1, 2.8), (1, 1.8), (1.25, 3.025), (1.25, 2.025), (1.5, 3.25), (1.5, 2.25), (1.75, 3.475), (1.75, 2.475), (2, 3.7), (2, 2.7), (2.25, 3.925), (2.25, 2.925), (2.5, 4.15), (2.5, 3.15), (2.75, 4.375), (2.75, 3.375), (3, 4.6), (3, 3.6), (3.25, 4.825), (3.25, 3.825), (3.5, 5.05), (3.5, 4.05), (2, 2)]\nstep 1: draw ax\nstep 2: draw data",
+                "items holds 33 items; at most 32",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [1, 2, 3]\nstep 1: draw ax\nstep 2: draw data",
+                "on axes each item is a pair of numbers such as (1, 2)",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2, 3)]\nstep 1: draw ax\nstep 2: draw data",
+                "on axes each item is a pair of numbers such as (1, 2)",
+            ),
+            (
+                "nl = number_line x 0..12\nsample = scatter on nl items [(1, 2), (3, 4)]\nstep 1: draw nl\nstep 2: draw sample",
+                "on a number line each item is one number",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(4.5, 1)]\nstep 1: draw ax\nstep 2: draw data",
+                "data's dot (4.5, 1) lies outside ax",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(-0.5, 1)]\nstep 1: draw ax\nstep 2: draw data",
+                "data's dot (-0.5, 1) lies outside ax",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 6.5)]\nstep 1: draw ax\nstep 2: draw data",
+                "data's dot (1, 6.5) lies outside ax",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, -0.5)]\nstep 1: draw ax\nstep 2: draw data",
+                "data's dot (1, -0.5) lies outside ax",
+            ),
+            (
+                "nl = number_line x 0..12\nsample = scatter on nl items [3, 12.5]\nstep 1: draw nl\nstep 2: draw sample",
+                "sample's dot 12.5 lies outside nl",
+            ),
+            (
+                "nl = number_line x 0..12\nsample = scatter on nl items [-0.5, 3]\nstep 1: draw nl\nstep 2: draw sample",
+                "sample's dot -0.5 lies outside nl",
+            ),
+            (
+                "nl = number_line x 0..12\nsample = scatter on nl items [5, 5, 5, 5, 5, 5, 5]\nstep 1: draw nl\nstep 2: draw sample",
+                "sample stacks 7 dots at 5 on nl; at most 6",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2), (3, 4), (1, 2)]\nstep 1: draw ax\nstep 2: draw data",
+                "data puts two dots at (1, 2)",
+            ),
+            (
+                'ax = axes x 0..4 y 0..6\nf = plot "x/2" on ax\ndata = scatter on f items [(1, 2)]\nstep 1: draw ax\nstep 2: draw data',
+                "on takes a axes or number_line; f is of kind plot",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter of ax items [(1, 2)]\nstep 1: draw ax\nstep 2: draw data",
+                "of is not a setting of scatter",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\nnl = number_line x 0..12\ndata = scatter between (ax, nl) items [(1, 2)]\nstep 1: draw ax\nstep 2: draw data",
+                "between is not a setting of scatter",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2)] in stage\nstep 1: draw ax\nstep 2: draw data",
+                "in is not a setting of scatter",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter items [(1, 2)]\nstep 1: draw ax\nstep 2: draw data",
+                "scatter needs the setting on",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter on ax\nstep 1: draw ax\nstep 2: draw data",
+                "scatter needs the setting items",
+            ),
+            (
+                "data = scatter on ax items [(1, 2)]\nax = axes x 0..4 y 0..6\nstep 1: draw ax\nstep 2: draw data",
+                "ax is not declared; declare it before this line",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2)]\nstep 1: draw ax\nstep 2: draw cloud",
+                "cloud is not declared; declare it before the steps",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2)]\nstep 1: draw ax\nstep 2: draw data; pop data",
+                "pop applies to point; data is of kind scatter",
+            ),
+            (
+                "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2)]\nstep 1: draw ax\nstep 2: draw data then visit data, a",
+                "visit applies to graph, pipeline; data is of kind scatter",
+            ),
+            (
+                'ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2)] label "mean {mean}"\nstep 1: draw ax\nstep 2: draw data',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

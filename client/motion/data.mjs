@@ -1,13 +1,19 @@
 import { glyphRecords } from "./glyphs.mjs";
+import { radius } from "./primitives.mjs";
 
 const EM = 1000;
 const ASPECT = 16 / 10;
 const DIGITS = 3;
 const BAR = 0.6;
 const FILL = 0.35;
+const DOT = "thin";
 
 function failed(object) {
   return { error: `${object.name} could not be drawn` };
+}
+
+function stage({ origin, scale }, [x, y]) {
+  return [origin[0] + scale[0] * x, origin[1] - scale[1] * y];
 }
 
 function stroke(points, width, role) {
@@ -136,4 +142,44 @@ const bars = {
   },
 };
 
-export const DATA = { bars };
+// Every dot is drawn at every drawn value, those not yet shown at zero opacity, so the box the
+// cloud reports holds still while draw brings them in by x; a highlight recolours each dot,
+// since dressed() lights only strokes.
+const scatter = {
+  attach: "on",
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw(object, ctx) {
+    const { name, settings } = object;
+    const frame = ctx.positions.axes[settings.on.name];
+    const pitch = 2 * radius(DOT, ctx.theme);
+    const stacks = new Map();
+    const dots = settings.items.items.map((item, n) => {
+      if (item.kind === "tuple") {
+        const at = item.items.map((each) => each.value);
+        return { n, x: at[0], at: stage(frame, at) };
+      }
+      const height = stacks.get(item.value) ?? 0;
+      stacks.set(item.value, height + 1);
+      const [x, y] = stage(frame, [item.value, 0]);
+      return { n, x: item.value, at: [x, y - height * pitch] };
+    });
+    const drawn = ctx.values[`${name}.drawn`] ?? 1;
+    const highlight = ctx.values[`${name}.highlight`] ?? 0;
+    const shown = Math.ceil(drawn * dots.length - 1e-9);
+    const role = Object.hasOwn(settings, "color") ? settings.color.name : "accent";
+    const records = [];
+    [...dots]
+      .sort((a, b) => a.x - b.x || a.n - b.n)
+      .forEach(({ n, at }, order) => {
+        const dot = { kind: "dot", at, size: DOT, role, opacity: order < shown ? 1 : 0 };
+        records.push({ id: `${name}:dot:${n}`, record: dot });
+        if (highlight > 0) {
+          const lit = { ...dot, role: "highlight", opacity: dot.opacity * highlight };
+          records.push({ id: `${name}:lit:${n}`, record: lit });
+        }
+      });
+    return { records, positions: {}, labels: [], dials: {} };
+  },
+};
+
+export const DATA = { bars, scatter };

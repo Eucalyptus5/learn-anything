@@ -988,3 +988,58 @@ def test_a_code_panel_takes_the_code_region_or_else_the_board_s_last() -> None:
         drawn = compile_drawing(tag.declaration, state, live_code(), THEME, Binder())
         assert isinstance(drawn, SceneObject), drawn
         assert drawn.region == region
+
+
+def test_scatter_stays_within_the_work_caps() -> None:
+    cap = THEME.caps.list_length
+
+    def on_axes(pairs: list[str]) -> str:
+        return f"ax = axes x 0..{cap} y 0..1\nd = scatter on ax items [{', '.join(pairs)}]\nstep 1: draw d"
+
+    def on_line(numbers: list[str]) -> str:
+        return f"nl = number_line x 0..12\nd = scatter on nl items [{', '.join(numbers)}]\nstep 1: draw d"
+
+    assert drafted(on_axes([f"({n}, 1)" for n in range(cap)])) == []
+    assert drafted(on_axes(["(99, 99)"] * (cap + 1))) == [
+        ("over_cap", f"items holds {cap + 1} items; at most {cap}")
+    ]
+    assert drafted(on_line(["5"] * 6 + ["3"])) == []
+    assert drafted(on_line(["5", "3"] + ["5"] * 6)) == [
+        ("stacked", "d stacks 7 dots at 5 on nl; at most 6")
+    ]
+
+
+def test_a_scatter_names_each_dot_outside_its_host_with_the_host_s_ranges() -> None:
+    axes = drafted(
+        "ax = axes x 0..4 y 0..6\nd = scatter on ax items [(4.5, 1), (1, 1), (0, -0.5)]\n"
+        "step 1: draw d"
+    )
+    assert axes == [
+        ("outside", f"d's dot {dot} lies outside ax, whose ranges are x 0..4 and y 0..6")
+        for dot in ("(4.5, 1)", "(0, -0.5)")
+    ]
+    line = drafted("nl = number_line x -2..2\nd = scatter on nl items [-2, 2, 2.5]\nstep 1: draw d")
+    assert line == [("outside", "d's dot 2.5 lies outside nl, whose range is -2..2")]
+
+
+def test_a_scatter_on_axes_refuses_a_repeated_dot_but_not_a_shared_coordinate() -> None:
+    def text(items: str) -> str:
+        return f"ax = axes x 0..4 y 0..6\nd = scatter on ax items [{items}]\nstep 1: draw d"
+
+    assert drafted(text("(1, 2), (1, 3), (2, 2)")) == []
+    assert drafted(text("(1, 2), (3, 4), (1, 2.0), (3, 4), (1, 2)")) == [
+        ("duplicate_dot", "d puts two dots at (1, 2)"),
+        ("duplicate_dot", "d puts two dots at (3, 4)"),
+    ]
+
+
+def test_a_scatter_item_takes_the_shape_its_host_reads() -> None:
+    assert drafted(
+        "ax = axes x 0..4 y 0..6\nd = scatter on ax items [(1, 2), 3]\nstep 1: draw d"
+    ) == [("setting_type", "on axes each item is a pair of numbers such as (1, 2)")]
+    assert drafted(
+        "nl = number_line x 0..9\nd = scatter on nl items [3, (1, 2)]\nstep 1: draw d"
+    ) == [("setting_type", "on a number line each item is one number")]
+    assert drafted("nl = number_line x 0..9\nd = scatter on nl items [3, cat]\nstep 1: draw d") == [
+        ("setting_type", "on a number line each item is one number")
+    ]

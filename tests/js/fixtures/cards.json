@@ -57,6 +57,9 @@
   "queue": {
    "attach": null
   },
+  "scatter": {
+   "attach": "on"
+  },
   "table": {
    "attach": null
   },
@@ -90,7 +93,8 @@
     "table",
     "pipeline",
     "brace",
-    "array"
+    "array",
+    "scatter"
    ],
    "extra": "none"
   },
@@ -127,7 +131,8 @@
     "table",
     "pipeline",
     "brace",
-    "array"
+    "array",
+    "scatter"
    ],
    "extra": "none"
   },

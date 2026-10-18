@@ -8,6 +8,7 @@ const SUBJECT = {
   plot: "on",
   vector: "on",
   brace: "between",
+  scatter: "on",
 };
 const UNPLACED = new Set(["iterate", "dial"]);
 const FAILED_MAX = 200;

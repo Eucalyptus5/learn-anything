@@ -11,6 +11,7 @@ export const PREFERRED_SIDE = {
   math: "below",
   flow: "above",
   vector: "right",
+  scatter: "right",
 };
 
 // A graph's own caption is a title in the band its block reserves at the top of its box, centred
@@ -30,6 +31,7 @@ const ATTACH = {
   label: "on",
   vector: "on",
   brace: "between",
+  scatter: "on",
 };
 
 function printed(value) {

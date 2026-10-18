@@ -1,5 +1,6 @@
 import math
 import re
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from difflib import get_close_matches
@@ -120,6 +121,7 @@ _TABLE_ROWS = 12
 _TABLE_COLUMNS = 8
 _CELL_CHARS = 12
 _STAGES = (2, 6)
+_STACK = 6
 _EVAL_CODES = {
     "nonfinite": "not_finite",
     "domain": "domain",
@@ -699,6 +701,64 @@ def _bars(
     ]
 
 
+def _scatter(
+    declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    items = checked["items"].items
+    if not items:
+        message = f"{name} holds no dots; items lists 1 to {known.theme.caps.list_length}"
+        return [_problem("too_few", *place, message, example)]
+    host = known.objects.get(checked["on"].name)
+    if host is None:
+        return []
+    paired = host.kind == "axes"
+    dots: list[tuple[float, ...]] = []
+    for item in items:
+        if paired and isinstance(item, Seq) and item.kind == "tuple" and len(item.items) == 2:
+            numbers = tuple(each.value for each in item.items if isinstance(each, Number))
+        else:
+            numbers = (item.value,) if not paired and isinstance(item, Number) else ()
+        if len(numbers) != (2 if paired else 1):
+            message = "on axes each item is a pair of numbers such as (1, 2)"
+            if not paired:
+                message = "on a number line each item is one number"
+            return [_problem("setting_type", *place, message, example)]
+        dots.append(numbers)
+    x = host.settings["x"]
+    y = host.settings["y"] if paired else None
+    problems = []
+    for dot in dots:
+        if x.low <= dot[0] <= x.high and (y is None or y.low <= dot[1] <= y.high):
+            continue
+        if y is None:
+            ranges = f"range is {x.low:g}..{x.high:g}"
+        else:
+            ranges = f"ranges are x {x.low:g}..{x.high:g} and y {y.low:g}..{y.high:g}"
+        shown = f"{dot[0] + 0.0:g}" if y is None else _shown(*dot)
+        message = f"{name}'s dot {shown} lies outside {host.name}, whose {ranges}"
+        problems.append(_problem("outside", *place, message, example))
+    if problems:
+        return problems
+    counts = Counter(dots)
+    if paired:
+        return [
+            _problem("duplicate_dot", *place, f"{name} puts two dots at {_shown(*dot)}", example)
+            for dot, count in counts.items()
+            if count > 1
+        ]
+    return [
+        _problem(
+            "stacked",
+            *place,
+            f"{name} stacks {count} dots at {value + 0.0:g} on {host.name}; at most {_STACK}",
+            example,
+        )
+        for (value,), count in counts.items()
+        if count > _STACK
+    ]
+
+
 def _axes_name(name: str, known: _Known) -> str | None:
     seen = known.objects.get(name)
     while seen is not None and seen.kind != "axes":
@@ -845,6 +905,8 @@ def _placement(
         return _touching(declaration, checked, known, card.example)
     if declaration.kind == "bars":
         return _bars(declaration, checked, card.example)
+    if declaration.kind == "scatter":
+        return _scatter(declaration, checked, known, card.example)
     if declaration.kind == "brace":
         return _brace(declaration, card, checked, known)
     if declaration.kind == "array":

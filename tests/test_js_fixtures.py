@@ -229,6 +229,7 @@ step 3: write m then pulse m
     "pipeline": 'board side\nlink = pipeline nodes [sender, bottleneck, receiver] label "capacity 5 packets" in stage\nrule = math "\\text{in flight} \\leq 5" in side\nstep 1: draw link\nstep 2: visit link, sender then visit link, bottleneck\nstep 3: highlight link; write rule',
     "point_on": 'ax = axes x 0..1.6 y 0..0.2 label "loss against one weight"\np = point on ax at "(0.8, 0.04)" label "w2 = {x}, L = {y}" color accent\nstep 1: draw ax\nstep 2: pop p then pulse p',
     "code": 'board compare\ng = graph nodes [algebra, calculus, stats, physics, ml] edges [(algebra, calculus), (algebra, stats), (calculus, physics), (calculus, ml), (stats, ml)] label "prerequisites" in left\nq = queue items [algebra] label "ready to take" in right\norder = label "order so far: algebra, calculus, stats" on q\nstep 1: draw g; highlight g\nstep 2: draw q\nstep 3: dequeue q then visit g, algebra then enqueue q, calculus; enqueue q, stats\nstep 4: dequeue q then visit g, calculus then enqueue q, physics\nstep 5: dequeue q then visit g, stats then enqueue q, ml; write order\n',
+    "scatter": 'ax = axes x 0..4 y 0..6 label "y against x"\ndata = scatter on ax items [(1, 2), (2, 3.2), (3, 5), (4, 4.3)] label "data"\nfit = plot "1.4 + 0.9*x" on ax label "fit"\nstep 1: draw ax\nstep 2: draw data\nstep 3: draw fit then highlight data',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -311,6 +312,7 @@ EXPECTED: dict[str, dict[str, object]] = {
             ],
         },
     },
+    "scatter": {"dots": {"data": [[1, 2], [2, 3.2], [3, 5], [4, 4.3]]}},
 }
 
 
