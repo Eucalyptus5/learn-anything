@@ -1,5 +1,8 @@
 {
  "blocks": {
+  "area_under": {
+   "attach": "of"
+  },
   "array": {
    "attach": null
   },
@@ -98,7 +101,8 @@
     "brace",
     "array",
     "scatter",
-    "parametric_curve"
+    "parametric_curve",
+    "area_under"
    ],
    "extra": "none"
   },
@@ -137,7 +141,8 @@
     "brace",
     "array",
     "scatter",
-    "parametric_curve"
+    "parametric_curve",
+    "area_under"
    ],
    "extra": "none"
   },

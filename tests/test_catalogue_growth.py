@@ -950,6 +950,96 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "area_under": Grown(
+        role="block",
+        examples=(
+            'ax = axes x 0..4 y 0..4\nf = plot "x" on ax label "f(x) = x"\nt = dial 2 range 1..4 by 0.5\np = point on f at t label "x = {x}"\nA = area_under of f from 0 to t label "A = {area}"\nstep 1: draw ax; draw f\nstep 2: pop p then draw A\nstep 3: turn t to 3\n',
+            'ax = axes x -2..2 y -1..4\nf = plot "x^2" on ax label "f(x) = x^2"\nA = area_under of f from -2 to 2 label "area {area}" color primary\nstep 1: draw ax; draw f\nstep 2: draw A then highlight A\n',
+            'ax = axes x -3..1 y -3..1\nf = plot "x" on ax x -2.5..0.5 label "f(x) = x"\nA = area_under of f from -2.5 to 0.5 label "signed area {area}" color warning\nstep 1: draw ax; draw f\nstep 2: draw A\n',
+            'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nh = dial 0.5 range 0.1..1 by 0.1\nA = area_under of f from 0 to 2 label "A(2) = {area}"\nB = area_under of f from 2 to "2 + h" label "{area}" color accent\nstep 1: draw ax; draw f\nstep 2: draw A then draw B\nstep 3: turn h to 1\nstep 4: turn h to 0.1\n',
+            'ax = axes x -4..4 y 0..0.5\nf = plot "exp(-x^2 / 2) / sqrt(2 * pi)" on ax label "null density"\nL = area_under of f from -4 to -2 color warning\nR = area_under of f from 2 to 4 label "tail {area}" color warning\nstep 1: draw ax; draw f\nstep 2: draw L; draw R\n',
+        ),
+        broken=(
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nA = area_under of f from -0.5 to 2\nstep 1: draw ax; draw f; draw A\n',
+                "A's from -0.5 lies outside f, whose x runs 0..3",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nA = area_under of f from 0 to 3.5\nstep 1: draw ax; draw f; draw A\n',
+                "A's to 3.5 lies outside f, whose x runs 0..3",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax x 0..2\nA = area_under of f from 0 to 2.5\nstep 1: draw ax; draw f; draw A\n',
+                "A's to 2.5 lies outside f, whose x runs 0..2",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nh = dial 0.5 range 0.1..1.5 by 0.1\nA = area_under of f from 2 to "2 + h"\nstep 1: draw ax; draw f; draw A\n',
+                "A's to 3.5 lies outside f, whose x runs 0..3, at h = 1.5",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nA = area_under of f from 2 to 1\nstep 1: draw ax; draw f; draw A\n',
+                "A's from 2 is not left of its to 1",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nt = dial 2 range 0.5..3 by 0.5\nA = area_under of f from 1 to t\nstep 1: draw ax; draw f; draw A\n',
+                "A's from 1 is not left of its to 0.5 at t = 0.5",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nA = area_under of f from 1 to 1\nstep 1: draw ax; draw f; draw A\n',
+                "A has no width; its from and to are both 1",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nA = area_under of ax from 0 to 2\nstep 1: draw ax; draw f; draw A\n',
+                "of takes a plot; ax is of kind axes",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\np = point on f at 1\nA = area_under of p from 0 to 2\nstep 1: draw ax; draw f; draw A\n',
+                "of takes a plot; p is of kind point",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nA = area_under on f from 0 to 2\nstep 1: draw ax; draw f; draw A\n',
+                "on is not a setting of area_under",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\na = point on f at 0\nb = point on f at 2\nA = area_under between (a, b)\nstep 1: draw ax; draw f; draw A\n',
+                "between is not a setting of area_under",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nA = area_under from 0 to 2\nstep 1: draw ax; draw f; draw A\n',
+                "area_under needs the setting of",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nA = area_under of f from 0\nstep 1: draw ax; draw f; draw A\n',
+                "area_under needs the setting to",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nA = area_under of f to 2\nstep 1: draw ax; draw f; draw A\n',
+                "area_under needs the setting from",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nA = area_under of f from 0 to 2\nf = plot "x" on ax\nstep 1: draw ax; draw f; draw A\n',
+                "f is not declared; declare it before this line",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nA = area_under of f from 0 to t\nt = dial 2 range 1..3 by 0.5\nstep 1: draw ax; draw f; draw A\n',
+                "t is not a number dial, an iterate or a constant; declare it before this line",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nA = area_under of f from (0, 1) to 2\nstep 1: draw ax; draw f; draw A\n',
+                'from takes an expression in double quotes, such as "2*x", a number or a name',
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nA = area_under of f from 0 to 2 label "area {slope}"\nstep 1: draw ax; draw f; draw A\n',
+                "the label of A shows {slope}; in braces write area or a free dial's name",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nA = area_under of f from 0 to 2\nstep 1: draw ax; draw f; pop A\n',
+                "pop applies to point; A is of kind area_under",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

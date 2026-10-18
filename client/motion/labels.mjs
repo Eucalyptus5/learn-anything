@@ -13,6 +13,7 @@ export const PREFERRED_SIDE = {
   vector: "right",
   scatter: "right",
   parametric_curve: "above",
+  area_under: "above",
 };
 
 // A graph's own caption is a title in the band its block reserves at the top of its box, centred
@@ -34,6 +35,7 @@ const ATTACH = {
   brace: "between",
   scatter: "on",
   parametric_curve: "on",
+  area_under: "of",
 };
 
 function printed(value) {

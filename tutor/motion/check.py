@@ -535,6 +535,8 @@ def _readouts(kind: str | None, owner: str, settings: dict[str, CheckedValue]) -
         return {"level": owner, "capacity": owner}
     if kind == "brace":
         return {"length": owner}
+    if kind == "area_under":
+        return {"area": owner}
     return {}
 
 
@@ -1138,6 +1140,26 @@ def _outside(name: str, axes: SceneObject, where: str) -> str:
     return f"{name}'s at puts it outside {axes.name}, {_runs(axes)}{where}"
 
 
+def _spanned(span: Span, seen: list[float | list[float]]) -> Callable[[float | list[float]], bool]:
+    def fits(value: float | list[float]) -> bool:
+        seen.append(value)
+        low, high = value
+        return span.low <= low < high <= span.high
+
+    return fits
+
+
+def _region(name: str, plot: str, span: Span, value: list[float], where: str) -> tuple[str, str]:
+    low, high = value
+    for key, end in (("from", low), ("to", high)):
+        if not span.low <= end <= span.high:
+            runs = f"whose x runs {span.low:g}..{span.high:g}{',' if where else ''}{where}"
+            return "outside", f"{name}'s {key} {end:g} lies outside {plot}, {runs}"
+    if low == high:
+        return "no_length", f"{name} has no width; its from and to are both {low:g}{where}"
+    return "setting_type", f"{name}'s from {low:g} is not left of its to {high:g}{where}"
+
+
 def _bounds(known: _Known) -> list[Problem]:
     caps = known.theme.caps
     problems = []
@@ -1280,6 +1302,30 @@ def _bounds(known: _Known) -> list[Problem]:
                 )
                 problems.append(_problem("plot_domain", line, column, message, example, "warning"))
                 broken = True
+    for scene_object in known.objects.values():
+        if scene_object.kind != "area_under":
+            continue
+        name, settings = scene_object.name, scene_object.settings
+        plot = known.objects[settings["of"].name]
+        span = plot.settings.get("x")
+        if not isinstance(span, Span):
+            span = known.objects[plot.settings["on"].name].settings["x"]
+        pair = Tuple(items=[settings["from"].tree, settings["to"].tree])
+        read, needed = reach(pair)
+        seen: list[float | list[float]] = []
+        fits = _spanned(span, seen)
+        failure = _probe(pair, [n for n in order if n in needed], read, base, known, fits)
+        if failure is None:
+            continue
+        kind, dial, level = failure
+        where = f" at {dial} = {level:g}" if dial else ""
+        line, column = known.places[name]
+        example = _example(known, scene_object.kind)
+        if kind == "outside":
+            code, message = _region(name, plot.name, span, seen[-1], where)
+        else:
+            code, message = _EVAL_CODES[kind], f"{name}'s from or to {_EVAL_WORDS[kind]}{where}"
+        problems.append(_problem(code, line, column, message, example))
     return problems
 
 

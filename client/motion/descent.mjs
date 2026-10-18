@@ -10,6 +10,7 @@ const CURVE_POINTS = 64;
 const TANGENT = 0.35;
 const LINE_ASPECT = 6;
 const WHOLE = { low: 0, high: 1 };
+const FILL = 0.35;
 
 function empty(extra = {}) {
   return { records: [], positions: {}, labels: [], dials: {}, ...extra };
@@ -179,11 +180,11 @@ const number_line = {
   },
 };
 
-function resampled(points) {
-  if (points.length <= CURVE_POINTS) return points;
+function resampled(points, count = CURVE_POINTS) {
+  if (points.length <= count) return points;
   return Array.from(
-    { length: CURVE_POINTS },
-    (_, i) => points[Math.round((i * (points.length - 1)) / (CURVE_POINTS - 1))],
+    { length: count },
+    (_, i) => points[Math.round((i * (points.length - 1)) / (count - 1))],
   );
 }
 
@@ -325,6 +326,63 @@ const tangent = {
       ],
       positions: { segments: { [object.name]: ends } },
       dials: { [`${object.name}.slope`]: slope },
+    });
+  },
+};
+
+function under(plotted, from, to, ctx) {
+  const samples = ctx.theme.caps.curve_samples;
+  const points = [];
+  for (let i = 0; i < samples; i += 1) {
+    const x = from + ((to - from) * i) / (samples - 1);
+    const y = onCurve(plotted, x, ctx);
+    if (y === null) return null;
+    points.push([x, y]);
+  }
+  return points;
+}
+
+// The outline closes along y = 0, so the highlight runs round the whole region and the label's
+// box holds all of it; draw clips the fill at its drawn share of the way from from to to.
+const area_under = {
+  attach: "of",
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw(object, ctx) {
+    const plotted = ctx.objects.get(object.settings.of.name);
+    const on = plotted.settings.on.name;
+    const [from, to] = ["from", "to"].map((key) => number(object.settings[key].tree, ctx.env, ctx));
+    if (from === null || to === null) return failed(object);
+    const drawn = ctx.values[`${object.name}.drawn`] ?? 1;
+    const curve = under(plotted, from, to, ctx);
+    const swept = under(plotted, from, from + drawn * (to - from), ctx);
+    if (curve === null || swept === null) return failed(object);
+    let area = 0;
+    for (let i = 1; i < curve.length; i += 1) {
+      area += ((curve[i][0] - curve[i - 1][0]) * (curve[i][1] + curve[i - 1][1])) / 2;
+    }
+    const { x, y } = ctx.objects.get(on).settings;
+    const frame = ctx.positions.axes[on];
+    const cut = (value, { low, high }) => Math.min(Math.max(value, low), high);
+    const boxed = ([at, height]) => stage(frame, [cut(at, x), cut(height, y)]);
+    const foot = (at) => boxed([at, 0]);
+    const edge = curve.map(boxed);
+    const color = role(object, "accent");
+    const fill = [...swept.map(boxed), foot(swept.at(-1)[0]), foot(from)];
+    const feet = [foot(to), foot(from)];
+    const outline = [foot(from), ...resampled(edge, CURVE_POINTS - 1 - feet.length), ...feet];
+    return empty({
+      records: [
+        {
+          id: `${object.name}:fill`,
+          record: { kind: "fill", points: fill, role: color, opacity: FILL },
+        },
+        {
+          id: `${object.name}:edge`,
+          record: stroke([foot(from), ...edge, ...feet], "thin", color),
+        },
+      ],
+      positions: { curves: { [object.name]: outline } },
+      dials: { [`${object.name}.area`]: area },
     });
   },
 };
@@ -489,6 +547,7 @@ export const DESCENT = {
   parametric_curve,
   point,
   tangent,
+  area_under,
   vector,
   brace,
   label,

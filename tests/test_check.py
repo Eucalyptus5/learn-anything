@@ -1142,3 +1142,89 @@ def test_a_parametric_curve_that_breaks_inside_its_range_warns_as_a_plot_does() 
         assert [(p.severity, p.code, p.message) for p in problems] == [
             ("warning", "plot_domain", f"c leaves its domain at t = 0{where}; {broken}")
         ]
+
+
+def area(low: str, high: str, extra: str = "", plot: str = 'f = plot "x" on ax') -> str:
+    return (
+        f"ax = axes x 0..3 y 0..3\n{plot}\n{extra}A = area_under of f from {low} to {high}\n"
+        "step 1: draw ax; draw f; draw A"
+    )
+
+
+def test_area_under_stays_within_the_work_caps() -> None:
+    def bound(factors: int, wrap: str = "") -> str:
+        named = ["(u + 3)", "v", "w", *["1"] * (factors - 3)]
+        groups = ["*".join(named[i : i + 8]) for i in range(0, factors, 8)]
+        return f'"{wrap}({"*".join(f"({group})" for group in groups)})"'
+
+    dials = "".join(f"{name} = dial 1 range 0.5..1\n" for name in "uvw")
+    full, past = bound(79, "abs"), bound(80)
+    assert size(parse_expr(full.strip('"'))) == THEME.caps.expr_nodes
+    assert size(parse_expr(past.strip('"'))) == THEME.caps.expr_nodes + 1
+    assert drafted(area("0", full.replace("u + 3", "u + 2"), dials)) == []
+    assert drafted(area("0", full, dials)) == [
+        ("outside", "A's to 3.5 lies outside f, whose x runs 0..3, at u = 0.5")
+    ]
+    assert [code for code, _ in drafted(area("0", past, dials))] == ["over_cap"]
+
+
+def test_an_area_under_bound_lies_inside_its_plot_span_or_else_its_axes_range() -> None:
+    def outside(key: str, value: str, runs: str, where: str = "") -> list[tuple[str, str]]:
+        return [("outside", f"A's {key} {value} lies outside f, whose x runs {runs}{where}")]
+
+    assert drafted(area("0", "3")) == []
+    assert drafted(area("0.5", "1.5", plot='f = plot "x" on ax x 0.5..1.5')) == []
+    assert drafted(area("-0.5", "2")) == outside("from", "-0.5", "0..3")
+    assert drafted(area("0", "3.5")) == outside("to", "3.5", "0..3")
+    assert drafted(area("0", "2.5", plot='f = plot "x" on ax x 0..2')) == outside(
+        "to", "2.5", "0..2"
+    )
+    assert drafted(area("0.2", "1", plot='f = plot "x" on ax x 0.5..2')) == outside(
+        "from", "0.2", "0.5..2"
+    )
+    turned = area('"1 - h"', '"2 + h"', "h = dial 0.5 range 0.1..1.5\n")
+    assert drafted(turned) == outside("from", "-0.5", "0..3", ", at h = 1.5")
+
+
+def test_an_area_under_runs_rightward_from_its_from_to_its_to() -> None:
+    assert drafted(area("2", "1")) == [("setting_type", "A's from 2 is not left of its to 1")]
+    assert drafted(area("1", "t", "t = dial 2 range 0.5..3\n")) == [
+        ("setting_type", "A's from 1 is not left of its to 0.5 at t = 0.5")
+    ]
+
+
+def test_an_area_under_has_some_width() -> None:
+    assert drafted(area("1", "1")) == [("no_length", "A has no width; its from and to are both 1")]
+    assert drafted(area("1", "t", "t = dial 2 range 1..3\n")) == [
+        ("no_length", "A has no width; its from and to are both 1 at t = 1")
+    ]
+    assert drafted(area("t", "2", "t = dial 1 range 0..2\n")) == [
+        ("no_length", "A has no width; its from and to are both 2 at t = 2")
+    ]
+
+
+def test_an_area_under_bound_that_breaks_at_a_dial_start_is_named() -> None:
+    extra = "a = dial 0.3 range 0..1\nb = dial 2 range 2..3\n"
+    assert drafted(area('"1/(a - 0.3) - 1/(a - 0.3)"', "b", extra)) == [
+        ("domain", "A's from or to leaves its domain at b = 2")
+    ]
+
+
+def test_only_an_area_under_label_reads_its_area() -> None:
+    labelled = area("0", "2").replace("to 2", 'to 2 label "A = {area}"')
+    scene, problems = compiled(labelled, DRAFTS)
+    assert scene is not None, problems
+    text = next(o.settings["label"] for o in scene.objects if o.name == "A")
+    assert isinstance(text, LiveText)
+    assert text.parts == ["A = ", Readout(name="area", owner="A")]
+    tangent = f'{BASE}p = point on f at 1\nk = tangent of f at p label "{{area}}"\nstep 1: draw k'
+    assert drafted(tangent) == [
+        (
+            "label_slot",
+            "the label of k shows {area}; in braces write slope, x, y or a free dial's name",
+        )
+    ]
+    plot = 'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "{area}"\nstep 1: draw f'
+    assert drafted(plot) == [
+        ("label_slot", "the label of f shows {area}; in braces write a free dial's name")
+    ]
