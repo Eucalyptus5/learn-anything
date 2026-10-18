@@ -1727,7 +1727,7 @@ def _shared(motion: Motion, known: _Known, example: str) -> list[Problem]:
 
 
 def _motion(
-    motion: Motion, known: _Known, running: dict[str, DialValue]
+    motion: Motion, known: _Known, running: dict[str, DialValue], visited: set[tuple[str, str]]
 ) -> MotionPlan | list[Problem]:
     line, column = motion.line, motion.column
     catalogue = known.catalogue
@@ -1769,6 +1769,12 @@ def _motion(
             message = f"{targets[1].name} is not a node of {owner.name}; its nodes are "
             message += ", ".join(map(str, listed))
             return [_problem("unknown_name", line, column, message, example)]
+        if (owner.name, targets[1].name) in visited:
+            message = (
+                f"{targets[1].name} is already visited in {owner.name}; visit marks a node once"
+            )
+            return [_problem("wrong_target", line, column, message, example)]
+        visited.add((owner.name, targets[1].name))
     settings, problems = _fill(
         motion.settings, card.settings, verb, line, column, None, known, example
     )
@@ -1810,12 +1816,13 @@ def _steps(
     snapshots = [{name: _copied(value) for name, value in running.items()}]
     built = []
     problems: list[Problem] = []
+    visited: set[tuple[str, str]] = set()
     for step in lines:
         stages = []
         for stage in step.stages:
             plans = []
             for motion in stage:
-                result = _motion(motion, known, running)
+                result = _motion(motion, known, running, visited)
                 if isinstance(result, list):
                     problems += result
                 else:

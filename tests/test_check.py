@@ -164,6 +164,34 @@ def test_list_moves_never_change_a_dial_start_value() -> None:
     assert len({id(value) for value in lists}) == len(lists)
 
 
+GRAPH = "g = graph nodes [a, b, c] edges [(a, b), (b, c)]\nstep 1: draw g\n"
+
+
+def test_a_second_visit_to_one_node_is_refused() -> None:
+    [problem] = compiled(GRAPH + "step 2: visit g, a\nstep 3: visit g, a")[1]
+    assert (problem.code, problem.line) == ("wrong_target", 4)
+    assert problem.message == "a is already visited in g; visit marks a node once"
+
+
+def test_visits_to_distinct_nodes_pass() -> None:
+    assert compiled(GRAPH + "step 2: visit g, a\nstep 3: visit g, b")[1] == []
+
+
+def test_a_node_name_in_another_graph_is_a_fresh_visit() -> None:
+    text = (
+        "board compare\n"
+        "g = graph nodes [a, b, c] edges [(a, b), (b, c)] in left\n"
+        "h = graph nodes [a, b] edges [(a, b)] in right\n"
+        "step 1: draw g\n"
+        "step 2: draw h\n"
+        "step 3: visit g, a\n"
+        "step 4: visit h, a"
+    )
+    scene, problems = compiled(text)
+    assert scene is not None
+    assert problems == []
+
+
 BREAKS = [
     ('g = plt "x" on ax' + STEP, "unknown_kind", 3),
     ('g = plot "x" on ax range 0..1' + STEP, "unknown_setting", 3),
