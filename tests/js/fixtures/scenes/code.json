@@ -1,0 +1,803 @@
+{
+ "expected": {
+  "code": "c",
+  "glyphs": 140,
+  "region": "right",
+  "view": {
+   "first": null,
+   "label": "reference",
+   "lines": [
+    "ready = nodes with no edges in",
+    "while ready is not empty:",
+    "    n = take front of ready",
+    "    add n to order",
+    "    for each edge (n, m):",
+    "        remove the edge",
+    "        if m has no edges in:",
+    "            add m to ready"
+   ]
+  }
+ },
+ "scene": {
+  "board": "compare",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.drawn",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.opacity",
+    "owner": "g",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.highlight",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": null,
+    "live": false,
+    "low": null,
+    "name": "g.visited",
+    "owner": "g",
+    "value": []
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.zoom",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "q.drawn",
+    "owner": "q",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "q.opacity",
+    "owner": "q",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "q.highlight",
+    "owner": "q",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": null,
+    "live": false,
+    "low": null,
+    "name": "q.items",
+    "owner": "q",
+    "value": [
+     "algebra"
+    ]
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "order.drawn",
+    "owner": "order",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "order.opacity",
+    "owner": "order",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "order.highlight",
+    "owner": "order",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "graph",
+    "line": 2,
+    "major": true,
+    "name": "g",
+    "pattern": null,
+    "props": [
+     "g.drawn",
+     "g.opacity",
+     "g.highlight",
+     "g.visited",
+     "g.zoom"
+    ],
+    "region": "left",
+    "settings": {
+     "edges": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "algebra"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "calculus"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "algebra"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "stats"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "calculus"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "physics"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "calculus"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "ml"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "stats"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "ml"
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "left"
+     },
+     "label": {
+      "column": 159,
+      "kind": "text",
+      "line": 2,
+      "text": "prerequisites"
+     },
+     "nodes": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "algebra"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "calculus"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "stats"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "physics"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "ml"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   },
+   {
+    "kind": "queue",
+    "line": 3,
+    "major": false,
+    "name": "q",
+    "pattern": null,
+    "props": [
+     "q.drawn",
+     "q.opacity",
+     "q.highlight",
+     "q.items"
+    ],
+    "region": "right",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "right"
+     },
+     "items": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "algebra"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 33,
+      "kind": "text",
+      "line": 3,
+      "text": "ready to take"
+     }
+    }
+   },
+   {
+    "kind": "label",
+    "line": 4,
+    "major": false,
+    "name": "order",
+    "pattern": null,
+    "props": [
+     "order.drawn",
+     "order.opacity",
+     "order.highlight"
+    ],
+    "region": "right",
+    "settings": {
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "q"
+     },
+     "value": {
+      "column": 15,
+      "kind": "text",
+      "line": 4,
+      "text": "order so far: algebra, calculus, stats"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "left",
+   "right"
+  ],
+  "snapshots": [
+   {
+    "g.drawn": 0.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0,
+    "order.drawn": 0.0,
+    "order.highlight": 0.0,
+    "order.opacity": 1.0,
+    "q.drawn": 0.0,
+    "q.highlight": 0.0,
+    "q.items": [
+     "algebra"
+    ],
+    "q.opacity": 1.0
+   },
+   {
+    "g.drawn": 1.0,
+    "g.highlight": 1.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0,
+    "order.drawn": 0.0,
+    "order.highlight": 0.0,
+    "order.opacity": 1.0,
+    "q.drawn": 0.0,
+    "q.highlight": 0.0,
+    "q.items": [
+     "algebra"
+    ],
+    "q.opacity": 1.0
+   },
+   {
+    "g.drawn": 1.0,
+    "g.highlight": 1.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0,
+    "order.drawn": 0.0,
+    "order.highlight": 0.0,
+    "order.opacity": 1.0,
+    "q.drawn": 1.0,
+    "q.highlight": 0.0,
+    "q.items": [
+     "algebra"
+    ],
+    "q.opacity": 1.0
+   },
+   {
+    "g.drawn": 1.0,
+    "g.highlight": 1.0,
+    "g.opacity": 1.0,
+    "g.visited": [
+     "algebra"
+    ],
+    "g.zoom": 0.0,
+    "order.drawn": 0.0,
+    "order.highlight": 0.0,
+    "order.opacity": 1.0,
+    "q.drawn": 1.0,
+    "q.highlight": 0.0,
+    "q.items": [
+     "calculus",
+     "stats"
+    ],
+    "q.opacity": 1.0
+   },
+   {
+    "g.drawn": 1.0,
+    "g.highlight": 1.0,
+    "g.opacity": 1.0,
+    "g.visited": [
+     "algebra",
+     "calculus"
+    ],
+    "g.zoom": 0.0,
+    "order.drawn": 0.0,
+    "order.highlight": 0.0,
+    "order.opacity": 1.0,
+    "q.drawn": 1.0,
+    "q.highlight": 0.0,
+    "q.items": [
+     "stats",
+     "physics"
+    ],
+    "q.opacity": 1.0
+   },
+   {
+    "g.drawn": 1.0,
+    "g.highlight": 1.0,
+    "g.opacity": 1.0,
+    "g.visited": [
+     "algebra",
+     "calculus",
+     "stats"
+    ],
+    "g.zoom": 0.0,
+    "order.drawn": 1.0,
+    "order.highlight": 0.0,
+    "order.opacity": 1.0,
+    "q.drawn": 1.0,
+    "q.highlight": 0.0,
+    "q.items": [
+     "physics",
+     "ml"
+    ],
+    "q.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "g.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "g"
+       ],
+       "verb": "draw"
+      },
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "g.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "g"
+       ],
+       "verb": "highlight"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "q.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "q"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "q.items",
+         "to": []
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "q"
+       ],
+       "verb": "dequeue"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "g.visited",
+         "to": [
+          "algebra"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "g",
+        "algebra"
+       ],
+       "verb": "visit"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "q.items",
+         "to": [
+          "calculus"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "q",
+        "calculus"
+       ],
+       "verb": "enqueue"
+      },
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "q.items",
+         "to": [
+          "calculus",
+          "stats"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "q",
+        "stats"
+       ],
+       "verb": "enqueue"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 4,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 8,
+       "moves": [
+        {
+         "dial": "q.items",
+         "to": [
+          "stats"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "q"
+       ],
+       "verb": "dequeue"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 8,
+       "moves": [
+        {
+         "dial": "g.visited",
+         "to": [
+          "algebra",
+          "calculus"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "g",
+        "calculus"
+       ],
+       "verb": "visit"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 8,
+       "moves": [
+        {
+         "dial": "q.items",
+         "to": [
+          "stats",
+          "physics"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "q",
+        "physics"
+       ],
+       "verb": "enqueue"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 5,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 9,
+       "moves": [
+        {
+         "dial": "q.items",
+         "to": [
+          "physics"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "q"
+       ],
+       "verb": "dequeue"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 9,
+       "moves": [
+        {
+         "dial": "g.visited",
+         "to": [
+          "algebra",
+          "calculus",
+          "stats"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "g",
+        "stats"
+       ],
+       "verb": "visit"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 9,
+       "moves": [
+        {
+         "dial": "q.items",
+         "to": [
+          "physics",
+          "ml"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "q",
+        "ml"
+       ],
+       "verb": "enqueue"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 9,
+       "moves": [
+        {
+         "dial": "order.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "order"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

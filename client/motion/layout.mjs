@@ -283,12 +283,33 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     }
   }
 
+  // On compare the camera frames every member with its reach, so a member also takes the room it
+  // reaches into.
+  const scened = new Set(placed.map((object) => object.name));
+  function framed(name) {
+    const box = boxes.get(name);
+    const { reach } = sizes.get(name);
+    if (scene.board !== "compare" || reach === undefined) return box;
+    const factor = scened.has(name) ? factors.get(homes.get(name)) : 1;
+    return {
+      x: box.x - reach.left * factor,
+      y: box.y - reach.top * factor,
+      w: box.w + (reach.left + reach.right) * factor,
+      h: box.h + (reach.top + reach.bottom) * factor,
+    };
+  }
+
   // A live drawing takes only free space at its natural size, and the camera would shrink a region
   // whose content plus its padding outgrew it, so a spot counts as free only while that still fits.
-  function vacancy(size) {
-    const taken = [...boxes.values()];
-    for (const { name, box: area } of regions) {
-      const extent = [...boxes].filter(([each]) => homes.get(each) === name).map(([, box]) => box);
+  // Its own region is searched first, then the rest in board order.
+  function vacancy(size, home) {
+    const taken = [...boxes.keys()].map(framed);
+    const order = [
+      ...regions.filter(({ name }) => name === home),
+      ...regions.filter(({ name }) => name !== home),
+    ];
+    for (const { name, box: area } of order) {
+      const extent = [...boxes.keys()].filter((each) => homes.get(each) === name).map(framed);
       for (let y = area.y + inset; y + size.h <= bottom(area) - inset; y += gap) {
         for (let x = area.x + inset; x + size.w <= right(area) - inset; x += gap) {
           const box = { x, y, w: size.w, h: size.h };
@@ -318,7 +339,7 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       homes.set(object.name, homes.get(subject));
       continue;
     }
-    const spot = vacancy(sizes.get(object.name));
+    const spot = vacancy(sizes.get(object.name), object.region);
     if (spot === null) {
       const names = regions.map(({ name }) => name).join(", ");
       unplaced = `layout: no room for ${object.name} in ${names}`.slice(0, FAILED_MAX);

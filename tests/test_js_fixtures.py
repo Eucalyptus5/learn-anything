@@ -228,6 +228,7 @@ step 3: write m then pulse m
     "table": 'board side\npages = table items [("page", "frame"), (0, 2), (1, 0), (2, 1), (3, 3)] label "page table" in stage\nm = math "\\text{address} = \\text{frame} \\cdot 64 + \\text{offset}" in side\nstep 1: draw pages\nstep 2: highlight pages; write m',
     "pipeline": 'board side\nlink = pipeline nodes [sender, bottleneck, receiver] label "capacity 5 packets" in stage\nrule = math "\\text{in flight} \\leq 5" in side\nstep 1: draw link\nstep 2: visit link, sender then visit link, bottleneck\nstep 3: highlight link; write rule',
     "point_on": 'ax = axes x 0..1.6 y 0..0.2 label "loss against one weight"\np = point on ax at "(0.8, 0.04)" label "w2 = {x}, L = {y}" color accent\nstep 1: draw ax\nstep 2: pop p then pulse p',
+    "code": 'board compare\ng = graph nodes [algebra, calculus, stats, physics, ml] edges [(algebra, calculus), (algebra, stats), (calculus, physics), (calculus, ml), (stats, ml)] label "prerequisites" in left\nq = queue items [algebra] label "ready to take" in right\norder = label "order so far: algebra, calculus, stats" on q\nstep 1: draw g; highlight g\nstep 2: draw q\nstep 3: dequeue q then visit g, algebra then enqueue q, calculus; enqueue q, stats\nstep 4: dequeue q then visit g, calculus then enqueue q, physics\nstep 5: dequeue q then visit g, stats then enqueue q, ml; write order\n',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -291,6 +292,25 @@ EXPECTED: dict[str, dict[str, object]] = {
         "visited": ["sender", "bottleneck"],
     },
     "point_on": {"at": {"p": [0.8, 0.04]}, "labels": {"p": "w2 = 0.8, L = 0.04"}},
+    "code": {
+        "code": "c",
+        "region": "right",
+        "glyphs": 140,
+        "view": {
+            "label": "reference",
+            "first": None,
+            "lines": [
+                "ready = nodes with no edges in",
+                "while ready is not empty:",
+                "    n = take front of ready",
+                "    add n to order",
+                "    for each edge (n, m):",
+                "        remove the edge",
+                "        if m has no edges in:",
+                "            add m to ready",
+            ],
+        },
+    },
 }
 
 

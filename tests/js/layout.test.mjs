@@ -649,3 +649,22 @@ test("no object moves when its caption appears", () => {
   assert.deepEqual(unseen, seen);
   for (const { q, m } of [unseen, seen]) assert.equal(m.y, q.y + q.h + RESERVE + GAP);
 });
+
+test("a live drawing looks first in its own region and keeps out of a reach on compare", () => {
+  const q = { name: "q", kind: "queue", region: "right", settings: {} };
+  const scene = { board: "compare", objects: [q] };
+  const reach = { left: REACH, right: 300, top: 0, bottom: 0 };
+  const measure = (object) =>
+    object.kind === "queue"
+      ? { w: 220, h: 80, texts: [30], reach }
+      : { w: 440, h: 280, texts: [24] };
+  const laid = (live) => layoutScene({ scene, values: {}, live, theme: THEME, measure });
+  const homed = laid({ panel: { kind: "math", region: "right" } });
+  const [queue, panel] = ["q", "panel"].map((name) => homed.objects.find((o) => o.name === name));
+  assert.equal(panel.region, "right");
+  const left = Math.min(panel.box.x, queue.box.x - reach.left);
+  const right = Math.max(panel.box.x + panel.box.w, queue.box.x + queue.box.w + reach.right);
+  assert.ok(right - left + 2 * THEME.spacing[3] <= THEME.boards.compare.right.w);
+  const unhomed = laid({ panel: { kind: "math" } });
+  assert.equal(unhomed.objects.find((o) => o.name === "panel").region, "left");
+});

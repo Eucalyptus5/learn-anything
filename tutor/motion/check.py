@@ -877,7 +877,12 @@ def _object(
         for value in checked.values()
         if isinstance(value, Ref) and value.name in known.objects
     ]
-    region = _word(placed[0]) if placed else (nearby or known.regions)[0]
+    if placed:
+        region = _word(placed[0])
+    elif card.live_only:
+        region = "code" if "code" in known.regions else known.regions[-1]
+    else:
+        region = (nearby or known.regions)[0]
     dials = []
     for prop in card.props:
         source = checked.get(prop.from_setting) if prop.from_setting else None

@@ -12,6 +12,9 @@
   "brace": {
    "attach": "between"
   },
+  "code": {
+   "attach": null
+  },
   "containers": {
    "attach": null
   },

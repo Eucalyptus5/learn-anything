@@ -125,6 +125,9 @@ const TEXTS = {
   mathrm: { element: "mi", attributes: { mathvariant: "normal" } },
 };
 const SCRIPTS = { sub: "msub", sup: "msup", both: "msubsup" };
+// MathML trims and collapses the spaces inside a token, so a run of spaces in a code line becomes
+// an mspace as wide as that many characters of the monospace face, whose advance is 525 units.
+const MONOSPACE_ADVANCE = 0.525;
 
 class Invalid extends Error {}
 
@@ -262,4 +265,13 @@ export function buildMath(tree) {
 
 export function buildLabel(value) {
   return { ok: true, mathml: element("math", {}, leaf("mtext", { id: "t0" }, value)) };
+}
+
+export function buildCode(line) {
+  const runs = (line.match(/ +|[^ ]+/g) ?? []).map((run, n) =>
+    run.startsWith(" ")
+      ? element("mspace", { width: `${run.length * MONOSPACE_ADVANCE}em` }, "")
+      : leaf("mtext", { id: `t${n}`, mathvariant: "monospace" }, run),
+  );
+  return { ok: true, mathml: element("math", {}, element("mrow", {}, runs.join(""))) };
 }

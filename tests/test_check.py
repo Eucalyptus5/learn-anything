@@ -952,3 +952,39 @@ def test_a_table_cell_named_like_a_source_symbol_is_refused() -> None:
     problems = drafted("t = table items [(x, y), (1, learning_rate)]\nstep 1: draw t")
     assert [code for code, _ in problems] == ["source_shape"]
     assert drafted('t = table items [(x, "y = 2x"), (1, 2)]\nstep 1: draw t') == []
+
+
+def live_code() -> Catalogue:
+    code = DRAFTS.blocks["code"].model_copy(update={"live_drawable": True})
+    return DRAFTS.model_copy(update={"blocks": {**DRAFTS.blocks, "code": code}})
+
+
+@pytest.mark.parametrize("example", GROWN["code"].examples)
+def test_the_code_block_takes_only_a_bound_lines_reference(example: str) -> None:
+    state, cards, text = live(), live_code(), f"draw {example}"
+    assert tag_code(text, state, cards) == "source_unbound"
+    assert tag_code(text.replace("@r1", "@r2"), state, cards, Binder()) == "source_unbound"
+    assert tag_code(text, state, cards, Binder("path")) == "setting_type"
+    assert tag_code(text, state, cards, Binder()) is None
+
+
+def board_of(text: str) -> Live:
+    scene, problems = compiled(text, DRAFTS)
+    assert scene is not None, problems
+    return Live(scene=scene, dials={dial.name: dial.value for dial in scene.dials})
+
+
+def test_a_code_panel_takes_the_code_region_or_else_the_board_s_last() -> None:
+    tag = parse_tag("draw c = code of @r1")
+    assert isinstance(tag, DrawTag), tag
+    host = (MOTION / "examples" / "topological_sort.motion").read_text()
+    boards = [
+        (board_of("board code\nax = axes x -3..3 y 0..9 in stage\nstep 1: draw ax"), "code"),
+        (board_of(host), "right"),
+        (live(), "side"),
+        (Live(scene=None, dials={}), "stage"),
+    ]
+    for state, region in boards:
+        drawn = compile_drawing(tag.declaration, state, live_code(), THEME, Binder())
+        assert isinstance(drawn, SceneObject), drawn
+        assert drawn.region == region

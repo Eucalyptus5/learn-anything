@@ -690,6 +690,26 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight", "visit"),
     ),
+    "code": Grown(
+        role="source",
+        examples=("c = code of @r1", "rule = code of @r1"),
+        broken=(
+            (
+                "c = code\nax = axes x -3..3 y 0..9\nstep 1: draw ax",
+                "code takes a source reference",
+            ),
+            (
+                'c = code "x = x - rate * g"\nax = axes x -3..3 y 0..9\nstep 1: draw ax',
+                "code takes a source reference",
+            ),
+            (
+                'c = code of "descent"\nax = axes x -3..3 y 0..9\nstep 1: draw ax',
+                "code takes a source reference",
+            ),
+        ),
+        extends=None,
+        applies=(),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

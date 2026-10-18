@@ -438,7 +438,9 @@ export function createRuntime({
     const result = compileScene(scene, theme);
     if (!result.ok) return dropped("invalid");
     const objects = Object.values(result.objects);
-    if (objects.some((object) => !Object.hasOwn(blocks, object.kind))) return dropped("invalid");
+    const preparable = (object) =>
+      Object.hasOwn(blocks, object.kind) && !Object.hasOwn(blocks[object.kind], "view");
+    if (!objects.every(preparable)) return dropped("invalid");
     const tabled = (result.data.custom ?? []).filter((piece) => plain(piece.table));
     const untabled = (object) =>
       object.kind === "custom" && !tabled.some((piece) => piece.name === object.name);
@@ -532,7 +534,9 @@ export function createRuntime({
           !Object.hasOwn(taken, name) &&
           plain(addition) &&
           typeof addition.kind === "string" &&
-          Object.hasOwn(blocks, addition.kind),
+          Object.hasOwn(blocks, addition.kind) &&
+          (!Object.hasOwn(blocks[addition.kind], "view") ||
+            blocks[addition.kind].view(addition.view)),
       );
       if (!drawable) return dropped("invalid");
       return fire(stamp, { op: "draw", additions });

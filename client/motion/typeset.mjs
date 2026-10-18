@@ -1,4 +1,4 @@
-import { buildLabel, buildMath } from "./mathml.mjs";
+import { buildCode, buildLabel, buildMath } from "./mathml.mjs";
 
 const IDENTITY = { sx: 1, sy: 1, tx: 0, ty: 0 };
 const ARITY = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, Z: 0 };
@@ -188,6 +188,7 @@ function built(input) {
   if (Object.hasOwn(input, "label") && typeof input.label === "string") {
     return buildLabel(input.label);
   }
+  if (Object.hasOwn(input, "code") && typeof input.code === "string") return buildCode(input.code);
   return null;
 }
 

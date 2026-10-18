@@ -1213,6 +1213,48 @@
       "card": "pipeline: a row of named stages joined first to last by arrows, each stage a box, for anything that passes through steps in order, such as a request through a server, a value through the layers of a network or packets through a link. It keeps the list of stages reached, so a value can be followed stage by stage.\n\nSettings:\n- nodes (list, required): the stages from first to last, such as [sender, link, receiver]; 2 to 6 stages, each name once. A box shows its stage's name.\n- label (text): a caption for the pipeline.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes its boxes and arrows in from first to last, highlight brightens it, visit marks one stage reached.",
       "example": "link = pipeline nodes [sender, bottleneck, receiver] label \"capacity 5 packets\"",
       "approved": true
+    },
+    "code": {
+      "kind": "code",
+      "family": "text",
+      "summary": "a panel of source lines from this turn's tool results",
+      "value": null,
+      "settings": [
+        {
+          "key": "of",
+          "type": "source",
+          "kinds": [
+            "lines"
+          ],
+          "required": true
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "code: a panel of source lines in a monospace face, drawn only live from lines a tool returned this turn, so every line it shows is real.\n\nSettings:\n- of (source of lines, required): a source reference such as @r1 that names lines from this turn's tool results.\n\nAttaches to nothing; it takes a panel of its own, beside the stage on a code board.\nDrawn only live, by a draw tag; a prepared scene cannot declare it.\nMotions: none in a step; a point tag draws the eye to it.",
+      "example": "c = code of @r1",
+      "approved": false
     }
   },
   "motions": {
