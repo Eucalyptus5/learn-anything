@@ -718,6 +718,43 @@ def _bars(
     ]
 
 
+def _histogram(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    items = checked["items"].items
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    if not items:
+        return refused("too_few", f"{name} holds no bins; items lists 2 or more counts")
+    if len(items) == 1:
+        return refused("too_few", f"{name} holds 1 bin; a histogram needs at least 2")
+    if not all(isinstance(item, Number) for item in items):
+        return refused("setting_type", f"{name}'s items are counts, numbers such as 12")
+    for n, item in enumerate(items, start=1):
+        if item.value < 0:
+            return refused(
+                "setting_type", f"{name}'s bin {n} holds {item.value:g}; a count is never below 0"
+            )
+    spans = _spans(declaration, checked, example)
+    if spans:
+        return spans
+    span = checked.get("range")
+    if not isinstance(span, Span):
+        return []
+    shown = f"range {span.low:g}..{span.high:g}"
+    if span.low >= span.high:
+        return refused("setting_type", f"{name}'s {shown} needs its low below its high")
+    if span.low != 0:
+        return refused("setting_type", f"{name}'s {shown} must start at 0, where every count does")
+    for n, item in enumerate(items, start=1):
+        if item.value > span.high:
+            return refused("outside", f"{name}'s bin {n} at {item.value:g} is outside its {shown}")
+    return []
+
+
 def _scatter(
     declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
 ) -> list[Problem]:
@@ -1085,6 +1122,8 @@ def _placement(
         return _touching(declaration, checked, known, card.example)
     if declaration.kind == "bars":
         return _bars(declaration, checked, card.example)
+    if declaration.kind == "histogram":
+        return _histogram(declaration, checked, card.example)
     if declaration.kind == "scatter":
         return _scatter(declaration, checked, known, card.example)
     if declaration.kind == "parametric_curve":

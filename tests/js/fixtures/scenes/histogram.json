@@ -1,0 +1,313 @@
+{
+ "expected": {
+  "bins": {
+   "means": [
+    12,
+    74,
+    236,
+    348,
+    231,
+    86,
+    13
+   ]
+  }
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "means.drawn",
+    "owner": "means",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "means.opacity",
+    "owner": "means",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "means.highlight",
+    "owner": "means",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "mid.drawn",
+    "owner": "mid",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "mid.opacity",
+    "owner": "mid",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "mid.highlight",
+    "owner": "mid",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "histogram",
+    "line": 1,
+    "major": true,
+    "name": "means",
+    "pattern": null,
+    "props": [
+     "means.drawn",
+     "means.opacity",
+     "means.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "items": {
+      "items": [
+       {
+        "kind": "number",
+        "value": 12.0
+       },
+       {
+        "kind": "number",
+        "value": 74.0
+       },
+       {
+        "kind": "number",
+        "value": 236.0
+       },
+       {
+        "kind": "number",
+        "value": 348.0
+       },
+       {
+        "kind": "number",
+        "value": 231.0
+       },
+       {
+        "kind": "number",
+        "value": 86.0
+       },
+       {
+        "kind": "number",
+        "value": 13.0
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 85,
+      "kind": "text",
+      "line": 1,
+      "text": "1000 resample means"
+     },
+     "range": {
+      "high": 400.0,
+      "kind": "span",
+      "low": 0.0
+     },
+     "x": {
+      "high": 8.0,
+      "kind": "span",
+      "low": 4.5
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 2,
+    "major": true,
+    "name": "mid",
+    "pattern": null,
+    "props": [
+     "mid.drawn",
+     "mid.opacity",
+     "mid.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "means"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "base": {
+          "accent": "bar",
+          "body": {
+           "items": [
+            {
+             "kind": "atom",
+             "role": "ident",
+             "text": "x"
+            }
+           ],
+           "kind": "row"
+          },
+          "kind": "accent"
+         },
+         "kind": "scripts",
+         "sub": null,
+         "sup": {
+          "items": [
+           {
+            "kind": "atom",
+            "role": "op",
+            "text": "*"
+           }
+          ],
+          "kind": "row"
+         }
+        },
+        {
+         "kind": "symbol",
+         "name": "approx"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "6.2"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "means.drawn": 0.0,
+    "means.highlight": 0.0,
+    "means.opacity": 1.0,
+    "mid.drawn": 0.0,
+    "mid.highlight": 0.0,
+    "mid.opacity": 1.0
+   },
+   {
+    "means.drawn": 1.0,
+    "means.highlight": 0.0,
+    "means.opacity": 1.0,
+    "mid.drawn": 0.0,
+    "mid.highlight": 0.0,
+    "mid.opacity": 1.0
+   },
+   {
+    "means.drawn": 1.0,
+    "means.highlight": 1.0,
+    "means.opacity": 1.0,
+    "mid.drawn": 1.0,
+    "mid.highlight": 0.0,
+    "mid.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "means.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "means"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "mid.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "mid"
+       ],
+       "verb": "write"
+      }
+     ],
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "means.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "means"
+       ],
+       "verb": "highlight"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

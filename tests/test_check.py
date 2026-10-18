@@ -251,6 +251,19 @@ def test_bars_stays_within_the_work_caps() -> None:
     ]
 
 
+def test_histogram_stays_within_the_work_caps() -> None:
+    cap = THEME.caps.list_length
+
+    def text(counts: list[str]) -> str:
+        return f"h = histogram x 0..1 items [{', '.join(counts)}] range 0..{cap}\nstep 1: draw h"
+
+    assert compiled(text([str(n) for n in range(cap)]), DRAFTS)[1] == []
+    past = compiled(text(["-2"] * (cap + 1)), DRAFTS)[1]
+    assert [(p.code, p.message) for p in past] == [
+        ("over_cap", f"items holds {cap + 1} items; at most {cap}")
+    ]
+
+
 def test_an_append_past_the_list_cap_is_over_cap_at_its_motion() -> None:
     moves = ["enqueue q, b"] * THEME.caps.list_length
     stages = " then ".join("; ".join(moves[i : i + 8]) for i in range(0, len(moves), 8))

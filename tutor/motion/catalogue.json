@@ -1700,6 +1700,74 @@
       "card": "matrix_grid: a grid of numbers in rows and columns between square brackets, such as a matrix, a table of weights or an attention map. Its numbers stay fixed for the scene.\n\nSettings:\n- items (list, required): the rows from top to bottom, each a list of numbers, such as [[1, 1], [1, -1]], or [[2], [1]] for a column; 1 to 8 rows and 1 to 8 columns, every row as long as the first, each number written in at most 6 characters.\n- range (span): shades each cell by its number along this scale, clear at the low end and full at the high, as for weights or a mask, such as 0..1. It includes every number; without it no cell is shaded.\n- label (text): a caption for the grid.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes its brackets in and writes its numbers row by row, highlight brightens it.",
       "example": "P = matrix_grid items [[1, 1], [1, -1]] label \"change matrix\"",
       "approved": false
+    },
+    "histogram": {
+      "kind": "histogram",
+      "family": "data",
+      "summary": "a histogram of counts in equal bins over a numbered x range",
+      "value": null,
+      "settings": [
+        {
+          "key": "x",
+          "type": "span",
+          "required": true
+        },
+        {
+          "key": "items",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "range",
+          "type": "span"
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "histogram: a histogram, bins of equal width standing side by side over a numbered x range, each rising from zero to the count of values that fall in it, such as a thousand bootstrap means, the differences chance alone produces or the ratios seen in one epoch.\n\nSettings:\n- x (span, required): the stretch the bins cover, such as 4.5..8; its low is below its high, and it is split into equal bins, one per count.\n- items (list, required): the count in each bin from left to right, such as [12, 74, 236]; 2 to 32 bins, no count below 0.\n- range (span): the count scale, such as 0..400. It starts at 0 and reaches every count; without it the scale runs from 0 to the tallest bin.\n- label (text): a caption for the histogram.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw raises its bins from the baseline, highlight brightens it.",
+      "example": "means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] label \"1000 resample means\"",
+      "approved": false
     }
   },
   "motions": {

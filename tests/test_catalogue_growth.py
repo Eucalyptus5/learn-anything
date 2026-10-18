@@ -1433,6 +1433,113 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "histogram": Grown(
+        role="block",
+        examples=(
+            'means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] range 0..400 label "1000 resample means"\nmid = math "\\bar{x}^{*} \\approx 6.2" below means\nstep 1: draw means\nstep 2: write mid then highlight means',
+            'nulls = histogram x -6..6 items [50, 50] label "100 repeats"\nstep 1: draw nulls',
+            'nulls = histogram x -8..8 items [0, 0, 0, 0, 0, 1, 2, 3, 5, 8, 12, 16, 20, 25, 28, 30, 30, 28, 25, 20, 16, 12, 8, 5, 3, 2, 1, 0, 0, 0, 0, 0] range 0..30 label "differences under the null"\nstep 1: draw nulls then highlight nulls',
+            'board side\nratios = histogram x 0.8..1.4 items [0, 1, 8, 6, 3, 1] range 0..10 label "epoch 1 ratios" in side align left\nclip = math "r \\leq 1 + \\epsilon" in stage\nstep 1: write clip\nstep 2: draw ratios',
+        ),
+        broken=(
+            ("means = histogram x 4.5..8 items []\nstep 1: draw means", "holds no bins"),
+            (
+                "means = histogram x 4.5..8 items [348]\nstep 1: draw means",
+                "holds 1 bin; a histogram needs at least 2",
+            ),
+            (
+                "means = histogram x 4.5..8 items [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]\nstep 1: draw means",
+                "items holds 33 items; at most 32",
+            ),
+            (
+                "means = histogram x 4.5..8 items [(a, 12), (b, 74)]\nstep 1: draw means",
+                "items are counts, numbers such as 12",
+            ),
+            (
+                "means = histogram x 4.5..8 items [low, high]\nstep 1: draw means",
+                "items are counts, numbers such as 12",
+            ),
+            (
+                "means = histogram x 4.5..8 items [12, -1, 236]\nstep 1: draw means",
+                "bin 2 holds -1; a count is never below 0",
+            ),
+            (
+                "means = histogram x 8..8 items [12, 74, 236, 348, 231, 86, 13]\nstep 1: draw means",
+                "means's x needs its low below its high",
+            ),
+            (
+                "means = histogram x 8..4.5 items [12, 74, 236, 348, 231, 86, 13]\nstep 1: draw means",
+                "means's x needs its low below its high",
+            ),
+            (
+                "means = histogram x 4.5 items [12, 74, 236, 348, 231, 86, 13]\nstep 1: draw means",
+                "x takes a range such as 0..1",
+            ),
+            (
+                "means = histogram items [12, 74, 236, 348, 231, 86, 13]\nstep 1: draw means",
+                "histogram needs the setting x",
+            ),
+            ("means = histogram x 4.5..8\nstep 1: draw means", "histogram needs the setting items"),
+            (
+                "means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] range 0..300\nstep 1: draw means",
+                "bin 4 at 348 is outside its range 0..300",
+            ),
+            (
+                "means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] range 10..400\nstep 1: draw means",
+                "must start at 0",
+            ),
+            (
+                "means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] range -10..400\nstep 1: draw means",
+                "must start at 0",
+            ),
+            (
+                "means = histogram x 4.5..8 items [0, 0] range 0..0\nstep 1: draw means",
+                "low below its high",
+            ),
+            (
+                "means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] range 400\nstep 1: draw means",
+                "range takes a range such as 0..1",
+            ),
+            (
+                "means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] y 0..400\nstep 1: draw means",
+                "y is not a setting of histogram",
+            ),
+            (
+                "ax = axes x 4.5..8 y 0..400\nmeans = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] on ax\nstep 1: draw ax; draw means",
+                "on is not a setting of histogram",
+            ),
+            (
+                "nl = number_line x 4.5..8\nmeans = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] of nl\nstep 1: draw nl; draw means",
+                "of is not a setting of histogram",
+            ),
+            (
+                "means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13]\np = point on means at 6.2\nstep 1: draw means; pop p",
+                "means is of kind histogram",
+            ),
+            (
+                "means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13]\nstep 1: draw means; pop means",
+                "pop applies to point; means is of kind histogram",
+            ),
+            (
+                "means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13]\nstep 1: draw means then write means",
+                "write applies to math, label, prose; means is of kind histogram",
+            ),
+            (
+                'means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] below mid\nmid = math "\\bar{x} = 6.2"\nstep 1: draw means',
+                "mid is not declared; declare it before this line",
+            ),
+            (
+                "means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13]\nstep 1: draw spread",
+                "spread is not declared; declare it before the steps",
+            ),
+            (
+                'means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] label "centre {mean}"\nstep 1: draw means',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

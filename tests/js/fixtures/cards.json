@@ -36,6 +36,9 @@
   "graph": {
    "attach": null
   },
+  "histogram": {
+   "attach": null
+  },
   "iterate": {
    "attach": null
   },
@@ -118,7 +121,8 @@
     "projection",
     "callout",
     "plane",
-    "matrix_grid"
+    "matrix_grid",
+    "histogram"
    ],
    "extra": "none"
   },
@@ -162,7 +166,8 @@
     "projection",
     "callout",
     "plane",
-    "matrix_grid"
+    "matrix_grid",
+    "histogram"
    ],
    "extra": "none"
   },

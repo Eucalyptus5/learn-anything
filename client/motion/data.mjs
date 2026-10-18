@@ -36,8 +36,70 @@ function scale(heights, range) {
   return low === high ? [0, 1] : [low, high];
 }
 
-// Each bar is outlined by two strokes that start on the baseline and meet at the middle of its
-// top, so drawing it raises both sides from the baseline at once.
+// Each bar or bin is outlined by two strokes that start on the baseline and meet at the middle of
+// its top, so drawing it raises both sides from the baseline at once.
+function column(name, i, [left, right], base, reach) {
+  const middle = (left + right) / 2;
+  const corners = [
+    [left, base],
+    [right, base],
+    [right, reach],
+    [left, reach],
+  ];
+  const fill = {
+    id: `${name}:fill:${i}`,
+    record: { kind: "fill", points: corners, role: "accent", opacity: FILL },
+  };
+  const rises = [left, right].map((side, n) => ({
+    id: `${name}:rise:${i}:${n}`,
+    record: stroke(
+      [
+        [side, base],
+        [side, reach],
+        [middle, reach],
+      ],
+      "regular",
+      "primary",
+    ),
+  }));
+  const box = { x: left, y: Math.min(base, reach), w: right - left, h: Math.abs(base - reach) };
+  return { fill, rises, box };
+}
+
+function ruler(name, plot, base, at, ends, size, gap) {
+  const lines = [
+    {
+      id: `${name}:baseline`,
+      record: stroke(
+        [
+          [plot.x, base],
+          [plot.x + plot.w, base],
+        ],
+        "regular",
+        "muted",
+      ),
+    },
+    {
+      id: `${name}:scale`,
+      record: stroke(
+        [
+          [plot.x, at(ends[0][1])],
+          [plot.x, at(ends[1][1])],
+        ],
+        "thin",
+        "muted",
+      ),
+    },
+  ];
+  const em = size / EM;
+  const glyphs = ends.flatMap(([part, value, result]) => {
+    const x = plot.x - gap - result.width * em;
+    const y = at(value) - ((result.height + result.depth) * em) / 2;
+    return lettering(result, `${name}:${part}`, x, y, size, "muted");
+  });
+  return { lines, glyphs };
+}
+
 const bars = {
   attach: null,
   measure: (object, ctx) => ({ w: 0, h: 0, texts: [ctx.theme.text.small], aspect: ASPECT }),
@@ -75,65 +137,82 @@ const bars = {
     const parts = [];
     pairs.forEach(({ bar, height }, i) => {
       const middle = plot.x + slot * (i + 0.5);
-      const [left, right, reach] = [middle - wide / 2, middle + wide / 2, at(height)];
-      const corners = [
-        [left, base],
-        [right, base],
-        [right, reach],
-        [left, reach],
-      ];
-      fills.push({
-        id: `${name}:fill:${i}`,
-        record: { kind: "fill", points: corners, role: "accent", opacity: FILL },
-      });
-      for (const [n, side] of [left, right].entries()) {
-        const points = [
-          [side, base],
-          [side, reach],
-          [middle, reach],
-        ];
-        rises.push({ id: `${name}:rise:${i}:${n}`, record: stroke(points, "regular", "primary") });
-      }
+      const drawn = column(name, i, [middle - wide / 2, middle + wide / 2], base, at(height));
+      fills.push(drawn.fill);
+      rises.push(...drawn.rises);
       if (i % every === 0) {
         const x = middle - (names[i].width * em) / 2;
         glyphs.push(...lettering(names[i], `${name}:name:${i}`, x, bottom + gap, size, "primary"));
       }
-      const extent = { x: left, y: Math.min(base, reach), w: wide, h: Math.abs(base - reach) };
-      parts.push({ name: `${name}.${bar}`, kind: "bar", box: extent });
+      parts.push({ name: `${name}.${bar}`, kind: "bar", box: drawn.box });
     });
-    const lines = [
-      {
-        id: `${name}:baseline`,
-        record: stroke(
-          [
-            [plot.x, base],
-            [plot.x + plot.w, base],
-          ],
-          "regular",
-          "muted",
-        ),
-      },
-      {
-        id: `${name}:scale`,
-        record: stroke(
-          [
-            [plot.x, at(low)],
-            [plot.x, at(high)],
-          ],
-          "thin",
-          "muted",
-        ),
-      },
-    ];
-    for (const [part, value, result] of [
+    const ends = [
       ["low", low, lowText],
       ["high", high, highText],
-    ]) {
-      const [x, y] = [plot.x - gap - result.width * em, at(value) - tall(result) / 2];
-      glyphs.push(...lettering(result, `${name}:${part}`, x, y, size, "muted"));
-    }
+    ];
+    const ruled = ruler(name, plot, base, at, ends, size, gap);
+    glyphs.push(...ruled.glyphs);
     return {
-      records: [...fills, ...rises, ...lines, ...glyphs],
+      records: [...fills, ...rises, ...ruled.lines, ...glyphs],
+      positions: {},
+      labels: [],
+      dials: {},
+      parts,
+    };
+  },
+};
+
+// Bins share their edges, so they touch; the x range's ends are written beneath the baseline, its
+// low from the first bin's left edge and its high up to the last bin's right edge, clear of the
+// count scale's ends to the left.
+const histogram = {
+  attach: null,
+  measure: (object, ctx) => ({ w: 0, h: 0, texts: [ctx.theme.text.small], aspect: ASPECT }),
+  draw(object, ctx) {
+    const { box, theme } = ctx;
+    const { name, settings } = object;
+    const counts = settings.items.items.map((item) => item.value);
+    const [low, high] = scale(counts, settings.range);
+    const texts = [settings.x.low, settings.x.high, low, high].map((value) =>
+      ctx.glyphs.get({ label: written(value) }),
+    );
+    if (texts.some((result) => Object.hasOwn(result, "error"))) return failed(object);
+    const [fromText, toText, lowText, highText] = texts;
+    const size = theme.text.small;
+    const em = size / EM;
+    const gap = theme.spacing[0];
+    const tall = (result) => (result.height + result.depth) * em;
+    const gutter = Math.max(lowText.width, highText.width) * em + gap;
+    const top = box.y + tall(highText) / 2;
+    const bottom = box.y + box.h - Math.max(tall(fromText), tall(toText)) - gap;
+    const plot = { x: box.x + gutter, y: top, w: box.w - gutter, h: bottom - top };
+    if (plot.w <= 0 || plot.h <= 0) return failed(object);
+    const at = (value) => plot.y + (plot.h * (high - value)) / (high - low);
+    const base = at(0);
+    const wide = plot.w / counts.length;
+    const fills = [];
+    const rises = [];
+    const parts = [];
+    counts.forEach((count, i) => {
+      const edges = [plot.x + wide * i, plot.x + wide * (i + 1)];
+      const drawn = column(name, i, edges, base, at(count));
+      fills.push(drawn.fill);
+      rises.push(...drawn.rises);
+      parts.push({ name: `${name}.bin${i + 1}`, kind: "bin", box: drawn.box });
+    });
+    const ends = [
+      ["low", low, lowText],
+      ["high", high, highText],
+    ];
+    const ruled = ruler(name, plot, base, at, ends, size, gap);
+    const right = plot.x + plot.w - toText.width * em;
+    const glyphs = [
+      ...lettering(fromText, `${name}:from`, plot.x, base + gap, size, "primary"),
+      ...lettering(toText, `${name}:to`, right, base + gap, size, "primary"),
+      ...ruled.glyphs,
+    ];
+    return {
+      records: [...fills, ...rises, ...ruled.lines, ...glyphs],
       positions: {},
       labels: [],
       dials: {},
@@ -182,4 +261,4 @@ const scatter = {
   },
 };
 
-export const DATA = { bars, scatter };
+export const DATA = { bars, histogram, scatter };
