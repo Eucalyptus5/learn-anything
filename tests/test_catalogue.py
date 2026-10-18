@@ -349,6 +349,14 @@ def test_each_pattern_card_names_its_captions() -> None:
     assert "w_jar (captioned with its level and capacity)" in cards["stocks_and_flows"]
 
 
+def test_the_axes_card_says_its_units_are_equal() -> None:
+    first = CATALOGUE.blocks["axes"].card.split("\n\n")[0]
+    assert first.endswith(
+        "x and y units are drawn the same length, so the x and y ranges set the frame's shape,"
+        " up to 3:1 wide or tall."
+    )
+
+
 def test_a_script_without_uses_expands_to_itself() -> None:
     parsed = script(BFS)
     expanded = CARDS.expand(parsed)
