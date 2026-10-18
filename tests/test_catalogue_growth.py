@@ -1313,6 +1313,126 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "matrix_grid": Grown(
+        role="block",
+        examples=(
+            'board side\nP = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nxnew = matrix_grid items [[2], [1]] label "new coordinates" beside P\nm = math "x_{\\text{old}} = P x_{\\text{new}} = \\begin{pmatrix} 3 \\\\ 1 \\end{pmatrix}" in side\nstep 1: draw P\nstep 2: draw xnew\nstep 3: write m then highlight P',
+            'w = matrix_grid items [[0.5]] label "one weight"\nstep 1: draw w',
+            'mix = matrix_grid items [[1, 0, 0, 0, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0, 0, 0], [1, 1, 1, 0, 0, 0, 0, 0], [1, 1, 1, 1, 0, 0, 0, 0], [1, 1, 1, 1, 1, 0, 0, 0], [1, 1, 1, 1, 1, 1, 0, 0], [1, 1, 1, 1, 1, 1, 1, 0], [1, 1, 1, 1, 1, 1, 1, 1]] range 0..1 label "mix weights"\nstep 1: draw mix then highlight mix',
+            'every = matrix_grid items [[1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]] range 0..1 label "allow all"\npast = matrix_grid items [[1, 0, 0, 0], [1, 1, 0, 0], [1, 1, 1, 0], [1, 1, 1, 1]] range 0..1 label "allow past" beside every\nstep 1: draw every\nstep 2: draw past then highlight past',
+            'scores = matrix_grid items [[1, 1, 1], [1, 2, 1.9], [1, 1.9, 1.81]] range 0..2 label "scores"\nweights = matrix_grid items [[0.33, 0.33, 0.33], [0.2, 0.41, 0.38], [0.21, 0.41, 0.38]] range 0..1 label "softmax weights" beside scores\nstep 1: draw scores\nstep 2: draw weights then highlight weights',
+        ),
+        broken=(
+            (
+                "P = matrix_grid items []\nstep 1: draw P",
+                "P holds no rows; a matrix_grid holds 1 to 8 rows",
+            ),
+            ("P = matrix_grid items [[]]\nstep 1: draw P", "row 1 of P holds no numbers"),
+            (
+                "P = matrix_grid items [[0], [1], [2], [3], [4], [5], [6], [7], [8]]\nstep 1: draw P",
+                "P holds 9 rows; at most 8",
+            ),
+            (
+                "P = matrix_grid items [[0, 1, 2, 3, 4, 5, 6, 7, 8]]\nstep 1: draw P",
+                "P holds 9 columns; at most 8",
+            ),
+            (
+                "P = matrix_grid items [1, -1]\nstep 1: draw P",
+                "each row is a list of numbers, such as [1, 0]",
+            ),
+            (
+                "P = matrix_grid items [(1, 1), (1, -1)]\nstep 1: draw P",
+                "each row is a list of numbers, such as [1, 0]",
+            ),
+            (
+                "P = matrix_grid items [[1, 1], [1]]\nstep 1: draw P",
+                "row 2 of P holds 1 numbers; each row holds as many numbers as the first, 2",
+            ),
+            (
+                "P = matrix_grid items [[a, b], [c, d]]\nstep 1: draw P",
+                "a matrix_grid's cells are numbers; write symbols in math",
+            ),
+            (
+                'P = matrix_grid items [["one", 1], [1, -1]]\nstep 1: draw P',
+                "a matrix_grid's cells are numbers; write symbols in math",
+            ),
+            (
+                "P = matrix_grid items [[1, 1], [1, xs[0]]]\nstep 1: draw P",
+                "a matrix_grid's cells are numbers; write symbols in math",
+            ),
+            (
+                "P = matrix_grid items [[0.3333333, 1], [1, -1]]\nstep 1: draw P",
+                "a cell's number is written in at most 6 characters",
+            ),
+            (
+                "P = matrix_grid items [[1, 1], [1, -1]] range 1..0\nstep 1: draw P",
+                "needs its low below its high",
+            ),
+            (
+                "P = matrix_grid items [[1, 1], [1, -1]] range 0..1\nstep 1: draw P",
+                "P's cell at row 2, column 2, -1, is outside its range 0..1",
+            ),
+            (
+                "P = matrix_grid items [[1, 1], [1, -1]] range 1\nstep 1: draw P",
+                "range takes a range such as 0..1",
+            ),
+            (
+                'P = matrix_grid label "change matrix"\nstep 1: draw P',
+                "matrix_grid needs the setting items",
+            ),
+            ("P = matrix_grid items 4\nstep 1: draw P", "items takes a list such as [a, b]"),
+            (
+                "ax = axes x 0..3 y 0..3\nP = matrix_grid items [[1, 1], [1, -1]] on ax\nstep 1: draw P",
+                "on is not a setting of matrix_grid",
+            ),
+            (
+                "ax = axes x 0..3 y 0..3\nP = matrix_grid items [[1, 1], [1, -1]] of ax\nstep 1: draw P",
+                "of is not a setting of matrix_grid",
+            ),
+            (
+                "ax = axes x 0..3 y 0..3\nP = matrix_grid items [[1, 1], [1, -1]] between (ax, ax)\nstep 1: draw P",
+                "between is not a setting of matrix_grid",
+            ),
+            (
+                'P = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nstep 1: draw P; pop P',
+                "pop applies to point; P is of kind matrix_grid",
+            ),
+            (
+                'P = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nstep 1: draw P then visit P, b1',
+                "visit applies to graph, pipeline; P is of kind matrix_grid",
+            ),
+            (
+                'P = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nstep 1: draw P then enqueue P, b1',
+                "enqueue applies to queue; P is of kind matrix_grid",
+            ),
+            (
+                'P = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nstep 1: write P',
+                "write applies to math, label, prose; P is of kind matrix_grid",
+            ),
+            (
+                'P = matrix_grid items [[1, 1], [1, -1]] below m\nm = math "x = P y"\nstep 1: draw P',
+                "m is not declared; declare it before this line",
+            ),
+            (
+                'P = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nstep 1: draw Q',
+                "Q is not declared; declare it before the steps",
+            ),
+            (
+                'P = matrix_grid items [[1, 1], [1, -1]] label "det {det}"\nstep 1: draw P',
+                "in braces write a free dial's name",
+            ),
+            (
+                "P = matrix_grid items [[1, 1], [1, -1]] live\nstep 1: draw P",
+                "a matrix_grid is never live",
+            ),
+            (
+                "P = matrix_grid [[1, 1], [1, -1]]\nstep 1: draw P",
+                "a matrix_grid takes no value before its settings",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

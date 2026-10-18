@@ -45,6 +45,9 @@
   "math": {
    "attach": null
   },
+  "matrix_grid": {
+   "attach": null
+  },
   "number_line": {
    "attach": null
   },
@@ -114,7 +117,8 @@
     "area_under",
     "projection",
     "callout",
-    "plane"
+    "plane",
+    "matrix_grid"
    ],
    "extra": "none"
   },
@@ -157,7 +161,8 @@
     "area_under",
     "projection",
     "callout",
-    "plane"
+    "plane",
+    "matrix_grid"
    ],
    "extra": "none"
   },

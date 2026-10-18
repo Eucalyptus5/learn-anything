@@ -120,6 +120,9 @@ _SLOTS_MAX = 4
 _TABLE_ROWS = 12
 _TABLE_COLUMNS = 8
 _PLANE_UNITS = 12
+_GRID_ROWS = 8
+_GRID_COLUMNS = 8
+_GRID_CHARS = 6
 _CELL_CHARS = 12
 _STAGES = (2, 6)
 _STACK = 6
@@ -1020,6 +1023,57 @@ def _spans(
     return []
 
 
+def _matrix_grid(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    rows = checked["items"].items
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    if not rows:
+        return refused(
+            "too_few", f"{name} holds no rows; a matrix_grid holds 1 to {_GRID_ROWS} rows"
+        )
+    if len(rows) > _GRID_ROWS:
+        return refused("over_cap", f"{name} holds {len(rows)} rows; at most {_GRID_ROWS}")
+    if not all(isinstance(row, Seq) and row.kind == "list" for row in rows):
+        return refused("setting_type", "each row is a list of numbers, such as [1, 0]")
+    for r, row in enumerate(rows, start=1):
+        if not row.items:
+            return refused("too_few", f"row {r} of {name} holds no numbers")
+    widest = max(len(row.items) for row in rows)
+    if widest > _GRID_COLUMNS:
+        return refused("over_cap", f"{name} holds {widest} columns; at most {_GRID_COLUMNS}")
+    first = len(rows[0].items)
+    for r, row in enumerate(rows[1:], start=2):
+        if len(row.items) != first:
+            message = f"row {r} of {name} holds {len(row.items)} numbers; each row holds as many "
+            message += f"numbers as the first, {first}"
+            return refused("setting_type", message)
+    cells = [cell for row in rows for cell in row.items]
+    if not all(isinstance(cell, Number) for cell in cells):
+        return refused("setting_type", "a matrix_grid's cells are numbers; write symbols in math")
+    for cell in cells:
+        if len(written := f"{cell.value:g}") > _GRID_CHARS:
+            message = f"a cell's number is written in at most {_GRID_CHARS} characters; "
+            message += f"{written} takes {len(written)}"
+            return refused("over_cap", message)
+    span = checked.get("range")
+    if not isinstance(span, Span):
+        return []
+    shown = f"range {span.low:g}..{span.high:g}"
+    if span.low >= span.high:
+        return refused("setting_type", f"{name}'s {shown} needs its low below its high")
+    for r, row in enumerate(rows, start=1):
+        for c, cell in enumerate(row.items, start=1):
+            if not span.low <= cell.value <= span.high:
+                message = f"{name}'s cell at row {r}, column {c}, {cell.value:g}, is outside its "
+                return refused("outside", message + shown)
+    return []
+
+
 def _placement(
     declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
 ) -> list[Problem]:
@@ -1045,6 +1099,8 @@ def _placement(
         return _array(declaration, checked, known, card.example)
     if declaration.kind == "table":
         return _table(declaration, checked, card.example)
+    if declaration.kind == "matrix_grid":
+        return _matrix_grid(declaration, checked, card.example)
     if declaration.kind == "pipeline":
         return _pipeline(declaration, checked, card.example)
     if declaration.kind in ("number_line", "plane"):

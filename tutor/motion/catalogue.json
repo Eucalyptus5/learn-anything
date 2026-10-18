@@ -1637,6 +1637,69 @@
       "card": "plane: a coordinate plane ruled into unit squares, its x and y units the same length, the space where areas are counted and where a linear map moves every point at once.\n\nSettings:\n- x (span, required): the stretch of x shown, whole numbers such as -1..5, from 1 to 12 units wide.\n- y (span, required): the stretch of y shown, whole numbers such as -1..4, from 1 to 12 units tall.\n- label (text): a caption for the plane.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nUnlike axes, a grid line runs across it at every whole unit and one unit is as long across as up, so a unit square is square and a shape's area can be read off it.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes in its axes then its grid, highlight brightens it.",
       "example": "pl = plane x -1..5 y -1..4 label \"unit squares\"",
       "approved": false
+    },
+    "matrix_grid": {
+      "kind": "matrix_grid",
+      "family": "structures",
+      "summary": "a grid of numbers in rows and columns between square brackets",
+      "value": null,
+      "settings": [
+        {
+          "key": "items",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "range",
+          "type": "span"
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": false,
+      "live_drawable": false,
+      "card": "matrix_grid: a grid of numbers in rows and columns between square brackets, such as a matrix, a table of weights or an attention map. Its numbers stay fixed for the scene.\n\nSettings:\n- items (list, required): the rows from top to bottom, each a list of numbers, such as [[1, 1], [1, -1]], or [[2], [1]] for a column; 1 to 8 rows and 1 to 8 columns, every row as long as the first, each number written in at most 6 characters.\n- range (span): shades each cell by its number along this scale, clear at the low end and full at the high, as for weights or a mask, such as 0..1. It includes every number; without it no cell is shaded.\n- label (text): a caption for the grid.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes its brackets in and writes its numbers row by row, highlight brightens it.",
+      "example": "P = matrix_grid items [[1, 1], [1, -1]] label \"change matrix\"",
+      "approved": false
     }
   },
   "motions": {

@@ -235,6 +235,7 @@ step 3: write m then pulse m
     "projection": 'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 1.7\nb = point on f at 2.3\nda = projection of a label "x = {x}"\ndb = projection of b label "x = {x}"\nha = projection of a side left label "f = {y}"\nhb = projection of b side left label "f = {y}"\nstep 1: draw ax; draw f\nstep 2: pop a; pop b\nstep 3: draw da; draw db\nstep 4: draw ha; draw hb\n',
     "callout": 'board side\ng = math "G_{\\text{parent}} = 0.44" in side\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain" in stage\nbest = callout "best objective" on gains at split_b side above color accent\nstep 1: write g\nstep 2: draw gains\nstep 3: draw best then pulse best\n',
     "plane": 'pl = plane x 0..4 y 0..3 label "a 4 by 3 rectangle"\narea = math "\\text{area} = 4 \\times 3 = 12" below pl\nstep 1: draw pl\nstep 2: write area then highlight pl',
+    "matrix_grid": 'board side\nP = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nxnew = matrix_grid items [[2], [1]] label "new coordinates" beside P\nm = math "x_{\\text{old}} = P x_{\\text{new}} = \\begin{pmatrix} 3 \\\\ 1 \\end{pmatrix}" in side\nstep 1: draw P\nstep 2: draw xnew\nstep 3: write m then highlight P',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -338,6 +339,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     },
     "callout": {"aims": {"best": "gains.split_b"}, "notes": {"best": "best objective"}},
     "plane": {"spans": {"pl": [[0, 4], [0, 3]]}, "numbers": {"pl": 8}},
+    "matrix_grid": {"grids": {"P": [2, 2], "xnew": [2, 1]}},
 }
 
 

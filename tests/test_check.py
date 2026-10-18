@@ -1470,3 +1470,38 @@ def test_a_wrong_target_keeps_its_kind_when_the_applies_list_is_cut() -> None:
     assert message.startswith("draw applies to axes, plot, ")
     assert message.endswith("...; a_note_near_the_top is of kind prose")
     assert len(message) <= 220
+
+
+def gridded(rows: list[str], extra: str = "") -> str:
+    return f"P = matrix_grid items [{', '.join(rows)}]{extra}\nstep 1: draw P"
+
+
+def test_matrix_grid_stays_within_the_work_caps() -> None:
+    def square(rows: int, columns: int, cell: str = "-0.125") -> str:
+        return gridded([f"[{', '.join([cell] * columns)}]"] * rows)
+
+    assert drafted(square(8, 8)) == []
+    assert drafted(square(9, 8)) == [("over_cap", "P holds 9 rows; at most 8")]
+    assert drafted(square(8, 9)) == [("over_cap", "P holds 9 columns; at most 8")]
+    for wide in (square(THEME.caps.list_length + 1, 1), square(1, THEME.caps.list_length + 1)):
+        assert [code for code, _ in drafted(wide)] == ["over_cap"]
+
+
+def test_a_matrix_grid_cell_is_measured_as_python_writes_it() -> None:
+    assert drafted(gridded(["[1000000, 0.0001, -0.125]", "[0.00001, -0, 100000]"])) == []
+    assert drafted(gridded(["[1234567]"])) == [
+        ("over_cap", "a cell's number is written in at most 6 characters; 1.23457e+06 takes 11")
+    ]
+
+
+def test_a_matrix_grid_cell_is_never_a_list() -> None:
+    assert drafted(gridded(["[1, [2]]"])) == [
+        ("setting_type", "a matrix_grid's cells are numbers; write symbols in math")
+    ]
+
+
+def test_a_matrix_grid_range_takes_cells_at_both_ends_and_refuses_an_empty_span() -> None:
+    assert drafted(gridded(["[0, 1]", "[0.5, 1]"], " range 0..1")) == []
+    assert drafted(gridded(["[1, 1]"], " range 1..1")) == [
+        ("setting_type", "P's range 1..1 needs its low below its high")
+    ]

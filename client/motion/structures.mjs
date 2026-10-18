@@ -6,6 +6,7 @@ const SEGMENTS = 32;
 const CORNER_STEPS = 4;
 const RESTING = 0.15;
 const VISITED = 0.35;
+const SIGNIFICANT = 6;
 const layouts = new WeakMap();
 
 function empty(extra = {}) {
@@ -322,8 +323,42 @@ function written(item) {
   return item.kind === "text" ? item.text : item.name;
 }
 
-function typeset(items, ctx) {
-  const texts = items.map((item) => ctx.glyphs.get({ label: written(item) }));
+// Python's f"{value:g}", read off the value's exact binary digits: six significant digits rounded
+// half to even, trailing zeros dropped, and an exponent below 1e-4 and from 1e6 up, where
+// String(value) writes something else.
+function general(value) {
+  const sign = value < 0 || Object.is(value, -0) ? "-" : "";
+  if (value === 0) return `${sign}0`;
+  let whole = Math.abs(value);
+  let places = 0;
+  while (!Number.isInteger(whole)) {
+    whole *= 2;
+    places += 1;
+  }
+  const digits = (BigInt(whole) * 5n ** BigInt(places)).toString();
+  let exponent = digits.length - 1 - places;
+  let kept = BigInt(digits.slice(0, SIGNIFICANT).padEnd(SIGNIFICANT, "0"));
+  const rest = digits.slice(SIGNIFICANT);
+  const past = /[1-9]/.test(rest.slice(1));
+  if (rest[0] > "5" || (rest[0] === "5" && (past || kept % 2n === 1n))) kept += 1n;
+  if (kept === 10n ** BigInt(SIGNIFICANT)) {
+    kept /= 10n;
+    exponent += 1;
+  }
+  const mantissa = kept.toString().replace(/0+$/, "");
+  if (exponent < -4 || exponent >= SIGNIFICANT) {
+    const tail = mantissa.length > 1 ? `.${mantissa.slice(1)}` : "";
+    const power = String(Math.abs(exponent)).padStart(2, "0");
+    return `${sign}${mantissa[0]}${tail}e${exponent < 0 ? "-" : "+"}${power}`;
+  }
+  if (exponent < 0) return `${sign}0.${"0".repeat(-exponent - 1)}${mantissa}`;
+  const head = mantissa.slice(0, exponent + 1).padEnd(exponent + 1, "0");
+  const tail = mantissa.slice(exponent + 1);
+  return `${sign}${head}${tail === "" ? "" : `.${tail}`}`;
+}
+
+function typeset(items, ctx, write = written) {
+  const texts = items.map((item) => ctx.glyphs.get({ label: write(item) }));
   return texts.some((result) => Object.hasOwn(result, "error")) ? null : texts;
 }
 
@@ -396,10 +431,10 @@ const array = {
   },
 };
 
-function laidTable(object, ctx) {
+function laidTable(object, ctx, write = written) {
   const { theme } = ctx;
   const size = theme.text.body;
-  const rows = object.settings.items.items.map((row) => typeset(row.items, ctx));
+  const rows = object.settings.items.items.map((row) => typeset(row.items, ctx, write));
   if (rows.some((row) => row === null)) return null;
   const all = rows.flat();
   const widest = (key) => Math.max(...all.map((result) => result[key]));
@@ -486,4 +521,80 @@ const table = {
   },
 };
 
-export const STRUCTURES = { graph, queue, array, table };
+function laidGrid(object, ctx) {
+  return laidTable(object, ctx, (item) => general(item.value));
+}
+
+const matrix_grid = {
+  attach: null,
+  measure(object, ctx) {
+    const laid = laidGrid(object, ctx);
+    const texts = [ctx.theme.text.body];
+    if (laid === null) return { w: 0, h: 0, texts };
+    const across = laid.columns.reduce((sum, each) => sum + each, 0);
+    return { w: across + 2 * ctx.theme.spacing[0], h: laid.row * laid.rows.length, texts };
+  },
+  draw(object, ctx) {
+    const laid = laidGrid(object, ctx);
+    if (laid === null) return failed(object);
+    const { box, theme } = ctx;
+    const name = object.name;
+    const across = laid.columns.reduce((sum, each) => sum + each, 0);
+    const [gap, rows] = [theme.spacing[0], laid.rows.length];
+    const scale = Math.min(box.w / (across + 2 * gap), box.h / (laid.row * rows));
+    const [w, row, inset] = [(across + 2 * gap) * scale, laid.row * scale, gap * scale];
+    const size = theme.text.body * scale;
+    const [left, top, right, bottom] = [box.x, box.y, box.x + w, box.y + row * rows];
+    const edges = laid.columns.reduce(
+      (at, each) => [...at, at.at(-1) + each * scale],
+      [left + inset],
+    );
+    const span = Object.hasOwn(object.settings, "range") ? object.settings.range : null;
+    const records = [];
+    const glyphs = [];
+    const parts = [];
+    laid.rows.forEach((texts, r) => {
+      const y = top + r * row;
+      texts.forEach((text, c) => {
+        const at = { x: edges[c], y, w: edges[c + 1] - edges[c], h: row };
+        if (span !== null) {
+          const { value } = object.settings.items.items[r].items[c];
+          const square = [
+            [at.x, at.y],
+            [at.x + at.w, at.y],
+            [at.x + at.w, at.y + at.h],
+            [at.x, at.y + at.h],
+          ];
+          const opacity = (value - span.low) / (span.high - span.low);
+          records.push({
+            id: `${name}:shade:${r}:${c}`,
+            record: { kind: "fill", points: square, role: "muted", opacity },
+          });
+        }
+        const placed = {
+          x: at.x + (at.w - (text.width * size) / EM) / 2,
+          y: y + row / 2 + laid.drop * scale - (text.height * size) / EM,
+          size,
+          opacity: 1,
+        };
+        glyphs.push(...lettering(text, `${name}:text`, glyphs.length, placed));
+        parts.push({ name: `${name}.${r}.${c}`, kind: "cell", box: at });
+      });
+    });
+    const brackets = [
+      [left + inset, left],
+      [right - inset, right],
+    ].map(([tip, spine]) => [
+      [tip, top],
+      [spine, top],
+      [spine, bottom],
+      [tip, bottom],
+    ]);
+    for (const [n, points] of brackets.entries()) {
+      records.push({ id: `${name}:bracket:${n}`, record: stroke(points, "primary", 1, false) });
+    }
+    return empty({ records: [...records, ...glyphs], parts });
+  },
+};
+
+export const STRUCTURES = { graph, queue, array, table, matrix_grid };
