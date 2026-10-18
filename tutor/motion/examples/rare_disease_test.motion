@@ -1,0 +1,10 @@
+board side
+counts = bars items [(sick, 9), (healthy, 99)] range 0..100 label "positive tests per 1000" in stage
+claim = prose "most positives are false alarms" color highlight in side
+rule = math "P(A \mid B) = \frac{P(A \cap B)}{P(B)}" below claim
+odds = math "\frac{9}{9 + 99} \approx 0.08" below rule
+step 1: draw counts
+step 2: write claim over clause
+step 3: write rule over clause
+step 4: write odds over clause
+step 5: highlight claim; pulse odds
