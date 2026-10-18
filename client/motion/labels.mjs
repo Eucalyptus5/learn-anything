@@ -14,6 +14,7 @@ export const PREFERRED_SIDE = {
   scatter: "right",
   parametric_curve: "above",
   area_under: "above",
+  projection: "below",
 };
 
 // A graph's own caption is a title in the band its block reserves at the top of its box, centred
@@ -21,9 +22,10 @@ export const PREFERRED_SIDE = {
 // label of the node nearest it.
 export const TITLES = { graph: "muted" };
 
-// A vector's label starts beside its tip, not beside the middle of the box its shaft spans; it is
-// still offset from that box, so a label mixed mid-motion keeps to the same spot.
-const AT_TIP = new Set(["vector"]);
+// A vector's label starts beside its tip and a projection's beside its foot, the last point of its
+// segment, not beside the middle of the box that segment spans; it is still offset from that box,
+// so a label mixed mid-motion keeps to the same spot.
+const AT_TIP = new Set(["vector", "projection"]);
 
 const AWAY = { right: [1, 0], left: [-1, 0], above: [0, -1], below: [0, 1], title: [0, -1] };
 const ATTACH = {
@@ -36,6 +38,7 @@ const ATTACH = {
   scatter: "on",
   parametric_curve: "on",
   area_under: "of",
+  projection: "of",
 };
 
 function printed(value) {

@@ -232,6 +232,7 @@ step 3: write m then pulse m
     "scatter": 'ax = axes x 0..4 y 0..6 label "y against x"\ndata = scatter on ax items [(1, 2), (2, 3.2), (3, 5), (4, 4.3)] label "data"\nfit = plot "1.4 + 0.9*x" on ax label "fit"\nstep 1: draw ax\nstep 2: draw data\nstep 3: draw fit then highlight data',
     "parametric_curve": 'ax = axes x -0.24..0.24 y -0.15..0.15 label "position in metres"\nq = point on ax at "(0, 0)" label "+q"\ns = parametric_curve "(0.1*cos(2*pi*t), 0.1*sin(2*pi*t))" on ax label "Gaussian surface"\nstep 1: draw ax; pop q\nstep 2: draw s then highlight s',
     "area_under": 'ax = axes x 0..4 y 0..4\nf = plot "x" on ax label "f(x) = x"\nt = dial 2 range 1..4 by 0.5\np = point on f at t label "x = {x}"\nA = area_under of f from 0 to t label "A = {area}"\nstep 1: draw ax; draw f\nstep 2: pop p then draw A\nstep 3: turn t to 3\n',
+    "projection": 'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 1.7\nb = point on f at 2.3\nda = projection of a label "x = {x}"\ndb = projection of b label "x = {x}"\nha = projection of a side left label "f = {y}"\nhb = projection of b side left label "f = {y}"\nstep 1: draw ax; draw f\nstep 2: pop a; pop b\nstep 3: draw da; draw db\nstep 4: draw ha; draw hb\n',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -319,6 +320,20 @@ EXPECTED: dict[str, dict[str, object]] = {
         "curves": {"s": {"centre": [0, 0], "radius": 0.1, "start": [0.1, 0], "points": 64}}
     },
     "area_under": {"areas": {"A": [2, 2, 4.5]}, "spans": {"A": [[0, 2], [0, 2], [0, 3]]}},
+    "projection": {
+        "feet": {
+            "da": [[1.7, 0], [1.7, 0], [1.7, 0], [1.7, 0]],
+            "db": [[2.3, 0], [2.3, 0], [2.3, 0], [2.3, 0]],
+            "ha": [[0, 2.7], [0, 2.7], [0, 2.7], [0, 2.7]],
+            "hb": [[0, 3.3], [0, 3.3], [0, 3.3], [0, 3.3]],
+        },
+        "lengths": {
+            "da": [2.7, 2.7, 2.7, 2.7],
+            "db": [3.3, 3.3, 3.3, 3.3],
+            "ha": [1.7, 1.7, 1.7, 1.7],
+            "hb": [2.3, 2.3, 2.3, 2.3],
+        },
+    },
 }
 
 

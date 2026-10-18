@@ -1,0 +1,945 @@
+{
+ "expected": {
+  "feet": {
+   "da": [
+    [
+     1.7,
+     0
+    ],
+    [
+     1.7,
+     0
+    ],
+    [
+     1.7,
+     0
+    ],
+    [
+     1.7,
+     0
+    ]
+   ],
+   "db": [
+    [
+     2.3,
+     0
+    ],
+    [
+     2.3,
+     0
+    ],
+    [
+     2.3,
+     0
+    ],
+    [
+     2.3,
+     0
+    ]
+   ],
+   "ha": [
+    [
+     0,
+     2.7
+    ],
+    [
+     0,
+     2.7
+    ],
+    [
+     0,
+     2.7
+    ],
+    [
+     0,
+     2.7
+    ]
+   ],
+   "hb": [
+    [
+     0,
+     3.3
+    ],
+    [
+     0,
+     3.3
+    ],
+    [
+     0,
+     3.3
+    ],
+    [
+     0,
+     3.3
+    ]
+   ]
+  },
+  "lengths": {
+   "da": [
+    2.7,
+    2.7,
+    2.7,
+    2.7
+   ],
+   "db": [
+    3.3,
+    3.3,
+    3.3,
+    3.3
+   ],
+   "ha": [
+    1.7,
+    1.7,
+    1.7,
+    1.7
+   ],
+   "hb": [
+    2.3,
+    2.3,
+    2.3,
+    2.3
+   ]
+  }
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.drawn",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.opacity",
+    "owner": "ax",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.highlight",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.zoom",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "f.drawn",
+    "owner": "f",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "f.opacity",
+    "owner": "f",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "f.highlight",
+    "owner": "f",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "f.ghost",
+    "owner": "f",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "a.opacity",
+    "owner": "a",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "a.highlight",
+    "owner": "a",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "a.ghost",
+    "owner": "a",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "b.opacity",
+    "owner": "b",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "b.highlight",
+    "owner": "b",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "b.ghost",
+    "owner": "b",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "da.drawn",
+    "owner": "da",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "da.opacity",
+    "owner": "da",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "da.highlight",
+    "owner": "da",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "db.drawn",
+    "owner": "db",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "db.opacity",
+    "owner": "db",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "db.highlight",
+    "owner": "db",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ha.drawn",
+    "owner": "ha",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ha.opacity",
+    "owner": "ha",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ha.highlight",
+    "owner": "ha",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "hb.drawn",
+    "owner": "hb",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "hb.opacity",
+    "owner": "hb",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "hb.highlight",
+    "owner": "hb",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "axes",
+    "line": 1,
+    "major": false,
+    "name": "ax",
+    "pattern": null,
+    "props": [
+     "ax.drawn",
+     "ax.opacity",
+     "ax.highlight",
+     "ax.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "x": {
+      "high": 4.0,
+      "kind": "span",
+      "low": 0.0
+     },
+     "y": {
+      "high": 5.0,
+      "kind": "span",
+      "low": 0.0
+     }
+    }
+   },
+   {
+    "kind": "plot",
+    "line": 2,
+    "major": true,
+    "name": "f",
+    "pattern": null,
+    "props": [
+     "f.drawn",
+     "f.opacity",
+     "f.highlight",
+     "f.ghost"
+    ],
+    "region": "stage",
+    "settings": {
+     "label": {
+      "column": 30,
+      "kind": "text",
+      "line": 2,
+      "text": "f(x) = x + 1"
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "ax"
+     },
+     "value": {
+      "kind": "expr",
+      "params": [
+       "x"
+      ],
+      "tree": {
+       "kind": "binary",
+       "left": {
+        "id": "x",
+        "kind": "name"
+       },
+       "op": "+",
+       "right": {
+        "kind": "num",
+        "value": 1.0
+       }
+      }
+     }
+    }
+   },
+   {
+    "kind": "point",
+    "line": 3,
+    "major": false,
+    "name": "a",
+    "pattern": null,
+    "props": [
+     "a.opacity",
+     "a.highlight",
+     "a.ghost"
+    ],
+    "region": "stage",
+    "settings": {
+     "at": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "num",
+       "value": 1.7
+      }
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "f"
+     }
+    }
+   },
+   {
+    "kind": "point",
+    "line": 4,
+    "major": false,
+    "name": "b",
+    "pattern": null,
+    "props": [
+     "b.opacity",
+     "b.highlight",
+     "b.ghost"
+    ],
+    "region": "stage",
+    "settings": {
+     "at": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "num",
+       "value": 2.3
+      }
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "f"
+     }
+    }
+   },
+   {
+    "kind": "projection",
+    "line": 5,
+    "major": false,
+    "name": "da",
+    "pattern": null,
+    "props": [
+     "da.drawn",
+     "da.opacity",
+     "da.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "label": {
+      "column": 28,
+      "kind": "live_text",
+      "line": 5,
+      "parts": [
+       "x = ",
+       {
+        "kind": "readout",
+        "name": "x",
+        "owner": "da"
+       }
+      ]
+     },
+     "of": {
+      "index": null,
+      "kind": "ref",
+      "name": "a"
+     }
+    }
+   },
+   {
+    "kind": "projection",
+    "line": 6,
+    "major": false,
+    "name": "db",
+    "pattern": null,
+    "props": [
+     "db.drawn",
+     "db.opacity",
+     "db.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "label": {
+      "column": 28,
+      "kind": "live_text",
+      "line": 6,
+      "parts": [
+       "x = ",
+       {
+        "kind": "readout",
+        "name": "x",
+        "owner": "db"
+       }
+      ]
+     },
+     "of": {
+      "index": null,
+      "kind": "ref",
+      "name": "b"
+     }
+    }
+   },
+   {
+    "kind": "projection",
+    "line": 7,
+    "major": false,
+    "name": "ha",
+    "pattern": null,
+    "props": [
+     "ha.drawn",
+     "ha.opacity",
+     "ha.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "label": {
+      "column": 38,
+      "kind": "live_text",
+      "line": 7,
+      "parts": [
+       "f = ",
+       {
+        "kind": "readout",
+        "name": "y",
+        "owner": "ha"
+       }
+      ]
+     },
+     "of": {
+      "index": null,
+      "kind": "ref",
+      "name": "a"
+     },
+     "side": {
+      "index": null,
+      "kind": "ref",
+      "name": "left"
+     }
+    }
+   },
+   {
+    "kind": "projection",
+    "line": 8,
+    "major": false,
+    "name": "hb",
+    "pattern": null,
+    "props": [
+     "hb.drawn",
+     "hb.opacity",
+     "hb.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "label": {
+      "column": 38,
+      "kind": "live_text",
+      "line": 8,
+      "parts": [
+       "f = ",
+       {
+        "kind": "readout",
+        "name": "y",
+        "owner": "hb"
+       }
+      ]
+     },
+     "of": {
+      "index": null,
+      "kind": "ref",
+      "name": "b"
+     },
+     "side": {
+      "index": null,
+      "kind": "ref",
+      "name": "left"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "a.ghost": 0.0,
+    "a.highlight": 0.0,
+    "a.opacity": 0.0,
+    "ax.drawn": 0.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "b.ghost": 0.0,
+    "b.highlight": 0.0,
+    "b.opacity": 0.0,
+    "da.drawn": 0.0,
+    "da.highlight": 0.0,
+    "da.opacity": 1.0,
+    "db.drawn": 0.0,
+    "db.highlight": 0.0,
+    "db.opacity": 1.0,
+    "f.drawn": 0.0,
+    "f.ghost": 0.0,
+    "f.highlight": 0.0,
+    "f.opacity": 1.0,
+    "ha.drawn": 0.0,
+    "ha.highlight": 0.0,
+    "ha.opacity": 1.0,
+    "hb.drawn": 0.0,
+    "hb.highlight": 0.0,
+    "hb.opacity": 1.0
+   },
+   {
+    "a.ghost": 0.0,
+    "a.highlight": 0.0,
+    "a.opacity": 0.0,
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "b.ghost": 0.0,
+    "b.highlight": 0.0,
+    "b.opacity": 0.0,
+    "da.drawn": 0.0,
+    "da.highlight": 0.0,
+    "da.opacity": 1.0,
+    "db.drawn": 0.0,
+    "db.highlight": 0.0,
+    "db.opacity": 1.0,
+    "f.drawn": 1.0,
+    "f.ghost": 0.0,
+    "f.highlight": 0.0,
+    "f.opacity": 1.0,
+    "ha.drawn": 0.0,
+    "ha.highlight": 0.0,
+    "ha.opacity": 1.0,
+    "hb.drawn": 0.0,
+    "hb.highlight": 0.0,
+    "hb.opacity": 1.0
+   },
+   {
+    "a.ghost": 0.0,
+    "a.highlight": 0.0,
+    "a.opacity": 1.0,
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "b.ghost": 0.0,
+    "b.highlight": 0.0,
+    "b.opacity": 1.0,
+    "da.drawn": 0.0,
+    "da.highlight": 0.0,
+    "da.opacity": 1.0,
+    "db.drawn": 0.0,
+    "db.highlight": 0.0,
+    "db.opacity": 1.0,
+    "f.drawn": 1.0,
+    "f.ghost": 0.0,
+    "f.highlight": 0.0,
+    "f.opacity": 1.0,
+    "ha.drawn": 0.0,
+    "ha.highlight": 0.0,
+    "ha.opacity": 1.0,
+    "hb.drawn": 0.0,
+    "hb.highlight": 0.0,
+    "hb.opacity": 1.0
+   },
+   {
+    "a.ghost": 0.0,
+    "a.highlight": 0.0,
+    "a.opacity": 1.0,
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "b.ghost": 0.0,
+    "b.highlight": 0.0,
+    "b.opacity": 1.0,
+    "da.drawn": 1.0,
+    "da.highlight": 0.0,
+    "da.opacity": 1.0,
+    "db.drawn": 1.0,
+    "db.highlight": 0.0,
+    "db.opacity": 1.0,
+    "f.drawn": 1.0,
+    "f.ghost": 0.0,
+    "f.highlight": 0.0,
+    "f.opacity": 1.0,
+    "ha.drawn": 0.0,
+    "ha.highlight": 0.0,
+    "ha.opacity": 1.0,
+    "hb.drawn": 0.0,
+    "hb.highlight": 0.0,
+    "hb.opacity": 1.0
+   },
+   {
+    "a.ghost": 0.0,
+    "a.highlight": 0.0,
+    "a.opacity": 1.0,
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "b.ghost": 0.0,
+    "b.highlight": 0.0,
+    "b.opacity": 1.0,
+    "da.drawn": 1.0,
+    "da.highlight": 0.0,
+    "da.opacity": 1.0,
+    "db.drawn": 1.0,
+    "db.highlight": 0.0,
+    "db.opacity": 1.0,
+    "f.drawn": 1.0,
+    "f.ghost": 0.0,
+    "f.highlight": 0.0,
+    "f.opacity": 1.0,
+    "ha.drawn": 1.0,
+    "ha.highlight": 0.0,
+    "ha.opacity": 1.0,
+    "hb.drawn": 1.0,
+    "hb.highlight": 0.0,
+    "hb.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 9,
+       "moves": [
+        {
+         "dial": "ax.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "ax"
+       ],
+       "verb": "draw"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 9,
+       "moves": [
+        {
+         "dial": "f.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "f"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 10,
+       "moves": [
+        {
+         "dial": "a.opacity",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "a"
+       ],
+       "verb": "pop"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 10,
+       "moves": [
+        {
+         "dial": "b.opacity",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "b"
+       ],
+       "verb": "pop"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 11,
+       "moves": [
+        {
+         "dial": "da.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "da"
+       ],
+       "verb": "draw"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 11,
+       "moves": [
+        {
+         "dial": "db.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "db"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 4,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 12,
+       "moves": [
+        {
+         "dial": "ha.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "ha"
+       ],
+       "verb": "draw"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 12,
+       "moves": [
+        {
+         "dial": "hb.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "hb"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

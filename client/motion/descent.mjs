@@ -389,37 +389,122 @@ const area_under = {
 
 const ORIGIN = { items: [{ value: 0 }, { value: 0 }] };
 
+function ends(vector) {
+  return ["from", "to"].map((key) =>
+    (vector.settings[key] ?? ORIGIN).items.map((item) => item.value),
+  );
+}
+
+// The shaft's stroke grows with drawn as it is dressed, so the head rides its drawn end.
+function arrow(prefix, tail, tip, drawn, color, theme) {
+  const length = Math.hypot(tip[0] - tail[0], tip[1] - tail[1]);
+  const [ux, uy] = [(tip[0] - tail[0]) / length, (tip[1] - tail[1]) / length];
+  const head = Math.min(theme.spacing[1], length / 2);
+  const base = [tip[0] - ux * head, tip[1] - uy * head];
+  const [nx, ny] = [(-uy * head) / 2, (ux * head) / 2];
+  const [ex, ey] = [tail[0] + (base[0] - tail[0]) * drawn, tail[1] + (base[1] - tail[1]) * drawn];
+  const corners = [
+    [ex + ux * head, ey + uy * head],
+    [ex + nx, ey + ny],
+    [ex - nx, ey - ny],
+  ];
+  return [
+    { id: `${prefix}:shaft`, record: stroke([tail, base], "regular", color) },
+    { id: `${prefix}:head`, record: { kind: "fill", points: corners, role: color, opacity: 1 } },
+  ];
+}
+
 const vector = {
   attach: "on",
   measure: () => ({ w: 0, h: 0, texts: [] }),
   draw(object, ctx) {
     const frame = ctx.positions.axes[object.settings.on.name];
-    const end = (key) => (object.settings[key] ?? ORIGIN).items.map((item) => item.value);
-    const [tail, tip] = ["from", "to"].map((key) => stage(frame, end(key)));
-    const length = Math.hypot(tip[0] - tail[0], tip[1] - tail[1]);
-    if (length === 0) return failed(object);
-    const [ux, uy] = [(tip[0] - tail[0]) / length, (tip[1] - tail[1]) / length];
-    const head = Math.min(ctx.theme.spacing[1], length / 2);
-    const base = [tip[0] - ux * head, tip[1] - uy * head];
-    const [nx, ny] = [(-uy * head) / 2, (ux * head) / 2];
-    // The shaft's stroke grows with drawn as it is dressed, so the head rides its drawn end.
+    const [tail, tip] = ends(object).map((point) => stage(frame, point));
+    if (Math.hypot(tip[0] - tail[0], tip[1] - tail[1]) === 0) return failed(object);
     const drawn = ctx.values[`${object.name}.drawn`] ?? 1;
-    const [ex, ey] = [tail[0] + (base[0] - tail[0]) * drawn, tail[1] + (base[1] - tail[1]) * drawn];
-    const color = role(object, "primary");
-    const corners = [
-      [ex + ux * head, ey + uy * head],
-      [ex + nx, ey + ny],
-      [ex - nx, ey - ny],
-    ];
     return empty({
-      records: [
-        { id: `${object.name}:shaft`, record: stroke([tail, base], "regular", color) },
-        {
-          id: `${object.name}:head`,
-          record: { kind: "fill", points: corners, role: color, opacity: 1 },
-        },
-      ],
+      records: arrow(object.name, tail, tip, drawn, role(object, "primary"), ctx.theme),
       positions: { segments: { [object.name]: [tail, tip] } },
+    });
+  },
+};
+
+function host(object, ctx) {
+  const on = ctx.objects.get(object.settings.on.name);
+  return on.kind === "axes" ? on : ctx.objects.get(on.settings.on.name);
+}
+
+function foot(at, [tail, tip]) {
+  const [dx, dy] = [tip[0] - tail[0], tip[1] - tail[1]];
+  const share = ((at[0] - tail[0]) * dx + (at[1] - tail[1]) * dy) / (dx * dx + dy * dy);
+  return [tail[0] + share * dx, tail[1] + share * dy];
+}
+
+// dressed() scales each stroke's progress by the drawn dial, so each dash's share of the reveal
+// from the start to the foot is divided by it here; the dot at the foot fades in as it is drawn.
+const projection = {
+  attach: "of",
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw(object, ctx) {
+    const { of, on, side } = object.settings;
+    const source = ctx.objects.get(of.name);
+    const axes = host(source, ctx);
+    const frame = ctx.positions.axes[axes.name];
+    const placed = source.kind === "vector" ? { at: ends(source)[1] } : placement(source, ctx);
+    if (placed === null) return failed(object);
+    const from = placed.at;
+    const { x, y } = axes.settings;
+    const [x0, y0] = [crossing(x), crossing(y)];
+    const axis = side?.name === "left" ? [[x0, 0], [x0, 1]] : [[0, y0], [1, y0]];
+    const line = on === undefined ? axis : ends(ctx.objects.get(on.name));
+    const at = foot(from, line);
+    const [start, end] = [from, at].map((point) => stage(frame, point));
+    const color = role(object, "muted");
+    const drawn = ctx.values[`${object.name}.drawn`] ?? 1;
+    const [dash] = ctx.theme.spacing;
+    const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
+    const toward =
+      length === 0 ? [0, 0] : [(start[0] - end[0]) / length, (start[1] - end[1]) / length];
+    const along = (t) => [end[0] + toward[0] * (length - t), end[1] + toward[1] * (length - t)];
+    const records = [];
+    for (let n = 0; 2 * n * dash < length; n += 1) {
+      const [low, high] = [2 * n * dash, Math.min((2 * n + 1) * dash, length)];
+      const reached = Math.min(Math.max((drawn * length - low) / (high - low), 0), 1);
+      const share = drawn > 0 ? reached / drawn : 0;
+      records.push({
+        id: `${object.name}:dash:${n}`,
+        record: { ...stroke([along(low), along(high)], "thin", color), progress: share },
+      });
+    }
+    if (on !== undefined && length > 0) {
+      const [tail, tip] = line.map((point) => stage(frame, point));
+      const span = Math.hypot(tip[0] - tail[0], tip[1] - tail[1]);
+      const middle = [(tail[0] + tip[0]) / 2 - end[0], (tail[1] + tip[1]) / 2 - end[1]];
+      const sign = middle[0] * (tip[0] - tail[0]) + middle[1] * (tip[1] - tail[1]) < 0 ? -1 : 1;
+      const u = [(sign * (tip[0] - tail[0])) / span, (sign * (tip[1] - tail[1])) / span];
+      const r = Math.min(ctx.theme.spacing[1], length);
+      const corner = (a, b) => [0, 1].map((k) => end[k] + toward[k] * a + u[k] * b);
+      records.push({
+        id: `${object.name}:square`,
+        record: stroke([corner(r, 0), corner(r, r), corner(0, r)], "thin", color),
+      });
+    }
+    if (source.kind === "vector") {
+      const [tail, tip] = ends(source).map((point) => stage(frame, foot(point, line)));
+      if (Math.hypot(tip[0] - tail[0], tip[1] - tail[1]) > 0) {
+        records.push(...arrow(`${object.name}:shadow`, tail, tip, drawn, color, ctx.theme));
+      }
+    }
+    const dot = { kind: "dot", at: end, size: "thin", role: color, opacity: drawn };
+    records.push({ id: `${object.name}:foot`, record: dot });
+    return empty({
+      records,
+      positions: { segments: { [object.name]: [start, end] }, points: { [object.name]: end } },
+      dials: {
+        [`${object.name}.x`]: at[0],
+        [`${object.name}.y`]: at[1],
+        [`${object.name}.length`]: Math.hypot(from[0] - at[0], from[1] - at[1]),
+      },
     });
   },
 };
@@ -549,6 +634,7 @@ export const DESCENT = {
   tangent,
   area_under,
   vector,
+  projection,
   brace,
   label,
   iterate,

@@ -537,6 +537,8 @@ def _readouts(kind: str | None, owner: str, settings: dict[str, CheckedValue]) -
         return {"length": owner}
     if kind == "area_under":
         return {"area": owner}
+    if kind == "projection":
+        return {"x": owner, "y": owner, "length": owner}
     return {}
 
 
@@ -912,6 +914,34 @@ def _pipeline(
     return [problem for stage in stages for problem in source_problems(stage, *place)]
 
 
+def _projection(
+    declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    side, of, on = _word(checked.get("side")), checked["of"].name, checked.get("on")
+    code = "setting_type"
+    if side is not None and side not in ("below", "left"):
+        message = (
+            "side of a projection is below, for the x axis, or left, for the y axis; "
+            f"{side} names neither"
+        )
+    elif not isinstance(on, Ref):
+        return []
+    elif side is not None:
+        message = f"side is for a drop to an axis; {name} drops onto the line of {on.name}"
+    elif on.name == of:
+        code, message = "wrong_kind", f"{name} drops {of} onto its own line"
+    else:
+        axes = [_axes_name(each, known) for each in (of, on.name)]
+        if None in axes or axes[0] == axes[1]:
+            return []
+        code = "wrong_kind"
+        message = (
+            f"{name} drops {of} onto {on.name}, but {of} is on {axes[0]} and {on.name} on {axes[1]}"
+        )
+    return [_problem(code, *place, message, example)]
+
+
 def _placement(
     declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
 ) -> list[Problem]:
@@ -929,6 +959,8 @@ def _placement(
         return _parametric(declaration, checked, card.example)
     if declaration.kind == "brace":
         return _brace(declaration, card, checked, known)
+    if declaration.kind == "projection":
+        return _projection(declaration, checked, known, card.example)
     if declaration.kind == "array":
         return _array(declaration, checked, known, card.example)
     if declaration.kind == "table":
@@ -1081,6 +1113,7 @@ def _probe(
     base: dict[str, DialValue],
     known: _Known,
     fits: Callable[[float | list[float]], bool] | None = None,
+    curve: Expr | None = None,
 ) -> tuple[str, str | None, float] | None:
     grid: list[tuple[str | None, float]] = [
         (name, level)
@@ -1102,6 +1135,8 @@ def _probe(
                 env[inner] = _sequence(known.objects[inner], env, budget)
             if tree is not None:
                 value = evaluate(tree, env, budget)
+                if curve is not None:
+                    value = [value, evaluate(curve, {**env, "x": value}, budget)]
                 if fits is not None and not fits(value):
                     return "outside", name, level
         except EvalError as error:
@@ -1158,6 +1193,35 @@ def _region(name: str, plot: str, span: Span, value: list[float], where: str) ->
     if low == high:
         return "no_length", f"{name} has no width; its from and to are both {low:g}{where}"
     return "setting_type", f"{name}'s from {low:g} is not left of its to {high:g}{where}"
+
+
+def _ends(vector: SceneObject) -> list[list[float]]:
+    origin = Seq(kind="tuple", items=[Number(value=0.0), Number(value=0.0)])
+    return [
+        [item.value for item in vector.settings.get(key, origin).items] for key in ("from", "to")
+    ]
+
+
+# The foot is rounded so a foot on the edge of its axes is not refused for a rounding error.
+def _foot(at: list[float], line: list[list[float]]) -> list[float]:
+    (x0, y0), (x1, y1) = line
+    dx, dy = x1 - x0, y1 - y0
+    share = ((at[0] - x0) * dx + (at[1] - y0) * dy) / (dx * dx + dy * dy)
+    return [round(x0 + share * dx, 9), round(y0 + share * dy, 9)]
+
+
+def _dropped(
+    line: list[list[float]], axes: SceneObject, seen: list[list[float]]
+) -> Callable[[float | list[float]], bool]:
+    inside = _within(axes)
+
+    def fits(value: float | list[float]) -> bool:
+        if not isinstance(value, list):
+            return False
+        seen.append(_foot(value, line))
+        return inside(seen[-1])
+
+    return fits
 
 
 def _bounds(known: _Known) -> list[Problem]:
@@ -1326,6 +1390,46 @@ def _bounds(known: _Known) -> list[Problem]:
         else:
             code, message = _EVAL_CODES[kind], f"{name}'s from or to {_EVAL_WORDS[kind]}{where}"
         problems.append(_problem(code, line, column, message, example))
+    for scene_object in known.objects.values():
+        onto = scene_object.settings.get("on")
+        if scene_object.kind != "projection" or not isinstance(onto, Ref):
+            continue
+        name, target = scene_object.name, known.objects[onto.name]
+        axes = known.objects[target.settings["on"].name]
+        source = known.objects[scene_object.settings["of"].name]
+        ends, inside = _ends(target), _within(axes)
+        line, column = known.places[name]
+        example = _example(known, scene_object.kind)
+        x, y = axes.settings["x"], axes.settings["y"]
+        ranges = f"whose ranges are x {x.low:g}..{x.high:g} and y {y.low:g}..{y.high:g}"
+        if source.kind == "vector":
+            tail, tip = (_foot(end, ends) for end in _ends(source))
+            if not inside(tip):
+                message = f"{name}'s foot {_shown(*tip)} lies outside {axes.name}, {ranges}"
+                problems.append(_problem("outside", line, column, message, example))
+            elif not inside(tail):
+                message = (
+                    f"{name}'s shadow starts at {_shown(*tail)}, outside {axes.name}, {ranges}"
+                )
+                problems.append(_problem("outside", line, column, message, example))
+            continue
+        tree, host = source.settings["at"].tree, known.objects[source.settings["on"].name]
+        curve = host.settings["value"].tree if host.kind == "plot" else None
+        read, needed = reach(tree if curve is None else Tuple(items=[tree, curve]))
+        seen: list[list[float]] = []
+        fits = _dropped(ends, axes, seen)
+        sequences = [n for n in order if n in needed]
+        failure = _probe(tree, sequences, read, base, known, fits, curve)
+        if failure is None:
+            continue
+        kind, dial, level = failure
+        where = f" at {dial} = {level:g}" if dial else ""
+        if kind == "outside":
+            message = f"{name}'s foot {_shown(*seen[-1])} lies outside {axes.name}, {ranges}{where}"
+            problems.append(_problem("outside", line, column, message, example))
+        else:
+            message = f"{name}'s foot {_EVAL_WORDS[kind]}{where}"
+            problems.append(_problem(_EVAL_CODES[kind], line, column, message, example))
     return problems
 
 

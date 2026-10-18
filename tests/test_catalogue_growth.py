@@ -1040,6 +1040,84 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "projection": Grown(
+        role="block",
+        examples=(
+            'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 1.7\nb = point on f at 2.3\nda = projection of a label "x = {x}"\ndb = projection of b label "x = {x}"\nha = projection of a side left label "f = {y}"\nhb = projection of b side left label "f = {y}"\nstep 1: draw ax; draw f\nstep 2: pop a; pop b\nstep 3: draw da; draw db\nstep 4: draw ha; draw hb\n',
+            'ax = axes x -1..4 y -1..3\na = vector on ax to (4, 2) label "a"\nb = vector on ax to (1, 3) label "b"\np = projection of b on a label "drop {length}" color accent\nstep 1: draw ax; draw a\nstep 2: draw b\nstep 3: draw p then highlight p\n',
+            'ax = axes x 0..4 y 0..3\np = point on ax at "(4, 3)" label "p"\nd = projection of p side below label "x = {x}"\nh = projection of p side left label "y = {y}"\nstep 1: draw ax\nstep 2: pop p then draw d; draw h\n',
+            'ax = axes x -3..3 y -2..2\np = point on ax at "(-3, -2)"\nd = projection of p side below label "{x}"\nh = projection of p side left label "{y}"\nstep 1: draw ax\nstep 2: pop p then draw d; draw h\n',
+            'ax = axes x 0..4 y 0..3\nu = vector on ax to (4, 2) label "u"\nt = dial 0 range 0..3.5 by 0.5\np = point on ax at "(t, 3)"\nd = projection of p on u label "foot ({x}, {y})"\nstep 1: draw ax; draw u\nstep 2: pop p then draw d\nstep 3: turn t to 3.5\n',
+        ),
+        broken=(
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\nd = projection of a\na = point on f at 2\nstep 1: draw d\n',
+                "a is not declared; declare it before this line",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 1.7\nb = point on f at 2.3\nd = projection of f\nstep 1: draw d\n',
+                "of takes a point or vector; f is of kind plot",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 1.7\nb = point on f at 2.3\nd = projection of a on ax\nstep 1: draw d\n',
+                "on takes a vector; ax is of kind axes",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 1.7\nb = point on f at 2.3\nd = projection of a on b\nstep 1: draw d\n',
+                "on takes a vector; b is of kind point",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 1.7\nb = point on f at 2.3\nd = projection side below\nstep 1: draw d\n',
+                "projection needs the setting of",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 1.7\nb = point on f at 2.3\nd = projection between (a, b)\nstep 1: draw d\n',
+                "between is not a setting of projection",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 1.7\nb = point on f at 2.3\nd = projection of a side above\nstep 1: draw d\n',
+                "side of a projection is below, for the x axis, or left, for the y axis; above names neither",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 1.7\nb = point on f at 2.3\nd = projection of a side right\nstep 1: draw d\n',
+                "side of a projection is below, for the x axis, or left, for the y axis; right names neither",
+            ),
+            (
+                'ax = axes x -1..4 y -1..3\na = vector on ax to (4, 2) label "a"\nb = vector on ax to (1, 3) label "b"\nd = projection of b on a side below\nstep 1: draw d\n',
+                "side is for a drop to an axis; d drops onto the line of a",
+            ),
+            (
+                'ax = axes x -1..4 y -1..3\na = vector on ax to (4, 2) label "a"\nb = vector on ax to (1, 3) label "b"\nd = projection of a on a\nstep 1: draw d\n',
+                "d drops a onto its own line",
+            ),
+            (
+                "board compare\nax = axes x -1..4 y -1..3 in left\nbx = axes x -1..4 y -1..3 in right\na = vector on ax to (4, 2)\nb = vector on bx to (1, 3)\nd = projection of b on a\nstep 1: draw d\n",
+                "d drops b onto a, but b is on bx and a on ax",
+            ),
+            (
+                "ax = axes x 0..4 y 0..3\na = vector on ax to (1, 1)\nb = vector on ax to (4, 3)\nd = projection of b on a\nstep 1: draw d\n",
+                "d's foot (3.5, 3.5) lies outside ax",
+            ),
+            (
+                "ax = axes x -1..4 y -1..3\na = vector on ax to (2, 1)\nb = vector on ax from (-1, -1) to (1, 2)\nd = projection of b on a\nstep 1: draw d\n",
+                "d's shadow starts at (-1.2, -0.6), outside ax",
+            ),
+            (
+                'ax = axes x 0..4 y 0..3\nu = vector on ax to (4, 2)\nt = dial 0 range 0..4\np = point on ax at "(t, 3)"\nd = projection of p on u\nstep 1: draw d\n',
+                "d's foot (4.4, 2.2) lies outside ax, whose ranges are x 0..4 and y 0..3 at t = 4",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 1.7\nb = point on f at 2.3\nd = projection of a label "slope {slope}"\nstep 1: draw d\n',
+                "the label of d shows {slope}; in braces write x, y, length or a free dial's name",
+            ),
+            (
+                'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 1.7\nb = point on f at 2.3\nd = projection of a\nstep 1: pop d\n',
+                "pop applies to point; d is of kind projection",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

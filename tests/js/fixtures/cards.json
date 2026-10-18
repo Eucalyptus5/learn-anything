@@ -57,6 +57,9 @@
   "point": {
    "attach": "on"
   },
+  "projection": {
+   "attach": "of"
+  },
   "prose": {
    "attach": null
   },
@@ -102,7 +105,8 @@
     "array",
     "scatter",
     "parametric_curve",
-    "area_under"
+    "area_under",
+    "projection"
    ],
    "extra": "none"
   },
@@ -142,7 +146,8 @@
     "array",
     "scatter",
     "parametric_curve",
-    "area_under"
+    "area_under",
+    "projection"
    ],
    "extra": "none"
   },

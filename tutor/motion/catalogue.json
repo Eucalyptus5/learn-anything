@@ -1440,6 +1440,68 @@
       "card": "area_under: the shaded region between a plot and the line y = 0 from one x to another, the picture of an integral. Its bounds may read dials, so it grows and shrinks as they turn, and it can never drift off its curve.\n\nSettings:\n- of (ref to plot, required): the plot it lies under.\n- from (expr, required): its left bound, a number, a dial or an expression such as \"2 - h\", inside the plot's x range.\n- to (expr, required): its right bound, written the same way, inside that range and right of from.\n- label (text): a short label written beside the region; {area} shows its signed area.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches of a plot. Where the plot dips below y = 0 the region hangs above the curve and its area counts negative; it is cut off at the edge of the axes.\nMotions: draw sweeps it in from its left bound, highlight brightens it.",
       "example": "A = area_under of f from 0 to 2 label \"area {area}\"",
       "approved": false
+    },
+    "projection": {
+      "kind": "projection",
+      "family": "attached",
+      "summary": "the dashed square drop from a point or a vector's tip to an axis or a vector's line",
+      "value": null,
+      "settings": [
+        {
+          "key": "of",
+          "type": "ref",
+          "kinds": [
+            "point",
+            "vector"
+          ],
+          "required": true
+        },
+        {
+          "key": "on",
+          "type": "ref",
+          "kinds": [
+            "vector"
+          ]
+        },
+        {
+          "key": "side",
+          "type": "side"
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "color",
+          "type": "role"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": "of",
+      "major": false,
+      "live_drawable": false,
+      "card": "projection: the square drop from a point, or from the tip of a vector, to an axis or onto the line of a vector, drawn dashed down to its foot. It follows what it drops from when that moves, so its foot can never drift.\n\nSettings:\n- of (ref to point or vector, required): what it drops from, a point or a vector; a vector drops its tip, and its shadow is drawn as an arrow along the line it drops onto.\n- on (ref to vector): the vector whose line it drops onto, on the same axes as of; a square mark sits at the foot. When left out, it drops to an axis.\n- side (side): with on left out, the axis it drops to: below for the x axis, left for the y axis. Below when left out.\n- label (text): a short label written beside its foot; {x} and {y} show where the foot is, {length} the length of the drop.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches of a point or a vector. Its foot stays inside the axes.\nMotions: draw strokes the drop in down to its foot, highlight brightens it.",
+      "example": "d = projection of p side below label \"x = {x}\"",
+      "approved": false
     }
   },
   "motions": {

@@ -1228,3 +1228,127 @@ def test_only_an_area_under_label_reads_its_area() -> None:
     assert drafted(plot) == [
         ("label_slot", "the label of f shows {area}; in braces write a free dial's name")
     ]
+
+
+def dropped(drop: str, extra: str = "", axes: str = "ax = axes x 0..4 y 0..3") -> str:
+    return f"{axes}\n{extra}d = projection {drop}\nstep 1: draw ax; draw d"
+
+
+def test_projection_stays_within_the_work_caps() -> None:
+    def bound(factors: int, first: str) -> str:
+        named = [first, "b", "c", *["1"] * (factors - 3)]
+        groups = ["*".join(named[i : i + 8]) for i in range(0, factors, 8)]
+        return "*".join(f"({group})" for group in groups)
+
+    xs = ["x"] * 79
+    summed = " + ".join(f"({' + '.join(xs[i : i + 8])})" for i in range(0, len(xs), 8))
+    curve, at = f"abs(({summed}) / 79)", f"abs({bound(79, '(a + 2)')})"
+    full, past = f"(abs({bound(78, '(a + 3)')}), 3)", f"({bound(79, '(a + 3)')}, 3)"
+    for tree in (curve, at, full):
+        assert size(parse_expr(tree)) == THEME.caps.expr_nodes
+    assert size(parse_expr(past)) == THEME.caps.expr_nodes + 1
+    dials = "".join(f"{name} = dial 1 range 0.5..1\n" for name in "abc")
+    onto = f"{dials}u = vector on ax to (4, 2)\n"
+    near = full.replace("a + 3", "a + 2")
+    assert drafted(dropped("of p on u", f'{onto}p = point on ax at "{near}"\n')) == []
+    whose = "lies outside ax, whose ranges are x 0..4 and y 0..3 at a = 0.75"
+    assert drafted(dropped("of p on u", f'{onto}p = point on ax at "{full}"\n')) == [
+        ("outside", f"d's foot (4.2, 2.1) {whose}")
+    ]
+    codes = drafted(dropped("of p on u", f'{onto}p = point on ax at "{past}"\n'))
+    assert [code for code, _ in codes] == ["over_cap"]
+    plotted = (
+        f'{dials}f = plot "{curve}" on ax\np = point on f at "{at}"\nu = vector on ax to (1, 2)\n'
+    )
+    assert drafted(dropped("of p on u", plotted)) == [("outside", f"d's foot (1.65, 3.3) {whose}")]
+
+
+def test_a_projection_to_an_axis_names_the_axis_by_below_or_left() -> None:
+    point = 'p = point on ax at "(2, 1)"\n'
+    assert drafted(dropped("of p", point)) == []
+    assert drafted(dropped("of p side below", point)) == []
+    assert drafted(dropped("of p side left", point)) == []
+    allowed = "side of a projection is below, for the x axis, or left, for the y axis"
+    for word in ("above", "right"):
+        assert drafted(dropped(f"of p side {word}", point)) == [
+            ("setting_type", f"{allowed}; {word} names neither")
+        ]
+
+
+def test_a_projection_onto_a_vector_takes_no_side() -> None:
+    vectors = "a = vector on ax to (4, 2)\nb = vector on ax to (1, 3)\n"
+    assert drafted(dropped("of b on a", vectors)) == []
+    assert drafted(dropped("of b on a side left", vectors)) == [
+        ("setting_type", "side is for a drop to an axis; d drops onto the line of a")
+    ]
+
+
+def test_a_projection_drops_onto_another_vector_on_the_same_axes() -> None:
+    vectors = "a = vector on ax to (4, 2)\n"
+    assert drafted(dropped("of a on a", vectors)) == [("wrong_kind", "d drops a onto its own line")]
+    two = "bx = axes x 0..4 y 0..3\nb = vector on bx to (1, 3)\n"
+    assert drafted(dropped("of b on a", vectors + two)) == [
+        ("wrong_kind", "d drops b onto a, but b is on bx and a on ax")
+    ]
+    plotted = 'f = plot "x / 2" on bx\np = point on f at 1\n'
+    assert drafted(dropped("of p on a", vectors + two + plotted)) == [
+        ("wrong_kind", "d drops p onto a, but p is on bx and a on ax")
+    ]
+
+
+def test_a_projection_foot_lies_inside_the_axes_at_every_probed_dial_level() -> None:
+    whose = "lies outside ax, whose ranges are x 0..4 and y 0..3"
+    vectors = "a = vector on ax to (1, 1)\nb = vector on ax to (4, 3)\n"
+    assert drafted(dropped("of b on a", vectors)) == [("outside", f"d's foot (3.5, 3.5) {whose}")]
+    onto = "u = vector on ax to (4, 2)\n"
+    swept = 'p = point on ax at "(t, 3)"\n'
+    assert drafted(dropped("of p on u", f"{onto}t = dial 0 range 0..3.5\n{swept}")) == []
+    assert drafted(dropped("of p on u", f"{onto}t = dial 0 range 0..4\n{swept}")) == [
+        ("outside", f"d's foot (4.4, 2.2) {whose} at t = 4")
+    ]
+    steep = "u = vector on ax to (1, 2)\n"
+    plotted = 'f = plot "k * x / 2" on ax\np = point on f at 3\n'
+    assert drafted(dropped("of p on u", f"{steep}k = dial 1 range 0.5..1.5\n{plotted}")) == []
+    assert drafted(dropped("of p on u", f"{steep}k = dial 1 range 0.5..2\n{plotted}")) == [
+        ("outside", f"d's foot (1.8, 3.6) {whose} at k = 2")
+    ]
+    on_line = 'p = point on ax at "(2, 1)"\n'
+    assert drafted(dropped("of p on u", onto + on_line)) == []
+
+
+def test_a_dropped_vector_shadow_starts_inside_the_axes() -> None:
+    axes = "ax = axes x -1..4 y -1..3"
+    a = "a = vector on ax to (2, 1)\n"
+    assert drafted(dropped("of b on a", f"{a}b = vector on ax from (0, 1) to (1, 2)\n", axes)) == []
+    assert drafted(
+        dropped("of b on a", f"{a}b = vector on ax from (-1, -1) to (1, 2)\n", axes)
+    ) == [
+        (
+            "outside",
+            "d's shadow starts at (-1.2, -0.6), outside ax, whose ranges are x -1..4 and y -1..3",
+        )
+    ]
+    for b in ("from (2, 1) to (4, 2)", "to (-1, 2)"):
+        assert drafted(dropped("of b on a", f"{a}b = vector on ax {b}\n", axes)) == []
+
+
+def test_only_a_projection_label_reads_x_y_and_length() -> None:
+    labelled = dropped('of p label "({x}, {y}) {length}"', 'p = point on ax at "(2, 1)"\n')
+    scene, problems = compiled(labelled, DRAFTS)
+    assert scene is not None, problems
+    text = next(o.settings["label"] for o in scene.objects if o.name == "d")
+    assert isinstance(text, LiveText)
+    assert text.parts == [
+        "(",
+        Readout(name="x", owner="d"),
+        ", ",
+        Readout(name="y", owner="d"),
+        ") ",
+        Readout(name="length", owner="d"),
+    ]
+    assert drafted(dropped('of p label "{area}"', 'p = point on ax at "(2, 1)"\n')) == [
+        (
+            "label_slot",
+            "the label of d shows {area}; in braces write x, y, length or a free dial's name",
+        )
+    ]
