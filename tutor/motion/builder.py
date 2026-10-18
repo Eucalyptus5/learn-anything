@@ -102,6 +102,10 @@ Rules:
   step whose description differs from its show line, and look again.
 - When look says submit would pass, the library submits that script with those say lines at
   once and the build ends; never call submit after a passing look.
+- Work each value out from the dial that sets it: write it as a formula of that dial or, for
+  each result of a repeated rule, as an iterate whose next reads the dial, shown by a point at
+  xs[k] with k walked or turned. Never type in a number the scene can work out, and never
+  scale the change by a second dial.
 - Every card the catalogue offers is printed under Cards; read a card before using its block,
   motion or pattern.
 {REPAIR_RULE}"""

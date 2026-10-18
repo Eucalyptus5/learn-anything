@@ -122,7 +122,7 @@ def test_builder_settings_are_the_gate_two_configuration(tmp_path: Path) -> None
         settings.rounds,
         settings.timeout_s,
     ) == ("muse-spark-1.3-contributor", "minimal", 128000, 12, 600.0)
-    assert prompt_hash() == "d0439ab61b0653141e1339e4f4d9b2376d6a975f164da22240e67d6b7ce854e6"
+    assert prompt_hash() == "2bc414e291ea703542f79a47a8465b46daec3b85c03e12b0c2a18dedf1dbae0a"
 
 
 def test_scene_rounds_defaults_and_bounds(tmp_path: Path) -> None:

@@ -292,6 +292,23 @@ def test_the_rules_say_a_passing_look_submits() -> None:
     assert CLEAN_NEXT == "Next: run look with the script and its say lines."
 
 
+def test_the_rules_say_to_work_a_value_out_from_its_dial() -> None:
+    flat = " ".join(RULES.split())
+    rule = (
+        "- Work each value out from the dial that sets it: write it as a formula of that dial "
+        "or, for each result of a repeated rule, as an iterate whose next reads the dial, shown "
+        "by a point at xs[k] with k walked or turned. Never type in a number the scene can work "
+        "out, and never scale the change by a second dial."
+    )
+
+    assert flat.count(rule) == 1
+    assert flat.index(rule) < flat.index(
+        "- Every card the catalogue offers is printed under Cards;"
+    )
+    assert RULES.isascii()
+    assert RULES.endswith(REPAIR_RULE)
+
+
 def test_the_prompt_hash_covers_the_fixed_prompt_text_only() -> None:
     first = builder_prompt("Gradient descent", "Knows derivatives.", SCENE, None, CARDS, THEME)
     second = builder_prompt(
