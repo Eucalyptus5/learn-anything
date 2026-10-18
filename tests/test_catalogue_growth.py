@@ -1436,7 +1436,7 @@ GROWN: dict[str, Grown] = {
     "histogram": Grown(
         role="block",
         examples=(
-            'means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] range 0..400 label "1000 resample means"\nmid = math "\\bar{x}^{*} \\approx 6.2" below means\nstep 1: draw means\nstep 2: write mid then highlight means',
+            'means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] range 0..400 label "1000 resample means"\nmid = math "\\bar{x} \\approx 6.2" below means\nstep 1: draw means\nstep 2: write mid then highlight means',
             'nulls = histogram x -6..6 items [50, 50] label "100 repeats"\nstep 1: draw nulls',
             'nulls = histogram x -8..8 items [0, 0, 0, 0, 0, 1, 2, 3, 5, 8, 12, 16, 20, 25, 28, 30, 30, 28, 25, 20, 16, 12, 8, 5, 3, 2, 1, 0, 0, 0, 0, 0] range 0..30 label "differences under the null"\nstep 1: draw nulls then highlight nulls',
             'board side\nratios = histogram x 0.8..1.4 items [0, 1, 8, 6, 3, 1] range 0..10 label "epoch 1 ratios" in side align left\nclip = math "r \\leq 1 + \\epsilon" in stage\nstep 1: write clip\nstep 2: draw ratios',

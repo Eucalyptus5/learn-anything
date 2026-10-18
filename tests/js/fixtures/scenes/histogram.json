@@ -162,32 +162,18 @@
       "tree": {
        "items": [
         {
-         "base": {
-          "accent": "bar",
-          "body": {
-           "items": [
-            {
-             "kind": "atom",
-             "role": "ident",
-             "text": "x"
-            }
-           ],
-           "kind": "row"
-          },
-          "kind": "accent"
-         },
-         "kind": "scripts",
-         "sub": null,
-         "sup": {
+         "accent": "bar",
+         "body": {
           "items": [
            {
             "kind": "atom",
-            "role": "op",
-            "text": "*"
+            "role": "ident",
+            "text": "x"
            }
           ],
           "kind": "row"
-         }
+         },
+         "kind": "accent"
         },
         {
          "kind": "symbol",

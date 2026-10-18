@@ -236,7 +236,7 @@ step 3: write m then pulse m
     "callout": 'board side\ng = math "G_{\\text{parent}} = 0.44" in side\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain" in stage\nbest = callout "best objective" on gains at split_b side above color accent\nstep 1: write g\nstep 2: draw gains\nstep 3: draw best then pulse best\n',
     "plane": 'pl = plane x 0..4 y 0..3 label "a 4 by 3 rectangle"\narea = math "\\text{area} = 4 \\times 3 = 12" below pl\nstep 1: draw pl\nstep 2: write area then highlight pl',
     "matrix_grid": 'board side\nP = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nxnew = matrix_grid items [[2], [1]] label "new coordinates" beside P\nm = math "x_{\\text{old}} = P x_{\\text{new}} = \\begin{pmatrix} 3 \\\\ 1 \\end{pmatrix}" in side\nstep 1: draw P\nstep 2: draw xnew\nstep 3: write m then highlight P',
-    "histogram": 'means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] range 0..400 label "1000 resample means"\nmid = math "\\bar{x}^{*} \\approx 6.2" below means\nstep 1: draw means\nstep 2: write mid then highlight means',
+    "histogram": 'means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] range 0..400 label "1000 resample means"\nmid = math "\\bar{x} \\approx 6.2" below means\nstep 1: draw means\nstep 2: write mid then highlight means',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
