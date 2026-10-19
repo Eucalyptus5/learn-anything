@@ -1,0 +1,12 @@
+board side
+ax = axes x -1..5 y -1..4 in stage
+a = vector on ax to (4, 2) label "a" color primary
+b = vector on ax to (1, 3) label "b"
+drop = projection of b on a color highlight
+coef = math "\hat{x} = \frac{a \cdot b}{a \cdot a} = \frac{10}{20}" in side
+perp = math "(b - \hat{x} a) \cdot a = 0" below coef
+step 1: draw ax; draw a
+step 2: draw b
+step 3: draw drop then highlight drop
+step 4: write coef over clause
+step 5: write perp over clause; pulse coef

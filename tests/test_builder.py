@@ -100,6 +100,7 @@ EXAMPLE_FAMILIES: dict[str, str] = {
     "topological_sort": "structures",
     "river_crossing": "attached",
     "rare_disease_test": "text",
+    "closest_multiple": "spaces",
 }
 
 
