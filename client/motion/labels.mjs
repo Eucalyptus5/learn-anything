@@ -319,13 +319,10 @@ export function createLabelSolver({ theme }) {
     const high = Math.max(gap, Math.max(a.box.h, b.box.h) / 2);
     return b.box.y - (a.box.y + a.box.h) >= high || a.box.y - (b.box.y + b.box.h) >= high;
   };
-  const clear = (text, { name, box, keep }) => {
-    if (keep === "text" && !related(text, { owner: name.split(".")[0], through: [] })) {
-      return apart(text.box, box, word * text.zoom);
-    }
-    if (keep === "text") return spaced(text.box, box);
-    if (keep === "line") return apart(text.box, box, gap);
-    return !overlaps(text.box, box);
+  const clear = (box, { box: other, keep }) => {
+    if (keep === "text") return spaced(box, other);
+    if (keep === "line") return apart(box, other, gap);
+    return !overlaps(box, other);
   };
 
   function solve(items, obstacles, lines) {
@@ -363,7 +360,7 @@ export function createLabelSolver({ theme }) {
         const own = led(box) ? leaderLine(item.anchor, box) : null;
         return (
           texts.every((other) => stacked(text(box), other)) &&
-          blocks.every((other) => clear(text(box), other)) &&
+          blocks.every((other) => clear(box, other)) &&
           !segments.some(({ ends }) => crosses(ends, grown)) &&
           !leaders.some((leader) => crosses(leader, box)) &&
           (own === null ||

@@ -224,7 +224,7 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     const rooms = plots
       .map((object) => extent(unread(object.settings.label)))
       .filter((measured) => measured !== null)
-      .map((measured) => measured.h + theme.spacing[0]);
+      .map((measured) => measured.h + theme.geometry.label_gap);
     return Math.max(0, ...rooms);
   };
   // A note's room is kept beside the member it points at as a caption's is, whether or not the
