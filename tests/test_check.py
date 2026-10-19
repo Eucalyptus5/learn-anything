@@ -33,6 +33,7 @@ from tutor.motion.schema import (
     Text,
 )
 from tutor.motion.theme import THEME, Theme
+from tutor.tags import TAG_MAX_CHARS
 
 BASE = 'ax = axes x -3..3 y 0..9\nf = plot "x^2" on ax\n'
 STEP = "\nstep 1: draw ax"
@@ -795,6 +796,100 @@ def test_a_label_block_slot_on_a_good_owner_is_still_judged() -> None:
     assert problem.message == (
         "the label of t shows {k2}; in braces write slope, x, y or a free dial's name"
     )
+
+
+TEX_BROKEN = [
+    (
+        r"""board side
+eq = math "G = r_0 + \gamma r_1" in side
+lr = dial 0.9 range 0..1 by 0.05
+gl = label "\gamma = {lr}" on eq
+step 1: write eq; write gl""",
+        r"gl's label holds TeX \gamma; a label draws its text as written",
+    ),
+    (
+        r"""ax = axes x -3..3 y -1..9
+f = plot "x^2" on ax
+name = label "\alpha" on f
+step 1: draw ax; draw f; write name""",
+        r"name's label holds TeX \alpha; a label draws its text as written",
+    ),
+    (
+        r"""ax = axes x -3..3 y -1..9
+f = plot "x^2" on ax label "\psi = x^2"
+step 1: draw ax; draw f""",
+        r"f's label holds TeX \psi; a label draws its text as written",
+    ),
+]
+
+LABEL_EXAMPLES = [
+    """ax = axes x 0..3 y 0..1.5
+f = plot "1" on ax color primary label "flat wave"
+bad = label "X rejected" on f color warning
+step 1: draw ax; draw f
+step 2: write bad""",
+    r"""board side
+rewards = bars items [(r0, -1), (r1, -1), (r2, 10)] range -2..11 label "rewards"
+eq = math "G = r_0 + \gamma r_1 + \gamma^2 r_2" in side
+lr = dial 0.9 range 0..1 by 0.05
+gl = label "gamma = {lr}" on eq
+step 1: draw rewards
+step 2: write eq; write gl""",
+    """ax = axes x -1..3 y -1..3
+p = point on ax at "(1, 1)" label "(1,1)" color primary
+u = vector on ax from (1, 1) to (1.71, 1.71) label "u = (0.71, 0.71)" color highlight
+east = label "u = (1,0) east" on ax
+north = label "u = (0,1) north" on ax
+step 1: draw ax; pop p; draw u
+step 2: write east; write north""",
+    """board full
+ax = axes x -3..3 y -1..9
+f = plot "x^2" on ax color primary
+name = label "a parabola" on f
+step 1: draw ax; draw f
+step 2: write name""",
+]
+
+
+def catalogue_errors(text: str) -> list[Problem]:
+    return [p for p in quick_check(parsed(text), CATALOGUE, THEME) if p.severity == "error"]
+
+
+@pytest.mark.parametrize(("text", "problem"), TEX_BROKEN, ids=["block", "bare", "caption"])
+def test_a_label_refuses_tex_source(text: str, problem: str) -> None:
+    found = catalogue_errors(text)
+    [tex] = [p for p in found if p.code == "label_tex"]
+    assert problem in tex.message
+    assert tex.message.endswith(
+        "so set a formula as a math block below or beside it, or write the letter as a word, "
+        "such as gamma"
+    )
+    assert tex.example == r'gl = math "\gamma = 0.9" below eq'
+    assert [p.code for p in found if p.code == "label_slot"] == []
+
+
+def test_a_label_takes_plain_words_and_readouts() -> None:
+    for text in LABEL_EXAMPLES:
+        assert catalogue_errors(text) == [], text
+    prose = "board side\n" r'n = prose "\gamma is the discount" in side' "\nstep 1: write n"
+    callout = (
+        "board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15\n"
+        r'best = callout "\gamma wins" on gains at split_b side above'
+        "\nstep 1: draw gains\nstep 2: draw best"
+    )
+    for text in (prose, callout):
+        assert "label_tex" not in [p.code for p in quick_check(parsed(text), CATALOGUE, THEME)]
+
+
+def test_label_tex_stays_within_the_tag_cap() -> None:
+    head, tail = 'draw gl = label "', r'\gamma" on f'
+    exact = head + "a" * (TAG_MAX_CHARS - len(head) - len(tail)) + tail
+    assert len(exact) == TAG_MAX_CHARS
+    assert tag_code(exact, live(), CATALOGUE) == "label_tex"
+    assert tag_code(exact.replace(r"\gamma", "gamma"), live(), CATALOGUE) is None
+    longer = parse_tag(head + "a" + exact[len(head) :])
+    assert isinstance(longer, LineError)
+    assert str(TAG_MAX_CHARS) in longer.problem
 
 
 def drafted(text: str, cards: Catalogue = DRAFTS) -> list[tuple[str, str]]:

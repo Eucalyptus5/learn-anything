@@ -342,13 +342,78 @@ test("a wide label does not fling a small one", () => {
   const [a, b] = widePair();
   assert.deepEqual(a.box, { x: 128, y: 93, w: 568, h: 34 });
   assert.equal(a.moved, 0);
-  assert.deepEqual(b.box, { x: 328, y: 141, w: 60, h: 30 });
-  assert.equal(b.moved, 16);
+  assert.deepEqual(b.box, { x: 328, y: 149, w: 60, h: 30 });
+  assert.equal(b.moved, 24);
 });
 
 test("labels keep the label gap between them", () => {
   const [a, b] = widePair();
   assert.ok(apart(a.box, b.box) >= CLEAR, JSON.stringify([a.box, b.box]));
+});
+
+function stackedGap(a, b) {
+  assert.ok(a.x < b.x + b.w && b.x < a.x + a.w, JSON.stringify([a, b]));
+  return Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
+}
+
+test("two labels one over the other keep half the taller line apart, never less than the label gap", () => {
+  const plot = { x: 400, y: 300, w: 600, h: 300 };
+  const solver = createLabelSolver({ theme: THEME });
+  const [wave, rejected] = solver.solve(
+    [item("f", plot, 150, 30, "above"), item("f", plot, 160, 40, "above")],
+    [{ name: "f", box: plot }],
+    [],
+  );
+  assert.ok(stackedGap(wave.box, rejected.box) >= Math.max(CLEAR, 40 / 2));
+  const flat = createLabelSolver({ theme: THEME });
+  const [low, high] = flat.solve(
+    [item("f", plot, 150, 10, "above"), item("f", plot, 160, 12, "above")],
+    [{ name: "f", box: plot }],
+    [],
+  );
+  assert.ok(stackedGap(low.box, high.box) >= CLEAR);
+});
+
+test("a label moved along its subject's edge and touching it draws no leader", () => {
+  const axes = { x: 200, y: 100, w: 400, h: 300 };
+  const bound = { x: 64, y: 64, w: 1472, h: 376 };
+  const solver = createLabelSolver({ theme: THEME });
+  const [east, north] = solver.solve(
+    [item("ax", axes, 200, 30, "below", bound), item("ax", axes, 210, 30, "below", bound)],
+    [{ name: "ax", box: axes }],
+    [],
+  );
+  assert.equal(east.moved, 0);
+  assert.ok(north.moved > THEME.geometry.leader_distance, JSON.stringify(north));
+  assert.equal(north.box.y - (axes.y + axes.h), GAP);
+  assert.equal(north.leader, false);
+});
+
+test("a label past the leader distance from its subject, or moved past it a word space off, draws a leader", () => {
+  const anchor = { x: 100, y: 100, w: 20, h: 20 };
+  const far = createLabelSolver({ theme: THEME });
+  const [pushed] = far.solve(
+    [item("p", anchor, 60, 30, "right")],
+    [
+      { name: "p", box: anchor },
+      { name: "wall", box: { x: 120, y: 40, w: 80, h: 300 } },
+    ],
+    [],
+  );
+  assert.ok(pushed.box.x - (anchor.x + anchor.w) > THEME.geometry.leader_distance);
+  assert.equal(pushed.leader, true);
+  const near = createLabelSolver({ theme: THEME });
+  const [under] = near.solve(
+    [item("p", anchor, 60, 30, "right")],
+    [
+      { name: "p", box: anchor },
+      { name: "wall", box: { x: 120, y: 60, w: 80, h: 90 } },
+    ],
+    [],
+  );
+  assert.deepEqual(under.box, { x: 128, y: 151, w: 60, h: 30 });
+  assert.equal(under.moved, 56);
+  assert.equal(under.leader, true);
 });
 
 test("a label stays inside its owner's region", () => {
@@ -362,7 +427,7 @@ test("a label stays inside its owner's region", () => {
   assert.deepEqual(placed.box, { x: 690, y: 788, w: 60, h: 30 });
   assert.ok(inside(placed.box, STAGE));
   assert.equal(placed.moved, 56);
-  assert.equal(placed.leader, true);
+  assert.equal(placed.leader, false);
 });
 
 function sampled([a, b], count = 1000) {

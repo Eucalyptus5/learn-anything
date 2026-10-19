@@ -117,6 +117,8 @@ _CAMEL = re.compile(r"[a-z]{2,}[A-Z]|[a-z][A-Z][a-z]")
 _LETTER = re.compile(r"[A-Za-z]")
 _SLOT = re.compile(r"\{([A-Za-z][A-Za-z0-9_]*)\}")
 _SLOTS_MAX = 4
+_TEX = re.compile(r"\\[A-Za-z]+")
+_TEX_EXAMPLE = r'gl = math "\gamma = 0.9" below eq'
 _TABLE_ROWS = 12
 _TABLE_COLUMNS = 8
 _PLANE_UNITS = 12
@@ -592,6 +594,16 @@ def _slotted(
 def _live_labels(
     declaration: Declaration, checked: dict[str, CheckedValue], known: _Known
 ) -> dict[str, CheckedValue] | list[Problem]:
+    if declaration.kind not in ("prose", "callout"):
+        words = checked.get("value" if declaration.kind == "label" else "label")
+        tex = _TEX.search(words.text) if isinstance(words, Text) else None
+        if tex:
+            message = (
+                f"{declaration.name}'s label holds TeX {tex.group()}; a label draws its text as "
+                "written, so set a formula as a math block below or beside it, or write the "
+                "letter as a word, such as gamma"
+            )
+            return [_problem("label_tex", words.line, words.column, message, _TEX_EXAMPLE)]
     on = checked.get("on")
     if declaration.kind == "label" and isinstance(on, Ref):
         key, owner = "value", on.name

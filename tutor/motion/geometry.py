@@ -317,10 +317,12 @@ def _sample_problems(
         for other in labels[i + 1 :]:
             a, b = label.box, other.box
             gap = max(b.x - (a.x + a.w), a.x - (b.x + b.w), b.y - (a.y + a.h), a.y - (b.y + b.h))
-            if gap < g.label_gap - g.tolerance:
+            stacked = a.x < b.x + b.w and b.x < a.x + a.w
+            need = max(g.label_gap, max(a.h, b.h) / 2) if stacked else g.label_gap
+            if gap < need - g.tolerance:
                 message = (
                     f"the labels of {owner} and {other.owner} are {gap:.1f} apart at {where}; "
-                    f"they need {g.label_gap:g}"
+                    f"they need {need:g}"
                 )
                 problems.append(_problem("label_overlap", line(owner), message))
         crossed = dict.fromkeys(name for name, pair in lines if _crosses(*pair, insets[i]))

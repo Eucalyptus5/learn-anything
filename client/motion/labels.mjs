@@ -258,6 +258,13 @@ export function createLabelSolver({ theme }) {
     a.x - (b.x + b.w) >= word ||
     b.y - (a.y + a.h) >= gap ||
     a.y - (b.y + b.h) >= gap;
+  // One line over another needs half a line between them, or the two read as one two-line label;
+  // the boxes are measured at their region's zoom, so the gap follows it.
+  const stacked = (a, b) => {
+    if (!(a.x < b.x + b.w && b.x < a.x + a.w)) return spaced(a, b);
+    const high = Math.max(gap, Math.max(a.h, b.h) / 2);
+    return b.y - (a.y + a.h) >= high || a.y - (b.y + b.h) >= high;
+  };
   const clear = (box, { box: other, keep }) => {
     if (keep === "text") return spaced(box, other);
     if (keep === "line") return apart(box, other, gap);
@@ -285,14 +292,17 @@ export function createLabelSolver({ theme }) {
       const candidates = across
         .flatMap((i) => down.map((j) => ({ i, j, far: i * i + j * j, along: i * ux + j * uy })))
         .sort((a, b) => a.far - b.far || b.along - a.along || a.j - b.j || a.i - b.i);
-      const led = (box) =>
-        Math.hypot(box.x - start.x, box.y - start.y) > reach ||
-        separation(box, item.anchor) > reach;
+      // A label moved along its subject's edge and touching it reads as attached, and a leader
+      // that short reads as a stroke inside its text.
+      const led = (box) => {
+        const off = separation(box, item.anchor);
+        return off > reach || (Math.hypot(box.x - start.x, box.y - start.y) > reach && off >= word);
+      };
       const free = (box) => {
         const grown = { x: box.x - gap, y: box.y - gap, w: box.w + 2 * gap, h: box.h + 2 * gap };
         const own = led(box) ? leaderLine(item.anchor, box) : null;
         return (
-          placed.every((label) => spaced(box, label.box)) &&
+          placed.every((label) => stacked(box, label.box)) &&
           blocks.every((other) => clear(box, other)) &&
           !segments.some(({ ends }) => crosses(ends, grown)) &&
           !leaders.some((leader) => crosses(leader, box)) &&

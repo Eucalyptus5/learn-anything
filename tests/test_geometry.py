@@ -225,6 +225,22 @@ def test_labels_closer_than_the_label_gap_fail() -> None:
     assert codes(scene, [end(labels=clear)]) == []
 
 
+def test_stacked_labels_need_half_a_line_apart() -> None:
+    scene = scene_of(GEO)
+    gap = THEME.geometry.label_gap
+    p = caption("p", box(1100, 300, 80, 34))
+    near = [p, caption("t", box(1130, 334 + gap, 80, 40))]
+    problems = geometry_problems(scene, [end(labels=near)])
+    assert [problem.code for problem in problems] == ["label_overlap"]
+    assert problems[0].message.endswith(
+        f"are {gap:.1f} apart at step 2, progress 1.00; they need 20"
+    )
+    assert codes(scene, [end(labels=[p, caption("t", box(1130, 354, 80, 40))])]) == []
+    assert codes(scene, [end(labels=[p, caption("t", box(1100, 240, 80, 40))])]) == []
+    beside = [p, caption("t", box(1180 + gap, 310, 80, 40))]
+    assert codes(scene, [end(labels=beside)]) == []
+
+
 def test_a_label_over_a_drawn_curve_fails() -> None:
     scene = scene_of(GEO)
     problems = geometry_problems(scene, [end(labels=[caption("p", box(900, 600, 80, 34))])])
