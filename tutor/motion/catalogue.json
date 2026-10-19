@@ -66,7 +66,7 @@
       "attach": null,
       "major": false,
       "live_drawable": false,
-      "card": "axes: a pair of 2D axes with ticks, the space that plots, points and tangents sit on. x and y units are drawn the same length, so the x and y ranges set the frame's shape, up to 3:1 wide or tall.\n\nSettings:\n- x (span, required): the x range shown, such as -3..3.\n- y (span, required): the y range shown, such as 0..9.\n- label (text): a caption for the axes.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a plot names the axes it sits on with on.\nMotions: draw strokes it in, highlight brightens it.",
+      "card": "axes: a pair of 2D axes with ticks, the space that plots, points and tangents sit on. x and y units are drawn the same length, so the x and y ranges set the frame's shape, up to 2:1 wide or tall; past 2:1 the longer range's units are drawn shorter to hold the frame at 2:1.\n\nSettings:\n- x (span, required): the x range shown, such as -3..3.\n- y (span, required): the y range shown, such as 0..9.\n- label (text): a caption for the axes.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a plot names the axes it sits on with on.\nMotions: draw strokes it in, highlight brightens it.",
       "example": "ax = axes x -6..6 y -1.5..1.5",
       "approved": true
     },
@@ -362,7 +362,7 @@
       "attach": "on",
       "major": false,
       "live_drawable": true,
-      "card": "label: a short line of text pinned to another object, so it moves with it.\n\nValue (text, required): the words in double quotes, such as \"slope {slope}\"; a name in braces shows a value of the object it is pinned to, or a dial, as the grammar says.\n\nSettings:\n- on (ref, required): the object it is pinned to.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on any object.\nMotions: write writes it in, highlight and pulse draw the eye.",
+      "card": "label: a short line of text pinned to another object, so it moves with it.\n\nValue (text, required): the words in double quotes, such as \"slope {slope}\"; a name in braces shows a value of the object it is pinned to, or a dial, as the grammar says. The words are drawn as written, never typeset, so a label holds no TeX: set a formula as a math block, and write a Greek letter as its word, such as \"gamma = {lr}\".\n\nSettings:\n- on (ref, required): the object it is pinned to.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on any object.\nMotions: write writes it in, highlight and pulse draw the eye.",
       "example": "slope = label \"slope 0.73\" on t",
       "approved": true
     },
@@ -795,7 +795,7 @@
       "attach": "on",
       "major": false,
       "live_drawable": false,
-      "card": "vector: an arrow on a pair of axes from its tail to its tip, such as a basis direction, a column of a matrix or one step of a method. It sits in the axes' own coordinates, so it can never drift off them.\n\nSettings:\n- on (ref to axes, required): the axes it is drawn on.\n- to (tuple, required): its tip, two numbers such as (3, 1), inside the axes' x and y ranges.\n- from (tuple): its tail, two numbers inside the same ranges; the origin (0, 0) when left out.\n- label (text): a short label written beside the tip, such as \"v\".\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on axes. Its tip and tail are never the same place.\nMotions: draw strokes it in from its tail, highlight brightens it.",
+      "card": "vector: an arrow on a pair of axes from its tail to its tip, such as a basis direction, a column of a matrix or one step of a method. It sits in the axes' own coordinates, so it can never drift off them. It is a direction in the plane of its axes, never a pointer from one object to another: to point at an object or one part of it use callout, and to carry an amount from one container to another use flow.\n\nSettings:\n- on (ref to axes, required): the axes it is drawn on; draw them in the vector's step or earlier.\n- to (tuple, required): its tip, two numbers such as (3, 1), inside the axes' x and y ranges.\n- from (tuple): its tail, two numbers inside the same ranges; the origin (0, 0) when left out. A tail elsewhere starts at another vector's tip, as in a sum drawn tip to tail, or on axes that also hold a plot or a point.\n- label (text): a short label written beside the tip, such as \"v\".\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on axes. Its tip and tail are never the same place. Two vectors with the same tail and tip draw as one arrow, so draw it once with one label, such as \"v = B v\".\nMotions: draw strokes it in from its tail, highlight brightens it.",
       "example": "v = vector on ax to (3, 1) label \"v\"",
       "approved": true
     },
@@ -1088,7 +1088,7 @@
       "attach": null,
       "major": false,
       "live_drawable": false,
-      "card": "number_line: a single horizontal number line whose ticks fall on round numbers, each written beneath it, a one-dimensional scale for one quantity.\n\nSettings:\n- x (span, required): the stretch of numbers shown, such as -2..2; its low is below its high.\n- label (text): a caption for the line.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes it in, highlight brightens it.",
+      "card": "number_line: a single horizontal number line whose ticks fall on round numbers, numbered beneath it, a one-dimensional scale for one quantity. On a short line only every second or fifth tick is numbered, so the numbers never crowd.\n\nSettings:\n- x (span, required): the stretch of numbers shown, such as -2..2; its low is below its high.\n- label (text): a caption for the line, written under its numbers.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on, and its words keep clear of the numbers.\nMotions: draw strokes it in, highlight brightens it.",
       "example": "nl = number_line x -2..2 label \"advantage A\"",
       "approved": true
     },
@@ -1570,7 +1570,7 @@
       "attach": "on",
       "major": false,
       "live_drawable": false,
-      "card": "callout: a short note in a box set off from another object, with an arrow from the note to that object or to one named part of it, such as one bar of a chart, one stage of a pipeline or a stretch of a number line. The arrow follows its target, so it never points at the wrong place.\n\nValue (text, required): the words in double quotes, such as \"best split\"; keep it to a few words and say the rest aloud. A free dial's name in braces, such as {lr}, shows its value as it changes.\n\nSettings:\n- on (ref, required): the object it points at: bars, a pipeline, a graph, containers, a number line, math, a point, a table, an array or a queue.\n- at (text): the one part of that object the arrow lands on, by its name: a bar of bars, a stage of a pipeline or a node of a graph, such as split_b.\n- x (span): on a number line, the stretch the arrow lands on, such as 9..14, inside the line's own span.\n- side (side): the side of its target the note sits on, one of above, below, left or right. Above when left out.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on another object. Words that name a whole object need no arrow: they are a label pinned on it. Words standing alone are prose.\nMotions: draw strokes the arrow from the note to its target and writes the note, highlight and pulse draw the eye.",
+      "card": "callout: a short note in a box set off from another object, with an arrow from the note to that object or to one named part of it, such as one bar of a chart, one stage of a pipeline, one cell of an array or a stretch of a number line. The arrow follows its target, so it never points at the wrong place.\n\nValue (text, required): the words in double quotes, such as \"best split\"; keep it to a few words and say the rest aloud. A free dial's name in braces, such as {lr}, shows its value as it changes.\n\nSettings:\n- on (ref, required): the object it points at: bars, a pipeline, a graph, containers, a number line, math, a point, a table, an array or a queue.\n- at (text): the one part of that object the arrow lands on: a bar of bars, a stage of a pipeline or a node of a graph by its name, such as split_b, or a cell of an array by its position in quotes, counted from 0 as an index is, such as \"5\" for the sixth cell. Without at the arrow lands on the middle of the whole object, so a note about one cell, bar, stage or node names it with at.\n- x (span): on a number line, the stretch the arrow lands on, such as 9..14, inside the line's own span.\n- side (side): the side of its target the note sits on, one of above, below, left or right. Above when left out.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on another object. Words that name a whole object need no arrow: they are a label pinned on it. Words standing alone are prose.\nMotions: draw strokes the arrow from the note to its target and writes the note, highlight and pulse draw the eye.",
       "example": "best = callout \"best split\" on gains at split_b side above",
       "approved": true
     },
@@ -1828,9 +1828,9 @@
       "attach": null,
       "major": true,
       "live_drawable": false,
-      "card": "contour_plot: the level lines of a function of x and y on a pair of axes, each line joining the points where the function has one height, as the rings on a map of a hill. It sits in the axes' own coordinates, so a point or a vector on the same axes stays on the place it marks.\n\nValue (expr, required): the function of x and y in double quotes, such as \"4 - x^2 - y^2\" or \"x^2 + 3*y^2\". It may read dials by name, as in \"x^2 + a*y^2\", and its lines redraw when they turn.\n\nSettings:\n- on (ref to axes, required): the axes it is drawn on.\n- level (list, required): the heights whose lines it draws, 1 to 6 different numbers such as [3, 2, 1], each reached somewhere inside the axes; they are drawn in the order listed.\n- label (text): a name written once beside its first level line; {level} in it writes each line's own height on that line instead, as in \"f = {level}\".\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nA point or a vector on the same axes sits over it: a vector from a point can show the gradient there, which crosses the level lines at a right angle. The surface itself is 3D and is not drawn.\nMotions: draw strokes its lines in one level after another, highlight brightens it.",
+      "card": "contour_plot: the level lines of a function of x and y on a pair of axes, each line joining the points where the function has one height, as the rings on a map of a hill. It sits in the axes' own coordinates, so a point or a vector on the same axes stays on the place it marks.\n\nValue (expr, required): the function of x and y in double quotes, such as \"4 - x^2 - y^2\" or \"x^2 + 3*y^2\". It may read dials by name, as in \"x^2 + a*y^2\", and its lines redraw when they turn.\n\nSettings:\n- on (ref to axes, required): the axes it is drawn on.\n- level (list, required): the heights whose lines it draws, 1 to 6 different numbers such as [3, 2, 1], each reached somewhere inside the axes; they are drawn in the order listed.\n- label (text): a name written once beside its first level line; {level} in it writes each line's own height as a label beside that line instead, above it where there is room and always inside the plot, as in \"f = {level}\".\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nA point or a vector on the same axes sits over it: a vector from a point can show the gradient there, which crosses the level lines at a right angle. The surface itself is 3D and is not drawn.\nMotions: draw strokes its lines in one level after another, highlight brightens it.",
       "example": "hill = contour_plot \"4 - x^2 - y^2\" on ax level [3, 2, 1] label \"f = {level}\"",
-      "approved": false
+      "approved": true
     }
   },
   "motions": {
@@ -1861,7 +1861,8 @@
         "callout",
         "plane",
         "matrix_grid",
-        "histogram"
+        "histogram",
+        "contour_plot"
       ],
       "settings": [],
       "moves": [
@@ -1873,7 +1874,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid and histogram.",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram and contour_plot.",
       "example": "step 1: draw ax; draw f",
       "approved": true
     },
@@ -1951,7 +1952,8 @@
         "callout",
         "plane",
         "matrix_grid",
-        "histogram"
+        "histogram",
+        "contour_plot"
       ],
       "settings": [],
       "moves": [
@@ -1963,7 +1965,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid and histogram.",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram and contour_plot.",
       "example": "step 2: highlight f",
       "approved": true
     },
@@ -2341,7 +2343,7 @@
       },
       "card": "curve_marker: a point on the curve y = f(x) that a dial walks along, with a label that reads where the point stands as it moves.\n\nSlots:\n- space (ref to axes, required): the axes the curve is drawn on; the scene declares and draws them.\n- fn (expr of x, required): the function in double quotes, such as \"x^2\".\n- slider (ref to dial, required): a number dial of the scene's own; the point sits at x equal to its value. Keep its range inside the x range of space, and the curve's height over that range inside the y range.\n- caption (text, required): the label's words in double quotes; {x} and {y} show where the point stands, as in \"x = {x}, f(x) = {y}\". Keep it to 28 characters.\n\nUsed as c, it creates c_curve (the curve, primary), c_dot (the point at slider, highlight) and c_readout (the caption, pinned to c_dot). Steps may name these, and may turn the slider dial directly, as in turn t to 1.\n\nBeats: arrive c draws the curve, pops the point in and writes the caption; sweep c walks the slider to the top of its range, best with over clause.",
       "example": "use pattern curve_marker as c with space ax, fn \"x^2\", slider t, caption \"x = {x}, f(x) = {y}\"",
-      "approved": false
+      "approved": true
     }
   }
 }

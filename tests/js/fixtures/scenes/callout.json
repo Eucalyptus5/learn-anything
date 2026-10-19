@@ -1,10 +1,10 @@
 {
  "expected": {
   "aims": {
-   "best": "gains.split_b"
+   "hash": "buckets.5"
   },
   "notes": {
-   "best": "best objective"
+   "hash": "hash(mykey) = 5"
   }
  },
  "scene": {
@@ -16,8 +16,8 @@
     "high": 1.0,
     "live": false,
     "low": 0.0,
-    "name": "g.drawn",
-    "owner": "g",
+    "name": "db.drawn",
+    "owner": "db",
     "value": 0.0
    },
    {
@@ -25,8 +25,8 @@
     "high": 1.0,
     "live": false,
     "low": 0.0,
-    "name": "g.opacity",
-    "owner": "g",
+    "name": "db.opacity",
+    "owner": "db",
     "value": 1.0
    },
    {
@@ -34,8 +34,8 @@
     "high": 1.0,
     "live": false,
     "low": 0.0,
-    "name": "g.highlight",
-    "owner": "g",
+    "name": "db.highlight",
+    "owner": "db",
     "value": 0.0
    },
    {
@@ -43,8 +43,8 @@
     "high": 1.0,
     "live": false,
     "low": 0.0,
-    "name": "gains.drawn",
-    "owner": "gains",
+    "name": "buckets.drawn",
+    "owner": "buckets",
     "value": 0.0
    },
    {
@@ -52,8 +52,8 @@
     "high": 1.0,
     "live": false,
     "low": 0.0,
-    "name": "gains.opacity",
-    "owner": "gains",
+    "name": "buckets.opacity",
+    "owner": "buckets",
     "value": 1.0
    },
    {
@@ -61,8 +61,8 @@
     "high": 1.0,
     "live": false,
     "low": 0.0,
-    "name": "gains.highlight",
-    "owner": "gains",
+    "name": "buckets.highlight",
+    "owner": "buckets",
     "value": 0.0
    },
    {
@@ -70,8 +70,8 @@
     "high": 1.0,
     "live": false,
     "low": 0.0,
-    "name": "best.drawn",
-    "owner": "best",
+    "name": "hash.drawn",
+    "owner": "hash",
     "value": 0.0
    },
    {
@@ -79,8 +79,8 @@
     "high": 1.0,
     "live": false,
     "low": 0.0,
-    "name": "best.opacity",
-    "owner": "best",
+    "name": "hash.opacity",
+    "owner": "hash",
     "value": 1.0
    },
    {
@@ -88,8 +88,35 @@
     "high": 1.0,
     "live": false,
     "low": 0.0,
-    "name": "best.highlight",
-    "owner": "best",
+    "name": "hash.highlight",
+    "owner": "hash",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "val.drawn",
+    "owner": "val",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "val.opacity",
+    "owner": "val",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "val.highlight",
+    "owner": "val",
     "value": 0.0
    }
   ],
@@ -98,72 +125,15 @@
   "keep": [],
   "objects": [
    {
-    "kind": "math",
+    "kind": "prose",
     "line": 2,
-    "major": true,
-    "name": "g",
+    "major": false,
+    "name": "db",
     "pattern": null,
     "props": [
-     "g.drawn",
-     "g.opacity",
-     "g.highlight"
-    ],
-    "region": "side",
-    "settings": {
-     "in": {
-      "index": null,
-      "kind": "ref",
-      "name": "side"
-     },
-     "value": {
-      "kind": "tex",
-      "tree": {
-       "items": [
-        {
-         "base": {
-          "kind": "atom",
-          "role": "ident",
-          "text": "G"
-         },
-         "kind": "scripts",
-         "sub": {
-          "items": [
-           {
-            "kind": "text",
-            "style": "text",
-            "text": "parent"
-           }
-          ],
-          "kind": "row"
-         },
-         "sup": null
-        },
-        {
-         "kind": "atom",
-         "role": "op",
-         "text": "="
-        },
-        {
-         "kind": "atom",
-         "role": "number",
-         "text": "0.44"
-        }
-       ],
-       "kind": "row"
-      }
-     }
-    }
-   },
-   {
-    "kind": "bars",
-    "line": 3,
-    "major": true,
-    "name": "gains",
-    "pattern": null,
-    "props": [
-     "gains.drawn",
-     "gains.opacity",
-     "gains.highlight"
+     "db.drawn",
+     "db.opacity",
+     "db.highlight"
     ],
     "region": "stage",
     "settings": {
@@ -172,49 +142,74 @@
       "kind": "ref",
       "name": "stage"
      },
+     "value": {
+      "column": 12,
+      "kind": "text",
+      "line": 2,
+      "text": "DB 0 holds mykey"
+     }
+    }
+   },
+   {
+    "kind": "array",
+    "line": 3,
+    "major": false,
+    "name": "buckets",
+    "pattern": null,
+    "props": [
+     "buckets.drawn",
+     "buckets.opacity",
+     "buckets.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "db"
+     },
      "items": {
       "items": [
        {
-        "items": [
-         {
-          "index": null,
-          "kind": "ref",
-          "name": "split_a"
-         },
-         {
-          "kind": "number",
-          "value": 0.02
-         }
-        ],
-        "kind": "tuple"
+        "kind": "number",
+        "value": 0.0
        },
        {
-        "items": [
-         {
-          "index": null,
-          "kind": "ref",
-          "name": "split_b"
-         },
-         {
-          "kind": "number",
-          "value": 0.11
-         }
-        ],
-        "kind": "tuple"
+        "kind": "number",
+        "value": 1.0
+       },
+       {
+        "kind": "number",
+        "value": 2.0
+       },
+       {
+        "kind": "number",
+        "value": 3.0
+       },
+       {
+        "kind": "number",
+        "value": 4.0
+       },
+       {
+        "kind": "number",
+        "value": 5.0
+       },
+       {
+        "kind": "number",
+        "value": 6.0
+       },
+       {
+        "kind": "number",
+        "value": 7.0
        }
       ],
       "kind": "list"
      },
      "label": {
-      "column": 75,
+      "column": 54,
       "kind": "text",
       "line": 3,
-      "text": "Gini gain"
-     },
-     "range": {
-      "high": 0.15,
-      "kind": "span",
-      "low": 0.0
+      "text": "buckets"
      }
     }
    },
@@ -222,30 +217,25 @@
     "kind": "callout",
     "line": 4,
     "major": false,
-    "name": "best",
+    "name": "hash",
     "pattern": null,
     "props": [
-     "best.drawn",
-     "best.opacity",
-     "best.highlight"
+     "hash.drawn",
+     "hash.opacity",
+     "hash.highlight"
     ],
     "region": "stage",
     "settings": {
      "at": {
-      "column": 1,
+      "column": 48,
       "kind": "text",
       "line": 4,
-      "text": "split_b"
-     },
-     "color": {
-      "index": null,
-      "kind": "ref",
-      "name": "accent"
+      "text": "5"
      },
      "on": {
       "index": null,
       "kind": "ref",
-      "name": "gains"
+      "name": "buckets"
      },
      "side": {
       "index": null,
@@ -256,7 +246,33 @@
       "column": 16,
       "kind": "text",
       "line": 4,
-      "text": "best objective"
+      "text": "hash(mykey) = 5"
+     }
+    }
+   },
+   {
+    "kind": "prose",
+    "line": 5,
+    "major": false,
+    "name": "val",
+    "pattern": null,
+    "props": [
+     "val.drawn",
+     "val.opacity",
+     "val.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "buckets"
+     },
+     "value": {
+      "column": 13,
+      "kind": "text",
+      "line": 5,
+      "text": "value hello"
      }
     }
    }
@@ -267,48 +283,74 @@
   ],
   "snapshots": [
    {
-    "best.drawn": 0.0,
-    "best.highlight": 0.0,
-    "best.opacity": 1.0,
-    "g.drawn": 0.0,
-    "g.highlight": 0.0,
-    "g.opacity": 1.0,
-    "gains.drawn": 0.0,
-    "gains.highlight": 0.0,
-    "gains.opacity": 1.0
+    "buckets.drawn": 0.0,
+    "buckets.highlight": 0.0,
+    "buckets.opacity": 1.0,
+    "db.drawn": 0.0,
+    "db.highlight": 0.0,
+    "db.opacity": 1.0,
+    "hash.drawn": 0.0,
+    "hash.highlight": 0.0,
+    "hash.opacity": 1.0,
+    "val.drawn": 0.0,
+    "val.highlight": 0.0,
+    "val.opacity": 1.0
    },
    {
-    "best.drawn": 0.0,
-    "best.highlight": 0.0,
-    "best.opacity": 1.0,
-    "g.drawn": 1.0,
-    "g.highlight": 0.0,
-    "g.opacity": 1.0,
-    "gains.drawn": 0.0,
-    "gains.highlight": 0.0,
-    "gains.opacity": 1.0
+    "buckets.drawn": 0.0,
+    "buckets.highlight": 0.0,
+    "buckets.opacity": 1.0,
+    "db.drawn": 1.0,
+    "db.highlight": 0.0,
+    "db.opacity": 1.0,
+    "hash.drawn": 0.0,
+    "hash.highlight": 0.0,
+    "hash.opacity": 1.0,
+    "val.drawn": 0.0,
+    "val.highlight": 0.0,
+    "val.opacity": 1.0
    },
    {
-    "best.drawn": 0.0,
-    "best.highlight": 0.0,
-    "best.opacity": 1.0,
-    "g.drawn": 1.0,
-    "g.highlight": 0.0,
-    "g.opacity": 1.0,
-    "gains.drawn": 1.0,
-    "gains.highlight": 0.0,
-    "gains.opacity": 1.0
+    "buckets.drawn": 1.0,
+    "buckets.highlight": 0.0,
+    "buckets.opacity": 1.0,
+    "db.drawn": 1.0,
+    "db.highlight": 0.0,
+    "db.opacity": 1.0,
+    "hash.drawn": 0.0,
+    "hash.highlight": 0.0,
+    "hash.opacity": 1.0,
+    "val.drawn": 0.0,
+    "val.highlight": 0.0,
+    "val.opacity": 1.0
    },
    {
-    "best.drawn": 1.0,
-    "best.highlight": 0.0,
-    "best.opacity": 1.0,
-    "g.drawn": 1.0,
-    "g.highlight": 0.0,
-    "g.opacity": 1.0,
-    "gains.drawn": 1.0,
-    "gains.highlight": 0.0,
-    "gains.opacity": 1.0
+    "buckets.drawn": 1.0,
+    "buckets.highlight": 0.0,
+    "buckets.opacity": 1.0,
+    "db.drawn": 1.0,
+    "db.highlight": 0.0,
+    "db.opacity": 1.0,
+    "hash.drawn": 1.0,
+    "hash.highlight": 0.0,
+    "hash.opacity": 1.0,
+    "val.drawn": 0.0,
+    "val.highlight": 0.0,
+    "val.opacity": 1.0
+   },
+   {
+    "buckets.drawn": 1.0,
+    "buckets.highlight": 0.0,
+    "buckets.opacity": 1.0,
+    "db.drawn": 1.0,
+    "db.highlight": 0.0,
+    "db.opacity": 1.0,
+    "hash.drawn": 1.0,
+    "hash.highlight": 0.0,
+    "hash.opacity": 1.0,
+    "val.drawn": 1.0,
+    "val.highlight": 0.0,
+    "val.opacity": 1.0
    }
   ],
   "steps": [
@@ -322,16 +364,16 @@
        "family": "enter",
        "fit": "theme",
        "flourish": false,
-       "line": 5,
+       "line": 6,
        "moves": [
         {
-         "dial": "g.drawn",
+         "dial": "db.drawn",
          "to": 1.0
         }
        ],
        "steps": 1,
        "targets": [
-        "g"
+        "db"
        ],
        "verb": "write"
       }
@@ -348,16 +390,16 @@
        "family": "enter",
        "fit": "theme",
        "flourish": false,
-       "line": 6,
+       "line": 7,
        "moves": [
         {
-         "dial": "gains.drawn",
+         "dial": "buckets.drawn",
          "to": 1.0
         }
        ],
        "steps": 1,
        "targets": [
-        "gains"
+        "buckets"
        ],
        "verb": "draw"
       }
@@ -374,34 +416,44 @@
        "family": "enter",
        "fit": "theme",
        "flourish": false,
-       "line": 7,
+       "line": 8,
        "moves": [
         {
-         "dial": "best.drawn",
+         "dial": "hash.drawn",
          "to": 1.0
         }
        ],
        "steps": 1,
        "targets": [
-        "best"
+        "hash"
        ],
        "verb": "draw"
       }
-     ],
+     ]
+    ]
+   },
+   {
+    "n": 4,
+    "stages": [
      [
       {
-       "duration_s": 0.6,
-       "ease": "standard",
-       "family": "emphasis",
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
        "fit": "theme",
-       "flourish": true,
-       "line": 7,
-       "moves": [],
+       "flourish": false,
+       "line": 9,
+       "moves": [
+        {
+         "dial": "val.drawn",
+         "to": 1.0
+        }
+       ],
        "steps": 1,
        "targets": [
-        "best"
+        "val"
        ],
-       "verb": "pulse"
+       "verb": "write"
       }
      ]
     ]

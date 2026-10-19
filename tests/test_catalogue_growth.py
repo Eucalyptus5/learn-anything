@@ -42,6 +42,8 @@ APPROVED: frozenset[str] = frozenset(
         "matrix_grid",
         "histogram",
         "matrix_on_space",
+        "contour_plot",
+        "curve_marker",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -51,6 +53,9 @@ GROWN: dict[str, Grown] = {
             'ax = axes x -1..4 y -1..4\na = vector on ax to (3, 1) label "first column" color primary\nb = vector on ax to (1, 2) label "second column"\nstep 1: draw ax\nstep 2: draw a\nstep 3: draw b then highlight a',
             'ax = axes x -3..3 y -2..2\np = point on ax at "(-3, -2)" label "start"\nv = vector on ax from (-3, -2) to (3, 2) label "v"\nstep 1: draw ax; pop p; draw v then highlight v',
             'ax = axes x -3..3 y -2..2\np = point on ax at "(3, 2)" label "start"\nv = vector on ax from (3, 2) to (-3, -2) label "v"\nstep 1: draw ax; pop p; draw v',
+            'ax = axes x -1..4 y -1..4\na = vector on ax to (2, 1) label "a"\nb = vector on ax from (2, 1) to (3, 3) label "b"\ns = vector on ax to (3, 3) label "a + b" color highlight\nstep 1: draw ax; draw a\nstep 2: draw b\nstep 3: draw s then highlight s',
+            'ax = axes x -2..2 y -1..4\nf = plot "x^2" on ax\np = point on f at 1.5\nmove = vector on ax from (1.5, 2.25) to (0.5, 2.25) label "step" color accent\nstep 1: draw ax; draw f\nstep 2: pop p\nstep 3: draw move then highlight move',
+            'board side\nax = axes x -3..3 y -3..3 in stage\nB = matrix_grid items [[-1, 0], [0, 1]] label "B" in side\nv = vector on ax to (0, 2) label "v = B v" color primary\nw = vector on ax to (2, 0) label "w" color primary\nbw = vector on ax to (-2, 0) label "B w" color accent\nstep 1: draw ax; draw B\nstep 2: draw v\nstep 3: draw w then draw bw',
         ),
         broken=(
             (
@@ -104,6 +109,18 @@ GROWN: dict[str, Grown] = {
             (
                 "v = vector on ax to (1, 1)\nax = axes x -3..3 y -2..2\nstep 1: draw ax; draw v",
                 "ax is not declared; declare it before this line",
+            ),
+            (
+                'board side\nax = axes x 0..4 y 0..4 in stage\na1 = array items [1, 7, 5] label "file 1" in side\nv1 = vector on ax from (1, 3) to (1, 1) label "sequential merge"\nstep 1: draw ax; draw a1\nstep 2: draw v1',
+                "v1's tail (1, 3) is neither the origin nor another vector's tip",
+            ),
+            (
+                'ax = axes x -1..4 y -1..4\ncat = prose "CAT"\narr = vector on ax from (1, 1) to (1, 0) label "substitute"\nstep 1: write cat\nstep 2: draw arr',
+                "arr is drawn in step 2 before ax, the axes it sits on, is drawn",
+            ),
+            (
+                "ax = axes x -3..3 y -2..2\nv = vector on ax to (1, 1)\nstep 1: draw v\nstep 2: draw ax",
+                "v is drawn in step 1 before ax, the axes it sits on, is drawn",
             ),
         ),
         extends=None,
@@ -385,6 +402,9 @@ GROWN: dict[str, Grown] = {
             'xs = array items [5, 2, 8, 3, 9, 1, 7] label "input"\nsmall = array items [2, 3, 1] label "smaller than 5" below xs\npivot = array items [5] label "pivot" beside small\nlarge = array items [8, 9, 7] label "larger than 5" beside pivot\nstep 1: draw xs then draw pivot\nstep 2: draw small\nstep 3: draw large then highlight pivot',
             'word = array items [cat] label "one token"\nstep 1: draw word',
             'tokens = array items [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31] label "long text"\nstep 1: draw tokens then highlight tokens',
+            'board side\nmem = array items [15, 23] label "memory" in stage\ndisk = array items [15, 23] label "disk file 1" below mem\nwal = array items [15, 23] label "log" beside mem\nstep 1: draw mem then draw disk\nstep 2: draw wal\nstep 3: highlight wal',
+            'mem = array items [42, 9] label "memory"\nf2 = array items [42, 7] label "file 2" below mem\nf1 = array items [42, 5] label "file 1" below f2\nstep 1: draw f1\nstep 2: draw f2\nstep 3: draw mem then highlight mem',
+            'board side\nf1 = array items [1, 7] label "file 1" in stage\nf2 = array items [3, 7] label "file 2" beside f1\nmerged = array items [1, 3, 7] label "merged file" in side\nstep 1: draw f1 then draw f2\nstep 2: draw merged then highlight merged',
         ),
         broken=(
             ("xs = array items []\nstep 1: draw xs", "holds no cells"),
@@ -445,8 +465,11 @@ GROWN: dict[str, Grown] = {
         examples=(
             'nl = number_line x -0.3..0.3 label "position in metres"\namp = math "A = 0.3" below nl\nstep 1: draw nl\nstep 2: write amp then highlight nl',
             'board side\nnl = number_line x 0.6..1.1 label "prediction y" in stage\nloss = math "L = (y - 1)^2" in side\nstep 1: draw nl\nstep 2: write loss',
-            'nl = number_line x -2..2 label "advantage A"\ngood = label "better than average to the right" on nl\nstep 1: draw nl then write good',
+            'nl = number_line x -2..2 label "advantage A"\ngood = label "above average to the right" on nl\nstep 1: draw nl then write good',
             'nl = number_line x 1..7 label "feature A" align left\nstep 1: draw nl then highlight nl',
+            'nl = number_line x 0..8 label "observations"\ndots = scatter on nl items [2, 3, 7] label "data"\nax = axes x 0..8 y -25..2 label "mu versus log-likelihood" below nl\nstep 1: draw nl then draw dots\nstep 2: draw ax',
+            'nl = number_line x 0..1 label "probability p"\nfair = label "fair coin at 0.5" on nl\nax = axes x 0..1 y 0..3 label "density of p" below nl\nstep 1: draw nl then write fair\nstep 2: draw ax',
+            'nl = number_line x 0..7 label "heads in seven tosses"\ndots = scatter on nl items [3, 4, 4, 5, 5, 5] label "runs"\nax = axes x 0..7 y 0..21 below nl\nstep 1: draw nl\nstep 2: draw dots\nstep 3: draw ax',
         ),
         broken=(
             (
@@ -521,6 +544,9 @@ GROWN: dict[str, Grown] = {
             'hashed = table items [("slot", "key"), (0, "apple"), (1, "banana"), (2, "cherry"), (3, "date"), (4, "fig"), (5, "grape"), (6, "kiwi"), (7, "lemon"), (8, "mango"), (9, "olive"), (10, "passionfruit")] label "eleven slots"\nstep 1: draw hashed then highlight hashed',
             'derivs = table items [(n, 0, 1, 2, 3, 4, 5, 6), ("sin at 0", 0, 1, 0, -1, 0, 1, 0)] label "derivatives of sin at 0"\nstep 1: draw derivs',
             'times = table items [(x, 1, 2, 3, 4, 5, 6, 7), (1, 1, 2, 3, 4, 5, 6, 7), (2, 2, 4, 6, 8, 10, 12, 14), (3, 3, 6, 9, 12, 15, 18, 21), (4, 4, 8, 12, 16, 20, 24, 28), (5, 5, 10, 15, 20, 25, 30, 35), (6, 6, 12, 18, 24, 30, 36, 42), (7, 7, 14, 21, 28, 35, 42, 49), (8, 8, 16, 24, 32, 40, 48, 56), (9, 9, 18, 27, 36, 45, 54, 63), (10, 10, 20, 30, 40, 50, 60, 70), (11, 11, 22, 33, 44, 55, 66, 77)] label "times table"\nstep 1: draw times',
+            'board side\nlatent = table items [("code", "value"), (z, 1.2)] label "code z" in stage\nrecon = table items [("image", "digit"), (mean, 3)] label "decoded mean" below latent\ne1 = math "\\log p(3 | 1.2) = -0.2" in side\ne2 = math "\\log p(3 | -0.3) = -0.5" below e1\nstep 1: draw latent\nstep 2: draw recon\nstep 3: write e1\nstep 4: write e2',
+            'board side\norig = table items [("n", "mean"), (10, 6.2)] label "one sample" in stage\nboot = table items [("draw", "mean"), (1, 5.9), (2, 6.4), (3, 6.1)] label "resamples" beside orig\nse = math "\\text{SE} \\approx 0.25" in side\nstep 1: draw orig\nstep 2: draw boot\nstep 3: write se',
+            'board side\nfit = math "y = 0.8 x + 1.4" in stage\ndata = table items [(x, y), (1, 2), (2, 3.2), (3, 5), (4, 4.3)] label "data" in side\nstep 1: draw data\nstep 2: write fit',
         ),
         broken=(
             (
@@ -1141,6 +1167,11 @@ GROWN: dict[str, Grown] = {
     "callout": Grown(
         role="block",
         examples=(
+            'board side\ndb = prose "DB 0 holds mykey" in stage\nbuckets = array items [0, 1, 2, 3, 4, 5, 6, 7] label "buckets" below db\nhash = callout "hash(mykey) = 5" on buckets at "5" side above\nval = prose "value hello" below buckets\nstep 1: write db\nstep 2: draw buckets\nstep 3: draw hash\nstep 4: write val\n',
+            'board side\nmem = array items [15, 23] label "Memory" in stage\ndisk = array items [15, 23] label "Disk File" below mem\nlogbox = array items [15, 23] label "Log" beside mem\nreplay = callout "replay after crash" on logbox side above\nstep 1: draw mem; draw disk\nstep 2: draw logbox\nstep 3: draw replay\n',
+            'board full\nkeys = array items [8, 15, 42, 23] label "keys"\npivot = callout "pivot" on keys at "2" side below color accent\nstep 1: draw keys\nstep 2: draw pivot then pulse pivot\n',
+            'board full\nbuckets = array items [0, 1, 2, 3, 4, 5, 6, 7] label "buckets"\nfirst = callout "hash(a) = 0" on buckets at "0" side above\nstep 1: draw buckets\nstep 2: draw first then highlight first\n',
+            'board full\nbuckets = array items [0, 1, 2, 3, 4, 5, 6, 7] label "buckets"\nlast = callout "hash(b) = 7" on buckets at "7" side right color warning\nstep 1: draw buckets\nstep 2: draw last\n',
             'board side\ng = math "G_{\\text{parent}} = 0.44" in side\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain" in stage\nbest = callout "best objective" on gains at split_b side above color accent\nstep 1: write g\nstep 2: draw gains\nstep 3: draw best then pulse best\n',
             'board full\nnet = pipeline nodes [inputs, hidden, loss] label "forward pass"\nextra = callout "one extra pass" on net at loss side below\nstep 1: draw net\nstep 2: draw extra then visit net, loss\n',
             'board full\ncopy_a = containers capacity 30 level "20" label "copy A"\nlead = callout "leader" on copy_a side above color highlight\nstep 1: draw copy_a\nstep 2: draw lead then highlight lead\n',
@@ -1257,6 +1288,26 @@ GROWN: dict[str, Grown] = {
             (
                 'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" on gains\nstep 1: draw gains; write best\n',
                 "best is of kind callout",
+            ),
+            (
+                'board full\nbuckets = array items [0, 1, 2, 3, 4, 5, 6, 7] label "buckets"\nhash = callout "hash(mykey) = 8" on buckets at "8"\nstep 1: draw buckets; draw hash\n',
+                "at names 8; buckets has the cells 0 to 7, counted from 0",
+            ),
+            (
+                'board full\nbuckets = array items [0, 1, 2, 3, 4, 5, 6, 7] label "buckets"\nhash = callout "before the first" on buckets at "-1"\nstep 1: draw buckets; draw hash\n',
+                "at names -1; buckets has the cells 0 to 7, counted from 0",
+            ),
+            (
+                'board full\nbuckets = array items [0, 1, 2, 3, 4, 5, 6, 7] label "buckets"\nhash = callout "hash(mykey) = 5" on buckets at five\nstep 1: draw buckets; draw hash\n',
+                "at names five; buckets has the cells 0 to 7, counted from 0",
+            ),
+            (
+                'board full\nbuckets = array items [0, 1, 2, 3, 4, 5, 6, 7] label "buckets"\nhash = callout "hash(mykey) = 5" on buckets[5]\nstep 1: draw buckets; draw hash\n',
+                'on takes a name; name the cell with at, as in on buckets at "5"',
+            ),
+            (
+                'board full\nq = queue items [a, b, c]\nhead = callout "next out" on q at "0"\nstep 1: draw q; draw head\n',
+                "q is of kind queue, so leave at out",
             ),
         ),
         extends=None,

@@ -353,7 +353,8 @@ def test_the_axes_card_says_its_units_are_equal() -> None:
     first = CATALOGUE.blocks["axes"].card.split("\n\n")[0]
     assert first.endswith(
         "x and y units are drawn the same length, so the x and y ranges set the frame's shape,"
-        " up to 3:1 wide or tall."
+        " up to 2:1 wide or tall; past 2:1 the longer range's units are drawn shorter to hold the"
+        " frame at 2:1."
     )
 
 

@@ -26,6 +26,7 @@ const MATRIX = read("./fixtures/scenes/matrix_on_space.json");
 const PROJECTION = read("./fixtures/scenes/projection.json");
 const PROSE = read("./fixtures/scenes/prose.json");
 const CALLOUT = read("./fixtures/scenes/callout.json");
+const BARS = read("./fixtures/scenes/bars.json");
 const TYPESET = createTypeset(await mathjax());
 const LIBS = { d3: classic("d3.min.js", "d3"), dagre: classic("dagre.min.js", "dagre") };
 const FRAME = 1000 / 30;
@@ -749,12 +750,19 @@ test("numerals, bar names, labels and callouts follow their region's zoom", () =
     assert.ok(Math.abs(record.scale - (1.5 * THEME.text.body) / 1000) < 1e-12);
   }
 
-  const { surface } = finished(CALLOUT.scene, "callout");
-  const [bar] = scales(surface, "gains:name:");
-  const [note] = scales(surface, "best:g:");
+  const bars = finished(BARS.scene, "bars").surface;
+  const [bar] = scales(bars, "scores:name:");
+  const [caption] = scales(bars, "scores:label:");
   const zoom = (bar * 1000) / THEME.text.small;
   assert.ok(zoom > 1, `${zoom}`);
-  assert.ok(Math.abs((note * 1000) / THEME.text.body - zoom) < 1e-12, `${note} ${bar}`);
+  assert.ok(Math.abs((caption * 1000) / THEME.text.body - zoom) < 1e-12, `${caption} ${bar}`);
+
+  const { surface } = finished(CALLOUT.scene, "callout");
+  const [cell] = scales(surface, "buckets:text:");
+  const [note] = scales(surface, "hash:g:");
+  const zoomed = (cell * 1000) / THEME.text.body;
+  assert.ok(zoomed > 1, `${zoomed}`);
+  assert.ok(Math.abs((note * 1000) / THEME.text.body - zoomed) < 1e-12, `${note} ${cell}`);
 });
 
 const span = (low, high) => ({ kind: "span", low, high });

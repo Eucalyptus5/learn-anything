@@ -17,6 +17,11 @@ const SETTLE = 10000;
 const TOLERANCE = THEME.geometry.restore_tolerance;
 const STEPS = FIXTURE.scene.steps.length;
 const { aims: AIMS, notes: NOTES } = FIXTURE.expected;
+const [NAME] = Object.keys(AIMS);
+const DRAWN =
+  FIXTURE.scene.steps.findIndex(({ stages }) =>
+    stages.flat().some(({ targets }) => targets.includes(NAME)),
+  ) + 1;
 
 function mount(scene = FIXTURE.scene) {
   const clock = manualClock(FRAME);
@@ -99,12 +104,12 @@ function boxOf(report, name) {
 
 function calledOut(path, change) {
   const { scene } = read(path);
-  const best = structuredClone(FIXTURE.scene.objects.find((object) => object.name === "best"));
-  delete best.settings.at;
-  change(scene, best.settings);
-  scene.objects.push(best);
-  const drawn = { "best.drawn": 1, "best.opacity": 1, "best.highlight": 0 };
-  for (const dial of FIXTURE.scene.dials.filter(({ owner }) => owner === "best")) {
+  const note = structuredClone(FIXTURE.scene.objects.find((object) => object.name === NAME));
+  delete note.settings.at;
+  change(scene, note.settings);
+  scene.objects.push(note);
+  const drawn = { [`${NAME}.drawn`]: 1, [`${NAME}.opacity`]: 1, [`${NAME}.highlight`]: 0 };
+  for (const dial of FIXTURE.scene.dials.filter(({ owner }) => owner === NAME)) {
     scene.dials.push({ ...dial, value: drawn[dial.name] });
   }
   for (const snapshot of scene.snapshots) Object.assign(snapshot, drawn);
@@ -113,7 +118,7 @@ function calledOut(path, change) {
 
 function aimedAt(change) {
   const scene = structuredClone(FIXTURE.scene);
-  change(scene.objects.find((object) => object.name === "best").settings);
+  change(scene.objects.find((object) => object.name === NAME).settings);
   return scene;
 }
 
@@ -147,7 +152,7 @@ test("the report carries the note's box and its arrow from tail to tip", () => {
     const [tail] = report.surface.records.get(`${name}:arrow:shaft`).points;
     within(report.positions.segments[`${name}.arrow`], [tail, tip], `${name}'s arrow`);
   }
-  const undrawn = playedTo(STEPS - 1).objects.find((object) => object.name === "best.note");
+  const undrawn = playedTo(DRAWN - 1).objects.find((object) => object.name === `${NAME}.note`);
   assert.equal(undrawn.visible, false, "an undrawn note is reported unseen");
 });
 
@@ -169,56 +174,52 @@ test("a callout's arrow runs from its note to the part it names", () => {
 
 test("without at the arrow lands on the whole target, and at moves it to another part", () => {
   const whole = playedTo(STEPS, aimedAt((settings) => delete settings.at));
-  const [tip] = whole.surface.records.get("best:arrow:head").points;
-  onEdge(tip, boxOf(whole, "gains"), "the whole bars");
-  const other = playedTo(
-    STEPS,
-    aimedAt((settings) => Object.assign(settings.at, { text: "split_a" })),
-  );
-  const [aimed] = other.surface.records.get("best:arrow:head").points;
-  onEdge(aimed, boxOf(other, "gains.split_a"), "split_a");
+  const [tip] = whole.surface.records.get(`${NAME}:arrow:head`).points;
+  onEdge(tip, boxOf(whole, "buckets"), "the whole array");
+  const other = playedTo(STEPS, aimedAt((settings) => Object.assign(settings.at, { text: "2" })));
+  const [aimed] = other.surface.records.get(`${NAME}:arrow:head`).points;
+  onEdge(aimed, boxOf(other, "buckets.2"), "cell 2");
 });
 
 test("a note on a bar's left sits in the room kept left of its bars", () => {
-  const report = playedTo(
-    STEPS,
-    aimedAt((settings) => {
-      settings.at.text = "split_a";
-      settings.side.name = "left";
-    }),
-  );
-  const note = framed(report.surface, "best");
-  const target = boxOf(report, "gains.split_a");
+  const scene = calledOut("./fixtures/scenes/bars.json", (_, settings) => {
+    settings.on.name = "scores";
+    settings.at = { column: 1, kind: "text", line: 4, text: "cat" };
+    settings.side.name = "left";
+  });
+  const report = playedTo(scene.steps.length, scene);
+  const note = framed(report.surface, NAME);
+  const target = boxOf(report, "scores.cat");
   const region = report.regions.find(({ name }) => name === "stage").box;
   assert.ok(note.x >= region.x - TOLERANCE, "the note stays inside its region");
-  assert.ok(note.x + note.w <= boxOf(report, "gains").x, "the note sits left of the bars");
-  const [tip] = report.surface.records.get("best:arrow:head").points;
-  onEdge(tip, target, "split_a");
+  assert.ok(note.x + note.w <= boxOf(report, "scores").x, "the note sits left of the bars");
+  const [tip] = report.surface.records.get(`${NAME}:arrow:head`).points;
+  onEdge(tip, target, "cat");
 });
 
 test("draw strokes the arrow from the note toward its target and writes the note", () => {
   const mounted = mount();
-  settled(mounted, mounted.runtime.play(1));
-  settled(mounted, mounted.runtime.play(2));
-  assert.equal(mounted.surface.records.has("best:frame"), false, "an undrawn note shows nothing");
-  const fired = mounted.runtime.play(3);
+  for (let step = 1; step < DRAWN; step += 1) settled(mounted, mounted.runtime.play(step));
+  const framedEarly = mounted.surface.records.has(`${NAME}:frame`);
+  assert.equal(framedEarly, false, "an undrawn note shows nothing");
+  const fired = mounted.runtime.play(DRAWN);
   assert.equal(fired.outcome, "fired", JSON.stringify(fired).slice(0, 400));
-  const total = NOTES.best.replaceAll(" ", "").length;
+  const total = NOTES[NAME].replaceAll(" ", "").length;
   let partway = 0;
   for (let frames = 0; ; frames += 1) {
     assert.ok(frames < SETTLE / FRAME, "the motion never settled");
     mounted.clock.advance(FRAME);
     const report = mounted.runtime.probe();
     if (report.settled) break;
-    const drawn = report.dials["best.drawn"];
+    const drawn = report.dials[`${NAME}.drawn`];
     if (drawn <= 0 || drawn >= 1) continue;
     const { records } = mounted.surface;
-    const shaft = records.get("best:arrow:shaft");
+    const shaft = records.get(`${NAME}:arrow:shaft`);
     const [tail, base] = shaft.points;
-    const glyphs = [...records.keys()].filter((id) => id.startsWith("best:g:")).length;
+    const glyphs = [...records.keys()].filter((id) => id.startsWith(`${NAME}:g:`)).length;
     within(shaft.progress, drawn, "the shaft is stroked as far as the callout is drawn");
     const reached = [0, 1].map((k) => tail[k] + (base[k] - tail[k]) * shaft.progress);
-    const [, [bx1, by1], [bx2, by2]] = records.get("best:arrow:head").points;
+    const [, [bx1, by1], [bx2, by2]] = records.get(`${NAME}:arrow:head`).points;
     within([(bx1 + bx2) / 2, (by1 + by2) / 2], reached, "the head rides the shaft's drawn end");
     if (glyphs > 0 && glyphs < total) partway += 1;
   }
@@ -239,8 +240,8 @@ test("x strokes the stretch of a number line and the arrow lands on it", () => {
   const report = playedTo(scene.steps.length, scene);
   const { origin, scale } = report.positions.axes.nl;
   const [low, high] = [9, 14].map((x) => [origin[0] + scale[0] * x, origin[1]]);
-  within(report.surface.records.get("best:span").points, [low, high], "the span stroke");
-  const [tip] = report.surface.records.get("best:arrow:head").points;
+  within(report.surface.records.get(`${NAME}:span`).points, [low, high], "the span stroke");
+  const [tip] = report.surface.records.get(`${NAME}:arrow:head`).points;
   const half = THEME.spacing[0] / 2 + TOLERANCE;
   assert.ok(tip[0] >= low[0] - TOLERANCE && tip[0] <= high[0] + TOLERANCE, `tip x ${tip[0]}`);
   assert.ok(Math.abs(tip[1] - low[1]) <= half, `tip y ${tip[1]} is off the stretch`);
@@ -253,7 +254,7 @@ test("at on a pipeline stage aims the arrow at that stage's box", () => {
       settings.at = { column: 1, kind: "text", line: 4, text: stage };
     });
     const report = playedTo(scene.steps.length, scene);
-    const [tip] = report.surface.records.get("best:arrow:head").points;
+    const [tip] = report.surface.records.get(`${NAME}:arrow:head`).points;
     onEdge(tip, boxOf(report, `link.${stage}`), stage);
   }
 });

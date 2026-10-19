@@ -1831,27 +1831,6 @@ def test_a_callout_at_names_an_array_cell_by_its_position_from_0() -> None:
     ]
 
 
-SHIPPED_CALLOUT = DRAFTS.blocks["callout"]
-SHEET_CALLOUT = SHIPPED_CALLOUT.model_copy(
-    update={
-        "card": SHIPPED_CALLOUT.card.replace(
-            "one stage of a pipeline or a stretch",
-            "one stage of a pipeline, one cell of an array or a stretch",
-        ).replace(
-            "lands on, by its name: a bar of bars, a stage of a pipeline or a node of a graph, such "
-            "as split_b.",
-            "lands on: a bar of bars, a stage of a pipeline or a node of a graph by its name, such "
-            "as split_b, or a cell of an array by its position in quotes, counted from 0 as an index "
-            'is, such as "5" for the sixth cell. Without at the arrow lands on the middle of the '
-            "whole object, so a note about one cell, bar, stage or node names it with at.",
-        )
-    }
-)
-WITH_SHEET_CALLOUT = DRAFTS.model_copy(
-    update={"blocks": {**DRAFTS.blocks, "callout": SHEET_CALLOUT}}
-)
-
-
 def lined(*lines: str) -> str:
     return "\n".join(lines) + "\n"
 
@@ -1939,31 +1918,28 @@ CELL_BROKEN = (
 )
 
 
-def test_the_sheet_card_changes_only_the_callout_card_text() -> None:
-    assert SHEET_CALLOUT.card != SHIPPED_CALLOUT.card
-    assert 'such as "5" for the sixth cell' in SHEET_CALLOUT.card
-    assert "one cell of an array or a stretch" in SHEET_CALLOUT.card
-    assert SHEET_CALLOUT.model_dump(exclude={"card"}) == SHIPPED_CALLOUT.model_dump(
-        exclude={"card"}
-    )
+def test_the_callout_card_names_an_array_cell_by_its_position() -> None:
+    card = CATALOGUE.blocks["callout"].card
+    assert 'such as "5" for the sixth cell' in card
+    assert "one cell of an array or a stretch" in card
 
 
 @pytest.mark.parametrize("text", CELLED)
 def test_a_callout_on_an_array_cell_passes_the_quick_check(text: str) -> None:
-    found = quick_check(parsed(text), WITH_SHEET_CALLOUT, THEME)
+    found = quick_check(parsed(text), CATALOGUE, THEME)
     assert [p.render() for p in found if p.severity == "error"] == []
-    assert drafted(text, WITH_SHEET_CALLOUT) == []
+    assert drafted(text, CATALOGUE) == []
 
 
 @pytest.mark.parametrize(("text", "expected"), CELL_BROKEN)
 def test_a_callout_on_an_array_cell_names_its_problem(text: str, expected: str) -> None:
-    found = [message for _, message in drafted(text, WITH_SHEET_CALLOUT)]
+    found = [message for _, message in drafted(text, CATALOGUE)]
     assert any(expected in message for message in found), found
 
 
 @pytest.mark.parametrize(("text", "expected"), GROWN["callout"].broken)
 def test_a_shipped_callout_row_still_names_its_problem(text: str, expected: str) -> None:
-    for cards in (DRAFTS, WITH_SHEET_CALLOUT):
+    for cards in (DRAFTS, CATALOGUE):
         found = [message for _, message in drafted(text, cards)]
         assert any(expected in message for message in found), found
 
