@@ -350,6 +350,40 @@ def _sample_problems(
                     f'{other.owner}\'s label "{other.text}" at {where}'
                 )
                 problems.append(_problem("leader_on_label", line(label.owner), message))
+    for note in shown.values():
+        name = note.name.partition(".")[0]
+        if note.kind != "note" or name not in objects:
+            continue
+        on = objects[name].settings["on"]
+        skipped = {name} | (_chain(objects, on.name) if isinstance(on, Ref) else set())
+        others = [
+            (each.name, each.box)
+            for each in shown.values()
+            if each.region == note.region
+            and each.kind not in ("label", "callout")
+            and ("." not in each.name or each.kind == "note")
+            and each.name.partition(".")[0] not in skipped
+        ]
+        others += [
+            (f'the label "{label.text}" of {label.owner}', label.box)
+            for label in labels
+            if shown[label.owner].region == note.region and label.owner not in skipped
+        ]
+        a = note.box
+        inset = Box(x=a.x + t, y=a.y + t, w=max(0.0, a.w - 2 * t), h=max(0.0, a.h - 2 * t))
+        for other, b in others:
+            if not (
+                inset.x < b.x + b.w
+                and b.x < inset.x + inset.w
+                and inset.y < b.y + b.h
+                and b.y < inset.y + inset.h
+            ):
+                continue
+            message = (
+                f"{name}'s note sits on {other} at {where}; a note keeps clear of other objects "
+                "and their captions"
+            )
+            problems.append(_problem("note_overlap", line(name), message))
     return problems
 
 

@@ -284,6 +284,57 @@ def test_a_label_over_a_callouts_arrow_fails_while_the_callout_shows() -> None:
     assert codes(scene, [hidden]) == []
 
 
+HASHED = """board full
+db = prose "DB 0 holds mykey"
+buckets = array items [0, 1, 2, 3, 4, 5, 6, 7] label "buckets" below db
+hash = callout "hash(mykey) = 5" on buckets at "5" side above
+val = prose "value hello" below buckets
+step 1: write db; draw buckets
+step 2: draw hash; write val
+"""
+DB = ("prose", "stage", box(600, 200, 400, 60))
+CELLS = ("array", "stage", box(400, 400, 800, 100))
+CELL_5 = ("cell", "stage", box(900, 400, 100, 100))
+VAL = ("prose", "stage", box(600, 600, 300, 60))
+
+
+def noted(note: Box, labels: list[LabelReport] | None = None) -> LayoutReport:
+    top = min(400, note.y)
+    shown = {
+        "db": DB,
+        "buckets": CELLS,
+        "buckets.5": CELL_5,
+        "hash": ("callout", "stage", box(note.x, top, note.w, max(400, note.y + note.h) - top)),
+        "hash.note": ("note", "stage", note),
+        "val": VAL,
+    }
+    segments = {"hash.arrow": ((note.x + note.w / 2, note.y + note.h), (950, 400))}
+    positions = Positions(axes={}, points={}, segments=segments, curves={})
+    return report(2, shown, labels=labels, positions=positions)
+
+
+def test_a_callout_note_on_another_object_is_refused() -> None:
+    scene = scene_of(HASHED, DRAFTS)
+    clear = box(860, 300, 180, 50)
+    assert codes(scene, [noted(clear)]) == []
+    [problem] = geometry_problems(scene, [noted(box(860, 230, 180, 50))])
+    assert (problem.code, problem.severity, problem.line) == ("note_overlap", "error", 4)
+    assert problem.message == (
+        "hash's note sits on db at step 2, progress 1.00; a note keeps clear of other objects "
+        "and their captions"
+    )
+    [problem] = geometry_problems(scene, [noted(box(860, 420, 180, 50))])
+    assert problem.message.startswith("hash's note sits on buckets at step 2")
+    named = label("buckets", "buckets", box(900, 290, 120, 30))
+    found = geometry_problems(scene, [noted(clear, [named])])
+    [problem] = [each for each in found if each.code == "note_overlap"]
+    assert problem.message.startswith('hash\'s note sits on the label "buckets" of buckets at')
+    touching = box(860, 260 - 1e-3, 180, 50)
+    assert codes(scene, [noted(touching)]) == []
+    moving = noted(box(860, 230, 180, 50)).model_copy(update={"settled": False, "progress": 0.5})
+    assert codes(scene, [moving]) == []
+
+
 def test_label_rules_wait_for_a_settled_sample() -> None:
     scene = scene_of(GEO)
     moving = {"settled": False, "progress": 0.5}

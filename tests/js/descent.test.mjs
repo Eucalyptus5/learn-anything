@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { BLOCKS as ALL } from "../../client/motion/blocks.mjs";
+import { SCALE_MAX } from "../../client/motion/camera.mjs";
 import { DESCENT as BLOCKS } from "../../client/motion/descent.mjs";
 import { easer } from "../../client/motion/ease.mjs";
 import { Budget, evaluate, iterate } from "../../client/motion/evaluate.mjs";
@@ -899,4 +900,189 @@ test("a number line keeps its numbers, its caption and its dots' label apart", (
     }
     assert.ok(!overlapping(captions[0].box, captions[1].box), JSON.stringify(captions));
   }
+});
+
+// One object enters per step, so a step can be shown before and after any one of them draws.
+function stepped(objects, board = "full") {
+  const scene = drawnScene(objects);
+  const stages = scene.steps[0].stages;
+  const snapshots = [scene.snapshots[0]];
+  for (const [stage] of stages) snapshots.push({ ...snapshots.at(-1), [stage.moves[0].dial]: 1 });
+  const regions = board === "side" ? ["stage", "side"] : ["stage"];
+  const verb = (stage, n) => (objects[n].kind === "prose" ? "write" : stage.verb);
+  const steps = stages.map(([stage], n) => ({
+    n: n + 1,
+    stages: [[{ ...stage, verb: verb(stage, n) }]],
+  }));
+  return { ...scene, board, regions, steps, snapshots };
+}
+
+const cells = (count) => ({
+  kind: "list",
+  items: [...Array(count).keys()].map((value) => ({ kind: "number", value })),
+});
+
+function noteOn(name, on, at, side, words) {
+  const settings = { value: text(words), on: ref(on), side: ref(side) };
+  return {
+    name,
+    kind: "callout",
+    settings: at === null ? settings : { ...settings, at: text(at) },
+  };
+}
+
+function buckets(settings = {}) {
+  const array = { items: cells(8), label: text("buckets"), ...settings };
+  return { name: "buckets", kind: "array", settings: array };
+}
+
+function hashed() {
+  const db = { value: text("DB 0 holds mykey"), in: ref("stage") };
+  return stepped(
+    [
+      { name: "db", kind: "prose", settings: db },
+      buckets({ below: ref("db") }),
+      noteOn("hash", "buckets", "5", "above", "hash(mykey) = 5"),
+      {
+        name: "val",
+        kind: "prose",
+        settings: { value: text("value hello"), below: ref("buckets") },
+      },
+    ],
+    "side",
+  );
+}
+
+function tipOf(surface, name) {
+  return surface.records.get(`${name}:arrow:head`).points[0];
+}
+
+function holds([x, y], box) {
+  const slack = THEME.geometry.restore_tolerance;
+  return (
+    x >= box.x - slack &&
+    x <= box.x + box.w + slack &&
+    y >= box.y - slack &&
+    y <= box.y + box.h + slack
+  );
+}
+
+function contains(outer, inner) {
+  const slack = THEME.geometry.restore_tolerance;
+  return (
+    inner.x >= outer.x - slack &&
+    inner.y >= outer.y - slack &&
+    inner.x + inner.w <= outer.x + outer.w + slack &&
+    inner.y + inner.h <= outer.y + outer.h + slack
+  );
+}
+
+test("a note on an array cell sits in the room kept above it and aims at that cell", () => {
+  const scene = hashed();
+  const { clock, surface, runtime } = mount(scene, "hashed");
+  const before = shown(runtime, clock, 2);
+  const report = shown(runtime, clock, 4);
+  const after = shown(runtime, clock, 3);
+  for (const { name, box } of before.objects) {
+    if (name.startsWith("hash")) continue;
+    const moved = Math.max(
+      ...["x", "y", "w", "h"].map((key) => Math.abs(box[key] - boxOf(after, name)[key])),
+    );
+    assert.ok(moved <= ROUNDED, `${name} moved ${moved} when the note drew`);
+  }
+  assert.deepEqual(boxOf(before, "hash.note"), boxOf(after, "hash.note"));
+  const note = boxOf(report, "hash.note");
+  const [db, array, cell] = ["db", "buckets", "buckets.5"].map((name) => boxOf(report, name));
+  const stage = report.regions.find(({ name }) => name === "stage").box;
+  assert.ok(contains(stage, note), JSON.stringify({ note, stage }));
+  assert.ok(
+    note.y >= db.y + db.h && note.y + note.h <= array.y,
+    JSON.stringify({ db, note, array }),
+  );
+  assert.ok(array.y - (db.y + db.h) >= note.h, "buckets starts past the note's room");
+  for (const { owner, box } of report.labels) {
+    assert.ok(!overlapping(note, box), `the note sits on the caption of ${owner}`);
+  }
+  assert.ok(
+    holds(tipOf(surface, "hash"), cell),
+    JSON.stringify({ tip: tipOf(surface, "hash"), cell }),
+  );
+  assert.ok(note.x <= cell.x + cell.w && note.x + note.w >= cell.x, "the note sits over cell 5");
+});
+
+test("a note on the last cell slides along its array only as far as its room", () => {
+  const scene = stepped([buckets(), noteOn("last", "buckets", "7", "above", "hash(b) = 7, last")]);
+  const { clock, surface, runtime } = mount(scene, "last");
+  const report = shown(runtime, clock, 2);
+  const note = boxOf(report, "last.note");
+  const [array, cell] = ["buckets", "buckets.7"].map((name) => boxOf(report, name));
+  const centred = cell.x + cell.w / 2 - note.w / 2;
+  const expected = Math.min(Math.max(centred, array.x), array.x + array.w - note.w);
+  assert.ok(expected < centred, "a note centred on cell 7 would overhang the array");
+  assert.ok(Math.abs(note.x - expected) <= ROUNDED, `${note.x} is not ${expected}`);
+  assert.ok(note.x + note.w <= array.x + array.w + ROUNDED, "the note stays inside its room");
+  assert.ok(note.y + note.h <= array.y, "the note sits above the array");
+  assert.ok(holds(tipOf(surface, "last"), cell), "the arrow ends on cell 7");
+});
+
+test("a second note on one side of an array takes the next clear side", () => {
+  const keys = { name: "keys", kind: "array", settings: { items: cells(4), label: text("keys") } };
+  const scene = stepped([
+    keys,
+    noteOn("first", "keys", "1", "above", "pivot"),
+    noteOn("second", "keys", "2", "above", "next"),
+  ]);
+  const { clock, surface, runtime } = mount(scene, "two");
+  const report = shown(runtime, clock, 3);
+  const [first, second, array] = ["first.note", "second.note", "keys"].map((name) =>
+    boxOf(report, name),
+  );
+  const stage = report.regions.find(({ name }) => name === "stage").box;
+  assert.ok(first.y + first.h <= array.y, "the first note keeps its side");
+  assert.ok(!overlapping(first, second), JSON.stringify({ first, second }));
+  assert.ok(!overlapping(second, array) && contains(stage, second), JSON.stringify(second));
+  for (const { owner, box } of report.labels) {
+    assert.ok(!overlapping(second, box), `the second note sits on the caption of ${owner}`);
+  }
+  assert.ok(holds(tipOf(surface, "first"), boxOf(report, "keys.1")));
+  assert.ok(holds(tipOf(surface, "second"), boxOf(report, "keys.2")));
+});
+
+test("a note wider than its array is framed and centred with it", () => {
+  const pair = () => ({ items: cells(2) });
+  const scene = stepped(
+    [
+      {
+        name: "mem",
+        kind: "array",
+        settings: { ...pair(), label: text("Memory"), in: ref("stage") },
+      },
+      {
+        name: "disk",
+        kind: "array",
+        settings: { ...pair(), label: text("Disk File"), below: ref("mem") },
+      },
+      {
+        name: "logbox",
+        kind: "array",
+        settings: { ...pair(), label: text("Log"), beside: ref("mem") },
+      },
+      noteOn("replay", "logbox", null, "above", "replay after crash"),
+    ],
+    "side",
+  );
+  const { clock, runtime } = mount(scene, "replay");
+  const report = shown(runtime, clock, 4);
+  const note = boxOf(report, "replay.note");
+  const [mem, disk, logbox] = ["mem", "disk", "logbox"].map((name) => boxOf(report, name));
+  assert.ok(note.w > logbox.w, "the note is wider than its array");
+  assert.ok(!overlapping(note, mem) && note.x >= mem.x + mem.w, "the note clears mem");
+  const stage = report.regions.find(({ name }) => name === "stage").box;
+  assert.ok(contains(stage, note));
+  // The camera centres the note's room, which is the drawn note but for its frame's padding: the
+  // room scales with the camera's zoom and the padding does not.
+  const left = Math.min(mem.x, disk.x, note.x);
+  const right = Math.max(...[mem, disk, logbox, note].map((box) => box.x + box.w));
+  const slack = THEME.spacing[0] * (SCALE_MAX - 1);
+  assert.ok(Math.abs((left + right) / 2 - (stage.x + stage.w / 2)) <= slack, `${left} ${right}`);
 });

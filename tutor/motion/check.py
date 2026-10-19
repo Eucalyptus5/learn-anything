@@ -481,6 +481,8 @@ def _fill(
         indexed = isinstance(value, Ref) and value.index is not None
         if isinstance(result, list) and indexed and owner == "callout" and spec.key == "on":
             hint = "; name the part with at, as in on gains at split_b"
+            if known.kinds.get(value.name) == "array":
+                hint = f'; name the cell with at, as in on {value.name} at "{value.index}"'
             result = [
                 each.model_copy(update={"message": cut(each.message + hint, _MESSAGE_MAX)})
                 for each in result
@@ -1010,6 +1012,8 @@ def _parts(target: SceneObject) -> tuple[str, list[str]] | None:
         return "bars", [item.items[0].name for item in items]
     if target.kind in _PARTED:
         return _PARTED[target.kind], [_word(item) or "" for item in target.settings["nodes"].items]
+    if target.kind == "array":
+        return "cells", [str(n) for n in range(len(target.settings["items"].items))]
     return None
 
 
@@ -1024,11 +1028,14 @@ def _callout(
     parts = _parts(target)
     if isinstance(at, Text) and parts is None:
         leave = "mark its stretch with x" if target.kind == "number_line" else "leave at out"
-        message = f"at names a bar, a stage or a node; {target.name} is of kind {target.kind}, "
-        message += f"so {leave}"
+        message = f"at names a bar, a stage, a node or an array cell; {target.name} is of kind "
+        message += f"{target.kind}, so {leave}"
         return [_problem("wrong_kind", *place, message, example)]
     if isinstance(at, Text) and parts is not None and at.text not in parts[1]:
-        message = f"at names {at.text}; {target.name} has the {parts[0]} {', '.join(parts[1])}"
+        named = f"the {parts[0]} {', '.join(parts[1])}"
+        if target.kind == "array":
+            named = f"the cells 0 to {parts[1][-1]}, counted from 0"
+        message = f"at names {at.text}; {target.name} has {named}"
         return [_problem("unknown_part", *place, message, example)]
     if not isinstance(x, Span):
         return []

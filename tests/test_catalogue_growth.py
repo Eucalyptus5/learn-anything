@@ -1196,11 +1196,11 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'board full\ncopy_a = containers capacity 30 level "20" label "copy A"\nlead = callout "leader" on copy_a at top\nstep 1: draw copy_a; draw lead\n',
-                "at names a bar, a stage or a node; copy_a is of kind containers, so leave at out",
+                "copy_a is of kind containers, so leave at out",
             ),
             (
                 'board full\nnl = number_line x 0..14 label "wait minutes"\ntail = callout "tail missed" on nl at tail\nstep 1: draw nl; draw tail\n',
-                "at names a bar, a stage or a node; nl is of kind number_line, so mark its stretch with x",
+                "nl is of kind number_line, so mark its stretch with x",
             ),
             (
                 'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" on gains at 2\nstep 1: draw gains; draw best\n',

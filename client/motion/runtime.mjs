@@ -228,6 +228,24 @@ export function createRuntime({
         Object.hasOwn(live, name) ? 1 : Math.max(layout.scales[region], 1),
       ]),
     );
+    // A caption's room is laid in layout's units, so it is scaled into the frame its owner is in.
+    const kept = new Map(
+      layout.objects
+        .filter(({ kind }) => blocks[kind].attach === null)
+        .map(({ name, region, box, caption }) => {
+          const scale = layout.scales[region];
+          const room =
+            caption === undefined
+              ? undefined
+              : {
+                  x: box.x - caption.over * scale,
+                  y: box.y + box.h,
+                  w: box.w + 2 * caption.over * scale,
+                  h: caption.below * scale,
+                };
+          return [name, { region, box, caption: room }];
+        }),
+    );
     const drawn = drawObjects({
       objects,
       values,
@@ -236,7 +254,7 @@ export function createRuntime({
       boxes: layout.objects.map((object) => [object.name, object.box]),
       ghosts: scene === null ? {} : scene.ghosts,
       custom: data.custom ?? [],
-      kit: { ...kit, ...(at === null ? {} : { ends: at.values }), areas, zooms },
+      kit: { ...kit, ...(at === null ? {} : { ends: at.values }), areas, zooms, kept },
       blocks,
     });
     if (Object.hasOwn(drawn, "error")) return crashed(drawn.error);

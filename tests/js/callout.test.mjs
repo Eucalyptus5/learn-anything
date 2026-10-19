@@ -179,7 +179,7 @@ test("without at the arrow lands on the whole target, and at moves it to another
   onEdge(aimed, boxOf(other, "gains.split_a"), "split_a");
 });
 
-test("a note with no room on its side takes the next side that clears its target", () => {
+test("a note on a bar's left sits in the room kept left of its bars", () => {
   const report = playedTo(
     STEPS,
     aimedAt((settings) => {
@@ -191,7 +191,7 @@ test("a note with no room on its side takes the next side that clears its target
   const target = boxOf(report, "gains.split_a");
   const region = report.regions.find(({ name }) => name === "stage").box;
   assert.ok(note.x >= region.x - TOLERANCE, "the note stays inside its region");
-  assert.ok(note.y + note.h < target.y, "the note moves above the bar it could not sit left of");
+  assert.ok(note.x + note.w <= boxOf(report, "gains").x, "the note sits left of the bars");
   const [tip] = report.surface.records.get("best:arrow:head").points;
   onEdge(tip, target, "split_a");
 });

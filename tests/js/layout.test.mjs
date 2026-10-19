@@ -6,7 +6,13 @@ import { BLOCKS } from "../../client/motion/blocks.mjs";
 import { easer } from "../../client/motion/ease.mjs";
 import { frameLayout, SCALE_MAX } from "../../client/motion/camera.mjs";
 import { createGlyphCache } from "../../client/motion/glyphs.mjs";
-import { layoutScene, legibility, mixLayout, placeDrawings } from "../../client/motion/layout.mjs";
+import {
+  layoutScene,
+  legibility,
+  mixLayout,
+  placeDrawings,
+  reached,
+} from "../../client/motion/layout.mjs";
 import { layoutReport } from "../../client/motion/report.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
@@ -664,6 +670,83 @@ test("no object moves when its caption appears", () => {
   const seen = captioned(objects, { "q.opacity": 1 });
   assert.deepEqual(unseen, seen);
   for (const { q, m } of [unseen, seen]) assert.equal(m.y, q.y + q.h + RESERVE + GAP);
+});
+
+const NOTE_PAD = THEME.spacing[0];
+const NOTE_REACH = THEME.spacing[3];
+const NOTE_H = 20 + 2 * NOTE_PAD;
+
+function noting(objects, values = {}) {
+  return layoutScene({
+    scene: { board: "full", objects },
+    values,
+    live: {},
+    theme: THEME,
+    measure: fixedMeasure(SIZES),
+    extent: (text) => ({ w: 10 * text.length, h: 20, size: 24 }),
+  });
+}
+
+function note(name, on, side, text) {
+  return placing(name, "callout", { on: ref(on), value: words(text), side: ref(side) });
+}
+
+function laid(layout, name) {
+  return layout.objects.find((object) => object.name === name);
+}
+
+test("a note's room is kept on its callout's side, so a member there starts past it", () => {
+  const plain = [placing("db", "math"), placing("q", "queue", { below: ref("db") })];
+  const bare = boxes(noting(plain));
+  assert.equal(bare.q.y, bare.db.y + bare.db.h + GAP);
+  const objects = [...plain, note("c", "q", "above", "x".repeat(8))];
+  for (const drawn of [0, 1]) {
+    const layout = noting(objects, { "c.drawn": drawn });
+    const { db, q, c } = boxes(layout);
+    assert.equal(q.y, db.y + db.h + GAP + NOTE_REACH + NOTE_H);
+    assert.deepEqual(c, q);
+    assert.deepEqual(laid(layout, "c").reach, {
+      top: NOTE_REACH + NOTE_H,
+      bottom: 0,
+      left: 0,
+      right: 0,
+    });
+  }
+  assert.deepEqual(noting(objects, { "c.drawn": 0 }), noting(objects, { "c.drawn": 1 }));
+});
+
+test("a note wider than its member keeps its overhang, and a note below sits past the caption", () => {
+  const wide = 10 * 40 + 2 * NOTE_PAD;
+  const over = (wide - SIZES.queue.w) / 2;
+  const layout = noting([
+    placing("q", "queue", { label: words("visited") }),
+    note("c", "q", "below", "y".repeat(40)),
+    placing("m", "math", { below: ref("q") }),
+    placing("q2", "queue", { beside: ref("q") }),
+  ]);
+  const { q, m, q2 } = boxes(layout);
+  const deep = RESERVE + NOTE_REACH + NOTE_H;
+  assert.deepEqual(laid(layout, "c").reach, { top: 0, bottom: deep, left: over, right: over });
+  assert.equal(m.y, q.y + q.h + deep + GAP);
+  assert.equal(q2.x, q.x + q.w + over + GAP);
+  const right = noting([placing("q", "queue"), note("c", "q", "right", "z".repeat(10))]);
+  assert.deepEqual(laid(right, "c").reach, {
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: NOTE_REACH + 10 * 10 + 2 * NOTE_PAD,
+  });
+});
+
+test("a region centres a note's room with its member", () => {
+  const layout = noting([
+    placing("q", "queue"),
+    placing("q2", "queue", { beside: ref("q") }),
+    note("c", "q2", "above", "w".repeat(50)),
+  ]);
+  const { q, q2 } = boxes(layout);
+  const room = reached(laid(layout, "c").box, laid(layout, "c").reach);
+  centred(spanned(q, q2, room), THEME.boards.full.stage);
 });
 
 test("a live drawing looks first in its own region and keeps out of a reach on compare", () => {

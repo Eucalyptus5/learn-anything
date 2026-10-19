@@ -154,6 +154,30 @@ function reserved(objects, extent, theme) {
   return { reserves, widths };
 }
 
+const DEEP = { above: "top", below: "bottom", left: "left", right: "right" };
+
+// A note is measured as its callout draws it at zoom 1: its text in a frame padded by spacing[0].
+function noted(objects, extent, theme) {
+  const byName = new Map(objects.map((object) => [object.name, object]));
+  const [pad] = theme.spacing;
+  const notes = new Map();
+  for (const object of objects) {
+    if (object.kind !== "callout") continue;
+    const target = byName.get(named(object, "on"));
+    if (target === undefined || Object.hasOwn(SUBJECT, target.kind)) continue;
+    const measured = extent(unread(object.settings.value));
+    if (measured === null) continue;
+    const side = object.settings.side?.name ?? PREFERRED_SIDE.callout;
+    notes.set(object.name, {
+      on: target.name,
+      side,
+      w: measured.w + 2 * pad,
+      h: measured.h + 2 * pad,
+    });
+  }
+  return notes;
+}
+
 // A flow's box is as wide as its arrowhead, so a label kept off the box is kept off the head.
 function flowing(object, boxes, homes, reach, head) {
   const source = boxes.get(named(object, "from"));
@@ -186,6 +210,50 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       .map((object) => [object.name, { ...measure(object, values) }]),
   );
   const { reserves, widths } = reserved(objects, extent, theme);
+  // A note's room is kept beside the member it points at as a caption's is, whether or not the
+  // note shows yet: the arrow's reach and the note's depth on its side, and on the two other sides
+  // whatever the note overhangs the member by. A note below sits past the caption room.
+  const notes = noted(objects, extent, theme);
+  const shaft = theme.spacing[3];
+  const noteRoom = (name) => {
+    const note = notes.get(name);
+    const size = sizes.get(note.on);
+    const across = note.side === "above" || note.side === "below";
+    const over = Math.max(0, across ? (note.w - size.w) / 2 : (note.h - size.h) / 2);
+    const room = across
+      ? { top: 0, bottom: 0, left: over, right: over }
+      : { top: over, bottom: over, left: 0, right: 0 };
+    room[DEEP[note.side]] = shaft + (across ? note.h : note.w);
+    return room;
+  };
+  const roomOf = (name) => {
+    const room = { top: 0, bottom: 0, left: 0, right: 0 };
+    for (const [each, note] of notes) {
+      if (note.on !== name) continue;
+      const kept = noteRoom(each);
+      for (const side of Object.keys(room)) room[side] = Math.max(room[side], kept[side]);
+    }
+    return room;
+  };
+  const calloutRoom = (name) => {
+    const room = noteRoom(name);
+    const { on, side } = notes.get(name);
+    return side === "below" ? { ...room, bottom: room.bottom + (reserves.get(on) ?? 0) } : room;
+  };
+  const withNote = (name, box, factor = 1) => {
+    if (!notes.has(name)) return box;
+    const room = Object.entries(calloutRoom(name)).map(([side, size]) => [side, size * factor]);
+    return reached(box, Object.fromEntries(room));
+  };
+  const reachOf = (name) => {
+    const { reach } = sizes.get(name);
+    if (!notes.has(name)) return reach;
+    const room = calloutRoom(name);
+    if (reach === undefined) return room;
+    return Object.fromEntries(
+      Object.entries(room).map(([side, size]) => [side, Math.max(size, reach[side])]),
+    );
+  };
   const reach = (name) => ((widths.get(name) ?? 0) - sizes.get(name).w) / 2;
   const apart = (left, name) =>
     widths.has(left) && widths.has(name)
@@ -246,14 +314,17 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       if (below !== undefined && columns.get(named(object, "below")) !== column) below = undefined;
       const beside = boxes.get(named(object, "beside"));
       const span = spanOf(object, area);
+      const own = roomOf(object.name);
       let x = span.x;
-      let y = floors.has(floor) ? floors.get(floor) + gap : area.y + inset;
+      let y = (floors.has(floor) ? floors.get(floor) + gap : area.y + inset) + own.top;
       if (beside !== undefined) {
-        x = right(beside) + apart(named(object, "beside"), object.name);
+        const left = named(object, "beside");
+        x = right(beside) + Math.max(apart(left, object.name), roomOf(left).right + gap + own.left);
         y = beside.y;
       } else if (below !== undefined) {
+        const above = named(object, "below");
         x = below.x;
-        y = bottom(below) + (reserves.get(named(object, "below")) ?? 0) + gap;
+        y = bottom(below) + (reserves.get(above) ?? 0) + roomOf(above).bottom + gap + own.top;
       }
       const align = beside === undefined ? named(object, "align") : null;
       if (align === "left") x = span.x;
@@ -285,7 +356,10 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       place(object);
       if (!boxes.has(object.name)) continue;
       const home = `${homes.get(object.name)}#${columns.get(object.name)}`;
-      const low = bottom(boxes.get(object.name)) + (reserves.get(object.name) ?? 0);
+      const low =
+        bottom(boxes.get(object.name)) +
+        (reserves.get(object.name) ?? 0) +
+        roomOf(object.name).bottom;
       floors.set(home, Math.max(floors.get(home) ?? low, low));
     }
     // Column two is centred on the member it follows, so it reads as beside that member rather
@@ -319,7 +393,7 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
         const over = Math.max(0, reach(object.name));
         const inflow = inflows.get(object.name) ?? 0;
         return union([
-          reached(box, sizes.get(object.name).reach),
+          reached(box, reachOf(object.name)),
           { ...box, x: box.x - over - inflow, w: box.w + 2 * over + inflow },
           { ...box, w: box.w + (outflows.get(object.name) ?? 0) },
         ]);
@@ -352,7 +426,9 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
   // only kept crowding at 1 would still be shrunk, text and all, once its neighbours showed.
   function roomy(name, area) {
     const { boxes, homes } = arrange();
-    const extent = [...boxes].filter(([each]) => homes.get(each) === name).map(([, box]) => box);
+    const extent = [...boxes]
+      .filter(([each]) => homes.get(each) === name)
+      .map(([each, box]) => withNote(each, box));
     const content = union(extent);
     return (
       crowded(extent, area, inset) <= 1 &&
@@ -366,7 +442,7 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     const content = union(
       [...boxes]
         .filter(([each]) => homes.get(each) === name)
-        .map(([each, box]) => reached(box, sizes.get(each).reach)),
+        .map(([each, box]) => reached(box, reachOf(each))),
     );
     return content.w + 2 * pad <= area.w && content.h + 2 * pad <= area.h;
   }
@@ -435,7 +511,9 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     for (const object of members) {
       boxes.set(object.name, shrunk(boxes.get(object.name), area, factor));
     }
-    const content = union(members.map((object) => boxes.get(object.name)));
+    const content = union(
+      members.map((object) => withNote(object.name, boxes.get(object.name), factor)),
+    );
     const aligned = members.some((object) => named(object, "align") !== null);
     const dx = aligned ? 0 : area.x + area.w / 2 - (content.x + content.w / 2);
     const dy = middle(area) - middle(content);
@@ -470,7 +548,7 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       const over = widths.has(object.name) ? Math.max(0, reach(object.name)) * factor : 0;
       const below = (reserves.get(object.name) ?? 0) * factor;
       const captioned = over > 0 || below > 0 ? { ...laid, caption: { over, below } } : laid;
-      const { reach: room } = sizes.get(object.name);
+      const room = reachOf(object.name);
       if (room === undefined) return captioned;
       const sides = Object.entries(room).map(([side, size]) => [side, size * factor]);
       return { ...captioned, reach: Object.fromEntries(sides) };

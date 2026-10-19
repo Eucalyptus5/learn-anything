@@ -1642,7 +1642,7 @@ def test_a_callout_at_names_a_part_of_its_target() -> None:
 
 
 def test_a_callout_at_is_refused_on_a_target_without_named_parts() -> None:
-    leave = "at names a bar, a stage or a node"
+    leave = "at names a bar, a stage, a node or an array cell"
     boxes = 'copy_a = containers capacity 30 level "20" label "copy A"'
     assert drafted(called(boxes, "copy_a")) == []
     assert drafted(called(boxes, "copy_a at top")) == [
@@ -1680,10 +1680,167 @@ def test_an_indexed_callout_target_is_told_to_name_the_part_with_at() -> None:
     ]
     arrayed = "xs = array items [5, 2, 8]"
     assert drafted(called(arrayed, "xs[1]")) == [
-        ("setting_type", "on takes a name; name the part with at, as in on gains at split_b")
+        ("setting_type", 'on takes a name; name the cell with at, as in on xs at "1"')
     ]
     pinned = f'{GAINS}\nv = label "gain" on gains[split_b]\nstep 1: draw gains'
     assert [message for _, message in drafted(pinned)] == ["on takes a name"]
+
+
+BUCKETS = 'buckets = array items [0, 1, 2, 3, 4, 5, 6, 7] label "buckets"'
+
+
+def test_a_callout_at_names_an_array_cell_by_its_position_from_0() -> None:
+    for at in ('"0"', '"5"', '"7"'):
+        assert drafted(called(BUCKETS, f"buckets at {at}")) == []
+    for at in ('"8"', '"-1"', "five", '"05"', '" 5"'):
+        [(code, message)] = drafted(called(BUCKETS, f"buckets at {at}"))
+        shown = at.strip('"')
+        assert (code, message) == (
+            "unknown_part",
+            f"at names {shown}; buckets has the cells 0 to 7, counted from 0",
+        )
+    assert drafted(called("one = array items [cat]", 'one at "0"')) == []
+    assert drafted(called("one = array items [cat]", 'one at "1"')) == [
+        ("unknown_part", "at names 1; one has the cells 0 to 0, counted from 0")
+    ]
+
+
+SHIPPED_CALLOUT = DRAFTS.blocks["callout"]
+SHEET_CALLOUT = SHIPPED_CALLOUT.model_copy(
+    update={
+        "card": SHIPPED_CALLOUT.card.replace(
+            "one stage of a pipeline or a stretch",
+            "one stage of a pipeline, one cell of an array or a stretch",
+        ).replace(
+            "lands on, by its name: a bar of bars, a stage of a pipeline or a node of a graph, such "
+            "as split_b.",
+            "lands on: a bar of bars, a stage of a pipeline or a node of a graph by its name, such "
+            "as split_b, or a cell of an array by its position in quotes, counted from 0 as an index "
+            'is, such as "5" for the sixth cell. Without at the arrow lands on the middle of the '
+            "whole object, so a note about one cell, bar, stage or node names it with at.",
+        )
+    }
+)
+WITH_SHEET_CALLOUT = DRAFTS.model_copy(
+    update={"blocks": {**DRAFTS.blocks, "callout": SHEET_CALLOUT}}
+)
+
+
+def lined(*lines: str) -> str:
+    return "\n".join(lines) + "\n"
+
+
+CELLED = (
+    lined(
+        "board side",
+        'db = prose "DB 0 holds mykey" in stage',
+        f"{BUCKETS} below db",
+        'hash = callout "hash(mykey) = 5" on buckets at "5" side above',
+        'val = prose "value hello" below buckets',
+        "step 1: write db",
+        "step 2: draw buckets",
+        "step 3: draw hash",
+        "step 4: write val",
+    ),
+    lined(
+        "board full",
+        'keys = array items [8, 15, 42, 23] label "keys"',
+        'pivot = callout "pivot" on keys at "2" side below color accent',
+        "step 1: draw keys",
+        "step 2: draw pivot then pulse pivot",
+    ),
+    lined(
+        "board full",
+        BUCKETS,
+        'first = callout "hash(a) = 0" on buckets at "0" side above',
+        "step 1: draw buckets",
+        "step 2: draw first then highlight first",
+    ),
+    lined(
+        "board full",
+        BUCKETS,
+        'last = callout "hash(b) = 7" on buckets at "7" side right color warning',
+        "step 1: draw buckets",
+        "step 2: draw last",
+    ),
+)
+CELL_BROKEN = (
+    (
+        lined(
+            "board full",
+            BUCKETS,
+            'hash = callout "hash(mykey) = 8" on buckets at "8"',
+            "step 1: draw buckets; draw hash",
+        ),
+        "at names 8; buckets has the cells 0 to 7, counted from 0",
+    ),
+    (
+        lined(
+            "board full",
+            BUCKETS,
+            'hash = callout "before the first" on buckets at "-1"',
+            "step 1: draw buckets; draw hash",
+        ),
+        "at names -1; buckets has the cells 0 to 7, counted from 0",
+    ),
+    (
+        lined(
+            "board full",
+            BUCKETS,
+            'hash = callout "hash(mykey) = 5" on buckets at five',
+            "step 1: draw buckets; draw hash",
+        ),
+        "at names five; buckets has the cells 0 to 7, counted from 0",
+    ),
+    (
+        lined(
+            "board full",
+            BUCKETS,
+            'hash = callout "hash(mykey) = 5" on buckets[5]',
+            "step 1: draw buckets; draw hash",
+        ),
+        'on takes a name; name the cell with at, as in on buckets at "5"',
+    ),
+    (
+        lined(
+            "board full",
+            "q = queue items [a, b, c]",
+            'head = callout "next out" on q at "0"',
+            "step 1: draw q; draw head",
+        ),
+        "q is of kind queue, so leave at out",
+    ),
+)
+
+
+def test_the_sheet_card_changes_only_the_callout_card_text() -> None:
+    assert SHEET_CALLOUT.card != SHIPPED_CALLOUT.card
+    assert 'such as "5" for the sixth cell' in SHEET_CALLOUT.card
+    assert "one cell of an array or a stretch" in SHEET_CALLOUT.card
+    assert SHEET_CALLOUT.model_dump(exclude={"card"}) == SHIPPED_CALLOUT.model_dump(
+        exclude={"card"}
+    )
+
+
+@pytest.mark.parametrize("text", CELLED)
+def test_a_callout_on_an_array_cell_passes_the_quick_check(text: str) -> None:
+    found = quick_check(parsed(text), WITH_SHEET_CALLOUT, THEME)
+    assert [p.render() for p in found if p.severity == "error"] == []
+    assert drafted(text, WITH_SHEET_CALLOUT) == []
+
+
+@pytest.mark.parametrize(("text", "expected"), CELL_BROKEN)
+def test_a_callout_on_an_array_cell_names_its_problem(text: str, expected: str) -> None:
+    found = [message for _, message in drafted(text, WITH_SHEET_CALLOUT)]
+    assert any(expected in message for message in found), found
+
+
+@pytest.mark.parametrize(("text", "expected"), GROWN["callout"].broken)
+def test_a_shipped_callout_row_still_names_its_problem(text: str, expected: str) -> None:
+    tail = expected.removeprefix("at names a bar, a stage or a node; ")
+    for cards in (DRAFTS, WITH_SHEET_CALLOUT):
+        found = [message for _, message in drafted(text, cards)]
+        assert any(tail in message for message in found), found
 
 
 def test_a_callout_value_shows_only_a_free_dial_in_braces() -> None:
