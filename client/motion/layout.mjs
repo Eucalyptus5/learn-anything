@@ -97,7 +97,7 @@ function union(boxes) {
   };
 }
 
-function reached(box, reach) {
+export function reached(box, reach) {
   if (reach === undefined) return box;
   return {
     x: box.x - reach.left,
@@ -215,7 +215,6 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     const homes = new Map();
     const floors = new Map();
     const columns = new Map();
-    const starts = new Map();
 
     function columnOf(object) {
       const split = splits.get(object.region);
@@ -226,22 +225,25 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       return columns.get(ref) ?? 1;
     }
 
+    // A column's span is its stack's widest member, so align reads within the column; column two
+    // starts at the region's left like column one and moves right as a block once both are laid.
+    function spanOf(object, area) {
+      const split = splits.get(object.region);
+      if (split === undefined) return { x: area.x + inset, w: area.w - 2 * inset };
+      const stack = stacked(object.region);
+      const members = columns.get(object.name) === 1 ? stack.slice(0, split) : stack.slice(split);
+      const widths = members.map((each) => sizes.get(each.name).w + (inflows.get(each.name) ?? 0));
+      return { x: area.x + inset, w: Math.max(...widths) };
+    }
+
     function flowed(object, size, area) {
       const column = columnOf(object);
       const floor = `${object.region}#${column}`;
       let below = boxes.get(named(object, "below"));
       if (below !== undefined && columns.get(named(object, "below")) !== column) below = undefined;
       const beside = boxes.get(named(object, "beside"));
-      let x = area.x + inset;
-      if (column === 2) {
-        if (!starts.has(object.region)) {
-          const left = stacked(object.region)
-            .filter((each) => columns.get(each.name) === 1 && boxes.has(each.name))
-            .map((each) => right(boxes.get(each.name)) + Math.max(0, reach(each.name)));
-          starts.set(object.region, Math.max(...left) + 2 * gap);
-        }
-        x = starts.get(object.region);
-      }
+      const span = spanOf(object, area);
+      let x = span.x;
       let y = floors.has(floor) ? floors.get(floor) + gap : area.y + inset;
       if (beside !== undefined) {
         x = right(beside) + apart(named(object, "beside"), object.name);
@@ -250,10 +252,10 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
         x = below.x;
         y = bottom(below) + (reserves.get(named(object, "below")) ?? 0) + gap;
       }
-      const align = beside === undefined && column === 1 ? named(object, "align") : null;
-      if (align === "left") x = area.x + inset;
-      else if (align === "right") x = right(area) - inset - size.w;
-      else if (align !== null) x = area.x + (area.w - size.w) / 2;
+      const align = beside === undefined ? named(object, "align") : null;
+      if (align === "left") x = span.x;
+      else if (align === "right") x = right(span) - size.w;
+      else if (align !== null) x = span.x + (span.w - size.w) / 2;
       x += inflows.get(object.name) ?? 0;
       return { x, y, w: size.w, h: size.h };
     }
@@ -284,7 +286,8 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       floors.set(home, Math.max(floors.get(home) ?? low, low));
     }
     // Column two is centred on the member it follows, so it reads as beside that member rather
-    // than parked in the region's top corner.
+    // than parked in the region's top corner, and starts two gaps clear of everything column one
+    // draws: beside members, caption overhang and reach.
     for (const [region, split] of splits) {
       const stack = stacked(region);
       const lead = stack[split];
@@ -307,10 +310,22 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
         second.h <= first.h
           ? Math.min(Math.max(centred, first.y), first.y + first.h - second.h)
           : first.y;
+      const drawn = (object) => {
+        const box = boxes.get(object.name);
+        const over = Math.max(0, reach(object.name));
+        return union([
+          reached(box, sizes.get(object.name).reach),
+          { ...box, x: box.x - over, w: box.w + 2 * over },
+        ]);
+      };
+      const extents = (column) =>
+        homed.filter((object) => columns.get(object.name) === column).map(drawn);
+      const start = Math.max(...extents(1).map(right)) + 2 * gap;
+      const shift = start - Math.min(...extents(2).map((box) => box.x));
       for (const object of homed) {
         if (columns.get(object.name) !== 2) continue;
         const box = boxes.get(object.name);
-        boxes.set(object.name, { ...box, y: box.y + top - second.y });
+        boxes.set(object.name, { ...box, x: box.x + shift, y: box.y + top - second.y });
       }
       for (const object of objects) {
         if (object.kind === "flow" && homes.get(object.name) === region) {
@@ -597,7 +612,12 @@ export function mixLayout(from, to, t) {
       ...region,
       crowding: mix(crowded.get(region.name) ?? region.crowding, region.crowding, t),
     })),
-    scales: to.scales,
+    scales: Object.fromEntries(
+      Object.entries(to.scales).map(([name, scale]) => [
+        name,
+        mix(from.scales[name] ?? scale, scale, t),
+      ]),
+    ),
     smallest_text:
       from.smallest_text === null || to.smallest_text === null
         ? to.smallest_text

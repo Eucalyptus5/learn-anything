@@ -449,7 +449,7 @@ test("a region whose blocks hold no text reports no smallest text", () => {
   assert.equal(report.smallest_text, null);
   assert.equal(report.failed, null);
   assert.deepEqual(legibility([], THEME), { smallest_text: null, failed: null });
-  const empty = { objects: [], regions: [], smallest_text: null, failed: null };
+  const empty = { objects: [], regions: [], scales: {}, smallest_text: null, failed: null };
   assert.equal(mixLayout(empty, { ...empty, smallest_text: 30 }, 0.5).smallest_text, 30);
 });
 
@@ -777,7 +777,6 @@ test("column two sits beside the member it follows", () => {
   const { ax, eq } = stacked(objects);
   assert.ok(Math.abs(eq.y + eq.h / 2 - (ax.y + ax.h / 2)) <= 1, JSON.stringify([ax, eq]));
   close(eq.x, ax.x + ax.w + 2 * GAP, 1e-9);
-  assert.equal(2 * GAP, 48);
 });
 
 test("a split that keeps every below inside one column wins", () => {
@@ -793,4 +792,82 @@ test("a split that keeps every below inside one column wins", () => {
   assert.ok(m1.x >= ax.x + ax.w + 2 * GAP - 1e-9, JSON.stringify([ax, m1]));
   assert.equal(m2.x, m1.x);
   close(m2.y, m1.y + m1.h + GAP, 1e-9);
+});
+
+function wrapped(objects, extra = {}, math = { w: 200, h: 100, texts: [30] }) {
+  const measure = (object) => {
+    if (object.kind === "math") return structuredClone(math);
+    return { ...BLOCKS[object.kind].measure(object, { theme: THEME }), ...extra[object.name] };
+  };
+  const scene = { board: "side", objects };
+  const laid = layoutScene({ scene, values: {}, live: {}, theme: THEME, measure });
+  return Object.fromEntries(laid.objects.map((object) => [object.name, object]));
+}
+
+function reaching({ box, reach }) {
+  if (reach === undefined) return box;
+  return {
+    x: box.x - reach.left,
+    y: box.y - reach.top,
+    w: box.w + reach.left + reach.right,
+    h: box.h + reach.top + reach.bottom,
+  };
+}
+
+function axesPair(name, below) {
+  const settings = { x: span(1, 6), y: span(0, 7) };
+  return placing(name, "axes", below === null ? settings : { ...settings, below: ref(below) });
+}
+
+test("column two starts past column one's reach and beside members", () => {
+  const bars = (name, below) => placing(name, "bars", { below: ref(below) });
+  const cases = [
+    [
+      [
+        axesPair("a1", null),
+        placing("m", "math", { beside: ref("a1") }),
+        bars("b1", "a1"),
+        axesPair("a2", "b1"),
+        bars("b2", "a2"),
+      ],
+      {},
+      ["a1", "m", "b1"],
+    ],
+    [
+      [axesPair("a1", null), bars("b1", "a1"), axesPair("a2", "b1"), bars("b2", "a2")],
+      { b1: { reach: { left: 0, right: 120, top: 0, bottom: 0 } } },
+      ["a1", "b1"],
+    ],
+  ];
+  for (const [objects, extra, first] of cases) {
+    const laid = wrapped(objects, extra);
+    assert.equal(laid.a2.box.y, laid.a1.box.y, JSON.stringify(laid));
+    const one = first.map((name) => reaching(laid[name]));
+    const two = ["a2", "b2"].map((name) => reaching(laid[name]));
+    for (const a of one) {
+      for (const b of two) {
+        const apart = a.x + a.w <= b.x || b.y + b.h <= a.y || a.y + a.h <= b.y;
+        assert.ok(apart, JSON.stringify([a, b]));
+      }
+    }
+    const reach = Math.max(...one.map((box) => box.x + box.w));
+    close(Math.min(...two.map((box) => box.x)), reach + 2 * GAP, 1e-9);
+  }
+});
+
+test("align keeps its meaning inside a column", () => {
+  const centre = ref("below");
+  const objects = [
+    axesPair("a1", null),
+    placing("m1", "math", { below: ref("a1"), align: centre }),
+    axesPair("a2", null),
+    placing("m2", "math", { below: ref("a2"), align: centre }),
+  ];
+  const { a1, m1, a2, m2 } = wrapped(objects, {}, { w: 60, h: 30, texts: [30] });
+  assert.equal(a2.box.y, a1.box.y, JSON.stringify([a1, a2]));
+  assert.ok(a2.box.x >= a1.box.x + a1.box.w + 2 * GAP - 1e-9, JSON.stringify([a1, a2]));
+  assert.ok(m1.box.w < a1.box.w, JSON.stringify([a1, m1]));
+  close(m1.box.x + m1.box.w / 2, a1.box.x + a1.box.w / 2, 1e-9);
+  close(m2.box.x + m2.box.w / 2, a2.box.x + a2.box.w / 2, 1e-9);
+  close(m2.box.y, a2.box.y + a2.box.h + GAP, 1e-9);
 });

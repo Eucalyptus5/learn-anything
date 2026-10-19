@@ -1,4 +1,4 @@
-import { legibility } from "./layout.mjs";
+import { legibility, reached } from "./layout.mjs";
 
 const STILL = { scale: 1, x: 0, y: 0 };
 const ATTACH = ["on", "of", "into", "from", "between"];
@@ -81,18 +81,8 @@ function groupOf(anchored, name) {
   return group;
 }
 
-function reached({ box, reach }) {
-  if (reach === undefined) return box;
-  return {
-    x: box.x - reach.left,
-    y: box.y - reach.top,
-    w: box.w + reach.left + reach.right,
-    h: box.h + reach.top + reach.bottom,
-  };
-}
-
 function captioned(object) {
-  const box = reached(object);
+  const box = reached(object.box, object.reach);
   if (object.caption === undefined) return box;
   const { over, below } = object.caption;
   return { x: box.x - over, y: box.y, w: box.w + 2 * over, h: box.h + below };
@@ -159,7 +149,7 @@ export function frameLayout({ layout, values, theme, objects, board, zooming }) 
             const boxes = own.filter((each) => group.has(each.name)).map((each) => each.box);
             return { box: union(boxes), z: values[`${object.name}.zoom`] };
           });
-        const active = own.map(reached);
+        const active = own.map((object) => reached(object.box, object.reach));
         return [name, frameRegion({ region: box, active, zooms, theme, ceiling: SCALE_MAX })];
       }),
     );

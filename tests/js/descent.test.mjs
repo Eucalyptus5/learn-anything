@@ -735,7 +735,9 @@ test("numerals, bar names, labels and callouts follow their region's zoom", () =
   });
   const numerals = drawn.records.filter(({ record }) => record.kind === "glyph");
   assert.ok(numerals.length > 0);
-  for (const { record } of numerals) assert.ok(Math.abs(record.scale - 0.036) < 1e-12);
+  for (const { record } of numerals) {
+    assert.ok(Math.abs(record.scale - (1.5 * THEME.text.small) / 1000) < 1e-12);
+  }
 
   const tag = { name: "t", settings: { value: { kind: "text", text: "rate" } } };
   const lettered = BLOCKS.label.draw(tag, { box, theme: THEME, glyphs, zoom: 1.5 });
