@@ -294,6 +294,13 @@ def _sample_problems(
         if (owner := name.partition(".")[0]) in shown
     ]
     labels = [label for label in sample.labels if label.owner in shown]
+    hosts = {label.owner: _chain(objects, label.owner) for label in labels}
+
+    # A live addition's label has no scene object to read its attachments from, so it is judged
+    # as related; the page still keeps it a step from text it does not hang on.
+    def related(a: str, b: str) -> bool:
+        return a not in objects or b not in objects or a == b or b in hosts[a] or a in hosts[b]
+
     t = g.tolerance
     insets = [
         Box(x=a.x + t, y=a.y + t, w=max(0.0, a.w - 2 * t), h=max(0.0, a.h - 2 * t))
@@ -319,7 +326,12 @@ def _sample_problems(
             a, b = label.box, other.box
             gap = max(b.x - (a.x + a.w), a.x - (b.x + b.w), b.y - (a.y + a.h), a.y - (b.y + b.h))
             stacked = a.x < b.x + b.w and b.x < a.x + a.w
-            need = max(g.label_gap, max(a.h, b.h) / 2) if stacked else g.label_gap
+            if not related(owner, other.owner):
+                need = theme.spacing[2] * max(label.size, other.size) / theme.text["body"]
+            elif stacked:
+                need = max(g.label_gap, max(a.h, b.h) / 2)
+            else:
+                need = g.label_gap
             if gap < need - g.tolerance:
                 message = (
                     f"the labels of {owner} and {other.owner} are {gap:.1f} apart at {where}; "

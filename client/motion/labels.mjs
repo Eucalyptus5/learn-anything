@@ -301,22 +301,31 @@ export function createLabelSolver({ theme }) {
   const room = flowRoom(theme);
   // Two lines of text side by side need more than a word space between them, or they read as one.
   const word = theme.spacing[2];
+  const body = theme.text.body;
   const spaced = (a, b) =>
     b.x - (a.x + a.w) >= word ||
     a.x - (b.x + b.w) >= word ||
     b.y - (a.y + a.h) >= gap ||
     a.y - (b.y + b.h) >= gap;
+  // Text of one object, or of objects hung on one another, keeps the gaps its own block draws;
+  // text of unrelated objects keeps a word space every way, at the zoom its boxes were measured at.
+  const related = (a, b) =>
+    a.owner === b.owner || a.through.includes(b.owner) || b.through.includes(a.owner);
   // One line over another needs half a line between them, or the two read as one two-line label;
   // the boxes are measured at their region's zoom, so the gap follows it.
   const stacked = (a, b) => {
-    if (!(a.x < b.x + b.w && b.x < a.x + a.w)) return spaced(a, b);
-    const high = Math.max(gap, Math.max(a.h, b.h) / 2);
-    return b.y - (a.y + a.h) >= high || a.y - (b.y + b.h) >= high;
+    if (!related(a, b)) return apart(a.box, b.box, word * Math.max(a.zoom, b.zoom));
+    if (!(a.box.x < b.box.x + b.box.w && b.box.x < a.box.x + a.box.w)) return spaced(a.box, b.box);
+    const high = Math.max(gap, Math.max(a.box.h, b.box.h) / 2);
+    return b.box.y - (a.box.y + a.box.h) >= high || a.box.y - (b.box.y + b.box.h) >= high;
   };
-  const clear = (box, { box: other, keep }) => {
-    if (keep === "text") return spaced(box, other);
-    if (keep === "line") return apart(box, other, gap);
-    return !overlaps(box, other);
+  const clear = (text, { name, box, keep }) => {
+    if (keep === "text" && !related(text, { owner: name.split(".")[0], through: [] })) {
+      return apart(text.box, box, word * text.zoom);
+    }
+    if (keep === "text") return spaced(text.box, box);
+    if (keep === "line") return apart(text.box, box, gap);
+    return !overlaps(text.box, box);
   };
 
   function solve(items, obstacles, lines) {
@@ -325,9 +334,12 @@ export function createLabelSolver({ theme }) {
       points.slice(1).map((point, n) => ({ owner: name.split(".")[0], ends: [points[n], point] })),
     );
     const placed = [];
+    const texts = [];
     const leaders = [];
     for (const item of items) {
       const { bound } = item;
+      const zoom = item.size / body;
+      const text = (box) => ({ owner: item.owner, through: item.through, zoom, box });
       const start = spot({ ...item, anchor: item.beside ?? item.anchor }, step, room);
       const blocks = obstacles.filter((obstacle) => !item.through.includes(obstacle.name));
       // A leader may leave its subject across the lines it hangs on, but across no other line.
@@ -350,8 +362,8 @@ export function createLabelSolver({ theme }) {
         const grown = { x: box.x - gap, y: box.y - gap, w: box.w + 2 * gap, h: box.h + 2 * gap };
         const own = led(box) ? leaderLine(item.anchor, box) : null;
         return (
-          placed.every((label) => stacked(box, label.box)) &&
-          blocks.every((other) => clear(box, other)) &&
+          texts.every((other) => stacked(text(box), other)) &&
+          blocks.every((other) => clear(text(box), other)) &&
           !segments.some(({ ends }) => crosses(ends, grown)) &&
           !leaders.some((leader) => crosses(leader, box)) &&
           (own === null ||
@@ -377,6 +389,7 @@ export function createLabelSolver({ theme }) {
       const subject = centre(item.anchor);
       const leader = led(box);
       if (leader) leaders.push(leaderLine(item.anchor, box));
+      texts.push(text(box));
       placed.push({
         owner: item.owner,
         ...(Object.hasOwn(item, "line") ? { line: item.line } : {}),

@@ -220,8 +220,8 @@ def test_a_label_object_outside_its_region_is_reported_once() -> None:
 def test_labels_closer_than_the_label_gap_fail() -> None:
     scene = scene_of(GEO)
     p = caption("p", box(1100, 300, 80, 34))
-    near = [p, caption("t", box(1186.4, 300, 80, 34))]
-    clear = [p, caption("t", box(1186.6, 300, 80, 34))]
+    near = [p, caption("ax", box(1186.4, 300, 80, 34))]
+    clear = [p, caption("ax", box(1186.6, 300, 80, 34))]
     assert codes(scene, [end(labels=near)]) == ["label_overlap"]
     assert codes(scene, [end(labels=clear)]) == []
 
@@ -230,16 +230,52 @@ def test_stacked_labels_need_half_a_line_apart() -> None:
     scene = scene_of(GEO)
     gap = THEME.geometry.label_gap
     p = caption("p", box(1100, 300, 80, 34))
-    near = [p, caption("t", box(1130, 334 + gap, 80, 40))]
+    near = [p, caption("ax", box(1130, 334 + gap, 80, 40))]
     problems = geometry_problems(scene, [end(labels=near)])
     assert [problem.code for problem in problems] == ["label_overlap"]
     assert problems[0].message.endswith(
         f"are {gap:.1f} apart at step 2, progress 1.00; they need 20"
     )
-    assert codes(scene, [end(labels=[p, caption("t", box(1130, 354, 80, 40))])]) == []
-    assert codes(scene, [end(labels=[p, caption("t", box(1100, 240, 80, 40))])]) == []
-    beside = [p, caption("t", box(1180 + gap, 310, 80, 40))]
+    assert codes(scene, [end(labels=[p, caption("ax", box(1130, 354, 80, 40))])]) == []
+    assert codes(scene, [end(labels=[p, caption("ax", box(1100, 240, 80, 40))])]) == []
+    beside = [p, caption("ax", box(1180 + gap, 310, 80, 40))]
     assert codes(scene, [end(labels=beside)]) == []
+
+
+OBSERVED = """nl = number_line x 0..8 label "observations"
+ax = axes x 0..8 y -25..2 below nl
+f = plot "x" on ax label "log-likelihood"
+step 1: draw nl; draw ax; draw f
+"""
+
+
+def test_unrelated_labels_closer_than_a_step_are_a_problem() -> None:
+    scene = scene_of(OBSERVED, CATALOGUE)
+    shown = {
+        "nl": ("number_line", "stage", box(400, 200, 600, 60)),
+        "ax": ("axes", "stage", box(400, 290, 600, 400)),
+        "f": ("plot", "stage", box(400, 290, 600, 400)),
+    }
+    positions = Positions(axes={}, points={}, segments={}, curves={})
+
+    def sample(*labels: LabelReport) -> LayoutReport:
+        return report(1, shown, positions=positions, labels=list(labels))
+
+    observations = label("nl", "observations", box(550, 300, 300, 34))
+    likelihood = label("f", "log-likelihood", box(550, 355, 300, 34))
+    problems = geometry_problems(scene, [sample(observations, likelihood)])
+    assert [problem.code for problem in problems] == ["label_overlap"]
+    assert problems[0].message.endswith("are 21.0 apart at step 1, progress 1.00; they need 24")
+    own = label("f", "maximum", box(550, 300, 300, 34))
+    assert geometry_problems(scene, [sample(own, likelihood)]) == []
+    hosting = label("ax", "mu", box(550, 300, 300, 34))
+    assert geometry_problems(scene, [sample(hosting, likelihood)]) == []
+    shown["room_probe"] = ("point", "stage", box(690, 400, 20, 20))
+    probe = label("room_probe", "x = 4", box(550, 355, 300, 34))
+    assert geometry_problems(scene, [sample(observations, probe)]) == []
+    zoomed = [each.model_copy(update={"size": 60}) for each in (observations, likelihood)]
+    problems = geometry_problems(scene, [sample(*zoomed)])
+    assert problems[0].message.endswith("they need 48")
 
 
 def test_a_label_over_a_drawn_curve_fails() -> None:

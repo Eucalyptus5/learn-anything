@@ -661,6 +661,76 @@ test("a title or an above caption reserves nothing below", () => {
   assert.equal(followed.m.y, followed.ax.y + followed.ax.h + GAP);
 });
 
+function observing() {
+  const dial = (name, value) => ({ name, owner: name.split(".")[0], value, low: 0, high: 1 });
+  const span = (low, high) => ({ kind: "span", low, high });
+  const drawing = (name) => ({
+    verb: "draw",
+    family: "enter",
+    ease: "enter",
+    fit: "theme",
+    flourish: false,
+    duration_s: 0.9,
+    steps: 1,
+    targets: [name],
+    moves: [{ dial: `${name}.drawn`, to: 1 }],
+  });
+  const object = (name, kind, settings) => ({
+    ...placing(name, kind, settings),
+    region: "side",
+    props: [`${name}.drawn`, `${name}.opacity`],
+  });
+  const x = { kind: "name", id: "x" };
+  const squared = { kind: "binary", op: "*", left: x, right: x };
+  const tree = { kind: "binary", op: "-", left: { kind: "num", value: 2 }, right: squared };
+  return {
+    board: "side",
+    regions: ["side"],
+    objects: [
+      object("nl", "number_line", { x: span(0, 8), label: words("observations") }),
+      object("ax", "axes", { x: span(0, 8), y: span(-25, 2), below: ref("nl") }),
+      object("f", "plot", {
+        value: { kind: "expr", tree, params: ["x"] },
+        on: ref("ax"),
+        label: words("log-likelihood"),
+      }),
+    ],
+    dials: ["nl", "ax", "f"].flatMap((name) => [
+      dial(`${name}.drawn`, 0),
+      dial(`${name}.opacity`, 1),
+    ]),
+    steps: [
+      { n: 1, stages: [[drawing("nl")]] },
+      { n: 2, stages: [[drawing("ax"), drawing("f")]] },
+    ],
+  };
+}
+
+test("an axes below a captioned member leaves room for its plot's label", () => {
+  const runtime = createRuntime({
+    surface: recordingSurface(),
+    clock: manualClock(1000 / 30),
+    typeset: TYPESET,
+    theme: THEME,
+    labels: createLabelSolver({ theme: THEME }),
+  });
+  const loaded = runtime.load({ scene_id: "observing", version: 1, data: observing() });
+  assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
+  let judged = 0;
+  for (let n = 0; n <= 2; n += 1) {
+    const { labels } = runtime.show(n).report;
+    const caption = labels.find((label) => label.owner === "nl");
+    const plotted = labels.find((label) => label.owner === "f");
+    if (caption === undefined || plotted === undefined) continue;
+    judged += 1;
+    const zoom = Math.max(caption.size, plotted.size) / THEME.text.body;
+    const below = plotted.box.y - (caption.box.y + caption.box.h);
+    assert.ok(below >= GAP * zoom, JSON.stringify([n, caption, plotted]));
+    assert.equal(plotted.moved, 0);
+  }
+  assert.equal(judged, 1);
+});
+
 test("no object moves when its caption appears", () => {
   const objects = [
     placing("q", "queue", { label: words("visited") }),

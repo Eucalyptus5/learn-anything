@@ -144,14 +144,18 @@ test("a label gets a leader only when moved or set past the leader distance, and
   load(runtime);
   const report = runtime.show(2).report;
   const still = report.labels.filter((label) => label.moved === 0);
+  // A label moved along its subject's edge and still touching it reads as attached.
+  const subjects = boxes(report);
   const moved = report.labels.filter((label) => label.moved > GAP);
+  const off = moved.filter((label) => apart(label.box, subjects[label.owner]) > GAP);
+  const touching = moved.filter((label) => !off.includes(label));
   assert.ok(still.length > 0);
-  assert.ok(moved.length > 0);
-  for (const label of still) {
+  assert.ok(off.length > 0);
+  for (const label of [...still, ...touching]) {
     assert.equal(label.leader, false, label.owner);
     assert.ok(!report.moved_labels.includes(label.owner), label.owner);
   }
-  for (const label of moved) {
+  for (const label of off) {
     assert.equal(label.leader, true, label.owner);
     assert.ok(report.moved_labels.includes(label.owner), label.owner);
   }
@@ -343,8 +347,8 @@ test("a wide label does not fling a small one", () => {
   const [a, b] = widePair();
   assert.deepEqual(a.box, { x: 128, y: 93, w: 568, h: 34 });
   assert.equal(a.moved, 0);
-  assert.deepEqual(b.box, { x: 328, y: 149, w: 60, h: 30 });
-  assert.equal(b.moved, 24);
+  assert.deepEqual(b.box, { x: 328, y: 157, w: 60, h: 30 });
+  assert.equal(b.moved, 32);
 });
 
 test("labels keep the label gap between them", () => {
@@ -373,6 +377,41 @@ test("two labels one over the other keep half the taller line apart, never less 
     [],
   );
   assert.ok(stackedGap(low.box, high.box) >= CLEAR);
+});
+
+function captionOver({ host, zoom = 1, start = 21 }) {
+  const line = { x: 400, y: 100, w: 600, h: 40 * zoom };
+  const caption = { ...item(host, line, 300 * zoom, 30 * zoom, "below"), size: 30 * zoom };
+  const top = line.y + line.h + GAP + caption.h + start + GAP + 30 * zoom;
+  const curve = { x: 400, y: top, w: 600, h: 300 };
+  const label = { ...item("f", curve, 320 * zoom, 30 * zoom, "above"), size: 30 * zoom };
+  const solver = createLabelSolver({ theme: THEME });
+  const [over, under] = solver.solve(
+    [caption, { ...label, through: ["ax"] }],
+    [{ name: host, box: line }],
+    [],
+  );
+  assert.equal(over.moved, 0);
+  return { over, under };
+}
+
+test("an unrelated label keeps one spacing step from a caption", () => {
+  assert.equal(THEME.text.body, 30);
+  for (const zoom of [1, 2]) {
+    const { over, under } = captionOver({ host: "nl", zoom });
+    const step = THEME.spacing[2] * zoom;
+    assert.ok(stackedGap(over.box, under.box) >= step, JSON.stringify([zoom, over.box, under.box]));
+  }
+});
+
+test("a related label keeps the half-line gap", () => {
+  const half = Math.max(CLEAR, 30 / 2);
+  const kept = captionOver({ host: "ax" });
+  assert.equal(stackedGap(kept.over.box, kept.under.box), 21);
+  assert.equal(kept.under.moved, 0);
+  const near = captionOver({ host: "ax", start: half - 2 });
+  assert.equal(stackedGap(near.over.box, near.under.box), half - 2 + GAP);
+  assert.ok(half - 2 + GAP < THEME.spacing[2]);
 });
 
 test("a label moved along its subject's edge and touching it draws no leader", () => {

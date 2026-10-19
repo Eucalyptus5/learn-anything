@@ -211,6 +211,22 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       .map((object) => [object.name, { ...measure(object, values) }]),
   );
   const { reserves, widths } = reserved(objects, extent, theme);
+  // A plot's caption above stands over its axes' top edge, a label gap off the plot, so an axes
+  // laid after another member keeps that caption's room past the gap that follows the member.
+  const lift = (name) => {
+    const plots = objects.filter(
+      (object) =>
+        object.kind === "plot" &&
+        named(object, "on") === name &&
+        object.settings.label !== undefined &&
+        (named(object, "side") ?? PREFERRED_SIDE.plot) === "above",
+    );
+    const rooms = plots
+      .map((object) => extent(unread(object.settings.label)))
+      .filter((measured) => measured !== null)
+      .map((measured) => measured.h + theme.spacing[0]);
+    return Math.max(0, ...rooms);
+  };
   // A note's room is kept beside the member it points at as a caption's is, whether or not the
   // note shows yet: the arrow's reach and the note's depth on its side, and on the two other sides
   // whatever the note overhangs the member by. A note below sits past the caption room.
@@ -330,7 +346,8 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       const own = roomOf(object.name);
       const top = rowTops.get(object.name) ?? own.top;
       let x = span.x;
-      let y = (floors.has(floor) ? floors.get(floor) + gap : area.y + inset) + top;
+      let y = area.y + inset + top;
+      if (floors.has(floor)) y = floors.get(floor) + gap + lift(object.name) + top;
       if (beside !== undefined) {
         const left = named(object, "beside");
         x = right(beside) + Math.max(apart(left, object.name), roomOf(left).right + gap + own.left);
@@ -348,7 +365,7 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
           ({ name }) => bottom(boxes.get(name)) + (reserves.get(name) ?? 0) + roomOf(name).bottom,
         );
         x = below.x;
-        y = Math.max(...lows) + gap + top;
+        y = Math.max(...lows) + gap + lift(object.name) + top;
       }
       const align = beside === undefined ? named(object, "align") : null;
       if (align === "left") x = span.x;
