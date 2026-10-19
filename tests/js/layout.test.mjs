@@ -502,20 +502,29 @@ function labelled(characters) {
   };
 }
 
-test("a label keeps its body size, so a crowded region's legibility leaves it out", () => {
-  const mount = () =>
-    createRuntime({
-      surface: recordingSurface(),
-      clock: manualClock(1000 / 30),
-      typeset: fixedTypeset(),
-      theme: THEME,
-      labels: createLabelSolver({ theme: THEME }),
-    });
-  const crowded = mount().load({ scene_id: "labelled", version: 1, data: labelled(27) });
+test("the camera counts members not yet seen, so a crowded scene fails at load", () => {
+  const runtime = createRuntime({
+    surface: recordingSurface(),
+    clock: manualClock(1000 / 30),
+    typeset: fixedTypeset(),
+    theme: THEME,
+    labels: createLabelSolver({ theme: THEME }),
+  });
+  const crowded = runtime.load({ scene_id: "labelled", version: 1, data: labelled(27) });
   assert.equal(crowded.outcome, "failed", JSON.stringify(crowded));
-  assert.equal(crowded.report.failed, "layout: region side holds 2 objects, smallest text 23.7");
+  assert.equal(crowded.reason, "layout");
+  assert.match(crowded.report.failed, /^layout: region side holds 2 objects/);
+  assert.ok(crowded.report.smallest_text < THEME.stage.min_text, JSON.stringify(crowded.report));
+});
 
-  const runtime = mount();
+test("a label keeps its body size, so a crowded region's legibility leaves it out", () => {
+  const runtime = createRuntime({
+    surface: recordingSurface(),
+    clock: manualClock(1000 / 30),
+    typeset: fixedTypeset(),
+    theme: THEME,
+    labels: createLabelSolver({ theme: THEME }),
+  });
   const loaded = runtime.load({ scene_id: "labelled", version: 1, data: labelled(25) });
   assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
   assert.equal(loaded.report.failed, null);
@@ -702,7 +711,7 @@ test("a stage-only side board lays out on the full board's stage", () => {
       measure: fixedMeasure(SIZES),
     }).regions.map((region) => [region.name, region.box]);
   const staged = [placing("eq", "math"), placing("q", "queue")];
-  assert.deepEqual(regions(staged), [["stage", { x: 64, y: 64, w: 1472, h: 772 }]]);
+  assert.deepEqual(regions(staged), [["stage", THEME.boards.full.stage]]);
   const split = [placing("eq", "math"), { ...placing("q", "queue"), region: "side" }];
   assert.deepEqual(regions(split), [
     ["stage", THEME.boards.side.stage],

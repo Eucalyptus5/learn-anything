@@ -313,7 +313,7 @@ function rowed(stage, side, zooming = false) {
 
 test("a side board frames both regions as one row at one scale", () => {
   const row = rowed({}, {});
-  assert.deepEqual(row.scales, { stage: 3, side: 3 });
+  assert.deepEqual(row.scales, { stage: SCALE_MAX, side: SCALE_MAX });
   const [stage, side] = row.regions.map((region) => region.box);
   assert.deepEqual(stage, { x: 64, y: 64, w: 866, h: 772 });
   assert.deepEqual(side, { x: 970, y: 64, w: 566, h: 772 });
@@ -364,7 +364,7 @@ test("a scene that moves a zoom dial frames each region alone", () => {
     alone.regions.map((region) => region.box),
     [BOARD.stage, BOARD.side],
   );
-  assert.equal(alone.scales.stage, 3);
+  assert.equal(alone.scales.stage, SCALE_MAX);
   close(alone.scales.side, 456 / 180);
 });
 
