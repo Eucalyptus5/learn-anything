@@ -1791,6 +1791,99 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "curve_marker": Grown(
+        role="pattern",
+        examples=(
+            'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn "x^2", slider t, caption "x = {x}, f(x) = {y}"\nstep 1: draw ax\nstep 2: arrive c\nstep 3: sweep c over clause\n',
+            'ax = axes x 0..2 y 0..4\nt = dial 0.9 range 0.9..1.1 by 0.1\nuse pattern curve_marker as c with space ax, fn "x^2", slider t, caption "x = {x}, y = {y}"\nstep 1: draw ax; arrive c then sweep c\n',
+            'ax = axes x -3..3 y -1..1\nt = dial -3 range -3..3 by 1 live\nuse pattern curve_marker as c with space ax, fn "sin(x)", slider t, caption "sin {x} = {y}"\nstep 1: draw ax; arrive c\nstep 2: sweep c over clause\n',
+            'ax = axes x 0..4 y 0..2\nh = dial 1 range 0.5..4 live\nuse pattern curve_marker as root with space ax, fn "sqrt(x)", slider h, caption "root of {h} is {y}"\nstep 1: draw ax; arrive root\nstep 2: turn h to 4 over clause\n',
+        ),
+        broken=(
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\ng = plot "x" on ax\nuse pattern curve_marker as c with space g, fn "x^2", slider t, caption "x = {x}"\nstep 1: draw ax; draw g; arrive c\n',
+                "on takes a axes; g is of kind plot",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\ng = plot "x" on ax\nuse pattern curve_marker as c with space ax, fn "x^2", slider g, caption "x = {x}"\nstep 1: draw ax; draw g; arrive c\n',
+                "g is not a number dial",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\norder = dial [a, b]\nuse pattern curve_marker as c with space ax, fn "x^2", slider order, caption "x = {x}"\nstep 1: draw ax; arrive c\n',
+                "order is not a number dial",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn "x^2", caption "x = {x}"\nstep 1: draw ax; arrive c then sweep c\n',
+                "pattern curve_marker needs the slot slider",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with fn "x^2", slider t, caption "x = {x}"\nstep 1: draw ax; arrive c then sweep c\n',
+                "pattern curve_marker needs the slot space",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, slider t, caption "x = {x}"\nstep 1: draw ax; arrive c then sweep c\n',
+                "pattern curve_marker needs the slot fn",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn "x^2", slider t\nstep 1: draw ax; arrive c then sweep c\n',
+                "pattern curve_marker needs the slot caption",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn "x^2", slider t, caption "x = {x}", color warning\nstep 1: draw ax; arrive c then sweep c\n',
+                "color is not a slot of curve_marker; its slots are space, fn, slider, caption",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn x, slider t, caption "x = {x}"\nstep 1: draw ax; arrive c then sweep c\n',
+                'the slot fn takes an expression in double quotes, such as "2*x"',
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn "x^2", slider 0.5, caption "x = {x}"\nstep 1: draw ax; arrive c then sweep c\n',
+                "the slot slider takes a name",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn "x^2", slider t, caption x\nstep 1: draw ax; arrive c then sweep c\n',
+                "the slot caption takes text in double quotes",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space "ax", fn "x^2", slider t, caption "x = {x}"\nstep 1: draw ax; arrive c then sweep c\n',
+                "the slot space takes a name",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn "x^2", slider t, caption "slope {slope}"\nstep 1: draw ax; arrive c then sweep c\n',
+                "the label of c_dot shows {slope}; in braces write x, y or a free dial's name",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn "y^2", slider t, caption "x = {x}"\nstep 1: draw ax; arrive c then sweep c\n',
+                "y is not a number dial, an iterate or a constant; its parameters are x",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn "x^2", slider t, caption "x = {x}"\nstep 1: draw ax; arrive c\nstep 2: turn t to 3\n',
+                "t runs -1.5 to 1.5; 3.0 is outside it",
+            ),
+            (
+                'use pattern curve_marker as c with space ax, fn "x^2", slider t, caption "x = {x}"\nax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nstep 1: draw ax; arrive c then sweep c\n',
+                "ax is not declared; declare it before this line",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nc_dot = math "x"\nuse pattern curve_marker as c with space ax, fn "x^2", slider t, caption "x = {x}"\nstep 1: draw ax; arrive c then sweep c\n',
+                "c_dot, which use pattern curve_marker as c creates, is already a name",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as a_very_long_instance_name_x with space ax, fn "x^2", slider t, caption "x = {x}"\nstep 1: draw ax; arrive a_very_long_instance_name_x\n',
+                "is over 32 characters; choose a shorter instance name",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn "x^2", slider t, caption "x = {x}"\nstep 1: draw ax; arrive c then slide c\n',
+                "there is no motion slide",
+            ),
+            (
+                'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn "x^2", slider t, caption "x = {x}"\nstep 1: draw ax; arrive c then pop c_curve\n',
+                "pop applies to point; c_curve is of kind plot",
+            ),
+        ),
+        extends=None,
+        applies=(),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

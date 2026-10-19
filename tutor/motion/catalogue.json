@@ -2295,6 +2295,53 @@
       "card": "matrix_on_space: a 2x2 matrix acting on the plane, shown by where it sends the two basis directions. The images of (1, 0) and (0, 1) are the matrix's columns, and every other input follows from them.\n\nSlots:\n- space (ref to axes, required): the axes the map acts on; their ranges hold the origin, (1, 0), (0, 1) and both columns.\n- first (tuple, required): the first column, where (1, 0) lands, such as (3, 1).\n- second (tuple, required): the second column, where (0, 1) lands, such as (1, 2).\nNeither column is (0, 0).\n\nUsed as m, it creates m_i_hat and m_j_hat (the basis arrows, muted, labelled (1, 0) and (0, 1)), m_col1 and m_col2 (the columns, primary, labelled image of (1, 0) and image of (0, 1)). Steps may name these; a determinant or the matrix itself goes in a math block of the scene's own.\n\nBeats: arrive m draws the two basis arrows; map m draws the two columns where the basis arrows land.",
       "example": "use pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2)",
       "approved": true
+    },
+    "curve_marker": {
+      "name": "curve_marker",
+      "summary": "a point a dial walks along a curve, with a label reading where it stands",
+      "slots": [
+        {
+          "key": "space",
+          "type": "ref",
+          "kinds": [
+            "axes"
+          ],
+          "required": true
+        },
+        {
+          "key": "fn",
+          "type": "expr",
+          "required": true,
+          "params": [
+            "x"
+          ]
+        },
+        {
+          "key": "slider",
+          "type": "ref",
+          "kinds": [
+            "dial"
+          ],
+          "required": true
+        },
+        {
+          "key": "caption",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "lines": [
+        "curve = plot fn on space color primary",
+        "dot = point on curve at slider color highlight",
+        "readout = label caption on dot"
+      ],
+      "beats": {
+        "arrive": "draw curve; pop dot; write readout",
+        "sweep": "walk slider"
+      },
+      "card": "curve_marker: a point on the curve y = f(x) that a dial walks along, with a label that reads where the point stands as it moves.\n\nSlots:\n- space (ref to axes, required): the axes the curve is drawn on; the scene declares and draws them.\n- fn (expr of x, required): the function in double quotes, such as \"x^2\".\n- slider (ref to dial, required): a number dial of the scene's own; the point sits at x equal to its value. Keep its range inside the x range of space, and the curve's height over that range inside the y range.\n- caption (text, required): the label's words in double quotes; {x} and {y} show where the point stands, as in \"x = {x}, f(x) = {y}\". Keep it to 28 characters.\n\nUsed as c, it creates c_curve (the curve, primary), c_dot (the point at slider, highlight) and c_readout (the caption, pinned to c_dot). Steps may name these, and may turn the slider dial directly, as in turn t to 1.\n\nBeats: arrive c draws the curve, pops the point in and writes the caption; sweep c walks the slider to the top of its range, best with over clause.",
+      "example": "use pattern curve_marker as c with space ax, fn \"x^2\", slider t, caption \"x = {x}, f(x) = {y}\"",
+      "approved": false
     }
   }
 }
