@@ -211,8 +211,8 @@ const axes = {
 
 // The numbers hang a tick under the line, which sits at the middle of the box, so the box is kept
 // two ticks and two numbers tall. A short line numbers every second or fifth tick, else its two
-// ends, else its first, whichever first keeps its numbers spacing[1] apart; a step that would
-// number fewer than two ticks is passed over.
+// ends, else its first, whichever first keeps its numbers spacing[1] apart at the region's zoom; a
+// step that would number fewer than two ticks is passed over.
 const number_line = {
   attach: null,
   measure(object, ctx) {
@@ -233,13 +233,9 @@ const number_line = {
     const y = box.y + box.h / 2;
     const frame = { origin: [box.x + inset - scale * x.low, y], scale: [scale, scale] };
     const name = object.name;
-    const [left, right] = [stage(frame, [x.low, 0])[0], stage(frame, [x.high, 0])[0]];
-    const records = [
-      {
-        id: `${name}:line`,
-        record: stroke([stage(frame, [x.low, 0]), stage(frame, [x.high, 0])], "thin", "muted"),
-      },
-    ];
+    const ends = [stage(frame, [x.low, 0]), stage(frame, [x.high, 0])];
+    const [[left], [right]] = ends;
+    const records = [{ id: `${name}:line`, record: stroke(ends, "thin", "muted") }];
     const size = theme.text.small * ctx.zoom;
     const values = ticks(x.low, x.high);
     const numbers = [];

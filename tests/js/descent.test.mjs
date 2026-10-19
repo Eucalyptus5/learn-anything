@@ -10,7 +10,7 @@ import { createGlyphCache } from "../../client/motion/glyphs.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
-import { manualClock, recordingSurface } from "./doubles.mjs";
+import { drawnScene, manualClock, recordingSurface } from "./doubles.mjs";
 import { classic, mathjax } from "./vendor.mjs";
 
 function read(path) {
@@ -826,59 +826,8 @@ test("a number line too short for two numbers apart numbers its first tick alone
   reported(line);
 });
 
-// Scene data as the check compiles it for a script whose one step draws, or writes, each object in
-// turn; an object gives its name, kind and settings.
-function drawnScene(objects) {
-  const props = ({ name, kind }) =>
-    ["drawn", "opacity", "highlight", ...(kind === "axes" ? ["zoom"] : [])].map(
-      (prop) => `${name}.${prop}`,
-    );
-  const full = objects.map((object, n) => ({
-    region: "stage",
-    major: object.kind === "scatter",
-    pattern: null,
-    line: n + 1,
-    ...object,
-    props: props(object),
-  }));
-  const dials = full.flatMap(({ name, props: names }) =>
-    names.map((dial) => {
-      const value = dial.endsWith(".opacity") ? 1 : 0;
-      return { name: dial, value, low: 0, high: 1, by: null, live: false, owner: name };
-    }),
-  );
-  const before = Object.fromEntries(dials.map(({ name, value }) => [name, value]));
-  const after = { ...before, ...Object.fromEntries(full.map(({ name }) => [`${name}.drawn`, 1])) };
-  const stages = full.map(({ name, kind }) => [
-    {
-      verb: kind === "label" ? "write" : "draw",
-      family: "enter",
-      targets: [name],
-      moves: [{ dial: `${name}.drawn`, to: 1 }],
-      flourish: false,
-      fit: "theme",
-      duration_s: 0.9,
-      ease: "enter",
-      steps: 1,
-      line: full.length + 1,
-    },
-  ]);
-  return {
-    format: "motion/1",
-    board: "full",
-    regions: ["stage"],
-    keep: [],
-    dials,
-    objects: full,
-    steps: [{ n: 1, stages }],
-    snapshots: [before, after],
-    experimental: false,
-    custom: [],
-  };
-}
-
-// The axes under the line are measured taller than 2:1 as well, which narrows the stack's one width
-// to about the width the line had when the stack was first drawn.
+// The axes under the line are measured taller than 2:1, which narrows the stack's one width to
+// about the width the line had when the stack was first drawn.
 function observations(aspect) {
   const scene = drawnScene([
     { name: "nl", kind: "number_line", settings: { x: span(0, 8), label: text("observations") } },
@@ -922,7 +871,7 @@ function observations(aspect) {
     const part = id.split(":").slice(0, 3).join(":");
     numbered.set(part, [...(numbered.get(part) ?? []), ...inked(record)]);
   }
-  return { report, surface, numbers: [...numbered].map(([part, points]) => ({ part, points })) };
+  return { report, numbers: [...numbered].map(([part, points]) => ({ part, points })) };
 }
 
 test("a number line's numbers stay inside its box, however narrow the line", () => {

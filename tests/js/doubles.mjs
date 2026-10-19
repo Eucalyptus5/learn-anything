@@ -102,6 +102,57 @@ export function fixedTypeset() {
   };
 }
 
+// Scene data as the check compiles it for a script whose one step draws, or writes, each object in
+// turn; an object gives its name, kind and settings.
+export function drawnScene(objects) {
+  const props = ({ name, kind }) =>
+    ["drawn", "opacity", "highlight", ...(kind === "axes" ? ["zoom"] : [])].map(
+      (prop) => `${name}.${prop}`,
+    );
+  const full = objects.map((object, n) => ({
+    region: "stage",
+    major: object.kind === "scatter",
+    pattern: null,
+    line: n + 1,
+    ...object,
+    props: props(object),
+  }));
+  const dials = full.flatMap(({ name, props: names }) =>
+    names.map((dial) => {
+      const value = dial.endsWith(".opacity") ? 1 : 0;
+      return { name: dial, value, low: 0, high: 1, by: null, live: false, owner: name };
+    }),
+  );
+  const before = Object.fromEntries(dials.map(({ name, value }) => [name, value]));
+  const after = { ...before, ...Object.fromEntries(full.map(({ name }) => [`${name}.drawn`, 1])) };
+  const stages = full.map(({ name, kind }) => [
+    {
+      verb: kind === "label" ? "write" : "draw",
+      family: "enter",
+      targets: [name],
+      moves: [{ dial: `${name}.drawn`, to: 1 }],
+      flourish: false,
+      fit: "theme",
+      duration_s: 0.9,
+      ease: "enter",
+      steps: 1,
+      line: full.length + 1,
+    },
+  ]);
+  return {
+    format: "motion/1",
+    board: "full",
+    regions: ["stage"],
+    keep: [],
+    dials,
+    objects: full,
+    steps: [{ n: 1, stages }],
+    snapshots: [before, after],
+    experimental: false,
+    custom: [],
+  };
+}
+
 export function creepingClock() {
   const callbacks = new Set();
   const clock = {

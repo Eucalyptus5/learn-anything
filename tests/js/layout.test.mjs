@@ -725,9 +725,10 @@ function span(low, high) {
 }
 
 function stacked(objects, reach = undefined) {
+  const glyphs = createGlyphCache(fixedTypeset());
   const measure = (object) => {
     if (object.kind === "math") return structuredClone(SIZES.math);
-    const ctx = { theme: THEME, glyphs: createGlyphCache(fixedTypeset()) };
+    const ctx = { theme: THEME, glyphs };
     const size = BLOCKS[object.kind].measure(object, ctx);
     return object.kind === "bars" && reach !== undefined ? { ...size, reach } : size;
   };
