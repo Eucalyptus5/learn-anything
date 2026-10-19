@@ -793,6 +793,20 @@ test("a member below a row starts past the note room kept under any member of th
   assert.equal(m.y, q2.y + q2.h + NOTE_REACH + NOTE_H + GAP);
 });
 
+test("a member below a short lead ignores a taller captioned member beside it", () => {
+  const layout = noting([
+    placing("a", "math"),
+    placing("q", "queue", { beside: ref("a"), label: words("visited") }),
+    placing("m", "math", { below: ref("a") }),
+  ]);
+  const { a } = boxes(layout);
+  assert.deepEqual(boxes(layout), {
+    a,
+    q: { x: a.x + a.w + GAP, y: a.y, w: SIZES.queue.w, h: SIZES.queue.h },
+    m: { x: a.x, y: a.y + a.h + GAP, w: SIZES.math.w, h: SIZES.math.h },
+  });
+});
+
 test("a live drawing looks first in its own region and keeps out of a reach on compare", () => {
   const q = { name: "q", kind: "queue", region: "right", settings: {} };
   const scene = { board: "compare", objects: [q] };

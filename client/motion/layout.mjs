@@ -255,8 +255,8 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     );
   };
   // A row of members laid beside one another shares its lead's top, so the row starts past the
-  // deepest top room any of its members keeps and moves down as one; a member below the row
-  // starts past the deepest room under it.
+  // deepest top room any of its members keeps and moves down as one; a member below one of them
+  // starts past that member and past any note room kept under the row, but not a partner's box.
   const byName = new Map(objects.map((object) => [object.name, object]));
   const leads = new Map();
   const rowTops = new Map();
@@ -335,8 +335,14 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
         x = right(beside) + Math.max(apart(left, object.name), roomOf(left).right + gap + own.left);
         y = beside.y;
       } else if (below !== undefined) {
-        const lead = leads.get(named(object, "below"));
-        const row = objects.filter((each) => leads.get(each.name) === lead && boxes.has(each.name));
+        const above = named(object, "below");
+        const lead = leads.get(above);
+        const row = objects.filter(
+          ({ name }) =>
+            leads.get(name) === lead &&
+            boxes.has(name) &&
+            (name === above || roomOf(name).bottom > 0),
+        );
         const lows = row.map(
           ({ name }) => bottom(boxes.get(name)) + (reserves.get(name) ?? 0) + roomOf(name).bottom,
         );
