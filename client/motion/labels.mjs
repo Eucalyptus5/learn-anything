@@ -13,6 +13,7 @@ export const PREFERRED_SIDE = {
   vector: "right",
   scatter: "right",
   parametric_curve: "above",
+  contour_plot: "above",
   area_under: "above",
   projection: "below",
   callout: "above",
@@ -38,6 +39,7 @@ const ATTACH = {
   brace: "between",
   scatter: "on",
   parametric_curve: "on",
+  contour_plot: "on",
   area_under: "of",
   projection: "of",
   callout: "on",
@@ -55,6 +57,31 @@ export function rendered(value, computed, values) {
   return value.parts
     .map((part) => (typeof part === "string" ? part : printed(read(part))))
     .join("");
+}
+
+export function levelled(owner) {
+  return (part) => typeof part !== "string" && part.name === "level" && part.owner === owner;
+}
+
+// A contour plot's caption that writes {level} is written by the plot itself, each line's height
+// on that line.
+function captioned(object, values) {
+  const value = caption(object, values);
+  if (object.kind !== "contour_plot" || value?.kind !== "live_text") return value;
+  return value.parts.some(levelled(object.name)) ? undefined : value;
+}
+
+function bounds(points) {
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  const [x, y] = [Math.min(...xs), Math.min(...ys)];
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+// A contour plot's caption stands beside its first level, so that line's box is its subject.
+export function subjectBox({ name, kind, box }, positions) {
+  const first = kind === "contour_plot" ? positions.curves[`${name}.0`] : undefined;
+  return first === undefined ? box : bounds(first);
 }
 
 export function readings(objects, computed) {
@@ -146,7 +173,7 @@ export function labelInputs({ scene, live, values, computed, layout, positions, 
   const items = [];
   for (const object of objects) {
     const marked = object.kind === "label";
-    const value = marked ? object.settings.value : caption(object, values);
+    const value = marked ? object.settings.value : captioned(object, values);
     const owner = marked ? named(object, "on") : object.name;
     if (value === undefined || !laid.has(owner) || !seen(object.name, values)) continue;
     const text = rendered(value, computed, values);
@@ -161,7 +188,7 @@ export function labelInputs({ scene, live, values, computed, layout, positions, 
       owner,
       text,
       ...measured,
-      anchor: laid.get(owner).box,
+      anchor: subjectBox(laid.get(owner), positions),
       beside: tip === null ? null : { x: tip[0], y: tip[1], w: 0, h: 0 },
       side: titled ? "title" : (sided ?? PREFERRED_SIDE[kind] ?? "below"),
       hang: flowHang(byName.get(owner)),
@@ -173,7 +200,11 @@ export function labelInputs({ scene, live, values, computed, layout, positions, 
     .flatMap((key) => Object.entries(positions[key]))
     .filter(([name]) => seen(name.split(".")[0], values))
     .map(([name, points]) => ({ name, points }));
-  const lined = new Set(lines.map((line) => line.name));
+  // A contour plot's lines are named <name>.<n>, one a level, and each marks its plot as lined.
+  const lined = new Set([
+    ...Object.keys(positions.curves).map((name) => name.split(".")[0]),
+    ...Object.keys(positions.segments),
+  ]);
   const obstacles = layout.objects
     .filter((object) => object.kind !== "label" && !lined.has(object.name))
     .filter((object) => seen(object.name, values))

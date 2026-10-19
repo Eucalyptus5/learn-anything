@@ -127,6 +127,7 @@ _GRID_COLUMNS = 8
 _GRID_CHARS = 6
 _CELL_CHARS = 12
 _STAGES = (2, 6)
+_LEVELS = (1, 6)
 _STACK = 6
 _PARTED = {"pipeline": "stages", "graph": "nodes"}
 _EVAL_CODES = {
@@ -556,6 +557,8 @@ def _readouts(kind: str | None, owner: str, settings: dict[str, CheckedValue]) -
         return {"area": owner}
     if kind == "projection":
         return {"x": owner, "y": owner, "length": owner}
+    if kind == "contour_plot":
+        return {"level": owner}
     return {}
 
 
@@ -612,7 +615,10 @@ def _live_labels(
         pinned = known.objects.get(owner)
         if pinned is None and owner not in known.dials:
             return checked
-        readouts = _readouts(pinned.kind, owner, pinned.settings) if pinned else {}
+        # A contour plot's level is a different height on each of its lines, so a label pinned on
+        # the plot as a whole has none to show.
+        shared = pinned is not None and pinned.kind != "contour_plot"
+        readouts = _readouts(pinned.kind, owner, pinned.settings) if shared else {}
     elif declaration.kind in ("prose", "callout"):
         key, owner, readouts = "value", declaration.name, {}
     else:
@@ -841,6 +847,37 @@ def _parametric(
         message = f"{name}'s range {span.low:g}..{span.high:g} needs its low below its high"
         problems.append(_problem("setting_type", *place, message, example))
     return problems
+
+
+def _contour(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    tree = checked["value"].tree
+    items = checked["level"].items
+    low, high = _LEVELS
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    if isinstance(tree, Tuple):
+        return refused("setting_type", _single(name))
+    if len(items) < low:
+        return refused("too_few", f"{name} lists no levels; list {low} to {high} heights")
+    if len(items) > high:
+        return refused("over_cap", f"{name} lists {len(items)} levels; at most {high}")
+    if not all(isinstance(item, Number) for item in items):
+        return refused("setting_type", f"each level of {name} is one number")
+    counts = Counter(item.value for item in items)
+    return [
+        _problem("duplicate_level", *place, f"{name} lists level {level:g} twice", example)
+        for level, count in counts.items()
+        if count > 1
+    ]
+
+
+def _single(name: str) -> str:
+    return f'{name}\'s value is one number at each (x, y), such as "4 - x^2 - y^2"'
 
 
 def _axes_name(name: str, known: _Known) -> str | None:
@@ -1147,6 +1184,8 @@ def _placement(
         return _scatter(declaration, checked, known, card.example)
     if declaration.kind == "parametric_curve":
         return _parametric(declaration, checked, card.example)
+    if declaration.kind == "contour_plot":
+        return _contour(declaration, checked, card.example)
     if declaration.kind == "brace":
         return _brace(declaration, card, checked, known)
     if declaration.kind == "projection":
@@ -1298,15 +1337,7 @@ def _sequence(scene_object: SceneObject, env: Env, budget: Budget) -> list[float
     return iterate(start.value, following.tree, math.floor(n), env, budget)
 
 
-def _probe(
-    tree: Expr | None,
-    needed: list[str],
-    read: set[str],
-    base: dict[str, DialValue],
-    known: _Known,
-    fits: Callable[[float | list[float]], bool] | None = None,
-    curve: Expr | None = None,
-) -> tuple[str, str | None, float] | None:
+def _settings(read: set[str], known: _Known) -> list[tuple[str | None, float]]:
     grid: list[tuple[str | None, float]] = [
         (name, level)
         for name in sorted(read)
@@ -1316,11 +1347,28 @@ def _probe(
             known.dials[name].high,
         )
     ]
-    for name, level in grid or [(None, 0.0)]:
-        env: dict[str, float | list[float]] = dict(base)
-        if name is not None:
-            current = base[name]
-            env[name] = [level] * len(current) if isinstance(current, list) else level
+    return grid or [(None, 0.0)]
+
+
+def _turned(base: dict[str, DialValue], name: str | None, level: float) -> dict[str, DialValue]:
+    env = dict(base)
+    if name is not None:
+        current = base[name]
+        env[name] = [level] * len(current) if isinstance(current, list) else level
+    return env
+
+
+def _probe(
+    tree: Expr | None,
+    needed: list[str],
+    read: set[str],
+    base: dict[str, DialValue],
+    known: _Known,
+    fits: Callable[[float | list[float]], bool] | None = None,
+    curve: Expr | None = None,
+) -> tuple[str, str | None, float] | None:
+    for name, level in _settings(read, known):
+        env = _turned(base, name, level)
         budget = Budget(known.theme.caps.work)
         try:
             for inner in needed:
@@ -1334,6 +1382,81 @@ def _probe(
         except EvalError as error:
             return error.kind, name, level
     return None
+
+
+# Levels are judged on the samples that evaluate, so a surface that breaks inside its axes still
+# draws its lines elsewhere; the break itself warns, as a plot's does.
+def _surface(
+    contour: SceneObject,
+    known: _Known,
+    base: dict[str, DialValue],
+    sequences: list[str],
+    read: set[str],
+    terms: float,
+) -> list[Problem]:
+    caps = known.theme.caps
+    name, tree = contour.name, contour.settings["value"].tree
+    axes = known.objects[contour.settings["on"].name]
+    line, column = known.places[name]
+    example = _example(known, contour.kind)
+    side = caps.surface_samples + 1
+    settings = _settings(read, known)
+    if side * side * len(settings) * terms > caps.work:
+        message = (
+            f"{name}'s surface is sampled at {side * side} points at each of {len(settings)} dial "
+            f"settings, {terms:g} terms each; the work cap is {caps.work}"
+        )
+        return [_problem("over_cap", line, column, message, example)]
+    x, y = axes.settings["x"], axes.settings["y"]
+    levels = [item.value for item in contour.settings["level"].items]
+    broken: Problem | None = None
+    for dial, at in settings:
+        where = f" at {dial} = {at:g}" if dial else ""
+        env = _turned(base, dial, at)
+        heights = []
+        first: tuple[str, float, float] | None = None
+        for j in range(side):
+            for i in range(side):
+                point = (
+                    x.low + (x.high - x.low) * i / (side - 1),
+                    y.low + (y.high - y.low) * j / (side - 1),
+                )
+                budget = Budget(caps.work)
+                try:
+                    for inner in sequences:
+                        env[inner] = _sequence(known.objects[inner], env, budget)
+                    value = evaluate(tree, {**env, "x": point[0], "y": point[1]}, budget)
+                except EvalError as error:
+                    first = first or (error.kind, *point)
+                    continue
+                if not isinstance(value, float):
+                    return [_problem("setting_type", line, column, _single(name), example)]
+                heights.append(value)
+        if not heights:
+            message = f"{name} {_EVAL_WORDS[first[0]]} at every (x, y) on {axes.name}{where}"
+            return [_problem(_EVAL_CODES[first[0]], line, column, message, example)]
+        if first is not None and broken is None:
+            message = (
+                f"{name} {_EVAL_WORDS[first[0]]} at (x, y) = {_shown(*first[1:])}{where}; "
+                f"the surface breaks inside {axes.name}"
+            )
+            broken = _problem("plot_domain", line, column, message, example, "warning")
+        low, high = min(heights), max(heights)
+        runs = f"where it runs {low:g}..{high:g}{',' if where else ''}{where}"
+        missed = [
+            _problem(
+                "outside",
+                line,
+                column,
+                f"{name}'s level {level:g} never appears on {axes.name}, {runs}",
+                example,
+            )
+            for level in levels
+            if not low < level < high
+        ]
+        if missed:
+            return missed
+    return [] if broken is None else [broken]
 
 
 def _axes_under(scene_object: SceneObject, known: _Known) -> SceneObject | None:
@@ -1588,6 +1711,14 @@ def _bounds(known: _Known) -> list[Problem]:
                 )
                 problems.append(_problem("plot_domain", line, column, message, example, "warning"))
                 broken = True
+    for scene_object in known.objects.values():
+        if scene_object.kind != "contour_plot":
+            continue
+        tree = scene_object.settings["value"].tree
+        read, needed = reach(tree)
+        terms = size(tree) + sum(costs[inner] for inner in needed)
+        sequences = [n for n in order if n in needed]
+        problems += _surface(scene_object, known, base, sequences, read, terms)
     for scene_object in known.objects.values():
         if scene_object.kind != "area_under":
             continue

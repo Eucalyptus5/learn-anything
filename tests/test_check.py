@@ -1481,6 +1481,120 @@ def test_only_an_area_under_label_reads_its_area() -> None:
     ]
 
 
+def contoured(value: str, levels: str = "[1]", extra: str = "") -> str:
+    return (
+        f'ax = axes x -2..2 y -2..2\n{extra}c = contour_plot "{value}" on ax level {levels}\n'
+        "step 1: draw ax; draw c"
+    )
+
+
+def test_contour_plot_stays_within_the_work_caps() -> None:
+    caps = THEME.caps
+    points = (caps.surface_samples + 1) ** 2
+
+    def product(factors: int, first: str = "x", wrap: str = "") -> str:
+        named = [first, "y", *["1"] * (factors - 2)]
+        groups = ["*".join(named[i : i + 8]) for i in range(0, factors, 8)]
+        return f"{wrap}({'*'.join(f'({group})' for group in groups)})"
+
+    full, past = product(80, wrap="abs"), product(81)
+    assert size(parse_expr(full)) == caps.expr_nodes
+    assert size(parse_expr(past)) == caps.expr_nodes + 1
+    six = "[0.5, 1, 1.5, 2, 2.5, 3]"
+    assert drafted(contoured(full, six)) == []
+    assert drafted(contoured(full, six.replace("]", ", 3.5]"))) == [
+        ("over_cap", "c lists 7 levels; at most 6")
+    ]
+    many = f"[{', '.join(str(n) for n in range(caps.list_length + 1))}]"
+    assert drafted(contoured(full, many)) == [
+        ("over_cap", f"level holds {caps.list_length + 1} items; at most {caps.list_length}")
+    ]
+    assert [code for code, _ in drafted(contoured(past))] == ["over_cap"]
+    dial = "u = dial 1 range 0.5..1\n"
+    assert 3 * points * caps.expr_nodes > caps.work >= points * caps.expr_nodes
+    assert 3 * points * 56 > caps.work >= 3 * points * 55
+    assert size(parse_expr(product(28, "u"))) == 55
+    assert drafted(contoured(product(28, "u"), "[0.25]", dial)) == []
+    message = (
+        f"c's surface is sampled at {points} points at each of 3 dial settings, 56 terms each; "
+        f"the work cap is {caps.work}"
+    )
+    assert drafted(contoured(product(28, "u", "abs"), extra=dial)) == [("over_cap", message)]
+    tag = parse_tag('draw c = contour_plot "4 - x^2 - y^2" on ax level [3, 2, 1]')
+    assert isinstance(tag, DrawTag), tag
+    problem = check_tag(tag, live(), DRAFTS, THEME)
+    assert problem is not None
+    assert problem.code == "not_drawable"
+
+
+def test_a_contour_plot_lists_one_to_six_different_plain_numbers() -> None:
+    hill = "4 - x^2 - y^2"
+    assert drafted(contoured(hill, "[3]")) == []
+    assert drafted(contoured(hill, "[3.9, 3, 2, 0, -2, -3.5]")) == []
+    assert drafted(contoured(hill, "[]")) == [("too_few", "c lists no levels; list 1 to 6 heights")]
+    for levels in ["[(1, 2)]", "[1, b]", '["1"]', "[[1]]"]:
+        found = drafted(contoured(hill, levels, "b = dial 1 range 0..2\n"))
+        assert found == [("setting_type", "each level of c is one number")], levels
+    assert drafted(contoured(hill, "[2, 1, 2, 1, 2]")) == [
+        ("duplicate_level", "c lists level 2 twice"),
+        ("duplicate_level", "c lists level 1 twice"),
+    ]
+    pair = 'c\'s value is one number at each (x, y), such as "4 - x^2 - y^2"'
+    assert drafted(contoured("(x, y)")) == [("setting_type", pair)]
+    assert drafted(contoured("p", extra="p = dial (0, 1) range 0..1\n")) == [("setting_type", pair)]
+
+
+def test_a_contour_plot_level_lies_strictly_between_the_heights_its_axes_show() -> None:
+    def never(level: str, runs: str, where: str = "") -> tuple[str, str]:
+        return ("outside", f"c's level {level} never appears on ax, where it runs {runs}{where}")
+
+    hill = "4 - x^2 - y^2"
+    assert drafted(contoured(hill, "[4]")) == [never("4", "-4..4")]
+    assert drafted(contoured(hill, "[-4, 3, 5]")) == [never("-4", "-4..4"), never("5", "-4..4")]
+    bowl, dial = "x^2 + a*y^2", "a = dial 2 range 1..3 by 1\n"
+    assert drafted(contoured(bowl, "[1, 7.9]", dial)) == []
+    assert drafted(contoured(bowl, "[9]", dial)) == [never("9", "0..8", ", at a = 1")]
+    assert drafted(contoured("a*x + y", "[7]", "a = dial 3 range 2..4\n")) == [
+        never("7", "-6..6", ", at a = 2")
+    ]
+
+
+def test_a_contour_plot_that_breaks_inside_its_axes_warns_as_a_plot_does() -> None:
+    broken = "the surface breaks inside ax"
+    for value, extra, where in [
+        ("log(x) + y", "", ""),
+        ("log(x - r) + y", "r = dial -3 range -3..0\n", " at r = -1.5"),
+    ]:
+        scene, problems = compiled(contoured(value, "[0]", extra), DRAFTS)
+        assert scene is not None, problems
+        assert [(p.severity, p.code, p.message) for p in problems] == [
+            ("warning", "plot_domain", f"c leaves its domain at (x, y) = (-2, -2){where}; {broken}")
+        ]
+    assert drafted(contoured("log(x) + y", "[3]")) == [
+        ("outside", "c's level 3 never appears on ax, where it runs -4.48491..2.69315")
+    ]
+    assert drafted(contoured("sqrt(-1 - x^2)")) == [
+        ("domain", "c leaves its domain at every (x, y) on ax")
+    ]
+
+
+def test_only_a_contour_plot_label_reads_its_level() -> None:
+    labelled = contoured("4 - x^2 - y^2", '[3, 1] label "f = {level}"')
+    scene, problems = compiled(labelled, DRAFTS)
+    assert scene is not None, problems
+    text = next(o.settings["label"] for o in scene.objects if o.name == "c")
+    assert isinstance(text, LiveText)
+    assert text.parts == ["f = ", Readout(name="level", owner="c")]
+    pinned = contoured("4 - x^2 - y^2").replace("\nstep", '\nh = label "{level}" on c\nstep')
+    assert drafted(pinned) == [
+        ("label_slot", "the label of c shows {level}; in braces write a free dial's name")
+    ]
+    plot = 'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "{level}"\nstep 1: draw f'
+    assert drafted(plot) == [
+        ("label_slot", "the label of f shows {level}; in braces write a free dial's name")
+    ]
+
+
 def dropped(drop: str, extra: str = "", axes: str = "ax = axes x 0..4 y 0..3") -> str:
     return f"{axes}\n{extra}d = projection {drop}\nstep 1: draw ax; draw d"
 

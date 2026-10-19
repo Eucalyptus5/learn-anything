@@ -36,6 +36,7 @@ _ATTACH = {
     "brace": "between",
     "scatter": "on",
     "parametric_curve": "on",
+    "contour_plot": "on",
     "area_under": "of",
     "projection": "of",
     "callout": "on",
@@ -282,9 +283,9 @@ def _sample_problems(
     if not sample.settled:
         return problems
     lines = [
-        (name, pair)
+        (owner, pair)
         for name, points in positions.curves.items()
-        if name in shown
+        if (owner := name.partition(".")[0]) in shown
         for pair in itertools.pairwise(points)
     ]
     lines += [
@@ -473,7 +474,10 @@ def _labels_on_blocks(
         return []
     objects = {scene_object.name: scene_object for scene_object in scene.objects}
     positions = sample.positions
-    lined = set(positions.curves) | set(positions.segments) if positions is not None else set()
+    lined = set()
+    # A contour plot's curves are named <name>.<n>, one a level, and each marks its plot as lined.
+    if positions is not None:
+        lined = {name.partition(".")[0] for name in positions.curves} | set(positions.segments)
     shown = {each.name: each for each in sample.objects if each.visible}
     unread = lined | {name for name, each in objects.items() if each.kind == "label"}
     blocks = [

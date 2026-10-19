@@ -238,6 +238,7 @@ step 3: write m then pulse m
     "matrix_grid": 'board side\nP = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nxnew = matrix_grid items [[2], [1]] label "new coordinates" beside P\nm = math "x_{\\text{old}} = P x_{\\text{new}} = \\begin{pmatrix} 3 \\\\ 1 \\end{pmatrix}" in side\nstep 1: draw P\nstep 2: draw xnew\nstep 3: write m then highlight P',
     "histogram": 'means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13] range 0..400 label "1000 resample means"\nmid = math "\\bar{x} \\approx 6.2" below means\nstep 1: draw means\nstep 2: write mid then highlight means',
     "matrix_on_space": 'ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2)\nd = math "\\text{det} \\begin{pmatrix} 3 & 1 \\\\ 1 & 2 \\end{pmatrix} = 3 \\cdot 2 - 1 \\cdot 1 = 5" below ax\nstep 1: draw ax\nstep 2: arrive m\nstep 3: map m\nstep 4: write d\n',
+    "contour_plot": 'ax = axes x -2..2 y -2..2\nhill = contour_plot "4 - x^2 - y^2" on ax level [3, 2, 1] label "f = {level}"\np = point on ax at "(1, 1)"\ng = vector on ax from (1, 1) to (0.29, 0.29) label "gradient"\nstep 1: draw ax; draw hill\nstep 2: pop p\nstep 3: draw g then highlight g',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -351,6 +352,7 @@ EXPECTED: dict[str, dict[str, object]] = {
             "m_col2": [[0, 0], [1, 2]],
         }
     },
+    "contour_plot": {"levels": {"hill": [3, 2, 1]}, "radii": {"hill": [1, 1.414214, 1.732051]}},
 }
 
 

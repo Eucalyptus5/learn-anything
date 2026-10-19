@@ -10,6 +10,7 @@ const SUBJECT = {
   brace: "between",
   scatter: "on",
   parametric_curve: "on",
+  contour_plot: "on",
   area_under: "of",
   projection: "of",
   callout: "on",

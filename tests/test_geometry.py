@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -621,6 +622,40 @@ def test_a_vector_label_inside_its_axes_is_not_read() -> None:
     beside = [label("v", "v", box(1010, 325, 30, 30))]
     sample = report(1, shown, labels=beside, positions=positions)
     assert label_block_problems(scene_of(text, DRAFTS), [sample]) == []
+
+
+def test_a_contour_plots_level_lines_are_its_lines_and_leave_its_box_unread() -> None:
+    text = (
+        'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [3, 2]\n'
+        'p = point on ax at "(1, 1)" label "p"\nstep 1: draw ax; draw c; pop p'
+    )
+    frame = {"ax": AxesFrame(origin=(800, 450), scale=(100, 100))}
+
+    def ring(r: float) -> list[Point]:
+        return [
+            (800 + r * math.cos(t / 8 * math.pi), 450 - r * math.sin(t / 8 * math.pi))
+            for t in range(17)
+        ]
+
+    positions = Positions(
+        axes=frame,
+        points={"p": (900, 350)},
+        segments={},
+        curves={"c.0": ring(100), "c.1": ring(100 * math.sqrt(2))},
+    )
+    square = box(600, 250, 400, 400)
+    dot = ("point", "stage", box(890, 340, 20, 20))
+    shown = {"ax": ("axes", "stage", square), "c": ("contour_plot", "stage", square), "p": dot}
+    scene = scene_of(text, DRAFTS)
+    beside = [label("p", "p", box(910, 300, 30, 30))]
+    sample = report(1, shown, labels=beside, positions=positions)
+    assert label_block_problems(scene, [sample]) == []
+    assert codes(scene, [sample]) == []
+    over = [label("p", "p", box(915, 380, 30, 30))]
+    problems = geometry_problems(scene, [report(1, shown, labels=over, positions=positions)])
+    assert [(p.code, p.message) for p in problems] == [
+        ("label_on_curve", "the label of p sits on c's line at step 1, progress 1.00")
+    ]
 
 
 def test_a_brace_label_reads_through_its_first_point_to_the_axes() -> None:

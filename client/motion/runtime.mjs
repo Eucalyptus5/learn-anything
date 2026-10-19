@@ -5,7 +5,7 @@ import { compileScene } from "./compile.mjs";
 import { easer } from "./ease.mjs";
 import { Budget, evaluate, iterate } from "./evaluate.mjs";
 import { canonical, createGlyphCache } from "./glyphs.mjs";
-import { labelInputs, mixLabels, readings, rendered } from "./labels.mjs";
+import { labelInputs, mixLabels, readings, rendered, subjectBox } from "./labels.mjs";
 import { attached, layoutScene, mixLayout, placeDrawings } from "./layout.mjs";
 import { fitDuration, morphScene, scaled, swell, swellReach } from "./motions.mjs";
 import { layoutReport } from "./report.mjs";
@@ -263,7 +263,9 @@ export function createRuntime({
     const solved = lettered(placed, drawn.positions, endpoint.computed);
     // An axes' marks are for the label solver alone; the report carries where things are.
     const { marks, ...positions } = drawn.positions;
-    const subjects = new Map(placed.objects.map((object) => [object.name, object.box]));
+    const subjects = new Map(
+      placed.objects.map((object) => [object.name, subjectBox(object, drawn.positions)]),
+    );
     const named = drawLabels({ objects, labels: solved, subjects, values, endpoint, kit, blocks });
     if (Object.hasOwn(named, "error")) return crashed(named.error);
     const regions = new Map(layout.objects.map((object) => [object.name, object.region]));

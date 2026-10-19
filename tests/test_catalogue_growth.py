@@ -1661,6 +1661,136 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=(),
     ),
+    "contour_plot": Grown(
+        role="block",
+        examples=(
+            'ax = axes x -2..2 y -2..2 label "map of f(x, y)"\nhill = contour_plot "4 - x^2 - y^2" on ax level [3, 2, 1] label "f = 3, 2, 1" color muted\np = point on ax at "(1, 1)" label "(1, 1)"\neast = vector on ax from (1, 1) to (2, 1) label "u = (1, 0) east"\nnorth = vector on ax from (1, 1) to (1, 2) label "u = (0, 1) north"\nstep 1: draw ax; draw hill\nstep 2: pop p\nstep 3: draw east\nstep 4: draw north',
+            'ax = axes x -2..2 y -2..2\nhill = contour_plot "4 - x^2 - y^2" on ax level [2] label "one height"\nstep 1: draw ax; draw hill',
+            'ax = axes x -2..2 y -2..2 label "six heights"\nhill = contour_plot "4 - x^2 - y^2" on ax level [3.9, 3, 2, 0, -2, -3.5] color primary\nstep 1: draw ax\nstep 2: draw hill then highlight hill',
+            'ax = axes x -2..2 y -2..2 label "a bowl stretched by a"\na = dial 1 range 1..4 by 1\nbowl = contour_plot "x^2 + a*y^2" on ax level [1, 2, 3]\nstep 1: draw ax; draw bowl\nstep 2: turn a to 4',
+            'ax = axes x -2..2 y -2..2\nhill = contour_plot "4 - x^2 - y^2" on ax level [3, 2, 1] label "f = {level}"\np = point on ax at "(1, 1)"\ng = vector on ax from (1, 1) to (0.29, 0.29) label "gradient"\nstep 1: draw ax; draw hill\nstep 2: pop p\nstep 3: draw g then highlight g',
+        ),
+        broken=(
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level []\nstep 1: draw ax; draw c',
+                "c lists no levels; list 1 to 6 heights",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [3.5, 3, 2.5, 2, 1, 0, -1]\nstep 1: draw ax; draw c',
+                "c lists 7 levels; at most 6",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [5]\nstep 1: draw ax; draw c',
+                "c's level 5 never appears on ax, where it runs -4..4",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [-4.5]\nstep 1: draw ax; draw c',
+                "c's level -4.5 never appears on ax, where it runs -4..4",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\na = dial 2 range 1..3 by 1\nc = contour_plot "x^2 + a*y^2" on ax level [9]\nstep 1: draw ax; draw c',
+                "c's level 9 never appears on ax, where it runs 0..8, at a = 1",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [2, 1, 2]\nstep 1: draw ax; draw c',
+                "c lists level 2 twice",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [(1, 2)]\nstep 1: draw ax; draw c',
+                "each level of c is one number",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\na = dial 2 range 1..3 by 1\nc = contour_plot "4 - x^2 - y^2" on ax level [a, 1]\nstep 1: draw ax; draw c',
+                "each level of c is one number",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "(x, y)" on ax level [1]\nstep 1: draw ax; draw c',
+                'c\'s value is one number at each (x, y), such as "4 - x^2 - y^2"',
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "x^2 + t^2" on ax level [1]\nstep 1: draw ax; draw c',
+                "t is not a number dial, an iterate or a constant; its parameters are x, y",
+            ),
+            (
+                "ax = axes x -2..2 y -2..2\nc = contour_plot on ax level [1]\nstep 1: draw ax; draw c",
+                "a contour_plot needs a value after its kind",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" level [1]\nstep 1: draw ax; draw c',
+                "contour_plot needs the setting on",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax\nstep 1: draw ax; draw c',
+                "contour_plot needs the setting level",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nf = plot "x" on ax\nc = contour_plot "4 - x^2 - y^2" on f level [1]\nstep 1: draw ax; draw c',
+                "on takes a axes; f is of kind plot",
+            ),
+            (
+                'nl = number_line x -2..2\nc = contour_plot "4 - x^2 - y^2" on nl level [1]\nstep 1: draw nl; draw c',
+                "on takes a axes; nl is of kind number_line",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" of ax level [1]\nstep 1: draw ax; draw c',
+                "of is not a setting of contour_plot",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nbx = axes x 0..1 y 0..1\nc = contour_plot "4 - x^2 - y^2" between (ax, bx) level [1]\nstep 1: draw ax; draw c',
+                "between is not a setting of contour_plot",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [1] in stage\nstep 1: draw ax; draw c',
+                "in is not a setting of contour_plot",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [1] x -1..1\nstep 1: draw ax; draw c',
+                "x is not a setting of contour_plot",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [1] color red\nstep 1: draw ax; draw c',
+                "there is no colour role red",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [1]\np = point on c at 1\nstep 1: draw ax; draw c; pop p',
+                "on takes a plot or axes; c is of kind contour_plot",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [1]\np = point on ax at "(1, 1)"\nt = tangent of c at p\nstep 1: draw ax; draw c; pop p; draw t',
+                "of takes a plot; c is of kind contour_plot",
+            ),
+            (
+                'c = contour_plot "4 - x^2 - y^2" on ax level [1]\nax = axes x -2..2 y -2..2\nstep 1: draw ax; draw c',
+                "ax is not declared; declare it before this line",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "x^2 + a*y^2" on ax level [1]\na = dial 2 range 1..3 by 1\nstep 1: draw ax; draw c',
+                "a is not a number dial, an iterate or a constant; its parameters are x, y; declare it before this line",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [1]\nstep 1: draw ax; draw rings',
+                "rings is not declared; declare it before the steps",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [1]\nstep 1: draw ax; pop c',
+                "pop applies to point; c is of kind contour_plot",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [1]\nstep 1: draw ax; write c',
+                "write applies to math, label, prose; c is of kind contour_plot",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [1] label "f = {slope}"\nstep 1: draw ax; draw c',
+                "the label of c shows {slope}; in braces write level or a free dial's name",
+            ),
+            (
+                'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [1]\nh = label "{level}" on c\nstep 1: draw ax; draw c then write h',
+                "the label of c shows {level}; in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")
