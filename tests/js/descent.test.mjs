@@ -755,3 +755,199 @@ test("numerals, bar names, labels and callouts follow their region's zoom", () =
   assert.ok(zoom > 1, `${zoom}`);
   assert.ok(Math.abs((note * 1000) / THEME.text.body - zoom) < 1e-12, `${note} ${bar}`);
 });
+
+const span = (low, high) => ({ kind: "span", low, high });
+const text = (value) => ({ kind: "text", text: value });
+const ref = (name) => ({ kind: "ref", name, index: null });
+
+function lineNumbers(x, w) {
+  const object = { name: "nl", settings: { x: span(...x) } };
+  const box = { x: 0, y: 0, w, h: 200 };
+  const ctx = { box, theme: THEME, glyphs: createGlyphCache(TYPESET), values: {}, zoom: 1 };
+  const drawn = BLOCKS.number_line.draw(object, ctx);
+  const records = new Map(drawn.records.map(({ id, record }) => [id, record]));
+  const frame = drawn.positions.axes.nl;
+  const numbered = new Map();
+  for (const [id, record] of records) {
+    const [, part, n] = id.split(":");
+    if (part === "number") numbered.set(n, [...(numbered.get(n) ?? []), ...inked(record)]);
+  }
+  const numbers = [...numbered].map(([n, points]) => ({
+    value: Number(units(frame, records.get(`nl:tick:${n}`).points[0])[0].toPrecision(6)),
+    ...bounds(points),
+  }));
+  const ticks = [...records.keys()].filter((id) => id.startsWith("nl:tick:")).length;
+  return { numbers, ticks, marks: drawn.positions.marks?.nl };
+}
+
+function reported({ numbers, marks }) {
+  assert.ok(marks !== undefined, "the line reports no marks");
+  assert.equal(marks.lines.length, 1);
+  assert.equal(marks.numerals.length, numbers.length);
+  for (const [n, number] of numbers.entries()) {
+    const [x, y] = [number.x + number.w / 2, number.y + number.h / 2];
+    within([[x, y]], marks.numerals[n]);
+  }
+}
+
+test("a 128.7 px number line over 0..8 numbers 0, 4 and 8, a gap apart, and reports them", () => {
+  const line = lineNumbers([0, 8], 128.7);
+  assert.equal(line.ticks, 5);
+  assert.deepEqual(
+    line.numbers.map(({ value }) => value),
+    [0, 4, 8],
+  );
+  for (const [n, number] of line.numbers.slice(1).entries()) {
+    const before = line.numbers[n];
+    assert.ok(number.x - (before.x + before.w) >= THEME.spacing[1], JSON.stringify(line.numbers));
+  }
+  reported(line);
+});
+
+test("a wide number line numbers every tick and reports each number", () => {
+  for (const x of [
+    [0, 8],
+    [-0.3, 0.3],
+    [1, 7],
+  ]) {
+    const line = lineNumbers(x, 1200);
+    assert.equal(line.numbers.length, line.ticks, JSON.stringify(x));
+    reported(line);
+  }
+});
+
+test("a number line too short for two numbers apart numbers its first tick alone", () => {
+  const line = lineNumbers([0, 8], 50);
+  assert.equal(line.ticks, 5);
+  assert.deepEqual(
+    line.numbers.map(({ value }) => value),
+    [0],
+  );
+  reported(line);
+});
+
+// Scene data as the check compiles it for a script whose one step draws, or writes, each object in
+// turn; an object gives its name, kind and settings.
+function drawnScene(objects) {
+  const props = ({ name, kind }) =>
+    ["drawn", "opacity", "highlight", ...(kind === "axes" ? ["zoom"] : [])].map(
+      (prop) => `${name}.${prop}`,
+    );
+  const full = objects.map((object, n) => ({
+    region: "stage",
+    major: object.kind === "scatter",
+    pattern: null,
+    line: n + 1,
+    ...object,
+    props: props(object),
+  }));
+  const dials = full.flatMap(({ name, props: names }) =>
+    names.map((dial) => {
+      const value = dial.endsWith(".opacity") ? 1 : 0;
+      return { name: dial, value, low: 0, high: 1, by: null, live: false, owner: name };
+    }),
+  );
+  const before = Object.fromEntries(dials.map(({ name, value }) => [name, value]));
+  const after = { ...before, ...Object.fromEntries(full.map(({ name }) => [`${name}.drawn`, 1])) };
+  const stages = full.map(({ name, kind }) => [
+    {
+      verb: kind === "label" ? "write" : "draw",
+      family: "enter",
+      targets: [name],
+      moves: [{ dial: `${name}.drawn`, to: 1 }],
+      flourish: false,
+      fit: "theme",
+      duration_s: 0.9,
+      ease: "enter",
+      steps: 1,
+      line: full.length + 1,
+    },
+  ]);
+  return {
+    format: "motion/1",
+    board: "full",
+    regions: ["stage"],
+    keep: [],
+    dials,
+    objects: full,
+    steps: [{ n: 1, stages }],
+    snapshots: [before, after],
+    experimental: false,
+    custom: [],
+  };
+}
+
+// The axes under the line are measured taller than 2:1 as well, which narrows the stack's one width
+// to about the width the line had when the stack was first drawn.
+function observations(aspect) {
+  const scene = drawnScene([
+    { name: "nl", kind: "number_line", settings: { x: span(0, 8), label: text("observations") } },
+    {
+      name: "dots",
+      kind: "scatter",
+      settings: {
+        on: ref("nl"),
+        items: { kind: "list", items: [2, 3, 7].map((value) => ({ kind: "number", value })) },
+        label: text("data"),
+      },
+    },
+    {
+      name: "ax",
+      kind: "axes",
+      settings: {
+        x: span(0, 8),
+        y: span(-25, 2),
+        label: text("mu versus log-likelihood"),
+        below: ref("nl"),
+      },
+    },
+  ]);
+  const measure = (object, ctx) => ({ ...ALL.axes.measure(object, ctx), aspect });
+  const surface = recordingSurface();
+  const clock = manualClock(FRAME);
+  const runtime = createRuntime({
+    surface,
+    clock,
+    typeset: TYPESET,
+    theme: THEME,
+    labels: createLabelSolver({ theme: THEME }),
+    libs: LIBS,
+    blocks: { ...ALL, axes: { ...ALL.axes, measure } },
+  });
+  const loaded = runtime.load({ scene_id: "observations", version: 1, data: scene });
+  assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
+  const report = shown(runtime, clock, 1);
+  const numbered = new Map();
+  for (const [id, record] of owned(surface, "nl:number:")) {
+    const part = id.split(":").slice(0, 3).join(":");
+    numbered.set(part, [...(numbered.get(part) ?? []), ...inked(record)]);
+  }
+  return { report, surface, numbers: [...numbered].map(([part, points]) => ({ part, points })) };
+}
+
+test("a number line's numbers stay inside its box, however narrow the line", () => {
+  for (const aspect of [0.5, 0.2]) {
+    const { report, numbers } = observations(aspect);
+    const box = boxOf(report, "nl");
+    assert.ok(numbers.length >= 2, `${aspect}: ${numbers.length}`);
+    for (const { points } of numbers) within(points, box, ROUNDED);
+  }
+});
+
+test("a number line keeps its numbers, its caption and its dots' label apart", () => {
+  for (const aspect of [0.5, 0.2]) {
+    const { report, numbers } = observations(aspect);
+    const boxes = numbers.map(({ part, points }) => ({ part, ...bounds(points) }));
+    const captions = report.labels.filter(({ owner }) => owner === "nl" || owner === "dots");
+    assert.equal(captions.length, 2, JSON.stringify(report.labels));
+    for (const [n, a] of boxes.entries()) {
+      for (const b of boxes.slice(n + 1)) {
+        assert.ok(!overlapping(a, b), `${aspect}: ${a.part} overlaps ${b.part}`);
+      }
+      for (const { text: words, box } of captions) {
+        assert.ok(!overlapping(a, box), `${aspect}: "${words}" on ${a.part}`);
+      }
+    }
+    assert.ok(!overlapping(captions[0].box, captions[1].box), JSON.stringify(captions));
+  }
+});

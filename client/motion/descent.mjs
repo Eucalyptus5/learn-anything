@@ -209,9 +209,22 @@ const axes = {
   },
 };
 
+// The numbers hang a tick under the line, which sits at the middle of the box, so the box is kept
+// two ticks and two numbers tall. A short line numbers every second or fifth tick, else its two
+// ends, else its first, whichever first keeps its numbers spacing[1] apart; a step that would
+// number fewer than two ticks is passed over.
 const number_line = {
   attach: null,
-  measure: (object, ctx) => ({ w: 0, h: 0, texts: [ctx.theme.text.small], aspect: LINE_ASPECT }),
+  measure(object, ctx) {
+    const { x } = object.settings;
+    const { theme } = ctx;
+    const heights = ticks(x.low, x.high)
+      .map((value) => numeral(value, ctx))
+      .filter((result) => !Object.hasOwn(result, "error"))
+      .map((result) => ((result.height + result.depth) * theme.text.small) / EM);
+    const least = 2 * (theme.spacing[0] + Math.max(0, ...heights));
+    return { w: 0, h: 0, texts: [theme.text.small], aspect: LINE_ASPECT, least };
+  },
   draw(object, ctx) {
     const { x } = object.settings;
     const { box, theme } = ctx;
@@ -220,6 +233,7 @@ const number_line = {
     const y = box.y + box.h / 2;
     const frame = { origin: [box.x + inset - scale * x.low, y], scale: [scale, scale] };
     const name = object.name;
+    const [left, right] = [stage(frame, [x.low, 0])[0], stage(frame, [x.high, 0])[0]];
     const records = [
       {
         id: `${name}:line`,
@@ -227,19 +241,34 @@ const number_line = {
       },
     ];
     const size = theme.text.small * ctx.zoom;
-    for (const [n, value] of ticks(x.low, x.high).entries()) {
+    const values = ticks(x.low, x.high);
+    const numbers = [];
+    for (const [n, value] of values.entries()) {
       const [at] = stage(frame, [value, 0]);
       const points = [
         [at, y - tick / 2],
         [at, y + tick / 2],
       ];
       records.push({ id: `${name}:tick:${n}`, record: stroke(points, "thin", "muted") });
-      const result = ctx.glyphs.get({ label: String(Number(value.toPrecision(DIGITS))) });
+      const result = numeral(value, ctx);
       if (Object.hasOwn(result, "error")) return failed(object);
-      const place = { x: at - (result.width * size) / EM / 2, y: y + tick };
-      records.push(...lettering(result, `${name}:number:${n}`, place, size, "muted"));
+      const [w, h] = [(result.width * size) / EM, ((result.height + result.depth) * size) / EM];
+      numbers.push({ n, value, result, box: { x: at - w / 2, y: y + tick, w, h } });
     }
-    return empty({ records, positions: { axes: { [name]: frame } } });
+    const apart = inset * ctx.zoom;
+    const roomy = (kept) =>
+      kept.slice(1).every(({ box: next }, n) => next.x - (kept[n].box.x + kept[n].box.w) >= apart);
+    const whole = (value, step) => Math.abs(value / step - Math.round(value / step)) < 1e-6;
+    const step = values[1] - values[0];
+    const spread = NICE.map((nice) => numbers.filter(({ value }) => whole(value, step * nice)));
+    const tried = [...spread.filter((each) => each.length >= 2), [numbers[0], numbers.at(-1)]];
+    const kept = tried.find(roomy) ?? [numbers[0]];
+    for (const { n, result, box: at } of kept) {
+      records.push(...lettering(result, `${name}:number:${n}`, at, size, "muted"));
+    }
+    const lines = [{ x: left, y: y - tick / 2, w: right - left, h: tick }];
+    const marks = { [name]: { lines, numerals: kept.map(({ box: at }) => at) } };
+    return empty({ records, positions: { axes: { [name]: frame }, marks } });
   },
 };
 

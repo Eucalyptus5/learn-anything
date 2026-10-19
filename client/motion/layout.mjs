@@ -377,8 +377,11 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       .map((object) => sizes.get(object.name))
       .filter((size) => Object.hasOwn(size, "aspect"));
     if (filling.length === 0) continue;
+    // A number line's box is never shorter than its numbers hang, so it reports a least height.
     const widen = (w) => {
-      for (const size of filling) Object.assign(size, { w, h: w / size.aspect });
+      for (const size of filling) {
+        Object.assign(size, { w, h: Math.max(w / size.aspect, size.least ?? 0) });
+      }
     };
     const fit = () => {
       let [low, high] = [0, area.w];

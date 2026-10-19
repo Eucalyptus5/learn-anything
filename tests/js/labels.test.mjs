@@ -787,3 +787,115 @@ test("a caption follows its region's zoom only as far as the region's padded wid
   assert.ok(Math.abs(title.box.w - room) <= 2e-3, JSON.stringify(title.box));
   assert.ok(title.box.x >= STAGE.x && title.box.x + title.box.w <= STAGE.x + STAGE.w);
 });
+
+// Scene data as the check compiles it for a script whose one step draws, or writes, each object in
+// turn; an object gives its name, kind and settings.
+function drawnScene(objects) {
+  const props = ({ name, kind }) =>
+    ["drawn", "opacity", "highlight", ...(kind === "axes" ? ["zoom"] : [])].map(
+      (prop) => `${name}.${prop}`,
+    );
+  const full = objects.map((object, n) => ({
+    region: "stage",
+    major: object.kind === "scatter",
+    pattern: null,
+    line: n + 1,
+    ...object,
+    props: props(object),
+  }));
+  const dials = full.flatMap(({ name, props: names }) =>
+    names.map((dial) => {
+      const value = dial.endsWith(".opacity") ? 1 : 0;
+      return { name: dial, value, low: 0, high: 1, by: null, live: false, owner: name };
+    }),
+  );
+  const before = Object.fromEntries(dials.map(({ name, value }) => [name, value]));
+  const after = { ...before, ...Object.fromEntries(full.map(({ name }) => [`${name}.drawn`, 1])) };
+  const stages = full.map(({ name, kind }) => [
+    {
+      verb: kind === "label" ? "write" : "draw",
+      family: "enter",
+      targets: [name],
+      moves: [{ dial: `${name}.drawn`, to: 1 }],
+      flourish: false,
+      fit: "theme",
+      duration_s: 0.9,
+      ease: "enter",
+      steps: 1,
+      line: full.length + 1,
+    },
+  ]);
+  return {
+    format: "motion/1",
+    board: "full",
+    regions: ["stage"],
+    keep: [],
+    dials,
+    objects: full,
+    steps: [{ n: 1, stages }],
+    snapshots: [before, after],
+    experimental: false,
+    custom: [],
+  };
+}
+
+function inkedBox(records) {
+  const points = [];
+  for (const { x, y, scale, d } of records) {
+    let at = [0, 0];
+    for (const [, command, args] of d.matchAll(/([MLHV])([^MLHVZ]*)/g)) {
+      const [a, b] = args.trim().split(/[\s,]+/).map(Number);
+      if (command === "H") at = [a, at[1]];
+      else if (command === "V") at = [at[0], a];
+      else at = [a, b];
+      points.push([x + scale * at[0], y + scale * at[1]]);
+    }
+  }
+  const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  return { x: left, y: top, w: Math.max(...xs) - left, h: Math.max(...ys) - top };
+}
+
+// The axes under the line are measured taller than 2:1, which narrows the stack's one width and so
+// the line's box.
+test("a label pinned on a number line keeps clear of its numbers", () => {
+  const span = (low, high) => ({ kind: "span", low, high });
+  const text = (value) => ({ kind: "text", text: value });
+  const ref = (name) => ({ kind: "ref", name, index: null });
+  const measure = (object, ctx) => ({ ...BLOCKS.axes.measure(object, ctx), aspect: 0.2 });
+  for (const [x, words] of [
+    [span(0, 1), "fair coin at 0.5"],
+    [span(-2, 2), "above average"],
+  ]) {
+    const scene = drawnScene([
+      { name: "nl", kind: "number_line", settings: { x } },
+      { name: "pin", kind: "label", settings: { value: text(words), on: ref("nl") } },
+      { name: "ax", kind: "axes", settings: { x, y: span(0, 3), below: ref("nl") } },
+    ]);
+    const surface = recordingSurface();
+    const clock = manualClock(FRAME);
+    const runtime = createRuntime({
+      surface,
+      clock,
+      typeset: fixedTypeset(),
+      theme: THEME,
+      labels: createLabelSolver({ theme: THEME }),
+      blocks: { ...BLOCKS, axes: { ...BLOCKS.axes, measure } },
+    });
+    load(runtime, scene, "pinned");
+    const report = runtime.show(1).report;
+    clock.advance(FRAME);
+    const numbers = new Map();
+    for (const [id, record] of surface.records) {
+      const [owner, part, n] = id.split(":");
+      if (owner === "nl" && part === "number") numbers.set(n, [...(numbers.get(n) ?? []), record]);
+    }
+    assert.ok(numbers.size >= 2, `${words}: ${numbers.size}`);
+    const pinned = report.labels.find((label) => label.text === words);
+    for (const [n, records] of numbers) {
+      const number = inkedBox(records);
+      const where = `"${words}" on number ${n}: ${JSON.stringify(number)}`;
+      assert.ok(!overlaps(pinned.box, number), where);
+    }
+  }
+});

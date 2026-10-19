@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { BLOCKS } from "../../client/motion/blocks.mjs";
 import { easer } from "../../client/motion/ease.mjs";
 import { frameLayout, SCALE_MAX } from "../../client/motion/camera.mjs";
+import { createGlyphCache } from "../../client/motion/glyphs.mjs";
 import { layoutScene, legibility, mixLayout, placeDrawings } from "../../client/motion/layout.mjs";
 import { layoutReport } from "../../client/motion/report.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
@@ -726,7 +727,8 @@ function span(low, high) {
 function stacked(objects, reach = undefined) {
   const measure = (object) => {
     if (object.kind === "math") return structuredClone(SIZES.math);
-    const size = BLOCKS[object.kind].measure(object, { theme: THEME });
+    const ctx = { theme: THEME, glyphs: createGlyphCache(fixedTypeset()) };
+    const size = BLOCKS[object.kind].measure(object, ctx);
     return object.kind === "bars" && reach !== undefined ? { ...size, reach } : size;
   };
   const scene = { board: "side", objects };
