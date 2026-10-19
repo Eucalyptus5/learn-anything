@@ -803,7 +803,8 @@ def drafted(text: str, cards: Catalogue = DRAFTS) -> list[tuple[str, str]]:
 
 def test_vector_stays_within_the_work_caps() -> None:
     def text(tip: list[str]) -> str:
-        return f"ax = axes x -3..3 y -2..2\nv = vector on ax to ({', '.join(tip)})\nstep 1: draw v"
+        pair = ", ".join(tip)
+        return f"ax = axes x -3..3 y -2..2\nv = vector on ax to ({pair})\nstep 1: draw ax; draw v"
 
     assert drafted(text(["3", "2"])) == []
     two = [("setting_type", "to takes two numbers such as (3, 1)")]
@@ -811,6 +812,120 @@ def test_vector_stays_within_the_work_caps() -> None:
     assert drafted(text(["9"] * THEME.caps.list_length)) == two
     past = drafted(text(["9"] * (THEME.caps.list_length + 1)))
     assert [code for code, _ in past] == ["over_cap"]
+
+
+VECTORS = [
+    (
+        'ax = axes x -1..4 y -1..4\na = vector on ax to (3, 1) label "first column" color primary\n'
+        'b = vector on ax to (1, 2) label "second column"\n'
+        "step 1: draw ax\nstep 2: draw a\nstep 3: draw b then highlight a"
+    ),
+    (
+        'ax = axes x -3..3 y -2..2\np = point on ax at "(-3, -2)" label "start"\n'
+        'v = vector on ax from (-3, -2) to (3, 2) label "v"\n'
+        "step 1: draw ax; pop p; draw v then highlight v"
+    ),
+    (
+        'ax = axes x -3..3 y -2..2\np = point on ax at "(3, 2)" label "start"\n'
+        'v = vector on ax from (3, 2) to (-3, -2) label "v"\nstep 1: draw ax; pop p; draw v'
+    ),
+    (
+        'ax = axes x -1..4 y -1..4\na = vector on ax to (2, 1) label "a"\n'
+        'b = vector on ax from (2, 1) to (3, 3) label "b"\n'
+        's = vector on ax to (3, 3) label "a + b" color highlight\n'
+        "step 1: draw ax; draw a\nstep 2: draw b\nstep 3: draw s then highlight s"
+    ),
+    (
+        'ax = axes x -2..2 y -1..4\nf = plot "x^2" on ax\np = point on f at 1.5\n'
+        'move = vector on ax from (1.5, 2.25) to (0.5, 2.25) label "step" color accent\n'
+        "step 1: draw ax; draw f\nstep 2: pop p\nstep 3: draw move then highlight move"
+    ),
+    (
+        "board side\nax = axes x -3..3 y -3..3 in stage\n"
+        'B = matrix_grid items [[-1, 0], [0, 1]] label "B" in side\n'
+        'v = vector on ax to (0, 2) label "v = B v" color primary\n'
+        'w = vector on ax to (2, 0) label "w" color primary\n'
+        'bw = vector on ax to (-2, 0) label "B w" color accent\n'
+        "step 1: draw ax; draw B\nstep 2: draw v\nstep 3: draw w then draw bw"
+    ),
+]
+
+
+@pytest.mark.parametrize("text", VECTORS)
+def test_a_vector_scene_passes_with_no_warning(text: str) -> None:
+    assert compiled(text, CATALOGUE)[1] == []
+
+
+def test_a_vector_tail_starts_at_the_origin_another_tip_or_something_its_axes_hold() -> None:
+    loose = (
+        "board side\nax = axes x 0..4 y 0..4 in stage\n"
+        'a1 = array items [1, 7, 5] label "file 1" in side\n'
+        'v1 = vector on ax from (1, 3) to (1, 1) label "sequential merge"\n'
+        "step 1: draw ax; draw a1\nstep 2: draw v1"
+    )
+    message = (
+        "v1's tail (1, 3) is neither the origin nor another vector's tip, and ax holds nothing "
+        "else for it to start from; put a point there, or point at an object with callout"
+    )
+    assert drafted(loose) == [("loose_tail", message)]
+    held = loose.replace("in side\n", 'in side\np = point on ax at "(1, 3)"\n')
+    assert drafted(held) == []
+    other = loose.replace("in side\n", "in side\nbx = axes x 0..4 y 0..4 in stage\n")
+    assert drafted(other.replace("\nv1", "\nu = vector on bx to (1, 3)\nv1")) == drafted(loose)
+    assert drafted(loose.replace("\nv1", "\nu = vector on ax to (1, 3)\nv1")) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "step"),
+    [
+        (
+            (
+                'ax = axes x -1..4 y -1..4\ncat = prose "CAT"\n'
+                'arr = vector on ax from (1, 1) to (1, 0) label "substitute"\n'
+                "step 1: write cat\nstep 2: draw arr"
+            ),
+            2,
+        ),
+        (
+            "ax = axes x -3..3 y -2..2\nv = vector on ax to (1, 1)\nstep 1: draw v\nstep 2: draw ax",
+            1,
+        ),
+    ],
+)
+def test_a_vector_is_drawn_no_earlier_than_its_axes(text: str, step: int) -> None:
+    name = "v" if "\nv =" in text else "arr"
+    message = (
+        f"{name} is drawn in step {step} before ax, the axes it sits on, is drawn; "
+        "draw ax in that step or earlier"
+    )
+    assert ("drawn_early", message) in drafted(text)
+
+
+def test_a_vector_and_its_axes_drawn_in_one_step_pass_in_either_order() -> None:
+    head = "ax = axes x -3..3 y -2..2\nv = vector on ax to (1, 1)\n"
+    assert drafted(f"{head}step 1: draw ax; draw v") == []
+    assert drafted(f"{head}step 1: draw v; draw ax") == []
+    assert drafted(f"{head}step 1: draw v then draw ax") == []
+    assert drafted(f"keep ax from previous\n{head}step 1: draw v") == []
+
+
+def test_two_vectors_on_one_spot_warn_and_still_admit() -> None:
+    text = (
+        'ax = axes x -3..3 y -3..3\nv = vector on ax to (0, 2) label "v"\n'
+        'bv = vector on ax to (0, 2) label "B v" color accent\n'
+        "step 1: draw ax\nstep 2: draw v; draw bv"
+    )
+    scene, problems = compiled(text, CATALOGUE)
+    assert scene is not None, problems
+    message = (
+        "bv has the same tail and tip as v, so one arrow hides the other; draw it once with one "
+        "label, such as 'v = B v'"
+    )
+    assert [(p.severity, p.code, p.message) for p in problems] == [
+        ("warning", "same_arrow", message)
+    ]
+    stacked = text.replace('on ax to (0, 2) label "B', 'on ax from (0, 2) to (0, 0.5) label "B')
+    assert compiled(stacked, CATALOGUE)[1] == []
 
 
 @pytest.mark.parametrize("text", GROWN["point_on"].examples)
@@ -1359,7 +1474,7 @@ def test_a_projection_foot_lies_inside_the_axes_at_every_probed_dial_level() -> 
 
 def test_a_dropped_vector_shadow_starts_inside_the_axes() -> None:
     axes = "ax = axes x -1..4 y -1..3"
-    a = "a = vector on ax to (2, 1)\n"
+    a = 'p = point on ax at "(0, 1)"\na = vector on ax to (2, 1)\n'
     assert drafted(dropped("of b on a", f"{a}b = vector on ax from (0, 1) to (1, 2)\n", axes)) == []
     assert drafted(
         dropped("of b on a", f"{a}b = vector on ax from (-1, -1) to (1, 2)\n", axes)

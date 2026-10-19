@@ -1397,6 +1397,36 @@ def _dropped(
     return fits
 
 
+def _arrows(known: _Known) -> list[Problem]:
+    vectors = [o for o in known.objects.values() if o.kind == "vector"]
+    example = _example(known, "vector") if vectors else ""
+    problems = []
+    for at, vector in enumerate(vectors):
+        axes = vector.settings["on"].name
+        line, column = known.places[vector.name]
+        tail, tip = _ends(vector)
+        others = [o for o in vectors if o is not vector and o.settings["on"].name == axes]
+        held = any(
+            axes in _anchors(o) and o.kind not in ("vector", "label")
+            for o in known.objects.values()
+        )
+        if tail != [0.0, 0.0] and not held and all(_ends(o)[1] != tail for o in others):
+            message = (
+                f"{vector.name}'s tail {_shown(*tail)} is neither the origin nor another vector's "
+                f"tip, and {axes} holds nothing else for it to start from; put a point there, or "
+                "point at an object with callout"
+            )
+            problems.append(_problem("loose_tail", line, column, message, example))
+        same = next((o for o in vectors[:at] if o in others and _ends(o) == [tail, tip]), None)
+        if same is not None:
+            message = (
+                f"{vector.name} has the same tail and tip as {same.name}, so one arrow hides the "
+                "other; draw it once with one label, such as 'v = B v'"
+            )
+            problems.append(_problem("same_arrow", line, column, message, example, "warning"))
+    return problems
+
+
 def _bounds(known: _Known) -> list[Problem]:
     caps = known.theme.caps
     problems = []
@@ -1835,6 +1865,31 @@ def _steps(
     return [SceneStep(n=n, stages=stages) for n, stages in built], snapshots, []
 
 
+def _drawn_early(lines: list[StepLine], known: _Known, kept: list[str]) -> list[Problem]:
+    first: dict[str, tuple[int, Motion]] = {}
+    for step in lines:
+        for stage in step.stages:
+            for motion in stage:
+                if known.catalogue.motions[motion.verb].family == "enter":
+                    for target in motion.targets:
+                        first.setdefault(target.name, (step.n, motion))
+    problems = []
+    for name, (n, motion) in first.items():
+        vector = known.objects.get(name)
+        if vector is None or vector.kind != "vector":
+            continue
+        axes = vector.settings["on"].name
+        if axes in kept or first.get(axes, (n + 1, motion))[0] <= n:
+            continue
+        message = (
+            f"{name} is drawn in step {n} before {axes}, the axes it sits on, is drawn; "
+            f"draw {axes} in that step or earlier"
+        )
+        example = _example(known, "vector")
+        problems.append(_problem("drawn_early", motion.line, motion.column, message, example))
+    return problems
+
+
 def _prepared(
     declaration: Declaration, scope: Scope | None, known: _Known
 ) -> tuple[SceneObject | None, list[Dial]] | list[Problem]:
@@ -1920,10 +1975,12 @@ def compile_draft(
             known.objects[scene_object.name] = scene_object
         known.dials.update((dial.name, dial) for dial in dials)
     if not problems:
-        problems += _bounds(known)
+        problems += _bounds(known) + _arrows(known)
     steps, snapshots, missteps = _steps(expanded.steps, known)
     problems += missteps
     keep = script.keep.names if script.keep else []
+    if not missteps:
+        problems += _drawn_early(expanded.steps, known, keep)
     for name in keep:
         if known.kinds.get(name) in (None, "dial"):
             message = f"{name} is not an object this script declares; keep names its objects"

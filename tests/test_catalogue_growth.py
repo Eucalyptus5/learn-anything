@@ -49,8 +49,8 @@ GROWN: dict[str, Grown] = {
         role="block",
         examples=(
             'ax = axes x -1..4 y -1..4\na = vector on ax to (3, 1) label "first column" color primary\nb = vector on ax to (1, 2) label "second column"\nstep 1: draw ax\nstep 2: draw a\nstep 3: draw b then highlight a',
-            'ax = axes x -3..3 y -2..2\nv = vector on ax from (-3, -2) to (3, 2) label "v"\nstep 1: draw ax; draw v then highlight v',
-            'ax = axes x -3..3 y -2..2\nv = vector on ax from (3, 2) to (-3, -2) label "v"\nstep 1: draw ax; draw v',
+            'ax = axes x -3..3 y -2..2\np = point on ax at "(-3, -2)" label "start"\nv = vector on ax from (-3, -2) to (3, 2) label "v"\nstep 1: draw ax; pop p; draw v then highlight v',
+            'ax = axes x -3..3 y -2..2\np = point on ax at "(3, 2)" label "start"\nv = vector on ax from (3, 2) to (-3, -2) label "v"\nstep 1: draw ax; pop p; draw v',
         ),
         broken=(
             (
