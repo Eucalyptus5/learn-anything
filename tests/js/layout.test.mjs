@@ -449,7 +449,7 @@ test("a region whose blocks hold no text reports no smallest text", () => {
   assert.equal(report.smallest_text, null);
   assert.equal(report.failed, null);
   assert.deepEqual(legibility([], THEME), { smallest_text: null, failed: null });
-  const empty = { objects: [], regions: [], scales: {}, smallest_text: null, failed: null };
+  const empty = { objects: [], regions: [], smallest_text: null, failed: null };
   assert.equal(mixLayout(empty, { ...empty, smallest_text: 30 }, 0.5).smallest_text, 30);
 });
 
@@ -797,6 +797,7 @@ test("a split that keeps every below inside one column wins", () => {
 function wrapped(objects, extra = {}, math = { w: 200, h: 100, texts: [30] }) {
   const measure = (object) => {
     if (object.kind === "math") return structuredClone(math);
+    if (object.kind === "flow") return { w: REACH, h: 0, texts: [] };
     return { ...BLOCKS[object.kind].measure(object, { theme: THEME }), ...extra[object.name] };
   };
   const scene = { board: "side", objects };
@@ -870,4 +871,27 @@ test("align keeps its meaning inside a column", () => {
   close(m1.box.x + m1.box.w / 2, a1.box.x + a1.box.w / 2, 1e-9);
   close(m2.box.x + m2.box.w / 2, a2.box.x + a2.box.w / 2, 1e-9);
   close(m2.box.y, a2.box.y + a2.box.h + GAP, 1e-9);
+});
+
+test("an arrow into column two starts clear of column one", () => {
+  const bars = (name, below) => placing(name, "bars", { below: ref(below) });
+  const laid = wrapped([
+    axesPair("a1", null),
+    bars("b1", "a1"),
+    axesPair("a2", "b1"),
+    bars("b2", "a2"),
+    placing("f", "flow", { into: ref("a2") }),
+  ]);
+  assert.equal(laid.a2.box.y, laid.a1.box.y, JSON.stringify(laid));
+  const one = ["a1", "b1"].map((name) => reaching(laid[name]));
+  const arrow = laid.f.box;
+  const edge = Math.max(...one.map((box) => box.x + box.w));
+  assert.ok(arrow.x >= edge + 2 * GAP - 1e-9, JSON.stringify([one, arrow]));
+  const y = arrow.y + arrow.h / 2;
+  for (const x of [arrow.x, arrow.x + arrow.w]) {
+    for (const box of one) {
+      const within = x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h;
+      assert.ok(!within, JSON.stringify([x, y, box]));
+    }
+  }
 });

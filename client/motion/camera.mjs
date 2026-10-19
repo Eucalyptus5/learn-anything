@@ -20,9 +20,8 @@ function mix(a, b, t) {
   return a + (b - a) * t;
 }
 
-// Scaling about the content's centre keeps layout's centred content centred, and clamping only the
-// bare content keeps a ceiling-1 frame still for any content layout already fitted; the padding
-// decides only whether to scale.
+// Scaling about the content's centre keeps layout's centred content centred. The padding decides
+// only the scale, so the clamp keeps the bare content, not its padding, inside the region.
 function automatic(region, active, pad, ceiling) {
   if (active.length === 0) return STILL;
   const content = union(active);

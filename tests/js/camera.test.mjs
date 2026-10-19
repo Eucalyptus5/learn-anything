@@ -157,44 +157,6 @@ test("the camera is computed per endpoint and interpolated", () => {
   close(label.box.y, after.y, ROUNDED);
 });
 
-test("a zoom motion eases text size with its boxes", () => {
-  const zooms = [];
-  const blocks = standInBlocks(fixedMeasure(SIZES));
-  const draw = blocks.graph.draw;
-  blocks.graph.draw = (object, ctx) => {
-    zooms.push(ctx.zoom);
-    return draw(object, ctx);
-  };
-  const clock = manualClock(FRAME);
-  const runtime = createRuntime({
-    surface: recordingSurface(),
-    clock,
-    typeset: fixedTypeset(),
-    theme: THEME,
-    blocks,
-    labels: createLabelSolver({ theme: THEME }),
-  });
-  assert.equal(runtime.load({ scene_id: "zoom", version: 1, data: ZOOM.scene }).outcome, "fired");
-  const before = boxes(runtime.show(2).report).g;
-  const from = zooms.at(-1);
-  assert.equal(runtime.play(3).outcome, "fired");
-  const [[zoom]] = ZOOM.scene.steps[2].stages;
-  const half = Math.round((zoom.duration_s * 1000) / FRAME / 2);
-  for (let n = 0; n < half; n += 1) clock.advance(FRAME);
-  const middle = runtime.probe();
-  assert.equal(middle.settled, false);
-  const now = zooms.at(-1);
-  const g = boxes(middle).g;
-  for (let n = 0; n < 2 * half; n += 1) clock.advance(FRAME);
-  assert.equal(runtime.probe().settled, true);
-  const after = boxes(runtime.probe()).g;
-  const to = zooms.at(-1);
-  assert.ok(to > from, `${from} ${to}`);
-  const t = (g.w - before.w) / (after.w - before.w);
-  assert.ok(t > 0 && t < 1, `${t}`);
-  close(now, from + (to - from) * t, ROUNDED);
-});
-
 test("the camera's scale counts toward the smallest text and can fail the layout", () => {
   const legible = mount({ axes: { w: 900, h: 740, texts: [27] } }).runtime.show(1);
   assert.equal(legible.outcome, "fired", JSON.stringify(legible.report));

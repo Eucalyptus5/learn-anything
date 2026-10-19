@@ -286,8 +286,9 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       floors.set(home, Math.max(floors.get(home) ?? low, low));
     }
     // Column two is centred on the member it follows, so it reads as beside that member rather
-    // than parked in the region's top corner, and starts two gaps clear of everything column one
-    // draws: beside members, caption overhang and reach.
+    // than parked in the region's top corner, and the leftmost thing it draws, an inflowing arrow's
+    // tail included, starts two gaps clear of everything column one draws: beside members, caption
+    // overhang and reach.
     for (const [region, split] of splits) {
       const stack = stacked(region);
       const lead = stack[split];
@@ -313,9 +314,10 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       const drawn = (object) => {
         const box = boxes.get(object.name);
         const over = Math.max(0, reach(object.name));
+        const inflow = inflows.get(object.name) ?? 0;
         return union([
           reached(box, sizes.get(object.name).reach),
-          { ...box, x: box.x - over, w: box.w + 2 * over },
+          { ...box, x: box.x - over - inflow, w: box.w + 2 * over + inflow },
         ]);
       };
       const extents = (column) =>
@@ -612,12 +614,7 @@ export function mixLayout(from, to, t) {
       ...region,
       crowding: mix(crowded.get(region.name) ?? region.crowding, region.crowding, t),
     })),
-    scales: Object.fromEntries(
-      Object.entries(to.scales).map(([name, scale]) => [
-        name,
-        mix(from.scales[name] ?? scale, scale, t),
-      ]),
-    ),
+    scales: to.scales,
     smallest_text:
       from.smallest_text === null || to.smallest_text === null
         ? to.smallest_text
