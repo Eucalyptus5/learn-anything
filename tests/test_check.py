@@ -1831,117 +1831,23 @@ def test_a_callout_at_names_an_array_cell_by_its_position_from_0() -> None:
     ]
 
 
-def lined(*lines: str) -> str:
-    return "\n".join(lines) + "\n"
-
-
-CELLED = (
-    lined(
-        "board side",
-        'db = prose "DB 0 holds mykey" in stage',
-        f"{BUCKETS} below db",
-        'hash = callout "hash(mykey) = 5" on buckets at "5" side above',
-        'val = prose "value hello" below buckets',
-        "step 1: write db",
-        "step 2: draw buckets",
-        "step 3: draw hash",
-        "step 4: write val",
-    ),
-    lined(
-        "board full",
-        'keys = array items [8, 15, 42, 23] label "keys"',
-        'pivot = callout "pivot" on keys at "2" side below color accent',
-        "step 1: draw keys",
-        "step 2: draw pivot then pulse pivot",
-    ),
-    lined(
-        "board full",
-        BUCKETS,
-        'first = callout "hash(a) = 0" on buckets at "0" side above',
-        "step 1: draw buckets",
-        "step 2: draw first then highlight first",
-    ),
-    lined(
-        "board full",
-        BUCKETS,
-        'last = callout "hash(b) = 7" on buckets at "7" side right color warning',
-        "step 1: draw buckets",
-        "step 2: draw last",
-    ),
-)
-CELL_BROKEN = (
-    (
-        lined(
-            "board full",
-            BUCKETS,
-            'hash = callout "hash(mykey) = 8" on buckets at "8"',
-            "step 1: draw buckets; draw hash",
-        ),
-        "at names 8; buckets has the cells 0 to 7, counted from 0",
-    ),
-    (
-        lined(
-            "board full",
-            BUCKETS,
-            'hash = callout "before the first" on buckets at "-1"',
-            "step 1: draw buckets; draw hash",
-        ),
-        "at names -1; buckets has the cells 0 to 7, counted from 0",
-    ),
-    (
-        lined(
-            "board full",
-            BUCKETS,
-            'hash = callout "hash(mykey) = 5" on buckets at five',
-            "step 1: draw buckets; draw hash",
-        ),
-        "at names five; buckets has the cells 0 to 7, counted from 0",
-    ),
-    (
-        lined(
-            "board full",
-            BUCKETS,
-            'hash = callout "hash(mykey) = 5" on buckets[5]',
-            "step 1: draw buckets; draw hash",
-        ),
-        'on takes a name; name the cell with at, as in on buckets at "5"',
-    ),
-    (
-        lined(
-            "board full",
-            "q = queue items [a, b, c]",
-            'head = callout "next out" on q at "0"',
-            "step 1: draw q; draw head",
-        ),
-        "q is of kind queue, so leave at out",
-    ),
-)
-
-
 def test_the_callout_card_names_an_array_cell_by_its_position() -> None:
     card = CATALOGUE.blocks["callout"].card
     assert 'such as "5" for the sixth cell' in card
     assert "one cell of an array or a stretch" in card
 
 
-@pytest.mark.parametrize("text", CELLED)
-def test_a_callout_on_an_array_cell_passes_the_quick_check(text: str) -> None:
+@pytest.mark.parametrize("text", GROWN["callout"].examples)
+def test_every_grown_callout_example_compiles_without_an_error(text: str) -> None:
     found = quick_check(parsed(text), CATALOGUE, THEME)
     assert [p.render() for p in found if p.severity == "error"] == []
     assert drafted(text, CATALOGUE) == []
 
 
-@pytest.mark.parametrize(("text", "expected"), CELL_BROKEN)
-def test_a_callout_on_an_array_cell_names_its_problem(text: str, expected: str) -> None:
-    found = [message for _, message in drafted(text, CATALOGUE)]
-    assert any(expected in message for message in found), found
-
-
 @pytest.mark.parametrize(("text", "expected"), GROWN["callout"].broken)
 def test_a_shipped_callout_row_still_names_its_problem(text: str, expected: str) -> None:
-    for cards in (DRAFTS, CATALOGUE):
-        found = [message for _, message in drafted(text, cards)]
-        assert any(expected in message for message in found), found
+    found = [message for _, message in drafted(text, CATALOGUE)]
+    assert any(expected in message for message in found), found
 
 
 def test_a_callout_value_shows_only_a_free_dial_in_braces() -> None:

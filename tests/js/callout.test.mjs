@@ -186,6 +186,7 @@ test("a note on a bar's left sits in the room kept left of its bars", () => {
     settings.on.name = "scores";
     settings.at = { column: 1, kind: "text", line: 4, text: "cat" };
     settings.side.name = "left";
+    settings.value.text = "lower score";
   });
   const report = playedTo(scene.steps.length, scene);
   const note = framed(report.surface, NAME);
