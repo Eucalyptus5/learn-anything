@@ -1578,6 +1578,18 @@ def test_a_contour_plot_that_breaks_inside_its_axes_warns_as_a_plot_does() -> No
     ]
 
 
+def test_a_contour_plot_reads_its_iterates_at_each_dial_setting() -> None:
+    halves = 'xs = iterate from 1 next "x / 2" count 3\n'
+    assert drafted(contoured("x^2 + y^2 + xs[2]", "[1, 8]", halves)) == []
+    assert drafted(contoured("x^2 + y^2 + xs[2]", "[9]", halves)) == [
+        ("outside", "c's level 9 never appears on ax, where it runs 0.25..8.25")
+    ]
+    counted = 'k = dial 2 range 1..3 by 1\nxs = iterate from 2 next "x + 1" count k\n'
+    assert drafted(contoured("x + y + xs[k - 1]", "[6.5]", counted)) == [
+        ("outside", "c's level 6.5 never appears on ax, where it runs -2..6, at k = 1")
+    ]
+
+
 def test_only_a_contour_plot_label_reads_its_level() -> None:
     labelled = contoured("4 - x^2 - y^2", '[3, 1] label "f = {level}"')
     scene, problems = compiled(labelled, DRAFTS)

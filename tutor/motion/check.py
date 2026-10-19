@@ -1413,6 +1413,11 @@ def _surface(
     for dial, at in settings:
         where = f" at {dial} = {at:g}" if dial else ""
         env = _turned(base, dial, at)
+        # The iterates were probed at these settings already, and each sample point gets what they
+        # leave of one budget, as if it ran them itself.
+        budget = Budget(caps.work)
+        for inner in sequences:
+            env[inner] = _sequence(known.objects[inner], env, budget)
         heights = []
         first: tuple[str, float, float] | None = None
         for j in range(side):
@@ -1421,11 +1426,9 @@ def _surface(
                     x.low + (x.high - x.low) * i / (side - 1),
                     y.low + (y.high - y.low) * j / (side - 1),
                 )
-                budget = Budget(caps.work)
+                scope = {**env, "x": point[0], "y": point[1]}
                 try:
-                    for inner in sequences:
-                        env[inner] = _sequence(known.objects[inner], env, budget)
-                    value = evaluate(tree, {**env, "x": point[0], "y": point[1]}, budget)
+                    value = evaluate(tree, scope, Budget(caps.work - budget.spent))
                 except EvalError as error:
                     first = first or (error.kind, *point)
                     continue

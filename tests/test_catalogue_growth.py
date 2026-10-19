@@ -1664,7 +1664,7 @@ GROWN: dict[str, Grown] = {
     "contour_plot": Grown(
         role="block",
         examples=(
-            'ax = axes x -2..2 y -2..2 label "map of f(x, y)"\nhill = contour_plot "4 - x^2 - y^2" on ax level [3, 2, 1] label "f = 3, 2, 1" color muted\np = point on ax at "(1, 1)" label "(1, 1)"\neast = vector on ax from (1, 1) to (2, 1) label "u = (1, 0) east"\nnorth = vector on ax from (1, 1) to (1, 2) label "u = (0, 1) north"\nstep 1: draw ax; draw hill\nstep 2: pop p\nstep 3: draw east\nstep 4: draw north',
+            'ax = axes x -2..2 y -2..2\nhill = contour_plot "4 - x^2 - y^2" on ax level [3, 2, 1] label "f = {level}" color muted\np = point on ax at "(1, 1)"\neast = vector on ax from (1, 1) to (2, 1) label "u = (1, 0) east"\nnorth = vector on ax from (1, 1) to (1, 2) label "u = (0, 1) north"\nstep 1: draw ax; draw hill\nstep 2: pop p\nstep 3: draw east\nstep 4: draw north',
             'ax = axes x -2..2 y -2..2\nhill = contour_plot "4 - x^2 - y^2" on ax level [2] label "one height"\nstep 1: draw ax; draw hill',
             'ax = axes x -2..2 y -2..2 label "six heights"\nhill = contour_plot "4 - x^2 - y^2" on ax level [3.9, 3, 2, 0, -2, -3.5] color primary\nstep 1: draw ax\nstep 2: draw hill then highlight hill',
             'ax = axes x -2..2 y -2..2 label "a bowl stretched by a"\na = dial 1 range 1..4 by 1\nbowl = contour_plot "x^2 + a*y^2" on ax level [1, 2, 3]\nstep 1: draw ax; draw bowl\nstep 2: turn a to 4',

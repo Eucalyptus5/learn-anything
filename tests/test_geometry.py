@@ -658,6 +658,31 @@ def test_a_contour_plots_level_lines_are_its_lines_and_leave_its_box_unread() ->
     ]
 
 
+def test_a_contour_plots_height_on_a_point_is_a_label_on_that_block() -> None:
+    text = (
+        'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [3, 2] '
+        'label "f = {level}"\np = point on ax at "(1, 1)"\nstep 1: draw ax; draw c; pop p'
+    )
+    frame = {"ax": AxesFrame(origin=(800, 450), scale=(100, 100))}
+    ring = [
+        (800 + 100 * math.cos(t / 8 * math.pi), 450 - 100 * math.sin(t / 8 * math.pi))
+        for t in range(17)
+    ]
+    positions = Positions(axes=frame, points={"p": (900, 350)}, segments={}, curves={"c.0": ring})
+    square = box(600, 250, 400, 400)
+    dot = ("point", "stage", box(890, 340, 20, 20))
+    shown = {"ax": ("axes", "stage", square), "c": ("contour_plot", "stage", square), "p": dot}
+    scene = scene_of(text, DRAFTS)
+    heights = [
+        label("c", "f = 3", box(770, 320, 60, 20)),
+        label("c", "f = 2", box(880, 330, 60, 20)),
+    ]
+    sample = report(1, shown, labels=heights, positions=positions)
+    assert [(p.code, p.message) for p in label_block_problems(scene, [sample])] == [
+        ("label_on_block", 'the label "f = 2" of c sits on p at step 1, progress 1.00')
+    ]
+
+
 def test_a_brace_label_reads_through_its_first_point_to_the_axes() -> None:
     scene = scene_of(
         GEO.replace(

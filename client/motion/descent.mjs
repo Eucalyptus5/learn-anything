@@ -1,6 +1,6 @@
 import { DATA } from "./data.mjs";
 import { glyphRecords } from "./glyphs.mjs";
-import { chain, crosses, leaderLine, levelled, PREFERRED_SIDE, rendered } from "./labels.mjs";
+import { chain, crosses, leaderLine, PREFERRED_SIDE, rendered } from "./labels.mjs";
 import { radius } from "./primitives.mjs";
 import { rounded, STRUCTURES } from "./structures.mjs";
 import { SYSTEMS } from "./systems.mjs";
@@ -17,7 +17,6 @@ const WHOLE = { low: 0, high: 1 };
 const FILL = 0.35;
 const FAINT = 0.4;
 const STROKED = 0.5;
-const LEVEL_SPOTS = 16;
 
 function empty(extra = {}) {
   return { records: [], positions: {}, labels: [], dials: {}, ...extra };
@@ -521,87 +520,6 @@ function longest(lines) {
   return lines.reduce((best, line) => (line.length > best.length ? line : best), []);
 }
 
-// The share of a segment that lies inside a box, as the span of t from a to b, or null.
-function covered([a, b], box) {
-  const d = [b[0] - a[0], b[1] - a[1]];
-  let [low, high] = [0, 1];
-  const sides = [
-    [-d[0], a[0] - box.x],
-    [d[0], box.x + box.w - a[0]],
-    [-d[1], a[1] - box.y],
-    [d[1], box.y + box.h - a[1]],
-  ];
-  for (const [p, q] of sides) {
-    if (p === 0 && q < 0) return null;
-    if (p < 0) low = Math.max(low, q / p);
-    if (p > 0) high = Math.min(high, q / p);
-  }
-  return low < high ? [low, high] : null;
-}
-
-function cut(points, box) {
-  const along = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-  const pieces = [[points[0]]];
-  for (let k = 1; k < points.length; k += 1) {
-    const [a, b] = [points[k - 1], points[k]];
-    const span = covered([a, b], box);
-    if (span === null) {
-      pieces.at(-1).push(b);
-      continue;
-    }
-    const [low, high] = span;
-    if (low > 0) pieces.at(-1).push(along(a, b, low));
-    pieces.push(high < 1 ? [along(a, b, high), b] : []);
-  }
-  return pieces.filter((piece) => piece.length >= 2);
-}
-
-// Each height is written on its own longest line, which breaks under it, at the first spot along
-// the line, topmost first, where it stays in its region and clear of the other lines, the earlier
-// heights and the axes' marks; with none clear it keeps the topmost.
-function heights(object, lines, ctx) {
-  const { theme } = ctx;
-  const size = theme.text.body * ctx.zoom;
-  const room = theme.geometry.label_gap;
-  const axes = ctx.positions.marks?.[object.settings.on.name] ?? { lines: [], numerals: [] };
-  const taken = [...axes.lines, ...axes.numerals];
-  const bound = ctx.areas.get(object.region);
-  const records = [];
-  const boxes = [];
-  for (const [n, level] of object.settings.level.items.entries()) {
-    const line = longest(lines[n]);
-    if (line.length < 2) {
-      boxes.push(null);
-      continue;
-    }
-    const computed = { [`${object.name}.level`]: level.value };
-    const text = rendered(object.settings.label, computed, ctx.ends ?? ctx.values);
-    const result = ctx.glyphs.get({ label: text });
-    if (Object.hasOwn(result, "error")) return null;
-    const [w, h] = [(result.width * size) / EM, ((result.height + result.depth) * size) / EM];
-    const others = lines.flat().filter((each) => each !== line).map((each) => resampled(each));
-    const spots = resampled(line, LEVEL_SPOTS).toSorted((a, b) => a[1] - b[1] || a[0] - b[0]);
-    const candidates = spots.map(([x, y]) => ({ x: x - w / 2, y: y - h / 2, w, h }));
-    const clear = (box) => {
-      const grown = { x: box.x - room, y: box.y - room, w: box.w + 2 * room, h: box.h + 2 * room };
-      return (
-        box.x >= bound.x &&
-        box.y >= bound.y &&
-        box.x + box.w <= bound.x + bound.w &&
-        box.y + box.h <= bound.y + bound.h &&
-        ![...taken, ...boxes].some((other) => other !== null && overlaps(grown, other)) &&
-        !others.some((points) =>
-          points.slice(1).some((point, k) => crosses([points[k], point], grown)),
-        )
-      );
-    };
-    const box = candidates.find(clear) ?? candidates[0];
-    boxes.push(box);
-    records.push(...lettering(result, `${object.name}:level:${n}`, box, size, "primary"));
-  }
-  return { records, boxes };
-}
-
 // One stroke per line in the axes frame. dressed() scales each stroke's progress by the drawn dial,
 // so each level's share of the reveal is divided by it here, and the levels draw in listed order.
 const contour_plot = {
@@ -622,32 +540,17 @@ const contour_plot = {
       const line = longest(each);
       if (line.length >= 2) curves[`${object.name}.${n}`] = resampled(line);
     }
-    const label = object.settings.label;
-    const written = label?.kind === "live_text" && label.parts.some(levelled(object.name));
-    const unwritten = { records: [], boxes: lines.map(() => null) };
-    const placed = written ? heights(object, lines, ctx) : unwritten;
-    if (placed === null) return failed(object);
-    const [gap] = ctx.theme.spacing;
-    const breaks = placed.boxes.map((box) =>
-      box === null
-        ? null
-        : { x: box.x - gap, y: box.y - gap, w: box.w + 2 * gap, h: box.h + 2 * gap },
-    );
     const drawn = ctx.values[`${object.name}.drawn`] ?? 1;
     const share = (n) =>
       drawn > 0 ? Math.min(Math.max(drawn * levels.length - n, 0), 1) / drawn : 0;
     const color = role(object, "primary");
     const records = lines.flatMap((each, n) =>
-      each
-        .flatMap((points) => (breaks[n] === null ? [points] : cut(points, breaks[n])))
-        .map((points, k) => ({
-          id: `${object.name}:line:${n}:${k}`,
-          record: { ...stroke(points, "regular", color), progress: share(n) },
-        })),
+      each.map((points, k) => ({
+        id: `${object.name}:line:${n}:${k}`,
+        record: { ...stroke(points, "regular", color), progress: share(n) },
+      })),
     );
-    const numerals = placed.boxes.filter((box) => box !== null);
-    const marks = written ? { marks: { [object.name]: { lines: [], numerals } } } : {};
-    return empty({ records: [...records, ...placed.records], positions: { curves, ...marks } });
+    return empty({ records, positions: { curves } });
   },
 };
 

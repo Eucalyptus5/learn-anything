@@ -153,13 +153,13 @@ export function drawObjects({
 }
 
 // Dressed by hand rather than through dressed(): a highlight copy would reuse the owner's ids.
-function leader(name, subject, box, values) {
+function leader(name, subject, box, values, tag) {
   const drawn = values[`${name}.drawn`] ?? 1;
   const opacity = values[`${name}.opacity`] ?? 1;
   if (drawn <= 0 || opacity <= 0) return [];
   const points = leaderLine(subject, box);
   const record = { kind: "stroke", points, width: "thin", role: "muted", opacity, closed: false };
-  return [{ id: `${name}:leader`, record: { ...record, progress: drawn } }];
+  return [{ id: `${name}:leader${tag}`, record: { ...record, progress: drawn } }];
 }
 
 // An object's own label is found by its owner alone, so a caption that follows a dial (a flow's
@@ -176,27 +176,35 @@ export function drawLabels({ objects, labels, subjects, values, endpoint, kit, b
   for (const object of objects) {
     const marked = object.kind === "label";
     const own = (each) => each.owner === object.name && !marks.has(pair(each.owner, each.text));
-    const label = marked ? solved.get(mark(object)) : labels.find(own);
-    if (label === undefined) continue;
-    const value = { text: label.text };
-    const settings = Object.hasOwn(TITLES, object.kind)
-      ? { value, color: { name: TITLES[object.kind] } }
-      : { value };
-    const drawing = marked
-      ? { ...object, settings: { ...object.settings, value } }
-      : { ...object, kind: "label", settings };
-    const zoom = label.size / kit.theme.text.body;
-    const ctx = { ...kit, zoom, values, env: {}, box: label.box, boxes, objects: new Map() };
-    const drawn = blocks.label.draw(drawing, ctx);
-    if (Object.hasOwn(drawn, "error")) return drawn;
-    const glyphs = marked
-      ? drawn.records
-      : drawn.records.map(({ record }, n) => ({ id: `${object.name}:label:${n}`, record }));
-    if (label.leader) {
-      records.push(...leader(object.name, subjects.get(label.owner), label.box, values));
+    // An owner draws its first label, the one solved at the endpoint, and a contour plot each of
+    // its heights, which carry their lines, under ids of their own.
+    const heights = (label, k) => k === 0 || Object.hasOwn(label, "line");
+    const found = marked ? [solved.get(mark(object))] : labels.filter(own).filter(heights);
+    for (const [k, label] of found.entries()) {
+      if (label === undefined) continue;
+      const tag = k === 0 ? "" : `:${k}`;
+      const value = { text: label.text };
+      const settings = Object.hasOwn(TITLES, object.kind)
+        ? { value, color: { name: TITLES[object.kind] } }
+        : { value };
+      const drawing = marked
+        ? { ...object, settings: { ...object.settings, value } }
+        : { ...object, kind: "label", settings };
+      const zoom = label.size / kit.theme.text.body;
+      const ctx = { ...kit, zoom, values, env: {}, box: label.box, boxes, objects: new Map() };
+      const drawn = blocks.label.draw(drawing, ctx);
+      if (Object.hasOwn(drawn, "error")) return drawn;
+      const glyphs = marked
+        ? drawn.records
+        : drawn.records.map(({ record }, n) => ({ id: `${object.name}:label${tag}:${n}`, record }));
+      if (label.leader) {
+        // A level that a turning dial takes off the board mid-motion leaves its plot the subject.
+        const subject = subjects.get(label.line) ?? subjects.get(label.owner);
+        records.push(...leader(object.name, subject, label.box, values, tag));
+      }
+      records.push(...dressed(object.name, glyphs, values, kit.theme));
+      if (marked) boxes.set(object.name, label.box);
     }
-    records.push(...dressed(object.name, glyphs, values, kit.theme));
-    if (marked) boxes.set(object.name, label.box);
   }
   return { records, boxes };
 }

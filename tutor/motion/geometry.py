@@ -474,8 +474,8 @@ def _labels_on_blocks(
         return []
     objects = {scene_object.name: scene_object for scene_object in scene.objects}
     positions = sample.positions
-    lined = set()
     # A contour plot's curves are named <name>.<n>, one a level, and each marks its plot as lined.
+    lined: set[str] = set()
     if positions is not None:
         lined = {name.partition(".")[0] for name in positions.curves} | set(positions.segments)
     shown = {each.name: each for each in sample.objects if each.visible}

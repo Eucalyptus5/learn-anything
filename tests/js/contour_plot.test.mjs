@@ -13,8 +13,6 @@ function read(path) {
 const THEME = read("../../tutor/motion/theme.json");
 const FIXTURE = read("./fixtures/scenes/contour_plot.json");
 const FRAME = 50;
-const EM = 1000;
-const ADVANCE = 600;
 const SETTLE = 10000;
 const TOLERANCE = THEME.geometry.restore_tolerance;
 const STEPS = FIXTURE.scene.steps.length;
@@ -94,28 +92,30 @@ function overlaps(a, b) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-function glyphsOf(surface, n) {
-  return [...surface.records]
-    .filter(([id]) => id.startsWith(`hill:level:${n}:`))
-    .map(([, record]) => record);
-}
-
-// The stand-in typesetter sets each character ADVANCE wide and one em tall on its baseline.
-function written(surface, n) {
-  const glyphs = glyphsOf(surface, n);
-  if (glyphs.length === 0) return { count: 0, box: null };
-  const [x, bottom] = [Math.min(...glyphs.map((glyph) => glyph.x)), glyphs[0].y];
-  const right = Math.max(...glyphs.map((glyph) => glyph.x + ADVANCE * glyph.scale));
-  const h = EM * glyphs[0].scale;
-  return { count: glyphs.length, box: { x, y: bottom - h, w: right - x, h } };
-}
-
 function crossed(points, box) {
   const inside = ([x, y]) => x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h;
   return points.slice(1).some((point, k) => {
     const middle = [(point[0] + points[k][0]) / 2, (point[1] + points[k][1]) / 2];
     return inside(points[k]) || inside(middle);
   });
+}
+
+function apart(a, b) {
+  return Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w), b.y - (a.y + a.h), a.y - (b.y + b.h));
+}
+
+function heightsOf(report) {
+  return report.labels.filter((label) => label.owner === "hill");
+}
+
+function moved(name, [x, y]) {
+  const at = { kind: "tuple", items: [x, y].map((value) => ({ kind: "num", value })) };
+  const objects = FIXTURE.scene.objects.map((object) =>
+    object.name === name
+      ? { ...object, settings: { ...object.settings, at: { ...object.settings.at, tree: at } } }
+      : object,
+  );
+  return { ...FIXTURE.scene, objects };
 }
 
 test("show of each step restores what playing up to it leaves", () => {
@@ -194,28 +194,41 @@ test("draw strokes the levels in the order they are listed", () => {
   assert.deepEqual([...seen].sort(), [0, 1, 2]);
 });
 
-test("a label that writes {level} puts each height on its own line, and show restores it", () => {
+test("a label that writes {level} lists each height as a label of its plot, clear of every line", () => {
   const report = playedTo(STEPS);
-  const shown = shownAt(STEPS);
+  const heights = heightsOf(report);
   assert.deepEqual(
-    report.labels.filter((label) => label.owner === "hill"),
-    [],
+    heights.map((label) => label.text),
+    LEVELS.hill.map((level) => `f = ${level}`),
   );
-  const frame = report.positions.axes.ax;
-  const boxes = [];
-  for (const [k, level] of LEVELS.hill.entries()) {
-    within(glyphsOf(shown.surface, k), glyphsOf(report.surface, k), `the height of level ${k}`);
-    const { count, box } = written(report.surface, k);
-    assert.equal(count, `f=${level}`.length, `the height of level ${k}`);
-    const [cx, cy] = units(frame, [box.x + box.w / 2, box.y + box.h / 2]);
-    within(Math.hypot(cx, cy), RADII.hill[k], `the height of level ${k} centres on its line`);
+  for (const [k, { box }] of heights.entries()) {
     for (const [id, record] of report.surface.records) {
       if (!id.startsWith("hill:line:")) continue;
       assert.ok(!crossed(record.points, box), `${id} runs through the height of level ${k}`);
     }
-    for (const other of boxes) assert.ok(!overlaps(box, other), `level ${k} overlaps a height`);
-    boxes.push(box);
+    for (const other of heights.slice(k + 1)) {
+      assert.ok(apart(box, other.box) >= THEME.geometry.label_gap - 1e-3, `level ${k} crowds`);
+    }
   }
+  const glyphs = [...report.surface.records.keys()].filter((id) => id.startsWith("hill:label:"));
+  const inked = heights.reduce((sum, label) => sum + label.text.replaceAll(" ", "").length, 0);
+  assert.equal(glyphs.length, inked, "every height is drawn, not only the first");
   const plain = playedTo(STEPS, relabelled(CAPTION));
-  assert.equal(written(plain.surface, 0).count, 0);
+  assert.deepEqual(
+    heightsOf(plain).map((label) => label.text),
+    [CAPTION.text],
+  );
+});
+
+test("a height whose spot a point covers moves clear of the point", () => {
+  const before = playedTo(STEPS);
+  const frame = before.positions.axes.ax;
+  const [{ text, box }] = heightsOf(before);
+  const spot = units(frame, [box.x + box.w / 2, box.y + box.h / 2]);
+  const after = playedTo(STEPS, moved("p", spot));
+  const dot = after.objects.find((object) => object.name === "p").box;
+  within(units(frame, [dot.x + dot.w / 2, dot.y + dot.h / 2]), spot, "the point sits on the spot");
+  assert.ok(overlaps(box, dot), "the point covers the height's first spot");
+  const height = heightsOf(after).find((label) => label.text === text);
+  assert.ok(!overlaps(height.box, dot), `the height ${text} still sits on the point`);
 });

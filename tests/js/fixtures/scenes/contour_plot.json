@@ -114,8 +114,8 @@
     "high": 1.0,
     "live": false,
     "low": 0.0,
-    "name": "g.drawn",
-    "owner": "g",
+    "name": "east.drawn",
+    "owner": "east",
     "value": 0.0
    },
    {
@@ -123,8 +123,8 @@
     "high": 1.0,
     "live": false,
     "low": 0.0,
-    "name": "g.opacity",
-    "owner": "g",
+    "name": "east.opacity",
+    "owner": "east",
     "value": 1.0
    },
    {
@@ -132,8 +132,35 @@
     "high": 1.0,
     "live": false,
     "low": 0.0,
-    "name": "g.highlight",
-    "owner": "g",
+    "name": "east.highlight",
+    "owner": "east",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "north.drawn",
+    "owner": "north",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "north.opacity",
+    "owner": "north",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "north.highlight",
+    "owner": "north",
     "value": 0.0
    }
   ],
@@ -180,6 +207,11 @@
     ],
     "region": "stage",
     "settings": {
+     "color": {
+      "index": null,
+      "kind": "ref",
+      "name": "muted"
+     },
      "label": {
       "column": 65,
       "kind": "live_text",
@@ -301,12 +333,12 @@
     "kind": "vector",
     "line": 4,
     "major": false,
-    "name": "g",
+    "name": "east",
     "pattern": null,
     "props": [
-     "g.drawn",
-     "g.opacity",
-     "g.highlight"
+     "east.drawn",
+     "east.opacity",
+     "east.highlight"
     ],
     "region": "stage",
     "settings": {
@@ -324,10 +356,10 @@
       "kind": "tuple"
      },
      "label": {
-      "column": 52,
+      "column": 49,
       "kind": "text",
       "line": 4,
-      "text": "gradient"
+      "text": "u = (1, 0) east"
      },
      "on": {
       "index": null,
@@ -338,11 +370,63 @@
       "items": [
        {
         "kind": "number",
-        "value": 0.29
+        "value": 2.0
        },
        {
         "kind": "number",
-        "value": 0.29
+        "value": 1.0
+       }
+      ],
+      "kind": "tuple"
+     }
+    }
+   },
+   {
+    "kind": "vector",
+    "line": 5,
+    "major": false,
+    "name": "north",
+    "pattern": null,
+    "props": [
+     "north.drawn",
+     "north.opacity",
+     "north.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "from": {
+      "items": [
+       {
+        "kind": "number",
+        "value": 1.0
+       },
+       {
+        "kind": "number",
+        "value": 1.0
+       }
+      ],
+      "kind": "tuple"
+     },
+     "label": {
+      "column": 50,
+      "kind": "text",
+      "line": 5,
+      "text": "u = (0, 1) north"
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "ax"
+     },
+     "to": {
+      "items": [
+       {
+        "kind": "number",
+        "value": 1.0
+       },
+       {
+        "kind": "number",
+        "value": 2.0
        }
       ],
       "kind": "tuple"
@@ -359,12 +443,15 @@
     "ax.highlight": 0.0,
     "ax.opacity": 1.0,
     "ax.zoom": 0.0,
-    "g.drawn": 0.0,
-    "g.highlight": 0.0,
-    "g.opacity": 1.0,
+    "east.drawn": 0.0,
+    "east.highlight": 0.0,
+    "east.opacity": 1.0,
     "hill.drawn": 0.0,
     "hill.highlight": 0.0,
     "hill.opacity": 1.0,
+    "north.drawn": 0.0,
+    "north.highlight": 0.0,
+    "north.opacity": 1.0,
     "p.ghost": 0.0,
     "p.highlight": 0.0,
     "p.opacity": 0.0
@@ -374,12 +461,15 @@
     "ax.highlight": 0.0,
     "ax.opacity": 1.0,
     "ax.zoom": 0.0,
-    "g.drawn": 0.0,
-    "g.highlight": 0.0,
-    "g.opacity": 1.0,
+    "east.drawn": 0.0,
+    "east.highlight": 0.0,
+    "east.opacity": 1.0,
     "hill.drawn": 1.0,
     "hill.highlight": 0.0,
     "hill.opacity": 1.0,
+    "north.drawn": 0.0,
+    "north.highlight": 0.0,
+    "north.opacity": 1.0,
     "p.ghost": 0.0,
     "p.highlight": 0.0,
     "p.opacity": 0.0
@@ -389,12 +479,15 @@
     "ax.highlight": 0.0,
     "ax.opacity": 1.0,
     "ax.zoom": 0.0,
-    "g.drawn": 0.0,
-    "g.highlight": 0.0,
-    "g.opacity": 1.0,
+    "east.drawn": 0.0,
+    "east.highlight": 0.0,
+    "east.opacity": 1.0,
     "hill.drawn": 1.0,
     "hill.highlight": 0.0,
     "hill.opacity": 1.0,
+    "north.drawn": 0.0,
+    "north.highlight": 0.0,
+    "north.opacity": 1.0,
     "p.ghost": 0.0,
     "p.highlight": 0.0,
     "p.opacity": 1.0
@@ -404,12 +497,33 @@
     "ax.highlight": 0.0,
     "ax.opacity": 1.0,
     "ax.zoom": 0.0,
-    "g.drawn": 1.0,
-    "g.highlight": 1.0,
-    "g.opacity": 1.0,
+    "east.drawn": 1.0,
+    "east.highlight": 0.0,
+    "east.opacity": 1.0,
     "hill.drawn": 1.0,
     "hill.highlight": 0.0,
     "hill.opacity": 1.0,
+    "north.drawn": 0.0,
+    "north.highlight": 0.0,
+    "north.opacity": 1.0,
+    "p.ghost": 0.0,
+    "p.highlight": 0.0,
+    "p.opacity": 1.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "east.drawn": 1.0,
+    "east.highlight": 0.0,
+    "east.opacity": 1.0,
+    "hill.drawn": 1.0,
+    "hill.highlight": 0.0,
+    "hill.opacity": 1.0,
+    "north.drawn": 1.0,
+    "north.highlight": 0.0,
+    "north.opacity": 1.0,
     "p.ghost": 0.0,
     "p.highlight": 0.0,
     "p.opacity": 1.0
@@ -426,7 +540,7 @@
        "family": "enter",
        "fit": "theme",
        "flourish": false,
-       "line": 5,
+       "line": 6,
        "moves": [
         {
          "dial": "ax.drawn",
@@ -445,7 +559,7 @@
        "family": "enter",
        "fit": "theme",
        "flourish": false,
-       "line": 5,
+       "line": 6,
        "moves": [
         {
          "dial": "hill.drawn",
@@ -471,7 +585,7 @@
        "family": "enter",
        "fit": "theme",
        "flourish": false,
-       "line": 6,
+       "line": 7,
        "moves": [
         {
          "dial": "p.opacity",
@@ -497,39 +611,44 @@
        "family": "enter",
        "fit": "theme",
        "flourish": false,
-       "line": 7,
+       "line": 8,
        "moves": [
         {
-         "dial": "g.drawn",
+         "dial": "east.drawn",
          "to": 1.0
         }
        ],
        "steps": 1,
        "targets": [
-        "g"
+        "east"
        ],
        "verb": "draw"
       }
-     ],
+     ]
+    ]
+   },
+   {
+    "n": 4,
+    "stages": [
      [
       {
-       "duration_s": 0.6,
-       "ease": "standard",
-       "family": "emphasis",
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
        "fit": "theme",
        "flourish": false,
-       "line": 7,
+       "line": 9,
        "moves": [
         {
-         "dial": "g.highlight",
+         "dial": "north.drawn",
          "to": 1.0
         }
        ],
        "steps": 1,
        "targets": [
-        "g"
+        "north"
        ],
-       "verb": "highlight"
+       "verb": "draw"
       }
      ]
     ]

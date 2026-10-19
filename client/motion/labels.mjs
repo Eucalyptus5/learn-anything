@@ -59,18 +59,6 @@ export function rendered(value, computed, values) {
     .join("");
 }
 
-export function levelled(owner) {
-  return (part) => typeof part !== "string" && part.name === "level" && part.owner === owner;
-}
-
-// A contour plot's caption that writes {level} is written by the plot itself, each line's height
-// on that line.
-function captioned(object, values) {
-  const value = caption(object, values);
-  if (object.kind !== "contour_plot" || value?.kind !== "live_text") return value;
-  return value.parts.some(levelled(object.name)) ? undefined : value;
-}
-
 function bounds(points) {
   const xs = points.map(([x]) => x);
   const ys = points.map(([, y]) => y);
@@ -79,9 +67,34 @@ function bounds(points) {
 }
 
 // A contour plot's caption stands beside its first level, so that line's box is its subject.
-export function subjectBox({ name, kind, box }, positions) {
+function subjectBox({ name, kind, box }, positions) {
   const first = kind === "contour_plot" ? positions.curves[`${name}.0`] : undefined;
   return first === undefined ? box : bounds(first);
+}
+
+// A contour plot's lines are its only curves named <name>.<n>; a height's leader leaves its own.
+export function subjects(objects, positions) {
+  const lines = Object.entries(positions.curves).filter(([name]) => name.includes("."));
+  return new Map([
+    ...objects.map((object) => [object.name, subjectBox(object, positions)]),
+    ...lines.map(([name, points]) => [name, bounds(points)]),
+  ]);
+}
+
+// A contour plot's caption that writes {level} is one label a level, that level's height, beside
+// that level's line.
+function captions(object, value, computed, values, laid, positions) {
+  const levelled = (part) =>
+    typeof part !== "string" && part.name === "level" && part.owner === object.name;
+  if (object.kind !== "contour_plot" || value.kind !== "live_text" || !value.parts.some(levelled)) {
+    return [{ text: rendered(value, computed, values), anchor: subjectBox(laid, positions) }];
+  }
+  return object.settings.level.items.flatMap((item, n) => {
+    const line = `${object.name}.${n}`;
+    if (!Object.hasOwn(positions.curves, line)) return [];
+    const text = rendered(value, { ...computed, [`${object.name}.level`]: item.value }, values);
+    return [{ text, anchor: bounds(positions.curves[line]), line }];
+  });
 }
 
 export function readings(objects, computed) {
@@ -173,28 +186,32 @@ export function labelInputs({ scene, live, values, computed, layout, positions, 
   const items = [];
   for (const object of objects) {
     const marked = object.kind === "label";
-    const value = marked ? object.settings.value : captioned(object, values);
+    const value = marked ? object.settings.value : caption(object, values);
     const owner = marked ? named(object, "on") : object.name;
     if (value === undefined || !laid.has(owner) || !seen(object.name, values)) continue;
-    const text = rendered(value, computed, values);
-    const measured = extent(text, Object.hasOwn(live, owner) ? null : laid.get(owner).region);
-    if (measured === null) continue;
     const { kind } = byName.get(owner);
     const shaft = AT_TIP.has(kind) ? positions.segments[owner] : undefined;
     const tip = shaft === undefined ? null : shaft.at(-1);
     const titled = !marked && Object.hasOwn(TITLES, kind);
     const sided = named(byName.get(owner), "side");
-    items.push({
-      owner,
-      text,
-      ...measured,
-      anchor: subjectBox(laid.get(owner), positions),
-      beside: tip === null ? null : { x: tip[0], y: tip[1], w: 0, h: 0 },
-      side: titled ? "title" : (sided ?? PREFERRED_SIDE[kind] ?? "below"),
-      hang: flowHang(byName.get(owner)),
-      through: titled ? [owner] : chain(byName, owner),
-      bound: regions.get(laid.get(owner).region),
-    });
+    const written = captions(object, value, computed, values, laid.get(owner), positions);
+    for (const { text, anchor, line } of written) {
+      const measured = extent(text, Object.hasOwn(live, owner) ? null : laid.get(owner).region);
+      if (measured === null) continue;
+      items.push({
+        owner,
+        text,
+        ...measured,
+        anchor,
+        ...(line === undefined ? {} : { line }),
+        beside: tip === null ? null : { x: tip[0], y: tip[1], w: 0, h: 0 },
+        side: titled ? "title" : (sided ?? PREFERRED_SIDE[kind] ?? "below"),
+        hang: flowHang(byName.get(owner)),
+        through: titled ? [owner] : chain(byName, owner),
+        // A height kept inside its plot reads as its line's, not as a caption of the axes.
+        bound: line === undefined ? regions.get(laid.get(owner).region) : laid.get(owner).box,
+      });
+    }
   }
   const lines = ["curves", "segments"]
     .flatMap((key) => Object.entries(positions[key]))
@@ -362,6 +379,7 @@ export function createLabelSolver({ theme }) {
       if (leader) leaders.push(leaderLine(item.anchor, box));
       placed.push({
         owner: item.owner,
+        ...(Object.hasOwn(item, "line") ? { line: item.line } : {}),
         text: item.text,
         size: item.size,
         box,
