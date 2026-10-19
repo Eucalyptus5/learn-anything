@@ -117,7 +117,7 @@ function sideOf(box, anchor) {
   return dy >= 0 ? "below" : "above";
 }
 
-function chain(objects, name) {
+export function chain(objects, name) {
   const through = [];
   let object = objects.get(name);
   while (object !== undefined && Object.hasOwn(ATTACH, object.kind)) {

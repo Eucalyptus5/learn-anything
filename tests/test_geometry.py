@@ -335,6 +335,20 @@ def test_a_callout_note_on_another_object_is_refused() -> None:
     assert codes(scene, [moving]) == []
 
 
+def test_a_callout_note_on_an_earlier_note_is_refused() -> None:
+    text = HASHED.replace(
+        "step 1:", 'more = callout "next" on buckets at "6" side above\nstep 1:'
+    ).replace("draw hash;", "draw hash; draw more;")
+    scene = scene_of(text, DRAFTS)
+    sample = noted(box(860, 300, 180, 50))
+    shown = {each.name: (each.kind, each.region, each.box) for each in sample.objects}
+    later = box(960, 320, 120, 50)
+    shown |= {"more": ("callout", "stage", later), "more.note": ("note", "stage", later)}
+    found = geometry_problems(scene, [report(2, shown, positions=sample.positions)])
+    messages = [problem.message for problem in found if problem.code == "note_overlap"]
+    assert any(each.startswith("more's note sits on hash.note at step 2") for each in messages)
+
+
 def test_label_rules_wait_for_a_settled_sample() -> None:
     scene = scene_of(GEO)
     moving = {"settled": False, "progress": 0.5}

@@ -1837,10 +1837,9 @@ def test_a_callout_on_an_array_cell_names_its_problem(text: str, expected: str) 
 
 @pytest.mark.parametrize(("text", "expected"), GROWN["callout"].broken)
 def test_a_shipped_callout_row_still_names_its_problem(text: str, expected: str) -> None:
-    tail = expected.removeprefix("at names a bar, a stage or a node; ")
     for cards in (DRAFTS, WITH_SHEET_CALLOUT):
         found = [message for _, message in drafted(text, cards)]
-        assert any(tail in message for message in found), found
+        assert any(expected in message for message in found), found
 
 
 def test_a_callout_value_shows_only_a_free_dial_in_braces() -> None:

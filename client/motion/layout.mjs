@@ -254,6 +254,18 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       Object.entries(room).map(([side, size]) => [side, Math.max(size, reach[side])]),
     );
   };
+  // A row of members laid beside one another shares its lead's top, so the row starts past the
+  // deepest top room any of its members keeps and moves down as one; a member below the row
+  // starts past the deepest room under it.
+  const byName = new Map(objects.map((object) => [object.name, object]));
+  const leads = new Map();
+  const rowTops = new Map();
+  for (const object of objects) {
+    let lead = object;
+    while (byName.has(named(lead, "beside"))) lead = byName.get(named(lead, "beside"));
+    leads.set(object.name, lead.name);
+    rowTops.set(lead.name, Math.max(rowTops.get(lead.name) ?? 0, roomOf(object.name).top));
+  }
   const reach = (name) => ((widths.get(name) ?? 0) - sizes.get(name).w) / 2;
   const apart = (left, name) =>
     widths.has(left) && widths.has(name)
@@ -315,16 +327,21 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       const beside = boxes.get(named(object, "beside"));
       const span = spanOf(object, area);
       const own = roomOf(object.name);
+      const top = rowTops.get(object.name) ?? own.top;
       let x = span.x;
-      let y = (floors.has(floor) ? floors.get(floor) + gap : area.y + inset) + own.top;
+      let y = (floors.has(floor) ? floors.get(floor) + gap : area.y + inset) + top;
       if (beside !== undefined) {
         const left = named(object, "beside");
         x = right(beside) + Math.max(apart(left, object.name), roomOf(left).right + gap + own.left);
         y = beside.y;
       } else if (below !== undefined) {
-        const above = named(object, "below");
+        const lead = leads.get(named(object, "below"));
+        const row = objects.filter((each) => leads.get(each.name) === lead && boxes.has(each.name));
+        const lows = row.map(
+          ({ name }) => bottom(boxes.get(name)) + (reserves.get(name) ?? 0) + roomOf(name).bottom,
+        );
         x = below.x;
-        y = bottom(below) + (reserves.get(above) ?? 0) + roomOf(above).bottom + gap + own.top;
+        y = Math.max(...lows) + gap + top;
       }
       const align = beside === undefined ? named(object, "align") : null;
       if (align === "left") x = span.x;

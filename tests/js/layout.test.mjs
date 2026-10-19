@@ -749,6 +749,50 @@ test("a region centres a note's room with its member", () => {
   centred(spanned(q, q2, room), THEME.boards.full.stage);
 });
 
+test("a note above a member beside another keeps its room, and the row moves down as one", () => {
+  const scenes = [
+    [
+      placing("db", "prose", { value: words("DB 0 holds mykey") }),
+      placing("mem", "array", { below: ref("db") }),
+      placing("logbox", "array", { beside: ref("mem") }),
+      note("replay", "logbox", "above", "replay after crash"),
+    ],
+    [
+      placing("a", "math"),
+      placing("b", "queue", { below: ref("a") }),
+      placing("c", "queue", { beside: ref("b") }),
+      note("n", "c", "above", "x".repeat(12)),
+    ],
+  ];
+  for (const objects of scenes) {
+    const [over, lead, member, callout] = objects.map((object) => object.name);
+    const layout = noting(objects, { [`${callout}.drawn`]: 0 });
+    const laidBoxes = boxes(layout);
+    const top = laid(layout, callout).reach.top;
+    assert.ok(top > 0, `${callout} keeps no room above ${member}`);
+    const above = laidBoxes[over];
+    assert.ok(
+      laidBoxes[member].y - top >= above.y + above.h - ROUNDED,
+      JSON.stringify({ over: above, member: laidBoxes[member], top }),
+    );
+    assert.equal(laidBoxes[lead].y, laidBoxes[member].y);
+    assert.deepEqual(layout, noting(objects, { [`${callout}.drawn`]: 1 }));
+  }
+});
+
+test("a member below a row starts past the note room kept under any member of that row", () => {
+  const layout = noting([
+    placing("q", "queue"),
+    placing("q2", "queue", { beside: ref("q") }),
+    note("c", "q2", "below", "x".repeat(30)),
+    placing("m", "math", { below: ref("q") }),
+  ]);
+  const { q, q2, m } = boxes(layout);
+  assert.equal(q.y, q2.y);
+  assert.ok(m.x + m.w > q2.x, "m reaches under q2");
+  assert.equal(m.y, q2.y + q2.h + NOTE_REACH + NOTE_H + GAP);
+});
+
 test("a live drawing looks first in its own region and keeps out of a reach on compare", () => {
   const q = { name: "q", kind: "queue", region: "right", settings: {} };
   const scene = { board: "compare", objects: [q] };

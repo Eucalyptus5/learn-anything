@@ -909,7 +909,8 @@ function stepped(objects, board = "full") {
   const snapshots = [scene.snapshots[0]];
   for (const [stage] of stages) snapshots.push({ ...snapshots.at(-1), [stage.moves[0].dial]: 1 });
   const regions = board === "side" ? ["stage", "side"] : ["stage"];
-  const verb = (stage, n) => (objects[n].kind === "prose" ? "write" : stage.verb);
+  const verbs = { prose: "write", point: "pop" };
+  const verb = (stage, n) => verbs[objects[n].kind] ?? stage.verb;
   const steps = stages.map(([stage], n) => ({
     n: n + 1,
     stages: [[{ ...stage, verb: verb(stage, n) }]],
@@ -1077,6 +1078,9 @@ test("a note wider than its array is framed and centred with it", () => {
   const [mem, disk, logbox] = ["mem", "disk", "logbox"].map((name) => boxOf(report, name));
   assert.ok(note.w > logbox.w, "the note is wider than its array");
   assert.ok(!overlapping(note, mem) && note.x >= mem.x + mem.w, "the note clears mem");
+  for (const { owner, box } of report.labels) {
+    assert.ok(!overlapping(note, box), `the note sits on the caption of ${owner}`);
+  }
   const stage = report.regions.find(({ name }) => name === "stage").box;
   assert.ok(contains(stage, note));
   // The camera centres the note's room, which is the drawn note but for its frame's padding: the
@@ -1085,4 +1089,65 @@ test("a note wider than its array is framed and centred with it", () => {
   const right = Math.max(...[mem, disk, logbox, note].map((box) => box.x + box.w));
   const slack = THEME.spacing[0] * (SCALE_MAX - 1);
   assert.ok(Math.abs((left + right) / 2 - (stage.x + stage.w / 2)) <= slack, `${left} ${right}`);
+});
+
+test("a note above a member laid beside another sits in that member's kept room", () => {
+  const pair = () => ({ items: cells(2) });
+  const written = { value: text("DB 0 holds mykey"), in: ref("stage") };
+  const scene = stepped(
+    [
+      { name: "db", kind: "prose", settings: written },
+      {
+        name: "mem",
+        kind: "array",
+        settings: { ...pair(), label: text("Memory"), below: ref("db") },
+      },
+      {
+        name: "logbox",
+        kind: "array",
+        settings: { ...pair(), label: text("Log"), beside: ref("mem") },
+      },
+      noteOn("replay", "logbox", null, "above", "replay after crash"),
+    ],
+    "side",
+  );
+  const { clock, runtime } = mount(scene, "replay-row");
+  const report = shown(runtime, clock, 4);
+  const note = boxOf(report, "replay.note");
+  const [db, mem, logbox] = ["db", "mem", "logbox"].map((name) => boxOf(report, name));
+  assert.ok(note.y + note.h <= logbox.y, JSON.stringify({ note, logbox }));
+  assert.ok(note.y >= db.y + db.h, JSON.stringify({ note, db }));
+  for (const box of [db, mem, logbox]) assert.ok(!overlapping(note, box), JSON.stringify(note));
+  for (const { owner, box } of report.labels) {
+    assert.ok(!overlapping(note, box), `the note sits on the caption of ${owner}`);
+  }
+});
+
+test("a second note on an attached object skips every host its object attaches through", () => {
+  const axes = { x: { kind: "span", low: -3, high: 3 }, y: { kind: "span", low: 0, high: 9 } };
+  const square = {
+    kind: "expr",
+    params: ["x"],
+    tree: {
+      kind: "binary",
+      op: "^",
+      left: { kind: "name", id: "x" },
+      right: { kind: "num", value: 2 },
+    },
+  };
+  const two = { kind: "expr", params: [], tree: { kind: "num", value: 2 } };
+  for (const target of ["p", "t"]) {
+    const scene = stepped([
+      { name: "ax", kind: "axes", settings: axes },
+      { name: "f", kind: "plot", settings: { value: square, on: ref("ax") } },
+      { name: "p", kind: "point", settings: { at: two, on: ref("f") } },
+      { name: "t", kind: "tangent", settings: { at: ref("p"), of: ref("f") } },
+      noteOn("first", target, null, "above", "here"),
+      noteOn("second", target, null, "above", "and here"),
+    ]);
+    const { clock, runtime } = mount(scene, `notes-${target}`);
+    const report = shown(runtime, clock, 6);
+    const [first, second] = ["first.note", "second.note"].map((name) => boxOf(report, name));
+    assert.ok(!overlapping(first, second), JSON.stringify({ target, first, second }));
+  }
 });

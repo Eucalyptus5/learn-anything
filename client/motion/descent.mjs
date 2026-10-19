@@ -1,6 +1,6 @@
 import { DATA } from "./data.mjs";
 import { glyphRecords } from "./glyphs.mjs";
-import { crosses, leaderLine, PREFERRED_SIDE, rendered } from "./labels.mjs";
+import { chain, crosses, leaderLine, PREFERRED_SIDE, rendered } from "./labels.mjs";
 import { radius } from "./primitives.mjs";
 import { rounded, STRUCTURES } from "./structures.mjs";
 import { SYSTEMS } from "./systems.mjs";
@@ -804,20 +804,10 @@ function inside(at, size, low, room) {
   return size > room ? low : Math.min(Math.max(at, low), low + room - size);
 }
 
-function beyond(target, ctx) {
-  const names = new Set();
-  let at = ctx.objects.get(target.settings.on?.name);
-  while (at !== undefined) {
-    names.add(at.name);
-    at = ctx.objects.get(at.settings.on?.name);
-  }
-  return names;
-}
-
 // A note takes the first side, its own first, where it sits on neither its target nor anything
 // else its region holds: a member, a member's caption room or an earlier note. With none clear it
 // keeps its own side.
-function noted(object, ctx, earlier) {
+function placedNote(object, ctx, earlier) {
   const { theme } = ctx;
   const target = ctx.objects.get(object.settings.on.name);
   const anchor = aimed(object, target, ctx);
@@ -836,7 +826,7 @@ function noted(object, ctx, earlier) {
     ? object.settings.side.name
     : PREFERRED_SIDE.callout;
   const bound = ctx.areas.get(object.region);
-  const skipped = beyond(target, ctx);
+  const skipped = new Set(chain(ctx.objects, target.name));
   const taken = [whole, ...earlier];
   for (const [name, { region, box, caption }] of ctx.kept) {
     if (region !== object.region || skipped.has(name)) continue;
@@ -859,10 +849,10 @@ const callout = {
     for (const each of ctx.objects.values()) {
       if (each === object) break;
       if (each.kind !== "callout" || each.region !== object.region) continue;
-      const before = noted(each, ctx, earlier);
+      const before = placedNote(each, ctx, earlier);
       if (before !== null) earlier.push(before.note);
     }
-    const spot = noted(object, ctx, earlier);
+    const spot = placedNote(object, ctx, earlier);
     if (spot === null) return failed(object);
     const { anchor, note, result, size } = spot;
     const [pad] = ctx.theme.spacing;
