@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
-import { COMPARE_SCALE_MAX } from "../../client/motion/camera.mjs";
 import { easer } from "../../client/motion/ease.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
@@ -436,9 +435,9 @@ test("draw takes the first region in board order with room and names every regio
   data.regions = ["left", "right"];
   data.objects[0].region = "left";
   const sizes = {
-    math: { w: 400, h: 400, texts: [30] },
+    math: { w: 400, h: 300, texts: [30] },
     containers: { w: 100, h: 100, texts: [30] },
-    queue: { w: 300, h: 300, texts: [30] },
+    queue: { w: 300, h: 450, texts: [30] },
   };
   const { runtime } = mount(standInBlocks(fixedMeasure(sizes)));
   fired(runtime.load({ scene_id: "compare", version: 1, data }));
@@ -449,10 +448,10 @@ test("draw takes the first region in board order with room and names every regio
   const wide = fired(runtime.draw({ wide: { kind: "queue" } })).report;
   assert.equal(named(wide, "wide").region, "right");
   assert.deepEqual(named(wide, "wide").box, {
-    x: right.x,
-    y: right.y,
-    w: 300 * COMPARE_SCALE_MAX,
-    h: 300 * COMPARE_SCALE_MAX,
+    x: right.x + THEME.spacing[1],
+    y: right.y + THEME.spacing[1],
+    w: 300,
+    h: 450,
   });
   assert.deepEqual(
     wide.regions.map((region) => [region.name, region.count]),

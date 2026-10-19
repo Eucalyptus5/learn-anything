@@ -150,7 +150,7 @@ export function labelInputs({ scene, live, values, computed, layout, positions, 
     const owner = marked ? named(object, "on") : object.name;
     if (value === undefined || !laid.has(owner) || !seen(object.name, values)) continue;
     const text = rendered(value, computed, values);
-    const measured = extent(text);
+    const measured = extent(text, Object.hasOwn(live, owner) ? null : laid.get(owner).region);
     if (measured === null) continue;
     const { kind } = byName.get(owner);
     const shaft = AT_TIP.has(kind) ? positions.segments[owner] : undefined;

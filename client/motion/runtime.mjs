@@ -6,7 +6,7 @@ import { easer } from "./ease.mjs";
 import { Budget, evaluate, iterate } from "./evaluate.mjs";
 import { canonical, createGlyphCache } from "./glyphs.mjs";
 import { labelInputs, mixLabels, readings, rendered } from "./labels.mjs";
-import { attached, layoutScene, mixLayout } from "./layout.mjs";
+import { attached, layoutScene, mixLayout, placeDrawings } from "./layout.mjs";
 import { fitDuration, morphScene, scaled, swell, swellReach } from "./motions.mjs";
 import { layoutReport } from "./report.mjs";
 import { createBook } from "./state.mjs";
@@ -163,10 +163,13 @@ export function createRuntime({
     return live;
   }
 
-  function extent(text) {
+  // A label follows its region's zoom only while it still fits the region's padded width, so a long
+  // caption on a small block is not drawn wider than the frame.
+  function extent(text, zoom = 1, room = Infinity) {
     const result = glyphs.get({ label: text });
     if (Object.hasOwn(result, "error")) return null;
-    const size = theme.text.body;
+    const natural = (result.width * theme.text.body) / EM;
+    const size = theme.text.body * Math.max(1, Math.min(zoom, room / natural));
     return { size, w: (result.width * size) / EM, h: ((result.height + result.depth) * size) / EM };
   }
 
@@ -219,6 +222,12 @@ export function createRuntime({
     const data = scene === null ? BLANK : scene.data;
     const objects = [...data.objects, ...additions(live)];
     const areas = new Map(layout.regions.map(({ name, box }) => [name, box]));
+    const zooms = new Map(
+      layout.objects.map(({ name, region }) => [
+        name,
+        Object.hasOwn(live, name) ? 1 : Math.max(layout.scales[region], 1),
+      ]),
+    );
     const drawn = drawObjects({
       objects,
       values,
@@ -227,7 +236,7 @@ export function createRuntime({
       boxes: layout.objects.map((object) => [object.name, object.box]),
       ghosts: scene === null ? {} : scene.ghosts,
       custom: data.custom ?? [],
-      kit: { ...kit, ...(at === null ? {} : { ends: at.values }), areas },
+      kit: { ...kit, ...(at === null ? {} : { ends: at.values }), areas, zooms },
       blocks,
     });
     if (Object.hasOwn(drawn, "error")) return crashed(drawn.error);
@@ -263,21 +272,42 @@ export function createRuntime({
       measure: measuring(scene),
       extent,
     });
-    if (arranged.unplaced !== null) return { failed: arranged.unplaced, reason: "layout" };
-    const objects = [...data.objects, ...additions(live)];
-    const layout = frameLayout({
+    const moves = scene === null ? [] : scene.compiled.steps.flat();
+    const framed = frameLayout({
       layout: arranged,
       values: dials,
       theme,
-      objects,
+      objects: data.objects,
       board: data.board,
+      zooming: moves.some(({ dial }) => dial.endsWith(".zoom")),
     });
+    const layout = placeDrawings(framed, theme);
+    if (layout.unplaced !== null) return { failed: layout.unplaced, reason: "layout" };
+    const pad = theme.spacing[3];
+    const fits = new Map(
+      layout.regions.map(({ name, box }) => [
+        name,
+        { zoom: Math.max(layout.scales[name], 1), room: box.w - 2 * pad },
+      ]),
+    );
     return composed(scene, values, live, layout, (placed, positions, computed) =>
       solved(
         scene,
         values,
         live,
-        labelInputs({ scene: data, live, values, computed, layout: placed, positions, extent }),
+        labelInputs({
+          scene: data,
+          live,
+          values,
+          computed,
+          layout: placed,
+          positions,
+          extent: (text, region) => {
+            if (region === null) return extent(text);
+            const { zoom, room } = fits.get(region);
+            return extent(text, zoom, room);
+          },
+        }),
       ),
     );
   }

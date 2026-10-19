@@ -16,6 +16,9 @@ const SUBJECT = {
 };
 const UNPLACED = new Set(["iterate", "dial"]);
 const FAILED_MAX = 200;
+const WRAP_TALL = 0.9;
+const WRAP_NARROW = 0.6;
+const WRAP_GAIN = 1.2;
 
 function named(object, key) {
   if (!Object.hasOwn(object.settings, key)) return null;
@@ -94,6 +97,16 @@ function union(boxes) {
   };
 }
 
+function reached(box, reach) {
+  if (reach === undefined) return box;
+  return {
+    x: box.x - reach.left,
+    y: box.y - reach.top,
+    w: box.w + reach.left + reach.right,
+    h: box.h + reach.top + reach.bottom,
+  };
+}
+
 function crowded(extent, area, inset) {
   if (extent.length === 0) return 0;
   const content = union(extent);
@@ -152,7 +165,12 @@ function flowing(object, boxes, homes, reach, head) {
 }
 
 export function layoutScene({ scene, values, live, theme, measure, extent }) {
-  const regions = regionBoxes(scene.board, theme);
+  const used = new Set(
+    scene.objects.filter((object) => !UNPLACED.has(object.kind)).map((object) => object.region),
+  );
+  // A board with nothing outside its stage lays out on the full board, so no region sits empty.
+  const folded = used.size === 1 && used.has("stage");
+  const regions = regionBoxes(folded ? "full" : scene.board, theme);
   const areas = new Map(regions.map(({ name, box }) => [name, box]));
   const additions = Object.entries(live).map(([name, addition]) => ({
     ...addition,
@@ -180,16 +198,51 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     inflows.set(into, Math.max(inflows.get(into) ?? 0, sizes.get(object.name).w));
   }
 
+  const splits = new Map();
+  function stacked(name) {
+    return objects.filter(
+      (object) =>
+        object.region === name &&
+        sizes.has(object.name) &&
+        object.kind !== "flow" &&
+        !Object.hasOwn(SUBJECT, object.kind) &&
+        named(object, "beside") === null,
+    );
+  }
+
   function arrange() {
     const boxes = new Map();
     const homes = new Map();
     const floors = new Map();
+    const columns = new Map();
+    const starts = new Map();
+
+    function columnOf(object) {
+      const split = splits.get(object.region);
+      if (split === undefined) return 1;
+      const order = stacked(object.region).indexOf(object);
+      if (order >= 0) return order >= split ? 2 : 1;
+      const ref = named(object, "beside") ?? named(object, SUBJECT[object.kind] ?? "below");
+      return columns.get(ref) ?? 1;
+    }
 
     function flowed(object, size, area) {
-      const below = boxes.get(named(object, "below"));
+      const column = columnOf(object);
+      const floor = `${object.region}#${column}`;
+      let below = boxes.get(named(object, "below"));
+      if (below !== undefined && columns.get(named(object, "below")) !== column) below = undefined;
       const beside = boxes.get(named(object, "beside"));
       let x = area.x + inset;
-      let y = floors.has(object.region) ? floors.get(object.region) + gap : area.y + inset;
+      if (column === 2) {
+        if (!starts.has(object.region)) {
+          const left = stacked(object.region)
+            .filter((each) => columns.get(each.name) === 1 && boxes.has(each.name))
+            .map((each) => right(boxes.get(each.name)) + Math.max(0, reach(each.name)));
+          starts.set(object.region, Math.max(...left) + 2 * gap);
+        }
+        x = starts.get(object.region);
+      }
+      let y = floors.has(floor) ? floors.get(floor) + gap : area.y + inset;
       if (beside !== undefined) {
         x = right(beside) + apart(named(object, "beside"), object.name);
         y = beside.y;
@@ -197,7 +250,7 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
         x = below.x;
         y = bottom(below) + (reserves.get(named(object, "below")) ?? 0) + gap;
       }
-      const align = beside === undefined ? named(object, "align") : null;
+      const align = beside === undefined && column === 1 ? named(object, "align") : null;
       if (align === "left") x = area.x + inset;
       else if (align === "right") x = right(area) - inset - size.w;
       else if (align !== null) x = area.x + (area.w - size.w) / 2;
@@ -223,13 +276,55 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
 
     for (const object of objects) {
       if (UNPLACED.has(object.kind)) continue;
+      columns.set(object.name, columnOf(object));
       place(object);
       if (!boxes.has(object.name)) continue;
-      const home = homes.get(object.name);
+      const home = `${homes.get(object.name)}#${columns.get(object.name)}`;
       const low = bottom(boxes.get(object.name)) + (reserves.get(object.name) ?? 0);
       floors.set(home, Math.max(floors.get(home) ?? low, low));
     }
+    // Column two is centred on the member it follows, so it reads as beside that member rather
+    // than parked in the region's top corner.
+    for (const [region, split] of splits) {
+      const stack = stacked(region);
+      const lead = stack[split];
+      const followed = boxes.get(named(lead, "below") ?? stack[split - 1].name);
+      const homed = objects.filter(
+        (object) => homes.get(object.name) === region && object.kind !== "flow",
+      );
+      const span = (column) =>
+        union(
+          homed
+            .filter((object) => columns.get(object.name) === column)
+            .map((object) => {
+              const box = boxes.get(object.name);
+              return { ...box, h: box.h + (reserves.get(object.name) ?? 0) };
+            }),
+        );
+      const [first, second] = [span(1), span(2)];
+      const centred = followed.y + followed.h / 2 - second.h / 2;
+      const top =
+        second.h <= first.h
+          ? Math.min(Math.max(centred, first.y), first.y + first.h - second.h)
+          : first.y;
+      for (const object of homed) {
+        if (columns.get(object.name) !== 2) continue;
+        const box = boxes.get(object.name);
+        boxes.set(object.name, { ...box, y: box.y + top - second.y });
+      }
+      for (const object of objects) {
+        if (object.kind === "flow" && homes.get(object.name) === region) {
+          flowing(object, boxes, homes, sizes.get(object.name).w, head);
+        }
+      }
+    }
     return { boxes, homes };
+  }
+
+  function broken(name, split) {
+    const stack = stacked(name);
+    const first = new Set(stack.slice(0, split).map((object) => object.name));
+    return stack.slice(split).some((object) => first.has(named(object, "below")));
   }
 
   // The camera pads what it frames by spacing[3] and scales down whatever overflows, so a box that
@@ -245,6 +340,16 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     );
   }
 
+  function holds(name, area) {
+    const { boxes, homes } = arrange();
+    const content = union(
+      [...boxes]
+        .filter(([each]) => homes.get(each) === name)
+        .map(([each, box]) => reached(box, sizes.get(each).reach)),
+    );
+    return content.w + 2 * pad <= area.w && content.h + 2 * pad <= area.h;
+  }
+
   for (const { name, box: area } of regions) {
     const filling = objects
       .filter((object) => object.region === name && sizes.has(object.name))
@@ -254,14 +359,42 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     const widen = (w) => {
       for (const size of filling) Object.assign(size, { w, h: w / size.aspect });
     };
-    let [low, high] = [0, area.w];
-    while (high - low > 1) {
-      const middle = (low + high) / 2;
-      widen(middle);
-      if (roomy(name, area)) low = middle;
-      else high = middle;
+    const fit = () => {
+      let [low, high] = [0, area.w];
+      while (high - low > 1) {
+        const middle = (low + high) / 2;
+        widen(middle);
+        if (roomy(name, area)) low = middle;
+        else high = middle;
+      }
+      widen(low);
+      const { boxes, homes } = arrange();
+      const own = [...boxes].filter(([each]) => homes.get(each) === name);
+      return { low, content: union(own.map(([, box]) => box)) };
+    };
+    // A stack that fills the region's height while leaving its width empty is tried in two columns.
+    // A split that leaves every below in one column beats one that breaks a chain, then the larger
+    // content wins, and only a split that keeps every member's reach inside the region counts.
+    const single = fit();
+    const count = stacked(name).length;
+    const tall = single.content.h + 2 * pad >= WRAP_TALL * area.h;
+    const narrow = single.content.w + 2 * pad < WRAP_NARROW * area.w;
+    if (!tall || !narrow || count < 2) continue;
+    const floor = single.content.w * single.content.h * WRAP_GAIN;
+    let best = { split: null, area: floor, low: single.low, kept: false };
+    for (let split = 1; split < count; split += 1) {
+      splits.set(name, split);
+      const tried = fit();
+      const got = tried.content.w * tried.content.h;
+      const kept = !broken(name, split);
+      const better = kept === best.kept ? got > best.area : kept;
+      if (got > floor && better && holds(name, area)) {
+        best = { split, area: got, low: tried.low, kept };
+      }
     }
-    widen(low);
+    if (best.split === null) splits.delete(name);
+    else splits.set(name, best.split);
+    widen(best.low);
   }
 
   const { boxes, homes } = arrange();
@@ -288,36 +421,77 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     }
   }
 
-  // On compare the camera frames every member with its reach, so a member also takes the room it
-  // reaches into.
-  const scened = new Set(placed.map((object) => object.name));
-  function framed(name) {
-    const box = boxes.get(name);
-    const { reach } = sizes.get(name);
-    if (scene.board !== "compare" || reach === undefined) return box;
-    const factor = scened.has(name) ? factors.get(homes.get(name)) : 1;
-    return {
-      x: box.x - reach.left * factor,
-      y: box.y - reach.top * factor,
-      w: box.w + (reach.left + reach.right) * factor,
-      h: box.h + (reach.top + reach.bottom) * factor,
-    };
-  }
+  const texts = [];
+  const reported = regions.map(({ name, box: area }) => {
+    const members = placed.filter((object) => homes.get(object.name) === name);
+    const count = members.filter((object) => object.kind !== "flow").length;
+    const crowding = crowdings.get(name);
+    const factor = crowding > 1 ? 1 / crowding : 1;
+    const held = members.flatMap((object) =>
+      sizes.get(object.name).texts.map((size) => size * factor),
+    );
+    if (held.length > 0) texts.push({ region: name, count, size: Math.min(...held) });
+    return { name, box: { ...area }, count, crowding };
+  });
 
-  // A live drawing takes only free space at its natural size, and the camera would shrink a region
-  // whose content plus its padding outgrew it, so a spot counts as free only while that still fits.
+  return {
+    objects: placed.map((object) => {
+      const laid = {
+        name: object.name,
+        kind: object.kind,
+        region: homes.get(object.name),
+        box: boxes.get(object.name),
+      };
+      const factor = factors.get(laid.region);
+      const over = widths.has(object.name) ? Math.max(0, reach(object.name)) * factor : 0;
+      const below = (reserves.get(object.name) ?? 0) * factor;
+      const captioned = over > 0 || below > 0 ? { ...laid, caption: { over, below } } : laid;
+      const { reach: room } = sizes.get(object.name);
+      if (room === undefined) return captioned;
+      const sides = Object.entries(room).map(([side, size]) => [side, size * factor]);
+      return { ...captioned, reach: Object.fromEntries(sides) };
+    }),
+    regions: reported,
+    texts,
+    ...legibility(texts, theme),
+    drawings: additions
+      .filter((object) => !UNPLACED.has(object.kind))
+      .map((object) => ({ object, size: sizes.get(object.name) })),
+  };
+}
+
+// A live drawing is laid after the camera, at its natural size, so it never moves the frame the
+// prepared scene set. It takes only free space, and a spot is free only while the region's content
+// plus the camera's padding would still fit around it, as the prepared content does.
+export function placeDrawings(layout, theme) {
+  const [, inset, gap, pad] = theme.spacing;
+  const head = theme.spacing[1];
+  const boxes = new Map(layout.objects.map((object) => [object.name, object.box]));
+  const homes = new Map(layout.objects.map((object) => [object.name, object.region]));
+  const reaches = new Map(
+    layout.objects
+      .filter((object) => object.reach !== undefined)
+      .map(({ name, region, reach }) => [
+        name,
+        Object.fromEntries(
+          Object.entries(reach).map(([side, size]) => [side, size * layout.scales[region]]),
+        ),
+      ]),
+  );
+  const taken = (name) => reached(boxes.get(name), reaches.get(name));
+
   function vacancy(size, home) {
-    const taken = [...boxes.keys()].map(framed);
+    const held = [...boxes.keys()].map(taken);
     const order = [
-      ...regions.filter(({ name }) => name === home),
-      ...regions.filter(({ name }) => name !== home),
+      ...layout.regions.filter(({ name }) => name === home),
+      ...layout.regions.filter(({ name }) => name !== home),
     ];
     for (const { name, box: area } of order) {
-      const extent = [...boxes.keys()].filter((each) => homes.get(each) === name).map(framed);
+      const extent = [...boxes.keys()].filter((each) => homes.get(each) === name).map(taken);
       for (let y = area.y + inset; y + size.h <= bottom(area) - inset; y += gap) {
         for (let x = area.x + inset; x + size.w <= right(area) - inset; x += gap) {
           const box = { x, y, w: size.w, h: size.h };
-          if (taken.some((other) => overlaps(box, other, gap))) continue;
+          if (held.some((other) => overlaps(box, other, gap))) continue;
           const content = union([...extent, box]);
           if (content.w + 2 * pad <= area.w && content.h + 2 * pad <= area.h) {
             return { region: name, box };
@@ -329,62 +503,55 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
   }
 
   let unplaced = null;
-  for (const object of additions) {
-    if (UNPLACED.has(object.kind)) continue;
+  for (const { object, size } of layout.drawings) {
     if (object.kind === "flow") {
-      flowing(object, boxes, homes, sizes.get(object.name).w, head);
+      flowing(object, boxes, homes, size.w, head);
       continue;
     }
     const subject = Object.hasOwn(SUBJECT, object.kind)
       ? named(object, SUBJECT[object.kind])
       : null;
-    if (boxes.has(subject)) {
-      boxes.set(object.name, { ...boxes.get(subject) });
-      homes.set(object.name, homes.get(subject));
-      continue;
-    }
-    const spot = vacancy(sizes.get(object.name), object.region);
+    const spot = boxes.has(subject)
+      ? { region: homes.get(subject), box: { ...boxes.get(subject) } }
+      : vacancy(size, object.region);
     if (spot === null) {
-      const names = regions.map(({ name }) => name).join(", ");
+      const names = layout.regions.map(({ name }) => name).join(", ");
       unplaced = `layout: no room for ${object.name} in ${names}`.slice(0, FAILED_MAX);
       break;
     }
     boxes.set(object.name, spot.box);
     homes.set(object.name, spot.region);
+    if (size.reach !== undefined) reaches.set(object.name, size.reach);
   }
 
-  const drawn = additions.filter((object) => boxes.has(object.name));
-  const texts = [];
-  const reported = regions.map(({ name, box: area }) => {
-    const homed = (object) => homes.get(object.name) === name;
-    const scened = placed.filter(homed);
-    const added = drawn.filter(homed);
-    const counted = [...scened, ...added].filter((object) => object.kind !== "flow").length;
-    const crowding = crowdings.get(name);
-    const factor = crowding > 1 ? 1 / crowding : 1;
-    const held = [
-      ...scened.flatMap((object) => sizes.get(object.name).texts.map((size) => size * factor)),
-      ...added.flatMap((object) => sizes.get(object.name).texts),
-    ];
-    if (held.length > 0) texts.push({ region: name, count: counted, size: Math.min(...held) });
-    return { name, box: { ...area }, count: counted, crowding };
-  });
-
+  const drawn = layout.drawings.filter(({ object }) => boxes.has(object.name));
+  const homed = (name) => drawn.filter(({ object }) => homes.get(object.name) === name);
+  const counts = new Map(
+    layout.regions.map(({ name, count }) => [
+      name,
+      count + homed(name).filter(({ object }) => object.kind !== "flow").length,
+    ]),
+  );
+  const texts = layout.texts.map((text) => ({ ...text, count: counts.get(text.region) }));
+  for (const { name } of layout.regions) {
+    const held = homed(name).flatMap(({ size }) => size.texts);
+    if (held.length === 0) continue;
+    texts.push({ region: name, count: counts.get(name), size: Math.min(...held) });
+  }
+  const { drawings, ...framed } = layout;
   return {
-    objects: [...placed, ...drawn].map((object) => {
-      const laid = {
+    ...framed,
+    objects: [
+      ...layout.objects,
+      ...drawn.map(({ object, size }) => ({
         name: object.name,
         kind: object.kind,
         region: homes.get(object.name),
         box: boxes.get(object.name),
-      };
-      const { reach } = sizes.get(object.name);
-      if (reach === undefined) return laid;
-      const factor = drawn.includes(object) ? 1 : factors.get(laid.region);
-      const sides = Object.entries(reach).map(([side, room]) => [side, room * factor]);
-      return { ...laid, reach: Object.fromEntries(sides) };
-    }),
-    regions: reported,
+        ...(size.reach === undefined ? {} : { reach: size.reach }),
+      })),
+    ],
+    regions: layout.regions.map((region) => ({ ...region, count: counts.get(region.name) })),
     texts,
     ...legibility(texts, theme),
     unplaced,
@@ -430,6 +597,7 @@ export function mixLayout(from, to, t) {
       ...region,
       crowding: mix(crowded.get(region.name) ?? region.crowding, region.crowding, t),
     })),
+    scales: to.scales,
     smallest_text:
       from.smallest_text === null || to.smallest_text === null
         ? to.smallest_text

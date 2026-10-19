@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { COMPARE_SCALE_MAX, frameLayout, frameRegion } from "../../client/motion/camera.mjs";
+import { frameLayout, frameRegion, SCALE_MAX } from "../../client/motion/camera.mjs";
 import { easer } from "../../client/motion/ease.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { layoutScene } from "../../client/motion/layout.mjs";
@@ -58,14 +58,18 @@ function boxes(report) {
   return Object.fromEntries(report.objects.map((object) => [object.name, object.box]));
 }
 
-function framed(members, values, board) {
+function framing(members, values, board, zooming = false) {
   const layout = {
     regions: Object.entries(THEME.boards[board]).map(([name, box]) => ({ name, box })),
     objects: members,
     texts: [],
   };
   const objects = members.map(({ name }) => ({ name, settings: {} }));
-  return boxes(frameLayout({ layout, values, theme: THEME, objects, board }));
+  return frameLayout({ layout, values, theme: THEME, objects, board, zooming });
+}
+
+function framed(members, values, board) {
+  return boxes(framing(members, values, board));
 }
 
 function inside(box, region) {
@@ -160,7 +164,15 @@ test("the camera's scale counts toward the smallest text and can fail the layout
   assert.ok(scale < 1, `${scale}`);
   close(legible.report.smallest_text, 27 * scale, ROUNDED);
 
-  const result = mount({ axes: { w: 900, h: 740, texts: [25] } }).runtime.show(1);
+  const runtime = createRuntime({
+    surface: recordingSurface(),
+    clock: manualClock(FRAME),
+    typeset: fixedTypeset(),
+    theme: THEME,
+    blocks: standInBlocks(fixedMeasure({ axes: { w: 900, h: 740, texts: [25] } })),
+    labels: createLabelSolver({ theme: THEME }),
+  });
+  const result = runtime.load({ scene_id: "zoom", version: 1, data: ZOOM.scene });
   assert.equal(result.outcome, "failed");
   assert.equal(result.reason, "layout");
   assert.equal(
@@ -200,11 +212,11 @@ test("a zoom fills the region with its block and what attaches to it", () => {
 });
 
 test("a small compare region is scaled up to the ceiling about its centre", () => {
-  const box = { x: 322, y: 400, w: 200, h: 100 };
+  const box = { x: 372, y: 425, w: 100, h: 50 };
   const { a } = framed([{ name: "a", region: "left", box }], {}, "compare");
-  assert.equal(COMPARE_SCALE_MAX, 1.5);
-  close(a.w / box.w, COMPARE_SCALE_MAX);
-  close(a.h / box.h, COMPARE_SCALE_MAX);
+  assert.equal(SCALE_MAX, 3);
+  close(a.w / box.w, SCALE_MAX);
+  close(a.h / box.h, SCALE_MAX);
   close(a.x + a.w / 2, COMPARE.left.x + COMPARE.left.w / 2, CENTRED);
   close(a.y + a.h / 2, COMPARE.left.y + COMPARE.left.h / 2, CENTRED);
 });
@@ -236,10 +248,13 @@ test("an overflowing compare region still scales down", () => {
   assert.ok(inside(a, COMPARE.right), JSON.stringify(a));
 });
 
-test("other boards never scale above 1", () => {
-  const box = { x: 322, y: 400, w: 200, h: 100 };
+test("a small full-board region is scaled up to the ceiling about its centre", () => {
+  const box = { x: 700, y: 400, w: 200, h: 100 };
   const { a } = framed([{ name: "a", region: "stage", box }], {}, "full");
-  assert.deepEqual(a, box);
+  close(a.w / box.w, SCALE_MAX);
+  close(a.h / box.h, SCALE_MAX);
+  close(a.x + a.w / 2, STAGE.x + STAGE.w / 2, CENTRED);
+  close(a.y + a.h / 2, STAGE.y + STAGE.h / 2, CENTRED);
 });
 
 test("a compare member's reach is framed inside its region", () => {
@@ -257,11 +272,152 @@ test("a compare member's reach is framed inside its region", () => {
   assert.ok(inside(reached, COMPARE.left), JSON.stringify(reached));
 });
 
-test("other boards frame no reach", () => {
-  const box = { x: 322, y: 400, w: 200, h: 100 };
+test("a full-board member's reach is framed inside its region", () => {
+  const box = { x: 322, y: 400, w: 1200, h: 100 };
   const reach = { left: 64, right: 64, top: 0, bottom: 0 };
   const { a } = framed([{ name: "a", region: "stage", box, reach }], {}, "full");
-  assert.deepEqual(a, box);
+  const scale = a.w / box.w;
+  close(scale, STAGE.w / (1200 + 128 + 2 * PAD), ROUNDED);
+  const reached = { x: a.x - 64 * scale, y: a.y, w: a.w + 128 * scale, h: a.h };
+  assert.ok(inside(reached, STAGE), JSON.stringify(reached));
+});
+
+test("every board scales its content up to the ceiling and frames every prepared member", () => {
+  const box = { x: 300, y: 300, w: 200, h: 100 };
+  const alone = framing([{ name: "a", region: "stage", box }], {}, "side");
+  assert.equal(alone.scales.stage, SCALE_MAX);
+  assert.deepEqual(
+    alone.regions.map((region) => region.box),
+    [BOARD.stage, BOARD.side],
+  );
+  const { a } = boxes(alone);
+  close(a.w, 200 * SCALE_MAX);
+  assert.ok(inside(a, BOARD.stage), JSON.stringify(a));
+
+  const members = [
+    { name: "a", region: "stage", box },
+    { name: "b", region: "stage", box: { x: 300, y: 500, w: 200, h: 100 } },
+  ];
+  const both = framing(members, {}, "side");
+  assert.deepEqual(framing(members, { "b.opacity": 0, "b.drawn": 0 }, "side"), both);
+  close(both.scales.stage, BOARD.stage.h / (300 + 2 * PAD));
+});
+
+function rowed(stage, side, zooming = false) {
+  const members = [
+    { name: "a", region: "stage", box: { x: 100, y: 100, w: 200, h: 100 }, ...stage },
+    { name: "b", region: "side", box: { x: 1100, y: 100, w: 100, h: 50 }, ...side },
+  ];
+  return framing(members, {}, "side", zooming);
+}
+
+test("a side board frames both regions as one row at one scale", () => {
+  const row = rowed({}, {});
+  assert.deepEqual(row.scales, { stage: 3, side: 3 });
+  const [stage, side] = row.regions.map((region) => region.box);
+  assert.deepEqual(stage, { x: 64, y: 64, w: 866, h: 772 });
+  assert.deepEqual(side, { x: 970, y: 64, w: 566, h: 772 });
+  const { a, b } = boxes(row);
+  close(a.x, 290, ROUNDED);
+  close(a.x + a.w, 890, ROUNDED);
+  close(b.x, 1010, ROUNDED);
+  close(b.x + b.w, 1310, ROUNDED);
+  close((a.x + b.x + b.w) / 2, 800, ROUNDED);
+  close(a.y + a.h / 2, BOARD.stage.y + BOARD.stage.h / 2, ROUNDED);
+  close(b.y + b.h / 2, BOARD.stage.y + BOARD.stage.h / 2, ROUNDED);
+});
+
+test("the row frames a member's caption", () => {
+  const box = { x: 100, y: 100, w: 200, h: 250 };
+  const row = rowed({ box, caption: { over: 0, below: 50 } }, {});
+  close(row.scales.stage, 692 / 300);
+  close(row.scales.side, 692 / 300);
+  const { a } = boxes(row);
+  close(a.y + a.h + 50 * row.scales.stage, BOARD.stage.y + BOARD.stage.h - PAD, ROUNDED);
+});
+
+test("a row that would scale below 1 frames each region alone", () => {
+  const row = rowed(
+    { box: { x: 100, y: 100, w: 900, h: 700 } },
+    { box: { x: 1100, y: 100, w: 400, h: 100 } },
+  );
+  assert.deepEqual(
+    row.regions.map((region) => region.box),
+    [BOARD.stage, BOARD.side],
+  );
+  close(row.scales.stage, 772 / 780);
+  close(row.scales.side, 456 / 480);
+  assert.equal(row.scales.stage.toFixed(4), "0.9897");
+  assert.equal(row.scales.side.toFixed(4), "0.9500");
+});
+
+test("a scene that moves a zoom dial frames each region alone", () => {
+  const { runtime } = mount(SIZES);
+  for (const n of [0, 1, 2, 3]) {
+    const { regions } = runtime.show(n).report;
+    assert.deepEqual(
+      regions.map((region) => region.box),
+      [BOARD.stage, BOARD.side],
+      `${n}`,
+    );
+  }
+  const alone = rowed({}, {}, true);
+  assert.deepEqual(
+    alone.regions.map((region) => region.box),
+    [BOARD.stage, BOARD.side],
+  );
+  assert.equal(alone.scales.stage, 3);
+  close(alone.scales.side, 456 / 180);
+});
+
+test("a live addition never moves the frame the prepared scene set", () => {
+  const dial = (name, value) => ({ name, owner: name.split(".")[0], value, low: 0, high: 1 });
+  const write = (n, name) => ({
+    n,
+    stages: [
+      [
+        {
+          verb: "write",
+          family: "enter",
+          ease: "enter",
+          fit: "theme",
+          flourish: false,
+          duration_s: 0.9,
+          steps: 1,
+          targets: [name],
+          moves: [{ dial: `${name}.drawn`, to: 1 }],
+        },
+      ],
+    ],
+  });
+  const placed = (name, region) => ({
+    name,
+    kind: "math",
+    region,
+    props: [`${name}.drawn`, `${name}.opacity`],
+    settings: { value: { kind: "tex", tree: { kind: "row", items: [] } } },
+  });
+  const scene = {
+    board: "side",
+    regions: ["stage", "side"],
+    objects: [placed("a", "stage"), placed("b", "side")],
+    dials: ["a", "b"].flatMap((name) => [dial(`${name}.drawn`, 0), dial(`${name}.opacity`, 1)]),
+    steps: [write(1, "a"), write(2, "b")],
+  };
+  const { runtime } = mount({ math: { w: 200, h: 100, texts: [30] } }, scene);
+  const before = runtime.show(2).report;
+  const { a, b } = boxes(before);
+  close(a.w, 600, ROUNDED);
+  close(b.w, 600, ROUNDED);
+  const drawn = runtime.draw({ extra: { kind: "queue", region: "stage" } });
+  assert.equal(drawn.outcome, "fired", JSON.stringify(drawn));
+  const after = boxes(drawn.report);
+  assert.deepEqual([after.a, after.b], [a, b]);
+  const regions = (report) => report.regions.map((region) => region.box);
+  assert.deepEqual(regions(drawn.report), regions(before));
+  const extra = drawn.report.objects.find((object) => object.name === "extra");
+  assert.equal(extra.region, "stage");
+  assert.deepEqual([extra.box.w, extra.box.h], [240, 120]);
 });
 
 function played(scene) {

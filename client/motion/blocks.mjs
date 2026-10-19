@@ -121,7 +121,8 @@ export function drawObjects({
   for (const object of [...free, ...tied]) {
     const block = blocks[object.kind];
     const box = placed.get(object.name) ?? null;
-    const drawn = block.draw(object, { ...shared, env: bound.env, box });
+    const zoom = kit.zooms.get(object.name) ?? 1;
+    const drawn = block.draw(object, { ...shared, zoom, env: bound.env, box });
     if (Object.hasOwn(drawn, "error")) return drawn;
     for (const [key, entries] of Object.entries(drawn.positions)) {
       positions[key] = { ...positions[key], ...entries };
@@ -135,7 +136,7 @@ export function drawObjects({
       const past = ghosts[object.name];
       const then = bind(objects, scope(past), { ...shared, values: past }, blocks);
       if (Object.hasOwn(then, "error")) return then;
-      const faded = block.draw(object, { ...shared, values: past, env: then.env, box });
+      const faded = block.draw(object, { ...shared, zoom, values: past, env: then.env, box });
       if (Object.hasOwn(faded, "error")) return faded;
       records.push(
         ...faded.records.map(({ record }, n) => ({
@@ -184,7 +185,8 @@ export function drawLabels({ objects, labels, subjects, values, endpoint, kit, b
     const drawing = marked
       ? { ...object, settings: { ...object.settings, value } }
       : { ...object, kind: "label", settings };
-    const ctx = { ...kit, values, env: {}, box: label.box, boxes, objects: new Map() };
+    const zoom = label.size / kit.theme.text.body;
+    const ctx = { ...kit, zoom, values, env: {}, box: label.box, boxes, objects: new Map() };
     const drawn = blocks.label.draw(drawing, ctx);
     if (Object.hasOwn(drawn, "error")) return drawn;
     const glyphs = marked

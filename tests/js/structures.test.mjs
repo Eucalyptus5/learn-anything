@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { BLOCKS } from "../../client/motion/blocks.mjs";
+import { createGlyphCache } from "../../client/motion/glyphs.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
@@ -18,6 +20,7 @@ const VISIT = read("./fixtures/scenes/visit.json");
 const TOWN = read("./fixtures/scenes/town.json");
 const ROAD = read("./fixtures/scenes/road.json");
 const REVEAL = read("./fixtures/scenes/reveal.json");
+const ARRAY = read("./fixtures/scenes/array.json");
 const D3 = classic("d3.min.js", "d3");
 const DAGRE = classic("dagre.min.js", "dagre");
 const TYPESET = createTypeset(await mathjax());
@@ -422,7 +425,18 @@ test("a graph without a caption keeps its layout", () => {
   const { clock, runtime } = mount(scene);
   const report = settled(runtime, clock, 1);
   assert.deepEqual(report.labels, []);
-  assert.deepEqual(nodes(report), HEAD_NODES);
+  const placed = nodes(report);
+  const scale = placed.home.w / HEAD_NODES.home.w;
+  assert.ok(scale > 1, `${scale}`);
+  const stage = THEME.boards.full.stage;
+  const [cx, cy] = [stage.x + stage.w / 2, stage.y + stage.h / 2];
+  for (const [node, box] of Object.entries(HEAD_NODES)) {
+    const at = placed[node];
+    const off = `${node} ${JSON.stringify(at)}`;
+    assert.ok(Math.abs(at.x + at.w / 2 - (cx + (box.x + box.w / 2 - cx) * scale)) <= CENTRED, off);
+    assert.ok(Math.abs(at.y + at.h / 2 - (cy + (box.y + box.h / 2 - cy) * scale)) <= CENTRED, off);
+    assert.ok(Math.abs(at.w - box.w * scale) <= CENTRED, off);
+  }
 });
 
 test("a container's caption still starts one spacing step below it", () => {
@@ -527,5 +541,22 @@ test("reports carry node centres and the queue order", () => {
     const names = report.objects.map((object) => object.name);
     for (const item of report.dials["s_q.items"]) assert.ok(names.includes(`s_q.${item}`), item);
     assert.equal(items(report).length, report.dials["s_q.items"].length);
+  }
+});
+
+test("an array cell's text is not scaled twice", () => {
+  const { clock, surface, runtime } = mount(structuredClone(ARRAY.scene));
+  const report = shown(runtime, clock, 1);
+  const kit = { theme: THEME, glyphs: createGlyphCache(TYPESET) };
+  const xs = ARRAY.scene.objects.find((object) => object.name === "xs");
+  const { box } = report.objects.find((object) => object.name === "xs");
+  const zoom = box.w / BLOCKS.array.measure(xs, kit).w;
+  assert.ok(zoom > 1.5, `${zoom}`);
+  const glyphs = [...surface.records]
+    .filter(([id, record]) => id.startsWith("xs:text") && record.kind === "glyph")
+    .map(([, record]) => record.scale);
+  assert.ok(glyphs.length > 0);
+  for (const scale of glyphs) {
+    assert.ok(Math.abs(scale - (THEME.text.body * zoom) / 1000) < 1e-5, `${scale} ${zoom}`);
   }
 });

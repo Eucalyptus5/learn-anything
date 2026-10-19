@@ -142,7 +142,7 @@ const axes = {
       ];
       records.push({ id: `${name}:ytick:${n}`, record: stroke(points, "thin", "muted") });
     });
-    const size = theme.text.small;
+    const size = theme.text.small * ctx.zoom;
     const scale = size / EM;
     const origin = [x.low, x.high].includes(0) && [y.low, y.high].includes(0);
     const [left, right] = [stage(frame, [x.low, y0])[0], stage(frame, [x.high, y0])[0]];
@@ -226,7 +226,7 @@ const number_line = {
         record: stroke([stage(frame, [x.low, 0]), stage(frame, [x.high, 0])], "thin", "muted"),
       },
     ];
-    const size = theme.text.small;
+    const size = theme.text.small * ctx.zoom;
     for (const [n, value] of ticks(x.low, x.high).entries()) {
       const [at] = stage(frame, [value, 0]);
       const points = [
@@ -263,7 +263,7 @@ const plane = {
     const { box, theme } = ctx;
     const name = object.name;
     const [tick, inset] = theme.spacing;
-    const size = theme.text.small;
+    const size = theme.text.small * ctx.zoom;
     const [x0, y0] = [crossing(x), crossing(y)];
     const origin = x0 === 0 && y0 === 0;
     const numbers = [];
@@ -778,7 +778,7 @@ const callout = {
     const result = ctx.glyphs.get({ label: text });
     if (anchor === null || Object.hasOwn(result, "error")) return failed(object);
     const [pad, , , reach] = theme.spacing;
-    const size = theme.text.body;
+    const size = theme.text.body * ctx.zoom;
     const w = (result.width * size) / EM + 2 * pad;
     const h = ((result.height + result.depth) * size) / EM + 2 * pad;
     const side = Object.hasOwn(object.settings, "side")
@@ -825,7 +825,8 @@ const label = {
     if (Object.hasOwn(result, "error")) return failed(object);
     const at = { x: ctx.box.x, y: ctx.box.y };
     const color = role(object, "primary");
-    const records = lettering(result, `${object.name}:g`, at, ctx.theme.text.body, color);
+    const size = ctx.theme.text.body * ctx.zoom;
+    const records = lettering(result, `${object.name}:g`, at, size, color);
     return empty({ records });
   },
 };

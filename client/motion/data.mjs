@@ -117,7 +117,7 @@ const bars = {
     if (texts.some((result) => Object.hasOwn(result, "error"))) return failed(object);
     const names = texts.slice(0, pairs.length);
     const [lowText, highText] = texts.slice(pairs.length);
-    const size = theme.text.small;
+    const size = theme.text.small * ctx.zoom;
     const em = size / EM;
     const gap = theme.spacing[0];
     const tall = (result) => (result.height + result.depth) * em;
@@ -178,7 +178,7 @@ const histogram = {
     );
     if (texts.some((result) => Object.hasOwn(result, "error"))) return failed(object);
     const [fromText, toText, lowText, highText] = texts;
-    const size = theme.text.small;
+    const size = theme.text.small * ctx.zoom;
     const em = size / EM;
     const gap = theme.spacing[0];
     const tall = (result) => (result.height + result.depth) * em;

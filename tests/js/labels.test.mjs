@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
 import { BLOCKS, drawLabels } from "../../client/motion/blocks.mjs";
+import { SCALE_MAX } from "../../client/motion/camera.mjs";
 import { easer } from "../../client/motion/ease.mjs";
 import { createGlyphCache } from "../../client/motion/glyphs.mjs";
 import {
@@ -707,4 +708,17 @@ test("a container label reads its level from the draw and its capacity from the 
   const computed = readings([jar], { "jar.level": 24.5 });
   assert.equal(rendered(label, computed, {}), "24.5 of 60");
   assert.equal(rendered(label, { "jar.level": 24.5 }, {}), "24.5 of ?");
+});
+
+test("a caption follows its region's zoom only as far as the region's padded width", () => {
+  const { scene } = read("./fixtures/scenes/road.json");
+  const { runtime } = mount();
+  load(runtime, scene, "road");
+  const report = runtime.show(1).report;
+  const [title] = report.labels.filter((label) => label.owner === "g");
+  const room = STAGE.w - 2 * THEME.spacing[3];
+  assert.ok(title.size > THEME.text.body, `${title.size}`);
+  assert.ok(title.size < THEME.text.body * SCALE_MAX, `${title.size}`);
+  assert.ok(Math.abs(title.box.w - room) <= 2e-3, JSON.stringify(title.box));
+  assert.ok(title.box.x >= STAGE.x && title.box.x + title.box.w <= STAGE.x + STAGE.w);
 });

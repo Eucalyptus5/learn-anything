@@ -2,8 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { BLOCKS } from "../../client/motion/blocks.mjs";
 import { easer } from "../../client/motion/ease.mjs";
-import { layoutScene, legibility, mixLayout } from "../../client/motion/layout.mjs";
+import { frameLayout, SCALE_MAX } from "../../client/motion/camera.mjs";
+import { layoutScene, legibility, mixLayout, placeDrawings } from "../../client/motion/layout.mjs";
 import { layoutReport } from "../../client/motion/report.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
@@ -32,6 +34,7 @@ const TYPESET = createTypeset(await mathjax());
 const GAP = THEME.spacing[2];
 const INSET = THEME.spacing[1];
 const REACH = THEME.spacing[4];
+const ROUNDED = 1e-2;
 const SIZES = {
   axes: { w: 600, h: 300, texts: [24] },
   graph: { w: 420, h: 180, texts: [30] },
@@ -129,14 +132,16 @@ test("relations place an object one spacing step from its reference", () => {
   assert.equal(region.count, 4);
   assert.ok(region.crowding > 0 && region.crowding <= 1, `${region.crowding}`);
   const { ax, g, q, eq } = boxes(report);
-  centred(spanned(ax, g, q, eq), region.box);
-  assert.equal(g.y, ax.y + ax.h + GAP);
-  assert.equal(q.x, g.x + g.w + GAP);
+  centred(spanned(ax, g, q, eq), region.box, ROUNDED);
+  const scale = ax.w / SIZES.axes.w;
+  assert.ok(scale > 1, `${scale}`);
+  close(g.y, ax.y + ax.h + GAP * scale, ROUNDED);
+  close(q.x, g.x + g.w + GAP * scale, ROUNDED);
   assert.equal(q.y, g.y);
   const lowest = Math.max(...[ax, g, q].map((box) => box.y + box.h));
-  assert.equal(eq.y, lowest + GAP);
+  close(eq.y, lowest + GAP * scale, ROUNDED);
   assert.equal(eq.x, ax.x);
-  assert.equal(report.smallest_text, 24);
+  close(report.smallest_text, 24 * scale, ROUNDED);
   assert.equal(report.failed, null);
 });
 
@@ -171,7 +176,7 @@ function midDequeue() {
     blocks: standInBlocks(byItems),
   });
   runtime.load({ scene_id: "queue", version: 1, data: QUEUE.scene });
-  assert.equal(boxes(runtime.show(1).report).q.w, 200);
+  assert.equal(boxes(runtime.show(1).report).q.w, 200 * SCALE_MAX);
   const [[dequeue]] = QUEUE.scene.steps[1].stages;
   assert.equal(runtime.play(2).outcome, "fired");
   clock.advance((dequeue.duration_s * 1000) / 2);
@@ -183,9 +188,10 @@ test("a box moves between its endpoints by the step's eased progress", () => {
   const middle = runtime.probe();
   assert.equal(middle.settled, false);
   const eased = easer(THEME)(dequeue.ease, 0.5);
-  assert.ok(Math.abs(boxes(middle).q.w - (200 - 100 * eased)) <= 1e-3, `${boxes(middle).q.w}`);
+  const width = SCALE_MAX * (200 - 100 * eased);
+  assert.ok(Math.abs(boxes(middle).q.w - width) <= 1e-3, `${boxes(middle).q.w}`);
   clock.advance(dequeue.duration_s * 1000);
-  assert.equal(boxes(runtime.probe()).q.w, 100);
+  assert.equal(boxes(runtime.probe()).q.w, 100 * SCALE_MAX);
 });
 
 test("a command that starts no motion leaves a moving box where it is", () => {
@@ -196,7 +202,7 @@ test("a command that starts no motion leaves a moving box where it is", () => {
   assert.deepEqual(boxes(drawn.report).q, before);
   assert.deepEqual(boxes(runtime.probe()).q, before);
   clock.advance(dequeue.duration_s * 1000);
-  assert.equal(boxes(runtime.probe()).q.w, 100);
+  assert.equal(boxes(runtime.probe()).q.w, 100 * SCALE_MAX);
 });
 
 test("a live addition is laid out under its key in the board's first region", () => {
@@ -506,8 +512,8 @@ test("a label keeps its body size, so a crowded region's legibility leaves it ou
       labels: createLabelSolver({ theme: THEME }),
     });
   const crowded = mount().load({ scene_id: "labelled", version: 1, data: labelled(27) });
-  assert.equal(crowded.outcome, "fired", JSON.stringify(crowded));
-  assert.equal(crowded.report.failed, null);
+  assert.equal(crowded.outcome, "failed", JSON.stringify(crowded));
+  assert.equal(crowded.report.failed, "layout: region side holds 2 objects, smallest text 23.7");
 
   const runtime = mount();
   const loaded = runtime.load({ scene_id: "labelled", version: 1, data: labelled(25) });
@@ -658,13 +664,133 @@ test("a live drawing looks first in its own region and keeps out of a reach on c
     object.kind === "queue"
       ? { w: 220, h: 80, texts: [30], reach }
       : { w: 440, h: 280, texts: [24] };
-  const laid = (live) => layoutScene({ scene, values: {}, live, theme: THEME, measure });
+  const laid = (live) => {
+    const layout = layoutScene({ scene, values: {}, live, theme: THEME, measure });
+    const framed = frameLayout({
+      layout,
+      values: {},
+      theme: THEME,
+      objects: scene.objects,
+      board: "compare",
+      zooming: false,
+    });
+    return placeDrawings(framed, THEME);
+  };
   const homed = laid({ panel: { kind: "math", region: "right" } });
   const [queue, panel] = ["q", "panel"].map((name) => homed.objects.find((o) => o.name === name));
   assert.equal(panel.region, "right");
-  const left = Math.min(panel.box.x, queue.box.x - reach.left);
-  const right = Math.max(panel.box.x + panel.box.w, queue.box.x + queue.box.w + reach.right);
+  assert.deepEqual([panel.box.w, panel.box.h], [440, 280]);
+  const scale = queue.box.w / 220;
+  assert.ok(scale > 1, `${scale}`);
+  const left = Math.min(panel.box.x, queue.box.x - reach.left * scale);
+  const right = Math.max(
+    panel.box.x + panel.box.w,
+    queue.box.x + queue.box.w + reach.right * scale,
+  );
   assert.ok(right - left + 2 * THEME.spacing[3] <= THEME.boards.compare.right.w);
   const unhomed = laid({ panel: { kind: "math" } });
   assert.equal(unhomed.objects.find((o) => o.name === "panel").region, "left");
+});
+
+test("a stage-only side board lays out on the full board's stage", () => {
+  const regions = (objects) =>
+    layoutScene({
+      scene: { board: "side", objects },
+      values: {},
+      live: {},
+      theme: THEME,
+      measure: fixedMeasure(SIZES),
+    }).regions.map((region) => [region.name, region.box]);
+  const staged = [placing("eq", "math"), placing("q", "queue")];
+  assert.deepEqual(regions(staged), [["stage", { x: 64, y: 64, w: 1472, h: 772 }]]);
+  const split = [placing("eq", "math"), { ...placing("q", "queue"), region: "side" }];
+  assert.deepEqual(regions(split), [
+    ["stage", THEME.boards.side.stage],
+    ["side", THEME.boards.side.side],
+  ]);
+});
+
+function span(low, high) {
+  return { kind: "span", low, high };
+}
+
+function stacked(objects, reach = undefined) {
+  const measure = (object) => {
+    if (object.kind === "math") return structuredClone(SIZES.math);
+    const size = BLOCKS[object.kind].measure(object, { theme: THEME });
+    return object.kind === "bars" && reach !== undefined ? { ...size, reach } : size;
+  };
+  const scene = { board: "side", objects };
+  return boxes(layoutScene({ scene, values: {}, live: {}, theme: THEME, measure }));
+}
+
+function pairs(reach = undefined) {
+  const axes = (name, below) => ({
+    ...placing(name, "axes", { x: span(1, 6), y: span(0, 7) }),
+    ...(below === null ? {} : { settings: { x: span(1, 6), y: span(0, 7), below: ref(below) } }),
+  });
+  const bars = (name, below) => placing(name, "bars", { below: ref(below) });
+  const objects = [axes("a1", null), bars("b1", "a1"), axes("a2", "b1"), bars("b2", "a2")];
+  return stacked(objects, reach);
+}
+
+test("a full-height narrow stack wraps into two columns", () => {
+  const { a1, b1, a2, b2 } = pairs();
+  const height = THEME.boards.full.stage.h - 2 * THEME.spacing[3] - 3 * GAP;
+  const single = height / (2 * (7 / 5 + 10 / 16));
+  assert.ok(a1.w > single + 1 && a2.w > single + 1, `${a1.w} ${a2.w} ${single}`);
+  assert.equal(a2.w, a1.w);
+  assert.ok(a2.x >= a1.x + a1.w + 2 * GAP - 1e-9, JSON.stringify([a1, a2]));
+  assert.ok(b2.x >= b1.x + b1.w + 2 * GAP - 1e-9, JSON.stringify([b1, b2]));
+  assert.equal(a2.y, a1.y);
+});
+
+test("a stack that uses the width stays one column", () => {
+  const objects = [
+    placing("ax", "axes", { x: span(0, 9), y: span(0, 5) }),
+    placing("eq", "math", { below: ref("ax") }),
+  ];
+  const { ax, eq } = stacked(objects);
+  assert.equal(eq.x, ax.x);
+  close(eq.y, ax.y + ax.h + GAP, 1e-9);
+});
+
+test("below keeps its meaning inside a column", () => {
+  const { a1, b1, a2, b2 } = pairs();
+  assert.equal(b1.x, a1.x);
+  close(b1.y, a1.y + a1.h + GAP, 1e-9);
+  assert.equal(b2.x, a2.x);
+  close(b2.y, a2.y + a2.h + GAP, 1e-9);
+});
+
+test("a split that overflows with reach is refused", () => {
+  const { a1, b1, a2 } = pairs({ left: 0, right: 1000, top: 0, bottom: 0 });
+  assert.equal(a2.x, a1.x);
+  close(a2.y, b1.y + b1.h + GAP, 1e-9);
+});
+
+test("column two sits beside the member it follows", () => {
+  const objects = [
+    placing("ax", "axes", { x: span(-1, 3), y: span(-1, 3) }),
+    placing("eq", "math"),
+  ];
+  const { ax, eq } = stacked(objects);
+  assert.ok(Math.abs(eq.y + eq.h / 2 - (ax.y + ax.h / 2)) <= 1, JSON.stringify([ax, eq]));
+  close(eq.x, ax.x + ax.w + 2 * GAP, 1e-9);
+  assert.equal(2 * GAP, 48);
+});
+
+test("a split that keeps every below inside one column wins", () => {
+  const objects = [
+    placing("nl", "number_line", { x: span(0, 1) }),
+    placing("ax", "axes", { x: span(0, 4), y: span(0, 4), below: ref("nl") }),
+    placing("m1", "math"),
+    placing("m2", "math", { below: ref("m1") }),
+  ];
+  const { nl, ax, m1, m2 } = stacked(objects);
+  assert.equal(ax.x, nl.x);
+  close(ax.y, nl.y + nl.h + GAP, 1e-9);
+  assert.ok(m1.x >= ax.x + ax.w + 2 * GAP - 1e-9, JSON.stringify([ax, m1]));
+  assert.equal(m2.x, m1.x);
+  close(m2.y, m1.y + m1.h + GAP, 1e-9);
 });

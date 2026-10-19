@@ -2,9 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { BLOCKS as ALL } from "../../client/motion/blocks.mjs";
 import { DESCENT as BLOCKS } from "../../client/motion/descent.mjs";
 import { easer } from "../../client/motion/ease.mjs";
 import { Budget, evaluate, iterate } from "../../client/motion/evaluate.mjs";
+import { createGlyphCache } from "../../client/motion/glyphs.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
@@ -22,6 +24,7 @@ const PATTERN = read("./fixtures/scenes/pattern_descent.json");
 const MATRIX = read("./fixtures/scenes/matrix_on_space.json");
 const PROJECTION = read("./fixtures/scenes/projection.json");
 const PROSE = read("./fixtures/scenes/prose.json");
+const CALLOUT = read("./fixtures/scenes/callout.json");
 const TYPESET = createTypeset(await mathjax());
 const LIBS = { d3: classic("d3.min.js", "d3"), dagre: classic("dagre.min.js", "dagre") };
 const FRAME = 1000 / 30;
@@ -607,7 +610,7 @@ test("axes within 3:1 give x and y the very same scale before the report rounds 
     const box = { x: 0, y: 0, w: width + 2 * inset, h: 4000 };
     const span = (high) => ({ kind: "span", low: 0, high });
     const object = { name: "ax", settings: { x: span(xr), y: span(yr) } };
-    const ctx = { box, theme: THEME, glyphs, objects: new Map([["ax", object]]) };
+    const ctx = { box, theme: THEME, glyphs, objects: new Map([["ax", object]]), zoom: 1 };
     const { positions } = BLOCKS.axes.draw(object, ctx);
     const [sx, sy] = positions.axes.ax.scale;
     assert.equal(sx, sy, JSON.stringify({ xr, yr, width }));
@@ -687,4 +690,64 @@ test("a curve never runs through a tick numeral", () => {
       assert.ok(!inside, `the curve at ${x}, ${y} runs through ${box.part}`);
     }
   }
+});
+
+function scales(surface, prefix) {
+  return new Set(
+    owned(surface, prefix)
+      .filter(([, record]) => record.kind === "glyph")
+      .map(([, record]) => record.scale),
+  );
+}
+
+test("a region the camera does not scale up draws its numerals at text.small", () => {
+  const wide = { w: 1500, h: 700, texts: [THEME.text.body] };
+  const surface = recordingSurface();
+  const clock = manualClock(FRAME);
+  const runtime = createRuntime({
+    surface,
+    clock,
+    typeset: TYPESET,
+    theme: THEME,
+    labels: createLabelSolver({ theme: THEME }),
+    libs: LIBS,
+    blocks: { ...ALL, axes: { ...ALL.axes, measure: () => structuredClone(wide) } },
+  });
+  const loaded = runtime.load({ scene_id: "descent", version: 1, data: DESCENT.scene });
+  assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
+  const report = shown(runtime, clock, 1);
+  assert.ok(boxOf(report, "ax").w < wide.w, JSON.stringify(boxOf(report, "ax")));
+  assert.deepEqual([...scales(surface, "ax:")], [THEME.text.small / 1000]);
+});
+
+test("numerals, bar names, labels and callouts follow their region's zoom", () => {
+  const glyphs = createGlyphCache(TYPESET);
+  const box = { x: 100, y: 100, w: 800, h: 600 };
+  const span = (low, high) => ({ kind: "span", low, high });
+  const ax = { name: "ax", settings: { x: span(0, 4), y: span(0, 3) } };
+  const drawn = BLOCKS.axes.draw(ax, {
+    box,
+    theme: THEME,
+    glyphs,
+    objects: new Map([["ax", ax]]),
+    values: {},
+    zoom: 1.5,
+  });
+  const numerals = drawn.records.filter(({ record }) => record.kind === "glyph");
+  assert.ok(numerals.length > 0);
+  for (const { record } of numerals) assert.ok(Math.abs(record.scale - 0.036) < 1e-12);
+
+  const tag = { name: "t", settings: { value: { kind: "text", text: "rate" } } };
+  const lettered = BLOCKS.label.draw(tag, { box, theme: THEME, glyphs, zoom: 1.5 });
+  assert.ok(lettered.records.length > 0);
+  for (const { record } of lettered.records) {
+    assert.ok(Math.abs(record.scale - (1.5 * THEME.text.body) / 1000) < 1e-12);
+  }
+
+  const { surface } = finished(CALLOUT.scene, "callout");
+  const [bar] = scales(surface, "gains:name:");
+  const [note] = scales(surface, "best:g:");
+  const zoom = (bar * 1000) / THEME.text.small;
+  assert.ok(zoom > 1, `${zoom}`);
+  assert.ok(Math.abs((note * 1000) / THEME.text.body - zoom) < 1e-12, `${note} ${bar}`);
 });
