@@ -797,7 +797,7 @@ test("a split that keeps every below inside one column wins", () => {
 function wrapped(objects, extra = {}, math = { w: 200, h: 100, texts: [30] }) {
   const measure = (object) => {
     if (object.kind === "math") return structuredClone(math);
-    if (object.kind === "flow") return { w: REACH, h: 0, texts: [] };
+    if (object.kind === "flow") return { w: REACH, h: 0, texts: [], ...extra[object.name] };
     return { ...BLOCKS[object.kind].measure(object, { theme: THEME }), ...extra[object.name] };
   };
   const scene = { board: "side", objects };
@@ -892,6 +892,37 @@ test("an arrow into column two starts clear of column one", () => {
     for (const box of one) {
       const within = x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h;
       assert.ok(!within, JSON.stringify([x, y, box]));
+    }
+  }
+});
+
+test("an arrow out of column one ends clear of column two", () => {
+  const bars = (name, below) => placing(name, "bars", { below: ref(below) });
+  for (const [from, w] of [
+    ["a1", REACH],
+    ["a1", 160],
+    ["b1", REACH],
+  ]) {
+    const laid = wrapped(
+      [
+        axesPair("a1", null),
+        bars("b1", "a1"),
+        axesPair("a2", "b1"),
+        bars("b2", "a2"),
+        placing("f", "flow", { from: ref(from) }),
+      ],
+      { f: { w } },
+    );
+    assert.equal(laid.a2.box.y, laid.a1.box.y, JSON.stringify(laid));
+    const two = ["a2", "b2"].map((name) => reaching(laid[name]));
+    const arrow = laid.f.box;
+    const edge = Math.min(...two.map((box) => box.x));
+    assert.ok(arrow.x + arrow.w + 2 * GAP <= edge + 1e-9, JSON.stringify([from, w, two, arrow]));
+    const y = arrow.y + arrow.h / 2;
+    for (const box of two) {
+      const crosses =
+        arrow.x < box.x + box.w && arrow.x + arrow.w > box.x && y > box.y && y < box.y + box.h;
+      assert.ok(!crosses, JSON.stringify([from, w, arrow, box]));
     }
   }
 });

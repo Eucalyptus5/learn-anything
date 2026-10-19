@@ -192,10 +192,13 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       ? Math.max(gap, reach(left) + 2 * gap + reach(name))
       : Math.max(0, reach(left)) + gap + Math.max(0, reach(name));
   const inflows = new Map();
+  const outflows = new Map();
   for (const object of objects) {
-    if (object.kind !== "flow" || named(object, "from") !== null) continue;
-    const into = named(object, "into");
-    inflows.set(into, Math.max(inflows.get(into) ?? 0, sizes.get(object.name).w));
+    if (object.kind !== "flow") continue;
+    const [from, into] = [named(object, "from"), named(object, "into")];
+    const w = sizes.get(object.name).w;
+    if (from === null) inflows.set(into, Math.max(inflows.get(into) ?? 0, w));
+    else if (into === null) outflows.set(from, Math.max(outflows.get(from) ?? 0, w));
   }
 
   const splits = new Map();
@@ -288,7 +291,7 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     // Column two is centred on the member it follows, so it reads as beside that member rather
     // than parked in the region's top corner, and the leftmost thing it draws, an inflowing arrow's
     // tail included, starts two gaps clear of everything column one draws: beside members, caption
-    // overhang and reach.
+    // overhang, reach and an outflowing arrow's tip.
     for (const [region, split] of splits) {
       const stack = stacked(region);
       const lead = stack[split];
@@ -318,6 +321,7 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
         return union([
           reached(box, sizes.get(object.name).reach),
           { ...box, x: box.x - over - inflow, w: box.w + 2 * over + inflow },
+          { ...box, w: box.w + (outflows.get(object.name) ?? 0) },
         ]);
       };
       const extents = (column) =>
@@ -398,15 +402,15 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     const narrow = single.content.w + 2 * pad < WRAP_NARROW * area.w;
     if (!tall || !narrow || count < 2) continue;
     const floor = single.content.w * single.content.h * WRAP_GAIN;
-    let best = { split: null, area: floor, low: single.low, kept: false };
+    let best = { split: null, size: floor, low: single.low, kept: false };
     for (let split = 1; split < count; split += 1) {
       splits.set(name, split);
       const tried = fit();
       const got = tried.content.w * tried.content.h;
       const kept = !broken(name, split);
-      const better = kept === best.kept ? got > best.area : kept;
+      const better = kept === best.kept ? got > best.size : kept;
       if (got > floor && better && holds(name, area)) {
-        best = { split, area: got, low: tried.low, kept };
+        best = { split, size: got, low: tried.low, kept };
       }
     }
     if (best.split === null) splits.delete(name);
