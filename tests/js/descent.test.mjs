@@ -568,14 +568,13 @@ function drawnAxes(x, y) {
   return { frame: report.positions.axes.ax, w: length("ax:xaxis"), h: length("ax:yaxis") };
 }
 
-test("axes whose ranges are within 3:1 draw one unit of x as long as one unit of y", () => {
+test("axes whose ranges are within 2:1 draw one unit of x as long as one unit of y", () => {
   for (const [x, y] of [
     [[0, 4], [0, 6]],
     [[0, 4], [0, 8]],
     [[-3, 3], [-1, 9]],
     [[0, 8], [0, 4]],
-    [[0, 3], [0, 1]],
-    [[0, 1], [0, 3]],
+    [[0, 1], [0, 2]],
   ]) {
     const { frame, w, h } = drawnAxes(x, y);
     const where = JSON.stringify({ x, y });
@@ -585,18 +584,21 @@ test("axes whose ranges are within 3:1 draw one unit of x as long as one unit of
   }
 });
 
-test("axes wider or taller than 3:1 stretch only as far as 3:1, inside their box", () => {
+test("axes wider or taller than 2:1 stretch only as far as 2:1, inside their box", () => {
   for (const [x, y, wide] of [
+    [[0, 3], [0, 1], true],
+    [[0, 1], [0, 3], false],
     [[-6, 6], [-1.5, 1.5], true],
     [[0, 1], [0, 10], false],
+    [[0, 8], [-25, 2], false],
   ]) {
     const { w, h } = drawnAxes(x, y);
     const where = JSON.stringify({ x, y });
-    assert.ok(Math.abs((wide ? w / h : h / w) - 3) < 1e-6, `${where}: ${w} by ${h}`);
+    assert.ok(Math.abs((wide ? w / h : h / w) - 2) < 1e-6, `${where}: ${w} by ${h}`);
   }
 });
 
-test("axes within 3:1 give x and y the very same scale before the report rounds it", () => {
+test("axes within 2:1 give x and y the very same scale before the report rounds it", () => {
   const glyphs = { get: () => ({ width: 0, height: 0, depth: 0, glyphs: [] }) };
   const inset = THEME.spacing[1];
   for (const [xr, yr, width] of [
@@ -605,7 +607,7 @@ test("axes within 3:1 give x and y the very same scale before the report rounds 
     [2.5, 4.1, 1108.477],
     [7.3, 4.1, 640.1],
     [1.7, 1.3, 333.3],
-    [1, 3, 999.9],
+    [1, 2, 999.9],
   ]) {
     const box = { x: 0, y: 0, w: width + 2 * inset, h: 4000 };
     const span = (high) => ({ kind: "span", low: 0, high });

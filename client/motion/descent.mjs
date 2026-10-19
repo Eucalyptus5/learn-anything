@@ -6,7 +6,7 @@ import { rounded, STRUCTURES } from "./structures.mjs";
 import { SYSTEMS } from "./systems.mjs";
 
 const EM = 1000;
-const STRETCH_CAP = 3;
+const STRETCH_CAP = 2;
 const NICE = [1, 2, 5];
 const TICKS = [4, 8];
 const DIGITS = 3;
