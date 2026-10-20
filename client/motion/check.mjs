@@ -1,3 +1,4 @@
+import { tally } from "./data.mjs";
 import { tangentStep } from "./descent.mjs";
 import { Budget, iterate } from "./evaluate.mjs";
 
@@ -116,6 +117,10 @@ export function createCheck({ compiled, objects, theme, evaluate, layout, note =
       const level = number(object.settings.level.tree, env);
       if (typeof level !== "number") return level.error;
       return capacity > 0 && level >= 0 && level <= capacity ? null : "level";
+    },
+    pictogram(object, env) {
+      const counts = evaluate(object.settings.counts.tree, env, new Budget(caps.work));
+      return tally(object, counts) === null ? "icons" : null;
     },
   };
 

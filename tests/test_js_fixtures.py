@@ -240,6 +240,7 @@ step 3: write m then pulse m
     "matrix_on_space": 'ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2)\nd = math "\\text{det} \\begin{pmatrix} 3 & 1 \\\\ 1 & 2 \\end{pmatrix} = 3 \\cdot 2 - 1 \\cdot 1 = 5" below ax\nstep 1: draw ax\nstep 2: arrive m\nstep 3: map m\nstep 4: write d\n',
     "contour_plot": 'ax = axes x -2..2 y -2..2\nhill = contour_plot "4 - x^2 - y^2" on ax level [3, 2, 1] label "f = {level}" color muted\np = point on ax at "(1, 1)"\neast = vector on ax from (1, 1) to (2, 1) label "u = (1, 0) east"\nnorth = vector on ax from (1, 1) to (1, 2) label "u = (0, 1) north"\nstep 1: draw ax; draw hill\nstep 2: pop p\nstep 3: draw east\nstep 4: draw north',
     "curve_marker": 'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn "x^2", slider t, caption "x = {x}, f(x) = {y}"\nstep 1: draw ax\nstep 2: arrive c\nstep 3: sweep c over clause\n',
+    "pictogram": 'crowd = pictogram items [(sick, 10), (healthy, 990)] icon person by 10 label "1000 people"\nshare = math "0.01 \\times 1000 = 10" below crowd\nstep 1: draw crowd\nstep 2: highlight crowd then write share',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -359,6 +360,7 @@ EXPECTED: dict[str, dict[str, object]] = {
         "readouts": {"c_dot": [None, "x = -1.5, f(x) = 2.25", "x = 1.5, f(x) = 2.25"]},
         "curves": {"c_curve": {"start": [-2, 4], "end": [2, 4], "points": 64}},
     },
+    "pictogram": {"icons": {"crowd": [["sick", 1], ["healthy", 99]]}},
 }
 
 

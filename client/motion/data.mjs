@@ -7,6 +7,12 @@ const DIGITS = 3;
 const BAR = 0.6;
 const FILL = 0.35;
 const DOT = "thin";
+const CROWD = 100;
+const COLUMNS = 10;
+const CAPTION_ROWS = 1.5;
+const ICON = 0.42;
+const ROUND = 16;
+const GROUPS = ["accent", "primary", "warning", "muted"];
 
 function failed(object) {
   return { error: `${object.name} could not be drawn` };
@@ -261,4 +267,197 @@ const scatter = {
   },
 };
 
-export const DATA = { bars, histogram, scatter };
+function arc([x, y], r, from, to, n) {
+  return Array.from({ length: n }, (_, i) => {
+    const angle = from + ((to - from) * i) / (n - 1);
+    return [x + r * Math.cos(angle), y + r * Math.sin(angle)];
+  });
+}
+
+function circle(at, r) {
+  return arc(at, r, 0, 2 * Math.PI, ROUND + 1).slice(1);
+}
+
+function fill(points, role, opacity = 1) {
+  return { kind: "fill", points, role, opacity };
+}
+
+function outline(points, width, role) {
+  return { ...stroke(points, width, role), closed: true };
+}
+
+// Each icon is centred on its cell and reaches r from its centre; its last closed stroke is what a
+// highlight brightens, since dressed() lights only strokes.
+const ICONS = {
+  dot: ([x, y], r, role) => {
+    const disc = circle([x, y], 0.6 * r);
+    return [fill(disc, role), outline(disc, "thin", role)];
+  },
+  square: ([x, y], r, role) => {
+    const s = 0.65 * r;
+    const corners = [
+      [x - s, y - s],
+      [x + s, y - s],
+      [x + s, y + s],
+      [x - s, y + s],
+    ];
+    return [fill(corners, role), outline(corners, "thin", role)];
+  },
+  person: ([x, y], r, role) => {
+    const shoulders = arc([x, y + 0.3 * r], 0.6 * r, Math.PI, 2 * Math.PI, ROUND / 2 + 1);
+    const body = [[x - 0.6 * r, y + 0.95 * r], ...shoulders, [x + 0.6 * r, y + 0.95 * r]];
+    return [
+      fill(circle([x, y - 0.65 * r], 0.27 * r), role),
+      fill(body, role),
+      outline(body, "thin", role),
+    ];
+  },
+  coin: ([x, y], r, role) => {
+    const disc = circle([x, y], 0.75 * r);
+    return [fill(disc, role, FILL), outline(disc, "regular", role)];
+  },
+  apple: ([x, y], r, role) => {
+    const body = circle([x, y + 0.15 * r], 0.65 * r);
+    const leaf = [
+      [x, y - 0.45 * r],
+      [x + 0.15 * r, y - 0.95 * r],
+      [x + 0.45 * r, y - 0.85 * r],
+      [x + 0.2 * r, y - 0.55 * r],
+    ];
+    return [fill(body, role), fill(leaf, role), outline(body, "thin", role)];
+  },
+};
+
+function counted(object, env, ctx) {
+  return ctx.evaluate(object.settings.counts.tree, env, new ctx.Budget(ctx.theme.caps.work));
+}
+
+// A count between whole steps of its dial shows the whole icons it holds, never a part icon.
+export function tally(object, value) {
+  const groups = object.settings.items.items.map(({ items: [group] }) => group.name);
+  const counts = groups.length === 1 ? [value] : value;
+  if (!Array.isArray(counts) || !counts.every((count) => Number.isFinite(count) && count >= 0)) {
+    return null;
+  }
+  const by = Object.hasOwn(object.settings, "by") ? object.settings.by.value : 1;
+  const icons = counts.map((count) => Math.floor(count / by));
+  const total = icons.reduce((sum, each) => sum + each, 0);
+  return total > CROWD ? null : { groups, counts, icons, total, by };
+}
+
+function countText(count) {
+  return Number.isInteger(count) ? String(count) : written(count);
+}
+
+// The box is measured for the most icons the count takes at its free dials' start values and at
+// each one's ends, so it holds still while a dial turns; a crowd the samples missed shrinks its
+// icons to fit.
+const pictogram = {
+  attach: null,
+  measure(object, ctx) {
+    const free = Object.entries(ctx.dials).filter(
+      ([name]) => !name.includes(".") && !Object.hasOwn(ctx.traces, name),
+    );
+    const start = Object.fromEntries(free.map(([name, dial]) => [name, dial.value]));
+    const envs = [
+      start,
+      ...free.flatMap(([name, dial]) => [
+        { ...start, [name]: dial.low },
+        { ...start, [name]: dial.high },
+      ]),
+    ];
+    const totals = envs
+      .map((env) => tally(object, counted(object, env, ctx)))
+      .filter((each) => each !== null)
+      .map(({ total }) => total);
+    const rows = Math.max(1, Math.ceil(Math.max(0, ...totals) / COLUMNS));
+    return {
+      w: 0,
+      h: 0,
+      texts: [ctx.theme.text.small],
+      aspect: COLUMNS / (rows + CAPTION_ROWS),
+    };
+  },
+  draw(object, ctx) {
+    const { box, theme } = ctx;
+    const { name, settings } = object;
+    const now = tally(object, counted(object, ctx.env, ctx));
+    if (now === null) return failed(object);
+    const ends = Object.fromEntries(
+      Object.entries(ctx.ends ?? {}).filter(([dial]) => !dial.includes(".")),
+    );
+    const heading = tally(object, counted(object, { ...ctx.env, ...ends }, ctx)) ?? now;
+    const texts = heading.groups.map((group, g) => `${group} ${countText(heading.counts[g])}`);
+    if (heading.by > 1) texts.push(`each = ${heading.by}`);
+    const results = texts.map((text) => ctx.glyphs.get({ label: text }));
+    if (results.some((result) => Object.hasOwn(result, "error"))) return failed(object);
+    const size = theme.text.small * ctx.zoom;
+    const em = size / EM;
+    const gap = theme.spacing[0];
+    const space = theme.spacing[1] * ctx.zoom;
+    const tall = Math.max(...results.map((result) => (result.height + result.depth) * em));
+    const lines = [[]];
+    let reach = 0;
+    results.forEach((result, n) => {
+      const wide = result.width * em;
+      if (lines.at(-1).length > 0 && reach + space + wide > box.w) {
+        lines.push([]);
+        reach = 0;
+      }
+      reach += (lines.at(-1).length > 0 ? space : 0) + wide;
+      lines.at(-1).push(n);
+    });
+    const caption = lines.length * tall + (lines.length - 1) * gap;
+    const rows = Math.max(1, Math.ceil(now.total / COLUMNS));
+    const pitch = Math.min(box.w / COLUMNS, (box.h - caption - gap) / rows);
+    if (pitch <= 0) return failed(object);
+    const left = box.x + (box.w - COLUMNS * pitch) / 2;
+    const r = ICON * pitch;
+    const centre = (at) => [
+      left + ((at % COLUMNS) + 0.5) * pitch,
+      box.y + (Math.floor(at / COLUMNS) + 0.5) * pitch,
+    ];
+    const shown = Math.floor((ctx.values[`${name}.drawn`] ?? 1) * now.total + 1e-9);
+    const kind = Object.hasOwn(settings, "icon") ? settings.icon.text : "dot";
+    const records = [];
+    const parts = [];
+    let first = 0;
+    now.icons.forEach((count, g) => {
+      const cells = Array.from({ length: count }, (_, n) => centre(first + n));
+      cells.slice(0, Math.max(0, shown - first)).forEach((at, n) => {
+        ICONS[kind](at, r, GROUPS[g]).forEach((record, part) => {
+          records.push({ id: `${name}:icon:${first + n}:${part}`, record });
+        });
+      });
+      // A group with no icons reports an empty box where its first icon would sit, so a callout
+      // naming it still has a place to aim.
+      const [x, y] = centre(first);
+      const xs = cells.map(([each]) => each);
+      const ys = cells.map(([, each]) => each);
+      const extent =
+        count === 0
+          ? { x, y, w: 0, h: 0 }
+          : {
+              x: Math.min(...xs) - r,
+              y: Math.min(...ys) - r,
+              w: Math.max(...xs) - Math.min(...xs) + 2 * r,
+              h: Math.max(...ys) - Math.min(...ys) + 2 * r,
+            };
+      parts.push({ name: `${name}.${now.groups[g]}`, kind: "group", box: extent });
+      first += count;
+    });
+    let y = box.y + box.h - caption;
+    for (const line of lines) {
+      let x = box.x;
+      for (const n of line) {
+        const role = n < heading.groups.length ? GROUPS[n] : "muted";
+        records.push(...lettering(results[n], `${name}:caption:${n}`, x, y, size, role));
+        x += results[n].width * em + space;
+      }
+      y += tall + gap;
+    }
+    return { records, positions: {}, labels: [], dials: {}, parts };
+  },
+};
+
+export const DATA = { bars, histogram, pictogram, scatter };

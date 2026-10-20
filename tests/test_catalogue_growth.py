@@ -1935,6 +1935,139 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=(),
     ),
+    "pictogram": Grown(
+        role="block",
+        examples=(
+            'crowd = pictogram items [(sick, 10), (healthy, 990)] icon person by 10 label "1000 people"\nshare = math "0.01 \\times 1000 = 10" below crowd\nstep 1: draw crowd\nstep 2: highlight crowd then write share',
+            'k = dial 0 range 0..6 by 1\njar = pictogram items [(coins, k)] icon coin by 1 label "coins saved"\nstep 1: draw jar\nstep 2: walk k',
+            'board side\ntown = pictogram items [(foot, 20000), (bike, 10000), (bus, 30000), (car, 40000)] icon person by 1000 label "100000 commuters" in side align left\nnote = prose "most trips to work are by car" in stage\nstep 1: draw town\nstep 2: write note',
+            'node = pictogram items [(ham, 6), (spam, 4)] icon dot label "one node, 10 emails"\ngini = math "1 - 0.6^2 - 0.4^2 = 0.48" beside node\nstep 1: draw node\nstep 2: write gini',
+            'k = dial 0 range 0..4 by 1\nbasket = pictogram items [(kept, "12 - k"), (given, k)] icon apple label "12 apples"\nstep 1: draw basket\nstep 2: walk k then highlight basket',
+            'sent = dial 5 range 5..8 by 1\nlink = pictogram items [(queued, 5), (lost, "sent - 5")] icon square label "capacity 5 packets"\nstep 1: draw link\nstep 2: turn sent to 8',
+        ),
+        broken=(
+            ("crowd = pictogram items [] icon person\nstep 1: draw crowd", "holds no groups"),
+            (
+                "crowd = pictogram items [(a, 1), (b, 1), (c, 1), (d, 1), (e2, 1)] icon dot\nstep 1: draw crowd",
+                "holds 5 groups; at most 4",
+            ),
+            (
+                "crowd = pictogram items [10, 990] icon person\nstep 1: draw crowd",
+                "pairs of a name and a count",
+            ),
+            (
+                "crowd = pictogram items [(sick, 10), (sick, 990)] icon person by 10\nstep 1: draw crowd",
+                "names two groups sick",
+            ),
+            (
+                "crowd = pictogram items [(sick, -1)] icon person\nstep 1: draw crowd",
+                "a count is never below 0",
+            ),
+            (
+                "crowd = pictogram items [(sick, 2.5)] icon person\nstep 1: draw crowd",
+                "a count is a whole number",
+            ),
+            (
+                "crowd = pictogram items [(sick, 15), (healthy, 990)] icon person by 10\nstep 1: draw crowd",
+                "not a whole number of icons at by 10",
+            ),
+            (
+                "crowd = pictogram items [(sick, 20), (healthy, 990)] icon person by 10\nstep 1: draw crowd",
+                "shows 101 icons; at most 100",
+            ),
+            (
+                "crowd = pictogram items [(sick, 101)] icon person\nstep 1: draw crowd",
+                "shows 101 icons; at most 100",
+            ),
+            (
+                "k = dial 0 range 0..60 by 1\ncrowd = pictogram items [(sick, k), (healthy, 50)] icon person\nstep 1: draw crowd\nstep 2: walk k",
+                "at k = 60",
+            ),
+            (
+                'k = dial 0 range 0..12 by 1\nbasket = pictogram items [(kept, "10 - k"), (given, k)] icon apple\nstep 1: draw basket\nstep 2: walk k',
+                "at k = 12; a count is never below 0",
+            ),
+            (
+                "k = dial 0 range 0..2.5 by 0.5\njar = pictogram items [(coins, k)] icon coin\nstep 1: draw jar\nstep 2: walk k",
+                "at k = 2.5; a count is a whole number",
+            ),
+            (
+                "jar = pictogram items [(coins, n)] icon coin\nstep 1: draw jar",
+                "n is not a number dial, an iterate or a constant",
+            ),
+            (
+                "jar = pictogram items [(coins, k)] icon coin\nk = dial 0 range 0..6 by 1\nstep 1: draw jar\nstep 2: walk k",
+                "k is not a number dial, an iterate or a constant; declare it before this line",
+            ),
+            (
+                "nl = number_line x 0..10\njar = pictogram items [(coins, nl)] icon coin\nstep 1: draw nl; draw jar",
+                "nl is not a number dial",
+            ),
+            (
+                "crowd = pictogram items [(sick, 10)] icon cat\nstep 1: draw crowd",
+                "there is no icon cat; the icons are dot, square, person, coin, apple",
+            ),
+            ("crowd = pictogram items [(sick, 10)] icon 3\nstep 1: draw crowd", "icon takes text"),
+            (
+                "crowd = pictogram items [(sick, 10)] icon person by 0\nstep 1: draw crowd",
+                "by is a whole number from 1 to 1000",
+            ),
+            (
+                "crowd = pictogram items [(sick, 1001)] icon person by 1001\nstep 1: draw crowd",
+                "by is a whole number from 1 to 1000",
+            ),
+            (
+                "crowd = pictogram items [(sick, 10)] icon person by 2.5\nstep 1: draw crowd",
+                "by is a whole number from 1 to 1000",
+            ),
+            (
+                "k = dial 2 range 1..5 by 1\ncrowd = pictogram items [(sick, 10)] icon person by k\nstep 1: draw crowd",
+                "by takes a number",
+            ),
+            (
+                "crowd = pictogram icon person by 10\nstep 1: draw crowd",
+                "pictogram needs the setting items",
+            ),
+            (
+                "ax = axes x 0..10 y 0..10\ncrowd = pictogram items [(sick, 10)] icon person on ax\nstep 1: draw ax; draw crowd",
+                "on is not a setting of pictogram",
+            ),
+            (
+                "nl = number_line x 0..10\ncrowd = pictogram items [(sick, 10)] icon person of nl\nstep 1: draw nl; draw crowd",
+                "of is not a setting of pictogram",
+            ),
+            (
+                "crowd = pictogram items [(sick, 10)] icon person at 3\nstep 1: draw crowd",
+                "at is not a setting of pictogram",
+            ),
+            (
+                "crowd = pictogram items [(sick, 10)] icon person\np = point on crowd at 3\nstep 1: draw crowd; pop p",
+                "crowd is of kind pictogram",
+            ),
+            (
+                "crowd = pictogram items [(sick, 10)] icon person\nstep 1: draw crowd; pop crowd",
+                "pop applies to point; crowd is of kind pictogram",
+            ),
+            (
+                "crowd = pictogram items [(sick, 10)] icon person\nstep 1: draw crowd then write crowd",
+                "write applies to math, label, prose; crowd is of kind pictogram",
+            ),
+            (
+                'crowd = pictogram items [(sick, 10)] icon person below share\nshare = math "0.01 \\times 1000 = 10"\nstep 1: draw crowd',
+                "share is not declared; declare it before this line",
+            ),
+            (
+                "crowd = pictogram items [(sick, 10)] icon person\nstep 1: draw sample",
+                "sample is not declared; declare it before the steps",
+            ),
+            (
+                'crowd = pictogram items [(sick, 10)] icon person label "{sick} sick"\nstep 1: draw crowd',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

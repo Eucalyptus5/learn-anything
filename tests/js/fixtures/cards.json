@@ -60,6 +60,9 @@
   "parametric_curve": {
    "attach": null
   },
+  "pictogram": {
+   "attach": null
+  },
   "pipeline": {
    "attach": null
   },
@@ -126,7 +129,8 @@
     "plane",
     "matrix_grid",
     "histogram",
-    "contour_plot"
+    "contour_plot",
+    "pictogram"
    ],
    "extra": "none"
   },
@@ -172,7 +176,8 @@
     "plane",
     "matrix_grid",
     "histogram",
-    "contour_plot"
+    "contour_plot",
+    "pictogram"
    ],
    "extra": "none"
   },

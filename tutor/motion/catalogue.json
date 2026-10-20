@@ -1841,6 +1841,73 @@
       "card": "contour_plot: the level lines of a function of x and y on a pair of axes, each line joining the points where the function has one height, as the rings on a map of a hill. It sits in the axes' own coordinates, so a point or a vector on the same axes stays on the place it marks.\n\nValue (expr, required): the function of x and y in double quotes, such as \"4 - x^2 - y^2\" or \"x^2 + 3*y^2\". It may read dials by name, as in \"x^2 + a*y^2\", and its lines redraw when they turn.\n\nSettings:\n- on (ref to axes, required): the axes it is drawn on.\n- level (list, required): the heights whose lines it draws, 1 to 6 different numbers such as [3, 2, 1], each reached somewhere inside the axes; they are drawn in the order listed.\n- label (text): a name written once beside its first level line; {level} in it writes each line's own height as a label beside that line instead, above it where there is room and always inside the plot, as in \"f = {level}\".\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nA point or a vector on the same axes sits over it: a vector from a point can show the gradient there, which crosses the level lines at a right angle. The surface itself is 3D and is not drawn.\nMotions: draw strokes its lines in one level after another, highlight brightens it.",
       "example": "hill = contour_plot \"4 - x^2 - y^2\" on ax level [3, 2, 1] label \"f = {level}\"",
       "approved": true
+    },
+    "pictogram": {
+      "kind": "pictogram",
+      "family": "data",
+      "summary": "separate identical icons in named groups, read by counting, such as people or coins",
+      "value": null,
+      "settings": [
+        {
+          "key": "items",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "icon",
+          "type": "text"
+        },
+        {
+          "key": "by",
+          "type": "number"
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "pictogram: separate, identical icons counted in named groups, such as a thousand people with the few who are sick in another colour, the emails of two classes in one node of a tree or packets waiting at a link. Each icon is one thing, or by things, and a change in a count adds or removes whole icons.\n\nSettings:\n- items (list, required): the groups in order, each a pair of a name and its count, such as [(sick, 10), (healthy, 990)]; 1 to 4 groups, each name once. A count is a whole number from 0, or a number dial or an expression in double quotes that reads dials, such as (saved, k) or (spent, \"10 - k\"), and the icons follow when the dials turn. Each group has its own colour, and the caption names it with its count.\n- icon (text): the picture each icon is, one of dot, square, person, coin or apple, written bare, as in icon person. A dot when left out.\n- by (number): how many things each icon stands for, a whole number from 1 to 1000, written in the caption; every count is a whole multiple of it. 1 when left out.\n- label (text): a caption for the whole picture.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAt most 100 icons in all, at every value its dials take; a larger crowd takes by, so 1000 people at by 10 are 100 icons.\nTo move things from one group to another, give both counts one dial, as in (kept, \"12 - k\") and (given, k), then turn or walk it. An amount that fills a vessel is containers; heights against a scale are bars.\nAttaches to nothing; a callout names one group with at, such as at sick.\nMotions: draw brings its icons in one by one, highlight brightens it.",
+      "example": "crowd = pictogram items [(sick, 10), (healthy, 990)] icon person by 10 label \"1000 people\"",
+      "approved": false
     }
   },
   "motions": {

@@ -1,0 +1,318 @@
+{
+ "expected": {
+  "icons": {
+   "crowd": [
+    [
+     "sick",
+     1
+    ],
+    [
+     "healthy",
+     99
+    ]
+   ]
+  }
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "crowd.drawn",
+    "owner": "crowd",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "crowd.opacity",
+    "owner": "crowd",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "crowd.highlight",
+    "owner": "crowd",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "share.drawn",
+    "owner": "share",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "share.opacity",
+    "owner": "share",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "share.highlight",
+    "owner": "share",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "pictogram",
+    "line": 1,
+    "major": true,
+    "name": "crowd",
+    "pattern": null,
+    "props": [
+     "crowd.drawn",
+     "crowd.opacity",
+     "crowd.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "by": {
+      "kind": "number",
+      "value": 10.0
+     },
+     "counts": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "items": [
+        {
+         "kind": "num",
+         "value": 10.0
+        },
+        {
+         "kind": "num",
+         "value": 990.0
+        }
+       ],
+       "kind": "tuple"
+      }
+     },
+     "icon": {
+      "column": 1,
+      "kind": "text",
+      "line": 1,
+      "text": "person"
+     },
+     "items": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "sick"
+         },
+         {
+          "kind": "number",
+          "value": 10.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "healthy"
+         },
+         {
+          "kind": "number",
+          "value": 990.0
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 78,
+      "kind": "text",
+      "line": 1,
+      "text": "1000 people"
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 2,
+    "major": true,
+    "name": "share",
+    "pattern": null,
+    "props": [
+     "share.drawn",
+     "share.opacity",
+     "share.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "crowd"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "0.01"
+        },
+        {
+         "kind": "symbol",
+         "name": "times"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "1000"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "10"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "crowd.drawn": 0.0,
+    "crowd.highlight": 0.0,
+    "crowd.opacity": 1.0,
+    "share.drawn": 0.0,
+    "share.highlight": 0.0,
+    "share.opacity": 1.0
+   },
+   {
+    "crowd.drawn": 1.0,
+    "crowd.highlight": 0.0,
+    "crowd.opacity": 1.0,
+    "share.drawn": 0.0,
+    "share.highlight": 0.0,
+    "share.opacity": 1.0
+   },
+   {
+    "crowd.drawn": 1.0,
+    "crowd.highlight": 1.0,
+    "crowd.opacity": 1.0,
+    "share.drawn": 1.0,
+    "share.highlight": 0.0,
+    "share.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "crowd.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "crowd"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "crowd.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "crowd"
+       ],
+       "verb": "highlight"
+      }
+     ],
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "share.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "share"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

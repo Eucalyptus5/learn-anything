@@ -376,6 +376,21 @@ def test_histogram_stays_within_the_work_caps() -> None:
     ]
 
 
+def test_pictogram_stays_within_the_work_caps() -> None:
+    def text(sick: str, dial: str = "") -> str:
+        crowd = f"crowd = pictogram items [(sick, {sick}), (healthy, 990)] icon person by 10"
+        return f"{dial}{crowd}\nstep 1: draw crowd"
+
+    assert compiled(text("10"), DRAFTS)[1] == []
+    turned = "k = dial 10 range 10..20 by 10\n"
+    for sick, dial, where in (("20", "", ""), ("k", turned, " at k = 20")):
+        scene, past = compiled(text(sick, dial), DRAFTS)
+        assert scene is None
+        assert [(p.code, p.message) for p in past] == [
+            ("over_cap", f"crowd shows 101 icons{where}; at most 100 in all")
+        ]
+
+
 def test_an_append_past_the_list_cap_is_over_cap_at_its_motion() -> None:
     moves = ["enqueue q, b"] * THEME.caps.list_length
     stages = " then ".join("; ".join(moves[i : i + 8]) for i in range(0, len(moves), 8))
@@ -1931,6 +1946,31 @@ def test_every_grown_callout_example_compiles_without_an_error(text: str) -> Non
 def test_a_shipped_callout_row_still_names_its_problem(text: str, expected: str) -> None:
     found = [message for _, message in drafted(text, CATALOGUE)]
     assert any(expected in message for message in found), found
+
+
+CROWD = "crowd = pictogram items [(sick, 10), (healthy, 990)] icon person by 10"
+
+
+def pictogram_callouts() -> Catalogue:
+    card = DRAFTS.blocks["callout"]
+    settings = [
+        spec.model_copy(update={"kinds": [*spec.kinds, "pictogram"]}) if spec.key == "on" else spec
+        for spec in card.settings
+    ]
+    callout = card.model_copy(update={"settings": settings})
+    return DRAFTS.model_copy(update={"blocks": {**DRAFTS.blocks, "callout": callout}})
+
+
+def test_a_callout_names_a_pictogram_group_once_its_on_kinds_take_one() -> None:
+    cards = pictogram_callouts()
+    assert drafted(called(CROWD, "crowd at sick"), cards) == []
+    assert drafted(called(CROWD, "crowd"), cards) == []
+    assert drafted(called(CROWD, "crowd at ill"), cards) == [
+        ("unknown_part", "crowd has no group ill; its groups are sick, healthy")
+    ]
+    [(code, message)] = drafted(called(CROWD, "crowd at sick"))
+    assert code == "wrong_kind"
+    assert message.endswith("; crowd is of kind pictogram")
 
 
 def test_a_callout_value_shows_only_a_free_dial_in_braces() -> None:

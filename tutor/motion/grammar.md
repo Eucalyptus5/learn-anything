@@ -28,7 +28,7 @@ takes and which are required.
 
 The keys are a closed list: on of at between to from into in below above beside left right
 align x y z color size label side range by next count nodes edges items capacity level rate
-reads code.
+reads code icon.
 Attach with on x, of x or between (x, y). Place with in and a region of the board, or with
 below, above, beside or align next to another object; never a coordinate or a size.
 live is the one flag. Only a dial takes it, last on its line, and it lets the voice move

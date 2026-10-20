@@ -129,6 +129,11 @@ _CELL_CHARS = 12
 _STAGES = (2, 6)
 _LEVELS = (1, 6)
 _STACK = 6
+_GROUPS = 4
+_ICONS = 100
+_BY = (1, 1000)
+_ICON_KINDS = ("dot", "square", "person", "coin", "apple")
+_COUNT = SettingSpec(key="count", type="expr")
 _PARTED = {"pipeline": "stages", "graph": "nodes"}
 _EVAL_CODES = {
     "nonfinite": "not_finite",
@@ -775,6 +780,55 @@ def _histogram(
     return []
 
 
+def _pictogram(
+    declaration: Declaration,
+    scope: Scope | None,
+    checked: dict[str, CheckedValue],
+    known: _Known,
+    example: str,
+) -> ExprValue | list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    items = checked["items"].items
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    if not items:
+        message = f"{name} holds no groups; items lists 1 to {_GROUPS}, such as [(sick, 10)]"
+        return refused("too_few", message)
+    if len(items) > _GROUPS:
+        return refused("over_cap", f"{name} holds {len(items)} groups; at most {_GROUPS}")
+    pairs = [
+        item.items
+        for item in items
+        if isinstance(item, Seq) and item.kind == "tuple" and len(item.items) == 2
+    ]
+    if len(pairs) < len(items) or not all(_word(first) for first, _ in pairs):
+        return refused(
+            "setting_type", f"{name}'s items are pairs of a name and a count, such as (sick, 10)"
+        )
+    words = [_word(first) for first, _ in pairs]
+    twice = [word for n, word in enumerate(words) if word in words[:n]]
+    if twice:
+        return refused("duplicate_group", f"{name} names two groups {twice[0]}; name each once")
+    icon = checked.get("icon")
+    if isinstance(icon, Text) and icon.text not in _ICON_KINDS:
+        message = f"there is no icon {icon.text}; the icons are {', '.join(_ICON_KINDS)}"
+        return refused("unknown_icon", message)
+    by = checked.get("by")
+    low, high = _BY
+    if isinstance(by, Number) and not (by.value.is_integer() and low <= by.value <= high):
+        message = f"by is a whole number from {low} to {high}; {name}'s is {by.value:g}"
+        return refused("setting_type", message)
+    trees: list[Expr] = []
+    for _, count in pairs:
+        result = _expression(count, _COUNT, *place, scope, known, example)
+        if isinstance(result, list):
+            return result
+        trees.append(result.tree)
+    return ExprValue(tree=trees[0] if len(trees) == 1 else Tuple(items=trees), params=[])
+
+
 def _scatter(
     declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
 ) -> list[Problem]:
@@ -1051,6 +1105,8 @@ def _parts(target: SceneObject) -> tuple[str, list[str]] | None:
         return _PARTED[target.kind], [_word(item) or "" for item in target.settings["nodes"].items]
     if target.kind == "array":
         return "cells", [str(n) for n in range(len(target.settings["items"].items))]
+    if target.kind == "pictogram":
+        return "groups", [item.items[0].name for item in target.settings["items"].items]
     return None
 
 
@@ -1073,6 +1129,8 @@ def _callout(
         if target.kind == "array":
             named = f"the cells 0 to {parts[1][-1]}, counted from 0"
         message = f"at names {at.text}; {target.name} has {named}"
+        if target.kind == "pictogram":
+            message = f"{target.name} has no group {at.text}; its groups are {', '.join(parts[1])}"
         return [_problem("unknown_part", *place, message, example)]
     if not isinstance(x, Span):
         return []
@@ -1216,6 +1274,11 @@ def _object(
     problems = _placement(declaration, card, checked, known)
     if problems:
         return problems
+    if declaration.kind == "pictogram":
+        counts = _pictogram(declaration, scope, checked, known, card.example)
+        if isinstance(counts, list):
+            return counts
+        checked = {**checked, "counts": counts}
     placed = [checked[s.key] for s in card.settings if s.type == "region" and s.key in checked]
     nearby = [
         known.objects[value.name].region
@@ -1572,6 +1635,52 @@ def _arrows(known: _Known) -> list[Problem]:
     return problems
 
 
+# Wholeness and the by multiple are judged only at a dial's ends, since its middle may fall between
+# whole steps; between them the page draws the whole icons a count holds.
+def _crowd(
+    pictogram: SceneObject,
+    known: _Known,
+    base: dict[str, DialValue],
+    read: set[str],
+    sequences: list[str],
+) -> list[Problem]:
+    name, settings = pictogram.name, pictogram.settings
+    groups = [item.items[0].name for item in settings["items"].items]
+    by = settings["by"].value if "by" in settings else 1.0
+    place = known.places[name]
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, _example(known, pictogram.kind))]
+
+    for dial, level in _settings(read, known):
+        where = f" at {dial} = {level:g}" if dial else ""
+        ends = dial is None or level in (known.dials[dial].low, known.dials[dial].high)
+        env = _turned(base, dial, level)
+        budget = Budget(known.theme.caps.work)
+        for inner in sequences:
+            env[inner] = _sequence(known.objects[inner], env, budget)
+        value = evaluate(settings["counts"].tree, env, budget)
+        icons = 0
+        for group, count in zip(groups, [value] if len(groups) == 1 else value, strict=True):
+            held = f"{name}'s group {group} holds"
+            if not isinstance(count, float):
+                return refused("setting_type", f"{held} a list{where}; a count is one number")
+            if count < 0:
+                return refused("setting_type", f"{held} {count:g}{where}; a count is never below 0")
+            if ends and not count.is_integer():
+                return refused(
+                    "setting_type", f"{held} {count:g}{where}; a count is a whole number"
+                )
+            if ends and not (count / by).is_integer():
+                message = f"{held} {count:g}{where}, not a whole number of icons at by {by:g}"
+                return refused("setting_type", message)
+            icons += math.floor(count / by)
+        if icons > _ICONS:
+            message = f"{name} shows {icons} icons{where}; at most {_ICONS} in all"
+            return refused("over_cap", message)
+    return []
+
+
 def _bounds(known: _Known) -> list[Problem]:
     caps = known.theme.caps
     problems = []
@@ -1786,6 +1895,11 @@ def _bounds(known: _Known) -> list[Problem]:
         else:
             message = f"{name}'s foot {_EVAL_WORDS[kind]}{where}"
             problems.append(_problem(_EVAL_CODES[kind], line, column, message, example))
+    for scene_object in known.objects.values():
+        if scene_object.kind != "pictogram":
+            continue
+        read, needed = reach(scene_object.settings["counts"].tree)
+        problems += _crowd(scene_object, known, base, read, [n for n in order if n in needed])
     return problems
 
 

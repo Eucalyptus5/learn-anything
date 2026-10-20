@@ -892,6 +892,7 @@ const PARTED = {
   pipeline: SYSTEMS.pipeline,
   graph: STRUCTURES.graph,
   array: STRUCTURES.array,
+  pictogram: DATA.pictogram,
 };
 
 // The target is drawn again only to read its part boxes, so the note aims at the very box the
