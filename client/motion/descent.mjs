@@ -76,16 +76,20 @@ function framing({ x, y }) {
   return Math.min(Math.max(ratio, 1 / STRETCH_CAP), STRETCH_CAP);
 }
 
-// Each curve on the axes is drawn once more here, in the frame just set, whether or not it is shown
-// yet, so a number keeps its place while a curve is drawn in.
+// Each curve, vector and projection on the axes is drawn once more here, in the frame just set,
+// whether or not it is shown yet, so a number keeps its place while a stroke is drawn in. A
+// projection is on the axes its source is drawn on.
 function traced(name, frame, ctx) {
   const strokes = [];
   for (const object of ctx.objects.values()) {
-    if (!Object.hasOwn(CURVED, object.kind)) continue;
-    const under = object.kind === "area_under" ? ctx.objects.get(object.settings.of.name) : object;
-    if (under.settings.on.name !== name) continue;
+    if (!Object.hasOwn(TRACED, object.kind)) continue;
+    const of = Object.hasOwn(object.settings, "of")
+      ? ctx.objects.get(object.settings.of.name)
+      : object;
+    const on = object.kind === "projection" ? host(of, ctx).name : of.settings.on.name;
+    if (on !== name) continue;
     const positions = { ...ctx.positions, axes: { ...ctx.positions.axes, [name]: frame } };
-    const drawn = CURVED[object.kind].draw(object, { ...ctx, positions });
+    const drawn = TRACED[object.kind].draw(object, { ...ctx, positions });
     if (Object.hasOwn(drawn, "error")) continue;
     for (const { record } of drawn.records) {
       if (record.kind === "stroke") strokes.push(record.points);
@@ -154,8 +158,8 @@ const axes = {
         sides(nudge).flatMap((side) => levels(nudge).map((level) => [side, level])),
       );
     // Each number lists its spots, its own side first and then the same spots nudged a tick along
-    // its axis; it takes the first that touches no axis line, no other number and no curve on the
-    // axes, and is left out when every spot is taken.
+    // its axis; it takes the first that touches no axis line, no other number and no stroke traced
+    // on the axes, and is left out when every spot is taken.
     const ends = [
       ["xlow", x.low, (w, h) => spots((nudge) => [left + nudge], () => flank(h))],
       ["xhigh", x.high, (w, h) => spots((nudge) => [right - w - nudge], () => flank(h))],
@@ -908,6 +912,35 @@ function aimed(object, target, ctx) {
   return part === undefined ? null : part.box;
 }
 
+// Without at, the whole target's point nearest the note can sit on a divider. The tip slides along
+// that edge to the middle of the nearest stretch between neighbouring part sides, read along the
+// edge, that is two spacing[0] long at the zoom, so it keeps that far from every part's corner.
+function cleared(tip, object, target, ctx) {
+  const { at, x } = object.settings;
+  if (at !== undefined || x !== undefined || !Object.hasOwn(PARTED, target.kind)) return tip;
+  const whole = ctx.boxes.get(target.name);
+  const across = tip[1] === whole.y || tip[1] === whole.y + whole.h;
+  if (!across && tip[0] !== whole.x && tip[0] !== whole.x + whole.w) return tip;
+  const [axis, start, size] = across ? [0, "x", "w"] : [1, "y", "h"];
+  const { parts } = PARTED[target.kind].draw(target, { ...ctx, box: whole });
+  const sides = [whole, ...parts.map((part) => part.box)]
+    .flatMap((box) => [box[start], box[start] + box[size]])
+    .sort((a, b) => a - b);
+  const room = ctx.theme.spacing[0] * ctx.zoom;
+  const stretches = sides
+    .slice(1)
+    .map((high, n) => [sides[n], high])
+    .filter(([low, high]) => high - low >= 2 * room);
+  const off = ([low, high]) => Math.max(low - tip[axis], tip[axis] - high, 0);
+  const nearest = stretches.reduce(
+    (best, each) => (best === null || off(each) < off(best) ? each : best),
+    null,
+  );
+  if (nearest === null) return tip;
+  const middle = (nearest[0] + nearest[1]) / 2;
+  return axis === 0 ? [middle, tip[1]] : [tip[0], middle];
+}
+
 function slid(at, size, low, span) {
   const start = low + span / 2 - Math.max(span, size) / 2;
   return Math.min(Math.max(at - size / 2, start), start + Math.max(span, size) - size);
@@ -1000,7 +1033,9 @@ const callout = {
       records.push({ id: `${object.name}:span`, record: stroke(span, "regular", color) });
     }
     const parts = [{ name: `${object.name}.note`, kind: "note", box: note }];
-    const [tip, tail] = leaderLine(anchor, note);
+    const target = ctx.objects.get(object.settings.on.name);
+    const tip = cleared(leaderLine(anchor, note)[0], object, target, ctx);
+    const [, tail] = leaderLine({ x: tip[0], y: tip[1], w: 0, h: 0 }, note);
     if (Math.hypot(tip[0] - tail[0], tip[1] - tail[1]) === 0) return empty({ records, parts });
     const drawn = ctx.values[`${object.name}.drawn`] ?? 1;
     records.push(...arrow(`${object.name}:arrow`, tail, tip, drawn, color, ctx.theme));
@@ -1063,7 +1098,7 @@ const math = {
   },
 };
 
-const CURVED = { plot, parametric_curve, area_under, contour_plot };
+const TRACED = { plot, parametric_curve, area_under, contour_plot, vector, projection };
 
 export const DESCENT = {
   axes,

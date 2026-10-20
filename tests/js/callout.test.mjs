@@ -2,8 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { DESCENT } from "../../client/motion/descent.mjs";
+import { createGlyphCache } from "../../client/motion/glyphs.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
+import { STRUCTURES } from "../../client/motion/structures.mjs";
 import { fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
 
 function read(path) {
@@ -179,6 +182,75 @@ test("without at the arrow lands on the whole target, and at moves it to another
   const other = playedTo(STEPS, aimedAt((settings) => Object.assign(settings.at, { text: "2" })));
   const [aimed] = other.surface.records.get(`${NAME}:arrow:head`).points;
   onEdge(aimed, boxOf(other, "buckets.2"), "cell 2");
+});
+
+// The callout drawn alone against its array, laid at the given zoom, so a zoom the camera would
+// only reach by chance can be set exactly.
+function zoomedNote(zoom, change) {
+  const glyphs = createGlyphCache(fixedTypeset());
+  const objects = new Map(FIXTURE.scene.objects.map((object) => [object.name, object]));
+  const array = objects.get("buckets");
+  const note = structuredClone(objects.get(NAME));
+  change(note.settings);
+  const measured = STRUCTURES.array.measure(array, { theme: THEME, glyphs });
+  const box = { x: 300, y: 900, w: measured.w * zoom, h: measured.h * zoom };
+  const ctx = {
+    theme: THEME,
+    glyphs,
+    objects: new Map([
+      ["buckets", array],
+      [NAME, note],
+    ]),
+    boxes: new Map([["buckets", box]]),
+    zooms: new Map([
+      ["buckets", zoom],
+      [NAME, zoom],
+    ]),
+    zoom,
+    areas: new Map([["stage", { x: 0, y: 0, w: 4000, h: 2000 }]]),
+    kept: new Map([["buckets", { region: "stage", box }]]),
+    values: {},
+    env: {},
+    positions: { axes: {}, points: {}, segments: {}, curves: {} },
+  };
+  const drawn = DESCENT.callout.draw(note, ctx);
+  const records = new Map(drawn.records.map(({ id, record }) => [id, record]));
+  const cells = STRUCTURES.array.draw(array, { ...ctx, box }).parts.map((part) => part.box);
+  const [tip] = records.get(`${NAME}:arrow:head`).points;
+  within(drawn.positions.segments[`${NAME}.arrow`][1], tip, `the reported tip at ${zoom}`);
+  return { tip, cells, box };
+}
+
+function clearOfCorners(tip, cells, zoom, path) {
+  const room = THEME.spacing[0] * zoom;
+  for (const cell of cells) {
+    for (const x of [cell.x, cell.x + cell.w]) {
+      for (const y of [cell.y, cell.y + cell.h]) {
+        const apart = Math.hypot(tip[0] - x, tip[1] - y);
+        assert.ok(apart >= room - TOLERANCE, `${path}: ${tip} is ${apart} from ${x}, ${y}`);
+      }
+    }
+  }
+}
+
+test("a callout with no at aims clear of every divider", () => {
+  for (const zoom of [1, 2.3]) {
+    const { tip, cells, box } = zoomedNote(zoom, (settings) => delete settings.at);
+    assert.equal(cells.length, 8);
+    onEdge(tip, box, `the whole array at ${zoom}`);
+    clearOfCorners(tip, cells, zoom, `zoom ${zoom}`);
+    const aimed = zoomedNote(zoom, () => {});
+    const cell = aimed.cells[5];
+    const [x, y] = aimed.tip;
+    const held = [x - cell.x, cell.x + cell.w - x, y - cell.y, cell.y + cell.h - y];
+    assert.ok(held.every((gap) => gap >= -TOLERANCE), `at 5 at ${zoom}: ${aimed.tip}`);
+  }
+  const played = playedTo(STEPS, aimedAt((settings) => delete settings.at));
+  const [glyph] = [...played.surface.records].filter(([id]) => id.startsWith(`${NAME}:g:`));
+  const zoom = (glyph[1].scale * 1000) / THEME.text.body;
+  const cells = Array.from({ length: 8 }, (_, n) => boxOf(played, `buckets.${n}`));
+  const [tip] = played.surface.records.get(`${NAME}:arrow:head`).points;
+  clearOfCorners(tip, cells, zoom, `the played scene at zoom ${zoom}`);
 });
 
 test("a note on a bar's left sits in the room kept left of its bars", () => {
