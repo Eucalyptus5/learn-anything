@@ -246,6 +246,36 @@ def test_a_node_name_in_another_graph_is_a_fresh_visit() -> None:
     assert problems == []
 
 
+def test_visits_to_distinct_stages_pass() -> None:
+    text = "p = pipeline nodes [a, b, c]\nstep 1: draw p\nstep 2: visit p, a\nstep 3: visit p, b"
+    assert compiled(text, CATALOGUE)[1] == []
+
+
+def test_a_stage_name_in_another_pipeline_is_a_fresh_visit() -> None:
+    text = (
+        "board compare\n"
+        "p = pipeline nodes [a, b, c] in left\n"
+        "q = pipeline nodes [a, b] in right\n"
+        "step 1: draw p\n"
+        "step 2: draw q\n"
+        "step 3: visit p, a\n"
+        "step 4: visit q, a"
+    )
+    scene, problems = compiled(text, CATALOGUE)
+    assert scene is not None
+    assert problems == []
+
+
+@pytest.mark.parametrize(
+    "owner",
+    ["g = graph nodes [a, b, c] edges [(a, b), (b, c)]", "g = pipeline nodes [a, b, c]"],
+)
+def test_a_visit_refused_for_its_settings_marks_no_node(owner: str) -> None:
+    text = f"{owner}\nstep 1: draw g\nstep 2: visit g, a color accent\nstep 3: visit g, a"
+    [problem] = compiled(text, CATALOGUE)[1]
+    assert (problem.code, problem.line) == ("unknown_setting", 3)
+
+
 BREAKS = [
     ('g = plt "x" on ax' + STEP, "unknown_kind", 3),
     ('g = plot "x" on ax range 0..1' + STEP, "unknown_setting", 3),

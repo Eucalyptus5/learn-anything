@@ -1964,12 +1964,13 @@ def _motion(
             )
             back = f'back = callout "back to {node}" on {owner.name} at {node}'
             return [_problem("wrong_target", line, column, message, back)]
-        visited.add((owner.name, targets[1].name))
     settings, problems = _fill(
         motion.settings, card.settings, verb, line, column, None, known, example
     )
     if problems:
         return problems
+    if card.extra == "node" and owner is not None:
+        visited.add((owner.name, targets[1].name))
     start = dict(running)
     moves = [] if card.flourish else _moves(card, motion, settings, known, running)
     if moves and isinstance(moves[0], Problem):
