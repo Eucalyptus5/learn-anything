@@ -313,7 +313,7 @@ class Catalogue(_Model):
                 parts.append(f"settings: {_settings_line(card.settings)}")
             lines.append(". ".join(parts))
         hidden = set() if self.custom else {k for k, c in self.blocks.items() if c.experimental}
-        library = [c.kind for c in self._offered_blocks() if not c.experimental]
+        library = [c.kind for c in self._offered_blocks()]
         for card in self._offered_motions():
             applies = ", ".join(kind for kind in card.applies if kind not in hidden)
             head = f"motion {card.verb} ({card.family}): {card.summary.rstrip('.')}. applies to: "
@@ -329,11 +329,15 @@ class Catalogue(_Model):
         return [cut(line, INDEX_LINE_MAX) for line in lines]
 
     def index_text(self) -> str:
-        blocks = self._offered_blocks()
+        headings = {}
+        for card in self._offered_blocks():
+            if card.family not in headings.values():
+                headings[f"block {card.kind} ({card.family})"] = card.family
         lines = []
-        for i, line in enumerate(self.index_lines()):
-            if i < len(blocks) and (i == 0 or blocks[i - 1].family != blocks[i].family):
-                lines.append(f"family {blocks[i].family}: {self.families[blocks[i].family]}")
+        for line in self.index_lines():
+            family = headings.get(line.partition(":")[0])
+            if family is not None:
+                lines.append(f"family {family}: {self.families[family]}")
             lines.append(line)
         return "\n".join(lines)
 

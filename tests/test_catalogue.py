@@ -285,7 +285,7 @@ def test_the_index_text_groups_blocks_under_their_family() -> None:
             assert line.startswith("block ")
             assert line.split(" ")[2].startswith(f"({family})"), line
     assert headings == [f for f in CATALOGUE.families if f in headings]
-    assert len(headings) == len(set(headings)) == 8
+    assert len(headings) == len(set(headings)) == len(CATALOGUE.families)
 
 
 def test_index_lines_are_the_index_text_without_headings() -> None:
@@ -324,9 +324,16 @@ def test_a_long_applies_list_names_what_it_skips() -> None:
     draw = CATALOGUE.motions["draw"].model_copy(update={"applies": kinds})
     every = CATALOGUE.model_copy(update={"motions": {**CATALOGUE.motions, "draw": draw}})
     assert motion(every, "draw").endswith("applies to: every block")
-    custom = motion(CATALOGUE.with_custom(), "draw")
-    assert "custom" not in custom.split("applies to: ")[1].split(", ")
+    approved = CATALOGUE.blocks["custom"].model_copy(update={"approved": True})
+    blocks = {**CATALOGUE.blocks, "custom": approved}
+    offered = CATALOGUE.model_copy(update={"blocks": blocks}).with_custom()
+    assert offered.block("custom") is not None
+    for cards in (CATALOGUE.with_custom(), offered):
+        assert "custom" not in motion(cards, "draw").split("applies to: ")[1].split(", ")
     assert "custom" in CATALOGUE.motions["draw"].applies
+    highlight = motion(offered, "highlight")
+    assert highlight.endswith("applies to: every block except custom, dial, iterate")
+    assert "custom" not in CATALOGUE.motions["highlight"].applies
 
 
 def test_no_index_line_is_cut() -> None:
