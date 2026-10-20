@@ -21,7 +21,7 @@ const WRAP_TALL = 0.9;
 const WRAP_NARROW = 0.6;
 const WRAP_GAIN = 1.2;
 
-function named(object, key) {
+export function named(object, key) {
   if (!Object.hasOwn(object.settings, key)) return null;
   const value = object.settings[key];
   const first = value.kind === "tuple" ? value.items[0] : value;

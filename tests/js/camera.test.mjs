@@ -351,6 +351,27 @@ test("a row that would scale below 1 keeps each region's own scale", () => {
   assert.ok(inside(a, stage) && inside(b, side), JSON.stringify([a, b, stage, side]));
 });
 
+test("a shrunk row keeps every member's captioned box inside its own half", () => {
+  const row = rowed(
+    { box: { x: 180, y: 100, w: 900, h: 600 }, caption: { over: 80, below: 40 } },
+    { box: { x: 1100, y: 100, w: 400, h: 100 }, caption: { over: 20, below: 30 } },
+  );
+  assert.ok(row.scales.stage < 1, JSON.stringify(row.scales));
+  const halves = Object.fromEntries(row.regions.map(({ name, box }) => [name, box]));
+  for (const object of row.objects) {
+    const scale = row.scales[object.region];
+    const { over, below } = object.caption;
+    const box = {
+      x: object.box.x - over * scale,
+      y: object.box.y,
+      w: object.box.w + 2 * over * scale,
+      h: object.box.h + below * scale,
+    };
+    const half = halves[object.region];
+    assert.ok(past(box, half) <= ROUNDED, JSON.stringify([object.name, box, half]));
+  }
+});
+
 const MIDDLE = BOARD.stage.x + (BOARD.side.x + BOARD.side.w - BOARD.stage.x) / 2;
 
 function gaps(row, stage, side) {

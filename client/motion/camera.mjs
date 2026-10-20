@@ -1,4 +1,4 @@
-import { legibility, reached } from "./layout.mjs";
+import { legibility, named, reached } from "./layout.mjs";
 
 const STILL = { scale: 1, x: 0, y: 0 };
 const ATTACH = ["on", "of", "into", "from", "between"];
@@ -87,13 +87,12 @@ function captioned(object) {
   return { x: box.x - over, y: box.y, w: box.w + 2 * over, h: box.h + below };
 }
 
-// One scale across a side board keeps its text one size; a row that would shrink below 1 keeps
+// One scale across a side board keeps its text one size. A row that would shrink below 1 keeps
 // each half's scale as framed alone, measured as frameRegion measures it, so only the half that
-// overflows shrinks. The row's spare width goes outside it and its halves meet at the cut, a pad
-// either side, so the boundary moves to where they meet; caption room counts, since the label
-// solver keeps a caption inside its owner's region and a row grows a region until only its height
-// binds. A pad never takes more than a quarter of the width the halves leave, which a half framed
-// alone always leaves some of.
+// overflows shrinks and a scene's legibility is what it would be framed alone; where the halves'
+// caption room would then leave the row, both shrink until it fits. Caption room counts, since the
+// label solver keeps a caption inside its owner's region and a row grows a region until only its
+// height binds.
 function row(regions, members, pad) {
   const [left, right] = [...regions].sort((a, b) => a.box.x - b.box.x);
   const full = union([left.box, right.box]);
@@ -104,14 +103,18 @@ function row(regions, members, pad) {
     (full.h - 2 * pad) / a.h,
     (full.h - 2 * pad) / b.h,
   );
-  const halves = [left, right].map(({ name, box }) => {
-    if (shared >= 1) return { content: name === left.name ? a : b, scale: shared };
-    const content = union(members.get(name).map((object) => reached(object.box, object.reach)));
-    return { content, scale: automatic(box, [content], pad, SCALE_MAX).scale };
+  const alone = [
+    [left, a],
+    [right, b],
+  ].map(([{ name, box }, content]) => {
+    if (shared >= 1) return shared;
+    const bare = union(members.get(name).map((object) => reached(object.box, object.reach)));
+    return Math.min(automatic(box, [bare], pad, SCALE_MAX).scale, full.h / content.h);
   });
+  const fit = Math.min(1, (full.w - 4 * pad) / (a.w * alone[0] + b.w * alone[1]));
+  const halves = [a, b].map((content, n) => ({ content, scale: alone[n] * fit }));
   const [wa, wb] = halves.map(({ content, scale }) => content.w * scale);
-  const gap = Math.min(pad, (full.w - wa - wb) / 4);
-  const cut = full.x + (full.w - wa - wb - 4 * gap) / 2 + wa + 2 * gap;
+  const cut = full.x + (full.w - wa - wb - 4 * pad) / 2 + wa + 2 * pad;
   const level = ({ content, scale }) => full.y + full.h / 2 - (content.y + content.h / 2) * scale;
   const [one, two] = halves;
   return new Map([
@@ -121,7 +124,7 @@ function row(regions, members, pad) {
         box: { ...full, w: cut - full.x },
         frame: {
           scale: one.scale,
-          x: cut - gap - (one.content.x + one.content.w) * one.scale,
+          x: cut - pad - (one.content.x + one.content.w) * one.scale,
           y: level(one),
         },
       },
@@ -130,7 +133,7 @@ function row(regions, members, pad) {
       right.name,
       {
         box: { ...full, x: cut, w: full.x + full.w - cut },
-        frame: { scale: two.scale, x: cut + gap - two.content.x * two.scale, y: level(two) },
+        frame: { scale: two.scale, x: cut + pad - two.content.x * two.scale, y: level(two) },
       },
     ],
   ]);
@@ -144,7 +147,7 @@ function faced(layout, objects) {
   const [left] = [...layout.regions].sort((a, b) => a.box.x - b.box.x);
   const steady = new Set(
     objects
-      .filter((object) => Object.hasOwn(object.settings, "align"))
+      .filter((object) => named(object, "align") !== null)
       .map((object) => object.region),
   );
   const shifts = new Map();
