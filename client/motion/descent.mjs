@@ -12,7 +12,6 @@ const TICKS = [4, 8];
 const DIGITS = 3;
 const CURVE_POINTS = 64;
 const TANGENT = 0.35;
-const LINE_ASPECT = 6;
 const WHOLE = { low: 0, high: 1 };
 const FILL = 0.35;
 const FAINT = 0.4;
@@ -213,10 +212,11 @@ const axes = {
   },
 };
 
-// The numbers hang a tick under the line, which sits at the middle of the box, so the box is kept
-// two ticks and two numbers tall. A short line numbers every second or fifth tick, else its two
-// ends, else its first, whichever first keeps its numbers spacing[1] apart at the region's zoom; a
-// step that would number fewer than two ticks is passed over.
+// The numbers hang a tick under the line, which sits at the middle of the box, so the box is two
+// ticks and two numbers tall at any width and a caption below sits a label gap under the numbers.
+// A short line numbers every second or fifth tick, else its two ends, else its first, whichever
+// first keeps its numbers spacing[1] apart at the region's zoom; a step that would number fewer
+// than two ticks is passed over.
 const number_line = {
   attach: null,
   measure(object, ctx) {
@@ -226,8 +226,8 @@ const number_line = {
       .map((value) => numeral(value, ctx))
       .filter((result) => !Object.hasOwn(result, "error"))
       .map((result) => ((result.height + result.depth) * theme.text.small) / EM);
-    const least = 2 * (theme.spacing[0] + Math.max(0, ...heights));
-    return { w: 0, h: 0, texts: [theme.text.small], aspect: LINE_ASPECT, least };
+    const tall = 2 * (theme.spacing[0] + Math.max(0, ...heights));
+    return { w: 0, h: 0, texts: [theme.text.small], tall };
   },
   draw(object, ctx) {
     const { x } = object.settings;

@@ -731,6 +731,43 @@ test("an axes below a captioned member leaves room for its plot's label", () => 
   assert.equal(judged, 1);
 });
 
+test("a number line caption sits one label gap under its line", () => {
+  const line = {
+    ...placing("nl", "number_line", { x: span(0, 10), label: words("count") }),
+    props: ["nl.drawn", "nl.opacity"],
+  };
+  const scene = {
+    board: "full",
+    regions: ["stage"],
+    objects: [line],
+    dials: ["nl.drawn", "nl.opacity"].map((name) => ({
+      name,
+      owner: "nl",
+      value: 1,
+      low: 0,
+      high: 1,
+    })),
+    steps: [],
+  };
+  const runtime = createRuntime({
+    surface: recordingSurface(),
+    clock: manualClock(1000 / 30),
+    typeset: TYPESET,
+    theme: THEME,
+    labels: createLabelSolver({ theme: THEME }),
+  });
+  const loaded = runtime.load({ scene_id: "lined", version: 1, data: scene });
+  assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
+  const report = runtime.show(0).report;
+  const { box } = report.objects.find((object) => object.name === "nl");
+  const caption = report.labels.find((label) => label.owner === "nl");
+  const zoom = Math.max(1, caption.size / THEME.text.body);
+  const ctx = { box, theme: THEME, glyphs: createGlyphCache(TYPESET), values: {}, zoom };
+  const { numerals } = BLOCKS.number_line.draw(line, ctx).positions.marks.nl;
+  const numbered = Math.max(...numerals.map((each) => each.y + each.h));
+  close(caption.box.y - numbered, THEME.geometry.label_gap, 1);
+});
+
 test("no object moves when its caption appears", () => {
   const objects = [
     placing("q", "queue", { label: words("visited") }),

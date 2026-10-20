@@ -87,34 +87,100 @@ function captioned(object) {
   return { x: box.x - over, y: box.y, w: box.w + 2 * over, h: box.h + below };
 }
 
-// One scale across a side board keeps its text one size. The row's spare width goes outside it, so
-// the boundary moves to where its halves meet; caption room counts, since the label solver keeps a
-// caption inside its owner's region and a row grows a region until only its height binds.
+// One scale across a side board keeps its text one size; a row that would shrink below 1 keeps
+// each half's scale as framed alone, measured as frameRegion measures it, so only the half that
+// overflows shrinks. The row's spare width goes outside it and its halves meet at the cut, a pad
+// either side, so the boundary moves to where they meet; caption room counts, since the label
+// solver keeps a caption inside its owner's region and a row grows a region until only its height
+// binds. A pad never takes more than a quarter of the width the halves leave, which a half framed
+// alone always leaves some of.
 function row(regions, members, pad) {
   const [left, right] = [...regions].sort((a, b) => a.box.x - b.box.x);
   const full = union([left.box, right.box]);
-  const apart = right.box.x - (left.box.x + left.box.w);
   const [a, b] = [left, right].map(({ name }) => union(members.get(name).map(captioned)));
-  const scale = Math.min(
+  const shared = Math.min(
     SCALE_MAX,
-    (full.w - apart - 4 * pad) / (a.w + b.w),
+    (full.w - 4 * pad) / (a.w + b.w),
     (full.h - 2 * pad) / a.h,
     (full.h - 2 * pad) / b.h,
   );
-  const spare = full.w - apart - (a.w + b.w) * scale - 4 * pad;
-  const cut = full.x + spare / 2 + a.w * scale + 2 * pad;
-  const level = (content) => full.y + full.h / 2 - (content.y + content.h / 2) * scale;
-  return {
-    scale,
-    boxes: new Map([
-      [left.name, { ...full, w: cut - full.x }],
-      [right.name, { ...full, x: cut + apart, w: full.x + full.w - cut - apart }],
-    ]),
-    frames: new Map([
-      [left.name, { scale, x: cut - pad - (a.x + a.w) * scale, y: level(a) }],
-      [right.name, { scale, x: cut + apart + pad - b.x * scale, y: level(b) }],
-    ]),
-  };
+  const halves = [left, right].map(({ name, box }) => {
+    if (shared >= 1) return { content: name === left.name ? a : b, scale: shared };
+    const content = union(members.get(name).map((object) => reached(object.box, object.reach)));
+    return { content, scale: automatic(box, [content], pad, SCALE_MAX).scale };
+  });
+  const [wa, wb] = halves.map(({ content, scale }) => content.w * scale);
+  const gap = Math.min(pad, (full.w - wa - wb) / 4);
+  const cut = full.x + (full.w - wa - wb - 4 * gap) / 2 + wa + 2 * gap;
+  const level = ({ content, scale }) => full.y + full.h / 2 - (content.y + content.h / 2) * scale;
+  const [one, two] = halves;
+  return new Map([
+    [
+      left.name,
+      {
+        box: { ...full, w: cut - full.x },
+        frame: {
+          scale: one.scale,
+          x: cut - gap - (one.content.x + one.content.w) * one.scale,
+          y: level(one),
+        },
+      },
+    ],
+    [
+      right.name,
+      {
+        box: { ...full, x: cut, w: full.x + full.w - cut },
+        frame: { scale: two.scale, x: cut + gap - two.content.x * two.scale, y: level(two) },
+      },
+    ],
+  ]);
+}
+
+// Each half of a row faces the other, so each band of its content, the members whose heights with
+// their captions overlap, slides until its reach meets the content's edge facing the other half;
+// bands share no height, so none crosses another. A half holding an aligned member keeps the
+// arrangement it asked for.
+function faced(layout, objects) {
+  const [left] = [...layout.regions].sort((a, b) => a.box.x - b.box.x);
+  const steady = new Set(
+    objects
+      .filter((object) => Object.hasOwn(object.settings, "align"))
+      .map((object) => object.region),
+  );
+  const shifts = new Map();
+  for (const { name } of layout.regions) {
+    if (steady.has(name)) continue;
+    const own = layout.objects
+      .filter((object) => object.region === name)
+      .map((object) => ({
+        name: object.name,
+        room: captioned(object),
+        box: reached(object.box, object.reach),
+      }))
+      .sort((a, b) => a.room.y - b.room.y);
+    const bands = [];
+    for (const each of own) {
+      const last = bands.at(-1);
+      if (last !== undefined && each.room.y < last.bottom) {
+        last.members.push(each);
+        last.bottom = Math.max(last.bottom, each.room.y + each.room.h);
+      } else {
+        bands.push({ members: [each], bottom: each.room.y + each.room.h });
+      }
+    }
+    const content = union(own.map((each) => each.box));
+    for (const { members } of bands) {
+      const band = union(members.map((each) => each.box));
+      const shift =
+        name === left.name ? content.x + content.w - (band.x + band.w) : content.x - band.x;
+      for (const each of members) shifts.set(each.name, shift);
+    }
+  }
+  return layout.objects.map((object) =>
+    shifts.has(object.name)
+      ? { ...object, box: { ...object.box, x: object.box.x + shifts.get(object.name) } }
+      : object,
+  );
 }
 
 // Every prepared member counts, seen or not, so the frame holds still as members appear, and counts
@@ -123,35 +189,33 @@ function row(regions, members, pad) {
 export function frameLayout({ layout, values, theme, objects, board, zooming }) {
   const pad = theme.spacing[3];
   const anchored = new Map(objects.map((object) => [object.name, anchors(object)]));
-  const members = new Map(
-    layout.regions.map(({ name }) => [
-      name,
-      layout.objects.filter((object) => object.region === name),
-    ]),
-  );
+  const held = (laid) =>
+    new Map(
+      layout.regions.map(({ name }) => [name, laid.filter((object) => object.region === name)]),
+    );
   const rowed =
     board === "side" &&
     !zooming &&
     layout.regions.length === 2 &&
-    [...members.values()].every((each) => each.length > 0);
-  const tried = rowed ? row(layout.regions, members, pad) : null;
-  const lined = tried !== null && tried.scale >= 1 ? tried : null;
-  const frames =
-    lined?.frames ??
-    new Map(
-      layout.regions.map(({ name, box }) => {
-        const own = members.get(name);
-        const zooms = own
-          .filter((object) => (values[`${object.name}.zoom`] ?? 0) > 0)
-          .map((object) => {
-            const group = groupOf(anchored, object.name);
-            const boxes = own.filter((each) => group.has(each.name)).map((each) => each.box);
-            return { box: union(boxes), z: values[`${object.name}.zoom`] };
-          });
-        const active = own.map((object) => reached(object.box, object.reach));
-        return [name, frameRegion({ region: box, active, zooms, theme, ceiling: SCALE_MAX })];
-      }),
-    );
+    [...held(layout.objects).values()].every((each) => each.length > 0);
+  const laid = rowed ? faced(layout, objects) : layout.objects;
+  const members = held(laid);
+  const lined = rowed ? row(layout.regions, members, pad) : null;
+  const frames = new Map(
+    layout.regions.map(({ name, box }) => {
+      if (lined !== null) return [name, lined.get(name).frame];
+      const own = members.get(name);
+      const zooms = own
+        .filter((object) => (values[`${object.name}.zoom`] ?? 0) > 0)
+        .map((object) => {
+          const group = groupOf(anchored, object.name);
+          const boxes = own.filter((each) => group.has(each.name)).map((each) => each.box);
+          return { box: union(boxes), z: values[`${object.name}.zoom`] };
+        });
+      const active = own.map((object) => reached(object.box, object.reach));
+      return [name, frameRegion({ region: box, active, zooms, theme, ceiling: SCALE_MAX })];
+    }),
+  );
   const texts = layout.texts.map((text) => ({
     ...text,
     size: text.size * frames.get(text.region).scale,
@@ -159,12 +223,12 @@ export function frameLayout({ layout, values, theme, objects, board, zooming }) 
   return {
     ...layout,
     regions: layout.regions.map((region) =>
-      lined === null ? region : { ...region, box: lined.boxes.get(region.name) },
+      lined === null ? region : { ...region, box: lined.get(region.name).box },
     ),
     texts,
     scales: Object.fromEntries([...frames].map(([name, frame]) => [name, frame.scale])),
     ...legibility(texts, theme),
-    objects: layout.objects.map((object) => {
+    objects: laid.map((object) => {
       const { scale, x, y } = frames.get(object.region);
       const { box } = object;
       return {

@@ -315,13 +315,13 @@ test("a side board frames both regions as one row at one scale", () => {
   const row = rowed({}, {});
   assert.deepEqual(row.scales, { stage: SCALE_MAX, side: SCALE_MAX });
   const [stage, side] = row.regions.map((region) => region.box);
-  assert.deepEqual(stage, { x: 64, y: 64, w: 866, h: 772 });
-  assert.deepEqual(side, { x: 970, y: 64, w: 566, h: 772 });
+  assert.deepEqual(stage, { x: 64, y: 64, w: 886, h: 772 });
+  assert.deepEqual(side, { x: 950, y: 64, w: 586, h: 772 });
   const { a, b } = boxes(row);
-  close(a.x, 290, ROUNDED);
-  close(a.x + a.w, 890, ROUNDED);
-  close(b.x, 1010, ROUNDED);
-  close(b.x + b.w, 1310, ROUNDED);
+  close(a.x, 310, ROUNDED);
+  close(a.x + a.w, 910, ROUNDED);
+  close(b.x, 990, ROUNDED);
+  close(b.x + b.w, 1290, ROUNDED);
   close((a.x + b.x + b.w) / 2, 800, ROUNDED);
   close(a.y + a.h / 2, BOARD.stage.y + BOARD.stage.h / 2, ROUNDED);
   close(b.y + b.h / 2, BOARD.stage.y + BOARD.stage.h / 2, ROUNDED);
@@ -336,17 +336,76 @@ test("the row frames a member's caption", () => {
   close(a.y + a.h + 50 * row.scales.stage, BOARD.stage.y + BOARD.stage.h - PAD, ROUNDED);
 });
 
-test("a row that would scale below 1 frames each region alone", () => {
+test("a row that would scale below 1 keeps each region's own scale", () => {
   const row = rowed(
     { box: { x: 100, y: 100, w: 900, h: 700 } },
     { box: { x: 1100, y: 100, w: 400, h: 100 } },
   );
-  assert.deepEqual(
-    row.regions.map((region) => region.box),
-    [BOARD.stage, BOARD.side],
-  );
   close(row.scales.stage, 772 / 780);
   close(row.scales.side, 456 / 480);
+  const { a, b } = boxes(row);
+  const [stage, side] = row.regions.map((region) => region.box);
+  close(stage.x + stage.w, side.x);
+  close(b.x - (a.x + a.w), 2 * PAD, ROUNDED);
+  close((a.x + b.x + b.w) / 2, 800, ROUNDED);
+  assert.ok(inside(a, stage) && inside(b, side), JSON.stringify([a, b, stage, side]));
+});
+
+const MIDDLE = BOARD.stage.x + (BOARD.side.x + BOARD.side.w - BOARD.stage.x) / 2;
+
+function gaps(row, stage, side) {
+  const framed = boxes(row);
+  const left = Math.min(...side.map((name) => framed[name].x));
+  return { framed, between: stage.map((name) => left - (framed[name].x + framed[name].w)) };
+}
+
+test("a rowed side board centres its groups and leaves no empty middle", () => {
+  const below = { over: 0, below: 36 };
+  const members = [
+    { name: "a", region: "stage", box: { x: 80, y: 200, w: 180, h: 130 }, caption: below },
+    { name: "m", region: "stage", box: { x: 80, y: 400, w: 124, h: 86 }, caption: below },
+    { name: "eq", region: "side", box: { x: 1140, y: 430, w: 336, h: 42 } },
+  ];
+  const row = framing(members, {}, "side");
+  const { framed, between } = gaps(row, ["a", "m"], ["eq"]);
+  for (const gap of between) assert.ok(gap <= 2 * PAD + ROUNDED, JSON.stringify(framed));
+  const { a, m, eq } = framed;
+  close((Math.min(a.x, m.x) + eq.x + eq.w) / 2, MIDDLE, 1);
+});
+
+test("each band of a rowed region slides to the boundary", () => {
+  const members = [
+    { name: "a", region: "stage", box: { x: 80, y: 100, w: 120, h: 120 } },
+    { name: "line", region: "stage", box: { x: 80, y: 260, w: 700, h: 50 } },
+    { name: "dot", region: "stage", box: { x: 80, y: 260, w: 700, h: 50 } },
+    { name: "eq", region: "side", box: { x: 1140, y: 200, w: 300, h: 40 } },
+  ];
+  const { framed, between } = gaps(framing(members, {}, "side"), ["a", "line"], ["eq"]);
+  const { a, line, dot } = framed;
+  close(a.x + a.w, line.x + line.w, ROUNDED);
+  assert.deepEqual(dot, line);
+  for (const gap of between) close(gap, 2 * PAD, ROUNDED);
+});
+
+test("a rowed region with an aligned member keeps its arrangement", () => {
+  const members = [
+    { name: "a", region: "stage", box: { x: 80, y: 100, w: 120, h: 120 } },
+    { name: "line", region: "stage", box: { x: 80, y: 260, w: 700, h: 50 } },
+    { name: "eq", region: "side", box: { x: 1140, y: 200, w: 300, h: 40 } },
+  ];
+  const layout = {
+    regions: Object.entries(BOARD).map(([name, box]) => ({ name, box })),
+    objects: members,
+    texts: [],
+  };
+  const objects = [
+    { name: "a", region: "stage", settings: { align: { kind: "ref", name: "left" } } },
+    { name: "line", region: "stage", settings: {} },
+    { name: "eq", region: "side", settings: {} },
+  ];
+  const row = frameLayout({ layout, values: {}, theme: THEME, objects, board: "side" });
+  const { a, line } = boxes(row);
+  close(a.x, line.x, ROUNDED);
 });
 
 test("a scene that moves a zoom dial frames each region alone", () => {

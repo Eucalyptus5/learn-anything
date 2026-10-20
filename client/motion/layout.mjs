@@ -492,13 +492,12 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     const filling = objects
       .filter((object) => object.region === name && sizes.has(object.name))
       .map((object) => sizes.get(object.name))
-      .filter((size) => Object.hasOwn(size, "aspect"));
+      .filter((size) => Object.hasOwn(size, "aspect") || Object.hasOwn(size, "tall"));
     if (filling.length === 0) continue;
-    // A number line's box is never shorter than its numbers hang, so it reports a least height.
+    // A number line widens as the others do but keeps the height its numbers hang, so it reports
+    // that height rather than an aspect.
     const widen = (w) => {
-      for (const size of filling) {
-        Object.assign(size, { w, h: Math.max(w / size.aspect, size.least ?? 0) });
-      }
+      for (const size of filling) Object.assign(size, { w, h: size.tall ?? w / size.aspect });
     };
     const fit = () => {
       let [low, high] = [0, area.w];
