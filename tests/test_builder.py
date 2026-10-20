@@ -177,6 +177,15 @@ def test_each_example_has_its_own_primary_family() -> None:
         assert EXAMPLE_FAMILIES[name] in {c.family for c in cards if c is not None}, name
 
 
+def test_the_prompt_prints_the_grouped_index() -> None:
+    prompt = builder_prompt("Gradient descent", "Knows derivatives.", SCENE, None, CARDS, THEME)
+
+    index = "Catalogue:\n" + CARDS.index_text()
+    assert "\nfamily spaces: " in index
+    assert index in prompt.system
+    assert prompt.system.index(index) < prompt.system.index("Cards:\n" + CARDS.cards_text())
+
+
 def test_the_prompt_is_the_rules_grammar_index_and_examples_then_the_planned_scene() -> None:
     prompt = builder_prompt("Gradient descent", "Knows derivatives.", SCENE, None, CARDS, THEME)
 

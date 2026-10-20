@@ -2,7 +2,7 @@ from collections import Counter
 from difflib import get_close_matches
 from functools import cache
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -28,10 +28,12 @@ INDEX_LINE_MAX = 200
 MESSAGE_MAX = 300
 STAGE_MAX = 8
 NAME_MAX = 32
+FAMILY_GLOSS_MAX = 100
 
 BlockFamily = Literal[
     "spaces", "functions", "attached", "structures", "data", "systems", "text", "control"
 ]
+Gloss = Annotated[str, Field(min_length=1, max_length=FAMILY_GLOSS_MAX, pattern=r"^[ -~]+$")]
 Summary = Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[^\n]+$")]
 CardText = Annotated[str, Field(min_length=1, max_length=2400)]
 SOURCE_KINDS = frozenset({"path", "symbol", "lines"})
@@ -221,6 +223,7 @@ def cut(text: str, cap: int) -> str:
 
 
 class Catalogue(_Model):
+    families: dict[BlockFamily, Gloss]
     blocks: dict[str, BlockCard]
     motions: dict[str, MotionCard]
     patterns: dict[str, PatternCard]
@@ -234,6 +237,8 @@ class Catalogue(_Model):
         names += [c.name for c in self.patterns.values()]
         if keys != names:
             raise ValueError("every card sits under its own name")
+        if list(self.families) != list(get_args(BlockFamily)):
+            raise ValueError(f"families are exactly {', '.join(get_args(BlockFamily))}, in order")
         return self
 
     def block(self, kind: str) -> BlockCard | None:
@@ -257,11 +262,13 @@ class Catalogue(_Model):
         return self.model_copy(update={"custom": True})
 
     def _offered_blocks(self) -> list[BlockCard]:
-        return [
+        order = list(self.families)
+        offered = [
             card
-            for kind, card in sorted(self.blocks.items())
+            for kind, card in self.blocks.items()
             if self.block(kind) is not None and not card.live_only
         ]
+        return sorted(offered, key=lambda card: (order.index(card.family), card.kind))
 
     def _offered_motions(self) -> list[MotionCard]:
         return [
@@ -306,16 +313,29 @@ class Catalogue(_Model):
                 parts.append(f"settings: {_settings_line(card.settings)}")
             lines.append(". ".join(parts))
         hidden = set() if self.custom else {k for k, c in self.blocks.items() if c.experimental}
+        library = [c.kind for c in self._offered_blocks() if not c.experimental]
         for card in self._offered_motions():
             applies = ", ".join(kind for kind in card.applies if kind not in hidden)
-            summary = card.summary.rstrip(".")
-            lines.append(f"motion {card.verb} ({card.family}): {summary}. applies to: {applies}")
+            head = f"motion {card.verb} ({card.family}): {card.summary.rstrip('.')}. applies to: "
+            if len(head + applies) > INDEX_LINE_MAX:
+                skipped = [kind for kind in library if kind not in card.applies]
+                applies = "every block except " + ", ".join(skipped) if skipped else "every block"
+            lines.append(head + applies)
         for card in self._offered_patterns():
             lines.append(
                 f"pattern {card.name}: {card.summary.rstrip('.')}. "
                 f"slots: {_settings_line(card.slots)}. beats: {', '.join(card.beats)}"
             )
         return [cut(line, INDEX_LINE_MAX) for line in lines]
+
+    def index_text(self) -> str:
+        blocks = self._offered_blocks()
+        lines = []
+        for i, line in enumerate(self.index_lines()):
+            if i < len(blocks) and (i == 0 or blocks[i - 1].family != blocks[i].family):
+                lines.append(f"family {blocks[i].family}: {self.families[blocks[i].family]}")
+            lines.append(line)
+        return "\n".join(lines)
 
     def _unknown(self, use: Use) -> Problem:
         names = [card.name for card in self._offered_patterns()]

@@ -1,4 +1,14 @@
 {
+  "families": {
+    "spaces": "frames that numbers and positions live in",
+    "functions": "curves and level lines of a formula, drawn on a pair of axes",
+    "attached": "marks pinned to another object or placed on it",
+    "structures": "separate items in order or connection, written out one by one",
+    "data": "amounts to compare or count",
+    "systems": "an amount held and passed along over time",
+    "text": "words and equations written on the board",
+    "control": "numbers and lists that drive the scene and draw nothing"
+  },
   "blocks": {
     "axes": {
       "kind": "axes",

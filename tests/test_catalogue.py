@@ -1,3 +1,6 @@
+import json
+from typing import get_args
+
 import pytest
 from pydantic import ValidationError
 
@@ -6,6 +9,7 @@ from tutor.motion import catalogue
 from tutor.motion.catalogue import (
     CATALOGUE,
     CATALOGUE_PATH,
+    BlockFamily,
     Catalogue,
     Expanded,
     PatternCard,
@@ -165,7 +169,9 @@ def test_the_index_is_one_line_per_approved_entry() -> None:
     plot = next(line for line in lines if line.startswith("block plot "))
     assert "attaches" not in plot
     kinds = [line.split(" ")[1] for line in lines if line.startswith("block ")]
-    assert kinds == sorted(kinds)
+    order = list(CARDS.families)
+    assert kinds == sorted(kinds, key=lambda kind: (order.index(CARDS.blocks[kind].family), kind))
+    assert kinds != sorted(kinds)
     assert lines[0].startswith("block ")
     assert lines[-1].startswith("pattern ")
 
@@ -247,6 +253,85 @@ def test_cards_text_is_every_offered_card_in_index_order() -> None:
     plot = CATALOGUE.blocks["plot"].model_copy(update={"approved": False})
     unapproved = CATALOGUE.model_copy(update={"blocks": {**CATALOGUE.blocks, "plot": plot}})
     assert CATALOGUE.docs("plot") not in unapproved.cards_text()
+
+
+def test_every_family_has_one_gloss() -> None:
+    assert list(CATALOGUE.families) == list(get_args(BlockFamily))
+    shipped = json.loads(CATALOGUE_PATH.read_text())
+    assert next(iter(shipped)) == "families"
+    missing = {k: v for k, v in shipped["families"].items() if k != "control"}
+    extra = {**shipped["families"], "misc": "anything else"}
+    long = {**shipped["families"], "text": "w" * 101}
+    for families in (missing, extra, long):
+        with pytest.raises(ValidationError):
+            Catalogue.model_validate({**shipped, "families": families})
+    whole = {**shipped["families"], "text": "w" * 100}
+    assert Catalogue.model_validate({**shipped, "families": whole}).families["text"] == "w" * 100
+
+
+def test_the_index_text_groups_blocks_under_their_family() -> None:
+    lines = CATALOGUE.index_text().split("\n")
+    assert lines[0] == "family spaces: frames that numbers and positions live in"
+    headings = []
+    family = None
+    for line in lines:
+        if line.startswith("family "):
+            family = line.split(" ")[1].rstrip(":")
+            assert line == f"family {family}: {CATALOGUE.families[family]}"
+            headings.append(family)
+        elif line.startswith("motion "):
+            break
+        else:
+            assert line.startswith("block ")
+            assert line.split(" ")[2].startswith(f"({family})"), line
+    assert headings == [f for f in CATALOGUE.families if f in headings]
+    assert len(headings) == len(set(headings)) == 8
+
+
+def test_index_lines_are_the_index_text_without_headings() -> None:
+    for cards in (CATALOGUE, CATALOGUE.with_drafts()):
+        lines = cards.index_text().split("\n")
+        assert [line for line in lines if not line.startswith("family ")] == cards.index_lines()
+
+
+def test_a_family_with_no_offered_block_has_no_heading() -> None:
+    blocks = {
+        kind: card.model_copy(update={"approved": False}) if kind in ("dial", "iterate") else card
+        for kind, card in CATALOGUE.blocks.items()
+    }
+    cards = CATALOGUE.model_copy(update={"blocks": blocks})
+    text = cards.index_text()
+    assert "family control:" not in text
+    assert "family text: " in text
+    assert "family control: " in CATALOGUE.index_text()
+
+
+def test_a_motion_line_that_fits_is_unchanged() -> None:
+    line = next(line for line in CATALOGUE.index_lines() if line.startswith("motion dequeue "))
+    assert line == "motion dequeue (change): removes the front item of a queue. applies to: queue"
+
+
+def test_a_long_applies_list_names_what_it_skips() -> None:
+    def motion(cards: Catalogue, verb: str) -> str:
+        return next(line for line in cards.index_lines() if line.startswith(f"motion {verb} "))
+
+    assert motion(CATALOGUE, "draw") == (
+        "motion draw (enter): strokes a block in from nothing. applies to: every block except "
+        "label, point, math, prose, dial, iterate"
+    )
+    assert motion(CATALOGUE, "highlight").endswith("applies to: every block except dial, iterate")
+    kinds = [line.split(" ")[1] for line in CATALOGUE.index_lines() if line.startswith("block ")]
+    draw = CATALOGUE.motions["draw"].model_copy(update={"applies": kinds})
+    every = CATALOGUE.model_copy(update={"motions": {**CATALOGUE.motions, "draw": draw}})
+    assert motion(every, "draw").endswith("applies to: every block")
+    custom = motion(CATALOGUE.with_custom(), "draw")
+    assert "custom" not in custom.split("applies to: ")[1].split(", ")
+    assert "custom" in CATALOGUE.motions["draw"].applies
+
+
+def test_no_index_line_is_cut() -> None:
+    for cards in (CATALOGUE, CATALOGUE.with_drafts()):
+        assert [line for line in cards.index_lines() if line.endswith("...")] == []
 
 
 def test_a_pattern_expands_into_ordinary_declarations_and_motions() -> None:

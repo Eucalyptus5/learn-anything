@@ -9,6 +9,7 @@ from tutor.lesson import Scene, Step
 from tutor.motion.admit import Rejection
 from tutor.motion.builder import BuilderSettings
 from tutor.motion.catalogue import (
+    CATALOGUE,
     BlockCard,
     Catalogue,
     MotionCard,
@@ -330,6 +331,7 @@ _DESCENT_PATTERN = PatternCard(
 )
 
 CARDS = Catalogue(
+    families=CATALOGUE.families,
     blocks={card.kind: card for card in [*_BLOCKS, CUSTOM]},
     motions={card.verb: card for card in _MOTIONS},
     patterns={_DESCENT_PATTERN.name: _DESCENT_PATTERN},

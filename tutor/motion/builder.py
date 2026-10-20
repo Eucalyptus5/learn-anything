@@ -188,7 +188,7 @@ def builder_prompt(
     theme: Theme,
     error: str = "",
 ) -> TurnPrompt:
-    index = "Catalogue:\n" + "\n".join(catalogue.index_lines())
+    index = "Catalogue:\n" + catalogue.index_text()
     cards = "Cards:\n" + catalogue.cards_text()
     system = "\n\n".join([RULES, GRAMMAR, index, cards, *_EXAMPLE_BLOCKS])
     n = len(scene.steps)
