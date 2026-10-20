@@ -1647,6 +1647,7 @@ def _crowd(
     name, settings = pictogram.name, pictogram.settings
     groups = [item.items[0].name for item in settings["items"].items]
     by = settings["by"].value if "by" in settings else 1.0
+    counts = settings["counts"].tree
     place = known.places[name]
 
     def refused(code: str, message: str) -> list[Problem]:
@@ -1659,9 +1660,9 @@ def _crowd(
         budget = Budget(known.theme.caps.work)
         for inner in sequences:
             env[inner] = _sequence(known.objects[inner], env, budget)
-        value = evaluate(settings["counts"].tree, env, budget)
         icons = 0
-        for group, count in zip(groups, [value] if len(groups) == 1 else value, strict=True):
+        for group, tree in zip(groups, [counts] if len(groups) == 1 else counts.items, strict=True):
+            count = evaluate(tree, env, budget)
             held = f"{name}'s group {group} holds"
             if not isinstance(count, float):
                 return refused("setting_type", f"{held} a list{where}; a count is one number")
@@ -1739,24 +1740,40 @@ def _bounds(known: _Known) -> list[Problem]:
         axes = _axes_under(scene_object, known)
         for key, tree, read, needed in trials:
             fits = _within(axes) if axes is not None and key == "at" else None
-            failure = _probe(tree, [n for n in order if n in needed], read, base, known, fits)
+            sequences = [n for n in order if n in needed]
+            failure = _probe(tree, sequences, read, base, known, fits)
             if failure is None:
                 continue
             kind, dial, level = failure
-            # The groups share one budget, so only a failure the budget did not cause is
-            # traced to the first group that fails alone.
+            # The groups share one budget, so a failure the budget did not cause is traced by
+            # rerunning the probe's own setting group by group. A list among numbers raises
+            # nowhere alone; _crowd names its group.
             if key == "counts":
                 key = "items"
                 if kind != "cap":
                     groups = [item.items[0].name for item in scene_object.settings["items"].items]
                     parts = tree.items if len(groups) > 1 else [tree]
-                    for group, part in zip(groups, parts, strict=True):
-                        read, needed = reach(part)
-                        sequences = [n for n in order if n in needed]
-                        alone = _probe(part, sequences, read, base, known)
-                        if alone is not None:
-                            key, (kind, dial, level) = f"group {group}", alone
-                            break
+                    env, budget = _turned(base, dial, level), Budget(caps.work)
+                    named = None
+                    try:
+                        for inner in sequences:
+                            env[inner] = _sequence(known.objects[inner], env, budget)
+                    except EvalError:
+                        broken = next(n for n in sequences if n not in env)
+                        named = next(
+                            g for g, part in zip(groups, parts) if broken in reach(part)[1]
+                        )
+                    else:
+                        for group, part in zip(groups, parts, strict=True):
+                            try:
+                                evaluate(part, env, budget)
+                            except EvalError as error:
+                                if error.kind == kind:
+                                    named = group
+                                    break
+                    if named is None:
+                        continue
+                    key = f"group {named}"
             where = f" at {dial} = {level:g}" if dial else ""
             line, column = known.places[scene_object.name]
             example = _example(known, scene_object.kind)

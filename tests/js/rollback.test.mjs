@@ -377,12 +377,12 @@ test("a point on axes is checked as a pair and fails with its evaluator's own co
   }
 });
 
-test("a pictogram fails with icons past the crowd cap", () => {
+test("a pictogram fails with icons past the crowd cap, and with its evaluator's own code", () => {
   const num = (value) => ({ kind: "num", value });
-  function judged(count) {
+  function judged(tree) {
     const group = { kind: "ref", name: "a", index: null };
-    const items = { kind: "list", items: [{ kind: "tuple", items: [group, num(count)] }] };
-    const counts = { kind: "expr", params: [], tree: num(count) };
+    const items = { kind: "list", items: [{ kind: "tuple", items: [group, num(2)] }] };
+    const counts = { kind: "expr", params: [], tree };
     const c = { kind: "pictogram", name: "c", settings: { items, counts } };
     const notes = [];
     const check = createCheck({
@@ -395,9 +395,14 @@ test("a pictogram fails with icons past the crowd cap", () => {
     });
     return { reason: check({}, { op: "frame" }), notes };
   }
-  assert.deepEqual(judged(100), { reason: null, notes: [] });
-  assert.deepEqual(judged(101), {
-    reason: "runtime",
-    notes: ["runtime: c fails (icons) at the joint dial values"],
-  });
+  assert.deepEqual(judged(num(100)), { reason: null, notes: [] });
+  const division = { kind: "binary", left: num(6), op: "/", right: num(0) };
+  for (const [tree, kind] of [
+    [num(101), "icons"],
+    [division, "domain"],
+  ]) {
+    const { reason, notes } = judged(tree);
+    assert.equal(reason, "runtime");
+    assert.deepEqual(notes, [`runtime: c fails (${kind}) at the joint dial values`]);
+  }
 });

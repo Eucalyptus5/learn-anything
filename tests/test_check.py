@@ -430,6 +430,43 @@ def test_pictogram_groups_share_one_work_budget() -> None:
     ]
 
 
+def test_a_pictogram_count_error_is_named_at_the_setting_it_fails() -> None:
+    lists = ["ys", "zs", "ws", "vs", "us"]
+    following = '"x*0+(' + "+".join(["sum(xs)"] * 20) + ')*0+1"'
+    heavy = "\n".join(
+        ["m = dial 1 range 1..64 by 1", "d = dial 4 range 3..5 by 1"]
+        + ['xs = iterate from 1 next "x" count m']
+        + [f"{s} = iterate from 1 next {following} count 64" for s in lists]
+    )
+    breaking = "\n".join(
+        ["m = dial 2 range 1..5 by 1", "d = dial 4 range 3..5 by 1"]
+        + ['xs = iterate from 0 next "x+1/(m-2)" count m']
+    )
+    for lines, items in (
+        (heavy, f'(a, "{"+".join(f"{s}[0]" for s in lists)}"), (b, "6/(d-3)")'),
+        (breaking, '(a, "d"), (b, "xs[0]")'),
+    ):
+        crowd = f"c = pictogram items [{items}] icon dot"
+        scene, problems = compiled(
+            f"{lines}\n{crowd}\nstep 1: draw c\nstep 2: walk m; walk d", DRAFTS
+        )
+        assert scene is None
+        assert [(p.code, p.message) for p in problems] == [
+            ("domain", "c's group b leaves its domain at d = 3")
+        ]
+
+
+def test_a_list_among_pictogram_groups_is_named_by_its_group() -> None:
+    head = 'xs = iterate from 1 next "x+1" count 5'
+    scene, problems = compiled(
+        f'{head}\nc = pictogram items [(a, "xs"), (b, 2)] icon dot\nstep 1: draw c', DRAFTS
+    )
+    assert scene is None
+    assert [(p.code, p.message) for p in problems] == [
+        ("setting_type", "c's group a holds a list; a count is one number")
+    ]
+
+
 def test_an_append_past_the_list_cap_is_over_cap_at_its_motion() -> None:
     moves = ["enqueue q, b"] * THEME.caps.list_length
     stages = " then ".join("; ".join(moves[i : i + 8]) for i in range(0, len(moves), 8))
