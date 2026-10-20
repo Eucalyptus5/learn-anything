@@ -173,9 +173,9 @@ def test_a_second_visit_to_one_node_is_refused() -> None:
     assert (problem.code, problem.line) == ("wrong_target", 4)
     assert problem.message == (
         "a is already visited in g; visit marks a node only once, so a second visit draws"
-        " nothing. Show the return with a callout on g at a or a label on g, or tell it in"
-        " the narration"
+        " nothing. Show the return with a callout or a label on g, or tell it in the narration"
     )
+    assert problem.example == 'back = callout "back to a" on g at a'
 
 
 def test_a_second_visit_to_one_stage_says_stages_reached() -> None:
@@ -183,10 +183,32 @@ def test_a_second_visit_to_one_stage_says_stages_reached() -> None:
     [problem] = compiled(text, CATALOGUE)[1]
     assert (problem.code, problem.line) == ("wrong_target", 4)
     assert problem.message == (
-        "a is already a stage reached in p; visit marks a stage reached only once, so a second"
-        " visit draws nothing. Show the return with a callout on p at a or a label on p, or tell"
-        " it in the narration"
+        "a is already a stage reached in p; visit marks a stage only once, so a second visit"
+        " draws nothing. Show the return with a callout or a label on p, or tell it in the"
+        " narration"
     )
+    assert problem.example == 'back = callout "back to a" on p at a'
+
+
+@pytest.mark.parametrize(
+    ("owner", "node"),
+    [
+        (
+            (
+                "request_path = graph nodes [sender, receiver_buffer, server]"
+                " edges [(sender, receiver_buffer), (receiver_buffer, server)]"
+            ),
+            "receiver_buffer",
+        ),
+        # A pipeline stage named in snake case is refused as source-shaped first.
+        ("request_path = pipeline nodes [sender, receiverbuffers, server]", "receiverbuffers"),
+    ],
+)
+def test_a_long_named_revisit_refusal_keeps_its_advice(owner: str, node: str) -> None:
+    visit = f"visit request_path, {node}"
+    text = f"{owner}\nstep 1: draw request_path\nstep 2: {visit}\nstep 3: {visit}"
+    [problem] = compiled(text, CATALOGUE)[1]
+    assert problem.message.endswith("or tell it in the narration")
 
 
 @pytest.mark.parametrize(

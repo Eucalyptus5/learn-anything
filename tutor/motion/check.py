@@ -1953,17 +1953,17 @@ def _motion(
             message += ", ".join(map(str, listed))
             return [_problem("unknown_name", line, column, message, example)]
         if (owner.name, targets[1].name) in visited:
-            node, name = targets[1].name, owner.name
+            node = targets[1].name
             if owner.kind == "pipeline":
-                message = f"{node} is already a stage reached in {name}; visit marks a stage "
-                message += "reached only once"
+                message = f"{node} is already a stage reached in {owner.name}; visit marks a stage"
             else:
-                message = f"{node} is already visited in {name}; visit marks a node only once"
+                message = f"{node} is already visited in {owner.name}; visit marks a node"
             message += (
-                ", so a second visit draws nothing. Show the return with a callout on "
-                f"{name} at {node} or a label on {name}, or tell it in the narration"
+                " only once, so a second visit draws nothing. Show the return with a callout or a "
+                f"label on {owner.name}, or tell it in the narration"
             )
-            return [_problem("wrong_target", line, column, message, example)]
+            back = f'back = callout "back to {node}" on {owner.name} at {node}'
+            return [_problem("wrong_target", line, column, message, back)]
         visited.add((owner.name, targets[1].name))
     settings, problems = _fill(
         motion.settings, card.settings, verb, line, column, None, known, example
