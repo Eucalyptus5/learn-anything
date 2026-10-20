@@ -7,6 +7,7 @@ const CORNER_STEPS = 4;
 const RESTING = 0.15;
 const VISITED = 0.35;
 const SIGNIFICANT = 6;
+const WEIGHTS = new Set(["number", "text"]);
 const layouts = new WeakMap();
 
 function empty(extra = {}) {
@@ -75,13 +76,24 @@ function apart([px, py], [ax, ay], [bx, by]) {
 function laidGraph(object, ctx) {
   const { theme, libs } = ctx;
   const names = [...new Set(object.settings.nodes.items.map((item) => item.name))];
-  const ends = object.settings.edges.items.map((edge) => edge.items.map((item) => item.name));
+  const ends = object.settings.edges.items.map((edge) => edge.items);
   const known = new Set(names);
-  const joined = ([a, b, ...rest]) => rest.length === 0 && a !== b && known.has(a) && known.has(b);
+  const joined = ([a, b, weight, ...rest]) =>
+    rest.length === 0 &&
+    a.name !== b.name &&
+    known.has(a.name) &&
+    known.has(b.name) &&
+    (weight === undefined || WEIGHTS.has(weight.kind));
   if (!ends.every(joined)) return null;
   const size = theme.text.body;
   const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: name })]));
-  if ([...texts.values()].some((result) => Object.hasOwn(result, "error"))) return null;
+  const weights = ends.map(([, , weight]) =>
+    weight === undefined
+      ? null
+      : ctx.glyphs.get({ label: weight.kind === "number" ? String(weight.value) : weight.text }),
+  );
+  const results = [...texts.values(), ...weights.filter((result) => result !== null)];
+  if (results.some((result) => Object.hasOwn(result, "error"))) return null;
   const titled = Object.hasOwn(object.settings, "label");
   const caption = titled ? rendered(object.settings.label, {}, ctx.values) : null;
   const title = titled ? ctx.glyphs.get({ label: caption }) : null;
@@ -94,7 +106,18 @@ function laidGraph(object, ctx) {
   graph.setGraph({ rankdir: "TB", nodesep: theme.spacing[3], ranksep: theme.spacing[4] });
   graph.setDefaultEdgeLabel(() => ({}));
   for (const name of names) graph.setNode(name, { width: d, height: d });
-  for (const [a, b] of ends) graph.setEdge(a, b);
+  const small = theme.text.small;
+  for (const [n, [{ name: a }, { name: b }]] of ends.entries()) {
+    const weight = weights[n];
+    if (weight === null) graph.setEdge(a, b);
+    else
+      graph.setEdge(a, b, {
+        width: (weight.width * small) / EM,
+        height: ((weight.height + weight.depth) * small) / EM,
+        labelpos: "r",
+        labeloffset: theme.geometry.label_gap,
+      });
+  }
   libs.dagre.layout(graph);
   const { width, height } = graph.graph();
   const centre = (name) => [graph.node(name).x, graph.node(name).y];
@@ -116,16 +139,14 @@ function laidGraph(object, ctx) {
       const [x, y] = centre(name);
       return { name, x, y, text: texts.get(name) };
     }),
-    edges: ends.map(([a, b]) => ({
-      a,
-      b,
-      inner: clear(a, b)
-        ? []
-        : graph
-            .edge(a, b)
-            .points.slice(1, -1)
-            .map(({ x, y }) => [x, y]),
-    })),
+    weighted: weights.some((weight) => weight !== null),
+    edges: ends.map(([{ name: a }, { name: b }], n) => {
+      const laid = graph.edge(a, b);
+      const routed = laid.points.slice(1, -1).map(({ x, y }) => [x, y]);
+      if (weights[n] === null) return { a, b, inner: clear(a, b) ? [] : routed, weight: null };
+      const box = { x: laid.x - laid.width / 2, y: laid.y - laid.height / 2 };
+      return { a, b, inner: routed, weight: { text: weights[n], ...box } };
+    }),
   };
 }
 
@@ -142,6 +163,7 @@ const graph = {
     const laid = graphLayout(object, ctx);
     const texts = [ctx.theme.text.body];
     if (laid === null) return { w: 0, h: 0, texts };
+    if (laid.weighted) texts.push(ctx.theme.text.small);
     return { w: Math.max(laid.width, laid.title), h: laid.height + laid.band, texts };
   },
   draw(object, ctx) {
@@ -160,12 +182,27 @@ const graph = {
       laid.nodes.map((node) => [node.name, { at: at([node.x, node.y]), r: laid.r * scale }]),
     );
     const records = [];
-    for (const [n, { a, b, inner }] of laid.edges.entries()) {
+    const numerals = [];
+    let lettered = 0;
+    for (const [n, { a, b, inner, weight }] of laid.edges.entries()) {
       const [from, to] = [centres.get(a), centres.get(b)];
       const out = leave([from.at, ...inner.map(at), to.at], from.at, from.r);
       const cut = out === null ? null : leave(out.reverse(), to.at, to.r);
       if (cut === null) return failed(object);
       records.push({ id: `${name}:edge:${n}`, record: stroke(cut.reverse(), "muted", 1, false) });
+      if (weight === null) continue;
+      const size = theme.text.small * scale;
+      const { width, height, depth } = weight.text;
+      const [x, y] = at([weight.x, weight.y]);
+      const written = lettering(weight.text, `${name}:weight`, lettered, {
+        x,
+        y,
+        size,
+        opacity: 1,
+      });
+      records.push(...written);
+      lettered += written.length;
+      numerals.push({ x, y, w: (width * size) / EM, h: ((height + depth) * size) / EM });
     }
     const { now, next, fraction } = moment(`${name}.visited`, ctx);
     const visited = new Set(now);
@@ -203,7 +240,8 @@ const graph = {
         box: { x: centre[0] - r, y: centre[1] - r, w: 2 * r, h: 2 * r },
       });
     }
-    return empty({ records: [...records, ...glyphs], positions: { points }, parts });
+    const marks = laid.weighted ? { marks: { [name]: { lines: [], numerals } } } : {};
+    return empty({ records: [...records, ...glyphs], positions: { points, ...marks }, parts });
   },
 };
 

@@ -439,6 +439,184 @@ test("a graph without a caption keeps its layout", () => {
   }
 });
 
+const ref = (name) => ({ index: null, kind: "ref", name });
+const WEIGHTED = {
+  nodes: { kind: "list", items: ["a", "b", "c"].map(ref) },
+  edges: {
+    kind: "list",
+    items: [
+      ["a", "b", 5],
+      ["b", "c", 2],
+    ].map(([a, b, value]) => ({
+      kind: "tuple",
+      items: [ref(a), ref(b), { kind: "number", value }],
+    })),
+  },
+};
+const HEAD_LAYOUTS = {
+  town: {
+    centres: {
+      home: [800, 224.728],
+      shop: [800, 397.095],
+      park: [874.198, 569.461],
+      school: [725.802, 569.461],
+      gym: [725.802, 741.827],
+    },
+    edges: [
+      [
+        [800, 278.952],
+        [800, 342.871],
+      ],
+      [
+        [821.44, 446.9],
+        [852.759, 519.656],
+      ],
+      [
+        [778.56, 446.9],
+        [747.241, 519.656],
+      ],
+      [
+        [725.802, 623.685],
+        [725.802, 687.603],
+      ],
+    ],
+  },
+  visit: {
+    centres: {
+      home: [800, 167.058],
+      shop: [800, 355.686],
+      park: [881.199, 544.314],
+      school: [718.801, 544.314],
+      gym: [718.801, 732.942],
+    },
+    edges: [
+      [
+        [800, 226.397],
+        [800, 296.346],
+      ],
+      [
+        [823.462, 410.19],
+        [857.736, 489.81],
+      ],
+      [
+        [776.538, 410.19],
+        [742.264, 489.81],
+      ],
+      [
+        [718.801, 603.654],
+        [718.801, 673.603],
+      ],
+    ],
+  },
+};
+
+function drawnAlone(settings) {
+  const object = { name: "g", kind: "graph", settings };
+  const kit = { theme: THEME, glyphs: createGlyphCache(TYPESET), libs: { dagre: DAGRE } };
+  const { w, h } = BLOCKS.graph.measure(object, kit);
+  const ctx = {
+    ...kit,
+    box: { x: 0, y: 0, w, h },
+    values: { "g.visited": 0 },
+    traces: { "g.visited": [[]] },
+  };
+  const drawn = BLOCKS.graph.draw(object, ctx);
+  assert.ok(!Object.hasOwn(drawn, "error"), JSON.stringify(drawn));
+  return { drawn, records: new Map(drawn.records.map(({ id, record }) => [id, record])) };
+}
+
+function halfway(points) {
+  const legs = points
+    .slice(1)
+    .map((point, i) => Math.hypot(...point.map((v, k) => v - points[i][k])));
+  let left = legs.reduce((sum, leg) => sum + leg, 0) / 2;
+  for (const [i, leg] of legs.entries()) {
+    if (left <= leg) return points[i].map((v, k) => v + ((points[i + 1][k] - v) * left) / leg);
+    left -= leg;
+  }
+  return points.at(-1);
+}
+
+function reach([px, py], box) {
+  const dx = Math.max(box.x - px, 0, px - (box.x + box.w));
+  const dy = Math.max(box.y - py, 0, py - (box.y + box.h));
+  return Math.hypot(dx, dy);
+}
+
+test("an edge weight is written at its edge and clears every node", () => {
+  const { drawn, records } = drawnAlone(WEIGHTED);
+  const boxes = drawn.positions.marks.g.numerals;
+  assert.equal(boxes.length, 2);
+  const rings = drawn.parts.map(({ box }) => ({
+    centre: [box.x + box.w / 2, box.y + box.h / 2],
+    r: box.w / 2,
+  }));
+  boxes.forEach((box, n) => {
+    const middle = halfway(records.get(`g:edge:${n}`).points);
+    const off = reach(middle, box);
+    assert.ok(off <= THEME.spacing[2], `weight ${n} sits ${off} from its edge's middle`);
+    for (const { centre, r } of rings) {
+      const clear = reach(centre, box) - r;
+      assert.ok(clear >= THEME.geometry.label_gap, `weight ${n} is ${clear} from a node`);
+    }
+  });
+});
+
+test("a graph without weights lays out as before", () => {
+  for (const [name, fixture] of [
+    ["town", TOWN],
+    ["visit", VISIT],
+  ]) {
+    const { clock, surface, runtime } = mount(structuredClone(fixture.scene));
+    const report = shown(runtime, clock, 1);
+    const head = HEAD_LAYOUTS[name];
+    for (const [node, [x, y]] of Object.entries(head.centres)) {
+      const [px, py] = report.positions.points[`g.${node}`];
+      assert.ok(Math.hypot(px - x, py - y) <= 1e-3, `${name} ${node} at ${px}, ${py}`);
+    }
+    head.edges.forEach((points, n) => {
+      const drawnPoints = surface.records.get(`g:edge:${n}`).points;
+      assert.equal(drawnPoints.length, points.length, `${name} edge ${n}`);
+      drawnPoints.forEach(([px, py], i) => {
+        const [x, y] = points[i];
+        assert.ok(Math.hypot(px - x, py - y) <= 1e-3, `${name} edge ${n} point ${i}`);
+      });
+    });
+    assert.ok(![...surface.records.keys()].some((id) => id.startsWith("g:weight:")));
+  }
+});
+
+test("a weight's glyphs are named by their graph and its box is reported as a mark", () => {
+  const { drawn, records } = drawnAlone(WEIGHTED);
+  const weights = [...records].filter(([id]) => id.startsWith("g:weight:"));
+  const counts = ["5", "2"].map((label) => TYPESET({ label }).glyphs.length);
+  assert.deepEqual(
+    weights.map(([id]) => id),
+    Array.from({ length: counts[0] + counts[1] }, (_, n) => `g:weight:${n}`),
+  );
+  const boxes = drawn.positions.marks.g.numerals;
+  assert.deepEqual(drawn.positions.marks.g.lines, []);
+  let at = 0;
+  counts.forEach((count, n) => {
+    for (const [, record] of weights.slice(at, at + count)) {
+      assert.equal(record.kind, "glyph");
+      for (const point of inked(record)) assert.ok(reach(point, boxes[n]) <= 1e-6, `weight ${n}`);
+    }
+    at += count;
+  });
+  const scene = structuredClone(TOWN.scene);
+  Object.assign(scene.objects.find((object) => object.name === "g").settings, WEIGHTED);
+  const { clock, surface, runtime } = mount(scene);
+  const report = settled(runtime, clock, 1);
+  assert.ok(surface.records.has("g:weight:0"));
+  assert.ok(!Object.hasOwn(report.positions, "marks"));
+  const [{ box: title }] = report.labels;
+  const placed = [...surface.records]
+    .filter(([id]) => id.startsWith("g:weight:"))
+    .flatMap(([, record]) => inked(record));
+  for (const point of placed) assert.ok(reach(point, title) > 0, "the title covers a weight");
+});
+
 test("a container's caption still starts one spacing step below it", () => {
   const { clock, runtime } = mount(structuredClone(REVEAL.scene));
   const report = shown(runtime, clock, 1);

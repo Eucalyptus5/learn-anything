@@ -1,6 +1,7 @@
 import math
 import re
 from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -244,6 +245,114 @@ def test_a_node_name_in_another_graph_is_a_fresh_visit() -> None:
     scene, problems = compiled(text)
     assert scene is not None
     assert problems == []
+
+
+WEIGHTED = [
+    (
+        'g = graph nodes [S, X, T] edges [(S, X, 10), (X, T, 7), (S, T, 5)] label "capacity"\n'
+        'most = math "7 + 5 = 12" below g\nstep 1: draw g\nstep 2: write most'
+    ),
+    (
+        'g = graph nodes [S, X, T] edges [(S, X, "7 of 10"), (X, T, "7 of 7"), (S, T, "3 of 5")]'
+        ' label "flow of capacity"\nstep 1: draw g\nstep 2: highlight g'
+    ),
+    (
+        'g = graph nodes [flour, dough, loaf, toast] edges [(flour, dough, "knead"), (dough, loaf,'
+        ' "bake 40 min"), (loaf, toast)] label "from flour to toast"\n'
+        'later = callout "next morning" on g at toast\nstep 1: draw g\nstep 2: draw later'
+    ),
+    (
+        'g = graph nodes [camp, lake, peak] edges [(camp, lake, "2 km"), (lake, peak, "?")]'
+        ' label "trail"\nstep 1: draw g\nstep 2: visit g, camp'
+    ),
+    (
+        'board side\ng = graph nodes [leader, east, west] edges [(leader, east, "every 150 ms"),'
+        ' (leader, west, "every 150 ms")] label "heartbeats" in stage\nterm = math "term = 8" in side'
+        "\nstep 1: draw g\nstep 2: write term\nstep 3: zoom g"
+    ),
+    (
+        "g = graph nodes [input, hidden, output] edges [(input, hidden, 0.5), (hidden, output, -0.4)]"
+        ' label "weights"\nstep 1: draw g then highlight g'
+    ),
+    (
+        "board full\ng = graph nodes [home, shop, park, school, gym] edges [(home, shop), (shop, park),"
+        ' (shop, school), (school, gym)] label "places in town"\nstep 1: draw g\nstep 2: highlight g'
+    ),
+]
+EDGE = "an edge is a pair of nodes (a, b) or a pair and its weight (a, b, 5)"
+WEIGHT = "a weight is a number or quoted text"
+LENGTH = "a text weight holds 1 to 12 characters"
+
+
+def test_an_edge_naming_no_node_of_its_graph_is_refused() -> None:
+    text = "g = graph nodes [a, b, c] edges [(a, d, 1)]\nstep 1: draw g"
+    [problem] = [p for p in compiled(text, CATALOGUE)[1] if p.severity == "error"]
+    assert problem.code == "unknown_name"
+    assert "names d" in problem.message
+    assert problem.message == (
+        "g's edge (a, d, 1) names d, which is not one of its nodes; its nodes are a, b, c"
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("g = graph nodes [a, b, c] edges [(a, d, 1)]", "names d"),
+        ("g = graph nodes [a, b, c] edges [(a, b), (b, d)]", "names d"),
+        ("g = graph nodes [a, b, c] edges [(a, b, 5, 6)]", EDGE),
+        ("g = graph nodes [a, b, c] edges [a, b]", EDGE),
+        ("g = graph nodes [a, b, c] edges [(a, (b, c))]", EDGE),
+        ("g = graph nodes [a, b, c] edges [(a, b, c)]", WEIGHT),
+        ("w = dial 3 range 1..9\ng = graph nodes [a, b, c] edges [(a, b, w)]", WEIGHT),
+        ("g = graph nodes [a, b, c] edges [(a, b, 1..3)]", WEIGHT),
+        ('g = graph nodes [a, b, c] edges [(a, b, "every 1500 ms")]', LENGTH),
+        ('g = graph nodes [a, b, c] edges [(a, b, "")]', LENGTH),
+        (
+            'k = dial 3 range 1..9\ng = graph nodes [a, b, c] edges [(a, b, "{k} min")]',
+            "a weight is fixed text",
+        ),
+        ('g = graph nodes [a, b, c] edges [(a, b, "app.py")]', "reads like a source name or path"),
+        ("g = graph nodes [a, b, c] edges [(a, a)]", "joins a to itself"),
+        ("g = graph nodes [a, b, c] edges [(a, b, 5), (b, a, 3)]", "joins a and b twice"),
+        ("g = graph nodes [1, 2, 3] edges [(1, 2)]", "nodes holds names"),
+        (
+            'g = graph nodes [a, b, c] edges [(a, b)]\nfive = callout "5" on g at (a, b)',
+            "a weight on an edge goes in the edge",
+        ),
+    ],
+)
+def test_a_broken_graph_edge_is_refused_with_its_reason(text: str, problem: str) -> None:
+    drawn = "; draw five" if "five" in text else ""
+    found = [p.message for p in compiled(f"{text}\nstep 1: draw g{drawn}", CATALOGUE)[1]]
+    assert any(problem in message for message in found), found
+
+
+def test_a_weight_is_a_number_or_a_short_text() -> None:
+    for text in WEIGHTED:
+        found = quick_check(parsed(text), CATALOGUE, THEME)
+        assert [p for p in found if p.severity == "error"] == [], text
+
+
+def test_a_text_weight_is_checked_for_source_shapes() -> None:
+    text = 'g = graph nodes [a, b, c] edges [(a, b, "app.py")]\nstep 1: draw g'
+    [problem] = compiled(text, CATALOGUE)[1]
+    assert problem.code == "source_shape"
+    assert "reads like a source name or path" in problem.message
+
+
+def test_graph_edges_stay_within_the_work_caps() -> None:
+    cap = THEME.caps.list_length
+    nodes = [f"n{n}" for n in range(cap)]
+    chain = [f"({a}, {b}, {n})" for n, (a, b) in enumerate(pairwise(nodes))]
+
+    def text(edges: list[str]) -> str:
+        return f"g = graph nodes [{', '.join(nodes)}] edges [{', '.join(edges)}]\nstep 1: draw g"
+
+    full = [*chain, "(n0, n2, 2.5)"]
+    assert len(full) == cap
+    assert drafted(text(full), CATALOGUE) == []
+    past = drafted(text([*full, "(n0, n3, 1)"]), CATALOGUE)
+    assert past == [("over_cap", f"edges holds {cap + 1} items; at most {cap}")]
 
 
 def test_visits_to_distinct_stages_pass() -> None:

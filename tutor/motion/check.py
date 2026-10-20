@@ -135,6 +135,8 @@ _BY = (1, 1000)
 _ICON_KINDS = ("dot", "square", "person", "coin", "apple")
 _COUNT = SettingSpec(key="count", type="expr")
 _PARTED = {"pipeline": "stages", "graph": "nodes"}
+_WEIGHT_CHARS = 12
+_EDGE = "an edge is a pair of nodes (a, b) or a pair and its weight (a, b, 5)"
 _EVAL_CODES = {
     "nonfinite": "not_finite",
     "domain": "domain",
@@ -493,6 +495,13 @@ def _fill(
                 each.model_copy(update={"message": cut(each.message + hint, _MESSAGE_MAX)})
                 for each in result
             ]
+        paired = isinstance(result, list) and isinstance(value, Seq) and owner == "callout"
+        if paired and spec.key == "at":
+            on = _word(next((each.value for each in settings if each.key == "on"), None))
+            if on is not None and known.kinds.get(on) == "graph":
+                message = f"at names one node of {on}; a weight on an edge goes in the edge, as "
+                message += "in edges [(a, b, 5)]"
+                result = [each.model_copy(update={"message": message}) for each in result]
         if isinstance(result, list):
             problems += result
         else:
@@ -1069,6 +1078,71 @@ def _pipeline(
     return [problem for stage in stages for problem in source_problems(stage, *place)]
 
 
+def _written(value: Value) -> str:
+    if isinstance(value, Ref):
+        return value.name if value.index is None else f"{value.name}[{value.index}]"
+    if isinstance(value, Number):
+        return f"{value.value + 0.0:g}"
+    if isinstance(value, Text):
+        return f'"{value.text[:_SHOWN_MAX]}"'
+    if isinstance(value, Span):
+        return f"{value.low:g}..{value.high:g}"
+    if isinstance(value, Seq):
+        inner = ", ".join(_written(item) for item in value.items)
+        return f"({inner})" if value.kind == "tuple" else f"[{inner}]"
+    return f"@{value.id}"
+
+
+def _graph(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    nodes = [_word(item) for item in checked["nodes"].items]
+    if None in nodes:
+        return [_problem("setting_type", *place, "nodes holds names, such as [a, b]", example)]
+    joined: dict[frozenset[str], list[str]] = {}
+    for edge in checked["edges"].items:
+        shown = _written(edge)
+        ends = [_word(item) for item in edge.items[:2]] if isinstance(edge, Seq) else []
+        if edge.kind != "tuple" or len(edge.items) not in (2, 3) or None in ends:
+            message = f"{name}'s edge {shown} is not an edge; {_EDGE}"
+            return [_problem("edge_shape", *place, message, example)]
+        a, b = ends
+        missing = next((end for end in ends if end not in nodes), None)
+        if missing is not None:
+            message = f"{name}'s edge {shown} names {missing}, which is not one of its nodes; "
+            message += f"its nodes are {', '.join(nodes)}"
+            return [_problem("unknown_name", *place, message, example)]
+        if a == b:
+            message = (
+                f"{name}'s edge {shown} joins {a} to itself; an edge joins two different nodes"
+            )
+            return [_problem("edge_shape", *place, message, example)]
+        if (first := joined.setdefault(frozenset(ends), ends)) is not ends:
+            message = f"{name} joins {first[0]} and {first[1]} twice; join two nodes with one edge"
+            return [_problem("edge_shape", *place, message, example)]
+        weight = edge.items[2] if len(edge.items) == 3 else None
+        if weight is None or isinstance(weight, Number):
+            continue
+        if not isinstance(weight, Text):
+            message = f"the third value of {name}'s edge {shown} is its weight; a weight is a "
+            message += 'number or quoted text, such as 5 or "10 min"'
+            return [_problem("edge_weight", *place, message, example)]
+        text = weight.text
+        if not 1 <= len(text) <= _WEIGHT_CHARS:
+            message = f'{name}\'s weight "{text[:_SHOWN_MAX]}" has {len(text)} characters; a text '
+            message += f"weight holds 1 to {_WEIGHT_CHARS} characters, so a longer note goes in a "
+            message += "label"
+            return [_problem("over_cap", weight.line, weight.column, message, example)]
+        if "{" in text or "}" in text:
+            message = f'{name}\'s weight "{text}" shows a dial; a weight is fixed text, and braces '
+            message += "show a dial only in a label"
+            return [_problem("edge_weight", weight.line, weight.column, message, example)]
+        if problems := source_problems(text, weight.line, weight.column):
+            return problems
+    return []
+
+
 def _projection(
     declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
 ) -> list[Problem]:
@@ -1258,6 +1332,8 @@ def _placement(
         return _matrix_grid(declaration, checked, card.example)
     if declaration.kind == "pipeline":
         return _pipeline(declaration, checked, card.example)
+    if declaration.kind == "graph":
+        return _graph(declaration, checked, card.example)
     if declaration.kind in ("number_line", "plane"):
         return _spans(declaration, checked, card.example)
     return []
