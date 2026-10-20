@@ -912,9 +912,9 @@ function aimed(object, target, ctx) {
   return part === undefined ? null : part.box;
 }
 
-// Without at, the whole target's point nearest the note can sit on a divider. The tip slides along
-// that edge to the middle of the nearest stretch between neighbouring part sides, read along the
-// edge, that is two spacing[0] long at the zoom, so it keeps that far from every part's corner.
+// Without at or x, the whole target's point nearest the note can sit on a divider. The tip slides
+// along that edge to the middle of the nearest stretch between neighbouring part sides, read along
+// the edge, that is two spacing[0] long at the zoom, so it keeps that far from every part's corner.
 function cleared(tip, object, target, ctx) {
   const { at, x } = object.settings;
   if (at !== undefined || x !== undefined || !Object.hasOwn(PARTED, target.kind)) return tip;

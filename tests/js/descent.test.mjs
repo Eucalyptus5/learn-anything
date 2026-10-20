@@ -769,45 +769,74 @@ const span = (low, high) => ({ kind: "span", low, high });
 const text = (value) => ({ kind: "text", text: value });
 const ref = (name) => ({ kind: "ref", name, index: null });
 
-test("numerals give way to a vector on their axes", () => {
+// Axes x 0..5, y 0..4 drawn beside the given objects, with each kept numeral's box and a way to
+// draw one of the objects in the axes' frame.
+function axesWith(others, zoom) {
   const glyphs = createGlyphCache(TYPESET);
-  const to = { kind: "tuple", items: [4, 2].map((value) => ({ kind: "number", value })) };
   const ax = { name: "ax", kind: "axes", settings: { x: span(0, 5), y: span(0, 4) } };
-  const v = { name: "v", kind: "vector", settings: { on: ref("ax"), to } };
-  const box = { x: 100, y: 100, w: 800, h: 600 };
-  const objects = new Map([
-    ["ax", ax],
-    ["v", v],
-  ]);
-  const clear = THEME.widths.regular / 2;
-  const grown = ({ x, y, w, h }) => ({
-    x: x - clear,
-    y: y - clear,
-    w: w + 2 * clear,
-    h: h + 2 * clear,
-  });
-  for (const zoom of [1, 2]) {
-    const ctx = { box, theme: THEME, glyphs, objects, values: {}, env: {}, zoom };
-    const drawn = BLOCKS.axes.draw(ax, { ...ctx, positions: { axes: {} } });
-    const frame = drawn.positions.axes.ax;
-    const shaft = BLOCKS.vector.draw(v, { ...ctx, positions: { axes: { ax: frame } } })
+  const objects = new Map([ax, ...others].map((object) => [object.name, object]));
+  const ctx = { box: { x: 100, y: 100, w: 800, h: 600 }, theme: THEME, glyphs, objects, zoom };
+  const drawn = BLOCKS.axes.draw(ax, { ...ctx, values: {}, env: {}, positions: { axes: {} } });
+  const frame = drawn.positions.axes.ax;
+  const strokes = (object) =>
+    BLOCKS[object.kind]
+      .draw(object, { ...ctx, values: {}, env: {}, positions: { axes: { ax: frame } } })
       .records.filter(({ record }) => record.kind === "stroke")
       .map(({ record }) => record.points);
-    const zero = glyphs.get({ label: "0" });
+  const ids = drawn.records.map(({ id }) => id);
+  const parts = ["xhigh", "yhigh", "origin"].filter((part) => ids.includes(`ax:${part}:0`));
+  const numerals = drawn.positions.marks.ax.numerals;
+  assert.equal(numerals.length, parts.length);
+  const sized = (label) => {
+    const result = glyphs.get({ label });
     const size = (THEME.text.small * zoom) / 1000;
-    const [w, h] = [zero.width * size, (zero.height + zero.depth) * size];
-    const [tick] = THEME.spacing;
+    return [result.width * size, (result.height + result.depth) * size];
+  };
+  return { frame, strokes, sized, kept: parts.map((part, n) => ({ part, box: numerals[n] })) };
+}
+
+function struck(strokes, { x, y, w, h }) {
+  const clear = THEME.widths.regular / 2;
+  const grown = { x: x - clear, y: y - clear, w: w + 2 * clear, h: h + 2 * clear };
+  return strokes.some((points) =>
+    points.slice(1).some((point, n) => crosses([points[n], point], grown)),
+  );
+}
+
+const tuple = (...values) => ({
+  kind: "tuple",
+  items: values.map((value) => ({ kind: "number", value })),
+});
+
+test("numerals give way to a vector on their axes", () => {
+  const v = { name: "v", kind: "vector", settings: { on: ref("ax"), to: tuple(4, 2) } };
+  const [tick] = THEME.spacing;
+  for (const zoom of [1, 2]) {
+    const { frame, strokes, sized, kept } = axesWith([v], zoom);
+    const shaft = strokes(v);
+    const [w, h] = sized("0");
     const [ax0, ay0] = frame.origin;
     const usual = { x: ax0 + tick, y: ay0 - tick - h, w, h };
-    const crossed = (at) =>
-      shaft.some((points) => points.slice(1).some((point, n) => crosses([points[n], point], at)));
-    assert.ok(crossed(grown(usual)), `the shaft misses the origin's usual spot at ${zoom}`);
-    const ids = drawn.records.map(({ id }) => id);
-    const kept = ["xhigh", "yhigh", "origin"].filter((part) => ids.includes(`ax:${part}:0`));
-    const numerals = drawn.positions.marks.ax.numerals;
-    assert.equal(numerals.length, kept.length);
-    for (const [n, part] of kept.entries()) {
-      assert.ok(!crossed(grown(numerals[n])), `${part} at ${zoom}: ${JSON.stringify(numerals[n])}`);
+    assert.ok(struck(shaft, usual), `the shaft misses the origin's usual spot at ${zoom}`);
+    for (const { part, box } of kept) {
+      assert.ok(!struck(shaft, box), `${part} at ${zoom}: ${JSON.stringify(box)}`);
+    }
+  }
+});
+
+test("numerals give way to a projection on their axes", () => {
+  const v = { name: "v", kind: "vector", settings: { on: ref("ax"), to: tuple(5, 3) } };
+  const p = { name: "p", kind: "projection", settings: { of: ref("v") } };
+  const [tick] = THEME.spacing;
+  for (const zoom of [1, 2]) {
+    const { frame, strokes, sized, kept } = axesWith([v, p], zoom);
+    const dashes = strokes(p);
+    const [w, h] = sized("5");
+    const right = frame.origin[0] + frame.scale[0] * 5;
+    const usual = { x: right - w, y: frame.origin[1] - tick - h, w, h };
+    assert.ok(struck(dashes, usual), `the dashes miss the usual spot of 5 at ${zoom}`);
+    for (const { part, box } of kept) {
+      assert.ok(!struck(dashes, box), `${part} at ${zoom}: ${JSON.stringify(box)}`);
     }
   }
 });
