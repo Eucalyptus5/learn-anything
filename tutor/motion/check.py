@@ -1734,12 +1734,7 @@ def _bounds(known: _Known) -> list[Problem]:
             name = scene_object.name
             trials.append(("next", None, reads[name], needs[name] | {name}))
         for key, value in scene_object.settings.items():
-            if key == "counts":
-                groups = [item.items[0].name for item in scene_object.settings["items"].items]
-                trees = value.tree.items if len(groups) > 1 else [value.tree]
-                for group, tree in zip(groups, trees, strict=True):
-                    trials.append((f"group {group}", tree, *reach(tree)))
-            elif isinstance(value, ExprValue) and not value.params:
+            if isinstance(value, ExprValue) and not value.params:
                 trials.append((key, value.tree, *reach(value.tree)))
         axes = _axes_under(scene_object, known)
         for key, tree, read, needed in trials:
@@ -1748,6 +1743,20 @@ def _bounds(known: _Known) -> list[Problem]:
             if failure is None:
                 continue
             kind, dial, level = failure
+            # The groups share one budget, so only a failure the budget did not cause is
+            # traced to the first group that fails alone.
+            if key == "counts":
+                key = "items"
+                if kind != "cap":
+                    groups = [item.items[0].name for item in scene_object.settings["items"].items]
+                    parts = tree.items if len(groups) > 1 else [tree]
+                    for group, part in zip(groups, parts, strict=True):
+                        read, needed = reach(part)
+                        sequences = [n for n in order if n in needed]
+                        alone = _probe(part, sequences, read, base, known)
+                        if alone is not None:
+                            key, (kind, dial, level) = f"group {group}", alone
+                            break
             where = f" at {dial} = {level:g}" if dial else ""
             line, column = known.places[scene_object.name]
             example = _example(known, scene_object.kind)

@@ -404,7 +404,30 @@ def test_a_pictogram_count_error_names_its_group() -> None:
         scene, problems = compiled(text(items), DRAFTS)
         assert scene is None
         assert [(p.code, p.message) for p in problems] == [(code, message)]
-        assert all("counts" not in p.message for p in problems)
+
+
+def test_pictogram_groups_share_one_work_budget() -> None:
+    def summed(n: int) -> str:
+        return "sum(xs)" if n == 1 else f"({summed(n // 2)}+{summed(n - n // 2)})"
+
+    lists = ["ys", "zs", "ws"]
+    following = f'"x*0+{summed(32)}*0+1"'
+    head = "\n".join(
+        ['xs = iterate from 1 next "x" count 64']
+        + [f"{s} = iterate from 1 next {following} count 64" for s in lists]
+    )
+
+    def text(items: list[str]) -> str:
+        groups = ", ".join(f'(g{i}, "{s}[0]")' for i, s in enumerate(items))
+        return f"{head}\nc = pictogram items [{groups}] icon dot\nstep 1: draw c"
+
+    for s in lists:
+        assert compiled(text([s]), DRAFTS)[1] == []
+    scene, problems = compiled(text(lists), DRAFTS)
+    assert scene is None
+    assert [(p.code, p.message) for p in problems] == [
+        ("over_cap", "c's items does more work than the cap allows")
+    ]
 
 
 def test_an_append_past_the_list_cap_is_over_cap_at_its_motion() -> None:
