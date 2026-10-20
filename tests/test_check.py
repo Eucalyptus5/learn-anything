@@ -2083,6 +2083,54 @@ def test_a_callout_x_marks_a_stretch_inside_its_number_line() -> None:
     ]
 
 
+RAIN = "ax = axes x 0..10 y 0..5"
+SECOND_AXIS = (
+    "nl draws a second x axis: ax already runs 0..10; drop nl and mark the value on ax with a "
+    "point or a projection"
+)
+
+
+def second_axis(text: str) -> Problem:
+    [problem] = compiled(text, DRAFTS)[1]
+    assert (problem.severity, problem.code) == ("error", "second_axis")
+    assert problem.message == SECOND_AXIS
+    assert problem.example == DRAFTS.blocks["projection"].example
+    return problem
+
+
+def test_a_number_line_below_axes_of_its_range_is_a_second_axis() -> None:
+    below = f"{RAIN}\nnl = number_line x 0..10 below ax"
+    assert second_axis(f"{below}\nstep 1: draw ax\nstep 2: draw nl").line == 2
+
+
+def test_a_number_line_of_another_range_below_axes_is_no_second_axis() -> None:
+    for span in ("0..20", "2..8"):
+        text = f"{RAIN}\nnl = number_line x {span} below ax\nstep 1: draw ax\nstep 2: draw nl"
+        assert compiled(text, DRAFTS)[1] == [], span
+
+
+def test_a_number_line_above_axes_of_its_range_is_a_second_axis() -> None:
+    second_axis(f"nl = number_line x 0..10\n{RAIN} below nl\nstep 1: draw nl\nstep 2: draw ax")
+
+
+def test_a_number_line_beside_axes_of_its_range_is_a_second_axis() -> None:
+    second_axis(f"{RAIN}\nnl = number_line x 0..10 beside ax\nstep 1: draw ax then draw nl")
+
+
+def test_a_number_line_below_a_plot_on_axes_of_its_range_is_a_second_axis() -> None:
+    plotted = f'{RAIN}\nf = plot "x / 2" on ax\nnl = number_line x 0..10 below f'
+    second_axis(f"{plotted}\nstep 1: draw ax then draw f\nstep 2: draw nl")
+
+
+def test_an_unplaced_number_line_in_the_region_of_axes_of_its_range_is_a_second_axis() -> None:
+    second_axis(f"{RAIN}\nnl = number_line x 0..10\nstep 1: draw ax\nstep 2: draw nl")
+
+
+def test_a_number_line_in_another_region_from_axes_of_its_range_is_no_second_axis() -> None:
+    text = f"board side\n{RAIN} in stage\nnl = number_line x 0..10 in side\n"
+    assert compiled(f"{text}step 1: draw ax\nstep 2: draw nl", DRAFTS)[1] == []
+
+
 def test_an_indexed_callout_target_is_told_to_name_the_part_with_at() -> None:
     assert drafted(called(GAINS, "gains[split_b]")) == [
         ("setting_type", "on takes a name; name the part with at, as in on gains at split_b")

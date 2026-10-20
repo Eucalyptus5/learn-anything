@@ -1711,6 +1711,23 @@ def _arrows(known: _Known) -> list[Problem]:
     return problems
 
 
+def _second_axes(known: _Known) -> list[Problem]:
+    axes = [o for o in known.objects.values() if o.kind == "axes"]
+    problems = []
+    for line in (o for o in known.objects.values() if o.kind == "number_line"):
+        x = line.settings["x"]
+        twin = next((a for a in axes if a.region == line.region and a.settings["x"] == x), None)
+        if twin is None:
+            continue
+        message = (
+            f"{line.name} draws a second x axis: {twin.name} already runs {x.low:g}..{x.high:g}; "
+            f"drop {line.name} and mark the value on {twin.name} with a point or a projection"
+        )
+        place = max(known.places[line.name], known.places[twin.name])
+        problems.append(_problem("second_axis", *place, message, _example(known, "projection")))
+    return problems
+
+
 # Wholeness and the by multiple are judged only at a dial's ends, since its middle may fall between
 # whole steps; between them the page draws the whole icons a count holds.
 def _crowd(
@@ -2357,7 +2374,7 @@ def compile_draft(
             known.objects[scene_object.name] = scene_object
         known.dials.update((dial.name, dial) for dial in dials)
     if not problems:
-        problems += _bounds(known) + _arrows(known)
+        problems += _bounds(known) + _arrows(known) + _second_axes(known)
     steps, snapshots, missteps = _steps(expanded.steps, known)
     problems += missteps
     keep = script.keep.names if script.keep else []

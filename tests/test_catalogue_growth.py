@@ -467,9 +467,10 @@ GROWN: dict[str, Grown] = {
             'board side\nnl = number_line x 0.6..1.1 label "prediction y" in stage\nloss = math "L = (y - 1)^2" in side\nstep 1: draw nl\nstep 2: write loss',
             'nl = number_line x -2..2 label "advantage A"\ngood = label "above average to the right" on nl\nstep 1: draw nl then write good',
             'nl = number_line x 1..7 label "feature A" align left\nstep 1: draw nl then highlight nl',
-            'nl = number_line x 0..8 label "observations"\ndots = scatter on nl items [2, 3, 7] label "data"\nax = axes x 0..8 y -25..2 label "mu versus log-likelihood" below nl\nstep 1: draw nl then draw dots\nstep 2: draw ax',
-            'nl = number_line x 0..1 label "probability p"\nfair = label "fair coin at 0.5" on nl\nax = axes x 0..1 y 0..3 label "density of p" below nl\nstep 1: draw nl then write fair\nstep 2: draw ax',
-            'nl = number_line x 0..7 label "heads in seven tosses"\ndots = scatter on nl items [3, 4, 4, 5, 5, 5] label "runs"\nax = axes x 0..7 y 0..21 below nl\nstep 1: draw nl\nstep 2: draw dots\nstep 3: draw ax',
+            'nl = number_line x -0.3..0.3 label "position in metres"\nends = scatter on nl items [-0.3, 0, 0.3] label "turning points"\nax = axes x 0..4 y -0.3..0.3 label "position over time" below nl\nstep 1: draw nl then draw ends\nstep 2: draw ax',
+            'ax = axes x 0..10 y 0..5 label "rain in cm by day"\nnl = number_line x 0..20 label "noon temperature in C" below ax\nstep 1: draw ax\nstep 2: draw nl',
+            'board side\nm = math "mean = 14 / 6" in stage\nnl = number_line x 0..7 label "goals per match" in side\ndots = scatter on nl items [1, 2, 2, 3, 3, 3] label "matches"\nnote = label "three goals most often" on nl\nstep 1: write m then draw nl\nstep 2: draw dots\nstep 3: write note',
+            'ax = axes x 0..10 y 0..5 label "rain in cm by day"\nwet = point on ax at "(6, 4)" label "wettest day"\nday = projection of wet side below label "day {x}"\nstep 1: draw ax\nstep 2: pop wet then draw day',
         ),
         broken=(
             (

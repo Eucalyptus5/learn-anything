@@ -242,7 +242,7 @@ def test_stacked_labels_need_half_a_line_apart() -> None:
     assert codes(scene, [end(labels=beside)]) == []
 
 
-OBSERVED = """nl = number_line x 0..8 label "observations"
+OBSERVED = """nl = number_line x 0..16 label "observations"
 ax = axes x 0..8 y -25..2 below nl
 f = plot "x" on ax label "log-likelihood"
 step 1: draw nl; draw ax; draw f
