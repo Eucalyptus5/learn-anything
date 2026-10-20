@@ -120,6 +120,7 @@ export function createCheck({ compiled, objects, theme, evaluate, layout, note =
     },
     pictogram(object, env) {
       const counts = evaluate(object.settings.counts.tree, env, new Budget(caps.work));
+      if (Object.hasOwn(counts, "error")) return counts.error;
       return tally(object, counts) === null ? "icons" : null;
     },
   };

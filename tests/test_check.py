@@ -391,6 +391,22 @@ def test_pictogram_stays_within_the_work_caps() -> None:
         ]
 
 
+def test_a_pictogram_count_error_names_its_group() -> None:
+    def text(items: str) -> str:
+        crowd = f"c = pictogram items [{items}] icon dot"
+        return f"k = dial 3 range 3..5 by 1\n{crowd}\nstep 1: draw c\nstep 2: walk k"
+
+    for items, code, message in (
+        ('(a, 2), (b, "6/(k-3)")', "domain", "c's group b leaves its domain at k = 3"),
+        ('(a, "10^k^k"), (b, 2)', "not_finite", "c's group a is not finite at k = 5"),
+        ('(a, "6/(k-3)")', "domain", "c's group a leaves its domain at k = 3"),
+    ):
+        scene, problems = compiled(text(items), DRAFTS)
+        assert scene is None
+        assert [(p.code, p.message) for p in problems] == [(code, message)]
+        assert all("counts" not in p.message for p in problems)
+
+
 def test_an_append_past_the_list_cap_is_over_cap_at_its_motion() -> None:
     moves = ["enqueue q, b"] * THEME.caps.list_length
     stages = " then ".join("; ".join(moves[i : i + 8]) for i in range(0, len(moves), 8))
