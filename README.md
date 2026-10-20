@@ -7,8 +7,9 @@ a codebase, it walks through the real files, and every path or line it speaks ha
 search it ran in that turn.
 
 Speech recognition, synthesis, voice activity detection, media transport and code search all run
-on the machine. The only network call is the reasoning model. It receives text, and it may also
-be shown stills of the scenes it draws when it judges how they look.
+on the machine. The only network call is the reasoning model, and today it receives text. It may
+also be shown stills of the scenes it draws to judge how they look, but nothing in the tutor sends
+them yet.
 
 ## What runs today
 
