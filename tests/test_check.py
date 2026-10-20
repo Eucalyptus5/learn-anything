@@ -171,7 +171,38 @@ GRAPH = "g = graph nodes [a, b, c] edges [(a, b), (b, c)]\nstep 1: draw g\n"
 def test_a_second_visit_to_one_node_is_refused() -> None:
     [problem] = compiled(GRAPH + "step 2: visit g, a\nstep 3: visit g, a")[1]
     assert (problem.code, problem.line) == ("wrong_target", 4)
-    assert problem.message == "a is already visited in g; visit marks a node once"
+    assert problem.message == (
+        "a is already visited in g; visit marks a node only once, so a second visit draws"
+        " nothing. Show the return with a callout on g at a or a label on g, or tell it in"
+        " the narration"
+    )
+
+
+def test_a_second_visit_to_one_stage_says_stages_reached() -> None:
+    text = "p = pipeline nodes [a, b, c]\nstep 1: draw p\nstep 2: visit p, a\nstep 3: visit p, a"
+    [problem] = compiled(text, CATALOGUE)[1]
+    assert (problem.code, problem.line) == ("wrong_target", 4)
+    assert problem.message == (
+        "a is already a stage reached in p; visit marks a stage reached only once, so a second"
+        " visit draws nothing. Show the return with a callout on p at a or a label on p, or tell"
+        " it in the narration"
+    )
+
+
+@pytest.mark.parametrize(
+    "owner",
+    ["g = graph nodes [a, b, c] edges [(a, b), (b, c)]", "g = pipeline nodes [a, b, c]"],
+)
+@pytest.mark.parametrize(
+    ("back", "verb"),
+    [('callout "back to a" on g at a', "draw"), ('label "back to a" on g', "write")],
+)
+def test_a_return_shown_by_a_callout_or_a_label_passes(owner: str, back: str, verb: str) -> None:
+    text = (
+        f"{owner}\nback = {back}\nstep 1: draw g\nstep 2: visit g, a\nstep 3: visit g, b\n"
+        f"step 4: {verb} back"
+    )
+    assert quick_check(parsed(text), CATALOGUE, THEME) == []
 
 
 def test_visits_to_distinct_nodes_pass() -> None:
