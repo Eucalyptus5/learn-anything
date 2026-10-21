@@ -8,7 +8,7 @@ import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { layoutScene, placeDrawings } from "../../client/motion/layout.mjs";
 import { swell } from "../../client/motion/motions.mjs";
 import { radius } from "../../client/motion/primitives.mjs";
-import { createRuntime } from "../../client/motion/runtime.mjs";
+import { createRuntime, moved } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
 import {
   fixedMeasure,
@@ -462,6 +462,18 @@ test("a side group docks beside the stage's narrower bands", () => {
   assert.ok(inside(s, side), JSON.stringify([s, side]));
 });
 
+test("a shift on a docked board moves the side region with its group", () => {
+  const docked = boarded(DOCKING);
+  const before = docked.regions.find((region) => region.name === "side").box;
+  const shifted = moved(docked, { x: 120, y: 60 });
+  const region = Object.fromEntries(shifted.regions.map(({ name, box }) => [name, box]));
+  assert.deepEqual(region.stage, WHOLE);
+  assert.deepEqual(region.side, { ...before, x: before.x + 120, y: before.y + 60 });
+  const side = shifted.objects.filter((object) => object.region === "side");
+  assert.ok(side.length > 0);
+  for (const { name, box } of side) assert.ok(inside(box, region.side), `${name}`);
+});
+
 test("a side group no band has room for stays in the row", () => {
   const row = boarded([DOCKING[2], DOCKING[3]]);
   const { wide, s } = boxes(row);
@@ -655,7 +667,7 @@ function offMiddle(records, regions) {
   const frame = union(regions.map((region) => region.box));
   const dx = frame.x + frame.w / 2 - (ink.x + ink.w / 2);
   const dy = frame.y + frame.h / 2 - (ink.y + ink.h / 2);
-  return Math.max(Math.abs(dx) / 1600, Math.abs(dy) / 900);
+  return Math.max(Math.abs(dx) / THEME.stage.width, Math.abs(dy) / THEME.stage.height);
 }
 
 test("a scene whose drawn ink sits off the middle is moved until it is centred", () => {
@@ -681,32 +693,36 @@ test("a scene whose drawn ink sits off the middle is moved until it is centred",
 
 test("a scene near the middle keeps the frame the camera gives it", () => {
   const sizes = { math: { w: 300, h: 80, texts: [30] }, queue: { w: 200, h: 160, texts: [30] } };
+  const tail = MIDDLE_OFF * THEME.stage.width;
   const inked = Object.fromEntries(
     Object.entries(standInBlocks(fixedMeasure(sizes))).map(([kind, block]) => [
       kind,
       {
         ...block,
-        draw: (object, { box }) => ({
-          records: [
-            {
-              id: `${object.name}:ink`,
-              record: {
-                kind: "fill",
-                points: [
-                  [box.x, box.y],
-                  [box.x + box.w, box.y],
-                  [box.x + box.w, box.y + box.h],
-                  [box.x, box.y + box.h],
-                ],
-                role: "accent",
-                opacity: 1,
+        draw: (object, { box }) => {
+          const right = box.x + box.w + (object.name === "eq" ? tail : 0);
+          return {
+            records: [
+              {
+                id: `${object.name}:ink`,
+                record: {
+                  kind: "fill",
+                  points: [
+                    [box.x, box.y],
+                    [right, box.y],
+                    [right, box.y + box.h],
+                    [box.x, box.y + box.h],
+                  ],
+                  role: "accent",
+                  opacity: 1,
+                },
               },
-            },
-          ],
-          positions: {},
-          labels: [],
-          dials: {},
-        }),
+            ],
+            positions: {},
+            labels: [],
+            dials: {},
+          };
+        },
       },
     ]),
   );
@@ -743,7 +759,7 @@ test("a scene near the middle keeps the frame the camera gives it", () => {
   const report = runtime.show(0).report;
   clock.advance(FRAME);
   assert.ok(surface.records.size > 0);
-  assert.ok(offMiddle(surface.records, report.regions) <= MIDDLE_OFF);
+  close(offMiddle(surface.records, report.regions), MIDDLE_OFF / 2, ROUNDED);
   const layout = layoutScene({
     scene,
     values: {},

@@ -16,7 +16,6 @@ import { SurfaceFailure } from "./surface.mjs";
 const BLANK = { board: "full", objects: [] };
 const EM = 1000;
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
-const STAGE = { w: 1600, h: 900 };
 const OFF_CENTRE = 0.05;
 
 function plain(value) {
@@ -29,6 +28,33 @@ function union(boxes) {
   const right = Math.max(...boxes.map((box) => box.x + box.w));
   const bottom = Math.max(...boxes.map((box) => box.y + box.h));
   return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+function within(inner, outer) {
+  return (
+    inner.x >= outer.x &&
+    inner.y >= outer.y &&
+    inner.x + inner.w <= outer.x + outer.w &&
+    inner.y + inner.h <= outer.y + outer.h
+  );
+}
+
+// A row's two halves share a cut that the shift carries, while a docked side region sits inside the
+// stage's box, which is the whole board, so it moves with its members and the stage box stays.
+export function moved(layout, { x, y }) {
+  if (x === 0 && y === 0) return layout;
+  const by = (box) => ({ ...box, x: box.x + x, y: box.y + y });
+  const objects = layout.objects.map((object) => ({ ...object, box: by(object.box) }));
+  const [left, right] = [...layout.regions].sort((a, b) => a.box.x - b.box.x);
+  if (right === undefined) return { ...layout, objects };
+  const inner = within(right.box, left.box) ? right : within(left.box, right.box) ? left : null;
+  const regions = layout.regions.map((region) => {
+    if (inner !== null) return region === inner ? { ...region, box: by(region.box) } : region;
+    return region === left
+      ? { ...region, box: { ...region.box, w: region.box.w + x } }
+      : { ...region, box: { ...region.box, x: region.box.x + x, w: region.box.w - x } };
+  });
+  return { ...layout, regions, objects };
 }
 
 function key(sceneId, version) {
@@ -329,27 +355,6 @@ export function createRuntime({
     return placeDrawings(moved(framed, shift), theme);
   }
 
-  function moved(layout, { x, y }) {
-    if (x === 0 && y === 0) return layout;
-    const [left, right] = [...layout.regions].sort((a, b) => a.box.x - b.box.x);
-    const regions =
-      right === undefined
-        ? layout.regions
-        : layout.regions.map((region) =>
-            region === left
-              ? { ...region, box: { ...region.box, w: region.box.w + x } }
-              : { ...region, box: { ...region.box, x: region.box.x + x, w: region.box.w - x } },
-          );
-    return {
-      ...layout,
-      regions,
-      objects: layout.objects.map((object) => ({
-        ...object,
-        box: { ...object.box, x: object.box.x + x, y: object.box.y + y },
-      })),
-    };
-  }
-
   function inked(record) {
     if (record.opacity <= 0) return [];
     if (record.kind === "stroke" && record.progress > 0) return record.points;
@@ -407,7 +412,8 @@ export function createRuntime({
   function centred(scene) {
     if (scene.compiled.steps.flat().some(({ dial }) => dial.endsWith(".zoom"))) return null;
     const values = Object.fromEntries(snapshot(scene.compiled, scene.compiled.steps.length));
-    const away = ({ x, y }) => Math.max(Math.abs(x) / STAGE.w, Math.abs(y) / STAGE.h);
+    const { width, height } = theme.stage;
+    const away = ({ x, y }) => Math.max(Math.abs(x) / width, Math.abs(y) / height);
     let shift = { x: 0, y: 0 };
     let off = offset(scene, values, shift);
     if (off === null || away(off) <= OFF_CENTRE) return null;
