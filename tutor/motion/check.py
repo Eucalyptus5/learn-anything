@@ -1478,9 +1478,25 @@ def _matrix_grid(
     return []
 
 
+def _label_on(
+    declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
+) -> list[Problem]:
+    on = checked.get("on")
+    target = known.objects.get(on.name) if isinstance(on, Ref) else None
+    if target is None or target.kind != "axes":
+        return []
+    message = (
+        f"a label on axes {target.name} is written under them, far from any mark; pin it to the "
+        "point, curve or vector it names, or caption the axes with their own label"
+    )
+    return [_problem("wrong_target", declaration.line, declaration.column, message, example)]
+
+
 def _placement(
     declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
 ) -> list[Problem]:
+    if declaration.kind == "label":
+        return _label_on(declaration, checked, known, card.example)
     if declaration.kind == "vector":
         return _vector(declaration, checked, known, card.example)
     if declaration.kind == "point":

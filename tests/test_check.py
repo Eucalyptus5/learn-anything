@@ -228,6 +228,30 @@ def test_a_return_shown_by_a_callout_or_a_label_passes(owner: str, back: str, ve
     assert quick_check(parsed(text), CATALOGUE, THEME) == []
 
 
+def test_a_label_on_axes_is_refused() -> None:
+    text = 'ax = axes x -3..3 y -1..9\nl = label "east" on ax\nstep 1: draw ax\nstep 2: write l'
+    [problem] = quick_check(parsed(text), CATALOGUE, THEME)
+    assert (problem.code, problem.line) == ("wrong_target", 2)
+    assert problem.message == (
+        "a label on axes ax is written under them, far from any mark; pin it to the point,"
+        " curve or vector it names, or caption the axes with their own label"
+    )
+    assert problem.example == CATALOGUE.blocks["label"].example
+
+
+def test_a_label_on_a_plot_passes() -> None:
+    text = (
+        'ax = axes x -3..3 y -1..9\nf = plot "x^2" on ax\nl = label "east" on f\n'
+        "step 1: draw ax; draw f\nstep 2: write l"
+    )
+    assert quick_check(parsed(text), CATALOGUE, THEME) == []
+
+
+def test_a_label_on_a_number_line_passes() -> None:
+    text = 'nl = number_line x -2..2\nl = label "zero" on nl\nstep 1: draw nl\nstep 2: write l'
+    assert quick_check(parsed(text), CATALOGUE, THEME) == []
+
+
 def test_visits_to_distinct_nodes_pass() -> None:
     assert compiled(GRAPH + "step 2: visit g, a\nstep 3: visit g, b")[1] == []
 
@@ -1121,8 +1145,8 @@ step 2: write eq; write gl""",
     """ax = axes x -1..3 y -1..3
 p = point on ax at "(1, 1)" label "(1,1)" color primary
 u = vector on ax from (1, 1) to (1.71, 1.71) label "u = (0.71, 0.71)" color highlight
-east = label "u = (1,0) east" on ax
-north = label "u = (0,1) north" on ax
+east = label "u = (1,0) east" on p
+north = label "u = (0,1) north" on p
 step 1: draw ax; pop p; draw u
 step 2: write east; write north""",
     """board full
