@@ -2576,6 +2576,115 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "derivation": Grown(
+        role="pattern",
+        examples=(
+            'board side\nax = axes x 0..2 y 0..2 in stage\nf = plot "x" on ax color primary\nuse pattern derivation as d with place side, first "F(x) = \\frac{x^2}{2}", second "F(2) - F(0) = 2 - 0 = 2", third "\\int_0^2 x \\, dx = F(2) - F(0) = 2", caption "area from 0 to 2"\nstep 1: draw ax; draw f\nstep 2: begin d\nstep 3: advance d\nstep 4: conclude d\n',
+            'use pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d over clause\nstep 4: highlight d_start\n',
+            'board compare\nprices = bars items [(four, 1.5), (six, 1.4)] range 0..2 label "dollars per can" in left\nuse pattern derivation as six_pack with place right, first "\\frac{8.40}{6} = \\frac{840}{600}", second "= \\frac{7}{5}", third "= 1.40", caption "dollars per can"\nstep 1: draw prices\nstep 2: begin six_pack\nstep 3: advance six_pack\nstep 4: conclude six_pack then highlight prices\n',
+            'board strip\nuse pattern derivation as d with place strip, first "a^2 - b^2 = (a - b)(a + b)", second "99^2 - 1 = (99 - 1)(99 + 1)", third "= 98 \\cdot 100 = 9800", caption "no long multiplication"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+        ),
+        broken=(
+            (
+                'ax = axes x 0..2 y 0..2\nuse pattern derivation as d with place ax, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "there is no region ax on this board; its regions are stage",
+            ),
+            (
+                'use pattern derivation as d with place side, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "there is no region side on this board; its regions are stage",
+            ),
+            (
+                'use pattern derivation as d with place "stage", first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "the slot place takes a region name",
+            ),
+            (
+                'use pattern derivation as d with place stage, first 3, second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "the slot first takes TeX in double quotes",
+            ),
+            (
+                'use pattern derivation as d with place stage, first "3x + 4 = 19", second x, third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "the slot second takes TeX in double quotes",
+            ),
+            (
+                'use pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", third (5, 0), caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "the slot third takes TeX in double quotes",
+            ),
+            (
+                'use pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption solution\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "the slot caption takes text in double quotes",
+            ),
+            (
+                'use pattern derivation as d with first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "pattern derivation needs the slot place",
+            ),
+            (
+                'use pattern derivation as d with place stage, second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "pattern derivation needs the slot first",
+            ),
+            (
+                'use pattern derivation as d with place stage, first "3x + 4 = 19", third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "pattern derivation needs the slot second",
+            ),
+            (
+                'use pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "pattern derivation needs the slot third",
+            ),
+            (
+                'use pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", third "x = 5"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "pattern derivation needs the slot caption",
+            ),
+            (
+                'use pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "the solution", fourth "x - 5 = 0"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "fourth is not a slot of derivation; its slots are place, first, second, third, caption",
+            ),
+            (
+                'use pattern derivations as d with place stage, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "there is no pattern derivations; the nearest is derivation",
+            ),
+            (
+                'use pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", third "\\det x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "\\det is not in the math subset",
+            ),
+            (
+                'use pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "x = {x}"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "the label of d_result shows {x}; in braces write a free dial's name",
+            ),
+            (
+                'use pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "\\frac{1}{2}"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "d_tag's label holds TeX \\frac",
+            ),
+            (
+                'check = label "3 times 5 plus 4 is 19" on d_result\nuse pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "d_result is not declared; declare it before this line",
+            ),
+            (
+                'd_tag = math "x"\nuse pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d\n',
+                "d_tag, which use pattern derivation as d creates, is already a name",
+            ),
+            (
+                'use pattern derivation as a_very_long_instance_name_x with place stage, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin a_very_long_instance_name_x\n',
+                "is over 32 characters; choose a shorter instance name",
+            ),
+            (
+                'use pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: finish d\n',
+                "there is no motion finish",
+            ),
+            (
+                'use pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d then pop d_result\n',
+                "pop applies to point",
+            ),
+            (
+                'use pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin d\nstep 2: advance d\nstep 3: conclude d then highlight d_start; highlight d_result\n',
+                "keep 1 highlighted or accent object at a time",
+            ),
+            (
+                'use pattern derivation as d with place stage, first "3x + 4 = 19", second "3x = 15", third "x = 5", caption "the solution"\nstep 1: begin d then advance d then conclude d\n',
+                "step 1 brings in d_start, d_middle, d_result; bring in at most 1 major object a step",
+            ),
+        ),
+        extends=None,
+        applies=(),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

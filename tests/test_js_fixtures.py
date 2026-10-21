@@ -247,6 +247,7 @@ step 3: write m then pulse m
     "body": 'track = number_line x -0.3..0.3 label "position in metres"\ns = dial 0 range 0..0.3 by 0.1\nm = body block on track at s label "x = {x} m"\nstep 1: draw track\nstep 2: pop m\nstep 3: ghost m then walk s over clause',
     "gauge": 'timeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150 label "timeout {timeout} ms"\nstep 1: draw clock\nstep 2: turn timeout to 90 over clause\nstep 3: turn timeout to 0 over clause then highlight clock',
     "vector_field": 'ax = axes x -2..2 y -2..2 label "distance in cm"\nq = point on ax at "(0, 0)" label "+q"\nef = vector_field "(x/(x^2 + y^2)^1.5, y/(x^2 + y^2)^1.5)" on ax by 1 label "E"\nstep 1: draw ax; pop q\nstep 2: draw ef then highlight ef',
+    "derivation": 'board side\nax = axes x 0..2 y 0..2 in stage\nf = plot "x" on ax color primary\nuse pattern derivation as d with place side, first "F(x) = \\frac{x^2}{2}", second "F(2) - F(0) = 2 - 0 = 2", third "\\int_0^2 x \\, dx = F(2) - F(0) = 2", caption "area from 0 to 2"\nstep 1: draw ax; draw f\nstep 2: begin d\nstep 3: advance d\nstep 4: conclude d\n',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -376,6 +377,18 @@ EXPECTED: dict[str, dict[str, object]] = {
     "body": {"rests": {"m": ["track", 0.3]}, "labels": {"m": "x = 0.3 m"}},
     "gauge": {"needles": {"clock": [150, 90, 0]}, "labels": {"clock": "timeout 0 ms"}},
     "vector_field": {"arrows": {"ef": 16}},
+    "derivation": {
+        "lines": ["d_start", "d_middle", "d_result"],
+        "tag": "d_tag",
+        "region": "side",
+        "entered": [
+            [],
+            ["d_start"],
+            ["d_start", "d_middle"],
+            ["d_start", "d_middle", "d_result", "d_tag"],
+        ],
+        "tags": {"d_result": [None, None, None, "area from 0 to 2"]},
+    },
 }
 
 

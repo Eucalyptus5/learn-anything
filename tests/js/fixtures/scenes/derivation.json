@@ -1,0 +1,891 @@
+{
+ "expected": {
+  "entered": [
+   [],
+   [
+    "d_start"
+   ],
+   [
+    "d_start",
+    "d_middle"
+   ],
+   [
+    "d_start",
+    "d_middle",
+    "d_result",
+    "d_tag"
+   ]
+  ],
+  "lines": [
+   "d_start",
+   "d_middle",
+   "d_result"
+  ],
+  "region": "side",
+  "tag": "d_tag",
+  "tags": {
+   "d_result": [
+    null,
+    null,
+    null,
+    "area from 0 to 2"
+   ]
+  }
+ },
+ "scene": {
+  "board": "side",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.drawn",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.opacity",
+    "owner": "ax",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.highlight",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.zoom",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "f.drawn",
+    "owner": "f",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "f.opacity",
+    "owner": "f",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "f.highlight",
+    "owner": "f",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "f.ghost",
+    "owner": "f",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "d_start.drawn",
+    "owner": "d_start",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "d_start.opacity",
+    "owner": "d_start",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "d_start.highlight",
+    "owner": "d_start",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "d_middle.drawn",
+    "owner": "d_middle",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "d_middle.opacity",
+    "owner": "d_middle",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "d_middle.highlight",
+    "owner": "d_middle",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "d_result.drawn",
+    "owner": "d_result",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "d_result.opacity",
+    "owner": "d_result",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "d_result.highlight",
+    "owner": "d_result",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "d_tag.drawn",
+    "owner": "d_tag",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "d_tag.opacity",
+    "owner": "d_tag",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "d_tag.highlight",
+    "owner": "d_tag",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "axes",
+    "line": 2,
+    "major": false,
+    "name": "ax",
+    "pattern": null,
+    "props": [
+     "ax.drawn",
+     "ax.opacity",
+     "ax.highlight",
+     "ax.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "stage"
+     },
+     "x": {
+      "high": 2.0,
+      "kind": "span",
+      "low": 0.0
+     },
+     "y": {
+      "high": 2.0,
+      "kind": "span",
+      "low": 0.0
+     }
+    }
+   },
+   {
+    "kind": "plot",
+    "line": 3,
+    "major": true,
+    "name": "f",
+    "pattern": null,
+    "props": [
+     "f.drawn",
+     "f.opacity",
+     "f.highlight",
+     "f.ghost"
+    ],
+    "region": "stage",
+    "settings": {
+     "color": {
+      "index": null,
+      "kind": "ref",
+      "name": "primary"
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "ax"
+     },
+     "value": {
+      "kind": "expr",
+      "params": [
+       "x"
+      ],
+      "tree": {
+       "id": "x",
+       "kind": "name"
+      }
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 4,
+    "major": true,
+    "name": "d_start",
+    "pattern": "d",
+    "props": [
+     "d_start.drawn",
+     "d_start.opacity",
+     "d_start.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "side"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "F"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "("
+        },
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "x"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": ")"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "den": {
+          "items": [
+           {
+            "kind": "atom",
+            "role": "number",
+            "text": "2"
+           }
+          ],
+          "kind": "row"
+         },
+         "kind": "frac",
+         "num": {
+          "items": [
+           {
+            "base": {
+             "kind": "atom",
+             "role": "ident",
+             "text": "x"
+            },
+            "kind": "scripts",
+            "sub": null,
+            "sup": {
+             "kind": "atom",
+             "role": "number",
+             "text": "2"
+            }
+           }
+          ],
+          "kind": "row"
+         }
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 4,
+    "major": true,
+    "name": "d_middle",
+    "pattern": "d",
+    "props": [
+     "d_middle.drawn",
+     "d_middle.opacity",
+     "d_middle.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "d_start"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "F"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "("
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "2"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": ")"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "-"
+        },
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "F"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "("
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "0"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": ")"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "2"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "-"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "0"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "2"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 4,
+    "major": true,
+    "name": "d_result",
+    "pattern": "d",
+    "props": [
+     "d_result.drawn",
+     "d_result.opacity",
+     "d_result.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "d_middle"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "base": {
+          "kind": "symbol",
+          "name": "int"
+         },
+         "kind": "scripts",
+         "sub": {
+          "kind": "atom",
+          "role": "number",
+          "text": "0"
+         },
+         "sup": {
+          "kind": "atom",
+          "role": "number",
+          "text": "2"
+         }
+        },
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "x"
+        },
+        {
+         "kind": "symbol",
+         "name": ","
+        },
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "d"
+        },
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "x"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "F"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "("
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "2"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": ")"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "-"
+        },
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "F"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "("
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "0"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": ")"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "2"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   },
+   {
+    "kind": "label",
+    "line": 4,
+    "major": false,
+    "name": "d_tag",
+    "pattern": "d",
+    "props": [
+     "d_tag.drawn",
+     "d_tag.opacity",
+     "d_tag.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "d_result"
+     },
+     "value": {
+      "column": 162,
+      "kind": "text",
+      "line": 4,
+      "text": "area from 0 to 2"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage",
+   "side"
+  ],
+  "snapshots": [
+   {
+    "ax.drawn": 0.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "d_middle.drawn": 0.0,
+    "d_middle.highlight": 0.0,
+    "d_middle.opacity": 1.0,
+    "d_result.drawn": 0.0,
+    "d_result.highlight": 0.0,
+    "d_result.opacity": 1.0,
+    "d_start.drawn": 0.0,
+    "d_start.highlight": 0.0,
+    "d_start.opacity": 1.0,
+    "d_tag.drawn": 0.0,
+    "d_tag.highlight": 0.0,
+    "d_tag.opacity": 1.0,
+    "f.drawn": 0.0,
+    "f.ghost": 0.0,
+    "f.highlight": 0.0,
+    "f.opacity": 1.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "d_middle.drawn": 0.0,
+    "d_middle.highlight": 0.0,
+    "d_middle.opacity": 1.0,
+    "d_result.drawn": 0.0,
+    "d_result.highlight": 0.0,
+    "d_result.opacity": 1.0,
+    "d_start.drawn": 0.0,
+    "d_start.highlight": 0.0,
+    "d_start.opacity": 1.0,
+    "d_tag.drawn": 0.0,
+    "d_tag.highlight": 0.0,
+    "d_tag.opacity": 1.0,
+    "f.drawn": 1.0,
+    "f.ghost": 0.0,
+    "f.highlight": 0.0,
+    "f.opacity": 1.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "d_middle.drawn": 0.0,
+    "d_middle.highlight": 0.0,
+    "d_middle.opacity": 1.0,
+    "d_result.drawn": 0.0,
+    "d_result.highlight": 0.0,
+    "d_result.opacity": 1.0,
+    "d_start.drawn": 1.0,
+    "d_start.highlight": 0.0,
+    "d_start.opacity": 1.0,
+    "d_tag.drawn": 0.0,
+    "d_tag.highlight": 0.0,
+    "d_tag.opacity": 1.0,
+    "f.drawn": 1.0,
+    "f.ghost": 0.0,
+    "f.highlight": 0.0,
+    "f.opacity": 1.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "d_middle.drawn": 1.0,
+    "d_middle.highlight": 0.0,
+    "d_middle.opacity": 1.0,
+    "d_result.drawn": 0.0,
+    "d_result.highlight": 0.0,
+    "d_result.opacity": 1.0,
+    "d_start.drawn": 1.0,
+    "d_start.highlight": 0.0,
+    "d_start.opacity": 1.0,
+    "d_tag.drawn": 0.0,
+    "d_tag.highlight": 0.0,
+    "d_tag.opacity": 1.0,
+    "f.drawn": 1.0,
+    "f.ghost": 0.0,
+    "f.highlight": 0.0,
+    "f.opacity": 1.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "d_middle.drawn": 1.0,
+    "d_middle.highlight": 0.0,
+    "d_middle.opacity": 1.0,
+    "d_result.drawn": 1.0,
+    "d_result.highlight": 0.0,
+    "d_result.opacity": 1.0,
+    "d_start.drawn": 1.0,
+    "d_start.highlight": 0.0,
+    "d_start.opacity": 1.0,
+    "d_tag.drawn": 1.0,
+    "d_tag.highlight": 0.0,
+    "d_tag.opacity": 1.0,
+    "f.drawn": 1.0,
+    "f.ghost": 0.0,
+    "f.highlight": 0.0,
+    "f.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "ax.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "ax"
+       ],
+       "verb": "draw"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "f.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "f"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "d_start.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "d_start"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "d_middle.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "d_middle"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 4,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 8,
+       "moves": [
+        {
+         "dial": "d_result.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "d_result"
+       ],
+       "verb": "write"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 8,
+       "moves": [
+        {
+         "dial": "d_tag.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "d_tag"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

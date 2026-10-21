@@ -2677,6 +2677,51 @@
       "card": "curve_marker: a point on the curve y = f(x) that a dial walks along, with a label that reads where the point stands as it moves.\n\nSlots:\n- space (ref to axes, required): the axes the curve is drawn on; the scene declares and draws them.\n- fn (expr of x, required): the function in double quotes, such as \"x^2\".\n- slider (ref to dial, required): a number dial of the scene's own; the point sits at x equal to its value. Keep its range inside the x range of space, and the curve's height over that range inside the y range.\n- caption (text, required): the label's words in double quotes; {x} and {y} show where the point stands, as in \"x = {x}, f(x) = {y}\". Keep it to 28 characters.\n\nUsed as c, it creates c_curve (the curve, primary), c_dot (the point at slider, highlight) and c_readout (the caption, pinned to c_dot). Steps may name these, and may turn the slider dial directly, as in turn t to 1.\n\nBeats: arrive c draws the curve, pops the point in and writes the caption; sweep c walks the slider to the top of its range, best with over clause.",
       "example": "use pattern curve_marker as c with space ax, fn \"x^2\", slider t, caption \"x = {x}, f(x) = {y}\"",
       "approved": true
+    },
+    "derivation": {
+      "name": "derivation",
+      "summary": "three math lines in turn, the result labelled",
+      "slots": [
+        {
+          "key": "place",
+          "type": "region",
+          "required": true
+        },
+        {
+          "key": "first",
+          "type": "tex",
+          "required": true
+        },
+        {
+          "key": "second",
+          "type": "tex",
+          "required": true
+        },
+        {
+          "key": "third",
+          "type": "tex",
+          "required": true
+        },
+        {
+          "key": "caption",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "lines": [
+        "start = math first in place",
+        "middle = math second below start",
+        "result = math third below middle",
+        "tag = label caption on result"
+      ],
+      "beats": {
+        "begin": "write start",
+        "advance": "write middle",
+        "conclude": "write result; write tag"
+      },
+      "card": "derivation: a short derivation written one line at a time, each line below the one before it, with the result labelled. Each line follows from the one above, and the label names what the result is.\n\nSlots:\n- place (region, required): the board region the derivation sits in, such as side on a side board or stage on a full one.\n- first (tex, required): the starting line, TeX in double quotes, such as \"3x + 4 = 19\".\n- second (tex, required): the line that follows from it, such as \"3x = 15\".\n- third (tex, required): the result, such as \"x = 5\".\n- caption (text, required): the label on the result in double quotes, plain words with no TeX, such as \"the solution\". Keep it to 28 characters.\nA line may open with = to carry on from the one above, as in \"= \\frac{5}{6}\".\n\nUsed as d, it creates d_start, d_middle and d_result (the three lines, top to bottom) and d_tag (the caption, pinned to d_result). Steps may name these; a fourth line goes in a math block of the scene's own, below d_result.\n\nBeats: begin d writes the first line; advance d writes the second; conclude d writes the result and its caption. Each beat brings in one line, so give each its own step.",
+      "example": "use pattern derivation as d with place side, first \"3x + 4 = 19\", second \"3x = 15\", third \"x = 5\", caption \"the solution\"",
+      "approved": false
     }
   }
 }
