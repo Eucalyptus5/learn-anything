@@ -242,6 +242,7 @@ test("show of each step restores what playing up to it leaves", () => {
     const played = playedTo(n);
     const shown = shownAt(n);
     within(shown.dials, played.dials, `step ${n} dials`);
+    within(shown.positions, played.positions, `step ${n} positions`);
     within(shown.objects, played.objects, `step ${n} objects`);
     within(shown.labels, played.labels, `step ${n} labels`);
   }
