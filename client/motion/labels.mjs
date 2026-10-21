@@ -134,10 +134,6 @@ export function leaderLine(subject, box) {
   return [start, nearest(start, box)];
 }
 
-function overlaps(a, b) {
-  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-}
-
 // A hung label sits centred unless that brings it within `room` of the anchor's hung end. A title
 // that would overhang its region starts already pulled inside it, so the edge is not read as a move
 // and draws no leader.
@@ -327,11 +323,10 @@ export function createLabelSolver({ theme }) {
     const high = Math.max(gap, Math.max(a.box.h, b.box.h) / 2);
     return b.box.y - (a.box.y + a.box.h) >= high || a.box.y - (b.box.y + b.box.h) >= high;
   };
-  const clear = (box, { box: other, keep }) => {
-    if (keep === "text") return spaced(box, other);
-    if (keep === "line") return apart(box, other, gap);
-    return !overlaps(box, other);
-  };
+  // A label keeps the label gap from any block or axis line it does not hang on, so its text never
+  // rests on another frame.
+  const clear = (box, { box: other, keep }) =>
+    keep === "text" ? spaced(box, other) : apart(box, other, gap);
 
   function solve(items, obstacles, lines) {
     count += 1;

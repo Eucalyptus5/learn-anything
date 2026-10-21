@@ -267,9 +267,24 @@ test("a blocked label takes the nearest free spot, not a push along its side", (
     ],
     [],
   );
-  assert.deepEqual(placed.box, { x: 128, y: 127, w: 60, h: 30 });
-  assert.equal(placed.moved, 32);
+  assert.deepEqual(placed.box, { x: 128, y: 135, w: 60, h: 30 });
+  assert.equal(placed.moved, 40);
   assert.equal(placed.leader, false);
+});
+
+test("a label keeps a gap from another block", () => {
+  const anchor = { x: 100, y: 100, w: 20, h: 20 };
+  const wall = { x: 188, y: 0, w: 100, h: 400 };
+  const solver = createLabelSolver({ theme: THEME });
+  const [placed] = solver.solve(
+    [item("p", anchor, 60, 30, "right")],
+    [
+      { name: "p", box: anchor },
+      { name: "wall", box: wall },
+    ],
+    [],
+  );
+  assert.ok(wall.x - (placed.box.x + placed.box.w) >= CLEAR, JSON.stringify(placed.box));
 });
 
 test("a label pushed past the leader distance from its subject gets a leader", () => {
@@ -283,8 +298,8 @@ test("a label pushed past the leader distance from its subject gets a leader", (
     ],
     [],
   );
-  assert.deepEqual(placed.box, { x: 176, y: 95, w: 60, h: 30 });
-  assert.equal(placed.moved, 48);
+  assert.deepEqual(placed.box, { x: 184, y: 95, w: 60, h: 30 });
+  assert.equal(placed.moved, 56);
   assert.equal(placed.leader, true);
 });
 
@@ -345,10 +360,10 @@ function widePair() {
 
 test("a wide label does not fling a small one", () => {
   const [a, b] = widePair();
-  assert.deepEqual(a.box, { x: 128, y: 93, w: 568, h: 34 });
-  assert.equal(a.moved, 0);
-  assert.deepEqual(b.box, { x: 328, y: 157, w: 60, h: 30 });
-  assert.equal(b.moved, 32);
+  assert.deepEqual(a.box, { x: 128, y: 85, w: 568, h: 34 });
+  assert.equal(a.moved, 8);
+  assert.deepEqual(b.box, { x: 328, y: 149, w: 60, h: 30 });
+  assert.equal(b.moved, 24);
 });
 
 test("labels keep the label gap between them", () => {
@@ -451,8 +466,8 @@ test("a label past the leader distance from its subject, or moved past it a word
     ],
     [],
   );
-  assert.deepEqual(under.box, { x: 128, y: 151, w: 60, h: 30 });
-  assert.equal(under.moved, 56);
+  assert.deepEqual(under.box, { x: 128, y: 159, w: 60, h: 30 });
+  assert.equal(under.moved, 64);
   assert.equal(under.leader, true);
 });
 
@@ -464,9 +479,9 @@ test("a label stays inside its owner's region", () => {
     [{ name: "p", box: anchor }],
     [],
   );
-  assert.deepEqual(placed.box, { x: 690, y: 788, w: 60, h: 30 });
+  assert.deepEqual(placed.box, { x: 690, y: 780, w: 60, h: 30 });
   assert.ok(inside(placed.box, STAGE));
-  assert.equal(placed.moved, 56);
+  assert.equal(placed.moved, 64);
   assert.equal(placed.leader, false);
 });
 
