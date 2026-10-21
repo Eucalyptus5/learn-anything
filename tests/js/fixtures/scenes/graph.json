@@ -1,0 +1,333 @@
+{
+ "expected": {},
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.drawn",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.opacity",
+    "owner": "g",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.highlight",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": null,
+    "live": false,
+    "low": null,
+    "name": "g.visited",
+    "owner": "g",
+    "value": []
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.zoom",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "most.drawn",
+    "owner": "most",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "most.opacity",
+    "owner": "most",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "most.highlight",
+    "owner": "most",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "graph",
+    "line": 1,
+    "major": true,
+    "name": "g",
+    "pattern": null,
+    "props": [
+     "g.drawn",
+     "g.opacity",
+     "g.highlight",
+     "g.visited",
+     "g.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "edges": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "S"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "X"
+         },
+         {
+          "kind": "number",
+          "value": 10.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "X"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "T"
+         },
+         {
+          "kind": "number",
+          "value": 7.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "S"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "T"
+         },
+         {
+          "kind": "number",
+          "value": 5.0
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 74,
+      "kind": "text",
+      "line": 1,
+      "text": "capacity"
+     },
+     "nodes": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "S"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "X"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "T"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 2,
+    "major": true,
+    "name": "most",
+    "pattern": null,
+    "props": [
+     "most.drawn",
+     "most.opacity",
+     "most.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "g"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "7"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "+"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "5"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "12"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "g.drawn": 0.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0,
+    "most.drawn": 0.0,
+    "most.highlight": 0.0,
+    "most.opacity": 1.0
+   },
+   {
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0,
+    "most.drawn": 0.0,
+    "most.highlight": 0.0,
+    "most.opacity": 1.0
+   },
+   {
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0,
+    "most.drawn": 1.0,
+    "most.highlight": 0.0,
+    "most.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "g.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "g"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "most.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "most"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -6,7 +6,7 @@ import pytest
 from tests.test_catalogue import DROPPED, FIRST_MOTIONS, FIRST_PATTERNS, FIRST_SLICE, script
 from tutor.motion.catalogue import CATALOGUE, Card, Catalogue, Expanded
 from tutor.motion.check import quick_check
-from tutor.motion.language import LineError, parse_line, parse_tag
+from tutor.motion.language import LineError, parse_line, parse_script, parse_tag
 from tutor.motion.schema import DrawTag
 from tutor.motion.theme import THEME
 
@@ -44,6 +44,13 @@ APPROVED: frozenset[str] = frozenset(
         "matrix_on_space",
         "contour_plot",
         "curve_marker",
+        "pictogram",
+        "box",
+        "body",
+        "gauge",
+        "vector_field",
+        "derivation",
+        "graph",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -532,6 +539,26 @@ GROWN: dict[str, Grown] = {
             (
                 'nl = number_line x -2..2 label "A runs to {x}"\nstep 1: draw nl',
                 "in braces write a free dial's name",
+            ),
+            (
+                "ax = axes x 0..10 y 0..5\nnl = number_line x 0..10 below ax\nstep 1: draw ax\nstep 2: draw nl",
+                "nl draws a second x axis: ax already runs 0..10; drop nl and mark the value on ax with a point or a projection",
+            ),
+            (
+                "nl = number_line x 0..10\nax = axes x 0..10 y 0..5 below nl\nstep 1: draw nl\nstep 2: draw ax",
+                "nl draws a second x axis: ax already runs 0..10; drop nl and mark the value on ax with a point or a projection",
+            ),
+            (
+                "ax = axes x 0..10 y 0..5\nnl = number_line x 0..10 beside ax\nstep 1: draw ax then draw nl",
+                "nl draws a second x axis: ax already runs 0..10; drop nl and mark the value on ax with a point or a projection",
+            ),
+            (
+                'ax = axes x 0..10 y 0..5\nf = plot "x / 2" on ax\nnl = number_line x 0..10 below f\nstep 1: draw ax then draw f\nstep 2: draw nl',
+                "nl draws a second x axis: ax already runs 0..10; drop nl and mark the value on ax with a point or a projection",
+            ),
+            (
+                "ax = axes x 0..10 y 0..5\nnl = number_line x 0..10\nstep 1: draw ax\nstep 2: draw nl",
+                "nl draws a second x axis: ax already runs 0..10; drop nl and mark the value on ax with a point or a projection",
             ),
         ),
         extends=None,
@@ -1945,6 +1972,7 @@ GROWN: dict[str, Grown] = {
             'node = pictogram items [(ham, 6), (spam, 4)] icon dot label "one node, 10 emails"\ngini = math "1 - 0.6^2 - 0.4^2 = 0.48" beside node\nstep 1: draw node\nstep 2: write gini',
             'k = dial 0 range 0..4 by 1\nbasket = pictogram items [(kept, "12 - k"), (given, k)] icon apple label "12 apples"\nstep 1: draw basket\nstep 2: walk k then highlight basket',
             'sent = dial 5 range 5..8 by 1\nlink = pictogram items [(queued, 5), (lost, "sent - 5")] icon square label "capacity 5 packets"\nstep 1: draw link\nstep 2: turn sent to 8',
+            'crowd = pictogram items [(sick, 10), (healthy, 990)] icon person by 10\nfew = callout "1 in 100" on crowd at sick side above\nstep 1: draw crowd\nstep 2: draw few',
         ),
         broken=(
             ("crowd = pictogram items [] icon person\nstep 1: draw crowd", "holds no groups"),
@@ -2064,6 +2092,10 @@ GROWN: dict[str, Grown] = {
             (
                 'crowd = pictogram items [(sick, 10)] icon person label "{sick} sick"\nstep 1: draw crowd',
                 "in braces write a free dial's name",
+            ),
+            (
+                'crowd = pictogram items [(sick, 10), (healthy, 990)] icon person by 10\nfew = callout "1 in 100" on crowd at ill\nstep 1: draw crowd\nstep 2: draw few',
+                "crowd has no group ill; its groups are sick, healthy",
             ),
         ),
         extends=None,
@@ -2685,6 +2717,114 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=(),
     ),
+    "graph": Grown(
+        role="block",
+        examples=(
+            'g = graph nodes [S, X, T] edges [(S, X, 10), (X, T, 7), (S, T, 5)] label "capacity"\nmost = math "7 + 5 = 12" below g\nstep 1: draw g\nstep 2: write most',
+            'g = graph nodes [S, X, T] edges [(S, X, "7 of 10"), (X, T, "7 of 7"), (S, T, "3 of 5")] label "flow of capacity"\nstep 1: draw g\nstep 2: highlight g',
+            'g = graph nodes [flour, dough, loaf, toast] edges [(flour, dough, "knead"), (dough, loaf, "bake 40 min"), (loaf, toast)] label "from flour to toast"\nlater = callout "next morning" on g at toast\nstep 1: draw g\nstep 2: draw later',
+            'g = graph nodes [camp, lake, peak] edges [(camp, lake, "2 km"), (lake, peak, "?")] label "trail"\nstep 1: draw g\nstep 2: visit g, camp',
+            'board side\ng = graph nodes [leader, east, west] edges [(leader, east, "every 150 ms"), (leader, west, "every 150 ms")] label "heartbeats" in stage\nterm = math "term = 8" in side\nstep 1: draw g\nstep 2: write term\nstep 3: zoom g',
+            'g = graph nodes [input, hidden, output] edges [(input, hidden, 0.5), (hidden, output, -0.4)] label "weights"\nstep 1: draw g then highlight g',
+            'board full\ng = graph nodes [home, shop, park, school, gym] edges [(home, shop), (shop, park), (shop, school), (school, gym)] label "places in town"\nstep 1: draw g\nstep 2: highlight g',
+        ),
+        broken=(
+            (
+                "g = graph nodes [a, b, c] edges [(a, d, 1)]\nstep 1: draw g",
+                "names d",
+            ),
+            (
+                "g = graph nodes [a, b, c] edges [(a, b), (b, d)]\nstep 1: draw g",
+                "names d",
+            ),
+            (
+                "g = graph nodes [a, b, c] edges [(a, b, 5, 6)]\nstep 1: draw g",
+                "an edge is a pair of nodes (a, b) or a pair and its weight (a, b, 5)",
+            ),
+            (
+                "g = graph nodes [a, b, c] edges [a, b]\nstep 1: draw g",
+                "an edge is a pair of nodes (a, b) or a pair and its weight (a, b, 5)",
+            ),
+            (
+                "g = graph nodes [a, b, c] edges [(a, (b, c))]\nstep 1: draw g",
+                "an edge is a pair of nodes (a, b) or a pair and its weight (a, b, 5)",
+            ),
+            (
+                "g = graph nodes [a, b, c] edges [(a, b, c)]\nstep 1: draw g",
+                "a weight is a number or quoted text",
+            ),
+            (
+                "w = dial 3 range 1..9\ng = graph nodes [a, b, c] edges [(a, b, w)]\nstep 1: draw g",
+                "a weight is a number or quoted text",
+            ),
+            (
+                "g = graph nodes [a, b, c] edges [(a, b, 1..3)]\nstep 1: draw g",
+                "a weight is a number or quoted text",
+            ),
+            (
+                'g = graph nodes [a, b, c] edges [(a, b, "every 1500 ms")]\nstep 1: draw g',
+                "a text weight holds 1 to 12 characters",
+            ),
+            (
+                'g = graph nodes [a, b, c] edges [(a, b, "")]\nstep 1: draw g',
+                "a text weight holds 1 to 12 characters",
+            ),
+            (
+                'k = dial 3 range 1..9\ng = graph nodes [a, b, c] edges [(a, b, "{k} min")]\nstep 1: draw g',
+                "a weight is fixed text",
+            ),
+            (
+                'g = graph nodes [a, b, c] edges [(a, b, "app.py")]\nstep 1: draw g',
+                "reads like a source name or path",
+            ),
+            (
+                "g = graph nodes [a, b, c] edges [(a, a)]\nstep 1: draw g",
+                "joins a to itself",
+            ),
+            (
+                "g = graph nodes [a, b, c] edges [(a, b, 5), (b, a, 3)]\nstep 1: draw g",
+                "joins a and b twice",
+            ),
+            (
+                "g = graph nodes [1, 2, 3] edges [(1, 2)]\nstep 1: draw g",
+                "nodes holds names",
+            ),
+            (
+                "g = graph nodes [a, b, c] edges [(a, b)] weights [5]\nstep 1: draw g",
+                "unexpected 'weights'",
+            ),
+            (
+                'g = graph nodes [a, b, c] edges [(a, b)]\nfive = callout "5" on g at (a, b)\nstep 1: draw g; draw five',
+                "a weight on an edge goes in the edge",
+            ),
+            (
+                "ax = axes x 0..4 y 0..4\ng = graph nodes [a, b] edges [(a, b, 5)] on ax\nstep 1: draw g",
+                "on is not a setting of graph",
+            ),
+            (
+                "g = graph nodes [a, b] edges [(a, b, 5)] in nowhere\nstep 1: draw g",
+                "there is no region nowhere on this board",
+            ),
+            (
+                "g = graph nodes [a, b] edges [(a, b, 5)] align up\nstep 1: draw g",
+                "align takes one of left, right, above, below",
+            ),
+            (
+                'g = graph nodes [a, b] edges [(a, b, 5)] below m\nm = math "a + b"\nstep 1: draw g',
+                "m is not declared; declare it before this line",
+            ),
+            (
+                "g = graph nodes [a, b] edges [(a, b, 5)]\nstep 1: pop g",
+                "pop applies to point",
+            ),
+            (
+                "g = graph nodes [a, b] edges [(a, b, 5)]\nstep 1: visit g, c",
+                "c is not a node of g; its nodes are a, b",
+            ),
+        ),
+        extends=None,
+        applies=(),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")
@@ -2844,7 +2984,10 @@ def test_an_extension_row_reads_its_extended_card(name: str) -> None:
 
 @pytest.mark.parametrize(("name", "text", "expected"), BROKEN)
 def test_every_broken_example_names_its_problem(name: str, text: str, expected: str) -> None:
-    found = errors(text, DRAFTS)
+    parsed = parse_script(text)
+    found = (
+        [error.problem for error in parsed] if isinstance(parsed, list) else errors(text, DRAFTS)
+    )
     assert any(expected in message for message in found), (name, found)
 
 

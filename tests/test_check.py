@@ -2184,26 +2184,13 @@ def test_a_shipped_callout_row_still_names_its_problem(text: str, expected: str)
 CROWD = "crowd = pictogram items [(sick, 10), (healthy, 990)] icon person by 10"
 
 
-def pictogram_callouts() -> Catalogue:
-    card = DRAFTS.blocks["callout"]
-    settings = [
-        spec.model_copy(update={"kinds": [*spec.kinds, "pictogram"]}) if spec.key == "on" else spec
-        for spec in card.settings
-    ]
-    callout = card.model_copy(update={"settings": settings})
-    return DRAFTS.model_copy(update={"blocks": {**DRAFTS.blocks, "callout": callout}})
-
-
 def test_a_callout_names_a_pictogram_group_once_its_on_kinds_take_one() -> None:
-    cards = pictogram_callouts()
-    assert drafted(called(CROWD, "crowd at sick"), cards) == []
-    assert drafted(called(CROWD, "crowd"), cards) == []
-    assert drafted(called(CROWD, "crowd at ill"), cards) == [
-        ("unknown_part", "crowd has no group ill; its groups are sick, healthy")
-    ]
-    [(code, message)] = drafted(called(CROWD, "crowd at sick"))
-    assert code == "wrong_kind"
-    assert message.endswith("; crowd is of kind pictogram")
+    for cards in (DRAFTS, CATALOGUE):
+        assert drafted(called(CROWD, "crowd at sick"), cards) == []
+        assert drafted(called(CROWD, "crowd"), cards) == []
+        assert drafted(called(CROWD, "crowd at ill"), cards) == [
+            ("unknown_part", "crowd has no group ill; its groups are sick, healthy")
+        ]
 
 
 def test_a_callout_value_shows_only_a_free_dial_in_braces() -> None:

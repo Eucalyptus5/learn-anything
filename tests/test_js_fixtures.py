@@ -248,6 +248,7 @@ step 3: write m then pulse m
     "gauge": 'timeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150 label "timeout {timeout} ms"\nstep 1: draw clock\nstep 2: turn timeout to 90 over clause\nstep 3: turn timeout to 0 over clause then highlight clock',
     "vector_field": 'ax = axes x -2..2 y -2..2 label "distance in cm"\nq = point on ax at "(0, 0)" label "+q"\nef = vector_field "(x/(x^2 + y^2)^1.5, y/(x^2 + y^2)^1.5)" on ax by 1 label "E"\nstep 1: draw ax; pop q\nstep 2: draw ef then highlight ef',
     "derivation": 'board side\nax = axes x 0..2 y 0..2 in stage\nf = plot "x" on ax color primary\nuse pattern derivation as d with place side, first "F(x) = \\frac{x^2}{2}", second "F(2) - F(0) = 2 - 0 = 2", third "\\int_0^2 x \\, dx = F(2) - F(0) = 2", caption "area from 0 to 2"\nstep 1: draw ax; draw f\nstep 2: begin d\nstep 3: advance d\nstep 4: conclude d\n',
+    "graph": 'g = graph nodes [S, X, T] edges [(S, X, 10), (X, T, 7), (S, T, 5)] label "capacity"\nmost = math "7 + 5 = 12" below g\nstep 1: draw g\nstep 2: write most',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -389,6 +390,7 @@ EXPECTED: dict[str, dict[str, object]] = {
         ],
         "tags": {"d_result": [None, None, None, "area from 0 to 2"]},
     },
+    "graph": {},
 }
 
 

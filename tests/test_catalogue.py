@@ -317,7 +317,7 @@ def test_a_long_applies_list_names_what_it_skips() -> None:
 
     assert motion(CATALOGUE, "draw") == (
         "motion draw (enter): strokes a block in from nothing. applies to: every block except "
-        "label, point, math, prose, dial, iterate"
+        "body, label, point, math, prose, dial, iterate"
     )
     assert motion(CATALOGUE, "highlight").endswith("applies to: every block except dial, iterate")
     kinds = [line.split(" ")[1] for line in CATALOGUE.index_lines() if line.startswith("block ")]

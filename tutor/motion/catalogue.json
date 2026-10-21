@@ -437,7 +437,7 @@
     "graph": {
       "kind": "graph",
       "family": "structures",
-      "summary": "nodes joined by edges, with a visited set",
+      "summary": "nodes joined by edges that may carry weights, with a visited set",
       "value": null,
       "settings": [
         {
@@ -504,7 +504,7 @@
       "attach": null,
       "major": true,
       "live_drawable": false,
-      "card": "graph: named nodes joined by edges, laid out automatically. It keeps the list of visited nodes, so a search can be shown node by node.\n\nSettings:\n- nodes (list, required): the node names, such as [a, b, c].\n- edges (list, required): pairs of node names, such as [(a, b), (a, c)].\n- label (text): a caption for the graph.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing. A queue usually sits below it.\nMotions: draw strokes it in, highlight brightens it, visit marks one node visited, zoom moves the camera in on it.",
+      "card": "graph: named nodes joined by edges, laid out automatically from top to bottom. An edge can carry a weight, a number or a short text written beside the edge at its middle, such as a capacity, a time or the action that leads from one node to the next. It keeps the list of visited nodes, so a search can be shown node by node.\n\nSettings:\n- nodes (list, required): the node names, such as [a, b, c].\n- edges (list, required): pairs of node names, such as [(a, b), (a, c)]. A third value is the edge's weight, a number or quoted text of 1 to 12 characters, as in (a, b, 5) or (a, b, \"10 min\"); a weight is fixed and never reads a dial. Each edge joins two different nodes, and two nodes are joined once.\n- label (text): a caption for the graph.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing. A queue usually sits below it. A callout on it points at a node with at; a weight belongs in its edge, never in a callout.\nMotions: draw strokes it in with its weights, highlight brightens it, visit marks one node visited, zoom moves the camera in on it.",
       "example": "g = graph nodes [home, shop, park, school, gym] edges [(home, shop), (shop, park), (shop, school), (school, gym)]",
       "approved": true
     },
@@ -575,7 +575,7 @@
     "containers": {
       "kind": "containers",
       "family": "systems",
-      "summary": "a container that holds a level of some stock",
+      "summary": "a container filled to the level of one continuous amount",
       "value": null,
       "settings": [
         {
@@ -638,8 +638,8 @@
       "attach": null,
       "major": true,
       "live_drawable": false,
-      "card": "containers: a container drawn with the level of what it holds, for stocks and flows such as water in a tank or money in an account.\n\nSettings:\n- capacity (number, required): the most it can hold.\n- level (expr, required): the amount it holds, from 0 to capacity, in double quotes. It may read dials, as in \"24 + 2*t\" with a time dial t, and the level follows when they turn.\n- label (text): a caption for the container; {level} and {capacity} show its amounts.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; flows name it with into or from.\nMotions: draw strokes it in, highlight brightens it, zoom moves the camera in on it.",
-      "example": "jar = containers capacity 60 level \"24 + 2*t\" label \"beans\"",
+      "card": "containers: a container drawn filled to the level of one continuous amount that fills and drains, such as water in a tank or money in an account. Separate things that are counted, such as apples or cars, are drawn one by one, not as a level in a container; counts compared between groups are bars.\n\nSettings:\n- capacity (number, required): the most it can hold.\n- level (expr, required): the amount it holds, from 0 to capacity, in double quotes. It may read dials, as in \"24 + 2*t\" with a time dial t, and the level follows when they turn.\n- label (text): a caption for the container; {level} and {capacity} show its amounts.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; flows name it with into or from.\nMotions: draw strokes it in, highlight brightens it, zoom moves the camera in on it.",
+      "example": "jar = containers capacity 60 level \"24 + 2*t\" label \"honey\"",
       "approved": true
     },
     "flow": {
@@ -1098,7 +1098,7 @@
       "attach": null,
       "major": false,
       "live_drawable": false,
-      "card": "number_line: a single horizontal number line whose ticks fall on round numbers, numbered beneath it, a one-dimensional scale for one quantity. On a short line only every second or fifth tick is numbered, so the numbers never crowd.\n\nSettings:\n- x (span, required): the stretch of numbers shown, such as -2..2; its low is below its high.\n- label (text): a caption for the line, written under its numbers.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on, and its words keep clear of the numbers.\nMotions: draw strokes it in, highlight brightens it.",
+      "card": "number_line: a single horizontal number line whose ticks fall on round numbers, numbered beneath it, a one-dimensional scale for one quantity. On a short line only every second or fifth tick is numbered, so the numbers never crowd. A number line is its own scale and is not drawn under, over or beside axes with the same x range; mark such a value on the axes with a point or a projection.\n\nSettings:\n- x (span, required): the stretch of numbers shown, such as -2..2; its low is below its high.\n- label (text): a caption for the line, written under its numbers.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on, and its words keep clear of the numbers.\nMotions: draw strokes it in, highlight brightens it.",
       "example": "nl = number_line x -2..2 label \"advantage A\"",
       "approved": true
     },
@@ -1536,7 +1536,8 @@
             "point",
             "table",
             "array",
-            "queue"
+            "queue",
+            "pictogram"
           ],
           "required": true
         },
@@ -1580,7 +1581,7 @@
       "attach": "on",
       "major": false,
       "live_drawable": false,
-      "card": "callout: a short note in a box set off from another object, with an arrow from the note to that object or to one named part of it, such as one bar of a chart, one stage of a pipeline, one cell of an array or a stretch of a number line. The arrow follows its target, so it never points at the wrong place.\n\nValue (text, required): the words in double quotes, such as \"best split\"; keep it to a few words and say the rest aloud. A free dial's name in braces, such as {lr}, shows its value as it changes.\n\nSettings:\n- on (ref, required): the object it points at: bars, a pipeline, a graph, containers, a number line, math, a point, a table, an array or a queue.\n- at (text): the one part of that object the arrow lands on: a bar of bars, a stage of a pipeline or a node of a graph by its name, such as split_b, or a cell of an array by its position in quotes, counted from 0 as an index is, such as \"5\" for the sixth cell. Without at the arrow lands on the middle of the whole object, so a note about one cell, bar, stage or node names it with at.\n- x (span): on a number line, the stretch the arrow lands on, such as 9..14, inside the line's own span.\n- side (side): the side of its target the note sits on, one of above, below, left or right. Above when left out.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on another object. Words that name a whole object need no arrow: they are a label pinned on it. Words standing alone are prose.\nMotions: draw strokes the arrow from the note to its target and writes the note, highlight and pulse draw the eye.",
+      "card": "callout: a short note in a box set off from another object, with an arrow from the note to that object or to one named part of it, such as one bar of a chart, one stage of a pipeline, one cell of an array or a stretch of a number line. The arrow follows its target, so it never points at the wrong place.\n\nValue (text, required): the words in double quotes, such as \"best split\"; keep it to a few words and say the rest aloud. A free dial's name in braces, such as {lr}, shows its value as it changes.\n\nSettings:\n- on (ref, required): the object it points at: bars, a pipeline, a graph, containers, a number line, math, a point, a table, an array, a queue or a pictogram.\n- at (text): the one part of that object the arrow lands on: a bar of bars, a stage of a pipeline or a node of a graph by its name, such as split_b, a group of a pictogram by its name, such as sick, or a cell of an array by its position in quotes, counted from 0 as an index is, such as \"5\" for the sixth cell. Without at the arrow lands on the middle of the whole object, so a note about one cell, bar, stage or node names it with at.\n- x (span): on a number line, the stretch the arrow lands on, such as 9..14, inside the line's own span.\n- side (side): the side of its target the note sits on, one of above, below, left or right. Above when left out.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches on another object. Words that name a whole object need no arrow: they are a label pinned on it. Words standing alone are prose.\nMotions: draw strokes the arrow from the note to its target and writes the note, highlight and pulse draw the eye.",
       "example": "best = callout \"best split\" on gains at split_b side above",
       "approved": true
     },
@@ -1907,7 +1908,7 @@
       "live_drawable": false,
       "card": "pictogram: separate, identical icons counted in named groups, such as a thousand people with the few who are sick in another colour, the emails of two classes in one node of a tree or packets waiting at a link. Each icon is one thing, or by things, and a change in a count adds or removes whole icons.\n\nSettings:\n- items (list, required): the groups in order, each a pair of a name and its count, such as [(sick, 10), (healthy, 990)]; 1 to 4 groups, each name once. A count is a whole number from 0, or a number dial or an expression in double quotes that reads dials, such as (saved, k) or (spent, \"10 - k\"), and the icons follow when the dials turn. Each group has its own colour, and the caption names it with its count.\n- icon (text): the picture each icon is, one of dot, square, person, coin or apple, written bare, as in icon person. A dot when left out.\n- by (number): how many things each icon stands for, a whole number from 1 to 1000, written in the caption; every count is a whole multiple of it. 1 when left out.\n- label (text): a caption for the whole picture.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAt most 100 icons in all, at every value its dials take; a larger crowd takes by, so 1000 people at by 10 are 100 icons.\nTo move things from one group to another, give both counts one dial, as in (kept, \"12 - k\") and (given, k), then turn or walk it. An amount that fills a vessel is containers; heights against a scale are bars.\nAttaches to nothing; a callout names one group with at, such as at sick.\nMotions: draw brings its icons in one by one, highlight brightens it.",
       "example": "crowd = pictogram items [(sick, 10), (healthy, 990)] icon person by 10 label \"1000 people\"",
-      "approved": false
+      "approved": true
     },
     "box": {
       "kind": "box",
@@ -1974,7 +1975,7 @@
       "live_drawable": false,
       "card": "box: a rectangle drawn around objects that belong together, or around some parts of one object, such as two lines of math, the nodes on one side of a cut through a graph or a run of cells in an array, with a short caption just outside it. It follows what it surrounds, one small spacing step clear of it, and draws nothing inside, so what it groups stays as it was.\n\nSettings:\n- of (list, required): the objects it surrounds, 1 to 4 of them, each once and all in one region, such as [newton, spring]; even one goes in brackets, as in [g]. Each is an object placed on the board: axes, a plane, math, prose, a graph, a queue, an array, a table, bars, a histogram, a pipeline, containers, a number line or a matrix grid.\n- at (list): with one object in of, the parts of it the box surrounds instead of the whole: 1 to 8 nodes of a graph, stages of a pipeline or bars of bars by name, such as [s, a], or cells of an array by position in quotes, counted from 0, such as [\"2\", \"3\"]. Stages, bars and cells are neighbours with none skipped; two separate stretches take two boxes.\n- label (text): the caption, a few words written outside the box, above it where there is room.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches of the objects it names, and the board keeps room around them for its frame and caption; lines that cross its edge, such as the edges of a graph, stay as they are, so two boxes on a graph show the edges a cut crosses. Words about one object need no box: they are a label pinned on it.\nMotions: draw strokes the rectangle and writes its caption, highlight and pulse draw the eye.",
       "example": "s_side = box of [g] at [s, a] label \"S side\" color accent",
-      "approved": false
+      "approved": true
     },
     "body": {
       "kind": "body",
@@ -2035,7 +2036,7 @@
       "live_drawable": false,
       "card": "body: a solid block or ball resting on a number line or a plot, or held on axes, at a chosen position, so it can never float off what it stands on. When its position reads a dial, walk slides it along.\n\nValue (optional): block or ball, the word right after body, such as body ball; a block when left out.\n\nSettings:\n- on (ref to number_line, plot or axes, required): what it rests on. A slope or a track drawn as a line on axes is a plot it rests on.\n- at (expr, required): on a number line or a plot, its x position: a number, a dial, or one entry of a list such as xs[k], inside the x range; on axes, its centre as a pair in double quotes, such as \"(0.5, 0.5)\" or \"(1, h)\", inside the ranges of the axes.\n- label (text): a short label written beside it; {x} shows where it is, and on a plot or axes {y} shows its height.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nOn a number line its base sits on the line. On a plot its base sits on the curve, turned to the slope there, so a block lies flat on a ramp; on a curved plot a ball fits better. On axes it is drawn whole around its centre. Its size is fixed, whatever the range.\nMotions: pop brings it in, highlight draws the eye, ghost leaves a faded copy where it stands; walk or turn on the dial its at reads slides it.",
       "example": "m = body block on track at s label \"1 kg\"",
-      "approved": false
+      "approved": true
     },
     "gauge": {
       "kind": "gauge",
@@ -2100,7 +2101,7 @@
       "live_drawable": false,
       "card": "gauge: a round meter whose needle points at a number between the two numbered ends of its range, such as the time left on a countdown, the fuel in a tank or how hard a setting sharpens a choice. The needle follows when the dial it reads turns.\n\nSettings:\n- reads (number, required): the number dial the needle points at, such as t, or a fixed number such as 120; never a formula or a list. Every value the dial can take lies inside the range.\n- range (span, required): the numbers at the two ends, such as 0..150; its low is below its high. The low end sits at the lower left and the high end at the lower right, 240 degrees apart, the needle swinging clockwise as the number grows. Ticks mark every tenth of the range; only the two ends are numbered.\n- label (text): a caption below the gauge; {t} shows the value of a dial named t.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes its face in and swings the needle up from the low end, highlight brightens it. Turn or walk the dial it reads to move the needle.",
       "example": "clock = gauge reads t range 0..150 label \"{t} ms left\"",
-      "approved": false
+      "approved": true
     },
     "vector_field": {
       "kind": "vector_field",
@@ -2163,7 +2164,7 @@
       "live_drawable": false,
       "card": "vector_field: arrows of a field over a pair of axes, one in each square of an even grid, each pointing the way the field points there, as a weather map draws the wind or a chart draws a current. It sits in the axes' own coordinates, so a point or a vector on the same axes stays on the place it marks.\n\nValue (expr, required): the field's pair (u, v) at each (x, y), in double quotes, such as \"(-y, x)\" or \"(1, 0)\". It may read dials by name, as in \"(-k*y, k*x)\", and its arrows redraw when they turn.\n\nSettings:\n- on (ref to axes, required): the axes it is drawn on.\n- by (number, required): the grid step in the axes' units. Each range holds as many whole steps as fit, at most 12 a side, centred in it, and each square's arrow sits at its middle: x 0..4 by 1 puts arrows at x = 0.5, 1.5, 2.5 and 3.5. by is above 0 and at most the shorter range.\n- label (text): a name written once beside the field.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nThe arrows share one scale: the strongest is 0.9 of a step long and the rest in proportion, so none reaches its neighbour, and a dial turned later lengthens or shortens them on that same scale. A length shows strength beside the strongest arrow, never a distance on the axes. Where the field is zero or undefined, as at a point charge, that square has no arrow.\nA point or a vector on the same axes sits over it.\nMotions: draw grows every arrow out from its tail, highlight brightens it.",
       "example": "swirl = vector_field \"(-y, x)\" on ax by 1 label \"stirred tea\"",
-      "approved": false
+      "approved": true
     }
   },
   "motions": {
@@ -2195,7 +2196,11 @@
         "plane",
         "matrix_grid",
         "histogram",
-        "contour_plot"
+        "contour_plot",
+        "pictogram",
+        "box",
+        "gauge",
+        "vector_field"
       ],
       "settings": [],
       "moves": [
@@ -2207,7 +2212,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram and contour_plot.",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge and vector_field.",
       "example": "step 1: draw ax; draw f",
       "approved": true
     },
@@ -2239,7 +2244,8 @@
       "family": "enter",
       "summary": "brings a point in with a small pop",
       "applies": [
-        "point"
+        "point",
+        "body"
       ],
       "settings": [],
       "moves": [
@@ -2251,7 +2257,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "pop: brings a point in with a small pop.\n\nApplies to point.",
+      "card": "pop: brings a point in with a small pop.\n\nApplies to point and body.",
       "example": "step 2: pop p then write rule",
       "approved": true
     },
@@ -2286,7 +2292,12 @@
         "plane",
         "matrix_grid",
         "histogram",
-        "contour_plot"
+        "contour_plot",
+        "pictogram",
+        "box",
+        "body",
+        "gauge",
+        "vector_field"
       ],
       "settings": [],
       "moves": [
@@ -2298,7 +2309,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram and contour_plot.",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge and vector_field.",
       "example": "step 2: highlight f",
       "approved": true
     },
@@ -2311,13 +2322,14 @@
         "label",
         "math",
         "prose",
-        "callout"
+        "callout",
+        "box"
       ],
       "settings": [],
       "moves": [],
       "flourish": true,
       "extra": "none",
-      "card": "pulse: a brief swell that draws the eye and settles back exactly where it started, so it changes nothing that stays on screen.\n\nApplies to point, label, math, prose and callout.",
+      "card": "pulse: a brief swell that draws the eye and settles back exactly where it started, so it changes nothing that stays on screen.\n\nApplies to point, label, math, prose, callout and box.",
       "example": "step 2: pulse p",
       "approved": true
     },
@@ -2460,7 +2472,8 @@
       "applies": [
         "point",
         "plot",
-        "tangent"
+        "tangent",
+        "body"
       ],
       "settings": [],
       "moves": [
@@ -2472,7 +2485,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "ghost: leaves a faded copy of a block where it stands now, so the next change can be compared with it.\n\nApplies to point, plot and tangent.",
+      "card": "ghost: leaves a faded copy of a block where it stands now, so the next change can be compared with it.\n\nApplies to point, plot, tangent and body.",
       "example": "step 3: ghost p then turn h to 0.6",
       "approved": true
     }
@@ -2721,7 +2734,7 @@
       },
       "card": "derivation: a short derivation written one line at a time, each line below the one before it, with the result labelled. Each line follows from the one above, and the label names what the result is.\n\nSlots:\n- place (region, required): the board region the derivation sits in, such as side on a side board or stage on a full one.\n- first (tex, required): the starting line, TeX in double quotes, such as \"3x + 4 = 19\".\n- second (tex, required): the line that follows from it, such as \"3x = 15\".\n- third (tex, required): the result, such as \"x = 5\".\n- caption (text, required): the label on the result in double quotes, plain words with no TeX, such as \"the solution\". Keep it to 28 characters.\nA line may open with = to carry on from the one above, as in \"= \\frac{5}{6}\".\n\nUsed as d, it creates d_start, d_middle and d_result (the three lines, top to bottom) and d_tag (the caption, pinned to d_result). Steps may name these; a fourth line goes in a math block of the scene's own, below d_result.\n\nBeats: begin d writes the first line; advance d writes the second; conclude d writes the result and its caption. Each beat brings in one line, so give each its own step.",
       "example": "use pattern derivation as d with place side, first \"3x + 4 = 19\", second \"3x = 15\", third \"x = 5\", caption \"the solution\"",
-      "approved": false
+      "approved": true
     }
   }
 }
