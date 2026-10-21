@@ -287,6 +287,18 @@ test("a label keeps a gap from another block", () => {
   assert.ok(wall.x - (placed.box.x + placed.box.w) >= CLEAR, JSON.stringify(placed.box));
 });
 
+test("a label a gap off its subject keeps its spot at fractional coordinates", () => {
+  const anchor = { x: 100, y: 100.1, w: 20, h: 20.3 };
+  const solver = createLabelSolver({ theme: THEME });
+  const [placed] = solver.solve(
+    [item("p", anchor, 60, 30, "below")],
+    [{ name: "p", box: anchor }],
+    [],
+  );
+  assert.equal(placed.box.y, anchor.y + anchor.h + GAP);
+  assert.equal(placed.moved, 0);
+});
+
 test("a label pushed past the leader distance from its subject gets a leader", () => {
   const anchor = { x: 100, y: 100, w: 20, h: 20 };
   const solver = createLabelSolver({ theme: THEME });

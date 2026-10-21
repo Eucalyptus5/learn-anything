@@ -324,9 +324,10 @@ export function createLabelSolver({ theme }) {
     return b.box.y - (a.box.y + a.box.h) >= high || a.box.y - (b.box.y + b.box.h) >= high;
   };
   // A label keeps the label gap from any block or axis line it does not hang on, so its text never
-  // rests on another frame.
+  // rests on another frame. Its preferred spot sits exactly that gap off its own subject, so the
+  // gap holds up to rounding.
   const clear = (box, { box: other, keep }) =>
-    keep === "text" ? spaced(box, other) : apart(box, other, gap);
+    keep === "text" ? spaced(box, other) : apart(box, other, gap - 1e-6);
 
   function solve(items, obstacles, lines) {
     count += 1;
