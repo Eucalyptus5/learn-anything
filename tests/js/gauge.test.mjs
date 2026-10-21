@@ -21,8 +21,8 @@ const { needles: NEEDLES, labels: LABELS } = FIXTURE.expected;
 const EM = 1000;
 const ADVANCE = 0.6;
 
-function mount(scene) {
-  const clock = manualClock(FRAME);
+function mount(scene, frame = FRAME) {
+  const clock = manualClock(frame);
   const surface = recordingSurface();
   const runtime = createRuntime({
     surface,
@@ -237,7 +237,6 @@ test("the face, its ticks, needle and end numbers stay inside the gauge's box", 
   for (const box of [BOX, { x: 0, y: 0, w: 300, h: 200 }, { x: 10, y: 20, w: 120, h: 400 }]) {
     for (const reads of [FIXED(0), FIXED(7000), FIXED(3500)]) {
       const { records } = drawn({ reads, range: SPAN(0, 7000) }, { "g.drawn": 1 }, box);
-      const half = Math.max(...Object.values(THEME.widths)) / 2;
       for (const [id, record] of records) {
         const corners =
           record.kind === "glyph"
@@ -247,7 +246,6 @@ test("the face, its ticks, needle and end numbers stay inside the gauge's box", 
               ]
             : record.points;
         const reach = record.kind === "stroke" ? THEME.widths[record.width] / 2 : 0;
-        assert.ok(reach <= half);
         for (const [x, y] of corners) {
           const inside =
             x - reach >= box.x - 1e-9 &&
@@ -261,25 +259,51 @@ test("the face, its ticks, needle and end numbers stay inside the gauge's box", 
   }
 });
 
+// Sampled through the runtime, where dressed() also drops glyphs past ceil(drawn * glyphs).
 test("draw strokes the face in, writes the ends, then swings the needle up from low", () => {
-  const settings = { reads: { kind: "ref", name: "lr", index: null }, range: SPAN(0, 1) };
-  const at = (value) => drawn(settings, { lr: 0.8, "g.drawn": value }).records;
-  const early = at(0.2);
-  assert.ok(early.get("g:face").progress * 0.2 > 0, "the face is stroking in");
-  assert.ok(!shown(early.get("g:needle"), 0.2), "no needle while the face strokes in");
-  assert.ok([...early.values()].every((record) => record.kind !== "glyph" || record.opacity === 0));
-  const swinging = [0.75, 0.85, 0.95, 1].map((value) => {
-    const records = at(value);
-    const face = records.get("g:face").progress * value;
-    assert.ok(Math.abs(face - 1) <= 1e-9, `the face is whole at ${value}`);
-    const glyphs = [...records.values()].filter((record) => record.kind === "glyph");
-    assert.ok(glyphs.every((record) => record.opacity === 1), `the ends are written at ${value}`);
-    assert.ok(shown(records.get("g:needle"), value), `the needle shows at ${value}`);
-    return bearing(records.get("g:needle").points);
-  });
-  assert.ok(swinging[0] > -120 - 1e-9 && swinging[0] < expectedBearing(0.8, SPAN(0, 1)));
-  for (let n = 1; n < swinging.length; n += 1) assert.ok(swinging[n] > swinging[n - 1]);
-  assert.ok(Math.abs(swinging.at(-1) - expectedBearing(0.8, SPAN(0, 1))) <= 1e-9);
+  for (const range of [SPAN(0, 1), SPAN(0, 150), SPAN(0, 7000)]) {
+    const value = 0.8 * range.high;
+    const scene = turnedScene();
+    scene.objects[0].settings = { reads: FIXED(value), range };
+    scene.steps = scene.steps.slice(0, 1);
+    scene.snapshots = scene.snapshots.slice(0, 2);
+    const { clock, runtime, surface } = mount(scene, 2);
+    const fired = runtime.play(1);
+    assert.equal(fired.outcome, "fired", JSON.stringify(fired).slice(0, 400));
+    const ends = String(range.low).length + String(range.high).length;
+    const goal = expectedBearing(value, range);
+    let [stroking, writing, swinging, last] = [0, 0, 0, -Infinity];
+    for (let frames = 0; ; frames += 1) {
+      assert.ok(frames < SETTLE / 2, "the motion never settled");
+      clock.advance(2);
+      const report = runtime.probe();
+      if (report.settled) break;
+      const drawn = report.dials["g.drawn"];
+      if (drawn <= 0 || drawn >= 1) continue;
+      const at = `${range.high} at drawn ${drawn}`;
+      const records = [...surface.records];
+      const faced = records
+        .filter(([id]) => id === "g:face" || id.startsWith("g:tick:"))
+        .every(([, record]) => record.progress >= 1 - 1e-9);
+      const written = records.filter(([, record]) => record.kind === "glyph" && record.opacity > 0);
+      const needle = surface.records.get("g:needle");
+      if (written.length > 0) assert.ok(faced, `${at}: an end number shows before the face`);
+      if (needle.progress <= 0) {
+        if (faced) writing += 1;
+        else stroking += 1;
+        continue;
+      }
+      assert.equal(written.length, ends, `${at}: the needle shows with an end unwritten`);
+      const turned = bearing(needle.points);
+      assert.ok(turned >= -120 - 1e-9 && turned <= goal + 1e-9, `${at}: ${turned}`);
+      assert.ok(turned >= last - 1e-9, `${at}: the needle swings back`);
+      last = turned;
+      swinging += 1;
+    }
+    const counts = `stroked ${stroking}, written ${writing}, swung ${swinging}`;
+    assert.ok(stroking > 0 && writing > 0 && swinging > 0, `${range.high}: ${counts}`);
+    assert.ok(Math.abs(bearing(surface.records.get("g:needle").points) - goal) <= 0.5);
+  }
 });
 
 test("a fixed reading on either end puts the needle on that end", () => {

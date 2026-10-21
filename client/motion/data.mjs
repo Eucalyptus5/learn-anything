@@ -479,9 +479,10 @@ function between(drawn, from, to) {
 
 // Turns run clockwise from straight up, so the range's low sits at the lower left and its high at
 // the lower right with the gap between them opening downward. dressed() scales each stroke's
-// progress and each fill's opacity by the drawn dial, so each share here is divided by it: the
-// face and ticks stroke in, the end numbers are written, then the needle swings up from the low
-// end to the reading.
+// progress and each fill's opacity by the drawn dial, so each share here is divided by it. It also
+// keeps only the first ceil(drawn * glyphs) glyphs, so the end numbers cannot finish before drawn
+// passes (glyphs - 1) / glyphs and the needle waits for that: the face and ticks stroke in, the
+// end numbers are written, then the needle swings up from the low end to the reading.
 const gauge = {
   attach: null,
   measure: (object, ctx) => ({ w: 0, h: 0, texts: [ctx.theme.text.small], aspect: 1 }),
@@ -533,13 +534,14 @@ const gauge = {
       const prefix = `${name}:${n === 0 ? "low" : "high"}`;
       return lettering(result, prefix, x - (result.width * em) / 2, y + inset + gap, size, "muted");
     });
-    const shown = Math.ceil(between(drawn, FACED, WRITTEN) * glyphs.length - 1e-9);
+    const written = Math.max(WRITTEN, (glyphs.length - 1) / glyphs.length);
+    const shown = Math.ceil(between(drawn, FACED, written) * glyphs.length - 1e-9);
     glyphs.forEach(({ id, record }, n) => {
       records.push({ id, record: { ...record, opacity: n < shown ? 1 : 0 } });
     });
-    const swung = drawn >= WRITTEN ? 1 / drawn : 0;
+    const swung = drawn > written ? 1 / drawn : 0;
     const reading = (2 * SWEEP * (value - low)) / (high - low);
-    const pointing = -SWEEP + reading * between(drawn, WRITTEN, 1);
+    const pointing = -SWEEP + reading * between(drawn, written, 1);
     const needle = stroke([centre, aim(centre, NEEDLE * r, pointing)], "regular", "accent");
     records.push(
       { id: `${name}:needle`, record: { ...needle, progress: swung } },
