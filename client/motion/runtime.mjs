@@ -6,7 +6,7 @@ import { easer } from "./ease.mjs";
 import { Budget, evaluate, iterate } from "./evaluate.mjs";
 import { canonical, createGlyphCache } from "./glyphs.mjs";
 import { labelInputs, mixLabels, readings, rendered, subjects } from "./labels.mjs";
-import { attached, layoutScene, mixLayout, placeDrawings } from "./layout.mjs";
+import { attached, layoutScene, mixLayout, placeDrawings, reached } from "./layout.mjs";
 import { fitDuration, morphScene, scaled, swell, swellReach } from "./motions.mjs";
 import { radius } from "./primitives.mjs";
 import { layoutReport } from "./report.mjs";
@@ -427,9 +427,23 @@ export function createRuntime({
     let shift = { x: 0, y: 0 };
     let off = offset(scene, values, shift);
     if (off === null || away(off) <= OFF_CENTRE) return null;
+    const { regions, objects, scales } = framedAt(scene, values, {}, shift);
+    const board = union(regions.map(({ box }) => box));
+    const held = union(
+      objects.map(({ box, reach, region }) => {
+        if (reach === undefined) return box;
+        const sides = Object.entries(reach).map(([side, size]) => [side, size * scales[region]]);
+        return reached(box, Object.fromEntries(sides));
+      }),
+    );
+    // The camera keeps content in its region and so must the shift, or the look check refuses it.
+    const bounded = (at, low, high) => Math.min(Math.max(at, low), high);
     let best = { shift, off };
     for (let pass = 0; pass < 2; pass += 1) {
-      shift = { x: shift.x + off.x, y: shift.y + off.y };
+      shift = {
+        x: bounded(shift.x + off.x, board.x - held.x, board.x + board.w - held.x - held.w),
+        y: bounded(shift.y + off.y, board.y - held.y, board.y + board.h - held.y - held.h),
+      };
       off = offset(scene, values, shift);
       if (off === null) break;
       if (away(off) < away(best.off)) best = { shift, off };

@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs";
 import { frameLayout, frameRegion, SCALE_MAX } from "../../client/motion/camera.mjs";
 import { easer } from "../../client/motion/ease.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
-import { layoutScene, placeDrawings } from "../../client/motion/layout.mjs";
-import { swell } from "../../client/motion/motions.mjs";
+import { layoutScene, placeDrawings, reached } from "../../client/motion/layout.mjs";
+import { swell, swellReach } from "../../client/motion/motions.mjs";
 import { radius } from "../../client/motion/primitives.mjs";
 import { createRuntime, moved } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
@@ -825,5 +825,104 @@ test("a scene near the middle keeps the frame the camera gives it", () => {
   assert.deepEqual(Object.keys(laid), Object.keys(given));
   for (const [name, box] of Object.entries(given)) {
     for (const side of ["x", "y", "w", "h"]) close(laid[name][side], box[side], ROUNDED);
+  }
+});
+
+const GAUGE = read("./fixtures/scenes/gauge.json");
+
+// The gauge's ink sits low because its caption hangs under a box the camera fits to the stage; the
+// swelling math's ink runs far right of a box the camera fits with room for its swell.
+function hanging() {
+  const tail = 900;
+  const blocks = standInBlocks(fixedMeasure({ math: { w: 600, h: 300, texts: [30] } }));
+  const inked = {
+    ...blocks,
+    math: {
+      ...blocks.math,
+      draw: (object, { box }) => {
+        const right = box.x + box.w + tail;
+        const points = [
+          [box.x, box.y],
+          [right, box.y],
+          [right, box.y + box.h],
+          [box.x, box.y + box.h],
+        ];
+        const record = { kind: "fill", points, role: "accent", opacity: 1 };
+        return { records: [{ id: "eq:ink", record }], positions: {}, labels: [], dials: {} };
+      },
+    },
+  };
+  const dial = (name, value) => ({ name, owner: "eq", value, low: 0, high: 1 });
+  const plan = (verb, family, moves, flourish) => ({
+    verb,
+    family,
+    targets: ["eq"],
+    moves,
+    flourish,
+    fit: "theme",
+    duration_s: 0.6,
+    ease: "standard",
+    steps: 1,
+    line: 2,
+  });
+  const scene = {
+    board: "full",
+    regions: ["stage"],
+    objects: [
+      {
+        name: "eq",
+        kind: "math",
+        region: "stage",
+        props: ["eq.drawn", "eq.opacity"],
+        settings: { value: { kind: "tex", tree: { kind: "row", items: [] } } },
+      },
+    ],
+    dials: [dial("eq.drawn", 0), dial("eq.opacity", 1)],
+    steps: [
+      { n: 1, stages: [[plan("write", "enter", [{ dial: "eq.drawn", to: 1 }], false)]] },
+      { n: 2, stages: [[plan("pulse", "emphasis", [], true)]] },
+    ],
+  };
+  return { scene, blocks: inked, typeset: fixedTypeset(), lead: "eq" };
+}
+
+test("a centring shift never moves a laid box off the board", () => {
+  const gauge = { scene: GAUGE.scene, blocks: undefined, typeset: TYPESET, lead: "clock" };
+  for (const { scene, blocks, typeset, lead } of [gauge, hanging()]) {
+    const flourished = new Set(
+      scene.steps
+        .flatMap((step) => step.stages.flat())
+        .filter((plan) => plan.flourish)
+        .flatMap((plan) => plan.targets),
+    );
+    const clock = manualClock(FRAME);
+    const runtime = createRuntime({
+      surface: recordingSurface(),
+      clock,
+      typeset,
+      theme: THEME,
+      blocks,
+      labels: createLabelSolver({ theme: THEME }),
+      libs: {},
+    });
+    const loaded = runtime.load({ scene_id: lead, version: 1, data: scene });
+    assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
+    const fired = runtime.play(1);
+    assert.equal(fired.outcome, "fired", JSON.stringify(fired));
+    clock.advance(FRAME * 8);
+    const moving = runtime.probe();
+    assert.ok(moving.progress > 0 && moving.progress < 1, `${moving.progress}`);
+    const ends = scene.steps.map(({ n }) => runtime.show(n).report);
+    for (const report of [moving, ...ends]) {
+      const regions = Object.fromEntries(report.regions.map(({ name, box }) => [name, box]));
+      for (const { name, kind, region, box } of report.objects) {
+        if (kind === "label") continue;
+        const held = reached(box, flourished.has(name) ? swellReach(box) : undefined);
+        const over = past(held, regions[region]);
+        assert.ok(over <= THEME.geometry.tolerance, `${name} ${over} at ${report.step}`);
+      }
+    }
+    const frames = ends.map((report) => boxes(report)[lead]);
+    for (const frame of frames) assert.deepEqual(frame, frames[0]);
   }
 });
