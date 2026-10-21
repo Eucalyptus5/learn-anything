@@ -3,6 +3,7 @@ import { regionBoxes } from "./stage.mjs";
 
 const SUBJECT = {
   point: "on",
+  body: "on",
   tangent: "of",
   label: "on",
   plot: "on",

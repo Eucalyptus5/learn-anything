@@ -38,6 +38,7 @@ _ROUNDED = 0.0005
 _COVERED = ("point", "tangent", "flow", "containers")
 _ATTACH = {
     "point": "on",
+    "body": "on",
     "tangent": "of",
     "plot": "on",
     "label": "on",
@@ -201,6 +202,45 @@ def _relations(
     return found
 
 
+# A body's centre stands half its size above its base, along the normal to the line or to the
+# curve's stage-pixel tangent; its size is read off its drawn box, which a turned block widens by
+# |cos| + |sin| and a ball's fine polygon fills.
+def _resting(
+    scene_object: SceneObject,
+    objects: dict[str, SceneObject],
+    positions: Positions,
+    drawn: Box,
+    env: Env,
+    theme: Theme,
+    where: str,
+) -> list[str]:
+    name, settings = scene_object.name, scene_object.settings
+    host = objects[settings["on"].name]
+    frame = positions.axes.get(settings["on"].name if host.kind != "plot" else _axes(host, objects))
+    if frame is None or 0 in frame.scale or name not in positions.points:
+        return []
+    if host.kind == "axes":
+        x, y = evaluate(settings["at"].tree, env, Budget(theme.caps.work))
+        ex, ey = _stage(frame, x, y)
+    else:
+        x = _number(settings["at"], env, theme)
+        curve = host.settings["value"] if host.kind == "plot" else None
+        bx, by = _stage(frame, x, 0.0 if curve is None else _number(curve, env, theme, x))
+        slope = 0.0 if curve is None else _slope(curve, env, theme, x)
+        run, rise = frame.scale[0], -frame.scale[1] * slope
+        length = math.hypot(run, rise)
+        ux, uy = run / length, rise / length
+        shape = settings.get("value")
+        ball = isinstance(shape, Text) and shape.text == "ball"
+        half = drawn.w / 2 if ball else drawn.w / (abs(ux) + abs(uy)) / 2
+        ex, ey = bx + half * uy, by - half * ux
+    px, py = positions.points[name]
+    if max(abs(px - ex), abs(py - ey)) <= theme.geometry.tolerance:
+        return []
+    message = f"{name} is drawn at ({px:.1f}, {py:.1f}) at {where}, but resting on {host.name} "
+    return [message + f"puts its centre at ({ex:.1f}, {ey:.1f}), x {x:.3f}"]
+
+
 def _outside(inner: Box, outer: Box) -> float:
     return max(
         outer.x - inner.x,
@@ -267,7 +307,11 @@ def _sample_problems(
         if scene_object.name not in shown or scene_object.region in deep:
             continue
         try:
-            found = _relations(scene_object, objects, positions, env, theme, where)
+            if scene_object.kind == "body":
+                drawn = shown[scene_object.name].box
+                found = _resting(scene_object, objects, positions, drawn, env, theme, where)
+            else:
+                found = _relations(scene_object, objects, positions, env, theme, where)
         except EvalError as error:
             message = (
                 f"where {scene_object.name} belongs could not be computed at {where} at the "

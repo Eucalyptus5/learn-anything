@@ -2395,3 +2395,45 @@ def test_a_box_at_names_neighbours_with_none_skipped() -> None:
         assert drafted(boxed(head, setting)) == [
             ("wrong_kind", f"{message}{skipped} too or use two boxes")
         ]
+
+
+TRACK = "nl = number_line x 0..10\n"
+RAMP = 'ax = axes x 0..10 y 0..5\nramp = plot "x" on ax\n'
+
+
+def test_a_body_outside_its_host_names_the_dial_and_level_that_carry_it_out() -> None:
+    walked = f"{TRACK}k = dial 2 range 0..12 by 2\nb = body block on nl at k\nstep 1: draw nl"
+    assert drafted(walked) == [
+        ("outside", "b's at puts it outside nl, whose x runs 0..10 at k = 12")
+    ]
+    slid = f"{RAMP}d = dial 1 range 1..8\nb = body ball on ramp at d\nstep 1: draw ax"
+    assert drafted(slid) == [
+        ("outside", "b's at puts it outside ax, whose x runs 0..10 and y 0..5 at d = 8")
+    ]
+
+
+def test_a_body_on_a_plot_is_refused_where_the_curve_leaves_the_axes_height() -> None:
+    assert drafted(f"{RAMP}b = body block on ramp at 5\nstep 1: draw ax") == []
+    assert drafted(f"{RAMP}b = body block on ramp at 6\nstep 1: draw ax") == [
+        ("outside", "b's at puts it outside ax, whose x runs 0..10 and y 0..5")
+    ]
+
+
+def test_a_body_takes_block_ball_or_no_shape_word() -> None:
+    for shape in ("", " block", " ball", ' "ball"'):
+        assert drafted(f"{TRACK}b = body{shape} on nl at 1\nstep 1: draw nl") == []
+    assert drafted(f'{TRACK}b = body "cube" on nl at 1\nstep 1: draw nl') == [
+        (
+            "setting_type",
+            "a body is a block or a ball; write body block or body ball, not body cube",
+        )
+    ]
+
+
+def test_a_label_pinned_on_a_body_reads_what_its_host_allows() -> None:
+    pinned = 'b = body block on {} at 1\nl = label "at {{{}}}" on b\nstep 1: draw {}'
+    assert drafted(TRACK + pinned.format("nl", "x", "nl")) == []
+    assert drafted(TRACK + pinned.format("nl", "y", "nl")) == [
+        ("label_slot", "the label of b shows {y}; in braces write x or a free dial's name")
+    ]
+    assert drafted(RAMP + pinned.format("ramp", "y", "ax")) == []

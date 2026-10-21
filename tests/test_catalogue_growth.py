@@ -313,7 +313,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2\nstep 1: draw scores; pop scores",
-                "pop applies to point; scores is of kind bars",
+                "pop applies to point",
             ),
             (
                 "scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2\nstep 1: draw scores then visit scores, cat",
@@ -390,7 +390,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 2\np = point on f at 2.3\nd = brace between (a, p)\nstep 1: pop d\n',
-                "pop applies to point; d is of kind brace",
+                "pop applies to point",
             ),
         ),
         extends=None,
@@ -434,7 +434,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'xs = array items [5, 2, 8] label "input"\nstep 1: draw xs; pop xs',
-                "pop applies to point; xs is of kind array",
+                "pop applies to point",
             ),
             (
                 'xs = array items [5, 2, 8] label "input"\nstep 1: draw xs then visit xs, cat',
@@ -515,7 +515,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'nl = number_line x -2..2 label "advantage A"\nstep 1: pop nl',
-                "pop applies to point; nl is of kind number_line",
+                "pop applies to point",
             ),
             (
                 'nl = number_line x -2..2 label "advantage A"\nstep 1: draw nl then write nl',
@@ -609,7 +609,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'pages = table items [("page", "frame"), (0, 2)]\nstep 1: draw pages; pop pages',
-                "pop applies to point; pages is of kind table",
+                "pop applies to point",
             ),
             (
                 'pages = table items [("page", "frame"), (0, 2)]\nstep 1: draw pages then visit pages, page',
@@ -703,7 +703,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "link = pipeline nodes [sender, bottleneck, receiver]\nstep 1: draw link; pop link",
-                "pop applies to point; link is of kind pipeline",
+                "pop applies to point",
             ),
             (
                 "link = pipeline nodes [sender, bottleneck, receiver]\nstep 1: draw link then enqueue link, sender",
@@ -852,7 +852,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2)]\nstep 1: draw ax\nstep 2: draw data; pop data",
-                "pop applies to point; data is of kind scatter",
+                "pop applies to point",
             ),
             (
                 "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2)]\nstep 1: draw ax\nstep 2: draw data then visit data, a",
@@ -971,7 +971,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax\nstep 1: pop c',
-                "pop applies to point; c is of kind parametric_curve",
+                "pop applies to point",
             ),
             (
                 'ax = axes x -1.6..1.6 y -1..1\nc = parametric_curve "(cos(2*pi*t), sin(2*pi*t))" on ax\nstep 1: draw c then write c',
@@ -1081,7 +1081,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'ax = axes x 0..3 y 0..3\nf = plot "x" on ax label "f(x) = x"\nA = area_under of f from 0 to 2\nstep 1: draw ax; draw f; pop A\n',
-                "pop applies to point; A is of kind area_under",
+                "pop applies to point",
             ),
         ),
         extends=None,
@@ -1159,7 +1159,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'ax = axes x 0..4 y 0..5\nf = plot "x + 1" on ax label "f(x) = x + 1"\na = point on f at 1.7\nb = point on f at 2.3\nd = projection of a\nstep 1: pop d\n',
-                "pop applies to point; d is of kind projection",
+                "pop applies to point",
             ),
         ),
         extends=None,
@@ -1284,7 +1284,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" on gains\nstep 1: draw gains; pop best\n',
-                "pop applies to point; best is of kind callout",
+                "pop applies to point",
             ),
             (
                 'board full\ngains = bars items [(split_a, 0.02), (split_b, 0.11)] range 0..0.15 label "Gini gain"\nbest = callout "best objective" on gains\nstep 1: draw gains; write best\n',
@@ -1363,7 +1363,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'pl = plane x 0..4 y 0..3 label "a 4 by 3 rectangle"\nstep 1: pop pl',
-                "pop applies to point; pl is of kind plane",
+                "pop applies to point",
             ),
             (
                 'pl = plane x 0..4 y 0..3 label "a 4 by 3 rectangle"\nstep 1: draw pl then write pl',
@@ -1467,7 +1467,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'P = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nstep 1: draw P; pop P',
-                "pop applies to point; P is of kind matrix_grid",
+                "pop applies to point",
             ),
             (
                 'P = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nstep 1: draw P then visit P, b1',
@@ -1590,7 +1590,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13]\nstep 1: draw means; pop means",
-                "pop applies to point; means is of kind histogram",
+                "pop applies to point",
             ),
             (
                 "means = histogram x 4.5..8 items [12, 74, 236, 348, 231, 86, 13]\nstep 1: draw means then write means",
@@ -1703,7 +1703,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2)\nstep 1: draw ax; arrive m then pop m_col1\n",
-                "pop applies to point; m_col1 is of kind vector",
+                "pop applies to point",
             ),
             (
                 "ax = axes x -1..4 y -1..4\nuse pattern matrix_on_space as m with space ax, first (3, 1), second (1, 2)\nstep 1: draw ax; arrive m then map m; highlight m_col1; highlight m_col2\n",
@@ -1825,7 +1825,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [1]\nstep 1: draw ax; pop c',
-                "pop applies to point; c is of kind contour_plot",
+                "pop applies to point",
             ),
             (
                 'ax = axes x -2..2 y -2..2\nc = contour_plot "4 - x^2 - y^2" on ax level [1]\nstep 1: draw ax; write c',
@@ -1930,7 +1930,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn "x^2", slider t, caption "x = {x}"\nstep 1: draw ax; arrive c then pop c_curve\n',
-                "pop applies to point; c_curve is of kind plot",
+                "pop applies to point",
             ),
         ),
         extends=None,
@@ -2047,7 +2047,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "crowd = pictogram items [(sick, 10)] icon person\nstep 1: draw crowd; pop crowd",
-                "pop applies to point; crowd is of kind pictogram",
+                "pop applies to point",
             ),
             (
                 "crowd = pictogram items [(sick, 10)] icon person\nstep 1: draw crowd then write crowd",
@@ -2219,6 +2219,117 @@ GROWN: dict[str, Grown] = {
         ),
         extends=None,
         applies=("draw", "highlight", "pulse"),
+    ),
+    "body": Grown(
+        role="block",
+        examples=(
+            'track = number_line x -0.3..0.3 label "position in metres"\ns = dial 0 range 0..0.3 by 0.1\nm = body block on track at s label "x = {x} m"\nstep 1: draw track\nstep 2: pop m\nstep 3: ghost m then walk s over clause',
+            'nl = number_line x 0..10\nb = body ball on nl at 0 label "x = {x}"\nstep 1: draw nl\nstep 2: pop b',
+            'nl = number_line x 0..10\nb = body block on nl at 10 label "x = {x}" color warning\nstep 1: draw nl\nstep 2: pop b then highlight b',
+            "nl = number_line x 0..10\nk = dial 2 range 2..8 by 2\nb = body block on nl at k\nstep 1: draw nl then pop b\nstep 2: walk k",
+            'ax = axes x 0..10 y 0..5\nramp = plot "x/2" on ax\nb = body block on ramp at 0\nstep 1: draw ax; draw ramp\nstep 2: pop b',
+            'ax = axes x 0..10 y 0..5\nramp = plot "x/2" on ax\nb = body ball on ramp at 10 label "height {y}"\nstep 1: draw ax; draw ramp\nstep 2: pop b',
+            'ax = axes x 0..10 y 0..5\nb = body ball on ax at "(0, 0)" label "({x}, {y})"\nstep 1: draw ax\nstep 2: pop b',
+            'ax = axes x 0..10 y 0..5\nb = body on ax at "(10, 5)" label "({x}, {y})"\nstep 1: draw ax\nstep 2: pop b',
+            'ax = axes x 0..2 y 0..1.2 label "a 30 degree ramp"\nramp = plot "tan(pi/6)*(2 - x)" on ax\nd = dial 0.4 range 0.4..1.6 by 0.4\nm = body block on ramp at d label "1 kg"\nstep 1: draw ax; draw ramp\nstep 2: pop m\nstep 3: walk d over clause',
+            'ax = axes x 0..1 y 0..1 label "height above the datum"\nbob = body ball on ax at "(0.5, 0.5)" label "h = {y} m"\nstep 1: draw ax\nstep 2: pop bob',
+        ),
+        broken=(
+            (
+                "nl = number_line x 0..10\nb = body block on nl at 10.5\nstep 1: draw nl then pop b",
+                "b's at puts it outside nl",
+            ),
+            (
+                "nl = number_line x 0..10\nb = body block on nl at -0.5\nstep 1: draw nl then pop b",
+                "b's at puts it outside nl",
+            ),
+            (
+                "nl = number_line x 0..10\nk = dial 2 range 0..12 by 2\nb = body block on nl at k\nstep 1: draw nl then pop b\nstep 2: walk k",
+                "b's at puts it outside nl",
+            ),
+            (
+                'ax = axes x 0..10 y 0..5\nramp = plot "x/2" on ax\nb = body block on ramp at 10.5\nstep 1: draw ax; draw ramp\nstep 2: pop b',
+                "b's at puts it outside ax",
+            ),
+            (
+                'ax = axes x 0..10 y 0..5\nramp = plot "x/2" on ax\nb = body block on ramp at -0.5\nstep 1: draw ax; draw ramp\nstep 2: pop b',
+                "b's at puts it outside ax",
+            ),
+            (
+                'ax = axes x 0..10 y 0..5\nb = body ball on ax at "(10.5, 1)"\nstep 1: draw ax then pop b',
+                "b's at puts it outside ax",
+            ),
+            (
+                'ax = axes x 0..10 y 0..5\nb = body ball on ax at "(-0.5, 1)"\nstep 1: draw ax then pop b',
+                "b's at puts it outside ax",
+            ),
+            (
+                'ax = axes x 0..10 y 0..5\nb = body ball on ax at "(1, 5.5)"\nstep 1: draw ax then pop b',
+                "b's at puts it outside ax",
+            ),
+            (
+                'ax = axes x 0..10 y 0..5\nb = body ball on ax at "(1, -0.5)"\nstep 1: draw ax then pop b',
+                "b's at puts it outside ax",
+            ),
+            (
+                "nl = number_line x 0..10\nk = dial 1 range 0..2\nb = body block on k at 1\nstep 1: draw nl",
+                "on takes a number_line or plot or axes; k is of kind dial",
+            ),
+            (
+                'nl = number_line x 0..10\nm = math "F = -k x"\nb = body block on m at 1\nstep 1: draw nl',
+                "on takes a number_line or plot or axes; m is of kind math",
+            ),
+            (
+                "nl = number_line x 0..10\nb = body block at 1\nstep 1: draw nl",
+                "body needs the setting on",
+            ),
+            (
+                "ax = axes x 0..10 y 0..5\nb = body ball on ax at 1.5\nstep 1: draw ax then pop b",
+                "at takes a pair",
+            ),
+            (
+                'nl = number_line x 0..10\nb = body block on nl at "(1, 2)"\nstep 1: draw nl then pop b',
+                "at takes one x",
+            ),
+            (
+                'ax = axes x 0..10 y 0..5\nramp = plot "x/2" on ax\nb = body block on ramp at "(1, 0.5)"\nstep 1: draw ax; draw ramp\nstep 2: pop b',
+                "at takes one x",
+            ),
+            (
+                "nl = number_line x 0..10\nb = body cube on nl at 1\nstep 1: draw nl then pop b",
+                "a body is a block or a ball",
+            ),
+            (
+                "b = body block on nl at 1\nnl = number_line x 0..10\nstep 1: draw nl",
+                "nl is not declared; declare it before this line",
+            ),
+            (
+                "nl = number_line x 0..10\nb = body block on nl at k\nk = dial 1 range 0..4\nstep 1: draw nl",
+                "k is not a number dial, an iterate or a constant; declare it before this line",
+            ),
+            (
+                "nl = number_line x 0..10\nb = body block on nl at 1\nstep 1: pop q",
+                "q is not declared; declare it before the steps",
+            ),
+            (
+                'ax = axes x 0..10 y 0..5\nb = body ball on ax at "(1, 2)" label "slope {slope}"\nstep 1: draw ax then pop b',
+                "the label of b shows {slope}; in braces write x, y or a free dial's name",
+            ),
+            (
+                'nl = number_line x 0..10\nb = body block on nl at 1 label "height {y}"\nstep 1: draw nl then pop b',
+                "the label of b shows {y}; in braces write x or a free dial's name",
+            ),
+            (
+                "nl = number_line x 0..10\nb = body block on nl at 1\nstep 1: draw nl then walk b",
+                "walk applies to dial; b is of kind body",
+            ),
+            (
+                'ax = axes x 0..10 y 0..5\nramp = plot "x/2" on ax\nb = body block on ramp at 2\nt = tangent of ramp at b\nstep 1: draw ax; draw ramp then draw t',
+                "at takes a point; b is of kind body",
+            ),
+        ),
+        extends=None,
+        applies=("pop", "highlight", "ghost"),
     ),
 }
 

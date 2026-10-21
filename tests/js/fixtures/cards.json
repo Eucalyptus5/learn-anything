@@ -12,6 +12,9 @@
   "bars": {
    "attach": null
   },
+  "body": {
+   "attach": "on"
+  },
   "box": {
    "attach": "of"
   },
@@ -148,7 +151,8 @@
    "applies": [
     "point",
     "plot",
-    "tangent"
+    "tangent",
+    "body"
    ],
    "extra": "none"
   },
@@ -182,13 +186,15 @@
     "histogram",
     "contour_plot",
     "pictogram",
-    "box"
+    "box",
+    "body"
    ],
    "extra": "none"
   },
   "pop": {
    "applies": [
-    "point"
+    "point",
+    "body"
    ],
    "extra": "none"
   },

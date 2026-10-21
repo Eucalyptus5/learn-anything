@@ -104,6 +104,7 @@ _STATEMENT_WORDS = frozenset(
     ]
 )
 _SIDES = ("left", "right", "above", "below")
+_SHAPES = ("block", "ball")
 _ATTACH_KEYS = ("on", "of", "into", "from", "between")
 _MESSAGE_MAX = 220
 _EXAMPLE_MAX = 120
@@ -558,9 +559,15 @@ def _dial(declaration: Declaration, checked: dict[str, CheckedValue], live: bool
         return _problem("dial_invalid", line, column, message, _DIAL_EXAMPLE)
 
 
-def _readouts(kind: str | None, owner: str, settings: dict[str, CheckedValue]) -> dict[str, str]:
+def _readouts(
+    kind: str | None, owner: str, settings: dict[str, CheckedValue], known: _Known
+) -> dict[str, str]:
     if kind == "point":
         return {"x": owner, "y": owner}
+    if kind == "body":
+        on = settings.get("on")
+        lined = isinstance(on, Ref) and known.kinds.get(on.name) == "number_line"
+        return {"x": owner} if lined else {"x": owner, "y": owner}
     if kind == "tangent":
         point = settings["at"].name
         return {"slope": owner, "x": point, "y": point}
@@ -635,12 +642,12 @@ def _live_labels(
         # A contour plot's level is a different height on each of its lines, so a label pinned on
         # the plot as a whole has none to show.
         shared = pinned is not None and pinned.kind != "contour_plot"
-        readouts = _readouts(pinned.kind, owner, pinned.settings) if shared else {}
+        readouts = _readouts(pinned.kind, owner, pinned.settings, known) if shared else {}
     elif declaration.kind in ("prose", "callout"):
         key, owner, readouts = "value", declaration.name, {}
     else:
         key, owner = "label", declaration.name
-        readouts = _readouts(declaration.kind, owner, checked)
+        readouts = _readouts(declaration.kind, owner, checked, known)
     text = checked.get(key)
     if not isinstance(text, Text):
         return checked
@@ -695,6 +702,27 @@ def _point(
     if sits == "axes" and not (isinstance(tree, Tuple) and len(tree.items) == 2):
         message = f'{name} sits on axes, so at takes a pair such as "(1, 2)"'
     elif sits == "plot" and isinstance(tree, Tuple) and "axes" in takes:
+        message = f"{name} sits on a plot, so at takes one x such as 0.5"
+    else:
+        return []
+    return [_problem("setting_type", line, column, message, card.example)]
+
+
+def _body(
+    declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
+) -> list[Problem]:
+    name, line, column = declaration.name, declaration.line, declaration.column
+    shape = checked.get("value")
+    tree = checked["at"].tree
+    sits = known.kinds.get(checked["on"].name)
+    if isinstance(shape, Text) and shape.text not in _SHAPES:
+        message = "a body is a block or a ball; write body block or body ball, "
+        message += f"not body {shape.text}"
+    elif sits == "axes" and not (isinstance(tree, Tuple) and len(tree.items) == 2):
+        message = f'{name} sits on axes, so at takes a pair such as "(1, 2)"'
+    elif sits == "number_line" and isinstance(tree, Tuple):
+        message = f"{name} sits on a number line, so at takes one x such as 2"
+    elif sits == "plot" and isinstance(tree, Tuple):
         message = f"{name} sits on a plot, so at takes one x such as 0.5"
     else:
         return []
@@ -1388,6 +1416,8 @@ def _placement(
         return _vector(declaration, checked, known, card.example)
     if declaration.kind == "point":
         return _point(declaration, card, checked, known)
+    if declaration.kind == "body":
+        return _body(declaration, card, checked, known)
     if declaration.kind == "tangent":
         return _touching(declaration, checked, known, card.example)
     if declaration.kind == "bars":
@@ -1715,6 +1745,13 @@ def _runs(axes: SceneObject) -> str:
 
 def _outside(name: str, axes: SceneObject, where: str) -> str:
     return f"{name}'s at puts it outside {axes.name}, {_runs(axes)}{where}"
+
+
+def _along(span: Span) -> Callable[[float | list[float]], bool]:
+    def fits(value: float | list[float]) -> bool:
+        return not isinstance(value, list) and span.low <= value <= span.high
+
+    return fits
 
 
 def _spanned(span: Span, seen: list[float | list[float]]) -> Callable[[float | list[float]], bool]:
@@ -2103,6 +2140,33 @@ def _bounds(known: _Known) -> list[Problem]:
             problems.append(_problem("outside", line, column, message, example))
         else:
             message = f"{name}'s foot {_EVAL_WORDS[kind]}{where}"
+            problems.append(_problem(_EVAL_CODES[kind], line, column, message, example))
+    for scene_object in known.objects.values():
+        if scene_object.kind != "body":
+            continue
+        name, tree = scene_object.name, scene_object.settings["at"].tree
+        host = known.objects[scene_object.settings["on"].name]
+        curve = host.settings["value"].tree if host.kind == "plot" else None
+        axes = known.objects[host.settings["on"].name] if curve is not None else host
+        if host.kind == "number_line":
+            span = host.settings["x"]
+            fits, runs = _along(span), f"whose x runs {span.low:g}..{span.high:g}"
+        else:
+            fits, runs = _within(axes), _runs(axes)
+        read, needed = reach(tree if curve is None else Tuple(items=[tree, curve]))
+        sequences = [n for n in order if n in needed]
+        failure = _probe(tree, sequences, read, base, known, fits, curve)
+        if failure is None:
+            continue
+        kind, dial, level = failure
+        where = f" at {dial} = {level:g}" if dial else ""
+        line, column = known.places[name]
+        example = _example(known, scene_object.kind)
+        if kind == "outside":
+            message = f"{name}'s at puts it outside {axes.name}, {runs}{where}"
+            problems.append(_problem("outside", line, column, message, example))
+        else:
+            message = f"{name}'s at {_EVAL_WORDS[kind]}{where}"
             problems.append(_problem(_EVAL_CODES[kind], line, column, message, example))
     for scene_object in known.objects.values():
         if scene_object.kind != "pictogram":

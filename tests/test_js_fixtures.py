@@ -244,6 +244,7 @@ step 3: write m then pulse m
     "box": 'board side\ng = graph nodes [s, a, b, t] edges [(s, a), (s, b), (a, b), (a, t), (b, t)] in stage\ns_side = box of [g] at [s, a] label "S side" color accent\nt_side = box of [g] at [b, t] label "T side" color warning\ncut = math "10 + 10 + 10 = 30" in side\nstep 1: draw g\nstep 2: draw s_side\nstep 3: draw t_side\nstep 4: write cut\n',
     "box_seats": 'seats = array items [12, 13, 14, 15, 16, 17] label "row F seats"\nours = box of [seats] at ["2", "3"] label "our seats"\nstep 1: draw seats\nstep 2: draw ours\n',
     "box_bill": 'm1 = math "3 + 4 = 7"\nm2 = math "7 \\times 2 = 14" below m1\nm3 = math "14 - 5 = 9" below m2\nm4 = math "9 \\div 3 = 3" below m3\nbill = box of [m1, m2, m3, m4] label "working out the bill"\nstep 1: write m1\nstep 2: write m2\nstep 3: write m3\nstep 4: write m4\nstep 5: draw bill\n',
+    "body": 'track = number_line x -0.3..0.3 label "position in metres"\ns = dial 0 range 0..0.3 by 0.1\nm = body block on track at s label "x = {x} m"\nstep 1: draw track\nstep 2: pop m\nstep 3: ghost m then walk s over clause',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -370,6 +371,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     },
     "box_seats": {"boxes": {"ours": ["seats.2", "seats.3"]}},
     "box_bill": {"boxes": {"bill": ["m1", "m2", "m3", "m4"]}},
+    "body": {"rests": {"m": ["track", 0.3]}, "labels": {"m": "x = 0.3 m"}},
 }
 
 

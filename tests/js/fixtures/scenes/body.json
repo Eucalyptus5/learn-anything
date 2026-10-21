@@ -1,0 +1,303 @@
+{
+ "expected": {
+  "labels": {
+   "m": "x = 0.3 m"
+  },
+  "rests": {
+   "m": [
+    "track",
+    0.3
+   ]
+  }
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "track.drawn",
+    "owner": "track",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "track.opacity",
+    "owner": "track",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "track.highlight",
+    "owner": "track",
+    "value": 0.0
+   },
+   {
+    "by": 0.1,
+    "high": 0.3,
+    "live": false,
+    "low": 0.0,
+    "name": "s",
+    "owner": null,
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "m.opacity",
+    "owner": "m",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "m.highlight",
+    "owner": "m",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "m.ghost",
+    "owner": "m",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "number_line",
+    "line": 1,
+    "major": false,
+    "name": "track",
+    "pattern": null,
+    "props": [
+     "track.drawn",
+     "track.opacity",
+     "track.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "label": {
+      "column": 39,
+      "kind": "text",
+      "line": 1,
+      "text": "position in metres"
+     },
+     "x": {
+      "high": 0.3,
+      "kind": "span",
+      "low": -0.3
+     }
+    }
+   },
+   {
+    "kind": "body",
+    "line": 3,
+    "major": false,
+    "name": "m",
+    "pattern": null,
+    "props": [
+     "m.opacity",
+     "m.highlight",
+     "m.ghost"
+    ],
+    "region": "stage",
+    "settings": {
+     "at": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "id": "s",
+       "kind": "name"
+      }
+     },
+     "label": {
+      "column": 36,
+      "kind": "live_text",
+      "line": 3,
+      "parts": [
+       "x = ",
+       {
+        "kind": "readout",
+        "name": "x",
+        "owner": "m"
+       },
+       " m"
+      ]
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "track"
+     },
+     "value": {
+      "column": 1,
+      "kind": "text",
+      "line": 3,
+      "text": "block"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "m.ghost": 0.0,
+    "m.highlight": 0.0,
+    "m.opacity": 0.0,
+    "s": 0.0,
+    "track.drawn": 0.0,
+    "track.highlight": 0.0,
+    "track.opacity": 1.0
+   },
+   {
+    "m.ghost": 0.0,
+    "m.highlight": 0.0,
+    "m.opacity": 0.0,
+    "s": 0.0,
+    "track.drawn": 1.0,
+    "track.highlight": 0.0,
+    "track.opacity": 1.0
+   },
+   {
+    "m.ghost": 0.0,
+    "m.highlight": 0.0,
+    "m.opacity": 1.0,
+    "s": 0.0,
+    "track.drawn": 1.0,
+    "track.highlight": 0.0,
+    "track.opacity": 1.0
+   },
+   {
+    "m.ghost": 1.0,
+    "m.highlight": 0.0,
+    "m.opacity": 1.0,
+    "s": 0.3,
+    "track.drawn": 1.0,
+    "track.highlight": 0.0,
+    "track.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "track.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "track"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "m.opacity",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "m"
+       ],
+       "verb": "pop"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 1.0,
+       "ease": "standard",
+       "family": "compare",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "m.ghost",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "m"
+       ],
+       "verb": "ghost"
+      }
+     ],
+     [
+      {
+       "duration_s": 2.7,
+       "ease": "standard",
+       "family": "change",
+       "fit": "clause",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "s",
+         "to": 0.3
+        }
+       ],
+       "steps": 3,
+       "targets": [
+        "s"
+       ],
+       "verb": "walk"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

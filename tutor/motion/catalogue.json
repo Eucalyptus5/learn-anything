@@ -1975,6 +1975,67 @@
       "card": "box: a rectangle drawn around objects that belong together, or around some parts of one object, such as two lines of math, the nodes on one side of a cut through a graph or a run of cells in an array, with a short caption just outside it. It follows what it surrounds, one small spacing step clear of it, and draws nothing inside, so what it groups stays as it was.\n\nSettings:\n- of (list, required): the objects it surrounds, 1 to 4 of them, each once and all in one region, such as [newton, spring]; even one goes in brackets, as in [g]. Each is an object placed on the board: axes, a plane, math, prose, a graph, a queue, an array, a table, bars, a histogram, a pipeline, containers, a number line or a matrix grid.\n- at (list): with one object in of, the parts of it the box surrounds instead of the whole: 1 to 8 nodes of a graph, stages of a pipeline or bars of bars by name, such as [s, a], or cells of an array by position in quotes, counted from 0, such as [\"2\", \"3\"]. Stages, bars and cells are neighbours with none skipped; two separate stretches take two boxes.\n- label (text): the caption, a few words written outside the box, above it where there is room.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches of the objects it names, and the board keeps room around them for its frame and caption; lines that cross its edge, such as the edges of a graph, stay as they are, so two boxes on a graph show the edges a cut crosses. Words about one object need no box: they are a label pinned on it.\nMotions: draw strokes the rectangle and writes its caption, highlight and pulse draw the eye.",
       "example": "s_side = box of [g] at [s, a] label \"S side\" color accent",
       "approved": false
+    },
+    "body": {
+      "kind": "body",
+      "family": "attached",
+      "summary": "a solid block or ball resting on a number line or a plot, or held on axes",
+      "value": {
+        "key": "value",
+        "type": "text"
+      },
+      "settings": [
+        {
+          "key": "on",
+          "type": "ref",
+          "kinds": [
+            "number_line",
+            "plot",
+            "axes"
+          ],
+          "required": true
+        },
+        {
+          "key": "at",
+          "type": "expr",
+          "required": true,
+          "dial": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "color",
+          "type": "role"
+        }
+      ],
+      "props": [
+        {
+          "name": "opacity",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "ghost",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": "on",
+      "major": false,
+      "live_drawable": false,
+      "card": "body: a solid block or ball resting on a number line or a plot, or held on axes, at a chosen position, so it can never float off what it stands on. When its position reads a dial, walk slides it along.\n\nValue (optional): block or ball, the word right after body, such as body ball; a block when left out.\n\nSettings:\n- on (ref to number_line, plot or axes, required): what it rests on. A slope or a track drawn as a line on axes is a plot it rests on.\n- at (expr, required): on a number line or a plot, its x position: a number, a dial, or one entry of a list such as xs[k], inside the x range; on axes, its centre as a pair in double quotes, such as \"(0.5, 0.5)\" or \"(1, h)\", inside the ranges of the axes.\n- label (text): a short label written beside it; {x} shows where it is, and on a plot or axes {y} shows its height.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nOn a number line its base sits on the line. On a plot its base sits on the curve, turned to the slope there, so a block lies flat on a ramp; on a curved plot a ball fits better. On axes it is drawn whole around its centre. Its size is fixed, whatever the range.\nMotions: pop brings it in, highlight draws the eye, ghost leaves a faded copy where it stands; walk or turn on the dial its at reads slides it.",
+      "example": "m = body block on track at s label \"1 kg\"",
+      "approved": false
     }
   },
   "motions": {

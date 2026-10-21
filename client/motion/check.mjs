@@ -101,6 +101,11 @@ export function createCheck({ compiled, objects, theme, evaluate, layout, note =
       const y = curve(objects[object.settings.on.name], x, env);
       return typeof y === "number" ? null : y.error;
     },
+    body(object, env) {
+      if (objects[object.settings.on.name].kind !== "number_line") return rules.point(object, env);
+      const x = number(object.settings.at.tree, env);
+      return typeof x === "number" ? null : x.error;
+    },
     tangent(object, env) {
       const touching = objects[object.settings.at.name];
       const x = number(touching.settings.at.tree, env);

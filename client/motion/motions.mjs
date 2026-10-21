@@ -32,7 +32,7 @@ export const APPLIES = {
     "box",
   ],
   write: ["math", "label", "prose"],
-  pop: ["point"],
+  pop: ["point", "body"],
   highlight: [
     "axes",
     "plot",
@@ -63,6 +63,7 @@ export const APPLIES = {
     "contour_plot",
     "pictogram",
     "box",
+    "body",
   ],
   pulse: ["point", "label", "math", "prose", "callout", "box"],
   walk: ["dial"],
@@ -71,7 +72,7 @@ export const APPLIES = {
   enqueue: ["queue"],
   dequeue: ["queue"],
   zoom: ["graph", "containers"],
-  ghost: ["point", "plot", "tangent"],
+  ghost: ["point", "plot", "tangent", "body"],
 };
 
 export const EXTRA = {

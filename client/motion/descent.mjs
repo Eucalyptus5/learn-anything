@@ -16,6 +16,7 @@ const WHOLE = { low: 0, high: 1 };
 const FILL = 0.35;
 const FAINT = 0.4;
 const STROKED = 0.5;
+const ROUND = 32;
 
 function empty(extra = {}) {
   return { records: [], positions: {}, labels: [], dials: {}, ...extra };
@@ -595,6 +596,81 @@ const point = {
       records: [{ id: `${object.name}:dot`, record }],
       positions: { points: { [object.name]: at } },
       dials: { [`${object.name}.x`]: x, [`${object.name}.y`]: y },
+    });
+  },
+};
+
+// A body stands on its base: on a number line upright above the line, on a plot turned so its base
+// lies along the curve's stage-pixel tangent, above the curve on screen; on axes it is held upright
+// around its pair. turn runs along the base and up points away from what it rests on.
+function resting(object, ctx) {
+  const on = ctx.objects.get(object.settings.on.name);
+  const size = ctx.theme.spacing[3] * ctx.zoom;
+  if (on.kind === "number_line") {
+    const x = number(object.settings.at.tree, ctx.env, ctx);
+    if (x === null) return null;
+    const base = stage(ctx.positions.axes[on.name], [x, 0]);
+    return { base, turn: [1, 0], size, dials: { [`${object.name}.x`]: x } };
+  }
+  const placed = placement(object, ctx);
+  if (placed === null) return null;
+  const [x, y] = placed.at;
+  const dials = { [`${object.name}.x`]: x, [`${object.name}.y`]: y };
+  const at = stage(placed.frame, placed.at);
+  if (on.kind === "axes") {
+    return { base: [at[0], at[1] + size / 2], turn: [1, 0], size, dials };
+  }
+  const h = tangentStep(x);
+  const [down, up] = [x - h, x + h].map((each) => onCurve(on, each, ctx));
+  if (down === null || up === null) return null;
+  const [a, b] = [stage(placed.frame, [x - h, down]), stage(placed.frame, [x + h, up])];
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  return { base: at, turn: [(b[0] - a[0]) / length, (b[1] - a[1]) / length], size, dials };
+}
+
+function outline(shape, { base, turn, size }) {
+  const up = [turn[1], -turn[0]];
+  const r = size / 2;
+  const centre = [base[0] + r * up[0], base[1] + r * up[1]];
+  const point = (along, over) => [
+    centre[0] + along * turn[0] + over * up[0],
+    centre[1] + along * turn[1] + over * up[1],
+  ];
+  if (shape === "ball") {
+    const angles = Array.from({ length: ROUND }, (_, k) => (2 * Math.PI * k) / ROUND);
+    return {
+      centre,
+      corners: angles.map((angle) => point(r * Math.sin(angle), -r * Math.cos(angle))),
+    };
+  }
+  return { centre, corners: [point(-r, -r), point(r, -r), point(r, r), point(-r, r)] };
+}
+
+const body = {
+  attach: "on",
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw(object, ctx) {
+    const rest = resting(object, ctx);
+    if (rest === null) return failed(object);
+    const shape = object.settings.value?.text ?? "block";
+    const { centre, corners } = outline(shape, rest);
+    if (!corners.flat().every(Number.isFinite)) return failed(object);
+    const color = role(object, "accent");
+    const name = object.name;
+    const xs = corners.map(([x]) => x);
+    const ys = corners.map(([, y]) => y);
+    const [left, top] = [Math.min(...xs), Math.min(...ys)];
+    const drawn = { x: left, y: top, w: Math.max(...xs) - left, h: Math.max(...ys) - top };
+    return empty({
+      records: [
+        { id: `${name}:fill`, record: { kind: "fill", points: corners, role: color, opacity: 1 } },
+        { id: `${name}:edge`, record: { ...stroke(corners, "regular", color), closed: true } },
+      ],
+      positions: {
+        points: { [name]: centre },
+        marks: { [name]: { lines: [drawn], numerals: [] } },
+      },
+      dials: rest.dials,
     });
   },
 };
@@ -1251,6 +1327,7 @@ export const DESCENT = {
   parametric_curve,
   contour_plot,
   point,
+  body,
   tangent,
   area_under,
   vector,

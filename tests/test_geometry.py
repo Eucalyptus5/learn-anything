@@ -900,3 +900,59 @@ def test_a_box_caption_on_another_object_is_refused() -> None:
     ]
     moving = ringed(caption=box(980, 290, 90, 30), settled=False, progress=0.5)
     assert codes(scene, [moving]) == []
+
+
+BODIES = """nl = number_line x 0..20
+ax = axes x 0..10 y 0..5
+ramp = plot "x/2" on ax
+a = body block on nl at 4
+b = body ball on ramp at 2
+c = body on ax at "(6, 3)"
+step 1: draw nl; draw ax; draw ramp
+step 2: pop a; pop b; pop c
+"""
+SLOPE = (2 / math.sqrt(5), -1 / math.sqrt(5))
+CENTRES = {
+    "a": (300.0, 780.0),
+    "b": (400 + 20 * SLOPE[1], 600 - 20 * SLOPE[0]),
+    "c": (800.0, 400.0),
+}
+
+
+def rested(**moved: Point) -> LayoutReport:
+    centres = CENTRES | moved
+    frames = {
+        "nl": AxesFrame(origin=(100, 800), scale=(50, 50)),
+        "ax": AxesFrame(origin=(200, 700), scale=(100, 100)),
+    }
+    shown = {
+        "nl": ("number_line", "stage", box(100, 780, 1000, 40)),
+        "ax": ("axes", "stage", box(200, 200, 1000, 500)),
+        "ramp": ("plot", "stage", box(200, 200, 1000, 500)),
+        **{
+            name: ("body", "stage", box(x - 20, y - 20, 40, 40)) for name, (x, y) in centres.items()
+        },
+    }
+    ramp = [(200 + 100 * x, 700 - 50 * x) for x in range(11)]
+    positions = Positions(axes=frames, points=centres, segments={}, curves={"ramp": ramp})
+    return report(2, shown, positions=positions, dials={})
+
+
+def test_a_body_drawn_on_what_it_rests_on_passes() -> None:
+    scene = scene_of(BODIES, DRAFTS)
+    assert codes(scene, [rested()]) == []
+
+
+def test_a_body_that_floats_off_or_slides_along_its_host_is_refused() -> None:
+    scene = scene_of(BODIES, DRAFTS)
+    [floating] = geometry_problems(scene, [rested(a=(300.0, 770.0))])
+    assert (floating.code, floating.line) == ("geometry", 4)
+    assert floating.message == (
+        "a is drawn at (300.0, 770.0) at step 2, progress 1.00, but resting on nl puts its "
+        "centre at (300.0, 780.0), x 4.000"
+    )
+    dot = (400.0, 600.0)
+    [sunk] = geometry_problems(scene, [rested(b=dot)])
+    assert sunk.message.startswith("b is drawn at (400.0, 600.0) at step 2, progress 1.00, but")
+    [moved] = geometry_problems(scene, [rested(c=(810.0, 400.0))])
+    assert moved.message.endswith("resting on ax puts its centre at (800.0, 400.0), x 6.000")

@@ -2,6 +2,7 @@ import { caption, flowHang, flowRoom } from "./systems.mjs";
 
 export const PREFERRED_SIDE = {
   point: "right",
+  body: "above",
   tangent: "above",
   plot: "above",
   axes: "below",
@@ -32,6 +33,7 @@ const AT_TIP = new Set(["vector", "projection"]);
 const AWAY = { right: [1, 0], left: [-1, 0], above: [0, -1], below: [0, 1], title: [0, -1] };
 const ATTACH = {
   point: "on",
+  body: "on",
   tangent: "of",
   plot: "on",
   label: "on",
