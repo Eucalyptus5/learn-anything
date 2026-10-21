@@ -1257,3 +1257,37 @@ test("an arrow out of column one ends clear of column two", () => {
     }
   }
 });
+
+function widths(objects, w) {
+  const measure = (object) => ({ w: w[object.name], h: 60, texts: [34] });
+  const scene = { board: "full", objects };
+  const layout = layoutScene({ scene, values: {}, live: {}, theme: THEME, measure });
+  const [stage] = layout.regions;
+  return { ...boxes(layout), middle: stage.box.x + stage.box.w / 2 };
+}
+
+test("stacked equations share one left edge", () => {
+  const run = widths(
+    [
+      placing("start", "math"),
+      placing("step", "math", { below: ref("start") }),
+      placing("result", "math", { below: ref("step") }),
+    ],
+    { start: 200, step: 420, result: 300 },
+  );
+  assert.equal(run.step.x, run.start.x);
+  assert.equal(run.result.x, run.start.x);
+  close(run.start.x + 420 / 2, run.middle, 0.5);
+
+  const mixed = widths(
+    [
+      placing("start", "math"),
+      placing("words", "prose", { below: ref("start") }),
+      placing("result", "math", { below: ref("words") }),
+    ],
+    { start: 200, words: 500, result: 300 },
+  );
+  for (const name of ["start", "words", "result"]) {
+    close(mixed[name].x + mixed[name].w / 2, mixed.middle, 0.5);
+  }
+});

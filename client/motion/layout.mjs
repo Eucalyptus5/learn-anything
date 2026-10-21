@@ -356,6 +356,36 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       return { x: area.x + inset, w: Math.max(...widths) };
     }
 
+    // Equations laid below one another in one column, none in a beside row, are one run: it is
+    // centred by its widest line and every line starts at its left edge, so a derivation aligns.
+    const lone = (object) =>
+      object.kind === "math" &&
+      sizes.has(object.name) &&
+      named(object, "beside") === null &&
+      !objects.some((each) => named(each, "beside") === object.name && sizes.has(each.name));
+    const linked = (above, next) =>
+      lone(above) &&
+      lone(next) &&
+      above.region === next.region &&
+      columnOf(above) === columnOf(next);
+    function runOf(object) {
+      let first = object;
+      for (;;) {
+        const above = byName.get(named(first, "below"));
+        if (above === undefined || !linked(above, first)) break;
+        first = above;
+      }
+      const run = [first];
+      for (;;) {
+        const last = run.at(-1);
+        const next = objects.find(
+          (each) => named(each, "below") === last.name && linked(last, each),
+        );
+        if (next === undefined) return run.includes(object) ? run : [object];
+        run.push(next);
+      }
+    }
+
     // A row of members laid beside one another is centred as a whole on its column, so a narrow
     // member sits on the column's middle rather than its left edge.
     function rowWidth(lead) {
@@ -380,7 +410,8 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       const span = spanOf(object, area);
       const own = roomOf(object.name);
       const top = rowTops.get(object.name) ?? own.top;
-      let x = span.x + (span.w - rowWidth(object.name)) / 2;
+      const width = Math.max(...runOf(object).map((each) => rowWidth(each.name)));
+      let x = span.x + (span.w - width) / 2;
       let y = area.y + inset + top;
       if (floors.has(floor)) y = floors.get(floor) + gap + lift(object.name) + top;
       if (beside !== undefined) {
