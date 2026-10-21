@@ -147,7 +147,9 @@ test("relations place an object one spacing step from its reference", () => {
   assert.equal(q.y, g.y);
   const lowest = Math.max(...[ax, g, q].map((box) => box.y + box.h));
   close(eq.y, lowest + GAP * scale, ROUNDED);
-  assert.equal(eq.x, ax.x);
+  const row = spanned(g, q);
+  close(row.x + row.w / 2, ax.x + ax.w / 2, ROUNDED);
+  close(eq.x + eq.w / 2, ax.x + ax.w / 2, ROUNDED);
   close(report.smallest_text, 24 * scale, ROUNDED);
   assert.equal(report.failed, null);
 });
@@ -296,7 +298,7 @@ test("attached objects take their subject's box and flows join their containers"
   for (const name of ["f", "p", "tag"]) assert.deepEqual(placed[name], placed.ax);
   assert.equal(laid.regions[0].count, 6);
   const { jar, pot, fill, pour } = placed;
-  assert.equal(jar.x, placed.ax.x + REACH);
+  close((jar.x - REACH + pot.x + pot.w) / 2, placed.ax.x + placed.ax.w / 2, 1e-9);
   assert.equal(jar.y, placed.ax.y + placed.ax.h + GAP);
   const head = THEME.spacing[1];
   assert.deepEqual(fill, { x: jar.x - REACH, y: jar.y + jar.h / 2 - head / 2, w: REACH, h: head });
@@ -585,7 +587,7 @@ test("an object placed below a captioned block starts below its caption", () => 
     placing("m", "math", { below: ref("q") }),
   ]);
   assert.equal(m.y, q.y + q.h + RESERVE + GAP);
-  assert.equal(m.x, q.x);
+  close(m.x + m.w / 2, q.x + q.w / 2, 1e-9);
 });
 
 test("a label block on a block reserves its height", () => {
@@ -910,8 +912,57 @@ test("a member below a short lead ignores a taller captioned member beside it", 
   assert.deepEqual(boxes(layout), {
     a,
     q: { x: a.x + a.w + GAP, y: a.y, w: SIZES.queue.w, h: SIZES.queue.h },
-    m: { x: a.x, y: a.y + a.h + GAP, w: SIZES.math.w, h: SIZES.math.h },
+    m: {
+      x: a.x + (a.w + GAP + SIZES.queue.w - SIZES.math.w) / 2,
+      y: a.y + a.h + GAP,
+      w: SIZES.math.w,
+      h: SIZES.math.h,
+    },
   });
+});
+
+function sized(objects, sizes) {
+  const scene = { board: "full", objects };
+  const measure = fixedMeasure(sizes);
+  return boxes(layoutScene({ scene, values: {}, live: {}, theme: THEME, measure }));
+}
+
+test("a narrow member sits on its column's middle", () => {
+  const { ax, eq } = sized([placing("ax", "axes"), placing("eq", "math", { below: ref("ax") })], {
+    axes: { w: 900, h: 200, texts: [24] },
+    math: { w: 200, h: 60, texts: [34] },
+  });
+  close(eq.x + eq.w / 2, ax.x + ax.w / 2, 1);
+  assert.ok(eq.x > ax.x + 1, JSON.stringify([ax, eq]));
+});
+
+test("a row beside one another is centred as a whole", () => {
+  const { ax, q, eq } = sized(
+    [
+      placing("ax", "axes"),
+      placing("q", "queue", { below: ref("ax") }),
+      placing("eq", "math", { beside: ref("q") }),
+    ],
+    {
+      axes: { w: 900, h: 200, texts: [24] },
+      queue: { w: 200, h: 100, texts: [30] },
+      math: { w: 240, h: 100, texts: [34] },
+    },
+  );
+  const row = spanned(q, eq);
+  close(row.x + row.w / 2, ax.x + ax.w / 2, 1);
+  close(eq.x, q.x + q.w + GAP, ROUNDED);
+});
+
+test("a member beside a taller one sits level with its middle", () => {
+  const sizes = {
+    queue: { w: 200, h: 260, texts: [30] },
+    math: { w: 240, h: 60, texts: [34] },
+  };
+  const short = sized([placing("q", "queue"), placing("eq", "math", { beside: ref("q") })], sizes);
+  close(short.eq.y + short.eq.h / 2, short.q.y + short.q.h / 2, 1);
+  const tall = sized([placing("eq", "math"), placing("q", "queue", { beside: ref("eq") })], sizes);
+  assert.equal(tall.q.y, tall.eq.y);
 });
 
 test("a live drawing looks first in its own region and keeps out of a reach on compare", () => {
@@ -1011,7 +1062,7 @@ test("a stack that uses the width stays one column", () => {
     placing("eq", "math", { below: ref("ax") }),
   ];
   const { ax, eq } = stacked(objects);
-  assert.equal(eq.x, ax.x);
+  close(eq.x + eq.w / 2, ax.x + ax.w / 2, 1e-9);
   close(eq.y, ax.y + ax.h + GAP, 1e-9);
 });
 

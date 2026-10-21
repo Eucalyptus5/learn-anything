@@ -352,7 +352,7 @@ test("a graph's caption is a title centred over its nodes", () => {
   }
 });
 
-test("a title wider than its nodes moves only as far as its region's edge forces", () => {
+test("a title wider than its nodes sits centred over them once the scene is centred", () => {
   const { clock, runtime } = mount(structuredClone(ROAD.scene));
   const report = settled(runtime, clock, 1);
   const [title] = report.labels;
@@ -360,11 +360,11 @@ test("a title wider than its nodes moves only as far as its region's edge forces
   const graph = report.objects.find((object) => object.name === "g");
   const region = report.regions.find((each) => each.name === graph.region).box;
   const middle = centreX(spanning(Object.values(nodes(report))));
-  const centred = middle - title.box.w / 2;
   const off = JSON.stringify([title.box, middle, region]);
-  assert.ok(centred < region.x, off);
+  assert.ok(title.box.w > spanning(Object.values(nodes(report))).w, off);
+  assert.ok(Math.abs(centreX(title.box) - middle) <= CENTRED, off);
+  assert.ok(Math.abs(centreX(title.box) - centreX(region)) <= 0.05 * 1600, off);
   assert.ok(inside(title.box, region), off);
-  assert.ok(Math.abs(title.box.x - region.x) <= 1e-6, off);
   assert.equal(title.leader, false);
   assert.equal(title.moved, 0);
 });

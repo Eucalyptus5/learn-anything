@@ -5,8 +5,9 @@ import { readFileSync } from "node:fs";
 import { frameLayout, frameRegion, SCALE_MAX } from "../../client/motion/camera.mjs";
 import { easer } from "../../client/motion/ease.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
-import { layoutScene } from "../../client/motion/layout.mjs";
+import { layoutScene, placeDrawings } from "../../client/motion/layout.mjs";
 import { swell } from "../../client/motion/motions.mjs";
+import { radius } from "../../client/motion/primitives.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
 import {
@@ -384,28 +385,15 @@ test("a rowed side board centres its groups and leaves no empty middle", () => {
   const below = { over: 0, below: 36 };
   const members = [
     { name: "a", region: "stage", box: { x: 80, y: 200, w: 180, h: 130 }, caption: below },
-    { name: "m", region: "stage", box: { x: 80, y: 400, w: 124, h: 86 }, caption: below },
+    { name: "m", region: "stage", box: { x: 108, y: 400, w: 124, h: 86 }, caption: below },
     { name: "eq", region: "side", box: { x: 1140, y: 430, w: 336, h: 42 } },
   ];
   const row = framing(members, {}, "side");
-  const { framed, between } = gaps(row, ["a", "m"], ["eq"]);
-  for (const gap of between) assert.ok(gap <= 2 * PAD + ROUNDED, JSON.stringify(framed));
+  const { framed, between } = gaps(row, ["a"], ["eq"]);
+  close(between[0], 2 * PAD, ROUNDED);
   const { a, m, eq } = framed;
-  close((Math.min(a.x, m.x) + eq.x + eq.w) / 2, MIDDLE, 1);
-});
-
-test("each band of a rowed region slides to the boundary", () => {
-  const members = [
-    { name: "a", region: "stage", box: { x: 80, y: 100, w: 120, h: 120 } },
-    { name: "line", region: "stage", box: { x: 80, y: 260, w: 700, h: 50 } },
-    { name: "dot", region: "stage", box: { x: 80, y: 260, w: 700, h: 50 } },
-    { name: "eq", region: "side", box: { x: 1140, y: 200, w: 300, h: 40 } },
-  ];
-  const { framed, between } = gaps(framing(members, {}, "side"), ["a", "line"], ["eq"]);
-  const { a, line, dot } = framed;
-  close(a.x + a.w, line.x + line.w, ROUNDED);
-  assert.deepEqual(dot, line);
-  for (const gap of between) close(gap, 2 * PAD, ROUNDED);
+  close(m.x + m.w / 2, a.x + a.w / 2, ROUNDED);
+  close((a.x + eq.x + eq.w) / 2, MIDDLE, 1);
 });
 
 test("a rowed region with an aligned member keeps its arrangement", () => {
@@ -427,6 +415,74 @@ test("a rowed region with an aligned member keeps its arrangement", () => {
   const row = frameLayout({ layout, values: {}, theme: THEME, objects, board: "side" });
   const { a, line } = boxes(row);
   close(a.x, line.x, ROUNDED);
+});
+
+function union(boxes) {
+  const left = Math.min(...boxes.map((box) => box.x));
+  const top = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.w));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.h));
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+const WHOLE = union([BOARD.stage, BOARD.side]);
+
+function boarded(members, settings = {}) {
+  const layout = {
+    regions: Object.entries(BOARD).map(([name, box]) => ({ name, box })),
+    objects: members,
+    texts: [],
+  };
+  const objects = members.map(({ name, region }) => ({
+    name,
+    region,
+    settings: settings[name] ?? {},
+  }));
+  return frameLayout({ layout, values: {}, theme: THEME, objects, board: "side" });
+}
+
+const DOCKING = [
+  { name: "n1", region: "stage", box: { x: 100, y: 100, w: 150, h: 100 } },
+  { name: "n2", region: "stage", box: { x: 100, y: 240, w: 150, h: 100 } },
+  { name: "wide", region: "stage", box: { x: 100, y: 380, w: 600, h: 120 } },
+  { name: "s", region: "side", box: { x: 1100, y: 100, w: 200, h: 80 } },
+];
+
+test("a side group docks beside the stage's narrower bands", () => {
+  const docked = boarded(DOCKING);
+  const { n1, n2, wide, s } = boxes(docked);
+  assert.ok(s.x >= wide.x && s.x + s.w <= wide.x + wide.w, JSON.stringify([wide, s]));
+  const run = union([n1, n2]);
+  const both = union([run, s]);
+  close(both.x + both.w / 2, wide.x + wide.w / 2, 1);
+  close(s.y + s.h / 2, run.y + run.h / 2, 1);
+  assert.equal(docked.scales.stage, docked.scales.side);
+  const [stage, side] = docked.regions.map((region) => region.box);
+  assert.deepEqual(stage, WHOLE);
+  assert.ok(inside(s, side), JSON.stringify([s, side]));
+});
+
+test("a side group no band has room for stays in the row", () => {
+  const row = boarded([DOCKING[2], DOCKING[3]]);
+  const { wide, s } = boxes(row);
+  const [stage, side] = row.regions.map((region) => region.box);
+  assert.equal(stage.x + stage.w, side.x);
+  assert.ok(inside(wide, stage) && inside(s, side), JSON.stringify([wide, s, stage, side]));
+  close(s.x - (wide.x + wide.w), 2 * PAD, ROUNDED);
+  close((wide.x + s.x + s.w) / 2, MIDDLE, ROUNDED);
+  close(row.scales.stage, (WHOLE.w - 4 * PAD) / 800);
+  assert.equal(row.scales.side, row.scales.stage);
+});
+
+test("a stage member with align keeps the board in the row", () => {
+  const align = { align: { kind: "ref", name: "left" } };
+  const row = boarded(DOCKING, { n1: align });
+  const { n1, n2, wide, s } = boxes(row);
+  close(n1.x, wide.x, ROUNDED);
+  close(n2.x, wide.x, ROUNDED);
+  const [stage, side] = row.regions.map((region) => region.box);
+  assert.equal(stage.x + stage.w, side.x);
+  close(s.x - (wide.x + wide.w), 2 * PAD, ROUNDED);
 });
 
 test("a scene that moves a zoom dial frames each region alone", () => {
@@ -568,4 +624,146 @@ test("a pulsed compare math is framed with room for its swell", () => {
     h: box.h * peak,
   };
   assert.ok(past(swollen, COMPARE.right) <= THEME.geometry.tolerance, JSON.stringify(swollen));
+});
+
+const CONTOUR = read("./fixtures/scenes/contour_plot.json");
+const MIDDLE_OFF = 0.05;
+
+function inkOf(records) {
+  const points = [...records.values()].flatMap((record) => {
+    if (record.opacity <= 0) return [];
+    if (record.kind === "stroke") return record.progress > 0 ? record.points : [];
+    if (record.kind === "fill") return record.points;
+    if (record.kind === "dot") {
+      const r = radius(record.size, THEME);
+      return [record.at.map((v) => v - r), record.at.map((v) => v + r)];
+    }
+    if (record.kind !== "glyph") return [];
+    const numbers = record.d.match(/-?\d*\.?\d+(?:e-?\d+)?/g).map(Number);
+    const outline = [];
+    for (let n = 0; n + 1 < numbers.length; n += 2) {
+      const [x, y] = [numbers[n], numbers[n + 1]];
+      outline.push([record.x + record.scale * x, record.y + record.scale * y]);
+    }
+    return outline;
+  });
+  return union(points.map(([x, y]) => ({ x, y, w: 0, h: 0 })));
+}
+
+function offMiddle(records, regions) {
+  const ink = inkOf(records);
+  const frame = union(regions.map((region) => region.box));
+  const dx = frame.x + frame.w / 2 - (ink.x + ink.w / 2);
+  const dy = frame.y + frame.h / 2 - (ink.y + ink.h / 2);
+  return Math.max(Math.abs(dx) / 1600, Math.abs(dy) / 900);
+}
+
+test("a scene whose drawn ink sits off the middle is moved until it is centred", () => {
+  const surface = recordingSurface();
+  const clock = manualClock(FRAME);
+  const runtime = createRuntime({
+    surface,
+    clock,
+    typeset: TYPESET,
+    theme: THEME,
+    labels: createLabelSolver({ theme: THEME }),
+    libs: { d3: classic("d3.min.js", "d3"), dagre: classic("dagre.min.js", "dagre") },
+  });
+  const loaded = runtime.load({ scene_id: "contour", version: 1, data: CONTOUR.scene });
+  assert.equal(loaded.outcome, "fired", JSON.stringify(loaded));
+  const first = boxes(runtime.show(1).report);
+  const report = runtime.show(CONTOUR.scene.steps.length).report;
+  clock.advance(FRAME);
+  const away = offMiddle(surface.records, report.regions);
+  assert.ok(away <= MIDDLE_OFF, `${away}`);
+  assert.deepEqual(boxes(report).ax, first.ax);
+});
+
+test("a scene near the middle keeps the frame the camera gives it", () => {
+  const sizes = { math: { w: 300, h: 80, texts: [30] }, queue: { w: 200, h: 160, texts: [30] } };
+  const inked = Object.fromEntries(
+    Object.entries(standInBlocks(fixedMeasure(sizes))).map(([kind, block]) => [
+      kind,
+      {
+        ...block,
+        draw: (object, { box }) => ({
+          records: [
+            {
+              id: `${object.name}:ink`,
+              record: {
+                kind: "fill",
+                points: [
+                  [box.x, box.y],
+                  [box.x + box.w, box.y],
+                  [box.x + box.w, box.y + box.h],
+                  [box.x, box.y + box.h],
+                ],
+                role: "accent",
+                opacity: 1,
+              },
+            },
+          ],
+          positions: {},
+          labels: [],
+          dials: {},
+        }),
+      },
+    ]),
+  );
+  const placed = (name, kind, settings = {}) => ({
+    name,
+    kind,
+    region: "stage",
+    props: [`${name}.drawn`, `${name}.opacity`],
+    settings: { value: { kind: "tex", tree: { kind: "row", items: [] } }, ...settings },
+  });
+  const dial = (name, value) => ({ name, owner: name.split(".")[0], value, low: 0, high: 1 });
+  const objects = [
+    placed("eq", "math"),
+    placed("q", "queue", { below: { kind: "ref", name: "eq", index: null } }),
+  ];
+  const scene = {
+    board: "full",
+    regions: ["stage"],
+    objects,
+    dials: ["eq", "q"].flatMap((name) => [dial(`${name}.drawn`, 1), dial(`${name}.opacity`, 1)]),
+    steps: [],
+  };
+  const surface = recordingSurface();
+  const clock = manualClock(FRAME);
+  const runtime = createRuntime({
+    surface,
+    clock,
+    typeset: fixedTypeset(),
+    theme: THEME,
+    blocks: inked,
+    labels: createLabelSolver({ theme: THEME }),
+  });
+  assert.equal(runtime.load({ scene_id: "near", version: 1, data: scene }).outcome, "fired");
+  const report = runtime.show(0).report;
+  clock.advance(FRAME);
+  assert.ok(surface.records.size > 0);
+  assert.ok(offMiddle(surface.records, report.regions) <= MIDDLE_OFF);
+  const layout = layoutScene({
+    scene,
+    values: {},
+    live: {},
+    theme: THEME,
+    measure: fixedMeasure(sizes),
+    extent: () => null,
+  });
+  const framed = frameLayout({
+    layout,
+    values: {},
+    theme: THEME,
+    objects,
+    board: "full",
+    zooming: false,
+  });
+  const given = boxes(placeDrawings(framed, THEME));
+  const laid = boxes(report);
+  assert.deepEqual(Object.keys(laid), Object.keys(given));
+  for (const [name, box] of Object.entries(given)) {
+    for (const side of ["x", "y", "w", "h"]) close(laid[name][side], box[side], ROUNDED);
+  }
 });

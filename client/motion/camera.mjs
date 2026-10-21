@@ -139,56 +139,85 @@ function row(regions, members, pad) {
   ]);
 }
 
-// Each half of a row faces the other, so each band of its content, the members whose heights with
-// their captions overlap, slides until its reach meets the content's edge facing the other half;
-// bands share no height, so none crosses another. A half holding an aligned member keeps the
-// arrangement it asked for.
-function faced(layout, objects) {
-  const [left] = [...layout.regions].sort((a, b) => a.box.x - b.box.x);
-  const steady = new Set(
-    objects
-      .filter((object) => named(object, "align") !== null)
-      .map((object) => object.region),
+// A side group that fits beside a run of the stage's narrower bands docks there: the run moves over
+// so the two sit centred together on the stage group's middle, and the board is framed as one
+// block, so the side group fills the room those bands leave rather than standing past the widest
+// one. The run kept is the tallest that holds the side group's height. A flow between members
+// would cross the move, and an aligned stage member asked for its place, so either leaves the board
+// to the row.
+function dock(layout, objects, pad) {
+  if (layout.objects.some((object) => object.kind === "flow")) return null;
+  const [left, right] = [...layout.regions].sort((a, b) => a.box.x - b.box.x);
+  const stage = layout.objects.filter((object) => object.region === left.name);
+  const side = layout.objects.filter((object) => object.region === right.name);
+  const aligned = new Set(
+    objects.filter((object) => named(object, "align") !== null).map((object) => object.name),
   );
-  const shifts = new Map();
-  for (const { name } of layout.regions) {
-    if (steady.has(name)) continue;
-    const own = layout.objects
-      .filter((object) => object.region === name)
-      .map((object) => ({
-        name: object.name,
-        room: captioned(object),
-        box: reached(object.box, object.reach),
-      }))
-      .sort((a, b) => a.room.y - b.room.y);
-    const bands = [];
-    for (const each of own) {
-      const last = bands.at(-1);
-      if (last !== undefined && each.room.y < last.bottom) {
-        last.members.push(each);
-        last.bottom = Math.max(last.bottom, each.room.y + each.room.h);
-      } else {
-        bands.push({ members: [each], bottom: each.room.y + each.room.h });
-      }
-    }
-    const content = union(own.map((each) => each.box));
-    for (const { members } of bands) {
-      const band = union(members.map((each) => each.box));
-      const shift =
-        name === left.name ? content.x + content.w - (band.x + band.w) : content.x - band.x;
-      for (const each of members) shifts.set(each.name, shift);
+  if (stage.some((object) => aligned.has(object.name))) return null;
+  const s = union(stage.map(captioned));
+  const d = union(side.map(captioned));
+  const bands = [];
+  for (const object of [...stage].sort((a, b) => captioned(a).y - captioned(b).y)) {
+    const room = captioned(object);
+    const last = bands.at(-1);
+    if (last !== undefined && room.y < last.box.y + last.box.h) {
+      last.names.add(object.name);
+      last.box = union([last.box, room]);
+    } else {
+      bands.push({ names: new Set([object.name]), box: room });
     }
   }
-  return layout.objects.map((object) =>
-    shifts.has(object.name)
-      ? { ...object, box: { ...object.box, x: object.box.x + shifts.get(object.name) } }
-      : object,
-  );
+  const across = 2 * pad;
+  let best = null;
+  for (let i = 0; i < bands.length; i += 1) {
+    for (let j = i; j < bands.length; j += 1) {
+      const run = union(bands.slice(i, j + 1).map(({ box }) => box));
+      if (run.w + across + d.w > s.w) break;
+      if (run.h >= d.h && (best === null || run.h > best.run.h)) {
+        best = { run, names: new Set(bands.slice(i, j + 1).flatMap(({ names }) => [...names])) };
+      }
+    }
+  }
+  if (best === null) return null;
+  const { run, names } = best;
+  const start = s.x + (s.w - run.w - across - d.w) / 2;
+  const moves = new Map([
+    ...[...names].map((name) => [name, { x: start - run.x, y: 0 }]),
+    ...side.map(({ name }) => [
+      name,
+      { x: start + run.w + across - d.x, y: run.y + (run.h - d.h) / 2 - d.y },
+    ]),
+  ]);
+  const moved = layout.objects.map((object) => {
+    const by = moves.get(object.name);
+    if (by === undefined) return object;
+    return { ...object, box: { ...object.box, x: object.box.x + by.x, y: object.box.y + by.y } };
+  });
+  const full = union([left.box, right.box]);
+  const scale = Math.min(SCALE_MAX, full.w / (s.w + 2 * pad), full.h / (s.h + 2 * pad));
+  const frame = {
+    scale,
+    x: full.x + full.w / 2 - (s.x + s.w / 2) * scale,
+    y: full.y + full.h / 2 - (s.y + s.h / 2) * scale,
+  };
+  const docked = union(moved.filter(({ region }) => region === right.name).map(captioned));
+  const x0 = Math.max(full.x, docked.x * scale + frame.x - pad);
+  const y0 = Math.max(full.y, docked.y * scale + frame.y - pad);
+  const x1 = Math.min(full.x + full.w, (docked.x + docked.w) * scale + frame.x + pad);
+  const y1 = Math.min(full.y + full.h, (docked.y + docked.h) * scale + frame.y + pad);
+  return {
+    objects: moved,
+    frame,
+    boxes: new Map([
+      [left.name, full],
+      [right.name, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }],
+    ]),
+  };
 }
 
 // Every prepared member counts, seen or not, so the frame holds still as members appear, and counts
 // with its reach, so what a step draws past a member's box stays inside the region. A side board
-// whose regions both hold members is framed as one row unless a zoom moves one region's frame.
+// whose regions both hold members is docked or framed as one row unless a zoom moves a frame.
 export function frameLayout({ layout, values, theme, objects, board, zooming }) {
   const pad = theme.spacing[3];
   const anchored = new Map(objects.map((object) => [object.name, anchors(object)]));
@@ -201,11 +230,13 @@ export function frameLayout({ layout, values, theme, objects, board, zooming }) 
     !zooming &&
     layout.regions.length === 2 &&
     [...held(layout.objects).values()].every((each) => each.length > 0);
-  const laid = rowed ? faced(layout, objects) : layout.objects;
+  const docked = rowed ? dock(layout, objects, pad) : null;
+  const laid = docked?.objects ?? layout.objects;
   const members = held(laid);
-  const lined = rowed ? row(layout.regions, members, pad) : null;
+  const lined = rowed && docked === null ? row(layout.regions, members, pad) : null;
   const frames = new Map(
     layout.regions.map(({ name, box }) => {
+      if (docked !== null) return [name, docked.frame];
       if (lined !== null) return [name, lined.get(name).frame];
       const own = members.get(name);
       const zooms = own
@@ -225,9 +256,10 @@ export function frameLayout({ layout, values, theme, objects, board, zooming }) 
   }));
   return {
     ...layout,
-    regions: layout.regions.map((region) =>
-      lined === null ? region : { ...region, box: lined.get(region.name).box },
-    ),
+    regions: layout.regions.map((region) => {
+      if (docked !== null) return { ...region, box: docked.boxes.get(region.name) };
+      return lined === null ? region : { ...region, box: lined.get(region.name).box };
+    }),
     texts,
     scales: Object.fromEntries([...frames].map(([name, frame]) => [name, frame.scale])),
     ...legibility(texts, theme),

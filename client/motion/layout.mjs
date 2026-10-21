@@ -356,6 +356,21 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       return { x: area.x + inset, w: Math.max(...widths) };
     }
 
+    // A row of members laid beside one another is centred as a whole on its column, so a narrow
+    // member sits on the column's middle rather than its left edge.
+    function rowWidth(lead) {
+      let width = sizes.get(lead).w + (inflows.get(lead) ?? 0);
+      let last = lead;
+      for (;;) {
+        const next = objects.find((each) => named(each, "beside") === last && sizes.has(each.name));
+        if (next === undefined) return width;
+        const room = roomOf(last).right + gap + roomOf(next.name).left;
+        width += Math.max(apart(last, next.name), room) + (inflows.get(next.name) ?? 0);
+        width += sizes.get(next.name).w;
+        last = next.name;
+      }
+    }
+
     function flowed(object, size, area) {
       const column = columnOf(object);
       const floor = `${object.region}#${column}`;
@@ -365,13 +380,13 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       const span = spanOf(object, area);
       const own = roomOf(object.name);
       const top = rowTops.get(object.name) ?? own.top;
-      let x = span.x;
+      let x = span.x + (span.w - rowWidth(object.name)) / 2;
       let y = area.y + inset + top;
       if (floors.has(floor)) y = floors.get(floor) + gap + lift(object.name) + top;
       if (beside !== undefined) {
         const left = named(object, "beside");
         x = right(beside) + Math.max(apart(left, object.name), roomOf(left).right + gap + own.left);
-        y = beside.y;
+        y = beside.y + Math.max(0, (beside.h - size.h) / 2);
       } else if (below !== undefined) {
         const above = named(object, "below");
         const lead = leads.get(above);
@@ -384,7 +399,6 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
         const lows = row.map(
           ({ name }) => bottom(boxes.get(name)) + (reserves.get(name) ?? 0) + roomOf(name).bottom,
         );
-        x = below.x;
         y = Math.max(...lows) + gap + lift(object.name) + top;
       }
       const align = beside === undefined ? named(object, "align") : null;

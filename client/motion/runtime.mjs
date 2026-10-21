@@ -8,16 +8,27 @@ import { canonical, createGlyphCache } from "./glyphs.mjs";
 import { labelInputs, mixLabels, readings, rendered, subjects } from "./labels.mjs";
 import { attached, layoutScene, mixLayout, placeDrawings } from "./layout.mjs";
 import { fitDuration, morphScene, scaled, swell, swellReach } from "./motions.mjs";
+import { radius } from "./primitives.mjs";
 import { layoutReport } from "./report.mjs";
-import { createBook } from "./state.mjs";
+import { createBook, snapshot } from "./state.mjs";
 import { SurfaceFailure } from "./surface.mjs";
 
 const BLANK = { board: "full", objects: [] };
 const EM = 1000;
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
+const STAGE = { w: 1600, h: 900 };
+const OFF_CENTRE = 0.05;
 
 function plain(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function union(boxes) {
+  const left = Math.min(...boxes.map((box) => box.x));
+  const top = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.w));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.h));
+  return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
 function key(sceneId, version) {
@@ -51,6 +62,7 @@ export function createRuntime({
   let held = new Set();
   const listeners = [];
   const solutions = new Map();
+  const shifts = new Map();
   let least = 1;
   let weight = 1;
   let running = 0;
@@ -294,7 +306,7 @@ export function createRuntime({
     };
   }
 
-  function laidOut(scene, values, live) {
+  function framedAt(scene, values, live, shift) {
     const data = scene === null ? BLANK : scene.data;
     const dials = lists(values, scene);
     const arranged = layoutScene({
@@ -314,8 +326,103 @@ export function createRuntime({
       board: data.board,
       zooming: moves.some(({ dial }) => dial.endsWith(".zoom")),
     });
-    const layout = placeDrawings(framed, theme);
-    if (layout.unplaced !== null) return { failed: layout.unplaced, reason: "layout" };
+    return placeDrawings(moved(framed, shift), theme);
+  }
+
+  function moved(layout, { x, y }) {
+    if (x === 0 && y === 0) return layout;
+    const [left, right] = [...layout.regions].sort((a, b) => a.box.x - b.box.x);
+    const regions =
+      right === undefined
+        ? layout.regions
+        : layout.regions.map((region) =>
+            region === left
+              ? { ...region, box: { ...region.box, w: region.box.w + x } }
+              : { ...region, box: { ...region.box, x: region.box.x + x, w: region.box.w - x } },
+          );
+    return {
+      ...layout,
+      regions,
+      objects: layout.objects.map((object) => ({
+        ...object,
+        box: { ...object.box, x: object.box.x + x, y: object.box.y + y },
+      })),
+    };
+  }
+
+  function inked(record) {
+    if (record.opacity <= 0) return [];
+    if (record.kind === "stroke" && record.progress > 0) return record.points;
+    if (record.kind === "fill") return record.points;
+    if (record.kind === "glyph") {
+      const numbers = record.d.match(/-?\d*\.?\d+(?:e-?\d+)?/g)?.map(Number) ?? [];
+      const points = [];
+      for (let i = 0; i + 1 < numbers.length; i += 2) {
+        const [x, y] = [numbers[i], numbers[i + 1]];
+        points.push([record.x + record.scale * x, record.y + record.scale * y]);
+      }
+      return points;
+    }
+    if (record.kind !== "dot") return [];
+    const r = radius(record.size, theme);
+    const [x, y] = record.at;
+    return [
+      [x - r, y - r],
+      [x + r, y + r],
+    ];
+  }
+
+  // Labels and notes the solver places past the boxes the camera frames can leave what a scene
+  // draws off the frame's middle, so a scene whose ink sits more than a twentieth of the frame away
+  // is moved until it is centred. The shift is read once per scene from its last step, so the frame
+  // holds still from step to step and a live addition never moves it. Labels are solved again at
+  // each shift tried and may land elsewhere, so the shift kept is the one leaving ink nearest the
+  // middle.
+  function centring(scene) {
+    const none = { x: 0, y: 0 };
+    if (scene === null) return none;
+    const id = key(scene.compiled.scene_id, scene.compiled.version);
+    if (!shifts.has(id)) shifts.set(id, centred(scene) ?? none);
+    return shifts.get(id);
+  }
+
+  function offset(scene, values, shift) {
+    const layout = framedAt(scene, values, {}, shift);
+    if (layout.unplaced !== null) return null;
+    // Solved apart from the cache, which keys a solution by its endpoint and not by the frame.
+    const fresh = ({ items, obstacles, lines }) =>
+      items.length === 0 ? [] : labels.solve(items, obstacles, lines);
+    const last = composed(scene, values, {}, layout, lettering(scene, values, {}, layout, fresh));
+    if (last.reason === "runtime") return null;
+    const points = last.records.flatMap(({ record }) => inked(record));
+    if (points.length === 0) return null;
+    const frame = union(layout.regions.map(({ box }) => box));
+    const ink = union(points.map(([x, y]) => ({ x, y, w: 0, h: 0 })));
+    return {
+      x: frame.x + frame.w / 2 - (ink.x + ink.w / 2),
+      y: frame.y + frame.h / 2 - (ink.y + ink.h / 2),
+    };
+  }
+
+  function centred(scene) {
+    if (scene.compiled.steps.flat().some(({ dial }) => dial.endsWith(".zoom"))) return null;
+    const values = Object.fromEntries(snapshot(scene.compiled, scene.compiled.steps.length));
+    const away = ({ x, y }) => Math.max(Math.abs(x) / STAGE.w, Math.abs(y) / STAGE.h);
+    let shift = { x: 0, y: 0 };
+    let off = offset(scene, values, shift);
+    if (off === null || away(off) <= OFF_CENTRE) return null;
+    let best = { shift, off };
+    for (let pass = 0; pass < 2; pass += 1) {
+      shift = { x: shift.x + off.x, y: shift.y + off.y };
+      off = offset(scene, values, shift);
+      if (off === null) break;
+      if (away(off) < away(best.off)) best = { shift, off };
+    }
+    return best.shift;
+  }
+
+  function lettering(scene, values, live, layout, solve) {
+    const data = scene === null ? BLANK : scene.data;
     const pad = theme.spacing[3];
     const fits = new Map(
       layout.regions.map(({ name, box }) => [
@@ -323,11 +430,8 @@ export function createRuntime({
         { zoom: Math.max(layout.scales[name], 1), room: box.w - 2 * pad },
       ]),
     );
-    return composed(scene, values, live, layout, (placed, positions, computed) =>
-      solved(
-        scene,
-        values,
-        live,
+    return (placed, positions, computed) =>
+      solve(
         labelInputs({
           scene: data,
           live,
@@ -341,8 +445,14 @@ export function createRuntime({
             return extent(text, zoom, room);
           },
         }),
-      ),
-    );
+      );
+  }
+
+  function laidOut(scene, values, live) {
+    const layout = framedAt(scene, values, live, centring(scene));
+    if (layout.unplaced !== null) return { failed: layout.unplaced, reason: "layout" };
+    const solve = (inputs) => solved(scene, values, live, inputs);
+    return composed(scene, values, live, layout, lettering(scene, values, live, layout, solve));
   }
 
   function rollback(reason) {

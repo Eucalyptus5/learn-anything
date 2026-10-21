@@ -29,7 +29,7 @@ function inRange(dial, value) {
   return value >= (dial.low ?? -Infinity) && value <= (dial.high ?? Infinity);
 }
 
-function snapshot(scene, n) {
+export function snapshot(scene, n) {
   const values = new Map();
   if (scene === null) return values;
   for (const [dial, spec] of Object.entries(scene.dials)) values.set(dial, copy(spec.value));
