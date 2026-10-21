@@ -160,8 +160,9 @@ const axes = {
         sides(nudge).flatMap((side) => levels(nudge).map((level) => [side, level])),
       );
     // Each number lists its spots, its own side first and then the same spots nudged a tick along
-    // its axis; it takes the first that touches no axis line, no other number and no stroke traced
-    // on the axes, and is left out when every spot is taken.
+    // its axis; it takes the first that touches no axis line, clears every other number by a tick
+    // on each side and touches no stroke traced on the axes, and is left out when every spot is
+    // taken.
     const ends = [
       ["xlow", x.low, (w, h) => spots((nudge) => [left + nudge], () => flank(h))],
       ["xhigh", x.high, (w, h) => spots((nudge) => [right - w - nudge], () => flank(h))],
@@ -203,7 +204,14 @@ const axes = {
     ];
     for (const label of placing) {
       const taken = placing.filter((other) => other.box !== null).map((other) => other.box);
-      const free = (box) => ![...lines, ...taken].some((other) => overlaps(box, other));
+      const free = (box) => {
+        const { x: at, y: level, w, h } = box;
+        const grown = { x: at - tick, y: level - tick, w: w + 2 * tick, h: h + 2 * tick };
+        return (
+          !lines.some((line) => overlaps(box, line)) &&
+          !taken.some((other) => overlaps(grown, other))
+        );
+      };
       label.box = label.boxes.find((box) => free(box) && !crossed(box)) ?? null;
     }
     const kept = labels.filter(({ box }) => box !== null);

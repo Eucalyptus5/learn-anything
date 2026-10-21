@@ -841,6 +841,37 @@ test("numerals give way to a projection on their axes", () => {
   }
 });
 
+// The box is where the axes card's first example lays x 0..8 by y -25..2, whose top number 2 and
+// low number 0 both want the corner above the x axis.
+test("axes numbers keep a tick apart", () => {
+  const [tick] = THEME.spacing;
+  const ax = { name: "ax", kind: "axes", settings: { x: span(0, 8), y: span(-25, 2) } };
+  const ctx = {
+    box: { x: 627, y: 104, w: 346, h: 692 },
+    theme: THEME,
+    glyphs: createGlyphCache(TYPESET),
+    objects: new Map([["ax", ax]]),
+    zoom: 1,
+    values: {},
+    env: {},
+    positions: { axes: {} },
+  };
+  const drawn = BLOCKS.axes.draw(ax, ctx);
+  const ids = drawn.records.map(({ id }) => id);
+  const parts = ["xlow", "xhigh", "ylow", "yhigh"].filter((part) => ids.includes(`ax:${part}:0`));
+  assert.ok(parts.includes("yhigh"), JSON.stringify(parts));
+  const numerals = drawn.positions.marks.ax.numerals;
+  assert.equal(numerals.length, parts.length);
+  for (const [n, a] of numerals.entries()) {
+    for (const [m, b] of numerals.slice(n + 1).entries()) {
+      const across = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
+      const down = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
+      const pair = `${parts[n]} and ${parts[n + 1 + m]}`;
+      assert.ok(across >= tick || down >= tick, `${pair}: ${across}, ${down}`);
+    }
+  }
+});
+
 function lineNumbers(x, w) {
   const object = { name: "nl", settings: { x: span(...x) } };
   const box = { x: 0, y: 0, w, h: 200 };
