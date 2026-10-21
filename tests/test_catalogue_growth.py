@@ -2451,6 +2451,131 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "vector_field": Grown(
+        role="block",
+        examples=(
+            'ax = axes x -2..2 y -2..2 label "distance in cm"\nq = point on ax at "(0, 0)" label "+q"\nef = vector_field "(x/(x^2 + y^2)^1.5, y/(x^2 + y^2)^1.5)" on ax by 1 label "E"\nstep 1: draw ax; pop q\nstep 2: draw ef then highlight ef',
+            'ax = axes x 0..12 y 0..12 label "a river, in metres"\nstream = vector_field "(1 - (y - 6)^2/36, 0)" on ax by 1 label "current"\nstep 1: draw ax; draw stream',
+            'ax = axes x 0..4 y 0..4\nw = vector_field "(1, 1)" on ax by 4 label "one arrow"\nstep 1: draw ax; draw w',
+            'ax = axes x 0..4 y 0..4 label "a steady east wind"\nwind = vector_field "(1, 0)" on ax by 1 color accent\nstep 1: draw ax; draw wind then highlight wind',
+            'ax = axes x 0..5 y 0..5 label "water from a spring"\nsrc = vector_field "(x - 2.5, y - 2.5)" on ax by 1 label "outflow"\nstep 1: draw ax; draw src',
+            'ax = axes x -2..2 y -2..2 label "stirred tea"\nk = dial 1 range 0.5..2\nswirl = vector_field "(-k*y, k*x)" on ax by 1\nstep 1: draw ax; draw swirl\nstep 2: turn k to 2',
+            'ax = axes x 0..4 y 0..3\nslope = vector_field "(1, 0.5*x)" on ax by 1.25 color muted\nstep 1: draw ax; draw slope',
+        ),
+        broken=(
+            (
+                'ax = axes x 0..13 y 0..12\nw = vector_field "(1, 0)" on ax by 1\nstep 1: draw ax; draw w',
+                "w's grid puts 13 arrows across ax's x range 0..13; at most 12 a side",
+            ),
+            (
+                'ax = axes x 0..12 y 0..12\nw = vector_field "(1, 0)" on ax by 0.9\nstep 1: draw ax; draw w',
+                "w's grid puts 13 arrows across ax's x range 0..12; at most 12 a side",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(1, 0)" on ax by 4.5\nstep 1: draw ax; draw w',
+                "w's by 4.5 is longer than ax's x range 0..4, so no arrow fits",
+            ),
+            (
+                'ax = axes x 0..6 y 0..4\nw = vector_field "(1, 0)" on ax by 5\nstep 1: draw ax; draw w',
+                "w's by 5 is longer than ax's y range 0..4, so no arrow fits",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(1, 0)" on ax by 0\nstep 1: draw ax; draw w',
+                "w's by 0 needs to be above 0",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(1, 0)" on ax by -1\nstep 1: draw ax; draw w',
+                "w's by -1 needs to be above 0",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nk = dial 1 range 0.5..2\nw = vector_field "(1, 0)" on ax by k\nstep 1: draw ax; draw w',
+                "by takes a number",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "x*y" on ax by 1\nstep 1: draw ax; draw w',
+                'w\'s value takes a pair such as "(-y, x)"',
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(x, y, 1)" on ax by 1\nstep 1: draw ax; draw w',
+                'w\'s value takes a pair such as "(-y, x)"',
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(cos(t), sin(t))" on ax by 1\nstep 1: draw ax; draw w',
+                "t is not a number dial, an iterate or a constant; its parameters are x, y",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(log(-1 - x^2), 1)" on ax by 1\nstep 1: draw ax; draw w',
+                "w leaves its domain at every (x, y) on ax",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(0, 0)" on ax by 1\nstep 1: draw ax; draw w',
+                "w's field is zero at every arrow on ax, so nothing is drawn",
+            ),
+            (
+                "ax = axes x 0..4 y 0..4\nw = vector_field on ax by 1\nstep 1: draw ax; draw w",
+                "a vector_field needs a value after its kind",
+            ),
+            ('w = vector_field "(1, 0)" by 1\nstep 1: draw w', "vector_field needs the setting on"),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(1, 0)" on ax\nstep 1: draw ax; draw w',
+                "vector_field needs the setting by",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nf = plot "x" on ax\nw = vector_field "(1, 0)" on f by 1\nstep 1: draw ax; draw w',
+                "on takes a axes; f is of kind plot",
+            ),
+            (
+                'nl = number_line x 0..4\nw = vector_field "(1, 0)" on nl by 1\nstep 1: draw nl; draw w',
+                "on takes a axes; nl is of kind number_line",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(1, 0)" of ax by 1\nstep 1: draw ax; draw w',
+                "of is not a setting of vector_field",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(1, 0)" on ax by 1 x 0..2\nstep 1: draw ax; draw w',
+                "x is not a setting of vector_field",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(1, 0)" on ax by 1 in stage\nstep 1: draw ax; draw w',
+                "in is not a setting of vector_field",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(1, 0)" on ax by 1 color red\nstep 1: draw ax; draw w',
+                "there is no colour role red",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(1, 0)" on ax by 1\np = point on w at "(1, 1)"\nstep 1: draw ax; draw w; pop p',
+                "on takes a plot or axes; w is of kind vector_field",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(1, 0)" on ax by 1\nstep 1: draw ax; pop w',
+                "pop applies to point",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(1, 0)" on ax by 1\nstep 1: draw ax; draw w then write w',
+                "write applies to math, label, prose; w is of kind vector_field",
+            ),
+            (
+                'w = vector_field "(1, 0)" on ax by 1\nax = axes x 0..4 y 0..4\nstep 1: draw ax; draw w',
+                "ax is not declared; declare it before this line",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(-k*y, k*x)" on ax by 1\nk = dial 1 range 0.5..2\nstep 1: draw ax; draw w',
+                "k is not a number dial, an iterate or a constant; its parameters are x, y; declare it before this line",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(1, 0)" on ax by 1\nstep 1: draw ax; draw wind',
+                "wind is not declared; declare it before the steps",
+            ),
+            (
+                'ax = axes x 0..4 y 0..4\nw = vector_field "(1, 0)" on ax by 1 label "speed {slope}"\nstep 1: draw ax; draw w',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

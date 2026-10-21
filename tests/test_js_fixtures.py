@@ -246,6 +246,7 @@ step 3: write m then pulse m
     "box_bill": 'm1 = math "3 + 4 = 7"\nm2 = math "7 \\times 2 = 14" below m1\nm3 = math "14 - 5 = 9" below m2\nm4 = math "9 \\div 3 = 3" below m3\nbill = box of [m1, m2, m3, m4] label "working out the bill"\nstep 1: write m1\nstep 2: write m2\nstep 3: write m3\nstep 4: write m4\nstep 5: draw bill\n',
     "body": 'track = number_line x -0.3..0.3 label "position in metres"\ns = dial 0 range 0..0.3 by 0.1\nm = body block on track at s label "x = {x} m"\nstep 1: draw track\nstep 2: pop m\nstep 3: ghost m then walk s over clause',
     "gauge": 'timeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150 label "timeout {timeout} ms"\nstep 1: draw clock\nstep 2: turn timeout to 90 over clause\nstep 3: turn timeout to 0 over clause then highlight clock',
+    "vector_field": 'ax = axes x -2..2 y -2..2 label "distance in cm"\nq = point on ax at "(0, 0)" label "+q"\nef = vector_field "(x/(x^2 + y^2)^1.5, y/(x^2 + y^2)^1.5)" on ax by 1 label "E"\nstep 1: draw ax; pop q\nstep 2: draw ef then highlight ef',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -374,6 +375,7 @@ EXPECTED: dict[str, dict[str, object]] = {
     "box_bill": {"boxes": {"bill": ["m1", "m2", "m3", "m4"]}},
     "body": {"rests": {"m": ["track", 0.3]}, "labels": {"m": "x = 0.3 m"}},
     "gauge": {"needles": {"clock": [150, 90, 0]}, "labels": {"clock": "timeout 0 ms"}},
+    "vector_field": {"arrows": {"ef": 16}},
 }
 
 

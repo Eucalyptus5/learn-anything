@@ -719,6 +719,36 @@ def test_a_contour_plots_height_on_a_point_is_a_label_on_that_block() -> None:
     ]
 
 
+def test_a_vector_fields_arrows_are_its_lines_and_leave_its_box_unread() -> None:
+    text = (
+        'ax = axes x -2..2 y -2..2\nw = vector_field "(1, 0)" on ax by 2 label "wind"\n'
+        'p = point on ax at "(1, 0.8)" label "p"\nstep 1: draw ax; draw w; pop p'
+    )
+    frame = {"ax": AxesFrame(origin=(800, 450), scale=(100, 100))}
+    positions = Positions(
+        axes=frame,
+        points={"p": (900, 370)},
+        segments={
+            f"w.{k}": ((x - 90, y), (x + 90, y))
+            for k, (x, y) in enumerate([(700, 550), (900, 550), (700, 350), (900, 350)])
+        },
+        curves={},
+    )
+    square = box(600, 250, 400, 400)
+    dot = ("point", "stage", box(890, 360, 20, 20))
+    shown = {"ax": ("axes", "stage", square), "w": ("vector_field", "stage", square), "p": dot}
+    scene = scene_of(text, DRAFTS)
+    beside = [label("p", "p", box(915, 380, 30, 30)), label("w", "wind", box(770, 200, 60, 30))]
+    sample = report(1, shown, labels=beside, positions=positions)
+    assert label_block_problems(scene, [sample]) == []
+    assert codes(scene, [sample]) == []
+    over = [label("p", "p", box(915, 330, 30, 30))]
+    problems = geometry_problems(scene, [report(1, shown, labels=over, positions=positions)])
+    assert [(p.code, p.message) for p in problems] == [
+        ("label_on_curve", "the label of p sits on w's line at step 1, progress 1.00")
+    ]
+
+
 def test_a_brace_label_reads_through_its_first_point_to_the_axes() -> None:
     scene = scene_of(
         GEO.replace(

@@ -17,6 +17,8 @@ const FILL = 0.35;
 const FAINT = 0.4;
 const STROKED = 0.5;
 const ROUND = 32;
+const FIELD_REACH = 0.9;
+const FIELD_SLACK = 1e-9;
 
 function empty(extra = {}) {
   return { records: [], positions: {}, labels: [], dials: {}, ...extra };
@@ -556,6 +558,107 @@ const contour_plot = {
       })),
     );
     return empty({ records, positions: { curves } });
+  },
+};
+
+function fieldCentres({ low, high }, by) {
+  const count = Math.floor((high - low) / by + FIELD_SLACK);
+  const start = low + (high - low - count * by) / 2;
+  return Array.from({ length: count }, (_, i) => start + (i + 0.5) * by);
+}
+
+function fieldReads(tree, objects, found = new Set()) {
+  if (Array.isArray(tree)) {
+    for (const item of tree) fieldReads(item, objects, found);
+  } else if (tree !== null && typeof tree === "object") {
+    if (tree.kind !== "name") {
+      for (const value of Object.values(tree)) fieldReads(value, objects, found);
+    } else if (!found.has(tree.id)) {
+      found.add(tree.id);
+      const inner = objects.get(tree.id);
+      if (inner?.kind === "iterate") {
+        const { next, count } = inner.settings;
+        if (count.kind === "ref") found.add(count.name);
+        fieldReads(next.tree, objects, found);
+      }
+    }
+  }
+  return found;
+}
+
+const STRONGEST = new WeakMap();
+
+// The strongest arrow over the settings the check probes, each dial the field reads at its low,
+// middle and high with the others at their start, is found once per scene, so a dial turned later
+// lengthens or shortens every arrow against one scale.
+function strongest(object, xs, ys, ctx) {
+  if (STRONGEST.has(object)) return STRONGEST.get(object);
+  const start = Object.fromEntries(
+    Object.entries(ctx.dials)
+      .filter(([name]) => !name.includes(".") && !Object.hasOwn(ctx.traces, name))
+      .map(([name, dial]) => [name, dial.value]),
+  );
+  const tree = object.settings.value.tree;
+  const read = [...fieldReads(tree, ctx.objects)].filter((name) => Object.hasOwn(start, name));
+  const settings = read.flatMap((name) => {
+    const { low, high, value } = ctx.dials[name];
+    return [low, (low + high) / 2, high].map((level) => ({
+      ...start,
+      [name]: Array.isArray(value) ? value.map(() => level) : level,
+    }));
+  });
+  let most = 0;
+  for (const env of settings.length > 0 ? settings : [start]) {
+    for (const inner of ctx.objects.values()) {
+      if (inner.kind === "iterate") env[inner.name] = iterate.env(inner, { ...ctx, env });
+    }
+    for (const y of ys) {
+      for (const x of xs) {
+        const value = pair(tree, { ...env, x, y }, ctx);
+        if (value !== null) most = Math.max(most, Math.hypot(...value));
+      }
+    }
+  }
+  STRONGEST.set(object, most);
+  return most;
+}
+
+// Each arrow is centred on its square, the strongest FIELD_REACH of a step long in the axes' units
+// and the rest in proportion; one longer than that at a setting the probe missed is cut to it along
+// its own direction. A square whose pair is zero or fails to evaluate has no arrow.
+const vector_field = {
+  attach: null,
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw(object, ctx) {
+    const { on, by } = object.settings;
+    const frame = ctx.positions.axes[on.name];
+    const range = ctx.objects.get(on.name).settings;
+    const step = by.value;
+    const [xs, ys] = [fieldCentres(range.x, step), fieldCentres(range.y, step)];
+    const reach = FIELD_REACH * step;
+    const scale = reach / strongest(object, xs, ys, ctx);
+    const drawn = ctx.values[`${object.name}.drawn`] ?? 1;
+    const color = role(object, "primary");
+    const records = [];
+    const segments = {};
+    for (const [j, y] of ys.entries()) {
+      for (const [i, x] of xs.entries()) {
+        const value = pair(object.settings.value.tree, { ...ctx.env, x, y }, ctx);
+        if (value === null || (value[0] === 0 && value[1] === 0)) continue;
+        const length = Math.hypot(...value) * scale;
+        const [u, v] = value.map((part) => (part * scale * Math.min(1, reach / length)) / 2);
+        const [tail, tip] = [stage(frame, [x - u, y - v]), stage(frame, [x + u, y + v])];
+        const k = j * xs.length + i;
+        records.push(...arrow(`${object.name}:arrow:${k}`, tail, tip, drawn, color, ctx.theme));
+        segments[`${object.name}.${k}`] = [tail, tip];
+      }
+    }
+    const [low, high] = [
+      stage(frame, [xs[0] - step / 2, ys[0] - step / 2]),
+      stage(frame, [xs.at(-1) + step / 2, ys.at(-1) + step / 2]),
+    ];
+    const place = { x: low[0], y: high[1], w: high[0] - low[0], h: low[1] - high[1] };
+    return empty({ records, positions: { segments, places: { [object.name]: place } } });
   },
 };
 
@@ -1317,7 +1420,15 @@ const math = {
   },
 };
 
-const TRACED = { plot, parametric_curve, area_under, contour_plot, vector, projection };
+const TRACED = {
+  plot,
+  parametric_curve,
+  area_under,
+  contour_plot,
+  vector_field,
+  vector,
+  projection,
+};
 
 export const DESCENT = {
   axes,
@@ -1326,6 +1437,7 @@ export const DESCENT = {
   plot,
   parametric_curve,
   contour_plot,
+  vector_field,
   point,
   body,
   tangent,

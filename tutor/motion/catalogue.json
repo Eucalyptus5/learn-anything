@@ -2101,6 +2101,69 @@
       "card": "gauge: a round meter whose needle points at a number between the two numbered ends of its range, such as the time left on a countdown, the fuel in a tank or how hard a setting sharpens a choice. The needle follows when the dial it reads turns.\n\nSettings:\n- reads (number, required): the number dial the needle points at, such as t, or a fixed number such as 120; never a formula or a list. Every value the dial can take lies inside the range.\n- range (span, required): the numbers at the two ends, such as 0..150; its low is below its high. The low end sits at the lower left and the high end at the lower right, 240 degrees apart, the needle swinging clockwise as the number grows. Ticks mark every tenth of the range; only the two ends are numbered.\n- label (text): a caption below the gauge; {t} shows the value of a dial named t.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes its face in and swings the needle up from the low end, highlight brightens it. Turn or walk the dial it reads to move the needle.",
       "example": "clock = gauge reads t range 0..150 label \"{t} ms left\"",
       "approved": false
+    },
+    "vector_field": {
+      "kind": "vector_field",
+      "family": "functions",
+      "summary": "arrows of a field (u, v) of x and y on an even grid over a pair of axes",
+      "value": {
+        "key": "value",
+        "type": "expr",
+        "required": true,
+        "params": [
+          "x",
+          "y"
+        ]
+      },
+      "settings": [
+        {
+          "key": "on",
+          "type": "ref",
+          "kinds": [
+            "axes"
+          ],
+          "required": true
+        },
+        {
+          "key": "by",
+          "type": "number",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "color",
+          "type": "role"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "vector_field: arrows of a field over a pair of axes, one in each square of an even grid, each pointing the way the field points there, as a weather map draws the wind or a chart draws a current. It sits in the axes' own coordinates, so a point or a vector on the same axes stays on the place it marks.\n\nValue (expr, required): the field's pair (u, v) at each (x, y), in double quotes, such as \"(-y, x)\" or \"(1, 0)\". It may read dials by name, as in \"(-k*y, k*x)\", and its arrows redraw when they turn.\n\nSettings:\n- on (ref to axes, required): the axes it is drawn on.\n- by (number, required): the grid step in the axes' units. Each range holds as many whole steps as fit, at most 12 a side, centred in it, and each square's arrow sits at its middle: x 0..4 by 1 puts arrows at x = 0.5, 1.5, 2.5 and 3.5. by is above 0 and at most the shorter range.\n- label (text): a name written once beside the field.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nThe arrows share one scale: the strongest is 0.9 of a step long and the rest in proportion, so none reaches its neighbour, and a dial turned later lengthens or shortens them on that same scale. A length shows strength beside the strongest arrow, never a distance on the axes. Where the field is zero or undefined, as at a point charge, that square has no arrow.\nA point or a vector on the same axes sits over it.\nMotions: draw grows every arrow out from its tail, highlight brightens it.",
+      "example": "swirl = vector_field \"(-y, x)\" on ax by 1 label \"stirred tea\"",
+      "approved": false
     }
   },
   "motions": {

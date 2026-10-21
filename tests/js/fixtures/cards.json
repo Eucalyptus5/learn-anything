@@ -104,6 +104,9 @@
   },
   "vector": {
    "attach": "on"
+  },
+  "vector_field": {
+   "attach": null
   }
  },
  "motions": {
@@ -141,7 +144,8 @@
     "contour_plot",
     "pictogram",
     "box",
-    "gauge"
+    "gauge",
+    "vector_field"
    ],
    "extra": "none"
   },
@@ -192,7 +196,8 @@
     "pictogram",
     "box",
     "body",
-    "gauge"
+    "gauge",
+    "vector_field"
    ],
    "extra": "none"
   },

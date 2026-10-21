@@ -133,6 +133,8 @@ _STACK = 6
 _GROUPS = 4
 _ICONS = 100
 _BY = (1, 1000)
+_FIELD_SIDE = 12
+_FIELD_SLACK = 1e-9
 _ICON_KINDS = ("dot", "square", "person", "coin", "apple")
 _COUNT = SettingSpec(key="count", type="expr")
 _PARTED = {"pipeline": "stages", "graph": "nodes"}
@@ -997,6 +999,46 @@ def _contour(
     ]
 
 
+# A step far below its range overflows the quotient to inf, which has no floor; it is counted as
+# inf and refused by the cap like any other count past it.
+def _field_steps(span: Span, by: float) -> float:
+    steps = (span.high - span.low) / by + _FIELD_SLACK
+    return math.floor(steps) if math.isfinite(steps) else steps
+
+
+def _field_centres(span: Span, by: float) -> list[float]:
+    count = int(_field_steps(span, by))
+    start = span.low + (span.high - span.low - count * by) / 2
+    return [start + (i + 0.5) * by for i in range(count)]
+
+
+def _vector_field(
+    declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    tree = checked["value"].tree
+    if not (isinstance(tree, Tuple) and len(tree.items) == 2):
+        return refused("setting_type", f'{name}\'s value takes a pair such as "(-y, x)"')
+    by = checked["by"].value
+    if by <= 0:
+        return refused("setting_type", f"{name}'s by {by:g} needs to be above 0")
+    axes = known.objects[checked["on"].name]
+    for key in ("x", "y"):
+        span = axes.settings[key]
+        count = _field_steps(span, by)
+        runs = f"{axes.name}'s {key} range {span.low:g}..{span.high:g}"
+        if count == 0:
+            return refused("too_few", f"{name}'s by {by:g} is longer than {runs}, so no arrow fits")
+        if count > _FIELD_SIDE:
+            message = f"{name}'s grid puts {count:g} arrows across {runs}; at most {_FIELD_SIDE}"
+            return refused("over_cap", message + " a side")
+    return []
+
+
 def _single(name: str) -> str:
     return f'{name}\'s value is one number at each (x, y), such as "4 - x^2 - y^2"'
 
@@ -1459,6 +1501,8 @@ def _placement(
         return _parametric(declaration, checked, card.example)
     if declaration.kind == "contour_plot":
         return _contour(declaration, checked, card.example)
+    if declaration.kind == "vector_field":
+        return _vector_field(declaration, checked, known, card.example)
     if declaration.kind == "brace":
         return _brace(declaration, card, checked, known)
     if declaration.kind == "projection":
@@ -1742,6 +1786,64 @@ def _surface(
         ]
         if missed:
             return missed
+    return [] if broken is None else [broken]
+
+
+# The arrows share one scale over every probed setting, so a field that is zero at one setting
+# still draws at another; only a field zero everywhere it is probed has nothing to draw.
+def _field(
+    field: SceneObject,
+    known: _Known,
+    base: dict[str, DialValue],
+    sequences: list[str],
+    read: set[str],
+    terms: float,
+) -> list[Problem]:
+    caps = known.theme.caps
+    name, tree, by = field.name, field.settings["value"].tree, field.settings["by"].value
+    axes = known.objects[field.settings["on"].name]
+    line, column = known.places[name]
+    example = _example(known, field.kind)
+    xs, ys = _field_centres(axes.settings["x"], by), _field_centres(axes.settings["y"], by)
+    points, settings = len(xs) * len(ys), _settings(read, known)
+    if points * len(settings) * terms > caps.work:
+        message = (
+            f"{name}'s field is evaluated at {points} points at each of {len(settings)} dial "
+            f"settings, {terms:g} terms each; the work cap is {caps.work}"
+        )
+        return [_problem("over_cap", line, column, message, example)]
+    broken: Problem | None = None
+    strongest = 0.0
+    for dial, at in settings:
+        where = f" at {dial} = {at:g}" if dial else ""
+        env = _turned(base, dial, at)
+        budget = Budget(caps.work)
+        for inner in sequences:
+            env[inner] = _sequence(known.objects[inner], env, budget)
+        first: tuple[str, float, float] | None = None
+        drawn = 0
+        for y in ys:
+            for x in xs:
+                scope = {**env, "x": x, "y": y}
+                try:
+                    u, v = evaluate(tree, scope, Budget(caps.work - budget.spent))
+                except EvalError as error:
+                    first = first or (error.kind, x, y)
+                    continue
+                drawn += 1
+                strongest = max(strongest, math.hypot(u, v))
+        if drawn == 0:
+            message = f"{name} {_EVAL_WORDS[first[0]]} at every (x, y) on {axes.name}{where}"
+            return [_problem(_EVAL_CODES[first[0]], line, column, message, example)]
+        if first is not None and broken is None:
+            message = (
+                f"{name} {_EVAL_WORDS[first[0]]} at (x, y) = {_shown(*first[1:])}; "
+                f"that square has no arrow{where}"
+            )
+            broken = _problem("plot_domain", line, column, message, example, "warning")
+    if strongest == 0:
+        message = f"{name}'s field is zero at every arrow on {axes.name}, so nothing is drawn"
+        return [_problem("no_length", line, column, message, example)]
     return [] if broken is None else [broken]
 
 
@@ -2106,6 +2208,14 @@ def _bounds(known: _Known) -> list[Problem]:
         terms = size(tree) + sum(costs[inner] for inner in needed)
         sequences = [n for n in order if n in needed]
         problems += _surface(scene_object, known, base, sequences, read, terms)
+    for scene_object in known.objects.values():
+        if scene_object.kind != "vector_field":
+            continue
+        tree = scene_object.settings["value"].tree
+        read, needed = reach(tree)
+        terms = size(tree) + sum(costs[inner] for inner in needed)
+        sequences = [n for n in order if n in needed]
+        problems += _field(scene_object, known, base, sequences, read, terms)
     for scene_object in known.objects.values():
         if scene_object.kind != "area_under":
             continue

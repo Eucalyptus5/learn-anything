@@ -47,6 +47,7 @@ _ATTACH = {
     "scatter": "on",
     "parametric_curve": "on",
     "contour_plot": "on",
+    "vector_field": "on",
     "area_under": "of",
     "projection": "of",
     "callout": "on",
@@ -607,7 +608,10 @@ def _labels_on_blocks(
     if positions is not None:
         lined = {name.partition(".")[0] for name in positions.curves} | set(positions.segments)
     shown = {each.name: each for each in sample.objects if each.visible}
-    unread = lined | {name for name, each in objects.items() if each.kind == "label"}
+    # A vector field's box is its axes'; its arrows are its lines.
+    unread = lined | {
+        name for name, each in objects.items() if each.kind in ("label", "vector_field")
+    }
     blocks = [
         (block, each.box)
         for each in shown.values()

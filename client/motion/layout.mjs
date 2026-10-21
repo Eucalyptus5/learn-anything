@@ -12,6 +12,7 @@ const SUBJECT = {
   scatter: "on",
   parametric_curve: "on",
   contour_plot: "on",
+  vector_field: "on",
   area_under: "of",
   projection: "of",
   callout: "on",

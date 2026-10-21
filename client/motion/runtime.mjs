@@ -254,15 +254,23 @@ export function createRuntime({
       boxes: layout.objects.map((object) => [object.name, object.box]),
       ghosts: scene === null ? {} : scene.ghosts,
       custom: data.custom ?? [],
-      kit: { ...kit, ...(at === null ? {} : { ends: at.values }), areas, zooms, kept },
+      kit: {
+        ...kit,
+        ...(at === null ? {} : { ends: at.values }),
+        dials: scene === null ? {} : scene.compiled.dials,
+        areas,
+        zooms,
+        kept,
+      },
       blocks,
     });
     if (Object.hasOwn(drawn, "error")) return crashed(drawn.error);
     const placed = attached(layout, drawn.boxes);
     const endpoint = at ?? { computed: readings(objects, drawn.dials), values };
     const solved = lettered(placed, drawn.positions, endpoint.computed);
-    // An axes' marks are for the label solver alone; the report carries where things are.
-    const { marks, ...positions } = drawn.positions;
+    // An axes' marks and a field's place are for the label solver alone; the report carries where
+    // things are.
+    const { marks, places, ...positions } = drawn.positions;
     const named = drawLabels({
       objects,
       labels: solved,

@@ -1,0 +1,448 @@
+{
+ "expected": {
+  "arrows": {
+   "ef": 16
+  }
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.drawn",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.opacity",
+    "owner": "ax",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.highlight",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.zoom",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "q.opacity",
+    "owner": "q",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "q.highlight",
+    "owner": "q",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "q.ghost",
+    "owner": "q",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ef.drawn",
+    "owner": "ef",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ef.opacity",
+    "owner": "ef",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ef.highlight",
+    "owner": "ef",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "axes",
+    "line": 1,
+    "major": false,
+    "name": "ax",
+    "pattern": null,
+    "props": [
+     "ax.drawn",
+     "ax.opacity",
+     "ax.highlight",
+     "ax.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "label": {
+      "column": 33,
+      "kind": "text",
+      "line": 1,
+      "text": "distance in cm"
+     },
+     "x": {
+      "high": 2.0,
+      "kind": "span",
+      "low": -2.0
+     },
+     "y": {
+      "high": 2.0,
+      "kind": "span",
+      "low": -2.0
+     }
+    }
+   },
+   {
+    "kind": "point",
+    "line": 2,
+    "major": false,
+    "name": "q",
+    "pattern": null,
+    "props": [
+     "q.opacity",
+     "q.highlight",
+     "q.ghost"
+    ],
+    "region": "stage",
+    "settings": {
+     "at": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "items": [
+        {
+         "kind": "num",
+         "value": 0.0
+        },
+        {
+         "kind": "num",
+         "value": 0.0
+        }
+       ],
+       "kind": "tuple"
+      }
+     },
+     "label": {
+      "column": 35,
+      "kind": "text",
+      "line": 2,
+      "text": "+q"
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "ax"
+     }
+    }
+   },
+   {
+    "kind": "vector_field",
+    "line": 3,
+    "major": true,
+    "name": "ef",
+    "pattern": null,
+    "props": [
+     "ef.drawn",
+     "ef.opacity",
+     "ef.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "by": {
+      "kind": "number",
+      "value": 1.0
+     },
+     "label": {
+      "column": 77,
+      "kind": "text",
+      "line": 3,
+      "text": "E"
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "ax"
+     },
+     "value": {
+      "kind": "expr",
+      "params": [
+       "x",
+       "y"
+      ],
+      "tree": {
+       "items": [
+        {
+         "kind": "binary",
+         "left": {
+          "id": "x",
+          "kind": "name"
+         },
+         "op": "/",
+         "right": {
+          "kind": "binary",
+          "left": {
+           "kind": "binary",
+           "left": {
+            "kind": "binary",
+            "left": {
+             "id": "x",
+             "kind": "name"
+            },
+            "op": "^",
+            "right": {
+             "kind": "num",
+             "value": 2.0
+            }
+           },
+           "op": "+",
+           "right": {
+            "kind": "binary",
+            "left": {
+             "id": "y",
+             "kind": "name"
+            },
+            "op": "^",
+            "right": {
+             "kind": "num",
+             "value": 2.0
+            }
+           }
+          },
+          "op": "^",
+          "right": {
+           "kind": "num",
+           "value": 1.5
+          }
+         }
+        },
+        {
+         "kind": "binary",
+         "left": {
+          "id": "y",
+          "kind": "name"
+         },
+         "op": "/",
+         "right": {
+          "kind": "binary",
+          "left": {
+           "kind": "binary",
+           "left": {
+            "kind": "binary",
+            "left": {
+             "id": "x",
+             "kind": "name"
+            },
+            "op": "^",
+            "right": {
+             "kind": "num",
+             "value": 2.0
+            }
+           },
+           "op": "+",
+           "right": {
+            "kind": "binary",
+            "left": {
+             "id": "y",
+             "kind": "name"
+            },
+            "op": "^",
+            "right": {
+             "kind": "num",
+             "value": 2.0
+            }
+           }
+          },
+          "op": "^",
+          "right": {
+           "kind": "num",
+           "value": 1.5
+          }
+         }
+        }
+       ],
+       "kind": "tuple"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "ax.drawn": 0.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "ef.drawn": 0.0,
+    "ef.highlight": 0.0,
+    "ef.opacity": 1.0,
+    "q.ghost": 0.0,
+    "q.highlight": 0.0,
+    "q.opacity": 0.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "ef.drawn": 0.0,
+    "ef.highlight": 0.0,
+    "ef.opacity": 1.0,
+    "q.ghost": 0.0,
+    "q.highlight": 0.0,
+    "q.opacity": 1.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "ef.drawn": 1.0,
+    "ef.highlight": 1.0,
+    "ef.opacity": 1.0,
+    "q.ghost": 0.0,
+    "q.highlight": 0.0,
+    "q.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "ax.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "ax"
+       ],
+       "verb": "draw"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "q.opacity",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "q"
+       ],
+       "verb": "pop"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "ef.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "ef"
+       ],
+       "verb": "draw"
+      }
+     ],
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "ef.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "ef"
+       ],
+       "verb": "highlight"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

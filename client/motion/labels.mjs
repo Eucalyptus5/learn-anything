@@ -15,6 +15,7 @@ export const PREFERRED_SIDE = {
   scatter: "right",
   parametric_curve: "above",
   contour_plot: "above",
+  vector_field: "above",
   area_under: "above",
   projection: "below",
   callout: "above",
@@ -42,6 +43,7 @@ const ATTACH = {
   scatter: "on",
   parametric_curve: "on",
   contour_plot: "on",
+  vector_field: "on",
   area_under: "of",
   projection: "of",
   callout: "on",
@@ -68,10 +70,11 @@ function bounds(points) {
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 
-// A contour plot's caption stands beside its first level, so that line's box is its subject.
+// A contour plot's caption stands beside its first level, so that line's box is its subject, and
+// a vector field's beside the place it publishes, the grid its arrows fill.
 function subjectBox({ name, kind, box }, positions) {
   const first = kind === "contour_plot" ? positions.curves[`${name}.0`] : undefined;
-  return first === undefined ? box : bounds(first);
+  return first === undefined ? (positions.places?.[name] ?? box) : bounds(first);
 }
 
 // A contour plot's lines are its only curves named <name>.<n>; a height's leader leaves its own.
@@ -219,10 +222,13 @@ export function labelInputs({ scene, live, values, computed, layout, positions, 
     .flatMap((key) => Object.entries(positions[key]))
     .filter(([name]) => seen(name.split(".")[0], values))
     .map(([name, points]) => ({ name, points }));
-  // A contour plot's lines are named <name>.<n>, one a level, and each marks its plot as lined.
+  // A contour plot's lines are named <name>.<n>, one a level, and each marks its plot as lined; a
+  // vector field's box is its axes', so the place it publishes marks it lined and its arrows are
+  // its lines.
   const lined = new Set([
     ...Object.keys(positions.curves).map((name) => name.split(".")[0]),
     ...Object.keys(positions.segments),
+    ...Object.keys(positions.places ?? {}),
   ]);
   const obstacles = layout.objects
     .filter((object) => object.kind !== "label" && !lined.has(object.name))

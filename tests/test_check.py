@@ -2458,3 +2458,91 @@ def test_a_gauge_holds_every_value_its_reading_can_take() -> None:
         ]
     assert drafted(gauge("200", "0..150")) == [("outside", "g reads 200, outside its range 0..150")]
     assert drafted(gauge("-1", "0..150")) == [("outside", "g reads -1, outside its range 0..150")]
+
+
+def fielded(value: str, extra: str = "", axes: str = "x 0..4 y 0..4", by: str = "1") -> str:
+    return (
+        f'ax = axes {axes}\n{extra}w = vector_field "{value}" on ax by {by}\n'
+        "step 1: draw ax; draw w"
+    )
+
+
+def test_vector_field_stays_within_the_work_caps() -> None:
+    caps = THEME.caps
+    across = "w's grid puts 13 arrows across ax's x range 0..13; at most 12 a side"
+    assert drafted(fielded("(1, 0)", axes="x 0..12 y 0..12")) == []
+    assert drafted(fielded("(1, 0)", axes="x 0..13 y 0..12")) == [("over_cap", across)]
+    step = "+".join(f"({'+'.join(['x/64'] * 8)})" for _ in range(5))
+    assert size(parse_expr(step)) == 159
+    costly = f'xs = iterate from 1 next "{step}" count {caps.iterate_count}\n'
+    terms = size(parse_expr("(xs[2], 1)")) + 159 * caps.iterate_count
+    assert 16 * terms <= caps.work < 3 * 16 * terms
+    assert drafted(fielded("(xs[2], 1)", costly)) == []
+    work = "w's field is evaluated at {} points at each of {} dial settings, {} terms each; "
+    work += f"the work cap is {caps.work}"
+    assert drafted(fielded("(xs[2], 1)", costly, "x 0..12 y 0..12")) == [
+        ("over_cap", work.format(144, 1, terms))
+    ]
+    dialled = costly + "k = dial 1 range 0.5..2\n"
+    assert drafted(fielded("(k*xs[2], 1)", dialled)) == [
+        ("over_cap", work.format(16, 3, terms + 2))
+    ]
+    assert drafted(fielded("(xs[2], 1)", costly, "x 0..13 y 0..12")) == [("over_cap", across)]
+
+
+def test_a_vector_field_grid_holds_one_to_twelve_steps_a_side() -> None:
+    assert drafted(fielded("(1, 1)", by="4")) == []
+    assert drafted(fielded("(1, 0.5*x)", axes="x 0..4 y 0..3", by="1.25")) == []
+    assert drafted(fielded("(1, 0)", axes="x 0..1.2 y 0..1.2", by="0.1")) == []
+    assert drafted(fielded("(1, 0)", axes="x 0..12 y 0..12", by="0.9")) == [
+        ("over_cap", "w's grid puts 13 arrows across ax's x range 0..12; at most 12 a side")
+    ]
+    assert drafted(fielded("(1, 0)", axes="x 0..4 y 0..13")) == [
+        ("over_cap", "w's grid puts 13 arrows across ax's y range 0..13; at most 12 a side")
+    ]
+    assert drafted(fielded("(1, 0)", by="4.5")) == [
+        ("too_few", "w's by 4.5 is longer than ax's x range 0..4, so no arrow fits")
+    ]
+    assert drafted(fielded("(1, 0)", axes="x 0..6 y 0..4", by="5")) == [
+        ("too_few", "w's by 5 is longer than ax's y range 0..4, so no arrow fits")
+    ]
+    for by in ("0", "-1"):
+        assert drafted(fielded("(1, 0)", by=by)) == [
+            ("setting_type", f"w's by {by} needs to be above 0")
+        ]
+    tiny = drafted(fielded("(1, 0)", by="1e-308"))
+    assert tiny == [
+        ("over_cap", "w's grid puts inf arrows across ax's x range 0..4; at most 12 a side")
+    ]
+
+
+def test_a_vector_field_value_is_a_pair() -> None:
+    pair = ("setting_type", 'w\'s value takes a pair such as "(-y, x)"')
+    assert drafted(fielded("x*y")) == [pair]
+    assert drafted(fielded("(x, y, 1)")) == [pair]
+    assert drafted(fielded("p", "p = dial (0, 1) range 0..1\n")) == [pair]
+    assert drafted(fielded("(-k*y, k*x)", "k = dial 1 range 0.5..2\n")) == []
+
+
+def test_a_vector_field_square_that_fails_warns_and_draws_no_arrow() -> None:
+    for value, extra, where in [
+        ("(log(x - 1), 1)", "", ""),
+        ("(log(x - r), 1)", "r = dial -1 range -1..1\n", " at r = 1"),
+    ]:
+        scene, problems = compiled(fielded(value, extra), DRAFTS)
+        assert scene is not None, problems
+        message = f"w leaves its domain at (x, y) = (0.5, 0.5); that square has no arrow{where}"
+        assert [(p.severity, p.code, p.message) for p in problems] == [
+            ("warning", "plot_domain", message)
+        ]
+    assert drafted(fielded("(log(-1 - x^2), 1)")) == [
+        ("domain", "w leaves its domain at every (x, y) on ax")
+    ]
+
+
+def test_a_vector_field_zero_at_every_arrow_is_refused() -> None:
+    zero = ("no_length", "w's field is zero at every arrow on ax, so nothing is drawn")
+    assert drafted(fielded("(0, 0)")) == [zero]
+    assert drafted(fielded("(k*x, 0)", "k = dial 0 range 0..0.5\n", "x -2..2 y -2..2")) == []
+    assert drafted(fielded("(x - 2.5, y - 2.5)", axes="x 0..5 y 0..5")) == []
+    assert drafted(fielded("(k*x - k*x, 0)", "k = dial 0 range 0..2\n")) == [zero]
