@@ -474,6 +474,35 @@ test("a shift on a docked board moves the side region with its group", () => {
   for (const { name, box } of side) assert.ok(inside(box, region.side), `${name}`);
 });
 
+function shiftedRegions(layout, shift) {
+  const shifted = moved(layout, shift);
+  const region = Object.fromEntries(shifted.regions.map(({ name, box }) => [name, box]));
+  for (const { name, box, region: own } of shifted.objects) {
+    assert.ok(inside(box, region[own]), JSON.stringify([name, box, region[own]]));
+  }
+  return region;
+}
+
+test("a shift on a side board moves its cut across", () => {
+  const row = rowed({}, {});
+  const [stage, side] = row.regions.map((region) => region.box);
+  const region = shiftedRegions(row, { x: 40, y: 30 });
+  assert.deepEqual(region.stage, { ...stage, w: stage.w + 40 });
+  assert.deepEqual(region.side, { ...side, x: side.x + 40, w: side.w - 40 });
+});
+
+test("a shift on a stacked board moves its cut down", () => {
+  const members = [
+    { name: "a", region: "stage", box: { x: 200, y: 200, w: 300, h: 150 } },
+    { name: "b", region: "strip", box: { x: 200, y: 700, w: 400, h: 60 } },
+  ];
+  const strip = framing(members, {}, "strip");
+  const [stage, lower] = strip.regions.map((region) => region.box);
+  const region = shiftedRegions(strip, { x: 100, y: 30 });
+  assert.deepEqual(region.stage, { ...stage, h: stage.h + 30 });
+  assert.deepEqual(region.strip, { ...lower, y: lower.y + 30, h: lower.h - 30 });
+});
+
 test("a side group no band has room for stays in the row", () => {
   const row = boarded([DOCKING[2], DOCKING[3]]);
   const { wide, s } = boxes(row);

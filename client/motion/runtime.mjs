@@ -39,20 +39,30 @@ function within(inner, outer) {
   );
 }
 
-// A row's two halves share a cut that the shift carries, while a docked side region sits inside the
-// stage's box, which is the whole board, so it moves with its members and the stage box stays.
+// A board's two halves share a cut that the shift carries along the axis they are laid out on,
+// upright for a row and level for a stack, while a docked side region sits inside the stage's
+// box, which is the whole board, so it moves with its members and the stage box stays.
 export function moved(layout, { x, y }) {
   if (x === 0 && y === 0) return layout;
   const by = (box) => ({ ...box, x: box.x + x, y: box.y + y });
   const objects = layout.objects.map((object) => ({ ...object, box: by(object.box) }));
-  const [left, right] = [...layout.regions].sort((a, b) => a.box.x - b.box.x);
-  if (right === undefined) return { ...layout, objects };
-  const inner = within(right.box, left.box) ? right : within(left.box, right.box) ? left : null;
+  const [one, two] = layout.regions;
+  if (two === undefined) return { ...layout, objects };
+  const inner = within(two.box, one.box) ? two : within(one.box, two.box) ? one : null;
+  if (inner !== null) {
+    const regions = layout.regions.map((region) =>
+      region === inner ? { ...region, box: by(region.box) } : region,
+    );
+    return { ...layout, regions, objects };
+  }
+  const stacked = one.box.y + one.box.h <= two.box.y || two.box.y + two.box.h <= one.box.y;
+  const [axis, size, step] = stacked ? ["y", "h", y] : ["x", "w", x];
+  const [first] = [...layout.regions].sort((a, b) => a.box[axis] - b.box[axis]);
   const regions = layout.regions.map((region) => {
-    if (inner !== null) return region === inner ? { ...region, box: by(region.box) } : region;
-    return region === left
-      ? { ...region, box: { ...region.box, w: region.box.w + x } }
-      : { ...region, box: { ...region.box, x: region.box.x + x, w: region.box.w - x } };
+    const { box } = region;
+    return region === first
+      ? { ...region, box: { ...box, [size]: box[size] + step } }
+      : { ...region, box: { ...box, [axis]: box[axis] + step, [size]: box[size] - step } };
   });
   return { ...layout, regions, objects };
 }
