@@ -223,8 +223,9 @@ const axes = {
   },
 };
 
-// The numbers hang a tick under the line, which sits at the middle of the box, so the box is two
-// ticks and two numbers tall at any width and a caption below sits a label gap under the numbers.
+// The numbers hang a tick under the line, and the box keeps spacing[1] more under them, so it is
+// two ticks, two numbers and spacing[1] tall at any width, the line sits at the middle of the box
+// less that bottom room, and a caption below sits spacing[1] and a label gap under the numbers.
 // A short line numbers every second or fifth tick, else its two ends, else its first, whichever
 // first keeps its numbers spacing[1] apart at the region's zoom; a step that would number fewer
 // than two ticks is passed over.
@@ -237,7 +238,7 @@ const number_line = {
       .map((value) => numeral(value, ctx))
       .filter((result) => !Object.hasOwn(result, "error"))
       .map((result) => ((result.height + result.depth) * theme.text.small) / EM);
-    const tall = 2 * (theme.spacing[0] + Math.max(0, ...heights));
+    const tall = 2 * (theme.spacing[0] + Math.max(0, ...heights)) + theme.spacing[1];
     return { w: 0, h: 0, texts: [theme.text.small], tall };
   },
   draw(object, ctx) {
@@ -245,7 +246,7 @@ const number_line = {
     const { box, theme } = ctx;
     const [tick, inset] = theme.spacing;
     const scale = (box.w - 2 * inset) / (x.high - x.low);
-    const y = box.y + box.h / 2;
+    const y = box.y + (box.h - inset) / 2;
     const frame = { origin: [box.x + inset - scale * x.low, y], scale: [scale, scale] };
     const name = object.name;
     const ends = [stage(frame, [x.low, 0]), stage(frame, [x.high, 0])];
