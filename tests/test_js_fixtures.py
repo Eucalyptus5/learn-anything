@@ -241,7 +241,9 @@ step 3: write m then pulse m
     "contour_plot": 'ax = axes x -2..2 y -2..2\nhill = contour_plot "4 - x^2 - y^2" on ax level [3, 2, 1] label "f = {level}" color muted\np = point on ax at "(1, 1)"\neast = vector on ax from (1, 1) to (2, 1) label "u = (1, 0) east"\nnorth = vector on ax from (1, 1) to (1, 2) label "u = (0, 1) north"\nstep 1: draw ax; draw hill\nstep 2: pop p\nstep 3: draw east\nstep 4: draw north',
     "curve_marker": 'ax = axes x -2..2 y 0..4\nt = dial -1.5 range -1.5..1.5 by 0.5\nuse pattern curve_marker as c with space ax, fn "x^2", slider t, caption "x = {x}, f(x) = {y}"\nstep 1: draw ax\nstep 2: arrive c\nstep 3: sweep c over clause\n',
     "pictogram": 'crowd = pictogram items [(sick, 10), (healthy, 990)] icon person by 10 label "1000 people"\nshare = math "0.01 \\times 1000 = 10" below crowd\nstep 1: draw crowd\nstep 2: highlight crowd then write share',
-    "box": 'board side\ng = graph nodes [s, a, b, t] edges [(s, a), (s, b), (a, b), (a, t), (b, t)] label "every pipe holds 10" in stage\ns_side = box of [g] at [s, a] label "S side" color accent\nt_side = box of [g] at [b, t] label "T side" color warning\ncut = math "10 + 10 + 10 = 30" in side\nstep 1: draw g\nstep 2: draw s_side\nstep 3: draw t_side\nstep 4: write cut\n',
+    "box": 'board side\ng = graph nodes [s, a, b, t] edges [(s, a), (s, b), (a, b), (a, t), (b, t)] in stage\ns_side = box of [g] at [s, a] label "S side" color accent\nt_side = box of [g] at [b, t] label "T side" color warning\ncut = math "10 + 10 + 10 = 30" in side\nstep 1: draw g\nstep 2: draw s_side\nstep 3: draw t_side\nstep 4: write cut\n',
+    "box_seats": 'seats = array items [12, 13, 14, 15, 16, 17] label "row F seats"\nours = box of [seats] at ["2", "3"] label "our seats"\nstep 1: draw seats\nstep 2: draw ours\n',
+    "box_bill": 'm1 = math "3 + 4 = 7"\nm2 = math "7 \\times 2 = 14" below m1\nm3 = math "14 - 5 = 9" below m2\nm4 = math "9 \\div 3 = 3" below m3\nbill = box of [m1, m2, m3, m4] label "working out the bill"\nstep 1: write m1\nstep 2: write m2\nstep 3: write m3\nstep 4: write m4\nstep 5: draw bill\n',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -366,6 +368,8 @@ EXPECTED: dict[str, dict[str, object]] = {
         "boxes": {"s_side": ["g.s", "g.a"], "t_side": ["g.b", "g.t"]},
         "captions": {"s_side": "S side", "t_side": "T side"},
     },
+    "box_seats": {"boxes": {"ours": ["seats.2", "seats.3"]}},
+    "box_bill": {"boxes": {"bill": ["m1", "m2", "m3", "m4"]}},
 }
 
 

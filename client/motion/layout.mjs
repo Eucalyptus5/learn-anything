@@ -99,6 +99,13 @@ function union(boxes) {
   };
 }
 
+function widest(one, other) {
+  if (one === undefined || other === undefined) return one ?? other;
+  return Object.fromEntries(
+    Object.entries(other).map(([side, size]) => [side, Math.max(size, one[side])]),
+  );
+}
+
 export function reached(box, reach) {
   if (reach === undefined) return box;
   return {
@@ -258,20 +265,30 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     const { on, side } = notes.get(name);
     return side === "below" ? { ...room, bottom: room.bottom + (reserves.get(on) ?? 0) } : room;
   };
-  const withNote = (name, box, factor = 1) => {
-    if (!notes.has(name)) return box;
-    const room = Object.entries(calloutRoom(name)).map(([side, size]) => [side, size * factor]);
+  // A box's frame stands spacing[2] off its members, past a member's caption room, and its caption
+  // keeps above the frame a spacing[0] off, so each member keeps that room as a note's is kept:
+  // the fit leaves it and the camera frames it inside the region.
+  const rings = new Map();
+  for (const object of objects) {
+    if (object.kind !== "box") continue;
+    const { label } = object.settings;
+    const measured = label === undefined ? null : extent(unread(label));
+    const above = measured === null ? 0 : theme.spacing[0] + measured.h;
+    for (const { name } of object.settings.of.items) {
+      const below = gap + (reserves.get(name) ?? 0);
+      const room = { top: gap + above, bottom: below, left: gap, right: gap };
+      rings.set(name, widest(rings.get(name), room));
+    }
+  }
+  const roomOver = (name) =>
+    widest(notes.has(name) ? calloutRoom(name) : undefined, rings.get(name));
+  const withRoom = (name, box, factor = 1) => {
+    const kept = roomOver(name);
+    if (kept === undefined) return box;
+    const room = Object.entries(kept).map(([side, size]) => [side, size * factor]);
     return reached(box, Object.fromEntries(room));
   };
-  const reachOf = (name) => {
-    const { reach } = sizes.get(name);
-    if (!notes.has(name)) return reach;
-    const room = calloutRoom(name);
-    if (reach === undefined) return room;
-    return Object.fromEntries(
-      Object.entries(room).map(([side, size]) => [side, Math.max(size, reach[side])]),
-    );
-  };
+  const reachOf = (name) => widest(sizes.get(name).reach, roomOver(name));
   // A row of members laid beside one another shares its lead's top, so the row starts past the
   // deepest top room any of its members keeps and moves down as one; a member below one of them
   // starts past that member and past any note room kept under the row, but not a partner's box.
@@ -470,7 +487,7 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
     const { boxes, homes } = arrange();
     const extent = [...boxes]
       .filter(([each]) => homes.get(each) === name)
-      .map(([each, box]) => withNote(each, box));
+      .map(([each, box]) => withRoom(each, box));
     const content = union(extent);
     return (
       crowded(extent, area, inset) <= 1 &&
@@ -553,7 +570,7 @@ export function layoutScene({ scene, values, live, theme, measure, extent }) {
       boxes.set(object.name, shrunk(boxes.get(object.name), area, factor));
     }
     const content = union(
-      members.map((object) => withNote(object.name, boxes.get(object.name), factor)),
+      members.map((object) => withRoom(object.name, boxes.get(object.name), factor)),
     );
     const aligned = members.some((object) => named(object, "align") !== null);
     const dx = aligned ? 0 : area.x + area.w / 2 - (content.x + content.w / 2);

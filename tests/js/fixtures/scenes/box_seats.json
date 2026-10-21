@@ -1,0 +1,256 @@
+{
+ "expected": {
+  "boxes": {
+   "ours": [
+    "seats.2",
+    "seats.3"
+   ]
+  }
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "seats.drawn",
+    "owner": "seats",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "seats.opacity",
+    "owner": "seats",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "seats.highlight",
+    "owner": "seats",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ours.drawn",
+    "owner": "ours",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ours.opacity",
+    "owner": "ours",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ours.highlight",
+    "owner": "ours",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "array",
+    "line": 1,
+    "major": false,
+    "name": "seats",
+    "pattern": null,
+    "props": [
+     "seats.drawn",
+     "seats.opacity",
+     "seats.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "items": {
+      "items": [
+       {
+        "kind": "number",
+        "value": 12.0
+       },
+       {
+        "kind": "number",
+        "value": 13.0
+       },
+       {
+        "kind": "number",
+        "value": 14.0
+       },
+       {
+        "kind": "number",
+        "value": 15.0
+       },
+       {
+        "kind": "number",
+        "value": 16.0
+       },
+       {
+        "kind": "number",
+        "value": 17.0
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 52,
+      "kind": "text",
+      "line": 1,
+      "text": "row F seats"
+     }
+    }
+   },
+   {
+    "kind": "box",
+    "line": 2,
+    "major": false,
+    "name": "ours",
+    "pattern": null,
+    "props": [
+     "ours.drawn",
+     "ours.opacity",
+     "ours.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "at": {
+      "items": [
+       {
+        "column": 27,
+        "kind": "text",
+        "line": 2,
+        "text": "2"
+       },
+       {
+        "column": 32,
+        "kind": "text",
+        "line": 2,
+        "text": "3"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 43,
+      "kind": "text",
+      "line": 2,
+      "text": "our seats"
+     },
+     "of": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "seats"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "ours.drawn": 0.0,
+    "ours.highlight": 0.0,
+    "ours.opacity": 1.0,
+    "seats.drawn": 0.0,
+    "seats.highlight": 0.0,
+    "seats.opacity": 1.0
+   },
+   {
+    "ours.drawn": 0.0,
+    "ours.highlight": 0.0,
+    "ours.opacity": 1.0,
+    "seats.drawn": 1.0,
+    "seats.highlight": 0.0,
+    "seats.opacity": 1.0
+   },
+   {
+    "ours.drawn": 1.0,
+    "ours.highlight": 0.0,
+    "ours.opacity": 1.0,
+    "seats.drawn": 1.0,
+    "seats.highlight": 0.0,
+    "seats.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "seats.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "seats"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "ours.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "ours"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

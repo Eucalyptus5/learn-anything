@@ -15,6 +15,8 @@ function read(path) {
 
 const THEME = read("../../tutor/motion/theme.json");
 const FIXTURE = read("./fixtures/scenes/box.json");
+const SEATS = read("./fixtures/scenes/box_seats.json");
+const BILL = read("./fixtures/scenes/box_bill.json");
 const D3 = classic("d3.min.js", "d3");
 const DAGRE = classic("dagre.min.js", "dagre");
 const FRAME = 50;
@@ -55,8 +57,8 @@ function settled({ clock, runtime }, fired) {
   return report;
 }
 
-function playedTo(n) {
-  const mounted = mount();
+function playedTo(n, scene = FIXTURE.scene) {
+  const mounted = mount(scene);
   let report = null;
   for (let step = 1; step <= n; step += 1) report = settled(mounted, mounted.runtime.play(step));
   return { ...report, surface: mounted.surface };
@@ -108,6 +110,10 @@ function clearance(frame, members) {
     right: Math.min(...members.map((box) => frame.x + frame.w - (box.x + box.w))),
     bottom: Math.min(...members.map((box) => frame.y + frame.h - (box.y + box.h))),
   };
+}
+
+function union(boxes) {
+  return bounds(boxes.flatMap(({ x, y, w, h }) => [[x, y], [x + w, y + h]]));
 }
 
 function zoomOf(report, name) {
@@ -163,6 +169,45 @@ test("a box's frame curve rings the parts it names one spacing step clear", () =
   const undrawn = playedTo(DRAWN - 1);
   assert.equal(undrawn.objects.find((object) => object.name === NAME).visible, false);
   assert.equal(undrawn.surface.records.has(`${NAME}:frame`), false, "an undrawn box shows nothing");
+});
+
+test("a box around array cells ends on the walls of its run", () => {
+  const report = playedTo(SEATS.scene.steps.length, SEATS.scene);
+  const [[name, run]] = Object.entries(SEATS.expected.boxes);
+  const frame = bounds(report.positions.curves[name]);
+  const cells = run.map((part) => boxOf(report, part));
+  const left = Math.min(...cells.map(({ x }) => x));
+  const right = Math.max(...cells.map(({ x, w }) => x + w));
+  assert.ok(Math.abs(frame.x - left) <= 1, `${name}'s left end ${frame.x} is not ${left}`);
+  const end = frame.x + frame.w;
+  assert.ok(Math.abs(end - right) <= 1, `${name}'s right end ${end} is not ${right}`);
+  const pad = THEME.spacing[2] * zoomOf(report, name);
+  const { top, bottom } = clearance(frame, cells);
+  for (const [side, gap] of Object.entries({ top, bottom })) {
+    assert.ok(Math.abs(gap - pad) <= TOLERANCE, `${name}'s ${side} gap ${gap} is not ${pad}`);
+  }
+  const inside = { x: frame.x + 1, y: frame.y + 1, w: frame.w - 2, h: frame.h - 2 };
+  const others = report.objects.filter(
+    ({ name: part, kind }) => kind === "cell" && !run.includes(part),
+  );
+  assert.equal(others.length, 4);
+  for (const other of others) {
+    assert.ok(!overlaps(other.box, inside), `${name} takes in ${other.name}`);
+  }
+});
+
+test("a box keeps room for its caption in a filled region", () => {
+  const report = playedTo(BILL.scene.steps.length, BILL.scene);
+  const [[name, members]] = Object.entries(BILL.expected.boxes);
+  const area = report.regions.find((region) => region.name === "stage").box;
+  const filled = union(members.map((member) => boxOf(report, member)));
+  assert.ok(filled.h > area.h / 2, `the lines fill ${filled.h} of ${area.h}`);
+  const caption = boxOf(report, `${name}.caption`);
+  assert.ok(caption.y >= area.y, `${name}'s caption top ${caption.y} is above ${area.y}`);
+  assert.ok(caption.x >= area.x && caption.x + caption.w <= area.x + area.w);
+  assert.ok(caption.y + caption.h <= area.y + area.h);
+  const frame = bounds(report.positions.curves[name]);
+  assert.ok(caption.y + caption.h <= frame.y, `${name}'s caption sits above its frame`);
 });
 
 const LINES = [

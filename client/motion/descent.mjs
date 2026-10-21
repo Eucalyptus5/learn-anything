@@ -1061,8 +1061,10 @@ function union(boxes) {
 
 // A box rings its members' laid boxes, each with the caption room kept under it, or the boxes of
 // the parts it names, read by drawing the target again as a callout's aim is, grown on every side
-// by spacing[2] at its zoom. Its caption keeps clear of the region's other laid boxes and caption
-// rooms and, for parts, of the target's parts and the band a titled target keeps over them.
+// by spacing[2] at its zoom. Array cells abut, so a run of them is grown only across the row and
+// its ends sit on the run's outer walls, clear of the neighbouring cells. Its caption keeps clear
+// of the region's other laid boxes and caption rooms and, for parts, of the target's parts and the
+// band a titled target keeps over them.
 function ringed(object, ctx) {
   const names = object.settings.of.items.map((item) => item.name);
   const { at } = object.settings;
@@ -1091,8 +1093,14 @@ function ringed(object, ctx) {
     }
   }
   const pad = ctx.theme.spacing[2] * (ctx.zooms.get(object.name) ?? 1);
+  const along = at !== undefined && ctx.objects.get(names[0]).kind === "array" ? 0 : pad;
   const inner = union(boxes);
-  const frame = { x: inner.x - pad, y: inner.y - pad, w: inner.w + 2 * pad, h: inner.h + 2 * pad };
+  const frame = {
+    x: inner.x - along,
+    y: inner.y - pad,
+    w: inner.w + 2 * along,
+    h: inner.h + 2 * pad,
+  };
   return { frame, taken };
 }
 

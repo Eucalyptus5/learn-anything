@@ -2072,7 +2072,7 @@ GROWN: dict[str, Grown] = {
     "box": Grown(
         role="block",
         examples=(
-            'board side\ng = graph nodes [s, a, b, t] edges [(s, a), (s, b), (a, b), (a, t), (b, t)] label "every pipe holds 10" in stage\ns_side = box of [g] at [s, a] label "S side" color accent\nt_side = box of [g] at [b, t] label "T side" color warning\ncut = math "10 + 10 + 10 = 30" in side\nstep 1: draw g\nstep 2: draw s_side\nstep 3: draw t_side\nstep 4: write cut\n',
+            'board side\ng = graph nodes [s, a, b, t] edges [(s, a), (s, b), (a, b), (a, t), (b, t)] in stage\ns_side = box of [g] at [s, a] label "S side" color accent\nt_side = box of [g] at [b, t] label "T side" color warning\ncut = math "10 + 10 + 10 = 30" in side\nstep 1: draw g\nstep 2: draw s_side\nstep 3: draw t_side\nstep 4: write cut\n',
             'board full\nnewton = math "F = m a"\nlaw = box of [newton] label "Newton"\nstep 1: write newton\nstep 2: draw law then pulse law\n',
             'board full\nm1 = math "F = m a"\nm2 = math "F = -k x" below m1\nm3 = math "m a = -k x" below m2\nm4 = math "a = -\\frac{k}{m} x" below m3\nmotion = box of [m1, m2, m3, m4] label "equation of motion" color highlight\nstep 1: write m1\nstep 2: write m2\nstep 3: write m3\nstep 4: write m4\nstep 5: draw motion then highlight motion\n',
             'board side\nnewton = math "F = m a" in side\nspring = math "F = -k x" below newton\nsame = box of [newton, spring] label "one force" color accent\nstep 1: write newton\nstep 2: write spring\nstep 3: draw same\n',

@@ -250,12 +250,6 @@
       "kind": "ref",
       "name": "stage"
      },
-     "label": {
-      "column": 83,
-      "kind": "text",
-      "line": 2,
-      "text": "every pipe holds 10"
-     },
      "nodes": {
       "items": [
        {
