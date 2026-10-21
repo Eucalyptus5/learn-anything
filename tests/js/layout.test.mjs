@@ -954,6 +954,26 @@ test("a row beside one another is centred as a whole", () => {
   close(eq.x, q.x + q.w + GAP, ROUNDED);
 });
 
+test("a row whose members keep caption or note room is centred with that room", () => {
+  const kept = [
+    [{ label: words("x".repeat(40)) }, []],
+    [{}, [note("c", "q", "right", "x".repeat(8))]],
+  ];
+  for (const [caption, notes] of kept) {
+    const { ax, q, eq } = boxes(
+      noting([
+        placing("ax", "axes"),
+        placing("q", "queue", { below: ref("ax"), ...caption }),
+        placing("eq", "math", { beside: ref("q") }),
+        ...notes,
+      ]),
+    );
+    assert.ok(eq.x - (q.x + q.w) > GAP + 1, JSON.stringify([q, eq]));
+    const whole = spanned(q, eq);
+    close(whole.x + whole.w / 2, ax.x + ax.w / 2, 1);
+  }
+});
+
 test("a member beside a taller one sits level with its middle", () => {
   const sizes = {
     queue: { w: 200, h: 260, texts: [30] },

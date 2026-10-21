@@ -462,6 +462,21 @@ test("a side group docks beside the stage's narrower bands", () => {
   assert.ok(inside(s, side), JSON.stringify([s, side]));
 });
 
+test("a docked board frames the stage group to fill the board, centred", () => {
+  const docked = boarded(DOCKING);
+  const content = union(DOCKING.filter(({ region }) => region === "stage").map(({ box }) => box));
+  const scale = Math.min(
+    SCALE_MAX,
+    WHOLE.w / (content.w + 2 * PAD),
+    WHOLE.h / (content.h + 2 * PAD),
+  );
+  close(docked.scales.stage, scale, 1e-6);
+  const { n1, n2, wide } = boxes(docked);
+  const framed = union([n1, n2, wide]);
+  close(framed.x + framed.w / 2, WHOLE.x + WHOLE.w / 2, 1);
+  close(framed.y + framed.h / 2, WHOLE.y + WHOLE.h / 2, 1);
+});
+
 test("a shift on a docked board moves the side region with its group", () => {
   const docked = boarded(DOCKING);
   const before = docked.regions.find((region) => region.name === "side").box;
