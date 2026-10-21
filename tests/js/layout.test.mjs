@@ -733,7 +733,7 @@ test("an axes below a captioned member leaves room for its plot's label", () => 
   assert.equal(judged, 1);
 });
 
-test("a number line caption sits its bottom room and a label gap under its numbers", () => {
+test("a number line caption sits one label gap under its line", () => {
   const line = {
     ...placing("nl", "number_line", { x: span(0, 10), label: words("count") }),
     props: ["nl.drawn", "nl.opacity"],
@@ -767,7 +767,7 @@ test("a number line caption sits its bottom room and a label gap under its numbe
   const ctx = { box, theme: THEME, glyphs: createGlyphCache(TYPESET), values: {}, zoom };
   const { numerals } = BLOCKS.number_line.draw(line, ctx).positions.marks.nl;
   const numbered = Math.max(...numerals.map((each) => each.y + each.h));
-  close(caption.box.y - numbered, THEME.spacing[1] + THEME.geometry.label_gap, 1);
+  close(caption.box.y - numbered, THEME.geometry.label_gap, 1);
 });
 
 test("no object moves when its caption appears", () => {

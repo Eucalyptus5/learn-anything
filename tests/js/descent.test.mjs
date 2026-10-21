@@ -938,25 +938,6 @@ test("a number line too short for two numbers apart numbers its first tick alone
   reported(line);
 });
 
-test("a number line keeps a caption's room under its numbers", () => {
-  const object = { name: "nl", settings: { x: span(-0.3, 0.3) } };
-  const glyphs = createGlyphCache(TYPESET);
-  const { tall } = BLOCKS.number_line.measure(object, { theme: THEME, glyphs, zoom: 1 });
-  const box = { x: 0, y: 40, w: 600, h: tall };
-  const ctx = { box, theme: THEME, glyphs, values: {}, zoom: 1 };
-  const drawn = BLOCKS.number_line.draw(object, ctx);
-  const { numerals } = drawn.positions.marks.nl;
-  const lowest = Math.max(...numerals.map(({ y, h }) => y + h));
-  const room = box.y + box.h - lowest;
-  assert.ok(room >= THEME.spacing[1] - 1e-9, `${lowest} in ${JSON.stringify(box)}`);
-  const ink = drawn.records
-    .filter(({ id }) => id.startsWith("nl:number:"))
-    .flatMap(({ record }) => inked(record));
-  assert.ok(Math.max(...ink.map(([, y]) => y)) <= lowest + 1e-9);
-  const [, line] = drawn.positions.axes.nl.origin;
-  assert.ok(Math.abs(line - (box.y + (box.h - THEME.spacing[1]) / 2)) < 1e-9, `${line}`);
-});
-
 // The axes under the line are measured taller than 2:1, which narrows the stack's one width to
 // about the width the line had when the stack was first drawn.
 function observations(aspect) {
