@@ -217,6 +217,24 @@ test("a dial turned later lengthens or shortens every arrow on one fixed scale",
   assert.ok(Math.abs(most - REACH * FRAMED.scale[0]) <= 1e-9, `the strongest is ${most} long`);
 });
 
+test("an arrow past the probed scale is cut to 0.9 of a step along its own direction", () => {
+  const dials = {
+    a: { value: 0, low: 0, high: 1, live: false },
+    b: { value: 0, low: 0, high: 1, live: false },
+  };
+  const draw = drawnField(PAIR(NAME("a"), NAME("b")), { x: SPAN(0, 4), y: SPAN(0, 4) }, { dials });
+  const { records } = draw({ env: { a: 1, b: 1 } });
+  const arrows = arrowsOf(new Map(records.map(({ id, record }) => [id, record])), "w");
+  assert.equal(arrows.size, 16);
+  const most = REACH * FRAMED.scale[0];
+  for (const [k, arrow] of arrows) {
+    assert.ok(length(arrow) <= most + 1e-9, `arrow ${k} is ${length(arrow)} long, past ${most}`);
+    const [[x0, y0], [x1, y1]] = [arrow.shaft.points[0], arrow.head.points[0]];
+    assert.ok(x1 - x0 > 0, `arrow ${k} points left`);
+    assert.ok(Math.abs(x1 - x0 + (y1 - y0)) <= 1e-9, `arrow ${k} leaves 45 degrees`);
+  }
+});
+
 test("a square where the field is zero has no arrow", () => {
   const spring = PAIR(MINUS(NAME("x"), NUM(2.5)), MINUS(NAME("y"), NUM(2.5)));
   const drawn = drawnField(spring, { x: SPAN(0, 5), y: SPAN(0, 5) })({});
