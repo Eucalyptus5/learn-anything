@@ -9,6 +9,7 @@ import { createGlyphCache } from "../../client/motion/glyphs.mjs";
 import {
   createLabelSolver,
   labelInputs,
+  leaderLine,
   mixLabels,
   PREFERRED_SIDE,
   readings,
@@ -304,10 +305,7 @@ test("a label pushed past the leader distance from its subject gets a leader", (
   const solver = createLabelSolver({ theme: THEME });
   const [placed] = solver.solve(
     [item("p", anchor, 60, 30, "right")],
-    [
-      { name: "p", box: anchor },
-      { name: "wall", box: { x: 120, y: 40, w: 56, h: 150 } },
-    ],
+    [{ name: "p", box: { x: 100, y: 40, w: 76, h: 150 } }],
     [],
   );
   assert.deepEqual(placed.box, { x: 184, y: 95, w: 60, h: 30 });
@@ -321,7 +319,7 @@ test("a leader never crosses a line its label does not hang on", () => {
   const line = { name: "rule", points: [[470, 0], [470, 900]] };
   const [placed] = solver.solve(
     [item("p", anchor, 40, 20, "right")],
-    [{ name: "block", box: { x: 330, y: 250, w: 105, h: 110 } }],
+    [{ name: "p", box: { x: 330, y: 250, w: 105, h: 110 } }],
     [line],
   );
   assert.equal(placed.leader, true);
@@ -329,10 +327,27 @@ test("a leader never crosses a line its label does not hang on", () => {
   const hung = createLabelSolver({ theme: THEME });
   const [across] = hung.solve(
     [{ ...item("p", anchor, 40, 20, "right"), through: ["rule"] }],
-    [{ name: "block", box: { x: 330, y: 250, w: 105, h: 110 } }],
+    [{ name: "p", box: { x: 330, y: 250, w: 105, h: 110 } }],
     [line],
   );
   assert.ok(across.box.x > 470, JSON.stringify(across.box));
+});
+
+test("a leader runs through no other block", () => {
+  const anchor = { x: 100, y: 100, w: 20, h: 20 };
+  const wall = { x: 120, y: 40, w: 56, h: 150 };
+  const solver = createLabelSolver({ theme: THEME });
+  const [placed] = solver.solve(
+    [item("p", anchor, 60, 30, "right")],
+    [
+      { name: "p", box: anchor },
+      { name: "wall", box: wall },
+    ],
+    [],
+  );
+  assert.equal(placed.leader, true);
+  const segment = leaderLine(anchor, placed.box);
+  assert.ok(!pierces(segment, wall), `${JSON.stringify(segment)} through the wall`);
 });
 
 test("an outside flow's label keeps its room from the container end, centred when it can be", () => {
@@ -461,10 +476,7 @@ test("a label past the leader distance from its subject, or moved past it a word
   const far = createLabelSolver({ theme: THEME });
   const [pushed] = far.solve(
     [item("p", anchor, 60, 30, "right")],
-    [
-      { name: "p", box: anchor },
-      { name: "wall", box: { x: 120, y: 40, w: 80, h: 300 } },
-    ],
+    [{ name: "p", box: { x: 100, y: 40, w: 100, h: 300 } }],
     [],
   );
   assert.ok(pushed.box.x - (anchor.x + anchor.w) > THEME.geometry.leader_distance);
@@ -472,10 +484,7 @@ test("a label past the leader distance from its subject, or moved past it a word
   const near = createLabelSolver({ theme: THEME });
   const [under] = near.solve(
     [item("p", anchor, 60, 30, "right")],
-    [
-      { name: "p", box: anchor },
-      { name: "wall", box: { x: 120, y: 60, w: 80, h: 90 } },
-    ],
+    [{ name: "p", box: { x: 100, y: 60, w: 100, h: 90 } }],
     [],
   );
   assert.deepEqual(under.box, { x: 128, y: 159, w: 60, h: 30 });

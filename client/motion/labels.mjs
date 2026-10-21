@@ -343,7 +343,9 @@ export function createLabelSolver({ theme }) {
       const text = (box) => ({ owner: item.owner, through: item.through, zoom, box });
       const start = spot({ ...item, anchor: item.beside ?? item.anchor }, step, room);
       const blocks = obstacles.filter((obstacle) => !item.through.includes(obstacle.name));
-      // A leader may leave its subject across the lines it hangs on, but across no other line.
+      // A leader may leave its subject across the lines and blocks it hangs on, but across no
+      // other line or block.
+      const walls = blocks.filter(({ name }) => name !== item.owner);
       const crossing = segments
         .filter(({ owner }) => owner !== item.owner && !item.through.includes(owner))
         .map(({ ends }) => ends);
@@ -369,6 +371,7 @@ export function createLabelSolver({ theme }) {
           !leaders.some((leader) => crosses(leader, box)) &&
           (own === null ||
             (!placed.some((label) => crosses(own, label.box)) &&
+              !walls.some((other) => crosses(own, other.box)) &&
               !crossing.some((ends) => meets(own, ends))))
         );
       };
