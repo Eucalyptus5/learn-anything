@@ -14,6 +14,7 @@ const SUBJECT = {
   area_under: "of",
   projection: "of",
   callout: "on",
+  box: "of",
 };
 const UNPLACED = new Set(["iterate", "dial"]);
 const FAILED_MAX = 200;
@@ -24,7 +25,7 @@ const WRAP_GAIN = 1.2;
 export function named(object, key) {
   if (!Object.hasOwn(object.settings, key)) return null;
   const value = object.settings[key];
-  const first = value.kind === "tuple" ? value.items[0] : value;
+  const first = value.kind === "tuple" || value.kind === "list" ? value.items[0] : value;
   return first.kind === "ref" ? first.name : null;
 }
 

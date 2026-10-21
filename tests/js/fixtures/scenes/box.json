@@ -1,0 +1,645 @@
+{
+ "expected": {
+  "boxes": {
+   "s_side": [
+    "g.s",
+    "g.a"
+   ],
+   "t_side": [
+    "g.b",
+    "g.t"
+   ]
+  },
+  "captions": {
+   "s_side": "S side",
+   "t_side": "T side"
+  }
+ },
+ "scene": {
+  "board": "side",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.drawn",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.opacity",
+    "owner": "g",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.highlight",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": null,
+    "live": false,
+    "low": null,
+    "name": "g.visited",
+    "owner": "g",
+    "value": []
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "g.zoom",
+    "owner": "g",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "s_side.drawn",
+    "owner": "s_side",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "s_side.opacity",
+    "owner": "s_side",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "s_side.highlight",
+    "owner": "s_side",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "t_side.drawn",
+    "owner": "t_side",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "t_side.opacity",
+    "owner": "t_side",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "t_side.highlight",
+    "owner": "t_side",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "cut.drawn",
+    "owner": "cut",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "cut.opacity",
+    "owner": "cut",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "cut.highlight",
+    "owner": "cut",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "graph",
+    "line": 2,
+    "major": true,
+    "name": "g",
+    "pattern": null,
+    "props": [
+     "g.drawn",
+     "g.opacity",
+     "g.highlight",
+     "g.visited",
+     "g.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "edges": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "s"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "a"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "s"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "b"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "a"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "b"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "a"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "t"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "b"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "t"
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "stage"
+     },
+     "label": {
+      "column": 83,
+      "kind": "text",
+      "line": 2,
+      "text": "every pipe holds 10"
+     },
+     "nodes": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "s"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "a"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "b"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "t"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   },
+   {
+    "kind": "box",
+    "line": 3,
+    "major": false,
+    "name": "s_side",
+    "pattern": null,
+    "props": [
+     "s_side.drawn",
+     "s_side.opacity",
+     "s_side.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "at": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "s"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "a"
+       }
+      ],
+      "kind": "list"
+     },
+     "color": {
+      "index": null,
+      "kind": "ref",
+      "name": "accent"
+     },
+     "label": {
+      "column": 37,
+      "kind": "text",
+      "line": 3,
+      "text": "S side"
+     },
+     "of": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "g"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   },
+   {
+    "kind": "box",
+    "line": 4,
+    "major": false,
+    "name": "t_side",
+    "pattern": null,
+    "props": [
+     "t_side.drawn",
+     "t_side.opacity",
+     "t_side.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "at": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "b"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "t"
+       }
+      ],
+      "kind": "list"
+     },
+     "color": {
+      "index": null,
+      "kind": "ref",
+      "name": "warning"
+     },
+     "label": {
+      "column": 37,
+      "kind": "text",
+      "line": 4,
+      "text": "T side"
+     },
+     "of": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "g"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 5,
+    "major": true,
+    "name": "cut",
+    "pattern": null,
+    "props": [
+     "cut.drawn",
+     "cut.opacity",
+     "cut.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "side"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "10"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "+"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "10"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "+"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "10"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "30"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage",
+   "side"
+  ],
+  "snapshots": [
+   {
+    "cut.drawn": 0.0,
+    "cut.highlight": 0.0,
+    "cut.opacity": 1.0,
+    "g.drawn": 0.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0,
+    "s_side.drawn": 0.0,
+    "s_side.highlight": 0.0,
+    "s_side.opacity": 1.0,
+    "t_side.drawn": 0.0,
+    "t_side.highlight": 0.0,
+    "t_side.opacity": 1.0
+   },
+   {
+    "cut.drawn": 0.0,
+    "cut.highlight": 0.0,
+    "cut.opacity": 1.0,
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0,
+    "s_side.drawn": 0.0,
+    "s_side.highlight": 0.0,
+    "s_side.opacity": 1.0,
+    "t_side.drawn": 0.0,
+    "t_side.highlight": 0.0,
+    "t_side.opacity": 1.0
+   },
+   {
+    "cut.drawn": 0.0,
+    "cut.highlight": 0.0,
+    "cut.opacity": 1.0,
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0,
+    "s_side.drawn": 1.0,
+    "s_side.highlight": 0.0,
+    "s_side.opacity": 1.0,
+    "t_side.drawn": 0.0,
+    "t_side.highlight": 0.0,
+    "t_side.opacity": 1.0
+   },
+   {
+    "cut.drawn": 0.0,
+    "cut.highlight": 0.0,
+    "cut.opacity": 1.0,
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0,
+    "s_side.drawn": 1.0,
+    "s_side.highlight": 0.0,
+    "s_side.opacity": 1.0,
+    "t_side.drawn": 1.0,
+    "t_side.highlight": 0.0,
+    "t_side.opacity": 1.0
+   },
+   {
+    "cut.drawn": 1.0,
+    "cut.highlight": 0.0,
+    "cut.opacity": 1.0,
+    "g.drawn": 1.0,
+    "g.highlight": 0.0,
+    "g.opacity": 1.0,
+    "g.visited": [],
+    "g.zoom": 0.0,
+    "s_side.drawn": 1.0,
+    "s_side.highlight": 0.0,
+    "s_side.opacity": 1.0,
+    "t_side.drawn": 1.0,
+    "t_side.highlight": 0.0,
+    "t_side.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "g.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "g"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "s_side.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "s_side"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 8,
+       "moves": [
+        {
+         "dial": "t_side.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "t_side"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 4,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 9,
+       "moves": [
+        {
+         "dial": "cut.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "cut"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

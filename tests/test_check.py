@@ -2276,3 +2276,122 @@ def test_a_matrix_grid_range_takes_cells_at_both_ends_and_refuses_an_empty_span(
     assert drafted(gridded(["[1, 1]"], " range 1..1")) == [
         ("setting_type", "P's range 1..1 needs its low below its high")
     ]
+
+
+TWO = 'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\n'
+SEATS = 'board full\nseats = array items [12, 13, 14, 15, 16, 17, 18, 19] label "row F seats"\n'
+FLOW = "board full\ng = graph nodes [s, a, b, t] edges [(s, a), (s, b), (a, b), (a, t), (b, t)]\n"
+TRIP = "board full\ntrip = pipeline nodes [pack, drive, security, gate, fly]\n"
+SOLD = "board full\nsold = bars items [(mon, 3), (tue, 5), (wed, 4), (thu, 8)] range 0..10\n"
+
+
+def boxed(head: str, setting: str) -> str:
+    return f"{head}same = box {setting}\nstep 1: draw same"
+
+
+def test_box_stays_within_the_work_caps() -> None:
+    lines = "".join(f'm{n} = math "x = {n}"\n' for n in range(5))
+    members = [f"m{n}" for n in range(5)]
+    assert drafted(boxed(lines, f"of [{', '.join(members[:4])}]")) == []
+    assert drafted(boxed(lines, f"of [{', '.join(members)}]")) == [
+        ("over_cap", "of holds 5 items; a box surrounds at most 4 objects")
+    ]
+    cells = "board full\nrow = array items [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]\n"
+    quoted = [f'"{n}"' for n in range(9)]
+    assert drafted(boxed(cells, f"of [row] at [{', '.join(quoted[:8])}]")) == []
+    assert drafted(boxed(cells, f"of [row] at [{', '.join(quoted)}]")) == [
+        ("over_cap", "at holds 9 items; a box surrounds at most 8 parts")
+    ]
+    past = ", ".join(["m0"] * (THEME.caps.list_length + 1))
+    assert [code for code, _ in drafted(boxed(lines, f"of [{past}]"))] == ["over_cap"]
+    assert drafted(boxed(lines, "of []")) == [
+        ("too_few", "of holds 0 items; a box surrounds 1 to 4 objects")
+    ]
+
+
+def test_a_box_names_each_member_once_by_a_bare_declared_name() -> None:
+    kinds = "of takes objects placed on the board, such as math, a graph or an array"
+    assert drafted(boxed(TWO, "of [newton, spring]")) == []
+    assert drafted(boxed(TWO, "of [newton, apple]")) == [
+        ("unknown_name", "apple is not declared; declare it before this line")
+    ]
+    assert drafted(boxed(TWO, "of [newton, spring, newton]")) == [
+        ("wrong_kind", "of names newton twice; name each object once")
+    ]
+    named = "of takes names; name the parts with at, as in of [g] at [s, a]"
+    assert drafted(boxed(FLOW, "of [g[s]]")) == [("setting_type", named)]
+    assert drafted(boxed(TWO, "of [2]")) == [("setting_type", named)]
+    marked = f'{TWO}cap = label "Newton" on newton\n'
+    assert drafted(boxed(marked, "of [cap]")) == [("wrong_kind", f"{kinds}; cap is of kind label")]
+    inner = f"{TWO}inner = box of [newton]\n"
+    assert drafted(boxed(inner, "of [inner, spring]")) == [
+        ("wrong_kind", f"{kinds}; inner is of kind box")
+    ]
+
+
+def test_a_box_surrounds_objects_of_one_region_and_takes_that_region() -> None:
+    head = 'board side\nnewton = math "F = m a" in side\n'
+    scene, problems = compiled(
+        boxed(f'{head}spring = math "F = -k x" below newton\n', "of [newton, spring]"), DRAFTS
+    )
+    assert problems == [] and scene is not None
+    assert {each.name: each.region for each in scene.objects}["same"] == "side"
+    apart = f'{head}spring = math "F = -k x" in stage\n'
+    assert drafted(boxed(apart, "of [newton, spring]")) == [
+        (
+            "wrong_kind",
+            "a box surrounds objects of one region; newton sits in side and spring in stage",
+        )
+    ]
+
+
+def test_a_box_at_names_the_parts_of_one_parted_member() -> None:
+    for head, setting in (
+        (FLOW, "of [g] at [s, a]"),
+        (FLOW, 'of [g] at ["t"]'),
+        (TRIP, "of [trip] at [security, gate]"),
+        (SOLD, "of [sold] at [thu]"),
+        (SEATS, 'of [seats] at ["2", "3"]'),
+    ):
+        assert drafted(boxed(head, setting)) == []
+    assert drafted(boxed(TWO, "of [newton, spring] at [m]")) == [
+        ("wrong_kind", "at names parts of one object; of holds newton, spring")
+    ]
+    leave = "at names parts of a graph, a pipeline, bars or an array"
+    assert drafted(boxed(TWO, "of [newton] at [m]")) == [
+        ("wrong_kind", f"{leave}; newton is of kind math, so leave at out")
+    ]
+    queue = "board full\nq = queue items [ann, bo, cy]\n"
+    assert drafted(boxed(queue, "of [q] at [ann]")) == [
+        ("wrong_kind", f"{leave}; q is of kind queue, so leave at out")
+    ]
+    assert drafted(boxed(SEATS, "of [seats] at []")) == [
+        ("too_few", "at holds 0 items; a box surrounds 1 to 8 parts")
+    ]
+    for head, setting, message in (
+        (FLOW, "of [g] at [s, d]", "at names d; g has the nodes s, a, b, t"),
+        (SOLD, "of [sold] at [fri]", "at names fri; sold has the bars mon, tue, wed, thu"),
+        (SEATS, 'of [seats] at ["8"]', "at names 8; seats has the cells 0 to 7, counted from 0"),
+        (SEATS, "of [seats] at [s]", "at names s; seats has the cells 0 to 7, counted from 0"),
+    ):
+        assert drafted(boxed(head, setting)) == [("unknown_part", message)]
+    assert drafted(boxed(FLOW, "of [g] at [s, s]")) == [
+        ("wrong_kind", "at names s twice; name each part once")
+    ]
+    quoted = 'at holds names or cells in quotes, such as [s, a] or ["2", "3"]'
+    for setting in ("of [seats] at [2]", "of [seats] at [seats[2]]"):
+        assert drafted(boxed(SEATS, setting)) == [("setting_type", quoted)]
+
+
+def test_a_box_at_names_neighbours_with_none_skipped() -> None:
+    assert drafted(boxed(FLOW, "of [g] at [s, t]")) == []
+    assert drafted(boxed(SEATS, 'of [seats] at ["4", "2", "3"]')) == []
+    for head, setting, ends, skipped in (
+        (SEATS, 'of [seats] at ["2", "4"]', "2 and 4 of seats", "3"),
+        (TRIP, "of [trip] at [fly, pack]", "pack and fly of trip", "drive, security, gate"),
+        (SOLD, "of [sold] at [mon, wed, thu]", "mon and thu of sold", "tue"),
+    ):
+        message = f"at names {ends} but not {skipped}; a box surrounds neighbours, so name "
+        assert drafted(boxed(head, setting)) == [
+            ("wrong_kind", f"{message}{skipped} too or use two boxes")
+        ]

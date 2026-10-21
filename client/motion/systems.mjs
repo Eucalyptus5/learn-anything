@@ -31,7 +31,9 @@ function written(rate) {
   return String(Number(rate.toPrecision(DIGITS)));
 }
 
+// A box writes its own caption beside its frame, so the label solver places none for it.
 export function caption(object, values) {
+  if (object.kind === "box") return undefined;
   if (object.kind !== "flow" || Object.hasOwn(object.settings, "label")) {
     return object.settings.label;
   }

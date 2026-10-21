@@ -12,6 +12,9 @@
   "bars": {
    "attach": null
   },
+  "box": {
+   "attach": "of"
+  },
   "brace": {
    "attach": "between"
   },
@@ -130,7 +133,8 @@
     "matrix_grid",
     "histogram",
     "contour_plot",
-    "pictogram"
+    "pictogram",
+    "box"
    ],
    "extra": "none"
   },
@@ -177,7 +181,8 @@
     "matrix_grid",
     "histogram",
     "contour_plot",
-    "pictogram"
+    "pictogram",
+    "box"
    ],
    "extra": "none"
   },
@@ -193,7 +198,8 @@
     "label",
     "math",
     "prose",
-    "callout"
+    "callout",
+    "box"
    ],
    "extra": "none"
   },

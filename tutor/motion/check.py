@@ -135,6 +135,9 @@ _BY = (1, 1000)
 _ICON_KINDS = ("dot", "square", "person", "coin", "apple")
 _COUNT = SettingSpec(key="count", type="expr")
 _PARTED = {"pipeline": "stages", "graph": "nodes"}
+_MEMBERS = 4
+_BOX_PARTS = 8
+_IN_ROW = ("pipeline", "bars", "array")
 _WEIGHT_CHARS = 12
 _EDGE = "an edge is a pair of nodes (a, b) or a pair and its weight (a, b, 5)"
 _EVAL_CODES = {
@@ -1184,6 +1187,12 @@ def _parts(target: SceneObject) -> tuple[str, list[str]] | None:
     return None
 
 
+def _parts_named(target: SceneObject, parts: tuple[str, list[str]]) -> str:
+    if target.kind == "array":
+        return f"the cells 0 to {parts[1][-1]}, counted from 0"
+    return f"the {parts[0]} {', '.join(parts[1])}"
+
+
 def _callout(
     declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
 ) -> list[Problem]:
@@ -1199,10 +1208,7 @@ def _callout(
         message += f"{target.kind}, so {leave}"
         return [_problem("wrong_kind", *place, message, example)]
     if isinstance(at, Text) and parts is not None and at.text not in parts[1]:
-        named = f"the {parts[0]} {', '.join(parts[1])}"
-        if target.kind == "array":
-            named = f"the cells 0 to {parts[1][-1]}, counted from 0"
-        message = f"at names {at.text}; {target.name} has {named}"
+        message = f"at names {at.text}; {target.name} has {_parts_named(target, parts)}"
         if target.kind == "pictogram":
             message = f"{target.name} has no group {at.text}; its groups are {', '.join(parts[1])}"
         return [_problem("unknown_part", *place, message, example)]
@@ -1220,6 +1226,82 @@ def _callout(
     message = f"{name}'s x {x.low:g}..{x.high:g} runs outside {target.name}, whose x runs "
     message += f"{line.low:g}..{line.high:g}"
     return [_problem("outside", *place, message, example)]
+
+
+def _box(
+    declaration: Declaration, card: BlockCard, checked: dict[str, CheckedValue], known: _Known
+) -> list[Problem]:
+    place = (declaration.line, declaration.column)
+    members = checked["of"].items
+    kinds = next(spec.kinds for spec in card.settings if spec.key == "of")
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, card.example)]
+
+    if not members:
+        return refused("too_few", f"of holds 0 items; a box surrounds 1 to {_MEMBERS} objects")
+    if len(members) > _MEMBERS:
+        message = f"of holds {len(members)} items; a box surrounds at most {_MEMBERS} objects"
+        return refused("over_cap", message)
+    names: list[str] = []
+    for item in members:
+        name = _word(item)
+        if name is None:
+            message = "of takes names; name the parts with at, as in of [g] at [s, a]"
+            return refused("setting_type", message)
+        found = known.kinds.get(name)
+        if found is None:
+            return refused("unknown_name", f"{name} is not declared; declare it before this line")
+        if found not in kinds:
+            message = "of takes objects placed on the board, such as math, a graph or an array; "
+            return refused("wrong_kind", f"{message}{name} is of kind {found}")
+        if name in names:
+            return refused("wrong_kind", f"of names {name} twice; name each object once")
+        names.append(name)
+    first = known.objects[names[0]]
+    for name in names[1:]:
+        region = known.objects[name].region
+        if region != first.region:
+            message = f"a box surrounds objects of one region; {first.name} sits in "
+            return refused("wrong_kind", f"{message}{first.region} and {name} in {region}")
+    at = checked.get("at")
+    if not isinstance(at, Seq):
+        return []
+    if not at.items:
+        return refused("too_few", f"at holds 0 items; a box surrounds 1 to {_BOX_PARTS} parts")
+    if len(at.items) > _BOX_PARTS:
+        message = f"at holds {len(at.items)} items; a box surrounds at most {_BOX_PARTS} parts"
+        return refused("over_cap", message)
+    if len(names) > 1:
+        message = f"at names parts of one object; of holds {', '.join(names)}"
+        return refused("wrong_kind", message)
+    parts = _parts(first)
+    if parts is None:
+        message = "at names parts of a graph, a pipeline, bars or an array; "
+        message += f"{first.name} is of kind {first.kind}, so leave at out"
+        return refused("wrong_kind", message)
+    named: list[str] = []
+    for item in at.items:
+        part = item.text if isinstance(item, Text) else _word(item)
+        if part is None:
+            message = 'at holds names or cells in quotes, such as [s, a] or ["2", "3"]'
+            return refused("setting_type", message)
+        if part not in parts[1]:
+            message = f"at names {part}; {first.name} has {_parts_named(first, parts)}"
+            return refused("unknown_part", message)
+        if part in named:
+            return refused("wrong_kind", f"at names {part} twice; name each part once")
+        named.append(part)
+    if first.kind not in _IN_ROW:
+        return []
+    spots = sorted(parts[1].index(part) for part in named)
+    row = parts[1][spots[0] : spots[-1] + 1]
+    skipped = ", ".join(part for part in row if part not in named)
+    if not skipped:
+        return []
+    message = f"at names {row[0]} and {row[-1]} of {first.name} but not {skipped}; a box "
+    message += f"surrounds neighbours, so name {skipped} too or use two boxes"
+    return refused("wrong_kind", message)
 
 
 def _spans(
@@ -1324,6 +1406,8 @@ def _placement(
         return _projection(declaration, checked, known, card.example)
     if declaration.kind == "callout":
         return _callout(declaration, checked, known, card.example)
+    if declaration.kind == "box":
+        return _box(declaration, card, checked, known)
     if declaration.kind == "array":
         return _array(declaration, checked, known, card.example)
     if declaration.kind == "table":
@@ -1356,9 +1440,10 @@ def _object(
             return counts
         checked = {**checked, "counts": counts}
     placed = [checked[s.key] for s in card.settings if s.type == "region" and s.key in checked]
+    near = checked["of"].items[:1] if declaration.kind == "box" else checked.values()
     nearby = [
         known.objects[value.name].region
-        for value in checked.values()
+        for value in near
         if isinstance(value, Ref) and value.name in known.objects
     ]
     if placed:

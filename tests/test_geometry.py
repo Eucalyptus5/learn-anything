@@ -824,3 +824,79 @@ def test_a_live_label_block_matches_any_value_its_rounded_dial_came_from() -> No
 
     assert (problem.line, named) == (9, "s")
     assert (fallen.line, unnamed) == (7, None)
+
+
+CUT = """board full
+g = graph nodes [s, a, b, t] edges [(s, a), (s, b), (a, b), (a, t), (b, t)]
+m = math "10 + 10 = 20"
+cut = box of [g] at [s, a] label "S side"
+step 1: draw g
+step 2: write m
+step 3: draw cut
+"""
+NODES = {
+    f"g.{name}": ("node", "stage", box(700, 200 + 120 * n, 60, 60)) for n, name in enumerate("sabt")
+}
+RING = box(676, 176, 108, 228)
+TAG = box(676, 138, 90, 30)
+
+
+def ringed(frame: Box = RING, caption: Box = TAG, **extra: Any) -> LayoutReport:
+    shown = {
+        "g": ("graph", "stage", box(600, 130, 260, 520)),
+        **NODES,
+        "m": ("math", "stage", box(1000, 300, 200, 40)),
+        "cut": ("box", "stage", frame),
+        "cut.caption": ("caption", "stage", caption),
+    }
+    x, y, right, bottom = frame.x, frame.y, frame.x + frame.w, frame.y + frame.h
+    corners = [(x, y), (right, y), (right, bottom), (x, bottom), (x, y)]
+    positions = Positions(axes={}, points={}, segments={}, curves={"cut": corners})
+    return report(3, shown, positions=positions, **extra)
+
+
+def test_a_box_that_takes_in_a_part_it_does_not_name_is_refused() -> None:
+    scene = scene_of(CUT, DRAFTS)
+    assert codes(scene, [ringed()]) == []
+    [problem] = geometry_problems(scene, [ringed(box(676, 176, 108, 290))])
+    assert (problem.code, problem.severity, problem.line) == ("box_stray", "error", 4)
+    assert (
+        problem.message == "cut takes in g.b, which it does not name; name it too or use two boxes"
+    )
+    touching = box(676, 176, 108, 264 + 1e-3)
+    assert codes(scene, [ringed(touching)]) == []
+    moving = ringed(box(676, 176, 108, 290), settled=False, progress=0.5)
+    assert codes(scene, [moving]) == []
+
+
+def test_a_box_that_takes_in_an_object_between_its_members_is_refused() -> None:
+    text = (
+        'board full\nm1 = math "a = 1"\nm2 = math "b = 2" below m1\nm3 = math "c = 3" below m2\n'
+        "same = box of [m1, m3]\nstep 1: write m1\nstep 2: write m2\nstep 3: write m3\n"
+        "step 4: draw same\n"
+    )
+    scene = scene_of(text, DRAFTS)
+    lines = {f"m{n}": ("math", "stage", box(700, 100 + 64 * n, 120, 40)) for n in (1, 2, 3)}
+    frame = box(676, 140, 168, 184)
+    corners = [(676, 140), (844, 140), (844, 324), (676, 324), (676, 140)]
+    positions = Positions(axes={}, points={}, segments={}, curves={"same": corners})
+    sample = report(4, lines | {"same": ("box", "stage", frame)}, positions=positions)
+    assert [problem.message for problem in geometry_problems(scene, [sample])] == [
+        "same takes in m2, which it does not name; name it too or use two boxes"
+    ]
+
+
+def test_a_box_caption_on_another_object_is_refused() -> None:
+    scene = scene_of(CUT, DRAFTS)
+    [problem] = geometry_problems(scene, [ringed(caption=box(980, 290, 90, 30))])
+    assert (problem.code, problem.severity, problem.line) == ("box_caption_overlap", "error", 4)
+    assert problem.message == "cut's caption sits on m; a caption keeps clear of other objects"
+    [problem] = geometry_problems(scene, [ringed(caption=box(700, 430, 60, 30))])
+    assert problem.message.startswith("cut's caption sits on g.b;")
+    named = label("m", "sum", box(700, 140, 80, 30))
+    found = geometry_problems(scene, [ringed(labels=[named])])
+    assert [problem.message for problem in found if problem.code == "box_caption_overlap"] == [
+        'cut\'s caption sits on the label "sum" of m; a caption keeps clear of other objects'
+    ]
+    moving = ringed(caption=box(980, 290, 90, 30), settled=False, progress=0.5)
+    assert codes(scene, [moving]) == []

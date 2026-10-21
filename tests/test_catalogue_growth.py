@@ -2069,6 +2069,157 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("draw", "highlight"),
     ),
+    "box": Grown(
+        role="block",
+        examples=(
+            'board side\ng = graph nodes [s, a, b, t] edges [(s, a), (s, b), (a, b), (a, t), (b, t)] label "every pipe holds 10" in stage\ns_side = box of [g] at [s, a] label "S side" color accent\nt_side = box of [g] at [b, t] label "T side" color warning\ncut = math "10 + 10 + 10 = 30" in side\nstep 1: draw g\nstep 2: draw s_side\nstep 3: draw t_side\nstep 4: write cut\n',
+            'board full\nnewton = math "F = m a"\nlaw = box of [newton] label "Newton"\nstep 1: write newton\nstep 2: draw law then pulse law\n',
+            'board full\nm1 = math "F = m a"\nm2 = math "F = -k x" below m1\nm3 = math "m a = -k x" below m2\nm4 = math "a = -\\frac{k}{m} x" below m3\nmotion = box of [m1, m2, m3, m4] label "equation of motion" color highlight\nstep 1: write m1\nstep 2: write m2\nstep 3: write m3\nstep 4: write m4\nstep 5: draw motion then highlight motion\n',
+            'board side\nnewton = math "F = m a" in side\nspring = math "F = -k x" below newton\nsame = box of [newton, spring] label "one force" color accent\nstep 1: write newton\nstep 2: write spring\nstep 3: draw same\n',
+            'board full\nseats = array items [12, 13, 14, 15, 16, 17, 18, 19] label "row F seats"\nyours = box of [seats] at ["2"] label "your seat"\nstep 1: draw seats\nstep 2: draw yours then pulse yours\n',
+            'board full\ncars = array items [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] label "train carriages"\nplatform = box of [cars] at ["0", "1", "2", "3", "4", "5", "6", "7"] label "short platform fits 8" color warning\nstep 1: draw cars\nstep 2: draw platform\n',
+            'board full\ntrip = pipeline nodes [pack, drive, security, gate, fly] label "a trip abroad"\nterminal = box of [trip] at [security, gate] label "inside the terminal"\nstep 1: draw trip\nstep 2: draw terminal then visit trip, security\n',
+            'board full\nsold = bars items [(mon, 3), (tue, 5), (wed, 4), (thu, 8), (fri, 9)] range 0..10 label "umbrellas sold"\nrainy = box of [sold] at [thu, fri] label "rainy days" color muted\nstep 1: draw sold\nstep 2: draw rainy then highlight rainy\n',
+            'board full\ncart = array items [4, 2, 7] label "prices"\ntotal = math "4 + 2 + 7 = 13" below cart\nbill = box of [cart, total] label "one receipt" color primary\nstep 1: draw cart\nstep 2: write total\nstep 3: draw bill\n',
+            'board full\ng = graph nodes [s, a, b, t] edges [(s, a), (s, b), (a, b), (a, t), (b, t)] label "flow 20"\nalone = box of [g] at [s] label "S side" color accent\nrest = box of [g] at [a, b, t] label "T side" color warning\nstep 1: draw g\nstep 2: draw alone; draw rest then visit g, s\n',
+        ),
+        broken=(
+            (
+                'board full\nsame = box of [newton] label "Newton"\nnewton = math "F = m a"\nstep 1: write newton; draw same\n',
+                "newton is not declared; declare it before this line",
+            ),
+            (
+                'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\nsame = box of [] label "one force"\nstep 1: write newton\nstep 2: draw same\n',
+                "of holds 0 items; a box surrounds 1 to 4 objects",
+            ),
+            (
+                'board full\nm1 = math "F = m a"\nm2 = math "F = -k x" below m1\nm3 = math "m a = -k x" below m2\nm4 = math "a = -\\frac{k}{m} x" below m3\nm5 = math "a = -4 x" below m4\nmotion = box of [m1, m2, m3, m4, m5]\nstep 1: write m1\nstep 2: write m2\nstep 3: write m3\nstep 4: write m4\nstep 5: write m5; draw motion\n',
+                "of holds 5 items; a box surrounds at most 4 objects",
+            ),
+            (
+                'board full\nseats = array items [12, 13, 14, 15, 16, 17, 18, 19] label "row F seats"\nyours = box of [seats] at [] label "your seat"\nstep 1: draw seats; draw yours\n',
+                "at holds 0 items; a box surrounds 1 to 8 parts",
+            ),
+            (
+                'board full\ncars = array items [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] label "train carriages"\nplatform = box of [cars] at ["0", "1", "2", "3", "4", "5", "6", "7", "8"]\nstep 1: draw cars; draw platform\n',
+                "at holds 9 items; a box surrounds at most 8 parts",
+            ),
+            (
+                'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\nsame = box of newton label "one force"\nstep 1: write newton\nstep 2: draw same\n',
+                "of takes a list such as [a, b]",
+            ),
+            (
+                'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\nsame = box of [newton, newton]\nstep 1: write newton\nstep 2: draw same\n',
+                "of names newton twice; name each object once",
+            ),
+            (
+                'board full\nax = axes x 0..4 y 0..9\nf = plot "x^2" on ax\np = point on f at 2\nmark = box of [p]\nstep 1: draw ax; draw f\nstep 2: pop p; draw mark\n',
+                "p is of kind point",
+            ),
+            (
+                "board full\nlr = dial 0.3 range 0.05..0.9 by 0.05\nmark = box of [lr]\nstep 1: draw mark\n",
+                "lr is of kind dial",
+            ),
+            (
+                'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\ncap = label "Newton" on newton\nsame = box of [cap]\nstep 1: write newton; write cap\nstep 2: draw same\n',
+                "cap is of kind label",
+            ),
+            (
+                'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\ninner = box of [newton]\nouter = box of [inner, spring]\nstep 1: write newton; draw inner\nstep 2: write spring; draw outer\n',
+                "inner is of kind box",
+            ),
+            (
+                'board side\nnewton = math "F = m a" in side\nspring = math "F = -k x" in stage\nsame = box of [newton, spring] label "one force"\nstep 1: write newton\nstep 2: write spring\nstep 3: draw same\n',
+                "a box surrounds objects of one region; newton sits in side and spring in stage",
+            ),
+            (
+                'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\nsame = box of [newton, spring] at [m]\nstep 1: write newton\nstep 2: write spring; draw same\n',
+                "at names parts of one object; of holds newton, spring",
+            ),
+            (
+                'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\nsame = box of [newton] at [m]\nstep 1: write newton; draw same\n',
+                "newton is of kind math, so leave at out",
+            ),
+            (
+                'board full\nq = queue items [ann, bo, cy] label "checkout line"\nfront = box of [q] at [ann]\nstep 1: draw q; draw front\n',
+                "q is of kind queue, so leave at out",
+            ),
+            (
+                'board full\nnl = number_line x 0..10 label "km walked"\nfar = box of [nl] at ["5"]\nstep 1: draw nl; draw far\n',
+                "nl is of kind number_line, so leave at out",
+            ),
+            (
+                "board full\ng = graph nodes [s, a, b, t] edges [(s, a), (s, b), (a, b), (a, t), (b, t)]\nside_s = box of [g] at [s, d]\nstep 1: draw g; draw side_s\n",
+                "at names d; g has the nodes s, a, b, t",
+            ),
+            (
+                "board full\ntrip = pipeline nodes [pack, drive, security, gate, fly]\nterminal = box of [trip] at [security, lounge]\nstep 1: draw trip; draw terminal\n",
+                "at names lounge; trip has the stages pack, drive, security, gate, fly",
+            ),
+            (
+                "board full\nsold = bars items [(mon, 3), (tue, 5), (wed, 4), (thu, 8), (fri, 9)] range 0..10\nrainy = box of [sold] at [thu, sat]\nstep 1: draw sold; draw rainy\n",
+                "at names sat; sold has the bars mon, tue, wed, thu, fri",
+            ),
+            (
+                'board full\nseats = array items [12, 13, 14, 15, 16, 17, 18, 19] label "row F seats"\nyours = box of [seats] at ["8"]\nstep 1: draw seats; draw yours\n',
+                "at names 8; seats has the cells 0 to 7, counted from 0",
+            ),
+            (
+                'board full\nseats = array items [12, 13, 14, 15, 16, 17, 18, 19] label "row F seats"\nyours = box of [seats] at ["-1"]\nstep 1: draw seats; draw yours\n',
+                "at names -1; seats has the cells 0 to 7, counted from 0",
+            ),
+            (
+                'board full\nseats = array items [12, 13, 14, 15, 16, 17, 18, 19] label "row F seats"\nyours = box of [seats] at [2]\nstep 1: draw seats; draw yours\n',
+                'at holds names or cells in quotes, such as [s, a] or ["2", "3"]',
+            ),
+            (
+                'board full\nseats = array items [12, 13, 14, 15, 16, 17, 18, 19] label "row F seats"\npair = box of [seats] at ["2", "4"]\nstep 1: draw seats; draw pair\n',
+                "at names 2 and 4 of seats but not 3; a box surrounds neighbours, so name 3 too or use two boxes",
+            ),
+            (
+                "board full\ntrip = pipeline nodes [pack, drive, security, gate, fly]\nends = box of [trip] at [pack, fly]\nstep 1: draw trip; draw ends\n",
+                "at names pack and fly of trip but not drive, security, gate; a box surrounds neighbours",
+            ),
+            (
+                "board full\ng = graph nodes [s, a, b, t] edges [(s, a), (s, b), (a, b), (a, t), (b, t)]\nside_s = box of [g] at [s, s]\nstep 1: draw g; draw side_s\n",
+                "at names s twice; name each part once",
+            ),
+            (
+                "board full\ng = graph nodes [s, a, b, t] edges [(s, a), (s, b), (a, b), (a, t), (b, t)]\nside_s = box of [g[s], g[a]]\nstep 1: draw g; draw side_s\n",
+                "of takes names; name the parts with at, as in of [g] at [s, a]",
+            ),
+            (
+                'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\nsame = box of [newton, spring] color red\nstep 1: write newton\nstep 2: write spring; draw same\n',
+                "there is no colour role red",
+            ),
+            (
+                'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\nsame = box label "one force"\nstep 1: write newton\nstep 2: write spring; draw same\n',
+                "box needs the setting of",
+            ),
+            (
+                'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\nsame = box "one force" of [newton, spring]\nstep 1: write newton\nstep 2: write spring; draw same\n',
+                "a box takes no value before its settings",
+            ),
+            (
+                'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\nsame = box of [newton, spring] in stage\nstep 1: write newton\nstep 2: write spring; draw same\n',
+                "in is not a setting of box; its settings are of, at, label, color",
+            ),
+            (
+                'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\nsame = box of [newton, spring] live\nstep 1: write newton\nstep 2: write spring; draw same\n',
+                "live marks a dial the tutor may turn; a box is never live",
+            ),
+            (
+                'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\nsame = box of [newton, spring]\nstep 1: write newton\nstep 2: write spring; write same\n',
+                "same is of kind box",
+            ),
+            (
+                'board full\nnewton = math "F = m a"\nspring = math "F = -k x" below newton\nsame = box of [newton, spring] label "see forceSum here"\nstep 1: write newton\nstep 2: write spring; draw same\n',
+                "reads like a source name or path",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight", "pulse"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

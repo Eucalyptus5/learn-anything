@@ -1908,6 +1908,73 @@
       "card": "pictogram: separate, identical icons counted in named groups, such as a thousand people with the few who are sick in another colour, the emails of two classes in one node of a tree or packets waiting at a link. Each icon is one thing, or by things, and a change in a count adds or removes whole icons.\n\nSettings:\n- items (list, required): the groups in order, each a pair of a name and its count, such as [(sick, 10), (healthy, 990)]; 1 to 4 groups, each name once. A count is a whole number from 0, or a number dial or an expression in double quotes that reads dials, such as (saved, k) or (spent, \"10 - k\"), and the icons follow when the dials turn. Each group has its own colour, and the caption names it with its count.\n- icon (text): the picture each icon is, one of dot, square, person, coin or apple, written bare, as in icon person. A dot when left out.\n- by (number): how many things each icon stands for, a whole number from 1 to 1000, written in the caption; every count is a whole multiple of it. 1 when left out.\n- label (text): a caption for the whole picture.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAt most 100 icons in all, at every value its dials take; a larger crowd takes by, so 1000 people at by 10 are 100 icons.\nTo move things from one group to another, give both counts one dial, as in (kept, \"12 - k\") and (given, k), then turn or walk it. An amount that fills a vessel is containers; heights against a scale are bars.\nAttaches to nothing; a callout names one group with at, such as at sick.\nMotions: draw brings its icons in one by one, highlight brightens it.",
       "example": "crowd = pictogram items [(sick, 10), (healthy, 990)] icon person by 10 label \"1000 people\"",
       "approved": false
+    },
+    "box": {
+      "kind": "box",
+      "family": "attached",
+      "summary": "a captioned rectangle around objects that belong together or parts of one object",
+      "value": null,
+      "settings": [
+        {
+          "key": "of",
+          "type": "list",
+          "kinds": [
+            "axes",
+            "plane",
+            "math",
+            "prose",
+            "graph",
+            "queue",
+            "array",
+            "table",
+            "bars",
+            "histogram",
+            "pipeline",
+            "containers",
+            "number_line",
+            "matrix_grid"
+          ],
+          "required": true
+        },
+        {
+          "key": "at",
+          "type": "list"
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "color",
+          "type": "role"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": "of",
+      "major": false,
+      "live_drawable": false,
+      "card": "box: a rectangle drawn around objects that belong together, or around some parts of one object, such as two lines of math, the nodes on one side of a cut through a graph or a run of cells in an array, with a short caption just outside it. It follows what it surrounds, one small spacing step clear of it, and draws nothing inside, so what it groups stays as it was.\n\nSettings:\n- of (list, required): the objects it surrounds, 1 to 4 of them, each once and all in one region, such as [newton, spring]; even one goes in brackets, as in [g]. Each is an object placed on the board: axes, a plane, math, prose, a graph, a queue, an array, a table, bars, a histogram, a pipeline, containers, a number line or a matrix grid.\n- at (list): with one object in of, the parts of it the box surrounds instead of the whole: 1 to 8 nodes of a graph, stages of a pipeline or bars of bars by name, such as [s, a], or cells of an array by position in quotes, counted from 0, such as [\"2\", \"3\"]. Stages, bars and cells are neighbours with none skipped; two separate stretches take two boxes.\n- label (text): the caption, a few words written outside the box, above it where there is room.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nAttaches of the objects it names and adds no room of its own: lines that cross its edge, such as the edges of a graph, stay as they are, so two boxes on a graph show the edges a cut crosses. Words about one object need no box: they are a label pinned on it.\nMotions: draw strokes the rectangle and writes its caption, highlight and pulse draw the eye.",
+      "example": "s_side = box of [g] at [s, a] label \"S side\" color accent",
+      "approved": false
     }
   },
   "motions": {

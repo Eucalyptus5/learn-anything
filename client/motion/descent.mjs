@@ -1,6 +1,6 @@
 import { DATA } from "./data.mjs";
 import { glyphRecords } from "./glyphs.mjs";
-import { chain, crosses, leaderLine, PREFERRED_SIDE, rendered } from "./labels.mjs";
+import { chain, crosses, leaderLine, PREFERRED_SIDE, rendered, TITLES } from "./labels.mjs";
 import { radius } from "./primitives.mjs";
 import { rounded, STRUCTURES } from "./structures.mjs";
 import { SYSTEMS } from "./systems.mjs";
@@ -1004,17 +1004,22 @@ function placedNote(object, ctx, earlier) {
   return { anchor, note, result, size };
 }
 
+function earlierNotes(ctx, region, last = null) {
+  const earlier = [];
+  for (const each of ctx.objects.values()) {
+    if (each === last) break;
+    if (each.kind !== "callout" || each.region !== region) continue;
+    const before = placedNote(each, ctx, earlier);
+    if (before !== null) earlier.push(before.note);
+  }
+  return earlier;
+}
+
 const callout = {
   attach: "on",
   measure: () => ({ w: 0, h: 0, texts: [] }),
   draw(object, ctx) {
-    const earlier = [];
-    for (const each of ctx.objects.values()) {
-      if (each === object) break;
-      if (each.kind !== "callout" || each.region !== object.region) continue;
-      const before = placedNote(each, ctx, earlier);
-      if (before !== null) earlier.push(before.note);
-    }
+    const earlier = earlierNotes(ctx, object.region, object);
     const spot = placedNote(object, ctx, earlier);
     if (spot === null) return failed(object);
     const { anchor, note, result, size } = spot;
@@ -1044,6 +1049,135 @@ const callout = {
     // arrow goes under a part name.
     const segments = { [`${object.name}.arrow`]: [tail, tip] };
     return empty({ records, parts, positions: { segments } });
+  },
+};
+
+function union(boxes) {
+  const left = Math.min(...boxes.map(({ x }) => x));
+  const top = Math.min(...boxes.map(({ y }) => y));
+  const right = Math.max(...boxes.map(({ x, w }) => x + w));
+  return { x: left, y: top, w: right - left, h: Math.max(...boxes.map(({ y, h }) => y + h)) - top };
+}
+
+// A box rings its members' laid boxes, each with the caption room kept under it, or the boxes of
+// the parts it names, read by drawing the target again as a callout's aim is, grown on every side
+// by spacing[2] at its zoom. Its caption keeps clear of the region's other laid boxes and caption
+// rooms and, for parts, of the target's parts and the band a titled target keeps over them.
+function ringed(object, ctx) {
+  const names = object.settings.of.items.map((item) => item.name);
+  const { at } = object.settings;
+  const others = [...ctx.kept]
+    .filter(([name, { region }]) => region === object.region && !names.includes(name))
+    .map(([, { box }]) => box);
+  const rooms = [...ctx.kept.values()]
+    .filter(({ region, caption }) => region === object.region && caption !== undefined)
+    .map(({ caption }) => caption);
+  let boxes = names.flatMap((name) => {
+    const { box, caption } = ctx.kept.get(name);
+    return caption === undefined ? [box] : [box, caption];
+  });
+  const taken = [...others, ...rooms];
+  if (at !== undefined) {
+    const target = ctx.objects.get(names[0]);
+    const whole = ctx.boxes.get(target.name);
+    const drawn = PARTED[target.kind].draw(target, { ...ctx, box: whole });
+    if (Object.hasOwn(drawn, "error")) return null;
+    const wanted = new Set(at.items.map((item) => `${target.name}.${item.text ?? item.name}`));
+    boxes = drawn.parts.filter(({ name }) => wanted.has(name)).map(({ box }) => box);
+    taken.push(...drawn.parts.map(({ box }) => box));
+    if (Object.hasOwn(TITLES, target.kind) && target.settings.label !== undefined) {
+      const top = Math.min(...drawn.parts.map(({ box }) => box.y));
+      taken.push({ ...whole, h: top - whole.y });
+    }
+  }
+  const pad = ctx.theme.spacing[2] * (ctx.zooms.get(object.name) ?? 1);
+  const inner = union(boxes);
+  const frame = { x: inner.x - pad, y: inner.y - pad, w: inner.w + 2 * pad, h: inner.h + 2 * pad };
+  return { frame, taken };
+}
+
+// The caption takes the first side, in the callout's order, where it stays inside its region and
+// sits on nothing taken. With none clear it keeps above.
+function captioned(object, ctx, frame, taken) {
+  const { label } = object.settings;
+  if (label === undefined) return { caption: null };
+  const result = ctx.glyphs.get({ label: rendered(label, {}, ctx.ends ?? ctx.values) });
+  if (Object.hasOwn(result, "error")) return null;
+  const zoom = ctx.zooms.get(object.name) ?? 1;
+  const size = ctx.theme.text.body * zoom;
+  const [w, h] = [(result.width * size) / EM, ((result.height + result.depth) * size) / EM];
+  const gap = ctx.theme.spacing[0] * zoom;
+  const spots = {
+    above: { x: frame.x, y: frame.y - gap - h, w, h },
+    below: { x: frame.x, y: frame.y + frame.h + gap, w, h },
+    right: { x: frame.x + frame.w + gap, y: frame.y, w, h },
+    left: { x: frame.x - gap - w, y: frame.y, w, h },
+  };
+  const bound = ctx.areas.get(object.region);
+  const clear = (spot) =>
+    spot.x >= bound.x &&
+    spot.y >= bound.y &&
+    spot.x + spot.w <= bound.x + bound.w &&
+    spot.y + spot.h <= bound.y + bound.h &&
+    !taken.some((box) => overlaps(spot, box));
+  const side = SIDES.find((each) => clear(spots[each])) ?? "above";
+  return { caption: spots[side], result, size };
+}
+
+// Every box of a region is ringed first, so a caption keeps clear of each other frame, and a
+// caption is placed after the captions of the boxes declared before it and the region's notes.
+function placedBoxes(ctx, region) {
+  const boxes = [...ctx.objects.values()].filter(
+    (each) => each.kind === "box" && each.region === region,
+  );
+  const rings = boxes.map((each) => ringed(each, ctx));
+  if (rings.includes(null)) return null;
+  const notes = earlierNotes(ctx, region);
+  const placed = new Map();
+  const captions = [];
+  for (const [n, each] of boxes.entries()) {
+    const frames = rings.filter((_, k) => k !== n).map(({ frame }) => frame);
+    const taken = [...rings[n].taken, ...notes, ...frames, ...captions];
+    const spot = captioned(each, ctx, rings[n].frame, taken);
+    if (spot === null) return null;
+    placed.set(each.name, { frame: rings[n].frame, ...spot });
+    if (spot.caption !== null) captions.push(spot.caption);
+  }
+  return placed;
+}
+
+const box = {
+  attach: "of",
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw(object, ctx) {
+    const placed = placedBoxes(ctx, object.region);
+    if (placed === null) return failed(object);
+    const spot = placed.get(object.name);
+    const { frame, caption } = spot;
+    const { x, y, w, h } = frame;
+    const corners = [
+      [x, y],
+      [x + w, y],
+      [x + w, y + h],
+      [x, y + h],
+    ];
+    const color = role(object, "primary");
+    // dressed() scales the frame's progress by the drawn dial, so the frame's share is divided by
+    // it here; the caption's glyphs show only once the frame is round.
+    const drawn = ctx.values[`${object.name}.drawn`] ?? 1;
+    const stroked = drawn > 0 ? Math.min(drawn / STROKED, 1) / drawn : 0;
+    const ring = { ...stroke(corners, "thin", color), closed: true, progress: stroked };
+    const records = [{ id: `${object.name}:frame`, record: ring }];
+    const positions = { curves: { [object.name]: [...corners, corners[0]] } };
+    if (caption === null) return empty({ records, positions });
+    const glyphs = lettering(spot.result, `${object.name}:g`, caption, spot.size, color);
+    const written = Math.min(Math.max((drawn - STROKED) / (1 - STROKED), 0), 1);
+    const shown = Math.ceil(written * glyphs.length - 1e-9);
+    for (const [n, { id, record }] of glyphs.entries()) {
+      records.push({ id, record: { ...record, opacity: n < shown ? 1 : 0 } });
+    }
+    const parts = [{ name: `${object.name}.caption`, kind: "caption", box: caption }];
+    return empty({ records, parts, positions });
   },
 };
 
@@ -1115,6 +1249,7 @@ export const DESCENT = {
   projection,
   brace,
   callout,
+  box,
   label,
   iterate,
   dial,

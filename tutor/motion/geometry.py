@@ -7,7 +7,16 @@ from decimal import ROUND_HALF_UP, Decimal
 from tutor.motion.catalogue import CATALOGUE, cut
 from tutor.motion.check import _sequence
 from tutor.motion.expr import Budget, Env, EvalError, evaluate
-from tutor.motion.report import AxesFrame, Box, LayoutReport, Point, Positions, _axes
+from tutor.motion.report import (
+    AxesFrame,
+    Box,
+    LabelReport,
+    LayoutReport,
+    ObjectReport,
+    Point,
+    Positions,
+    _axes,
+)
 from tutor.motion.schema import (
     DialValue,
     ExprValue,
@@ -40,6 +49,7 @@ _ATTACH = {
     "area_under": "of",
     "projection": "of",
     "callout": "on",
+    "box": "of",
 }
 # The atomic group keeps a number whole, so 12x or 1.28x never states 1 or 1.2.
 _STATED = re.compile(r"(?<![\w^{.\u2212-])[-\u2212]?(?>\d+(?:\.\d+)?)(?![^\W\d])")
@@ -397,6 +407,68 @@ def _sample_problems(
                 "and their captions"
             )
             problems.append(_problem("note_overlap", line(name), message))
+    for each in scene.objects:
+        if each.kind == "box" and each.name in shown:
+            problems += _box_problems(each, shown, labels, t)
+    return problems
+
+
+def _overlapping(a: Box, b: Box, t: float) -> bool:
+    return (
+        a.x + t < b.x + b.w and b.x < a.x + a.w - t and a.y + t < b.y + b.h and b.y < a.y + a.h - t
+    )
+
+
+# A box may take in only what it names: its members, or the parts at names, with the target's
+# other parts and every other laid object of its region outside its frame. Its caption sits on
+# nothing of the region but its own members.
+def _box_problems(
+    scene_object: SceneObject,
+    shown: dict[str, ObjectReport],
+    labels: list[LabelReport],
+    t: float,
+) -> list[Problem]:
+    name, frame = scene_object.name, shown[scene_object.name]
+    members = [item.name for item in scene_object.settings["of"].items if isinstance(item, Ref)]
+    at = scene_object.settings.get("at")
+    parts = set()
+    if isinstance(at, Seq):
+        parts = {
+            f"{members[0]}.{item.text if isinstance(item, Text) else item.name}"
+            for item in at.items
+        }
+    near = [each for each in shown.values() if each.region == frame.region and each.name != name]
+    problems = []
+    for each in near:
+        owner, dot, _ = each.name.partition(".")
+        if dot:
+            stray = bool(parts) and owner in members and each.name not in parts
+        else:
+            stray = owner not in members and each.kind not in (*_ATTACH, "flow")
+        if stray and _overlapping(frame.box, each.box, t):
+            message = f"{name} takes in {each.name}, which it does not name; "
+            message += "name it too or use two boxes"
+            problems.append(_problem("box_stray", scene_object.line, message))
+    caption = shown.get(f"{name}.caption")
+    if caption is None:
+        return problems
+    others = []
+    for each in near:
+        owner, dot, _ = each.name.partition(".")
+        own = owner in members if dot else owner not in members
+        if each.name == caption.name or each.kind in ("label", "callout"):
+            continue
+        if each.kind in ("note", "caption") or own:
+            others.append((each.name, each.box))
+    others += [
+        (f'the label "{label.text}" of {label.owner}', label.box)
+        for label in labels
+        if shown[label.owner].region == frame.region
+    ]
+    for other, box in others:
+        if _overlapping(caption.box, box, t):
+            message = f"{name}'s caption sits on {other}; a caption keeps clear of other objects"
+            problems.append(_problem("box_caption_overlap", scene_object.line, message))
     return problems
 
 
