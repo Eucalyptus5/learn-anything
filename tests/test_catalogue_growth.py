@@ -2331,6 +2331,126 @@ GROWN: dict[str, Grown] = {
         extends=None,
         applies=("pop", "highlight", "ghost"),
     ),
+    "gauge": Grown(
+        role="block",
+        examples=(
+            'timeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150 label "timeout {timeout} ms"\nstep 1: draw clock\nstep 2: turn timeout to 90 over clause\nstep 3: turn timeout to 0 over clause then highlight clock',
+            'tyre = gauge reads 0 range 0..60 label "tyre pressure psi"\nstep 1: draw tyre',
+            'engine = gauge reads 7000 range 0..7000 label "engine rpm"\nstep 1: draw engine then highlight engine',
+            'board side\nchill = dial -5 range -20..40 live\nmeter = gauge reads chill range -30..50 label "outdoors {chill} C" in side align left\nnote = label "water freezes below 0" on meter\nstep 1: draw meter\nstep 2: write note\nstep 3: turn chill to 25 over clause',
+            'gear = dial 1 range 1..6 by 1\nshift = gauge reads gear range 1..6 label "gear {gear}"\nstep 1: draw shift\nstep 2: walk gear over clause',
+            'heat = dial 1 range 0.2..2 live\nknob = gauge reads heat range 0..2 label "temperature {heat}"\nstep 1: draw knob\nstep 2: turn heat to 0.2 over clause then highlight knob',
+            'fuel = dial 0.75 range 0..1\noil = dial 40 range 10..80\ntank = gauge reads fuel range 0..1 label "fuel"\npress = gauge reads oil range 0..100 label "oil psi" beside tank\ns = math "\\frac{1}{4} \\text{ of a tank}" below tank\nstep 1: draw tank\nstep 2: draw press then turn fuel to 0.25\nstep 3: write s',
+        ),
+        broken=(
+            (
+                "timeout = dial 150 range 0..150\nclock = gauge reads timeout range 150..150\nstep 1: draw clock",
+                "clock's range needs its low below its high",
+            ),
+            (
+                "timeout = dial 150 range 0..150\nclock = gauge reads timeout range 150..0\nstep 1: draw clock",
+                "clock's range needs its low below its high",
+            ),
+            (
+                "timeout = dial 150 range 0..300\nclock = gauge reads timeout range 0..150\nstep 1: draw clock",
+                "clock reads timeout, which runs 0..300, past its range 0..150",
+            ),
+            (
+                "timeout = dial 150 range -10..150\nclock = gauge reads timeout range 0..150\nstep 1: draw clock",
+                "clock reads timeout, which runs -10..150, past its range 0..150",
+            ),
+            (
+                "clock = gauge reads 200 range 0..150\nstep 1: draw clock",
+                "clock reads 200, outside its range 0..150",
+            ),
+            (
+                "clock = gauge reads -1 range 0..150\nstep 1: draw clock",
+                "clock reads -1, outside its range 0..150",
+            ),
+            (
+                "timeout = dial 150 range 0..150\nclock = gauge range 0..150\nstep 1: draw clock",
+                "gauge needs the setting reads",
+            ),
+            (
+                "timeout = dial 150 range 0..150\nclock = gauge reads timeout\nstep 1: draw clock",
+                "gauge needs the setting range",
+            ),
+            (
+                "timeout = dial 150 range 0..150\nclock = gauge reads timeout range 150\nstep 1: draw clock",
+                "range takes a range such as 0..1",
+            ),
+            (
+                'timeout = dial 150 range 0..150\nclock = gauge reads "timeout / 2" range 0..150\nstep 1: draw clock',
+                "reads takes a number",
+            ),
+            (
+                "timeout = dial 150 range 0..150\nclock = gauge reads [timeout] range 0..150\nstep 1: draw clock",
+                "reads takes a number",
+            ),
+            (
+                "v = dial (1, 2) range 0..5\nclock = gauge reads v range 0..150\nstep 1: draw clock",
+                "reads takes a number or a number dial; v is of kind dial",
+            ),
+            (
+                "order = dial [a, b]\nclock = gauge reads order range 0..150\nstep 1: draw clock",
+                "reads takes a number or a number dial; order is of kind dial",
+            ),
+            (
+                "ax = axes x 0..150 y 0..1\nclock = gauge reads ax range 0..150\nstep 1: draw ax; draw clock",
+                "reads takes a number or a number dial; ax is of kind axes",
+            ),
+            (
+                "clock = gauge reads timeout range 0..150\ntimeout = dial 150 range 0..150\nstep 1: draw clock",
+                "timeout is not declared; declare it before this line",
+            ),
+            (
+                "timeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150\nstep 1: draw dial_face",
+                "dial_face is not declared; declare it before the steps",
+            ),
+            (
+                "timeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150 by 10\nstep 1: draw clock",
+                "by is not a setting of gauge",
+            ),
+            (
+                "ax = axes x 0..150 y 0..1\ntimeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150 on ax\nstep 1: draw ax; draw clock",
+                "on is not a setting of gauge",
+            ),
+            (
+                "nl = number_line x 0..150\ntimeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150 of nl\nstep 1: draw nl; draw clock",
+                "of is not a setting of gauge",
+            ),
+            (
+                "timeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150\nstep 1: draw clock then turn clock to 0",
+                "turn applies to dial; clock is of kind gauge",
+            ),
+            (
+                "timeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150\nstep 1: draw clock then walk clock",
+                "walk applies to dial; clock is of kind gauge",
+            ),
+            (
+                "timeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150\nstep 1: draw clock; pulse clock",
+                "pulse applies to point, label, math, prose, callout",
+            ),
+            (
+                "timeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150\nstep 1: draw clock then write clock",
+                "write applies to math, label, prose; clock is of kind gauge",
+            ),
+            (
+                "timeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150\np = point on clock at 90\nstep 1: draw clock; pop p",
+                "clock is of kind gauge",
+            ),
+            (
+                'timeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150 label "{left} ms"\nstep 1: draw clock',
+                "in braces write a free dial's name",
+            ),
+            (
+                "timeout = dial 150 range 0..150\nclock = gauge reads timeout range 0..150 below face\nstep 1: draw clock",
+                "face is not declared; declare it before this line",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
 }
 
 SCRIPTED = ("block", "motion", "pattern")

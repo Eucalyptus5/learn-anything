@@ -1,0 +1,230 @@
+{
+ "expected": {
+  "labels": {
+   "clock": "timeout 0 ms"
+  },
+  "needles": {
+   "clock": [
+    150,
+    90,
+    0
+   ]
+  }
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 150.0,
+    "live": false,
+    "low": 0.0,
+    "name": "timeout",
+    "owner": null,
+    "value": 150.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "clock.drawn",
+    "owner": "clock",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "clock.opacity",
+    "owner": "clock",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "clock.highlight",
+    "owner": "clock",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "gauge",
+    "line": 2,
+    "major": true,
+    "name": "clock",
+    "pattern": null,
+    "props": [
+     "clock.drawn",
+     "clock.opacity",
+     "clock.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "label": {
+      "column": 48,
+      "kind": "live_text",
+      "line": 2,
+      "parts": [
+       "timeout ",
+       {
+        "kind": "readout",
+        "name": "timeout",
+        "owner": null
+       },
+       " ms"
+      ]
+     },
+     "range": {
+      "high": 150.0,
+      "kind": "span",
+      "low": 0.0
+     },
+     "reads": {
+      "index": null,
+      "kind": "ref",
+      "name": "timeout"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "clock.drawn": 0.0,
+    "clock.highlight": 0.0,
+    "clock.opacity": 1.0,
+    "timeout": 150.0
+   },
+   {
+    "clock.drawn": 1.0,
+    "clock.highlight": 0.0,
+    "clock.opacity": 1.0,
+    "timeout": 150.0
+   },
+   {
+    "clock.drawn": 1.0,
+    "clock.highlight": 0.0,
+    "clock.opacity": 1.0,
+    "timeout": 90.0
+   },
+   {
+    "clock.drawn": 1.0,
+    "clock.highlight": 1.0,
+    "clock.opacity": 1.0,
+    "timeout": 0.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "clock.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "clock"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "clause",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "timeout",
+         "to": 90.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "timeout"
+       ],
+       "verb": "turn"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "clause",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "timeout",
+         "to": 0.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "timeout"
+       ],
+       "verb": "turn"
+      }
+     ],
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "clock.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "clock"
+       ],
+       "verb": "highlight"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

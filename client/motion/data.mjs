@@ -13,6 +13,15 @@ const CAPTION_ROWS = 1.5;
 const ICON = 0.42;
 const ROUND = 16;
 const GROUPS = ["accent", "primary", "warning", "muted"];
+const SWEEP = (2 * Math.PI) / 3;
+const TICKS = 10;
+const TICK = 0.08;
+const END_TICK = 0.16;
+const NEEDLE = 0.78;
+const HUB = 0.06;
+const FACED = 0.5;
+const WRITTEN = 0.7;
+const ENDS = 6;
 
 function failed(object) {
   return { error: `${object.name} could not be drawn` };
@@ -460,4 +469,84 @@ const pictogram = {
   },
 };
 
-export const DATA = { bars, histogram, pictogram, scatter };
+function aim([x, y], r, turn) {
+  return [x + r * Math.sin(turn), y - r * Math.cos(turn)];
+}
+
+function between(drawn, from, to) {
+  return Math.min(Math.max((drawn - from) / (to - from), 0), 1);
+}
+
+// Turns run clockwise from straight up, so the range's low sits at the lower left and its high at
+// the lower right with the gap between them opening downward. dressed() scales each stroke's
+// progress and each fill's opacity by the drawn dial, so each share here is divided by it: the
+// face and ticks stroke in, the end numbers are written, then the needle swings up from the low
+// end to the reading.
+const gauge = {
+  attach: null,
+  measure: (object, ctx) => ({ w: 0, h: 0, texts: [ctx.theme.text.small], aspect: 1 }),
+  draw(object, ctx) {
+    const { box, theme } = ctx;
+    const { name, settings } = object;
+    const { low, high } = settings.range;
+    const { reads } = settings;
+    const value = reads.kind === "ref" ? ctx.values[reads.name] : reads.value;
+    if (typeof value !== "number" || !Number.isFinite(value)) return failed(object);
+    const texts = [low, high].map((end) =>
+      ctx.glyphs.get({ label: String(Number(end.toPrecision(ENDS))) }),
+    );
+    if (texts.some((result) => Object.hasOwn(result, "error"))) return failed(object);
+    const size = theme.text.small * ctx.zoom;
+    const em = size / EM;
+    const gap = theme.spacing[0];
+    const inset = theme.widths.regular / 2;
+    const wide = Math.max(...texts.map((result) => result.width * em));
+    const tall = Math.max(...texts.map((result) => (result.height + result.depth) * em));
+    const side = Math.sin(SWEEP);
+    const drop = -Math.cos(SWEEP);
+    const r = Math.min(
+      box.w / 2 - inset,
+      (box.w / 2 - wide / 2) / side,
+      (box.h - 2 * inset - gap - tall) / (1 + drop),
+    );
+    if (!(r > 0)) return failed(object);
+    const reach = 2 * inset + (1 + drop) * r + gap + tall;
+    const centre = [box.x + box.w / 2, box.y + (box.h - reach) / 2 + inset + r];
+    const drawn = ctx.values[`${name}.drawn`] ?? 1;
+    const faced = drawn > 0 ? between(drawn, 0, FACED) / drawn : 0;
+    const steps = ROUND * 3;
+    const rim = Array.from({ length: steps + 1 }, (_, i) =>
+      aim(centre, r, -SWEEP + (2 * SWEEP * i) / steps),
+    );
+    const face = { ...stroke(rim, "regular", "primary"), progress: faced };
+    const records = [{ id: `${name}:face`, record: face }];
+    for (let k = 0; k <= TICKS; k += 1) {
+      const turn = -SWEEP + (2 * SWEEP * k) / TICKS;
+      const end = k === 0 || k === TICKS;
+      const inner = r * (1 - (end ? END_TICK : TICK));
+      const points = [aim(centre, r, turn), aim(centre, inner, turn)];
+      const tick = stroke(points, end ? "regular" : "thin", end ? "primary" : "muted");
+      records.push({ id: `${name}:tick:${k}`, record: { ...tick, progress: faced } });
+    }
+    const glyphs = texts.flatMap((result, n) => {
+      const [x, y] = aim(centre, r, n === 0 ? -SWEEP : SWEEP);
+      const prefix = `${name}:${n === 0 ? "low" : "high"}`;
+      return lettering(result, prefix, x - (result.width * em) / 2, y + inset + gap, size, "muted");
+    });
+    const shown = Math.ceil(between(drawn, FACED, WRITTEN) * glyphs.length - 1e-9);
+    glyphs.forEach(({ id, record }, n) => {
+      records.push({ id, record: { ...record, opacity: n < shown ? 1 : 0 } });
+    });
+    const swung = drawn >= WRITTEN ? 1 / drawn : 0;
+    const reading = (2 * SWEEP * (value - low)) / (high - low);
+    const pointing = -SWEEP + reading * between(drawn, WRITTEN, 1);
+    const needle = stroke([centre, aim(centre, NEEDLE * r, pointing)], "regular", "accent");
+    records.push(
+      { id: `${name}:needle`, record: { ...needle, progress: swung } },
+      { id: `${name}:hub`, record: fill(circle(centre, HUB * r), "accent", swung) },
+    );
+    return { records, positions: {}, labels: [], dials: {} };
+  },
+};
+
+export const DATA = { bars, gauge, histogram, pictogram, scatter };

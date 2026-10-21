@@ -2437,3 +2437,24 @@ def test_a_label_pinned_on_a_body_reads_what_its_host_allows() -> None:
         ("label_slot", "the label of b shows {y}; in braces write x or a free dial's name")
     ]
     assert drafted(RAMP + pinned.format("ramp", "y", "ax")) == []
+
+
+def test_a_gauge_holds_every_value_its_reading_can_take() -> None:
+    def gauge(reads: str, span: str, dial: str = "0..150") -> str:
+        head = f"t = dial {dial.split('..')[0]} range {dial}\nax = axes x 0..1 y 0..1\n"
+        return f"{head}g = gauge reads {reads} range {span}\nstep 1: draw ax"
+
+    assert drafted(gauge("t", "0..150")) == []
+    assert drafted(gauge("t", "-30..50", "-20..40")) == []
+    assert drafted(gauge("0", "0..60")) == []
+    assert drafted(gauge("7000", "0..7000")) == []
+    backwards = ("setting_type", "g's range needs its low below its high")
+    assert drafted(gauge("t", "150..0")) == [backwards]
+    assert drafted(gauge("t", "150..150")) == [backwards]
+    past = "g reads t, which runs {}, past its range 0..150; give g a range that holds every "
+    for dial in ("0..300", "-10..150", "0.5..150.5"):
+        assert drafted(gauge("t", "0..150", dial)) == [
+            ("outside", past.format(dial) + "value of t")
+        ]
+    assert drafted(gauge("200", "0..150")) == [("outside", "g reads 200, outside its range 0..150")]
+    assert drafted(gauge("-1", "0..150")) == [("outside", "g reads -1, outside its range 0..150")]

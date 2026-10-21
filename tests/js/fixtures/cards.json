@@ -42,6 +42,9 @@
   "flow": {
    "attach": null
   },
+  "gauge": {
+   "attach": null
+  },
   "graph": {
    "attach": null
   },
@@ -137,7 +140,8 @@
     "histogram",
     "contour_plot",
     "pictogram",
-    "box"
+    "box",
+    "gauge"
    ],
    "extra": "none"
   },
@@ -187,7 +191,8 @@
     "contour_plot",
     "pictogram",
     "box",
-    "body"
+    "body",
+    "gauge"
    ],
    "extra": "none"
   },

@@ -820,6 +820,33 @@ def _histogram(
     return []
 
 
+# A dial is held to its whole declared range, not its start, since turn, walk and the learner can
+# move it anywhere in that range.
+def _gauge(
+    declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    span, reads = checked["range"], checked["reads"]
+    shown = f"range {span.low:g}..{span.high:g}"
+    if span.low >= span.high:
+        message = f"{name}'s range needs its low below its high"
+        return [_problem("setting_type", *place, message, example)]
+    if isinstance(reads, Number):
+        if span.low <= reads.value <= span.high:
+            return []
+        message = f"{name} reads {reads.value:g}, outside its {shown}"
+        return [_problem("outside", *place, message, example)]
+    word = _word(reads)
+    dial = known.dials.get(word) if word is not None else None
+    if dial is None or dial.low is None or dial.high is None:
+        return []
+    if span.low <= dial.low and dial.high <= span.high:
+        return []
+    message = f"{name} reads {word}, which runs {dial.low:g}..{dial.high:g}, past its {shown}; "
+    message += f"give {name} a range that holds every value of {word}"
+    return [_problem("outside", *place, message, example)]
+
+
 def _pictogram(
     declaration: Declaration,
     scope: Scope | None,
@@ -1424,6 +1451,8 @@ def _placement(
         return _bars(declaration, checked, card.example)
     if declaration.kind == "histogram":
         return _histogram(declaration, checked, card.example)
+    if declaration.kind == "gauge":
+        return _gauge(declaration, checked, known, card.example)
     if declaration.kind == "scatter":
         return _scatter(declaration, checked, known, card.example)
     if declaration.kind == "parametric_curve":

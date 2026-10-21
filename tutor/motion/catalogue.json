@@ -2036,6 +2036,71 @@
       "card": "body: a solid block or ball resting on a number line or a plot, or held on axes, at a chosen position, so it can never float off what it stands on. When its position reads a dial, walk slides it along.\n\nValue (optional): block or ball, the word right after body, such as body ball; a block when left out.\n\nSettings:\n- on (ref to number_line, plot or axes, required): what it rests on. A slope or a track drawn as a line on axes is a plot it rests on.\n- at (expr, required): on a number line or a plot, its x position: a number, a dial, or one entry of a list such as xs[k], inside the x range; on axes, its centre as a pair in double quotes, such as \"(0.5, 0.5)\" or \"(1, h)\", inside the ranges of the axes.\n- label (text): a short label written beside it; {x} shows where it is, and on a plot or axes {y} shows its height.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nOn a number line its base sits on the line. On a plot its base sits on the curve, turned to the slope there, so a block lies flat on a ramp; on a curved plot a ball fits better. On axes it is drawn whole around its centre. Its size is fixed, whatever the range.\nMotions: pop brings it in, highlight draws the eye, ghost leaves a faded copy where it stands; walk or turn on the dial its at reads slides it.",
       "example": "m = body block on track at s label \"1 kg\"",
       "approved": false
+    },
+    "gauge": {
+      "kind": "gauge",
+      "family": "data",
+      "summary": "a round meter whose needle points at a number between two numbered ends",
+      "value": null,
+      "settings": [
+        {
+          "key": "reads",
+          "type": "number",
+          "required": true,
+          "dial": true
+        },
+        {
+          "key": "range",
+          "type": "span",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "gauge: a round meter whose needle points at a number between the two numbered ends of its range, such as the time left on a countdown, the fuel in a tank or how hard a setting sharpens a choice. The needle follows when the dial it reads turns.\n\nSettings:\n- reads (number, required): the number dial the needle points at, such as t, or a fixed number such as 120; never a formula or a list. Every value the dial can take lies inside the range.\n- range (span, required): the numbers at the two ends, such as 0..150; its low is below its high. The low end sits at the lower left and the high end at the lower right, 240 degrees apart, the needle swinging clockwise as the number grows. Ticks mark every tenth of the range; only the two ends are numbered.\n- label (text): a caption below the gauge; {t} shows the value of a dial named t.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes its face in and swings the needle up from the low end, highlight brightens it. Turn or walk the dial it reads to move the needle.",
+      "example": "clock = gauge reads t range 0..150 label \"{t} ms left\"",
+      "approved": false
     }
   },
   "motions": {
