@@ -73,6 +73,25 @@ function apart([px, py], [ax, ay], [bx, by]) {
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
+function onRing(names, d, theme) {
+  const n = names.length;
+  const r = Math.max(
+    (d + theme.spacing[3]) / (2 * Math.sin(Math.PI / n)),
+    (d / 2 + theme.spacing[0]) / (1 - Math.cos((2 * Math.PI) / n)),
+  );
+  const at = names.map((_, k) => {
+    const angle = -Math.PI / 2 + (2 * Math.PI * k) / n;
+    return [r * Math.cos(angle), r * Math.sin(angle)];
+  });
+  const [xs, ys] = [at.map(([x]) => x), at.map(([, y]) => y)];
+  const [left, top] = [Math.min(...xs) - d / 2, Math.min(...ys) - d / 2];
+  return {
+    width: Math.max(...xs) + d / 2 - left,
+    height: Math.max(...ys) + d / 2 - top,
+    centres: new Map(names.map((name, k) => [name, [at[k][0] - left, at[k][1] - top]])),
+  };
+}
+
 function laidGraph(object, ctx) {
   const { theme, libs } = ctx;
   const names = [...new Set(object.settings.nodes.items.map((item) => item.name))];
@@ -119,8 +138,14 @@ function laidGraph(object, ctx) {
       });
   }
   libs.dagre.layout(graph);
-  const { width, height } = graph.graph();
-  const centre = (name) => [graph.node(name).x, graph.node(name).y];
+  const pairs = (names.length * (names.length - 1)) / 2;
+  const ringed =
+    names.length > 2 && ends.length === pairs && weights.every((weight) => weight === null);
+  const round = ringed ? onRing(names, d, theme) : null;
+  const { width, height } = ringed ? round : graph.graph();
+  const centre = ringed
+    ? (name) => round.centres.get(name)
+    : (name) => [graph.node(name).x, graph.node(name).y];
   const clear = (a, b) =>
     names.every(
       (name) =>
@@ -143,7 +168,9 @@ function laidGraph(object, ctx) {
     edges: ends.map(([{ name: a }, { name: b }], n) => {
       const laid = graph.edge(a, b);
       const routed = laid.points.slice(1, -1).map(({ x, y }) => [x, y]);
-      if (weights[n] === null) return { a, b, inner: clear(a, b) ? [] : routed, weight: null };
+      if (weights[n] === null) {
+        return { a, b, inner: ringed || clear(a, b) ? [] : routed, weight: null };
+      }
       const box = { x: laid.x - laid.width / 2, y: laid.y - laid.height / 2 };
       return { a, b, inner: routed, weight: { text: weights[n], ...box } };
     }),

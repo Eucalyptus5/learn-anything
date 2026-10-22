@@ -522,7 +522,7 @@ function drawnAlone(settings) {
   };
   const drawn = BLOCKS.graph.draw(object, ctx);
   assert.ok(!Object.hasOwn(drawn, "error"), JSON.stringify(drawn));
-  return { drawn, records: new Map(drawn.records.map(({ id, record }) => [id, record])) };
+  return { w, h, drawn, records: new Map(drawn.records.map(({ id, record }) => [id, record])) };
 }
 
 function halfway(points) {
@@ -615,6 +615,162 @@ test("a weight's glyphs are named by their graph and its box is reported as a ma
     .filter(([id]) => id.startsWith("g:weight:"))
     .flatMap(([, record]) => inked(record));
   for (const point of placed) assert.ok(reach(point, title) > 0, "the title covers a weight");
+});
+
+function joined(names, pairs, weights = []) {
+  return {
+    nodes: { kind: "list", items: names.map(ref) },
+    edges: {
+      kind: "list",
+      items: pairs.map(([a, b], n) => {
+        const weight = n < weights.length ? [{ kind: "number", value: weights[n] }] : [];
+        return { kind: "tuple", items: [ref(a), ref(b), ...weight] };
+      }),
+    },
+  };
+}
+
+function everyPair(names) {
+  return names.flatMap((a, i) => names.slice(i + 1).map((b) => [a, b]));
+}
+
+function centresOf(drawn, names) {
+  return names.map((name) => drawn.positions.points[`g.${name}`]);
+}
+
+test("a graph whose every node joins every other is drawn on a ring", () => {
+  for (const n of [3, 4, 5]) {
+    const names = ["a", "b", "c", "d", "e"].slice(0, n);
+    const pairs = everyPair(names);
+    const { w, h, drawn, records } = drawnAlone(joined(names, pairs));
+    const centres = centresOf(drawn, names);
+    const [cx, cy] = [0, 1].map((k) => centres.reduce((sum, at) => sum + at[k], 0) / n);
+    const radii = centres.map(([x, y]) => Math.hypot(x - cx, y - cy));
+    for (const r of radii) assert.ok(Math.abs(r - radii[0]) <= 1e-6, `K${n} radii ${radii}`);
+    const ys = centres.map(([, y]) => y);
+    assert.ok(ys.slice(1).every((y) => y > ys[0] + 1e-6), `K${n} first node is not on top`);
+    const turn = centres.map(
+      ([x, y]) =>
+        (Math.atan2(y - cy, x - cx) - Math.atan2(ys[0] - cy, centres[0][0] - cx) + 4 * Math.PI) %
+        (2 * Math.PI),
+    );
+    turn.slice(1).forEach((angle, i) => assert.ok(angle > turn[i], `K${n} turns ${turn}`));
+    const r = drawn.parts[0].box.w / 2;
+    pairs.forEach(([a, b], k) => {
+      const { points } = records.get(`g:edge:${k}`);
+      assert.equal(points.length, 2, `K${n} edge ${a}-${b} bends`);
+      names.forEach((name, i) => {
+        if (name === a || name === b) return;
+        const clear = apart(centres[i], ...points) - r;
+        assert.ok(clear >= THEME.spacing[0] - 1e-9, `K${n} ${a}-${b} is ${clear} from ${name}`);
+      });
+    });
+    if (n === 5) {
+      const layered = n * 2 * r + (n - 1) * THEME.spacing[4];
+      assert.ok(Math.max(w, h) <= layered / 1.5, `K5 is ${w} by ${h} against ${layered}`);
+    }
+  }
+});
+
+const LAYERED = {
+  cut: { s: [70, 30], a: [100, 154], b: [30, 278], t: [60, 402] },
+  weighted: { a: [32, 30], b: [72, 169.984], c: [32, 310.496] },
+};
+
+test("a tree, a weighted graph and a looped graph that is not complete keep their layered layout", () => {
+  for (const [name, fixture] of [
+    ["town", TOWN],
+    ["visit", VISIT],
+  ]) {
+    const { clock, runtime } = mount(structuredClone(fixture.scene));
+    const report = shown(runtime, clock, 1);
+    for (const [node, [x, y]] of Object.entries(HEAD_LAYOUTS[name].centres)) {
+      const [px, py] = report.positions.points[`g.${node}`];
+      assert.ok(Math.hypot(px - x, py - y) <= 1e-3, `${name} ${node} at ${px}, ${py}`);
+    }
+  }
+  const cut = joined(
+    ["s", "a", "b", "t"],
+    [
+      ["s", "a"],
+      ["s", "b"],
+      ["a", "b"],
+      ["a", "t"],
+      ["b", "t"],
+    ],
+  );
+  const three = ["a", "b", "c"];
+  for (const [name, settings] of [
+    ["cut", cut],
+    ["weighted", joined(three, everyPair(three), [1, 2, 3])],
+  ]) {
+    const { drawn } = drawnAlone(settings);
+    for (const [node, [x, y]] of Object.entries(LAYERED[name])) {
+      const [px, py] = drawn.positions.points[`g.${node}`];
+      assert.ok(Math.hypot(px - x, py - y) <= 1e-3, `${name} ${node} at ${px}, ${py}`);
+    }
+  }
+});
+
+function dialsOf(name, kind) {
+  const dial = (prop, value, low, high) => ({
+    by: null,
+    high,
+    live: false,
+    low,
+    name: `${name}.${prop}`,
+    owner: name,
+    value,
+  });
+  const dials = [
+    dial("drawn", 0.0, 0.0, 1.0),
+    dial("opacity", 1.0, 0.0, 1.0),
+    dial("highlight", 0.0, 0.0, 1.0),
+  ];
+  if (kind !== "graph") return dials;
+  return [...dials, dial("visited", [], null, null), dial("zoom", 0.0, 0.0, 1.0)];
+}
+
+test("two complete graphs and a math line fit one stage with readable text", () => {
+  const scene = structuredClone(TOWN.scene);
+  const [g] = scene.objects;
+  const [draw] = scene.steps[0].stages[0];
+  const people = ["Anna", "Ben", "Cara", "Dan", "Eli"];
+  const three = people.slice(0, 3);
+  const atoms = ["3", "+", "10", "=", "13"].map((text, n) => ({
+    kind: "atom",
+    role: n % 2 === 0 ? "number" : "op",
+    text,
+  }));
+  const tree = { kind: "row", items: atoms };
+  scene.objects = [
+    ["graph", "g", joined(three, everyPair(three))],
+    ["graph", "g5", { ...joined(people, everyPair(people)), below: ref("g") }],
+    ["math", "pairs", { below: ref("g5"), value: { kind: "tex", tree } }],
+  ].map(([kind, name, settings], n) => ({
+    ...g,
+    kind,
+    line: n + 1,
+    name,
+    props: dialsOf(name, kind).map((dial) => dial.name),
+    settings,
+  }));
+  scene.dials = scene.objects.flatMap(({ name, kind }) => dialsOf(name, kind));
+  scene.steps = scene.objects.map(({ name, kind }, n) => {
+    const moves = [{ dial: `${name}.drawn`, to: 1.0 }];
+    const verb = kind === "math" ? "write" : "draw";
+    return { n: n + 1, stages: [[{ ...draw, line: n + 4, moves, targets: [name], verb }]] };
+  });
+  const resting = Object.fromEntries(scene.dials.map((dial) => [dial.name, dial.value]));
+  scene.snapshots = [0, 1, 2, 3].map((done) => {
+    const drawn = scene.objects.slice(0, done).map(({ name }) => [`${name}.drawn`, 1.0]);
+    return { ...resting, ...Object.fromEntries(drawn) };
+  });
+  const { clock, runtime, loaded } = mount(scene);
+  assert.equal(loaded.failed, null, loaded.failed);
+  const report = settled(runtime, clock, 3);
+  assert.equal(report.failed, null, report.failed);
+  assert.ok(report.smallest_text >= THEME.stage.min_text, `${report.smallest_text}`);
 });
 
 test("a container's caption still starts one spacing step below it", () => {
