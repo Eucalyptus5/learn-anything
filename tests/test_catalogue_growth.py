@@ -2720,6 +2720,7 @@ GROWN: dict[str, Grown] = {
     "graph": Grown(
         role="block",
         examples=(
+            'g = graph nodes [north, east, south, west] edges [(north, east), (north, south), (north, west), (east, south), (east, west), (south, west)] label "direct roads"\nstep 1: draw g\nstep 2: visit g, north',
             'g = graph nodes [S, X, T] edges [(S, X, 10), (X, T, 7), (S, T, 5)] label "capacity"\nmost = math "7 + 5 = 12" below g\nstep 1: draw g\nstep 2: write most',
             'g = graph nodes [S, X, T] edges [(S, X, "7 of 10"), (X, T, "7 of 7"), (S, T, "3 of 5")] label "flow of capacity"\nstep 1: draw g\nstep 2: highlight g',
             'g = graph nodes [flour, dough, loaf, toast] edges [(flour, dough, "knead"), (dough, loaf, "bake 40 min"), (loaf, toast)] label "from flour to toast"\nlater = callout "next morning" on g at toast\nstep 1: draw g\nstep 2: draw later',
@@ -2727,6 +2728,8 @@ GROWN: dict[str, Grown] = {
             'board side\ng = graph nodes [leader, east, west] edges [(leader, east, "every 150 ms"), (leader, west, "every 150 ms")] label "heartbeats" in stage\nterm = math "term = 8" in side\nstep 1: draw g\nstep 2: write term\nstep 3: zoom g',
             'g = graph nodes [input, hidden, output] edges [(input, hidden, 0.5), (hidden, output, -0.4)] label "weights"\nstep 1: draw g then highlight g',
             'board full\ng = graph nodes [home, shop, park, school, gym] edges [(home, shop), (shop, park), (shop, school), (school, gym)] label "places in town"\nstep 1: draw g\nstep 2: highlight g',
+            'g = graph nodes [S, A, B, T] edges [(S, A), (S, B), (A, B), (A, T), (B, T)] label "source to sink"\nstep 1: draw g\nstep 2: visit g, S',
+            'g = graph nodes [S, A, B, T] edges [(S, A, 10), (S, B, 10), (A, B, 10), (A, T, 10), (B, T, 10)] label "capacity"\ncut = math "10 + 10 + 10 = 30" below g\nstep 1: draw g\nstep 2: write cut',
         ),
         broken=(
             (

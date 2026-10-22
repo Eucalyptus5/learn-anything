@@ -48,33 +48,6 @@
     "name": "g.zoom",
     "owner": "g",
     "value": 0.0
-   },
-   {
-    "by": null,
-    "high": 1.0,
-    "live": false,
-    "low": 0.0,
-    "name": "most.drawn",
-    "owner": "most",
-    "value": 0.0
-   },
-   {
-    "by": null,
-    "high": 1.0,
-    "live": false,
-    "low": 0.0,
-    "name": "most.opacity",
-    "owner": "most",
-    "value": 1.0
-   },
-   {
-    "by": null,
-    "high": 1.0,
-    "live": false,
-    "low": 0.0,
-    "name": "most.highlight",
-    "owner": "most",
-    "value": 0.0
    }
   ],
   "experimental": false,
@@ -103,16 +76,12 @@
          {
           "index": null,
           "kind": "ref",
-          "name": "S"
+          "name": "north"
          },
          {
           "index": null,
           "kind": "ref",
-          "name": "X"
-         },
-         {
-          "kind": "number",
-          "value": 10.0
+          "name": "east"
          }
         ],
         "kind": "tuple"
@@ -122,16 +91,12 @@
          {
           "index": null,
           "kind": "ref",
-          "name": "X"
+          "name": "north"
          },
          {
           "index": null,
           "kind": "ref",
-          "name": "T"
-         },
-         {
-          "kind": "number",
-          "value": 7.0
+          "name": "south"
          }
         ],
         "kind": "tuple"
@@ -141,16 +106,57 @@
          {
           "index": null,
           "kind": "ref",
-          "name": "S"
+          "name": "north"
          },
          {
           "index": null,
           "kind": "ref",
-          "name": "T"
+          "name": "west"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "east"
          },
          {
-          "kind": "number",
-          "value": 5.0
+          "index": null,
+          "kind": "ref",
+          "name": "south"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "east"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "west"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "south"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "west"
          }
         ],
         "kind": "tuple"
@@ -159,83 +165,35 @@
       "kind": "list"
      },
      "label": {
-      "column": 74,
+      "column": 147,
       "kind": "text",
       "line": 1,
-      "text": "capacity"
+      "text": "direct roads"
      },
      "nodes": {
       "items": [
        {
         "index": null,
         "kind": "ref",
-        "name": "S"
+        "name": "north"
        },
        {
         "index": null,
         "kind": "ref",
-        "name": "X"
+        "name": "east"
        },
        {
         "index": null,
         "kind": "ref",
-        "name": "T"
+        "name": "south"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "west"
        }
       ],
       "kind": "list"
-     }
-    }
-   },
-   {
-    "kind": "math",
-    "line": 2,
-    "major": true,
-    "name": "most",
-    "pattern": null,
-    "props": [
-     "most.drawn",
-     "most.opacity",
-     "most.highlight"
-    ],
-    "region": "stage",
-    "settings": {
-     "below": {
-      "index": null,
-      "kind": "ref",
-      "name": "g"
-     },
-     "value": {
-      "kind": "tex",
-      "tree": {
-       "items": [
-        {
-         "kind": "atom",
-         "role": "number",
-         "text": "7"
-        },
-        {
-         "kind": "atom",
-         "role": "op",
-         "text": "+"
-        },
-        {
-         "kind": "atom",
-         "role": "number",
-         "text": "5"
-        },
-        {
-         "kind": "atom",
-         "role": "op",
-         "text": "="
-        },
-        {
-         "kind": "atom",
-         "role": "number",
-         "text": "12"
-        }
-       ],
-       "kind": "row"
-      }
      }
     }
    }
@@ -249,30 +207,23 @@
     "g.highlight": 0.0,
     "g.opacity": 1.0,
     "g.visited": [],
-    "g.zoom": 0.0,
-    "most.drawn": 0.0,
-    "most.highlight": 0.0,
-    "most.opacity": 1.0
+    "g.zoom": 0.0
    },
    {
     "g.drawn": 1.0,
     "g.highlight": 0.0,
     "g.opacity": 1.0,
     "g.visited": [],
-    "g.zoom": 0.0,
-    "most.drawn": 0.0,
-    "most.highlight": 0.0,
-    "most.opacity": 1.0
+    "g.zoom": 0.0
    },
    {
     "g.drawn": 1.0,
     "g.highlight": 0.0,
     "g.opacity": 1.0,
-    "g.visited": [],
-    "g.zoom": 0.0,
-    "most.drawn": 1.0,
-    "most.highlight": 0.0,
-    "most.opacity": 1.0
+    "g.visited": [
+     "north"
+    ],
+    "g.zoom": 0.0
    }
   ],
   "steps": [
@@ -286,7 +237,7 @@
        "family": "enter",
        "fit": "theme",
        "flourish": false,
-       "line": 3,
+       "line": 2,
        "moves": [
         {
          "dial": "g.drawn",
@@ -307,23 +258,26 @@
     "stages": [
      [
       {
-       "duration_s": 0.9,
-       "ease": "enter",
-       "family": "enter",
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
        "fit": "theme",
        "flourish": false,
-       "line": 4,
+       "line": 3,
        "moves": [
         {
-         "dial": "most.drawn",
-         "to": 1.0
+         "dial": "g.visited",
+         "to": [
+          "north"
+         ]
         }
        ],
        "steps": 1,
        "targets": [
-        "most"
+        "g",
+        "north"
        ],
-       "verb": "write"
+       "verb": "visit"
       }
      ]
     ]
