@@ -3684,7 +3684,7 @@ class FakeBuild:
     def __init__(
         self,
         log: list[tuple[str, object]],
-        results: dict[str, list[BuiltScene | str | Exception]] | None = None,
+        results: dict[str, list[BuiltScene | str | BaseException]] | None = None,
         gates: Sequence[asyncio.Event] | None = None,
         answers: bool = True,
     ) -> None:
@@ -3725,7 +3725,7 @@ class FakeBuild:
             self.ended[n] = True
         queued = self._results.get(scene.id)
         result = queued.popleft() if queued else built_scene(scene.id)
-        if isinstance(result, Exception):
+        if isinstance(result, BaseException):
             raise result
         return result
 
@@ -7342,7 +7342,7 @@ async def test_a_raising_build_is_retried_after_a_backoff(
 async def test_the_build_backoff_doubles_to_its_cap(caplog: pytest.LogCaptureFixture) -> None:
     pace, build, _ = await raising_build(caplog, [RuntimeError("x")] * 7)
 
-    assert pace.waits == [2, 4, 8, 16, 32, 60, 60]
+    assert pace.waits == [2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 60.0]
     assert len(builds(build, "clip")) == 8
 
 
@@ -7385,6 +7385,32 @@ async def test_a_close_during_the_build_backoff_ends_the_builder() -> None:
 
     assert builder.cancelled()
     assert len(builds(build, "clip")) == 1
+
+
+async def test_a_cancel_raised_inside_a_build_attempt_ends_the_builder(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, fires=True)
+    reasoning = queue_reasoning(log, speaker, [])
+    build = FakeBuild(log, results={"clip": [asyncio.CancelledError()]})
+    pace = RecordingPace()
+    stop = asyncio.Event()
+    loop = split_loop(log, ScriptedSource([stop]), speaker, reasoning, page, build=build, pace=pace)
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(build.started.wait(), HANG_GUARD_S)
+        builder = builder_task()
+        await asyncio.wait([builder], timeout=HANG_GUARD_S)
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert builder.cancelled()
+    assert len(builds(build, "clip")) == 1
+    assert not [line for line in session_messages(caplog) if "reason=raised" in line]
 
 
 async def test_a_draft_with_the_wrong_count_is_a_refused_attempt_and_retried(

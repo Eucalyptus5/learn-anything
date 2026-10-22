@@ -1347,9 +1347,11 @@ class TurnLoop:
         backoff = RETRY_FIRST_S
         for attempt in itertools.count(1):
             logger.info("scene.build scene_id=%s attempt=%d", scene.id, attempt)
-            # An unexpected error comes back as the value; a cancel still propagates.
+            # gather returns any raise as the value, a cancel inside the attempt included.
             (failure,) = await asyncio.gather(self._attempt(scene, error), return_exceptions=True)
-            if isinstance(failure, BaseException):
+            if isinstance(failure, BaseException) and not isinstance(failure, Exception):
+                raise failure
+            if isinstance(failure, Exception):
                 logger.warning(
                     "scene.attempt_failed scene_id=%s attempt=%d reason=raised error=%s",
                     scene.id,
