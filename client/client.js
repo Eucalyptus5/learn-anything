@@ -31,6 +31,7 @@ const collapseButton = side.querySelector(".collapse");
 const loading = document.querySelector(".loading");
 const loadingSubject = loading.querySelector(".loading-subject");
 const loadingOutline = loading.querySelector(".loading-outline");
+const drawing = sketchbook(loading.querySelector(".sketchbook"));
 const drawer = document.querySelector(".drawer");
 const thread = drawer.querySelector(".thread");
 const audioEl = document.getElementById("tutor");
@@ -166,6 +167,7 @@ function release(reason) {
   unfold();
   app.classList.remove("entering");
   side.hidden = true;
+  drawing.stop();
   loading.hidden = true;
   loading.classList.remove("leaving");
   delete loading.dataset.wait;
@@ -198,6 +200,7 @@ function openLoading() {
   loading.dataset.wait = "planning";
   loadingSubject.textContent = card.subject;
   loadingOutline.replaceChildren();
+  drawing.start(matchMedia("(prefers-reduced-motion: reduce)").matches);
 }
 
 function endLoading() {
@@ -205,11 +208,364 @@ function endLoading() {
   loading.classList.add("leaving");
   app.classList.add("entering");
   const close = () => {
+    drawing.stop();
     loading.hidden = true;
   };
   const fades = loading.getAnimations();
   if (fades.length === 0) close();
   else Promise.all(fades.map((fade) => fade.finished)).then(close, close);
+}
+
+function sketchbook(svg) {
+  const NS = "http://www.w3.org/2000/svg";
+  const SHEET =
+    "M210 50C242 34 302 30 364 37Q371 38 371 45L369 175Q369 182 362 182C300 177 248 179 210 194Z";
+  const REST = [380, 189];
+  const STROKE_EASE = "cubic-bezier(.4,.05,.6,.95)";
+  const TURN_EASE = "cubic-bezier(.42,0,.3,1)";
+  const DRAW = [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }];
+  const HOLD = [{ opacity: 1 }, { opacity: 1 }];
+  // Chrome draws no zero-length dash that lands exactly on a path's end, so the dot stops at 1.001.
+  const RIDE = [
+    { strokeDashoffset: 2, opacity: 1 },
+    { strokeDashoffset: 1.001, opacity: 1 },
+  ];
+  const bookPaths = [...svg.querySelectorAll(".book path")];
+  const loopsLayer = svg.querySelector(".loops");
+  const pointsLayer = svg.querySelector(".points");
+  const fmt = (n) => Math.round(n * 100) / 100;
+  const xy = (x, y) => `${fmt(x)} ${fmt(y)}`;
+
+  function rng(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function make(parent, name, attrs) {
+    const node = document.createElementNS(NS, name);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    parent.append(node);
+    return node;
+  }
+
+  function ring(cx, cy, r, from = 0) {
+    const ax = fmt(cx + r * Math.cos(from));
+    const ay = fmt(cy + r * Math.sin(from));
+    const bx = fmt(cx - r * Math.cos(from));
+    const by = fmt(cy - r * Math.sin(from));
+    return `M${ax} ${ay}A${r} ${r} 0 1 1 ${bx} ${by}A${r} ${r} 0 1 1 ${ax} ${ay}`;
+  }
+
+  function oval(cx, cy, rx, ry, deg) {
+    const f = (deg * Math.PI) / 180;
+    const pt = (t) => {
+      const x = rx * Math.cos(t);
+      const y = ry * Math.sin(t);
+      return xy(cx + x * Math.cos(f) - y * Math.sin(f), cy + x * Math.sin(f) + y * Math.cos(f));
+    };
+    const arc = (t) => `A${rx} ${ry} ${deg} 0 1 ${pt(t)}`;
+    const quarters = [1, 2, 3, 4].map((q) => arc((q * Math.PI) / 2)).join("");
+    return `M${pt(0)}${quarters}`;
+  }
+
+  function trace(fn, from, to, steps) {
+    let d = "";
+    for (let i = 0; i <= steps; i++) {
+      const [x, y] = fn(from + ((to - from) * i) / steps);
+      d += `${i === 0 ? "M" : "L"}${fmt(x)} ${fmt(y)}`;
+    }
+    return d;
+  }
+
+  function edge(a, b, r) {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const ux = (b[0] - a[0]) / len;
+    const uy = (b[1] - a[1]) / len;
+    return `M${xy(a[0] + ux * r, a[1] + uy * r)}L${xy(b[0] - ux * r, b[1] - uy * r)}`;
+  }
+
+  function tree() {
+    const n = {
+      a: [294, 68],
+      b: [258, 108],
+      c: [330, 108],
+      d: [240, 150],
+      e: [276, 150],
+      f: [348, 150],
+    };
+    const r = 7;
+    const node = (p, q) => ring(p[0], p[1], r, Math.atan2(q[1] - p[1], q[0] - p[0]));
+    return [
+      ring(n.a[0], n.a[1], r, Math.PI / 2),
+      edge(n.a, n.b, r),
+      node(n.b, n.a),
+      edge(n.b, n.d, r),
+      node(n.d, n.b),
+      edge(n.b, n.e, r),
+      node(n.e, n.b),
+      edge(n.a, n.c, r),
+      node(n.c, n.a),
+      edge(n.c, n.f, r),
+      node(n.f, n.c),
+    ];
+  }
+
+  const FIGURES = [
+    [
+      "M240 62L240 160L354 160",
+      "M246 152C266 150 282 78 304 76C324 74 336 116 352 122",
+      "M282 75.6L328 75.6",
+      ring(304, 76, 3.6, Math.PI),
+    ],
+    [
+      "M252 154L252 80L334 154Z",
+      "M252 142H264V154",
+      ring(274.8, 131.2, 22.8, Math.PI),
+      "M316 154A18 18 0 0 1 320.6 141.9",
+    ],
+    [
+      "M238 160L354 160",
+      "M246 160V146H260V124H274V96H288V78H302V88H316V114H330V136H344V160",
+      "M240 153C266 151 272 70 295 68C318 66 326 151 352 153",
+    ],
+    [
+      oval(294, 112, 56, 17, 0),
+      oval(294, 112, 56, 17, 60),
+      oval(294, 112, 56, 17, -60),
+      ring(294, 112, 4.5, 0),
+      ring(350, 112, 2.4, 0),
+    ],
+    tree(),
+    [
+      "M284 62V96L252 154Q249 162 258 162H330Q339 162 336 154L304 96V62",
+      "M278 62H310",
+      "M266 134Q275 129 284 134T302 134T320 134",
+      ring(290, 118, 3.2, Math.PI / 2),
+      ring(297, 105, 2.2, Math.PI / 2),
+    ],
+    [
+      ring(258, 112, 26, 0),
+      "M258 112L277.9 95.3",
+      "M267 112A9 9 0 0 0 264.9 106.2",
+      "M277.9 95.3L302.7 95.3",
+      trace((x) => [x, 112 - 26 * Math.sin(((x - 296) / 60) * 2 * Math.PI)], 296, 356, 40),
+    ],
+  ];
+
+  const TURN = [];
+  for (let i = 0; i <= 12; i++) {
+    const th = (Math.PI * i) / 12;
+    const c = Math.abs(Math.cos(th)) < 0.001 ? 0.001 : Math.cos(th);
+    const skew = fmt(-9 * Math.sin(th));
+    TURN.push({ transform: `scale(${fmt(c * 1000) / 1000}, 1) skewY(${skew}deg)` });
+  }
+
+  function word(x0, base, letters, scale, rand) {
+    const k = 1.15 * scale;
+    const pts = [];
+    for (let i = 0; i < letters; i++) {
+      const h = (rand() < 0.24 ? 11 : 5.4) * scale;
+      const loop = (rand() < 0.62 ? 1.75 : 0.7) * k;
+      for (let s = i === 0 ? 0 : 1; s <= 12; s++) {
+        const t = 2 * Math.PI * (i + s / 12);
+        const y = base - (h * (1 - Math.cos(t))) / 2;
+        pts.push([x0 + k * t + loop * Math.sin(t) + (base - y) * 0.26, y]);
+      }
+    }
+    const d = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${fmt(x)} ${fmt(y)}`).join("");
+    return { d, end: Math.max(...pts.map((p) => p[0])) };
+  }
+
+  let seed = 1;
+  let timer = 0;
+  let next = 0;
+  let index = 0;
+  let built = [];
+  const orders = new Map();
+
+  function play(node, frames, start, duration, easing = "linear", fill = "both") {
+    const anim = node.animate(frames, { duration, easing, fill });
+    anim.startTime = start;
+    return anim;
+  }
+
+  function sequence(into, dots, start, at, still) {
+    const s = { into, t: start, at };
+    s.stroke = (d, cls, speed) => {
+      const ink = make(s.into, "path", { d, class: `ink ${cls}` });
+      if (still) {
+        ink.setAttribute("pathLength", "1");
+        return;
+      }
+      const length = ink.getTotalLength();
+      const a = ink.getPointAtLength(0);
+      const b = ink.getPointAtLength(length);
+      ink.setAttribute("pathLength", "1");
+      s.travel([a.x, a.y]);
+      const duration = Math.max(220, (length / speed) * 1000);
+      play(ink, DRAW, s.t, duration, STROKE_EASE);
+      for (const name of ["halo", "dot"]) {
+        const dot = make(dots, "path", { d, class: name, pathLength: "1" });
+        play(dot, RIDE, s.t, duration, STROKE_EASE, "none");
+      }
+      s.t += duration;
+      s.at = [b.x, b.y];
+    };
+    s.travel = (p) => {
+      const [x0, y0] = s.at;
+      const [x1, y1] = p;
+      const dist = Math.hypot(x1 - x0, y1 - y0);
+      if (dist < 0.5) return;
+      const lift = Math.min(14, dist * 0.2);
+      const d = `M${xy(x0, y0)}Q${xy((x0 + x1) / 2, (y0 + y1) / 2 - lift)} ${xy(x1, y1)}`;
+      const duration = Math.min(760, 170 + dist * 2.3);
+      const dot = make(dots, "path", { d, class: "dot lifted", pathLength: "1" });
+      play(dot, RIDE, s.t, duration, "cubic-bezier(.45,0,.55,1)", "none");
+      s.t += duration;
+      s.at = p;
+    };
+    s.rest = (ms) => {
+      const [x, y] = s.at;
+      const tip = make(dots, "path", { d: `M${fmt(x)} ${fmt(y)}h0.01`, class: "tip" });
+      play(tip, HOLD, s.t, ms, "linear", "none");
+      s.t += ms;
+    };
+    return s;
+  }
+
+  function order(cycle) {
+    if (!orders.has(cycle)) {
+      const rand = rng(seed * 7919 + cycle * 104729 + 17);
+      const list = FIGURES.map((_, i) => i);
+      for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [list[i], list[j]] = [list[j], list[i]];
+      }
+      if (cycle > 0 && list[0] === order(cycle - 1).at(-1)) [list[0], list[1]] = [list[1], list[0]];
+      orders.set(cycle, list);
+    }
+    return orders.get(cycle);
+  }
+
+  function notes(s, rand) {
+    const left = 66;
+    let y = 70;
+    const title = word(left, y, 4 + Math.floor(rand() * 3), 1.3, rand);
+    s.stroke(title.d, "title", 220);
+    const mid = xy((left + title.end) / 2, y + 4.6);
+    s.stroke(`M${xy(left - 2, y + 6)}Q${mid} ${xy(title.end + 5, y + 6)}`, "title", 260);
+    const lines = rand() < 0.5 ? 2 : 3;
+    for (let line = 0; line < lines; line++) {
+      y += line === 0 ? 27 : 21;
+      const limit = left + (line === lines - 1 ? 46 + rand() * 40 : 112 + rand() * 12);
+      let x = left + (line === 0 ? 0 : rand() < 0.25 ? 10 : 0);
+      while (x < limit - 12) {
+        const w = word(x, y, 2 + Math.floor(rand() * 5), 1, rand);
+        if (w.end > limit + 4 && x > left + 12) break;
+        s.stroke(w.d, "note", 280);
+        x = w.end + 6 + rand() * 4;
+      }
+    }
+  }
+
+  function intro(start) {
+    const dots = make(pointsLayer, "g", {});
+    const s = sequence(loopsLayer, dots, start, [210, 50], false);
+    s.rest(380);
+    for (const path of bookPaths.slice(0, 3)) {
+      const length = path.getTotalLength();
+      const a = path.getPointAtLength(0);
+      s.travel([a.x, a.y]);
+      const duration = (length / 380) * 1000;
+      play(path, DRAW, s.t, duration, STROKE_EASE, "backwards");
+      const d = path.getAttribute("d");
+      for (const name of ["halo", "dot"]) {
+        const dot = make(dots, "path", { d, class: name, pathLength: "1" });
+        play(dot, RIDE, s.t, duration, STROKE_EASE, "none");
+      }
+      s.t += duration;
+      const b = path.getPointAtLength(length);
+      s.at = [b.x, b.y];
+    }
+    for (const path of bookPaths.slice(3)) {
+      play(path, [{ opacity: 0 }, { opacity: 1 }], s.t - 200, 700, "ease", "backwards");
+    }
+    s.travel(REST);
+    s.rest(500);
+    return { end: s.t, nodes: [dots] };
+  }
+
+  function loop(k, start, still) {
+    const rand = rng(seed * 1000003 + k * 7907 + 3);
+    const group = make(loopsLayer, "g", { class: "loop" });
+    const writing = make(group, "g", {});
+    const leaf = make(group, "g", { class: "leaf" });
+    make(leaf, "path", { d: SHEET, class: "sheet" });
+    const figure = make(leaf, "g", {});
+    const dots = make(pointsLayer, "g", { class: "loop" });
+    const s = sequence(writing, dots, start, REST, still);
+    notes(s, rand);
+    s.into = figure;
+    const n = FIGURES.length;
+    for (const d of FIGURES[order(Math.floor(k / n))[k % n]]) s.stroke(d, "", 132);
+    if (still) return;
+    s.travel(REST);
+    s.rest(1100 + rand() * 600);
+    const turn = 1800;
+    play(leaf, TURN, s.t, turn, TURN_EASE);
+    const hide = [{ opacity: 1, offset: 0.5 }, { opacity: 0, offset: 0.5 }];
+    play(figure, [{ opacity: 1 }, ...hide, { opacity: 0 }], s.t, turn, TURN_EASE);
+    s.rest(turn + 300);
+    for (const g of [group, dots]) play(g, HOLD, start, s.t - start, "linear", "none");
+    return { end: s.t, nodes: [group, dots] };
+  }
+
+  function pump() {
+    const now = document.timeline.currentTime;
+    // A hidden tab throttles this timer; the drawing resumes now rather than replay the gap.
+    next = Math.max(next, now);
+    while (next < now + 2500) {
+      const piece = loop(index++, next, false);
+      built.push(piece);
+      next = piece.end;
+    }
+    const done = built.filter((piece) => piece.end < now - 200);
+    for (const piece of done) piece.nodes.forEach((node) => node.remove());
+    built = built.filter((piece) => piece.end >= now - 200);
+    timer = setTimeout(pump, 700);
+  }
+
+  function stop() {
+    clearTimeout(timer);
+    for (const anim of svg.getAnimations({ subtree: true })) anim.cancel();
+    loopsLayer.replaceChildren();
+    pointsLayer.replaceChildren();
+    built = [];
+    orders.clear();
+  }
+
+  function start(still) {
+    stop();
+    seed = Math.floor(Math.random() * 1e6);
+    svg.classList.toggle("still", still);
+    if (still) {
+      loop(seed % FIGURES.length, 0, true);
+      return;
+    }
+    const first = intro(document.timeline.currentTime);
+    built = [first];
+    next = first.end;
+    index = 0;
+    pump();
+  }
+
+  return { start, stop };
 }
 
 function toggleKeys(open = keys.hidden) {

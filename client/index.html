@@ -600,42 +600,44 @@
   @keyframes rise {
     from { opacity: 0; transform: translateY(6px); }
   }
-  .pen { display: block; flex: none; max-width: 100%; margin-top: 36px; overflow: visible; }
-  .pen path {
-    fill: none;
-    stroke: var(--accent);
-    stroke-linecap: round;
-    stroke-linejoin: round;
+  /* Only the book gives way as the outline opens, so a long outline keeps the screen from scrolling. */
+  .sketchbook {
+    display: block;
+    flex: 0 1 auto;
+    width: auto;
+    height: 220px;
+    min-height: 80px;
+    max-width: 100%;
+    aspect-ratio: 420 / 220;
+    margin-top: 32px;
+    overflow: visible;
   }
-  .pen-line {
-    stroke-width: 2;
+  .sketchbook path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .sketchbook .book path {
+    stroke: var(--ink-2);
+    stroke-width: 1.5;
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 0;
+  }
+  .sketchbook .book .edge { stroke: var(--ink-3); stroke-width: 1.2; }
+  .sketchbook .loop { opacity: 0; }
+  .sketchbook .leaf { transform-box: view-box; transform-origin: 210px 122px; }
+  .sketchbook .sheet { fill: var(--stage); stroke: var(--ink-2); stroke-width: 1.5; }
+  .sketchbook .ink {
+    stroke: var(--ink);
+    stroke-width: 1.6;
     stroke-dasharray: 1 2;
     stroke-dashoffset: 1;
-    animation: pen-line 21.9s linear infinite;
   }
-  .pen-dot, .pen-halo {
-    stroke-dasharray: 0 2;
-    stroke-dashoffset: 2;
-    animation: pen-dot 21.9s linear infinite;
-  }
-  .pen-dot { stroke-width: 6.5; }
-  .pen-halo { stroke-width: 14; stroke-opacity: 0.16; }
-  .pen g:nth-child(2) > path { animation-delay: -14.6s; }
-  .pen g:nth-child(3) > path { animation-delay: -7.3s; }
-  @keyframes pen-line {
-    0% { stroke-dashoffset: 1; opacity: 1; animation-timing-function: cubic-bezier(.37,0,.63,1); }
-    21.918% { stroke-dashoffset: 0; }
-    27.397% { opacity: 1; }
-    31.507%, 100% { stroke-dashoffset: 0; opacity: 0; }
-  }
-  /* Chrome draws no zero-length dash that lands exactly on a path's end, so the dot rests at 1.001. */
-  @keyframes pen-dot {
-    0% { stroke-dashoffset: 2; opacity: 0; animation-timing-function: cubic-bezier(.37,0,.63,1); }
-    1.598% { opacity: 1; }
-    21.918% { stroke-dashoffset: 1.001; }
-    27.397% { opacity: 1; }
-    31.507%, 100% { stroke-dashoffset: 1.001; opacity: 0; }
-  }
+  .sketchbook .ink.note { stroke: var(--ink-3); stroke-width: 1.3; }
+  .sketchbook .ink.title { stroke: var(--ink-2); stroke-width: 1.4; }
+  .sketchbook :is(.dot, .halo, .tip) { stroke: var(--accent); opacity: 0; }
+  .sketchbook :is(.dot, .halo) { stroke-dasharray: 0 2; stroke-dashoffset: 2; }
+  .sketchbook :is(.dot, .tip) { stroke-width: 6.5; }
+  .sketchbook .dot.lifted { stroke-width: 5; }
+  .sketchbook .halo { stroke-width: 14; stroke-opacity: 0.16; }
+  .sketchbook.still .ink { stroke-dashoffset: 0; }
+  .sketchbook.still .loop { opacity: 1; }
   .stage-line {
     display: grid;
     margin: 18px 0 auto;
@@ -657,9 +659,6 @@
     .loading-reveal { transition: none; }
     .loading-outline .rise { animation: none; }
     .app.entering .side, .app.entering .band { animation: none; }
-    .pen path { animation: none; }
-    .pen g:first-child .pen-line { stroke-dashoffset: 0; }
-    .pen-dot, .pen-halo { display: none; }
   }
 </style>
 
@@ -738,22 +737,18 @@
   <section class="loading" aria-label="Preparing the lesson" hidden>
     <h1 class="loading-subject"></h1>
     <div class="loading-reveal"><ol class="loading-outline"></ol></div>
-    <svg class="pen" width="380" height="80" viewBox="0 0 380 80" aria-hidden="true">
-      <g>
-        <path class="pen-line" pathLength="1" d="M10 18Q190 110 370 18"/>
-        <path class="pen-halo" pathLength="1" d="M10 18Q190 110 370 18"/>
-        <path class="pen-dot" pathLength="1" d="M10 18Q190 110 370 18"/>
+    <svg class="sketchbook" viewBox="0 0 420 220" aria-hidden="true">
+      <g class="book">
+        <path pathLength="1" d="M210 50L210 194"/>
+        <path pathLength="1" d="M210 194C172 179 120 177 58 182Q51 182 51 175L49 45Q49 38 56 37C118 30 178 34 210 50"/>
+        <path pathLength="1" d="M210 50C242 34 302 30 364 37Q371 38 371 45L369 175Q369 182 362 182C300 177 248 179 210 194"/>
+        <path class="edge" pathLength="1" d="M214 199C252 184 304 182 364 187"/>
+        <path class="edge" pathLength="1" d="M218 204C256 190 304 188 362 192"/>
+        <path class="edge" pathLength="1" d="M206 199C168 184 116 182 56 187"/>
+        <path class="edge" pathLength="1" d="M202 204C164 190 116 188 58 192"/>
       </g>
-      <g>
-        <path class="pen-line" pathLength="1" d="M10 40C70 4 130 4 190 40S310 76 370 40"/>
-        <path class="pen-halo" pathLength="1" d="M10 40C70 4 130 4 190 40S310 76 370 40"/>
-        <path class="pen-dot" pathLength="1" d="M10 40C70 4 130 4 190 40S310 76 370 40"/>
-      </g>
-      <g>
-        <path class="pen-line" pathLength="1" d="M10 66C140 66 165 64 190 40S240 14 370 14"/>
-        <path class="pen-halo" pathLength="1" d="M10 66C140 66 165 64 190 40S240 14 370 14"/>
-        <path class="pen-dot" pathLength="1" d="M10 66C140 66 165 64 190 40S240 14 370 14"/>
-      </g>
+      <g class="loops"></g>
+      <g class="points"></g>
     </svg>
     <p class="stage-line" role="status"><span data-wait="planning">Planning the lesson</span><span data-wait="preparing">Preparing the first scene</span></p>
   </section>

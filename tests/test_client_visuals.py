@@ -344,9 +344,6 @@ def test_the_reduced_motion_block_closes_the_stylesheet() -> None:
         ".loading-outline .rise { animation: none; }",
         ".side, .expand { transition: none; }",
         ".app.entering .side, .app.entering .band { animation: none; }",
-        ".pen path { animation: none; }",
-        ".pen g:first-child .pen-line { stroke-dashoffset: 0; }",
-        ".pen-dot, .pen-halo { display: none; }",
     ):
         assert line in reduced[1], line
     assert sheet[1][reduced.end() :].strip() == ""
@@ -358,8 +355,7 @@ def test_the_reduced_motion_block_closes_the_stylesheet() -> None:
         ".loading-outline .rise {",
         ".app.entering .side {",
         ".app.entering .band {",
-        ".pen-line {",
-        ".pen-dot, .pen-halo {",
+        ".sketchbook {",
     ):
         assert sheet[1].index(selector) < reduced.start(), selector
 
@@ -1786,7 +1782,7 @@ def test_open_loading_shows_the_loading_screen_at_planning() -> None:
         '<h1 class="loading-subject">',
         '<div class="loading-reveal">',
         '<ol class="loading-outline">',
-        '<svg class="pen"',
+        '<svg class="sketchbook"',
         '<p class="stage-line"',
     ]
     assert [loading.index(each) for each in order] == sorted(loading.index(each) for each in order)
@@ -1958,49 +1954,360 @@ def test_release_closes_the_loading_screen() -> None:
     assert 'app.classList.remove("collapsed");' in function_body(client, "unfold()")
 
 
-def test_the_waiting_line_runs_on_css_alone() -> None:
-    pen = re.search(r'<svg class="pen"[^>]*>(.*?)</svg>', loading_markup(), re.DOTALL)
-    assert pen is not None
-    groups = re.findall(r"<g>(.*?)</g>", pen[1], re.DOTALL)
-    assert len(groups) == 3
-    shapes = []
-    for group in groups:
-        paths = re.findall(r'<path class="(pen-\w+)" pathLength="1" d="([^"]+)"/>', group)
-        assert [name for name, _ in paths] == ["pen-line", "pen-halo", "pen-dot"]
-        assert len({shape for _, shape in paths}) == 1
-        assert group.count("<path") == 3
-        shapes.append(paths[0][1])
-    assert len(set(shapes)) == 3
-    assert pen[1].count("<path") == 9
-    line = css_rule(".pen-line")
-    assert "stroke-dasharray: 1 2;" in line
-    assert "animation: pen-line 21.9s linear infinite;" in line
-    dot = css_rule(".pen-dot, .pen-halo")
-    assert "stroke-dasharray: 0 2;" in dot
-    assert "animation: pen-dot 21.9s linear infinite;" in dot
-    assert "stroke-linecap: round;" in css_rule(".pen path")
-    assert "animation-delay: -14.6s;" in css_rule(".pen g:nth-child(2) > path")
-    assert "animation-delay: -7.3s;" in css_rule(".pen g:nth-child(3) > path")
-    loop = 21.9
-    assert round(3 * (4.8 + 1.2 + 0.9 + 0.4), 6) == loop
-    drawn, held, cleared = (f"{100 * t / loop:.3f}%" for t in (4.8, 6.0, 6.9))
-    offsets = {}
-    for name in ("pen-line", "pen-dot"):
-        frames = re.findall(r"\n    ([\d.%, ]+) \{([^}]*)\}", keyframes(name))
-        offsets[name] = {
-            at: float(found[1])
-            for at, body in frames
-            if (found := re.search(r"stroke-dashoffset: ([\d.]+);", body))
-        }
-        opacity = {at for at, body in frames if "opacity" in body}
-        assert {drawn, held, f"{cleared}, 100%"} <= {at for at, _ in frames}, name
-        assert held in opacity and f"{cleared}, 100%" in opacity, name
-    assert offsets["pen-line"] == {"0%": 1.0, drawn: 0.0, f"{cleared}, 100%": 0.0}
-    assert offsets["pen-dot"].keys() == offsets["pen-line"].keys()
-    for at, value in offsets["pen-line"].items():
-        assert 0 <= offsets["pen-dot"][at] - value - 1 <= 0.001, at
-    assert min(offsets["pen-dot"].values()) > 1
+def test_the_sketchbook_replaces_the_pen_line() -> None:
+    svg = re.search(r'<svg class="sketchbook"([^>]*)>(.*?)</svg>', loading_markup(), re.DOTALL)
+    assert svg is not None
+    assert 'aria-hidden="true"' in svg[1] and 'viewBox="0 0 420 220"' in svg[1]
+    book = re.search(r'<g class="book">(.*?)</g>', svg[2], re.DOTALL)
+    assert book is not None
+    assert book[1].count('<path pathLength="1"') == 3
+    assert book[1].count('<path class="edge" pathLength="1"') == 4
+    assert re.findall(r'<g class="(\w+)"></g>', svg[2]) == ["loops", "points"]
     client = CLIENT.read_text()
+    index = INDEX.read_text()
+    for gone in ('class="pen"', "pen-line", "pen-dot", "pen-halo", "@keyframes pen"):
+        assert gone not in index, gone
+    assert '".pen' not in client and "pen-" not in client
+    assert 'const drawing = sketchbook(loading.querySelector(".sketchbook"));' in client
     assert "requestAnimationFrame" not in client
     assert client.count("setInterval(") == 1
-    assert '".pen' not in client and "pen-" not in client
+    for stroke in (".sketchbook .ink", ".sketchbook .ink.note", ".sketchbook .ink.title"):
+        assert "stroke: var(--ink" in css_rule(stroke), stroke
+    rules = re.findall(r"\n  (\.sketchbook[^{]*) \{([^}]*)\}", stylesheet())
+    accented = [selector for selector, body in rules if "--accent" in body]
+    assert accented == [".sketchbook :is(.dot, .halo, .tip)"]
+    book = css_rule(".sketchbook")
+    for prop in (
+        "flex: 0 1 auto;",
+        "height: 220px;",
+        "min-height: 80px;",
+        "aspect-ratio: 420 / 220;",
+    ):
+        assert prop in book, prop
+    assert "transition" not in book and '"preparing"] .sketchbook' not in stylesheet()
+    assert "stroke-dashoffset: 0;" in css_rule(".sketchbook.still .ink")
+    assert "opacity: 1;" in css_rule(".sketchbook.still .loop")
+
+
+SKETCH_HARNESS = """
+let now = 1000;
+let made = 0;
+const timers = new Map();
+let nextTimer = 1;
+function setTimeout(run, ms) {
+  timers.set(nextTimer, { at: now + ms, run });
+  return nextTimer++;
+}
+function clearTimeout(id) {
+  timers.delete(id);
+}
+function tick(ms) {
+  const end = now + ms;
+  for (;;) {
+    const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at);
+    if (due.length === 0) break;
+    timers.delete(due[0][0]);
+    now = due[0][1].at;
+    due[0][1].run();
+  }
+  now = end;
+}
+const animations = [];
+function classList(owner, start = []) {
+  const names = new Set(start);
+  return {
+    names,
+    contains: (name) => names.has(name),
+    add(...each) {
+      each.forEach((name) => names.add(name));
+      owner.styled?.();
+    },
+    remove(...each) {
+      each.forEach((name) => names.delete(name));
+      owner.styled?.();
+    },
+    toggle(name, on) {
+      if (on) names.add(name);
+      else names.delete(name);
+    },
+  };
+}
+function animation(target, keyframes, timing) {
+  let settle;
+  const anim = {
+    target,
+    keyframes,
+    timing,
+    startTime: null,
+    cancelled: false,
+    finished: new Promise((resolve, reject) => (settle = { resolve, reject })),
+    get running() {
+      if (this.cancelled) return false;
+      return this.startTime === null || now < this.startTime + this.timing.duration;
+    },
+    cancel() {
+      this.cancelled = true;
+      settle.reject(new Error("cancelled"));
+    },
+    finish() {
+      this.startTime = now - this.timing.duration;
+      settle.resolve();
+    },
+  };
+  anim.finished.catch(() => {});
+  animations.push(anim);
+  return anim;
+}
+function element(tag, attrs = {}) {
+  const node = {
+    tag,
+    attrs: { ...attrs },
+    children: [],
+    parent: null,
+    setAttribute(key, value) {
+      this.attrs[key] = String(value);
+    },
+    getAttribute(key) {
+      return this.attrs[key] ?? null;
+    },
+    append(...kids) {
+      for (const kid of kids) {
+        kid.remove();
+        kid.parent = this;
+        this.children.push(kid);
+      }
+    },
+    remove() {
+      if (this.parent === null) return;
+      this.parent.children = this.parent.children.filter((each) => each !== this);
+      this.parent = null;
+    },
+    replaceChildren(...kids) {
+      for (const kid of this.children) kid.parent = null;
+      this.children = [];
+      this.append(...kids);
+    },
+    getTotalLength: () => 100,
+    getPointAtLength: (at) => ({ x: at, y: 50 }),
+    animate(keyframes, timing) {
+      return animation(this, keyframes, timing);
+    },
+    getAnimations({ subtree = false } = {}) {
+      const inside = (each) => each === this || (subtree && each.parent !== null && inside(each.parent));
+      return animations.filter((each) => each.running && inside(each.target));
+    },
+    all() {
+      return [this, ...this.children.flatMap((kid) => kid.all())];
+    },
+  };
+  node.classList = classList(node, (attrs.class ?? "").split(" ").filter(Boolean));
+  return node;
+}
+const document = {
+  timeline: {
+    get currentTime() {
+      return now;
+    },
+  },
+  createElementNS(ns, tag) {
+    made += 1;
+    return element(tag);
+  },
+};
+function matchMedia() {
+  return { matches: REDUCED };
+}
+const svg = element("svg", { class: "sketchbook" });
+const book = element("g", { class: "book" });
+const bookPaths = Array.from({ length: 7 }, (_, i) =>
+  element("path", { pathLength: "1", class: i < 3 ? "" : "edge" }),
+);
+book.append(...bookPaths);
+const loops = element("g", { class: "loops" });
+const points = element("g", { class: "points" });
+svg.append(book, loops, points);
+svg.querySelectorAll = (selector) => (selector === ".book path" ? bookPaths : []);
+svg.querySelector = (selector) => ({ ".loops": loops, ".points": points })[selector] ?? null;
+const loading = element("section", { class: "loading" });
+loading.hidden = true;
+loading.dataset = {};
+loading.append(svg);
+loading.querySelector = (selector) => (selector === ".sketchbook" ? svg : null);
+loading.styled = () => {
+  if (REDUCED || !loading.classList.contains("leaving")) return;
+  loading.animate([], { duration: 700 });
+};
+const app = element("div", { class: "app" });
+const loadingSubject = {};
+const loadingOutline = element("ol");
+const side = {};
+const note = {};
+const welcome = {};
+const stage = {};
+const connectButton = {};
+const state = {};
+let statsTimer = null;
+let mic = null;
+let pc = null;
+let card = { subject: "Bayes" };
+function dropHeld() {}
+function unfold() {}
+function render() {}
+function owned() {
+  return {
+    timers: timers.size,
+    running: animations.filter((each) => each.running && svg.all().includes(each.target)).length,
+    detached: animations.filter((each) => each.running && !svg.all().includes(each.target)).length,
+  };
+}
+function fade() {
+  return animations.find((each) => each.target === loading && each.running);
+}
+const report = {};
+"""
+
+
+def run_sketch(probe: str, *, reduced: bool = False) -> dict:
+    client = CLIENT.read_text()
+    functions = [
+        re.search(rf"\nfunction {re.escape(signature)} \{{.*?\n\}}", client, re.DOTALL)
+        for signature in ("sketchbook(svg)", "openLoading()", "endLoading()", "release(reason)")
+    ]
+    binding = re.search(r"\nconst drawing = [^\n]*;\n", client)
+    assert all(found is not None for found in functions) and binding is not None
+    harness = SKETCH_HARNESS.replace("REDUCED", str(reduced).lower())
+    body = harness + "".join(found[0] for found in functions) + binding[0] + probe
+    source = f"(async () => {{\n{body}\nconsole.log(JSON.stringify(report));\n}})();"
+    run = subprocess.run(["node", "-e", source], capture_output=True, text=True, check=True)
+    return json.loads(run.stdout)
+
+
+def test_the_sketchbook_draws_while_the_loading_screen_shows() -> None:
+    out = run_sketch(
+        """
+report.before = owned();
+openLoading();
+report.opened = owned();
+report.book = bookPaths.map((path) => path.getAnimations().length);
+tick(4000);
+report.early = owned();
+report.groups = [];
+for (let i = 0; i < 12; i++) {
+  tick(10000);
+  report.groups.push(loops.children.length);
+}
+report.later = owned();
+report.made = made;
+report.still = svg.classList.contains("still");
+"""
+    )
+    assert out["before"] == {"timers": 0, "running": 0, "detached": 0}
+    assert out["opened"]["timers"] == 1 and out["opened"]["running"] > 0
+    assert all(count == 1 for count in out["book"])
+    assert out["early"]["timers"] == 1 and out["early"]["running"] > 0
+    assert out["later"]["timers"] == 1 and out["later"]["running"] > 0
+    assert out["later"]["detached"] == 0
+    assert max(out["groups"]) <= 3
+    assert out["still"] is False
+
+
+def test_the_dissolve_stops_the_sketchbook_and_waits_only_on_the_fade() -> None:
+    out = run_sketch(
+        """
+openLoading();
+tick(20000);
+endLoading();
+report.fading = { hidden: loading.hidden, owned: owned(), fade: fade() !== undefined };
+await Promise.resolve();
+report.waiting = loading.hidden;
+fade().finish();
+await new Promise((resolve) => process.nextTick(resolve));
+report.closed = { hidden: loading.hidden, owned: owned(), all: animations.filter((each) => each.running).length };
+const before = made;
+tick(60000);
+report.quiet = { made: made - before, owned: owned(), children: loops.children.length + points.children.length };
+"""
+    )
+    fading = out["fading"]
+    assert fading["hidden"] is False and fading["fade"] is True
+    assert fading["owned"]["running"] > 0 and fading["owned"]["timers"] == 1
+    assert out["waiting"] is False
+    assert out["closed"]["hidden"] is True
+    assert out["closed"]["owned"] == {"timers": 0, "running": 0, "detached": 0}
+    assert out["closed"]["all"] == 0
+    assert out["quiet"] == {
+        "made": 0,
+        "owned": {"timers": 0, "running": 0, "detached": 0},
+        "children": 0,
+    }
+
+
+def test_release_stops_the_sketchbook() -> None:
+    out = run_sketch(
+        """
+openLoading();
+tick(9000);
+release("connection failed");
+report.released = { hidden: loading.hidden, owned: owned() };
+const before = made;
+tick(60000);
+report.made = made - before;
+"""
+    )
+    assert out["released"] == {
+        "hidden": True,
+        "owned": {"timers": 0, "running": 0, "detached": 0},
+    }
+    assert out["made"] == 0
+
+
+def test_a_second_loading_screen_starts_the_sketchbook_fresh() -> None:
+    out = run_sketch(
+        """
+openLoading();
+tick(30000);
+endLoading();
+fade().finish();
+await new Promise((resolve) => process.nextTick(resolve));
+tick(5000);
+const reopened = now;
+const before = animations.length;
+openLoading();
+const fresh = animations.slice(before);
+report.owned = owned();
+report.book = bookPaths.map((path) =>
+  path.getAnimations().map((each) => each.startTime >= reopened),
+);
+report.starts = Math.min(...fresh.map((each) => each.startTime));
+report.reopened = reopened;
+report.stale = animations.slice(0, before).filter((each) => each.running).length;
+"""
+    )
+    assert out["owned"]["timers"] == 1 and out["owned"]["running"] > 0
+    assert out["book"] == [[True]] * 7
+    assert out["starts"] >= out["reopened"]
+    assert out["stale"] == 0
+
+
+def test_reduced_motion_shows_one_finished_spread_and_starts_nothing() -> None:
+    out = run_sketch(
+        """
+openLoading();
+report.opened = owned();
+report.animations = animations.length;
+report.still = svg.classList.contains("still");
+report.loops = loops.children.map((group) => group.all().filter((each) => each.tag === "path").length);
+report.points = points.all().filter((each) => each.tag === "path").length;
+endLoading();
+report.hidden = loading.hidden;
+report.closed = owned();
+""",
+        reduced=True,
+    )
+    assert out["opened"] == {"timers": 0, "running": 0, "detached": 0}
+    assert out["animations"] == 0
+    assert out["still"] is True
+    assert len(out["loops"]) == 1 and out["loops"][0] > 8
+    assert out["points"] == 0
+    assert out["hidden"] is True
+    assert out["closed"] == {"timers": 0, "running": 0, "detached": 0}
