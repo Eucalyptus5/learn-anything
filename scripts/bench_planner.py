@@ -27,7 +27,7 @@ from scripts.bench_turn import (
 from tutor.config import Settings, settings
 from tutor.cost import turn_cost_usd
 from tutor.lesson import OPENING_TEXT, LessonPlan, rerun_conflict, splice_rerun
-from tutor.planner import EMPTY_REPLY, NO_TOOL_CALL, plan_prompt, run_planner
+from tutor.planner import EMPTY_REPLY, NAMES_REFUSED, NO_TOOL_CALL, plan_prompt, run_planner
 from tutor.prompt import Message, TurnPrompt
 from tutor.reasoning import ReasoningClient
 from tutor.visuals import SCENE_ID
@@ -37,6 +37,10 @@ OUT_DIR = REPO / "scratch" / "bench" / "plans"
 SUBJECT = "PPO"
 STAGES = ("connect", "first_answer", "boundary")
 FLOOR = 27
+RETRY_NOTE = (
+    "\n\nYour last plan was refused because a show line names pieces the list lacks: {names}."
+    " Name only pieces in the list, or begin that show line with needs:."
+)
 
 FIRST_ANSWER_TRANSCRIPT = [
     Message(role="user", content=OPENING_TEXT),
@@ -193,13 +197,26 @@ async def run_topics(
     max_tokens: int,
     effort: str,
     model: str | None,
+    *,
+    after: Path | None = None,
 ) -> list[tuple[Topic, PlanSample]]:
     if out.exists() and any(out.iterdir()):
         raise FileExistsError(str(out))
+    notes: dict[str, str] = {}
+    if after is not None:
+        for topic in topics:
+            error = after / f"{topic.id}.error.txt"
+            if (after / f"{topic.id}.json").exists() or not error.exists():
+                raise ValueError(f"{topic.id} has no failed first call in {after}")
+            line = error.read_text(encoding="ascii").partition("\n")[0]
+            if line.startswith(NAMES_REFUSED):
+                notes[topic.id] = RETRY_NOTE.format(names=line.removeprefix(NAMES_REFUSED))
     out.mkdir(parents=True, exist_ok=True)
     rows: list[tuple[Topic, PlanSample]] = []
     for topic in topics:
         prompt = plan_prompt(topic.subject, topic.starting_from, topic.folder, None, [], [])
+        if topic.id in notes:
+            prompt = prompt.model_copy(update={"user_text": prompt.user_text + notes[topic.id]})
         sample, plan = await one_plan(reasoning, prompt, max_tokens, effort, model, None, [])
         if plan is not None:
             (out / f"{topic.id}.json").write_text(plan_json(plan), encoding="ascii")
@@ -231,6 +248,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--starting-from", default=STARTING_FROM)
     parser.add_argument("--out", default=str(OUT_DIR))
     parser.add_argument("--topics", default=None)
+    parser.add_argument("--after", default=None)
     return parser
 
 
@@ -300,6 +318,9 @@ async def main() -> int:
         print("No planner call can be reported. Populate .env and rerun.")
         return 2
     model = args.model or cfg.planner_model or None
+    if args.after is not None and args.topics is None:
+        print("BLOCKED: --after retries a topic run and needs --topics.")
+        return 2
     if args.topics is not None:
         if args.stage != "connect" or args.plan is not None:
             print("BLOCKED: --topics runs the connect stage only, with no --plan.")
@@ -313,10 +334,19 @@ async def main() -> int:
         reasoning = MeteredReasoning(ReasoningClient(cfg))
         try:
             rows = await run_topics(
-                reasoning, topics, out, cfg.planner_max_tokens, args.effort, model
+                reasoning,
+                topics,
+                out,
+                cfg.planner_max_tokens,
+                args.effort,
+                model,
+                after=None if args.after is None else Path(args.after),
             )
         except FileExistsError:
             print(f"BLOCKED: {out} is not empty; a topic run writes into an empty directory.")
+            return 2
+        except ValueError as exc:
+            print(f"BLOCKED: {exc}; a retry follows a first call that failed.")
             return 2
         finally:
             await reasoning.aclose()

@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -9,7 +10,14 @@ from tests.test_lesson import plan, scene
 from tutor.config import Settings
 from tutor.cost import TurnUsage
 from tutor.lesson import LessonPlan
-from tutor.planner import EMPTY_REPLY, NO_TOOL_CALL, PLAN_TOOL, plan_prompt
+from tutor.planner import (
+    EMPTY_REPLY,
+    NAMES_REFUSED,
+    NO_TOOL_CALL,
+    PLAN_TOOL,
+    PLANNER_PROMPT,
+    plan_prompt,
+)
 from tutor.reasoning import TurnChunk
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "bench_planner.py"
@@ -49,6 +57,7 @@ def test_parser_defaults() -> None:
     args = bench_planner.build_parser().parse_args([])
     assert args.samples == 30 and args.model == "" and args.effort == "high"
     assert args.stage == "connect" and args.plan is None and args.topics is None
+    assert args.after is None
     assert args.subject == "PPO" and args.starting_from == bench_planner.STARTING_FROM
     assert args.out.endswith("scratch/bench/plans")
     rerun = bench_planner.build_parser().parse_args(["--stage", "boundary", "--plan", "p.json"])
@@ -281,3 +290,82 @@ async def test_a_topic_run_refuses_an_output_directory_that_is_not_empty(tmp_pat
             bench_planner.MeteredReasoning(scripted), [topic], tmp_path, 8000, "high", None
         )
     assert scripted.prompts == []
+
+
+def test_the_retry_note_is_the_measured_text() -> None:
+    assert bench_planner.RETRY_NOTE == (
+        "\n\nYour last plan was refused because a show line names pieces the list lacks: "
+        "{names}. Name only pieces in the list, or begin that show line with needs:."
+    )
+    digest = hashlib.sha256(bench_planner.RETRY_NOTE.encode("ascii")).hexdigest()
+    assert digest == "5e7c122051efd75f2302360460dee90624c1aa65f300a5ffecf049882d28ffcb"
+
+
+async def test_a_retry_after_a_name_refusal_carries_the_reason(tmp_path: Path) -> None:
+    first = tmp_path / "first"
+    first.mkdir()
+    (first / "ml-ppo.error.txt").write_text(NAMES_REFUSED + "epsilon_0, a_y\n")
+    good = ScriptedStream([call(plan(2))], usage=USAGE, finish_reason="tool_calls")
+    scripted = ScriptedReasoning([good])
+    topic = bench_planner.Topic.model_validate(TOPICS[0])
+    out = tmp_path / "retry"
+    await bench_planner.run_topics(
+        bench_planner.MeteredReasoning(scripted), [topic], out, 8000, "high", None, after=first
+    )
+
+    (prompt,) = scripted.prompts
+    assert prompt.user_text == (
+        "Subject: PPO\nStarting from: I know policy gradients"
+        + bench_planner.RETRY_NOTE.format(names="epsilon_0, a_y")
+    )
+    assert prompt.system == PLANNER_PROMPT
+    assert (out / "ml-ppo.json").exists()
+
+
+@pytest.mark.parametrize(
+    "line", [NO_TOOL_CALL, EMPTY_REPLY, "planner: error: timeout after 300.0 s"]
+)
+async def test_a_retry_after_any_other_failure_is_a_fresh_call(tmp_path: Path, line: str) -> None:
+    first = tmp_path / "first"
+    first.mkdir()
+    (first / "sys-raft.error.txt").write_text(line + "\n")
+    good = ScriptedStream([call(plan(2))], usage=USAGE, finish_reason="tool_calls")
+    scripted = ScriptedReasoning([good])
+    topic = bench_planner.Topic.model_validate(TOPICS[1])
+    await bench_planner.run_topics(
+        bench_planner.MeteredReasoning(scripted),
+        [topic],
+        tmp_path / "retry",
+        8000,
+        "high",
+        None,
+        after=first,
+    )
+
+    (prompt,) = scripted.prompts
+    assert prompt == plan_prompt("Raft leader election", "", True, None, [], [])
+
+
+async def test_a_retry_needs_a_failed_first_call(tmp_path: Path) -> None:
+    topic = bench_planner.Topic.model_validate(TOPICS[0])
+    passed = tmp_path / "passed"
+    passed.mkdir()
+    (passed / "ml-ppo.json").write_text("{}")
+    (passed / "ml-ppo.error.txt").write_text(NO_TOOL_CALL + "\n")
+    missing = tmp_path / "missing"
+    missing.mkdir()
+    (missing / "sys-raft.error.txt").write_text(NO_TOOL_CALL + "\n")
+    for first in (passed, missing):
+        scripted = ScriptedReasoning([])
+        out = tmp_path / f"out-{first.name}"
+        with pytest.raises(ValueError, match="ml-ppo"):
+            await bench_planner.run_topics(
+                bench_planner.MeteredReasoning(scripted),
+                [topic],
+                out,
+                8000,
+                "high",
+                None,
+                after=first,
+            )
+        assert scripted.prompts == [] and not out.exists()
