@@ -246,7 +246,6 @@ def concept_cfg() -> TurnLoopConfig:
         starting_from=STARTING_FROM,
         root=None,
         planned=False,
-        opening_hold_s=0,
         builder=BUILDER,
         cue_ack_grace_s=0,
     )
@@ -3661,6 +3660,11 @@ def built_scene(scene_id: str, say: list[str] | None = None) -> BuiltScene:
     return BuiltScene(scene_id=scene_id, version=1, say=lines, script=DESCENT, data=descent_data())
 
 
+def adopt_built(loop: TurnLoop, plan: LessonPlan) -> None:
+    loop._lesson.adopt(plan)
+    loop._lesson.built = {scene.id: built_scene(scene.id) for scene in plan.scenes}
+
+
 def four_step_scene(scene_id: str) -> BuiltScene:
     script = parse_script(FOUR_STEPS)
     assert isinstance(script, Script), script
@@ -3757,7 +3761,7 @@ def concept_loop(
         reasoning,
         FakeRegistry(log),
         pace=pace,
-        build=build if build is not None else FakeBuild(log, answers=False),
+        build=build if build is not None else FakeBuild(log),
     )
 
 
@@ -4414,7 +4418,7 @@ async def test_a_barge_in_with_a_cue_unacknowledged_syncs_first_and_the_next_tur
         FakeClock(),
         pace,
     )
-    loop._lesson.adopt(LESSON)
+    adopt_built(loop, LESSON)
     loop._lesson.scripts = dict(SCRIPTS)
     assert loop._lesson.scene_tag(1) is None
     running = asyncio.create_task(loop.run())
@@ -4489,7 +4493,7 @@ async def test_a_page_that_never_syncs_releases_the_next_turn_at_the_bound(
         FakeClock(),
         pace,
     )
-    loop._lesson.adopt(LESSON)
+    adopt_built(loop, LESSON)
     loop._lesson.scripts = dict(SCRIPTS)
     assert loop._lesson.scene_tag(1) is None
     running = asyncio.create_task(loop.run())
@@ -4597,7 +4601,7 @@ async def test_a_second_barge_in_before_the_page_syncs_waits_for_the_newer_barri
         FakeClock(),
         HeldPace(log),
     )
-    loop._lesson.adopt(LESSON)
+    adopt_built(loop, LESSON)
     loop._lesson.scripts = dict(SCRIPTS)
     assert loop._lesson.scene_tag(1) is None
     running = asyncio.create_task(loop.run())
@@ -4649,7 +4653,7 @@ async def test_a_failed_ack_is_answered_with_a_sync_before_the_next_prompt(
     done = asyncio.Event()
     source = ScriptedSource([after, EndOfTurn(text=CONCEPT_TEXT), done])
     loop = concept_loop(log, source, speaker, reasoning, transport=page)
-    loop._lesson.adopt(LESSON)
+    adopt_built(loop, LESSON)
     loop._lesson.scripts = dict(SCRIPTS)
     assert loop._lesson.scene_tag(1) is None
     running = asyncio.create_task(loop.run())
@@ -4687,7 +4691,7 @@ async def test_a_restore_checkpoint_is_answered_with_one_sync_until_the_page_ans
     page = FakePage(log, syncs=False)
     reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
     loop = concept_loop(log, ScriptedSource([]), speaker, reasoning, transport=page)
-    loop._lesson.adopt(LESSON)
+    adopt_built(loop, LESSON)
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         page.reply(RESTORE)
@@ -4723,7 +4727,7 @@ async def test_a_barge_in_while_a_sync_is_still_owed_waits_for_the_page(
         FakeClock(),
         pace,
     )
-    loop._lesson.adopt(LESSON)
+    adopt_built(loop, LESSON)
     page.reply(RESTORE)
     await asyncio.wait_for(pace.held.wait(), HANG_GUARD_S)
     (bound,) = [task for task in asyncio.all_tasks() if task.get_name() == "lesson-sync-bound"]
@@ -4773,7 +4777,7 @@ async def test_a_speculation_waits_for_the_page_to_answer_an_owed_sync() -> None
         FakeClock(),
         HeldPace(log),
     )
-    loop._lesson.adopt(LESSON)
+    adopt_built(loop, LESSON)
     running = asyncio.create_task(loop.run())
     await asyncio.wait_for(page.arrival("lesson.attach").wait(), HANG_GUARD_S)
     page.reply({**RESTORE, "scene_id": "epochs", "step": 3})
@@ -4845,7 +4849,7 @@ async def test_a_well_formed_voice_tag_is_dropped_on_the_voice_path(
     reasoning = FakeReasoning(log, spoken_chunks(deltas), speaker.received)
     loop = concept_loop(log, SerialSource([CONCEPT_TEXT]), speaker, reasoning, transport=page)
     if done:
-        loop._lesson.adopt(LESSON)
+        adopt_built(loop, LESSON)
         loop._lesson.acked = Cursor(scene=3, step=3)
     caplog.set_level(logging.INFO, logger="tutor.lesson")
 
@@ -4872,7 +4876,7 @@ def watched_loop(
 ) -> TurnLoop:
     reasoning = FakeReasoning(log, [], speaker.received, turns=[spoken_chunks(["go_on"])])
     loop = concept_loop(log, SerialSource([CONCEPT_TEXT]), speaker, reasoning, cfg, page, pace=pace)
-    loop._lesson.adopt(WATCHED)
+    adopt_built(loop, WATCHED)
     loop._lesson.scripts = dict(WATCHED_SCRIPTS)
     return loop
 
@@ -4931,7 +4935,7 @@ async def test_a_fired_ack_the_state_refuses_moves_nothing_and_logs_no_cursor_li
     page = FakePage(log)
     reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
     loop = concept_loop(log, ScriptedSource([]), speaker, reasoning, transport=page)
-    loop._lesson.adopt(WATCHED)
+    adopt_built(loop, WATCHED)
     assert loop._lesson.scene_tag(1) is None
     assert loop._lesson.step_tag(2) is None
 
@@ -4963,7 +4967,7 @@ async def test_a_trailing_cue_takes_the_last_chunks_timing_and_no_chunk_discards
         TurnRegistry(),
         FakeClock(),
     )
-    loop._lesson.adopt(WATCHED)
+    adopt_built(loop, WATCHED)
     unheard = [ScriptChunk(step=n, question=False, text=UNGROUNDED) for n in (1, 2, 3)]
     loop._lesson.scripts = {**with_chunk("ratio", 3, False, UNGROUNDED), "clip": unheard}
 
@@ -5207,7 +5211,7 @@ async def test_a_barge_in_after_a_cue_went_out_drops_it_at_the_page_and_the_next
         FakeClock(),
         pace,
     )
-    loop._lesson.adopt(LESSON)
+    adopt_built(loop, LESSON)
     loop._lesson.scripts = dict(SCRIPTS)
     running = asyncio.create_task(loop.run())
 
@@ -5257,7 +5261,7 @@ async def test_a_reply_cut_by_a_barge_in_never_sends_the_cue_of_its_later_chunk(
         FakeClock(),
         HeldPace(),
     )
-    loop._lesson.adopt(WATCHED)
+    adopt_built(loop, WATCHED)
     loop._lesson.scripts = dict(WATCHED_SCRIPTS)
     running = asyncio.create_task(loop.run())
 
@@ -5291,7 +5295,7 @@ async def test_a_cue_before_a_withheld_clause_rides_the_next_admitted_clause(
         reasoning,
         TurnRegistry(),
     )
-    loop._lesson.adopt(LESSON)
+    adopt_built(loop, LESSON)
     loop._lesson.scripts = with_chunk("ratio", 1, False, f"{UNGROUNDED} They agree at one.")
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
@@ -5327,7 +5331,7 @@ async def test_a_failed_ack_while_a_cue_push_waits_discards_the_next_marker_of_t
         FakeClock(),
         HeldPace(),
     )
-    loop._lesson.adopt(WATCHED)
+    adopt_built(loop, WATCHED)
     loop._lesson.scripts = with_chunk("ratio", 1, False, UNGROUNDED)
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
@@ -5419,7 +5423,7 @@ async def test_a_valid_plan_at_connect_opens_the_lesson_once_with_no_learner_spe
         page,
         reasoning,
         FakeRegistry(log),
-        build=FakeBuild(log, answers=False),
+        build=FakeBuild(log),
     )
     loop._lesson.scripts = dict(SCRIPTS)
     running = asyncio.create_task(loop.run())
@@ -5442,6 +5446,7 @@ async def test_a_valid_plan_at_connect_opens_the_lesson_once_with_no_learner_spe
             {"id": "epochs", "title": "Several epochs", "status": "planned"},
         ],
         "current": None,
+        "wait": None,
     }
     assert len(reasoning.plan_prompts) == 1
     assert reasoning.plan_efforts == [lesson_cfg().planner_effort]
@@ -5590,7 +5595,7 @@ async def test_a_fired_scene_cue_publishes_the_list_with_its_scene_current() -> 
     )
     (fired,) = sent(log, "lesson.cue")
     assert log.index(("send_json", fired)) < log.index(("send_json", state))
-    assert [row["status"] for row in state["scenes"]][1:] == ["planned", "planned"]
+    assert [row["status"] for row in state["scenes"]][1:] == ["building", "planned"]
     stop.set()
     await asyncio.wait_for(running, HANG_GUARD_S)
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
@@ -5897,13 +5902,15 @@ async def test_a_scene_cue_sent_but_not_fired_keeps_the_planner_out(
     ):
         running = asyncio.create_task(loop.run())
         await opening_done(page)
+        assert sorted(page.held) == [1, 2, 3]
+        for cue_id in range(1, 4):
+            page.fire(cue_id)
         await turn_after(source, first, "turn-2")
-        assert sorted(page.held) == [1, 2, 3, 4, 5, 6]
+        assert sorted(page.held) == [4, 5, 6]
         assert page.held[4]["tag"] == scene_cue(2, "clip")
         assert len(reasoning.plan_prompts) == 1
         assert not any(task.get_name() == "lesson-planner" for task in asyncio.all_tasks())
-        for cue_id in range(1, 5):
-            page.fire(cue_id)
+        page.fire(4)
         await asyncio.wait_for(boundary.wait(), HANG_GUARD_S)
         stop.set()
         await asyncio.wait_for(running, HANG_GUARD_S)
@@ -5942,6 +5949,8 @@ async def test_a_rerun_asked_for_while_one_runs_waits_in_one_slot(
     source = ScriptedSource([answer, EndOfTurn(text="go on"), again, EndOfTurn(text="go on"), stop])
     loop = concept_loop(log, source, speaker, reasoning, cfg=lesson_cfg(), transport=page)
     loop._lesson.scripts = dict(WATCHED_SCRIPTS)
+    # Built ahead, so scene three opens while the first rerun still holds the builder back.
+    loop._lesson.built["epochs"] = built_scene("epochs")
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         running = asyncio.create_task(loop.run())
@@ -6046,13 +6055,14 @@ async def test_a_rerun_cannot_rewrite_the_scene_the_scripter_protected(
     ):
         running = asyncio.create_task(loop.run())
         await opening_done(page)
+        page.fire(1)
         reasoning.planning.clear()
         await turn_after(source, first, "turn-2")
         await asyncio.wait_for(reasoning.planning.wait(), HANG_GUARD_S)
         await asyncio.wait_for(reasoning.plan_streams[1].held.wait(), HANG_GUARD_S)
         assert "epochs" not in loop._lesson.scripting
         rerun_task = planner_task()
-        for cue_id in range(1, 7):
+        for cue_id in range(2, 7):
             page.fire(cue_id)
         await asyncio.wait_for(reasoning.scripted(1), HANG_GUARD_S)
         assert loop._lesson.scripting == {"epochs"}
@@ -6135,6 +6145,24 @@ def line_seen(line: str, name: str = "tutor.session") -> Iterator[asyncio.Event]
 def builder_task() -> asyncio.Task[None]:
     (task,) = [task for task in asyncio.all_tasks() if task.get_name() == "lesson-builder"]
     return task
+
+
+def waits_on(wait: str | None) -> Callable[[dict[str, object]], bool]:
+    def match(payload: dict[str, object]) -> bool:
+        return payload.get("wait") == wait
+
+    return match
+
+
+def holding_for(scene_id: str) -> Callable[[dict[str, object]], bool]:
+    def match(payload: dict[str, object]) -> bool:
+        return (
+            waits_on("picture")(payload)
+            and status_is(scene_id, "building")(payload)
+            and status_is("ratio", "built")(payload)
+        )
+
+    return match
 
 
 def status_is(scene_id: str, status: str) -> Callable[[dict[str, object]], bool]:
@@ -6502,11 +6530,9 @@ def holding(
     speaker: FakeSpeaker,
     reasoning: FakeReasoning,
     page: FakePage,
-    hold_s: float,
     build: FakeBuild,
 ) -> tuple[TurnLoop, WatchedWaits]:
-    cfg = lesson_cfg().model_copy(update={"opening_hold_s": hold_s})
-    loop = split_loop(log, source, speaker, reasoning, page, cfg=cfg, build=build)
+    loop = split_loop(log, source, speaker, reasoning, page, build=build)
     watched = WatchedWaits()
     loop._build_waits = watched
     return loop, watched
@@ -6514,6 +6540,10 @@ def holding(
 
 def held_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [line for line in session_messages(caplog) if line.startswith("speech.held ")]
+
+
+def cue_scene(cue: dict[str, object]) -> object:
+    return typing.cast(dict[str, object], cue["tag"])["scene_id"]
 
 
 def scene_cues(log: list[tuple[str, object]]) -> list[dict[str, object]]:
@@ -6535,9 +6565,7 @@ async def test_the_opening_holds_its_first_chunk_until_scene_one_is_built(
     reasoning = queue_reasoning(log, speaker, [])
     stop = asyncio.Event()
     source = ScriptedSource([stop])
-    loop, watched = holding(
-        log, source, speaker, reasoning, page, HANG_GUARD_S, FakeBuild(log, gates=[built])
-    )
+    loop, watched = holding(log, source, speaker, reasoning, page, FakeBuild(log, gates=[built]))
     running = asyncio.create_task(loop.run())
 
     await asyncio.wait_for(watched.waiting.wait(), HANG_GUARD_S)
@@ -6558,31 +6586,42 @@ async def test_the_opening_holds_its_first_chunk_until_scene_one_is_built(
     assert messages.index("scene.built scene_id=ratio steps=3") < messages.index(line)
 
 
-async def test_the_opening_speaks_after_its_bound_when_scene_one_is_not_built(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+async def test_the_opening_holds_without_a_bound(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO, logger="tutor.session")
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
     page = FakePage(log)
-    built = asyncio.Event()
+    fourth = asyncio.Event()
     reasoning = queue_reasoning(log, speaker, [])
-    build = FakeBuild(log, gates=[built])
+    four = four_step_scene("ratio")
+    build = FakeBuild(
+        log,
+        results={"ratio": [four, four, four]},
+        gates=[opened(), opened(), opened(), fourth],
+    )
     stop = asyncio.Event()
     source = ScriptedSource([stop])
-    loop, _ = holding(log, source, speaker, reasoning, page, 0.05, build)
-    running = asyncio.create_task(loop.run())
+    loop, watched = holding(log, source, speaker, reasoning, page, build)
 
-    await opening_done(page)
-    assert speaker.utterances == [PREPARED_OPENING]
-    (line,) = held_lines(caplog)
-    assert line.startswith("speech.held turn_id=turn-1 scene_id=ratio ms=")
-    assert line.endswith(" outcome=bound")
+    with line_seen("scene.build scene_id=ratio attempt=4") as retried:
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(watched.waiting.wait(), HANG_GUARD_S)
+        await asyncio.wait_for(retried.wait(), HANG_GUARD_S)
+    assert speaker.chunks == [] and not turn_task("turn-1").done()
     assert "ratio" not in loop._lesson.built
-    assert not builder_task().done() and not build.ended[0]
+    fourth.set()
+    await opening_done(page)
     stop.set()
     await asyncio.wait_for(running, HANG_GUARD_S)
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert speaker.utterances == [PREPARED_OPENING]
+    (line,) = held_lines(caplog)
+    assert line.endswith(" outcome=built")
+    messages = session_messages(caplog)
+    for attempt in (1, 2, 3):
+        assert f"scene.attempt_failed scene_id=ratio attempt={attempt} reason=count" in messages
+    assert len(builds(build, "ratio")) == 4
 
 
 async def test_the_opening_waits_through_refusals_until_scene_one_is_built(
@@ -6598,7 +6637,7 @@ async def test_the_opening_waits_through_refusals_until_scene_one_is_built(
     build = FakeBuild(log, results={"ratio": [four, four]}, gates=[opened(), second])
     stop = asyncio.Event()
     source = ScriptedSource([stop])
-    loop, watched = holding(log, source, speaker, reasoning, page, HANG_GUARD_S, build)
+    loop, watched = holding(log, source, speaker, reasoning, page, build)
 
     with line_seen("scene.build scene_id=ratio attempt=2") as retried:
         running = asyncio.create_task(loop.run())
@@ -6647,7 +6686,6 @@ async def test_a_built_scene_one_opens_with_no_hold(caplog: pytest.LogCaptureFix
         cfg=default_cfg(),
         build=FakeBuild(log),
     )
-    assert loop._cfg.opening_hold_s == 60.0
     running = asyncio.create_task(loop.run())
 
     await asyncio.wait_for(page.state_where(status_is("ratio", "built")), HANG_GUARD_S)
@@ -6661,7 +6699,7 @@ async def test_a_built_scene_one_opens_with_no_hold(caplog: pytest.LogCaptureFix
     assert held_lines(caplog) == []
 
 
-async def test_a_barge_in_during_the_hold_speaks_nothing_of_the_held_scene() -> None:
+async def test_a_barge_in_during_the_hold_clears_the_wait() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
     page = FakePage(log)
@@ -6670,12 +6708,11 @@ async def test_a_barge_in_during_the_hold_speaks_nothing_of_the_held_scene() -> 
     barge = asyncio.Event()
     stop = asyncio.Event()
     source = ScriptedSource([barge, SpeechStarted(), stop])
-    loop, watched = holding(
-        log, source, speaker, reasoning, page, HANG_GUARD_S, FakeBuild(log, gates=[built])
-    )
+    loop, watched = holding(log, source, speaker, reasoning, page, FakeBuild(log, gates=[built]))
     running = asyncio.create_task(loop.run())
 
     await asyncio.wait_for(watched.waiting.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(page.state_where(waits_on("picture")), HANG_GUARD_S)
     opening = turn_task("turn-1")
     await pull_past(source, barge)
     await asyncio.wait_for(asyncio.wait([opening]), HANG_GUARD_S)
@@ -6686,6 +6723,7 @@ async def test_a_barge_in_during_the_hold_speaks_nothing_of_the_held_scene() -> 
     assert opening.cancelled()
     assert speaker.chunks == []
     assert scene_cues(log) == []
+    assert sent(log, "lesson.state")[-1]["wait"] is None
 
 
 async def test_a_close_during_the_opening_hold_speaks_nothing_and_ends_run(
@@ -6701,7 +6739,6 @@ async def test_a_close_during_the_opening_hold_speaks_nothing_and_ends_run(
     source = ScriptedSource([stop])
     build = FakeBuild(log, gates=[built])
     loop = split_loop(log, source, speaker, reasoning, page, cfg=default_cfg(), build=build)
-    assert loop._cfg.opening_hold_s == 60.0
     watched = WatchedWaits()
     loop._build_waits = watched
     running = asyncio.create_task(loop.run())
@@ -6720,7 +6757,7 @@ async def test_a_close_during_the_opening_hold_speaks_nothing_and_ends_run(
     assert line.endswith(" outcome=closed")
 
 
-async def test_a_later_scene_opening_does_not_hold_at_the_default(
+async def test_a_later_scene_opening_holds_until_it_is_built(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.INFO, logger="tutor.session")
@@ -6728,32 +6765,67 @@ async def test_a_later_scene_opening_does_not_hold_at_the_default(
     speaker = FakeSpeaker(log)
     page = FakePage(log, fires=True)
     clip_gate = asyncio.Event()
-    reasoning = queue_reasoning(
-        log,
-        speaker,
-        ["answered_right"],
-        plans=[LESSON] * 3,
-    )
+    reasoning = queue_reasoning(log, speaker, ["answered_right"], plans=[LESSON] * 3)
     first = asyncio.Event()
     stop = asyncio.Event()
     source = ScriptedSource([first, EndOfTurn(text="one"), stop])
     build = FakeBuild(log, gates=[opened(), clip_gate])
-    loop = split_loop(log, source, speaker, reasoning, page, cfg=default_cfg(), build=build)
-    assert loop._cfg.scene_hold_s == 0
+    loop, watched = holding(log, source, speaker, reasoning, page, build)
     running = asyncio.create_task(loop.run())
 
     await opening_done(page)
+    watched.waiting.clear()
     await pull_past(source, first)
-    await asyncio.wait_for(page.state_where(lambda p: p["current"] == "clip"), HANG_GUARD_S)
-    assert "clip" not in loop._lesson.built and not clip_gate.is_set()
-    assert "This axis is the ratio, from one half to two." in [
-        chunk.text for chunk in speaker.chunks
-    ]
+    await asyncio.wait_for(watched.waiting.wait(), HANG_GUARD_S)
+    clip_first = "This axis is the ratio, from one half to two."
+    assert "clip" not in loop._lesson.built
+    assert clip_first not in [chunk.text for chunk in speaker.chunks]
+    assert [cue for cue in scene_cues(log) if cue_scene(cue) == "clip"] == []
+    turn = turn_task("turn-2")
+    clip_gate.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
     stop.set()
     await asyncio.wait_for(running, HANG_GUARD_S)
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert [line for line in held_lines(caplog) if " scene_id=clip " in line] == []
+    (cue,) = [cue for cue in scene_cues(log) if cue_scene(cue) == "clip"]
+    (scene,) = [payload for payload in sent(log, "lesson.scene") if payload["scene_id"] == "clip"]
+    spoken = log.index(("speak", clip_first))
+    assert log.index(("send_json", scene)) < spoken < log.index(("send_json", cue))
+    assert [
+        entry for entry in log[spoken + 1 : log.index(("send_json", cue))] if entry[0] == "speak"
+    ] == []
+    (line,) = [line for line in held_lines(caplog) if " scene_id=clip " in line]
+    assert line.endswith(" outcome=built")
+
+
+async def test_lesson_state_waits_on_the_picture_while_held() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    built = asyncio.Event()
+    reasoning = queue_reasoning(log, speaker, [])
+    stop = asyncio.Event()
+    source = ScriptedSource([stop])
+    loop, watched = holding(log, source, speaker, reasoning, page, FakeBuild(log, gates=[built]))
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(watched.waiting.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(page.state_where(waits_on("picture")), HANG_GUARD_S)
+    built.set()
+    await opening_done(page)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    states = sent(log, "lesson.state")
+    picture = next(n for n, state in enumerate(states) if state["wait"] == "picture")
+    cleared = next(n for n in range(picture, len(states)) if states[n]["wait"] is None)
+    assert all(state["wait"] is None for state in states[:picture])
+    assert all(state["wait"] == "picture" for state in states[picture:cleared])
+    assert all(state["wait"] is None for state in states[cleared:])
+    (cue,) = scene_cues(log)
+    assert log.index(("send_json", states[cleared])) < log.index(("send_json", cue))
 
 
 async def test_the_queue_follows_an_accepted_rerun() -> None:
@@ -6784,21 +6856,14 @@ async def test_the_queue_follows_an_accepted_rerun() -> None:
     assert builds(build, "epochs") == []
 
 
-async def test_a_barge_in_cancels_neither_the_build_nor_the_planner(
+async def test_a_barge_in_during_a_hold_does_not_cancel_the_build(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
     page = FakePage(log, fires=True)
     clip_gate = asyncio.Event()
-    rerun = asyncio.Event()
-    reasoning = queue_reasoning(
-        log,
-        speaker,
-        ["answered_right"],
-        plans=[LESSON] * 3,
-        plan_gates=[opened(), rerun],
-    )
+    reasoning = queue_reasoning(log, speaker, ["answered_right"], plans=[LESSON] * 3)
     first = asyncio.Event()
     barge = asyncio.Event()
     stop = asyncio.Event()
@@ -6811,6 +6876,49 @@ async def test_a_barge_in_cancels_neither_the_build_nor_the_planner(
         await opening_done(page)
         await asyncio.wait_for(page.state_where(status_is("clip", "building")), HANG_GUARD_S)
         builder = builder_task()
+        await pull_past(source, first)
+        await asyncio.wait_for(page.state_where(holding_for("clip")), HANG_GUARD_S)
+        turn = turn_task("turn-2")
+        await pull_past(source, barge)
+        await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+        assert turn.cancelled() and not builder.cancelling()
+        clip_gate.set()
+        await asyncio.wait_for(page.state_where(status_is("clip", "built")), HANG_GUARD_S)
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert "scene.built scene_id=clip steps=3" in session_messages(caplog)
+    assert [cue for cue in scene_cues(log) if cue_scene(cue) == "clip"] == []
+
+
+async def test_a_barge_in_never_cancels_a_boundary_rerun(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, fires=True)
+    trust_gate = asyncio.Event()
+    rerun = asyncio.Event()
+    reasoning = queue_reasoning(
+        log,
+        speaker,
+        ["answered_right"],
+        plans=[LESSON] * 3,
+        plan_gates=[opened(), rerun],
+    )
+    first = asyncio.Event()
+    barge = asyncio.Event()
+    stop = asyncio.Event()
+    source = ScriptedSource([first, EndOfTurn(text="one"), barge, SpeechStarted(), stop])
+    build = FakeBuild(log, gates=[opened(), opened(), trust_gate])
+    loop = split_loop(log, source, speaker, reasoning, page, build=build)
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await opening_done(page)
+        await asyncio.wait_for(page.state_where(status_is("clip", "built")), HANG_GUARD_S)
+        builder = builder_task()
         reasoning.planning.clear()
         await pull_past(source, first)
         await asyncio.wait_for(page.state_where(lambda p: p["current"] == "clip"), HANG_GUARD_S)
@@ -6819,25 +6927,48 @@ async def test_a_barge_in_cancels_neither_the_build_nor_the_planner(
         await asyncio.wait_for(reasoning.plan_streams[1].held.wait(), HANG_GUARD_S)
         await pull_past(source, barge)
         assert not builder.cancelling() and not planner.cancelling()
-        clip_gate.set()
         rerun.set()
-        await asyncio.wait_for(page.state_where(status_is("clip", "built")), HANG_GUARD_S)
+        trust_gate.set()
         await asyncio.wait_for(asyncio.wait([planner]), HANG_GUARD_S)
         stop.set()
         await asyncio.wait_for(running, HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
     assert not planner.cancelled()
-    messages = session_messages(caplog)
-    assert "scene.built scene_id=clip steps=3" in messages
-    assert "planner.accepted stage=boundary scenes=3" in messages
+    assert "planner.accepted stage=boundary scenes=3" in session_messages(caplog)
+
+
+async def test_a_hold_with_no_builder_publishes_no_wait() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    clip_gate = asyncio.Event()
+    reasoning = queue_reasoning(log, speaker, [])
+    stop = asyncio.Event()
+    build = FakeBuild(log, gates=[opened(), clip_gate])
+    loop = split_loop(log, ScriptedSource([stop]), speaker, reasoning, page, build=build)
+    running = asyncio.create_task(loop.run())
+
+    await opening_done(page)
+    builder = builder_task()
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(asyncio.gather(*loop._background), HANG_GUARD_S)
+    before = len(sent(log, "lesson.state"))
+    closed = await loop._hold("turn-2", "clip", asyncio.Queue())
+    await asyncio.wait_for(asyncio.gather(*loop._background), HANG_GUARD_S)
+    states = sent(log, "lesson.state")[before:]
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert builder.done() and "clip" not in loop._lesson.built
+    assert closed
+    assert [state for state in states if state["wait"] == "picture"] == []
 
 
 async def test_eof_and_aclose_end_the_builder_and_the_planner() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
     page = FakePage(log, fires=True)
-    clip_gate = asyncio.Event()
     rerun = asyncio.Event()
     reasoning = queue_reasoning(
         log,
@@ -6849,7 +6980,7 @@ async def test_eof_and_aclose_end_the_builder_and_the_planner() -> None:
     first = asyncio.Event()
     stop = asyncio.Event()
     source = ScriptedSource([first, EndOfTurn(text="one"), stop])
-    build = FakeBuild(log, gates=[opened(), clip_gate])
+    build = FakeBuild(log)
     loop = split_loop(log, source, speaker, reasoning, page, build=build)
     running = asyncio.create_task(loop.run())
 
@@ -6942,12 +7073,12 @@ async def test_a_planned_scene_is_built_from_the_plan_alone(tmp_path: Path) -> N
         follow_up=spoken_chunks(FOLLOW_DELTAS),
         plans=[planned_call(LESSON)],
     )
-    build = FakeBuild(log, gates=[held])
+    build = FakeBuild(log, gates=[opened(), held])
     restored = asyncio.Event()
     stop = asyncio.Event()
     source = ScriptedSource([restored, EndOfTurn(text=USER_TEXT), stop])
     loop = TurnLoop(
-        config(tmp_path).model_copy(update={"planned": True, "opening_hold_s": 0}),
+        config(tmp_path).model_copy(update={"planned": True}),
         source,
         FakeSearch(log, found()),
         speaker,
@@ -7139,7 +7270,7 @@ async def test_a_scene_being_taught_retries_each_refusal_until_built(
     first = asyncio.Event()
     stop = asyncio.Event()
     source = ScriptedSource([first, EndOfTurn(text="one"), stop])
-    loop, _ = holding(log, source, speaker, reasoning, page, HANG_GUARD_S, build)
+    loop, _ = holding(log, source, speaker, reasoning, page, build)
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         running = asyncio.create_task(loop.run())
@@ -7147,7 +7278,7 @@ async def test_a_scene_being_taught_retries_each_refusal_until_built(
         await asyncio.wait_for(page.state_where(status_is("clip", "building")), HANG_GUARD_S)
         await asyncio.wait_for(build.held[2].wait(), HANG_GUARD_S)
         await pull_past(source, first)
-        await asyncio.wait_for(page.state_where(lambda p: p["current"] == "clip"), HANG_GUARD_S)
+        await asyncio.wait_for(page.state_where(holding_for("clip")), HANG_GUARD_S)
         clip_gate.set()
         await asyncio.wait_for(page.state_where(status_is("clip", "built")), HANG_GUARD_S)
         stop.set()
@@ -7266,7 +7397,7 @@ async def test_a_scene_being_taught_keeps_retrying(caplog: pytest.LogCaptureFixt
         await asyncio.wait_for(page.state_where(status_is("clip", "building")), HANG_GUARD_S)
         await asyncio.wait_for(build.held[1].wait(), HANG_GUARD_S)
         await pull_past(source, first)
-        await asyncio.wait_for(page.state_where(lambda p: p["current"] == "clip"), HANG_GUARD_S)
+        await asyncio.wait_for(page.state_where(holding_for("clip")), HANG_GUARD_S)
         clip_gate.set()
         await asyncio.wait_for(page.state_where(status_is("clip", "built")), HANG_GUARD_S)
         stop.set()
@@ -7608,7 +7739,7 @@ def split_loop(
         registry if registry is not None else FakeRegistry(log),
         clock if clock is not None else FakeClock(),
         pace=pace,
-        build=build if build is not None else FakeBuild(log, answers=False),
+        build=build if build is not None else FakeBuild(log),
     )
     loop._lesson.scripts = dict(SCRIPTS if scripts is None else scripts)
     return loop
@@ -8123,7 +8254,7 @@ async def test_a_right_answer_speaks_the_bridge_then_the_answer_step() -> None:
     )
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
-    page = FakePage(log)
+    page = FakePage(log, fires=True)
     labels = [spoken_chunks([label]) for label in ("answered_right", "go_on", "answered_right")]
     reasoning = FakeReasoning(log, [], speaker.received, turns=labels, plans=[planned_call(plan)])
     gates = [asyncio.Event() for _ in labels]
@@ -8161,7 +8292,7 @@ async def test_a_right_answer_speaks_the_bridge_then_the_answer_step() -> None:
 async def test_a_wrong_answer_reaction_comes_before_the_answer_step() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
-    page = FakePage(log)
+    page = FakePage(log, fires=True)
     reaction = spoken_chunks(["answered_wrong\nNot quite", " right."])
     reasoning = FakeReasoning(
         log, [], speaker.received, turns=[reaction], plans=[planned_call(LESSON)]
@@ -8318,7 +8449,7 @@ async def test_the_turn_after_the_last_step_takes_the_voice_path(
 ) -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
-    page = FakePage(log)
+    page = FakePage(log, fires=True)
     turns = [
         spoken_chunks(["answered_right"]),
         spoken_chunks(["go_on"]),
@@ -8353,7 +8484,7 @@ async def test_a_scene_that_asks_first_opens_on_a_right_answer() -> None:
     plan, scripts = ask_on("clip", 1, ask, "A new axis comes next. What do you think it measures?")
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
-    page = FakePage(log)
+    page = FakePage(log, fires=True)
     labels = [spoken_chunks(["answered_right"]), spoken_chunks(["answered_right"])]
     reasoning = FakeReasoning(log, [], speaker.received, turns=labels, plans=[planned_call(plan)])
     first = asyncio.Event()
@@ -8462,8 +8593,9 @@ async def test_the_scripter_writes_scene_one_then_scene_two_one_at_a_time() -> N
         ratio.set()
         await asyncio.wait_for(written.wait(), HANG_GUARD_S)
     await opening_done(page)
+    page.fire(1)
     await turn_after(source, first, "turn-2")
-    for cue_id in (1, 2, 3):
+    for cue_id in (2, 3):
         page.fire(cue_id)
     await asyncio.wait_for(page.state_where(lambda p: p["current"] == "ratio"), HANG_GUARD_S)
     assert scripted_titles(reasoning) == ["The ratio", "The clip"]
@@ -8484,7 +8616,7 @@ async def test_the_scripter_writes_scene_one_then_scene_two_one_at_a_time() -> N
 async def test_a_scene_is_protected_when_its_script_call_starts() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
-    page = FakePage(log)
+    page = FakePage(log, fires=True)
     rewritten = with_title(LESSON, 1, "The clip band")
     reasoning = FakeReasoning(
         log,
@@ -8514,7 +8646,7 @@ async def test_a_scene_is_protected_when_its_script_call_starts() -> None:
     assert scripted_titles(reasoning) == ["The clip"]
     assert "Protected: ratio, clip" in reasoning.plan_prompts[1].user_text
     assert loop._lesson.plan == taught(LESSON)
-    assert "clip" in loop._lesson.scripting and "clip" not in loop._lesson.committed
+    assert "clip" in loop._lesson.scripting
 
 
 async def test_a_scene_scripted_before_the_builder_reaches_it_is_still_built() -> None:
@@ -8588,7 +8720,7 @@ async def test_the_opening_waits_for_scene_ones_script() -> None:
 async def test_an_answer_that_opens_the_next_scene_waits_after_its_bridge() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
-    page = FakePage(log)
+    page = FakePage(log, fires=True)
     clip = asyncio.Event()
     reasoning = FakeReasoning(
         log,
@@ -8657,6 +8789,7 @@ async def test_a_script_that_fails_twice_speaks_not_ready_and_is_written_again(
             running = asyncio.create_task(loop.run())
             await asyncio.wait_for(failed.wait(), HANG_GUARD_S)
         await opening_done(page)
+        page.fire(1)
         await turn_after(source, first, "turn-2")
         await turn_after(source, second, "turn-3")
         stop.set()
@@ -8797,7 +8930,8 @@ async def test_the_scripter_waits_for_the_connect_plan_but_not_a_rerun() -> None
 
     assert scripted_titles(reasoning) == ["The ratio", "The clip", "Several epochs"]
     assert loop._lesson.plan.scenes[2].title == "Several epochs"
-    assert loop._lesson.committed == {"ratio"}
+    scripted = call_at(log, "script", "\nThis scene: Several epochs\n")
+    assert scripted < log.index(("build", "epochs"))
 
 
 async def test_aclose_ends_the_scripter() -> None:

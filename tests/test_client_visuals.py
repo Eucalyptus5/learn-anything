@@ -974,7 +974,7 @@ def test_every_lesson_payload_reaches_its_listener_through_all_three_layers() ->
         '"revision", "lead_ms", "audio_ms", "tag"]'
     ) in keys[1]
     assert '"lesson.sync": ["type", "seq", "epoch", "barrier"]' in keys[1]
-    assert '"lesson.state": ["type", "seq", "scenes", "current"]' in keys[1]
+    assert '"lesson.state": ["type", "seq", "scenes", "current", "wait"]' in keys[1]
     for kind, listener in (
         ("lesson.attach", "attach"),
         ("lesson.cue", "cue"),
@@ -1268,6 +1268,27 @@ await flush();
 report({ frames: names(), second: frames()[2] === second });
 """)
     assert out == {"frames": ["diagram", "stage", "app"], "second": True}
+
+
+def test_lesson_state_takes_only_a_picture_wait_or_none() -> None:
+    out = run_staged("""
+const got = [];
+const reasons = [];
+console.warn = (line) => reasons.push(line.replace("visual payload rejected: ", ""));
+onPayload("lesson", (payload) => got.push(payload.wait));
+const scenes = [{ id: "ratio", title: "The ratio", status: "built" }];
+const state = (seq, extra) => ({ type: "lesson.state", seq, scenes, current: "ratio", ...extra });
+receive(state(1, { wait: null }));
+receive(state(2, { wait: "picture" }));
+receive(state(3, { wait: "planning" }));
+receive(state(4, { wait: 1 }));
+receive(state(5, {}));
+report({ got, reasons });
+""")
+    assert out == {
+        "got": [None, "picture"],
+        "reasons": ["bad wait", "bad wait", "unexpected keys for lesson.state"],
+    }
 
 
 def test_the_lesson_list_is_written_as_text() -> None:
@@ -1727,6 +1748,7 @@ def test_the_check_page_probes_the_lesson_payloads() -> None:
         '"lesson.state thirteen scenes"',
         '"lesson.state status drawn"',
         '"lesson.state current Bad"',
+        '"lesson.state wait planning"',
     ):
         assert name in hostile[1], name
 

@@ -217,8 +217,6 @@ class TurnLoopConfig(BaseModel):
     script_effort: str = "high"
     script_max_tokens: int = Field(default=22000, gt=0)
     script_timeout_s: float = Field(default=300.0, gt=0)
-    opening_hold_s: float = Field(default=60.0, ge=0)
-    scene_hold_s: float = Field(default=0.0, ge=0)
     cue_ack_grace_s: float = Field(default=10.0, ge=0)
 
 
@@ -291,6 +289,8 @@ class TurnLoop:
         self._scripts_changed = asyncio.Event()
         self._script_waits = asyncio.Event()
         self._build_waits = asyncio.Event()
+        # A cancelled turn is not awaited, so its hold can still be unwinding when the next starts.
+        self._holds = 0
         self._rerun_pending: str | None = None
         self._closing = False
         self._hearing = False
@@ -524,7 +524,12 @@ class TurnLoop:
     def _publish(self) -> None:
         scenes, current = self._lesson.statuses()
         self._keep(
-            self._visuals.push(LessonStatePush(scenes=scenes, current=current)), "lesson-state"
+            self._visuals.push(
+                LessonStatePush(
+                    scenes=scenes, current=current, wait="picture" if self._holds else None
+                )
+            ),
+            "lesson-state",
         )
 
     def _dispatch(self, text: str) -> None:
@@ -1118,7 +1123,7 @@ class TurnLoop:
                     if piece.cue is not None:
                         if piece.cue.kind == "scene":
                             scene_id = plan.scenes[piece.cue.n - 1].id
-                            closed = await self._hold(turn_id, scene_id, piece.cue.n, queue)
+                            closed = await self._hold(turn_id, scene_id, queue)
                             if closed:
                                 break
                         await queue.put(piece.cue)
@@ -1148,24 +1153,22 @@ class TurnLoop:
             raise
         await queue.put(None)
 
-    async def _hold(
-        self, turn_id: str, scene_id: str, n: int, queue: asyncio.Queue[Item | None]
-    ) -> bool:
-        bound = self._cfg.opening_hold_s if n == 1 else self._cfg.scene_hold_s
-        if bound == 0 or scene_id in self._lesson.built:
+    async def _hold(self, turn_id: str, scene_id: str, queue: asyncio.Queue[Item | None]) -> bool:
+        if scene_id in self._lesson.built:
             return False
         await queue.put(Flush())
         start = self._clock()
-        try:
-            async with asyncio.timeout(bound):
-                while scene_id not in self._lesson.built:
-                    if self._builder is None or self._builder.done():
-                        break
+        builder = self._builder
+        if builder is not None and not builder.done():
+            self._holds += 1
+            self._publish()
+            try:
+                while scene_id not in self._lesson.built and not builder.done():
                     await self._build_waits.wait()
-        except TimeoutError:
-            outcome = "bound"
-        else:
-            outcome = "built" if scene_id in self._lesson.built else "closed"
+            finally:
+                self._holds -= 1
+                self._publish()
+        outcome = "built" if scene_id in self._lesson.built else "closed"
         logger.info(
             "speech.held turn_id=%s scene_id=%s ms=%d outcome=%s",
             turn_id,

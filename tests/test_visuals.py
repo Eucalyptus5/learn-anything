@@ -614,6 +614,7 @@ LESSON_STATE = {
     "type": "lesson.state",
     "scenes": [{"id": "scene-1", "title": "Clipped objective", "status": "building"}],
     "current": "scene-1",
+    "wait": None,
 }
 LESSON_CUE = {
     "type": "lesson.cue",
@@ -680,6 +681,7 @@ def test_a_scene_status_is_one_of_four_words() -> None:
     [
         (LessonStatePush, LESSON_STATE),
         (LessonStatePush, {**LESSON_STATE, "scenes": [], "current": None}),
+        (LessonStatePush, {**LESSON_STATE, "wait": "picture"}),
         (LessonAttach, {"type": "lesson.attach", "epoch": 1}),
         (LessonCue, LESSON_CUE),
         (LessonCue, {**LESSON_CUE, "chunk_id": 0}),
@@ -705,6 +707,16 @@ def test_a_scene_status_is_one_of_four_words() -> None:
 )
 def test_the_lesson_models_round_trip_through_json(model: type, body: dict[str, object]) -> None:
     assert json.loads(model.model_validate(body).model_dump_json()) == body
+
+
+def test_lesson_state_wait_is_bounded() -> None:
+    scenes = [SceneStatus(id="ratio", title="The ratio", status="building")]
+    with pytest.raises(ValidationError):
+        LessonStatePush.model_validate({**LESSON_STATE, "wait": "map"})
+    for wait in (None, "picture"):
+        state = LessonStatePush(scenes=scenes, current=None, wait=wait)
+        assert state.model_dump(mode="json")["wait"] == wait
+    assert LessonStatePush(scenes=scenes, current=None).model_dump(mode="json")["wait"] is None
 
 
 def test_every_ack_reason_is_accepted_on_a_dropped_ack() -> None:

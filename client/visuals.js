@@ -16,7 +16,7 @@ const KEYS = {
   "lesson.attach": ["type", "seq", "epoch"],
   "lesson.cue": ["type", "seq", "epoch", "barrier", "cue_id", "chunk_id", "scene_id", "revision", "lead_ms", "audio_ms", "tag"],
   "lesson.sync": ["type", "seq", "epoch", "barrier"],
-  "lesson.state": ["type", "seq", "scenes", "current"],
+  "lesson.state": ["type", "seq", "scenes", "current", "wait"],
 };
 const CAPS = { id: 64, source: 8000, html: 64000, path: 4096, title: 80, turn_id: 32 };
 const TEXT_CAPS = { caption: 2000, transcript: 4000 };
@@ -181,6 +181,7 @@ export function validate(payload) {
       }
       if (!payload.scenes.every(sceneRow)) return reject("bad scene row");
       if (payload.current !== null && !sceneId(payload.current)) return reject("bad current");
+      if (payload.wait !== null && payload.wait !== "picture") return reject("bad wait");
       return true;
   }
 }
