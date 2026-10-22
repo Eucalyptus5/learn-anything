@@ -83,7 +83,7 @@ StepLine = Annotated[str, Field(min_length=1, max_length=120)]
 
 
 SceneId = Annotated[str, Field(pattern=SCENE_ID)]
-STATUS = Literal["planned", "building", "built", "failed", "done"]
+STATUS = Literal["planned", "building", "built", "done"]
 AckReason = Literal[
     "stale_epoch",
     "stale_barrier",

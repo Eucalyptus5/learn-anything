@@ -569,18 +569,6 @@ def test_a_scene_whose_script_call_started_is_protected_but_still_built() -> Non
     assert LessonState().protected_count() == 0
 
 
-def test_a_scene_opened_in_speech_is_being_taught_before_its_ack() -> None:
-    fresh = three_scenes()
-    assert not fresh.being_taught("scene-1") and not fresh.being_taught("scene-2")
-    assert fresh.scene_tag(1) is None
-    assert fresh.being_taught("scene-1") and fresh.acked == Cursor()
-    state = opened()
-    assert state.scene_tag(2) is None
-    assert state.being_taught("scene-2") and state.being_taught("scene-1")
-    assert not state.being_taught("scene-3") and not state.being_taught("scene-9")
-    assert state.acked == Cursor(scene=1, step=1)
-
-
 def test_statuses_follow_the_acknowledged_position() -> None:
     state = three_scenes()
     rows, current = state.statuses()
@@ -595,15 +583,14 @@ def test_statuses_follow_the_acknowledged_position() -> None:
     state.built["scene-1"] = built_scene("scene-1", ["a", "b", "c"])
     assert state.statuses()[0][0].status == "built"
     state.committed.add("scene-2")
-    state.failed.add("scene-2")
-    assert state.statuses()[0][1].status == "failed"
+    assert state.statuses()[0][1].status == "building"
     assert state.scene_tag(1) is None and state.scene_tag(2) is None
     assert state.statuses()[1] is None
     state.acknowledge(ack(1))
     assert state.statuses()[1] == "scene-1"
     state.acknowledge(ack(2, scene_id="scene-2", step=1, revision=2))
     rows, current = state.statuses()
-    assert [r.status for r in rows] == ["done", "failed", "planned"] and current == "scene-2"
+    assert [r.status for r in rows] == ["done", "building", "planned"] and current == "scene-2"
 
 
 def test_a_rerun_keeps_the_larger_of_the_prefix_it_was_shown_and_the_live_one(
@@ -659,7 +646,6 @@ def test_the_lesson_block_is_no_plan_or_the_close() -> None:
     assert state.scene_tag(1) is None and state.step_tag(2) is None
     blocks.append(lesson_block(state))
     state.built["scene-1"] = built_scene("scene-1", ["The axes", "The curve", "The band"])
-    state.failed.add("scene-2")
     assert state.step_tag(3) is None and state.scene_tag(2) is None
     blocks.append(lesson_block(state))
     assert state.scene_tag(3) is None and state.step_tag(2) is None and state.step_tag(3) is None

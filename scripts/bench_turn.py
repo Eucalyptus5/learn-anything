@@ -1775,13 +1775,13 @@ async def connect_sample(
     def checked() -> float | None:
         return None if lesson.plan is None else first_scene_checked(transport.checks, lesson.plan)
 
-    # A plan that failed or a first scene given up on cannot be observed any later.
+    # A plan that failed cannot be observed any later.
     def settled() -> bool:
         if transport.first_sound is None:
             return False
         if lesson.plan is None:
             return watch.unplanned
-        return checked() is not None or lesson.plan.scenes[0].id in lesson.failed
+        return checked() is not None
 
     def since_t0(at: float | None) -> int | None:
         return None if at is None else int((at - bench.started) * 1000)

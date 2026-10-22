@@ -167,7 +167,6 @@ class LessonState:
         self.checkpoint: LessonCheckpoint | None = None
         self.committed: set[str] = set()
         self.built: dict[str, BuiltScene] = {}
-        self.failed: set[str] = set()
         self.resync = False
         self.opened = False
         self.first_answer_done = False
@@ -342,12 +341,6 @@ class LessonState:
         done = self.scripts.keys() | self.unscripted
         return next((s for s in self._window() if s.id not in done), None)
 
-    def being_taught(self, scene_id: str) -> bool:
-        if self.plan is None:
-            return False
-        opened = self.plan.scenes[: self.position().scene]
-        return any(scene.id == scene_id for scene in opened)
-
     def statuses(self) -> tuple[list[SceneStatus], str | None]:
         if self.plan is None:
             return [], None
@@ -355,8 +348,6 @@ class LessonState:
         for position, scene in enumerate(self.plan.scenes, start=1):
             if position < self.acked.scene:
                 status = "done"
-            elif scene.id in self.failed:
-                status = "failed"
             elif scene.id in self.built:
                 status = "built"
             elif scene.id in self.committed:

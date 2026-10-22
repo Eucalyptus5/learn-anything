@@ -3684,7 +3684,7 @@ class FakeBuild:
     def __init__(
         self,
         log: list[tuple[str, object]],
-        results: dict[str, list[BuiltScene | str]] | None = None,
+        results: dict[str, list[BuiltScene | str | Exception]] | None = None,
         gates: Sequence[asyncio.Event] | None = None,
         answers: bool = True,
     ) -> None:
@@ -3724,7 +3724,10 @@ class FakeBuild:
         finally:
             self.ended[n] = True
         queued = self._results.get(scene.id)
-        return queued.popleft() if queued else built_scene(scene.id)
+        result = queued.popleft() if queued else built_scene(scene.id)
+        if isinstance(result, Exception):
+            raise result
+        return result
 
 
 def pushed(log: list[tuple[str, object]]) -> list[str]:
@@ -6575,14 +6578,14 @@ async def test_the_opening_speaks_after_its_bound_when_scene_one_is_not_built(
     (line,) = held_lines(caplog)
     assert line.startswith("speech.held turn_id=turn-1 scene_id=ratio ms=")
     assert line.endswith(" outcome=bound")
-    assert "ratio" not in loop._lesson.built and "ratio" not in loop._lesson.failed
+    assert "ratio" not in loop._lesson.built
     assert not builder_task().done() and not build.ended[0]
     stop.set()
     await asyncio.wait_for(running, HANG_GUARD_S)
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
 
-async def test_the_opening_stops_waiting_when_scene_one_fails(
+async def test_the_opening_waits_through_refusals_until_scene_one_is_built(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.INFO, logger="tutor.session")
@@ -6601,7 +6604,7 @@ async def test_the_opening_stops_waiting_when_scene_one_fails(
         running = asyncio.create_task(loop.run())
         await asyncio.wait_for(watched.waiting.wait(), HANG_GUARD_S)
         await asyncio.wait_for(retried.wait(), HANG_GUARD_S)
-    assert speaker.chunks == [] and "ratio" not in loop._lesson.failed
+    assert speaker.chunks == [] and "ratio" not in loop._lesson.built
     second.set()
     await opening_done(page)
     stop.set()
@@ -6611,10 +6614,11 @@ async def test_the_opening_stops_waiting_when_scene_one_fails(
     assert speaker.utterances == [PREPARED_OPENING]
     (line,) = held_lines(caplog)
     assert line.startswith("speech.held turn_id=turn-1 scene_id=ratio ms=")
-    assert line.endswith(" outcome=failed")
+    assert line.endswith(" outcome=built")
     messages = session_messages(caplog)
-    failed = messages.index("scene.failed scene_id=ratio attempt=2 reason=count")
-    assert failed < messages.index(line)
+    assert "scene.attempt_failed scene_id=ratio attempt=2 reason=count" in messages
+    assert messages.index("scene.built scene_id=ratio steps=3") < messages.index(line)
+    assert len(builds(build, "ratio")) == 3
 
 
 async def test_a_built_scene_one_opens_with_no_hold(caplog: pytest.LogCaptureFixture) -> None:
@@ -7096,7 +7100,30 @@ async def test_the_next_build_receives_the_previous_planned_scene() -> None:
     assert clip.previous == built_scene("ratio")
 
 
-async def test_a_builder_error_takes_the_planned_retry_rule(
+KEPT_STATUSES = {"planned", "building", "built", "done"}
+
+
+class RecordingPace:
+    def __init__(self) -> None:
+        self.waits: list[float] = []
+
+    async def __call__(self, wait: float) -> None:
+        self.waits.append(wait)
+
+
+def shown_statuses(log: list[tuple[str, object]]) -> set[str]:
+    return {
+        row["status"]
+        for payload in sent(log, "lesson.state")
+        for row in typing.cast(list[dict[str, str]], payload["scenes"])
+    }
+
+
+def no_scene_failed(caplog: pytest.LogCaptureFixture) -> bool:
+    return not [line for line in session_messages(caplog) if line.startswith("scene.failed ")]
+
+
+async def test_a_scene_being_taught_retries_each_refusal_until_built(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     log: list[tuple[str, object]] = []
@@ -7106,7 +7133,7 @@ async def test_a_builder_error_takes_the_planned_retry_rule(
     reasoning = queue_reasoning(log, speaker, ["answered_right"], plans=[LESSON] * 3)
     build = FakeBuild(
         log,
-        results={"ratio": [REJECTED], "clip": [REJECTED]},
+        results={"ratio": [REJECTED], "clip": [REJECTED, ROUNDS]},
         gates=[opened(), opened(), clip_gate],
     )
     first = asyncio.Event()
@@ -7122,45 +7149,54 @@ async def test_a_builder_error_takes_the_planned_retry_rule(
         await pull_past(source, first)
         await asyncio.wait_for(page.state_where(lambda p: p["current"] == "clip"), HANG_GUARD_S)
         clip_gate.set()
-        await asyncio.wait_for(page.state_where(status_is("clip", "failed")), HANG_GUARD_S)
+        await asyncio.wait_for(page.state_where(status_is("clip", "built")), HANG_GUARD_S)
         stop.set()
         await asyncio.wait_for(running, HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
     assert [call.error for call in builds(build, "ratio")] == ["", "rejected twice: x"]
-    assert "ratio" in loop._lesson.built and "ratio" not in loop._lesson.failed
-    assert len(builds(build, "clip")) == 1
+    assert [call.error for call in builds(build, "clip")] == [
+        "",
+        "rejected twice: x",
+        ROUNDS.removeprefix("scene: error: "),
+    ]
+    assert pushed(log)[:2] == ["ratio", "clip"]
     messages = session_messages(caplog)
-    assert "scene.failed scene_id=clip attempt=1 reason=rejected_twice" in messages
-    assert not [line for line in messages if line.startswith("scene.failed scene_id=ratio ")]
+    assert "scene.attempt_failed scene_id=clip attempt=1 reason=rejected_twice" in messages
+    assert "scene.attempt_failed scene_id=clip attempt=2 reason=rounds" in messages
+    assert no_scene_failed(caplog) and shown_statuses(log) <= KEPT_STATUSES
 
 
-async def test_a_failed_build_ahead_is_retried_once_with_its_error(
+async def test_a_refused_build_ahead_is_retried_with_its_latest_error(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
     page = FakePage(log, fires=True)
     reasoning = queue_reasoning(log, speaker, [])
-    build = FakeBuild(log, results={"clip": [ROUNDS, ROUNDS]})
+    build = FakeBuild(log, results={"clip": [ROUNDS, TRUNCATED]})
     stop = asyncio.Event()
     loop = split_loop(log, ScriptedSource([stop]), speaker, reasoning, page, build=build)
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         running = asyncio.create_task(loop.run())
-        await asyncio.wait_for(page.state_where(status_is("clip", "failed")), HANG_GUARD_S)
+        await asyncio.wait_for(page.state_where(status_is("clip", "built")), HANG_GUARD_S)
         stop.set()
         await asyncio.wait_for(running, HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
     clip = builds(build, "clip")
-    assert [call.error for call in clip] == ["", ROUNDS.removeprefix("scene: error: ")]
-    assert "scene.failed scene_id=clip attempt=2 reason=rounds" in session_messages(caplog)
-    assert loop._lesson.failed == {"clip"}
-    assert pushed(log) == ["ratio"]
+    assert [call.error for call in clip] == [
+        "",
+        ROUNDS.removeprefix("scene: error: "),
+        TRUNCATED.removeprefix("scene: error: "),
+    ]
+    assert "scene.attempt_failed scene_id=clip attempt=2 reason=cap" in session_messages(caplog)
+    assert pushed(log)[:2] == ["ratio", "clip"]
+    assert no_scene_failed(caplog) and shown_statuses(log) <= KEPT_STATUSES
 
 
-async def test_scene_one_is_retried_until_the_voice_opens_it(
+async def test_scene_one_is_retried_past_two_refusals_before_the_voice_opens(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     log: list[tuple[str, object]] = []
@@ -7176,17 +7212,17 @@ async def test_scene_one_is_retried_until_the_voice_opens_it(
         script_gates=[written],
     )
     stop = asyncio.Event()
-    build = FakeBuild(log, results={"ratio": [TRUNCATED, TRUNCATED]})
+    build = FakeBuild(log, results={"ratio": [TRUNCATED, SPENT]})
     loop = split_loop(
         log, ScriptedSource([stop]), speaker, reasoning, page, scripts={}, build=build
     )
 
     with (
         caplog.at_level(logging.INFO, logger="tutor.session"),
-        line_seen("scene.failed scene_id=ratio attempt=2") as failed,
+        line_seen("scene.built scene_id=ratio") as landed,
     ):
         running = asyncio.create_task(loop.run())
-        await asyncio.wait_for(failed.wait(), HANG_GUARD_S)
+        await asyncio.wait_for(landed.wait(), HANG_GUARD_S)
         assert sent(log, "lesson.cue") == []
         written.set()
         await asyncio.wait_for(page.seen("lesson.cue", 1), HANG_GUARD_S)
@@ -7195,16 +7231,19 @@ async def test_scene_one_is_retried_until_the_voice_opens_it(
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
     ratio = builds(build, "ratio")
-    assert [call.error for call in ratio] == ["", TRUNCATED.removeprefix("scene: error: ")]
-    assert "scene.failed scene_id=ratio attempt=2 reason=cap" in session_messages(caplog)
-    assert "ratio" not in pushed(log)
+    assert [call.error for call in ratio] == [
+        "",
+        TRUNCATED.removeprefix("scene: error: "),
+        SPENT.removeprefix("scene: error: "),
+    ]
+    assert "scene.attempt_failed scene_id=ratio attempt=2 reason=budget" in session_messages(caplog)
+    assert pushed(log)[0] == "ratio"
     (cue,) = sent(log, "lesson.cue")
     assert cue["tag"] == {"kind": "scene", "n": 1, "scene_id": "ratio"}
+    assert no_scene_failed(caplog) and shown_statuses(log) <= KEPT_STATUSES
 
 
-async def test_a_build_that_fails_while_its_scene_is_taught_fails_at_once(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+async def test_a_scene_being_taught_keeps_retrying(caplog: pytest.LogCaptureFixture) -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
     page = FakePage(log, fires=True)
@@ -7218,7 +7257,7 @@ async def test_a_build_that_fails_while_its_scene_is_taught_fails_at_once(
     first = asyncio.Event()
     stop = asyncio.Event()
     source = ScriptedSource([first, EndOfTurn(text="one"), stop])
-    build = FakeBuild(log, results={"clip": [SPENT]}, gates=[opened(), clip_gate])
+    build = FakeBuild(log, results={"clip": [SPENT, SPENT]}, gates=[opened(), clip_gate])
     loop = split_loop(log, source, speaker, reasoning, page, build=build)
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
@@ -7229,16 +7268,126 @@ async def test_a_build_that_fails_while_its_scene_is_taught_fails_at_once(
         await pull_past(source, first)
         await asyncio.wait_for(page.state_where(lambda p: p["current"] == "clip"), HANG_GUARD_S)
         clip_gate.set()
-        await asyncio.wait_for(page.state_where(status_is("clip", "failed")), HANG_GUARD_S)
+        await asyncio.wait_for(page.state_where(status_is("clip", "built")), HANG_GUARD_S)
         stop.set()
         await asyncio.wait_for(running, HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
+    assert len(builds(build, "clip")) == 3
+    assert pushed(log)[:2] == ["ratio", "clip"]
+    messages = session_messages(caplog)
+    assert "scene.attempt_failed scene_id=clip attempt=2 reason=budget" in messages
+    assert no_scene_failed(caplog) and shown_statuses(log) <= KEPT_STATUSES
+
+
+async def test_a_refused_build_is_retried_until_it_is_built(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, fires=True)
+    reasoning = queue_reasoning(log, speaker, [])
+    build = FakeBuild(log, results={"clip": [REJECTED] * 3})
+    stop = asyncio.Event()
+    loop = split_loop(log, ScriptedSource([stop]), speaker, reasoning, page, build=build)
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(page.state_where(status_is("clip", "built")), HANG_GUARD_S)
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert [call.error for call in builds(build, "clip")] == ["", *["rejected twice: x"] * 3]
+    assert pushed(log).count("clip") == 1
+    assert no_scene_failed(caplog) and shown_statuses(log) <= KEPT_STATUSES
+
+
+async def raising_build(
+    caplog: pytest.LogCaptureFixture, results: list[BuiltScene | str | Exception]
+) -> tuple[RecordingPace, FakeBuild, list[tuple[str, object]]]:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, fires=True)
+    reasoning = queue_reasoning(log, speaker, [])
+    build = FakeBuild(log, results={"clip": results})
+    pace = RecordingPace()
+    stop = asyncio.Event()
+    loop = split_loop(log, ScriptedSource([stop]), speaker, reasoning, page, build=build, pace=pace)
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(page.state_where(status_is("clip", "built")), HANG_GUARD_S)
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+    return pace, build, log
+
+
+async def test_a_raising_build_is_retried_after_a_backoff(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    pace, build, log = await raising_build(caplog, [RuntimeError("x"), RuntimeError("y")])
+
+    assert pace.waits == [2.0, 4.0]
+    assert len(builds(build, "clip")) == 3 and pushed(log)[:2] == ["ratio", "clip"]
+    raised = [line for line in session_messages(caplog) if "reason=raised" in line]
+    assert raised == [
+        "scene.attempt_failed scene_id=clip attempt=1 reason=raised error=RuntimeError",
+        "scene.attempt_failed scene_id=clip attempt=2 reason=raised error=RuntimeError",
+    ]
+    assert no_scene_failed(caplog) and shown_statuses(log) <= KEPT_STATUSES
+
+
+async def test_the_build_backoff_doubles_to_its_cap(caplog: pytest.LogCaptureFixture) -> None:
+    pace, build, _ = await raising_build(caplog, [RuntimeError("x")] * 7)
+
+    assert pace.waits == [2, 4, 8, 16, 32, 60, 60]
+    assert len(builds(build, "clip")) == 8
+
+
+async def test_a_refusal_resets_the_build_backoff(caplog: pytest.LogCaptureFixture) -> None:
+    results: list[BuiltScene | str | Exception] = [
+        RuntimeError("x"),
+        RuntimeError("x"),
+        REJECTED,
+        RuntimeError("x"),
+    ]
+    pace, build, _ = await raising_build(caplog, results)
+
+    assert pace.waits == [2.0, 4.0, 2.0]
+    assert [call.error for call in builds(build, "clip")] == [
+        "",
+        "",
+        "",
+        "rejected twice: x",
+        "rejected twice: x",
+    ]
+
+
+async def test_a_close_during_the_build_backoff_ends_the_builder() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, fires=True)
+    reasoning = queue_reasoning(log, speaker, [])
+    build = FakeBuild(log, results={"clip": [RuntimeError("x")]})
+    pace = HeldPace()
+    stop = asyncio.Event()
+    loop = split_loop(log, ScriptedSource([stop]), speaker, reasoning, page, build=build, pace=pace)
+
+    running = asyncio.create_task(loop.run())
+    await asyncio.wait_for(pace.held.wait(), HANG_GUARD_S)
+    builder = builder_task()
+    assert pace.waits == [2.0]
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert builder.cancelled()
     assert len(builds(build, "clip")) == 1
-    assert "scene.failed scene_id=clip attempt=1 reason=budget" in session_messages(caplog)
 
 
-async def test_a_draft_with_the_wrong_count_is_a_failed_attempt(
+async def test_a_draft_with_the_wrong_count_is_a_refused_attempt_and_retried(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     log: list[tuple[str, object]] = []
@@ -7260,21 +7409,23 @@ async def test_a_draft_with_the_wrong_count_is_a_failed_attempt(
 
     with (
         caplog.at_level(logging.INFO, logger="tutor.session"),
-        line_seen("scene.failed scene_id=clip attempt=2") as failed,
+        line_seen("scene.build scene_id=clip attempt=3") as third,
     ):
         running = asyncio.create_task(loop.run())
-        await asyncio.wait_for(failed.wait(), HANG_GUARD_S)
+        await asyncio.wait_for(third.wait(), HANG_GUARD_S)
         stop.set()
         await asyncio.wait_for(running, HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert sent(log, "lesson.scene") == []
-    assert "scene.failed scene_id=ratio attempt=2 reason=count" in session_messages(caplog)
+    assert pushed(log)[0] == "ratio"
+    assert "scene.attempt_failed scene_id=ratio attempt=2 reason=count" in session_messages(caplog)
     error = "write exactly 3 say lines, one per step; the draft had 4"
-    assert builds(build, "ratio")[1].error == error
+    assert [call.error for call in builds(build, "ratio")][1:] == [error, error]
+    assert builds(build, "clip")[2].error == error
+    assert no_scene_failed(caplog) and shown_statuses(log) <= KEPT_STATUSES
 
 
-async def test_a_draft_that_names_a_source_path_is_a_failed_attempt(
+async def test_a_draft_that_names_a_source_path_is_a_refused_attempt_and_retried(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     log: list[tuple[str, object]] = []
@@ -7296,21 +7447,23 @@ async def test_a_draft_that_names_a_source_path_is_a_failed_attempt(
 
     with (
         caplog.at_level(logging.INFO, logger="tutor.session"),
-        line_seen("scene.failed scene_id=ratio attempt=2") as failed,
+        line_seen("scene.built scene_id=ratio") as landed,
     ):
         running = asyncio.create_task(loop.run())
-        await asyncio.wait_for(failed.wait(), HANG_GUARD_S)
+        await asyncio.wait_for(landed.wait(), HANG_GUARD_S)
         stop.set()
         await asyncio.wait_for(running, HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert "ratio" not in pushed(log) and "ratio" not in loop._lesson.built
-    assert "scene.failed scene_id=ratio attempt=2 reason=position" in session_messages(caplog)
+    assert pushed(log)[0] == "ratio" and loop._lesson.built["ratio"] == built_scene("ratio")
+    messages = session_messages(caplog)
+    assert "scene.attempt_failed scene_id=ratio attempt=2 reason=position" in messages
     error = "write no file path, symbol or line number; the scene is concept content only"
-    assert builds(build, "ratio")[1].error == error
+    assert [call.error for call in builds(build, "ratio")][1:] == [error, error]
+    assert no_scene_failed(caplog) and shown_statuses(log) <= KEPT_STATUSES
 
 
-async def test_a_build_past_its_bound_is_a_failed_attempt(
+async def test_a_build_past_its_bound_is_a_refused_attempt_and_retried(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     log: list[tuple[str, object]] = []
@@ -7332,33 +7485,43 @@ async def test_a_build_past_its_bound_is_a_failed_attempt(
 
     with (
         caplog.at_level(logging.INFO, logger="tutor.session"),
-        line_seen("scene.failed scene_id=ratio attempt=2") as failed,
+        line_seen("scene.built scene_id=ratio") as landed,
     ):
         running = asyncio.create_task(loop.run())
-        await asyncio.wait_for(failed.wait(), HANG_GUARD_S)
+        await asyncio.wait_for(landed.wait(), HANG_GUARD_S)
         stop.set()
         await asyncio.wait_for(running, HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert "ratio" not in pushed(log)
-    assert "scene.failed scene_id=ratio attempt=2 reason=timeout" in session_messages(caplog)
-    assert builds(build, "ratio")[1].error == "timed out after 1.0s"
+    assert pushed(log)[0] == "ratio"
+    assert "scene.attempt_failed scene_id=ratio attempt=2 reason=timeout" in session_messages(
+        caplog
+    )
+    assert [call.error for call in builds(build, "ratio")][1:] == ["timed out after 1.0s"] * 2
+    assert no_scene_failed(caplog) and shown_statuses(log) <= KEPT_STATUSES
 
 
 class RatioPushFails(FakePage):
+    def __init__(self, log: list[tuple[str, object]], failures: int) -> None:
+        super().__init__(log)
+        self.failures = failures
+
     async def send_json(self, payload: dict[str, object]) -> None:
-        if payload["type"] == "lesson.scene" and payload["scene_id"] == "ratio":
+        if payload["type"] == "lesson.scene" and payload["scene_id"] == "ratio" and self.failures:
+            self.failures -= 1
             raise ChannelClosed()
         await super().send_json(payload)
 
 
-async def test_an_unexpected_build_error_marks_the_scene_failed_and_the_queue_moves_on(
+async def test_an_unexpected_build_error_is_retried_after_a_backoff(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
-    page = RatioPushFails(log)
+    page = RatioPushFails(log, failures=2)
     reasoning = queue_reasoning(log, speaker, SPOKEN_DELTAS)
+    pace = RecordingPace()
+    build = FakeBuild(log)
     stop = asyncio.Event()
     loop = concept_loop(
         log,
@@ -7367,7 +7530,8 @@ async def test_an_unexpected_build_error_marks_the_scene_failed_and_the_queue_mo
         reasoning,
         cfg=lesson_cfg(),
         transport=page,
-        build=FakeBuild(log),
+        build=build,
+        pace=pace,
     )
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
@@ -7377,9 +7541,13 @@ async def test_an_unexpected_build_error_marks_the_scene_failed_and_the_queue_mo
         await asyncio.wait_for(running, HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert pushed(log) == ["clip"]
-    assert "scene.task_failed scene_id=ratio error=ChannelClosed" in session_messages(caplog)
-    assert "ratio" in loop._lesson.failed
+    assert pushed(log)[0] == "ratio" and pace.waits == [2.0, 4.0]
+    assert [call.error for call in builds(build, "ratio")] == ["", "", ""]
+    messages = session_messages(caplog)
+    assert "scene.attempt_failed scene_id=ratio attempt=2 reason=raised error=ChannelClosed" in (
+        messages
+    )
+    assert no_scene_failed(caplog) and shown_statuses(log) <= KEPT_STATUSES
 
 
 PREPARED_OPENING = [
@@ -7402,6 +7570,7 @@ def split_loop(
     clock: Callable[[], float] | None = None,
     cfg: TurnLoopConfig | None = None,
     build: FakeBuild | None = None,
+    pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> TurnLoop:
     loop = TurnLoop(
         cfg if cfg is not None else lesson_cfg(),
@@ -7412,6 +7581,7 @@ def split_loop(
         reasoning,
         registry if registry is not None else FakeRegistry(log),
         clock if clock is not None else FakeClock(),
+        pace=pace,
         build=build if build is not None else FakeBuild(log, answers=False),
     )
     loop._lesson.scripts = dict(SCRIPTS if scripts is None else scripts)
@@ -8352,7 +8522,7 @@ async def test_a_scene_scripted_before_the_builder_reaches_it_is_still_built() -
     await asyncio.wait_for(running, HANG_GUARD_S)
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert pushed(log) == ["ratio", "clip"] and "ratio" in loop._lesson.built
+    assert pushed(log)[:2] == ["ratio", "clip"] and "ratio" in loop._lesson.built
     assert len(builds(build, "clip")) == 1
     ratio_script = call_at(log, "script", "\nThis scene: The ratio\n")
     assert ratio_script < log.index(("build", "ratio"))

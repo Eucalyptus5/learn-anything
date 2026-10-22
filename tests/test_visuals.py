@@ -661,11 +661,12 @@ def without(body: dict[str, object], key: str) -> dict[str, object]:
     return {k: v for k, v in body.items() if k != key}
 
 
-def test_a_scene_status_is_one_of_five_words() -> None:
+def test_a_scene_status_is_one_of_four_words() -> None:
     row = SceneStatus(id="scene-1", title="Clipped objective", status="building")
     assert row.model_dump() == {"id": "scene-1", "title": "Clipped objective", "status": "building"}
     for body in (
         {"id": "scene-1", "title": "t", "status": "drawing"},
+        {"id": "scene-1", "title": "t", "status": "failed"},
         {"id": "Scene-1", "title": "t", "status": "planned"},
         {"id": "scene-1", "title": "t" * 81, "status": "planned"},
         {"id": "scene-1", "title": "t", "status": "planned", "at": 1},

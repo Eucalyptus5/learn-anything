@@ -1,4 +1,5 @@
 import asyncio
+import itertools
 import json
 import logging
 import time
@@ -119,6 +120,8 @@ SCENE_REASONS = (
     ("scene: error: spent the", "budget"),
     ("scene: error: timed out", "timeout"),
 )
+RETRY_FIRST_S = 2.0
+RETRY_CAP_S = 60.0
 DRAFT_POSITION = "write no file path, symbol or line number; the scene is concept content only"
 
 
@@ -1149,25 +1152,20 @@ class TurnLoop:
         self, turn_id: str, scene_id: str, n: int, queue: asyncio.Queue[Item | None]
     ) -> bool:
         bound = self._cfg.opening_hold_s if n == 1 else self._cfg.scene_hold_s
-        if bound == 0 or self._settled_scene(scene_id):
+        if bound == 0 or scene_id in self._lesson.built:
             return False
         await queue.put(Flush())
         start = self._clock()
         try:
             async with asyncio.timeout(bound):
-                while not self._settled_scene(scene_id):
+                while scene_id not in self._lesson.built:
                     if self._builder is None or self._builder.done():
                         break
                     await self._build_waits.wait()
         except TimeoutError:
             outcome = "bound"
         else:
-            if scene_id in self._lesson.built:
-                outcome = "built"
-            elif scene_id in self._lesson.failed:
-                outcome = "failed"
-            else:
-                outcome = "closed"
+            outcome = "built" if scene_id in self._lesson.built else "closed"
         logger.info(
             "speech.held turn_id=%s scene_id=%s ms=%d outcome=%s",
             turn_id,
@@ -1176,9 +1174,6 @@ class TurnLoop:
             outcome,
         )
         return outcome == "closed"
-
-    def _settled_scene(self, scene_id: str) -> bool:
-        return scene_id in self._lesson.built or scene_id in self._lesson.failed
 
     async def _live(
         self,
@@ -1332,15 +1327,7 @@ class TurnLoop:
                     await self._planner_or_change(planner)
                     continue
             waiting = None
-            # The error returns as a value, so only its type is logged; a cancel still propagates.
-            (error,) = await asyncio.gather(self._build(scene), return_exceptions=True)
-            if isinstance(error, BaseException):
-                self._lesson.failed.add(scene.id)
-                logger.error(
-                    "scene.task_failed scene_id=%s error=%s", scene.id, type(error).__name__
-                )
-                self._release_build_waits()
-                self._publish()
+            await self._build(scene)
 
     async def _planner_or_change(self, planner: asyncio.Task[None]) -> None:
         def ended(_: asyncio.Task[None]) -> None:
@@ -1357,20 +1344,29 @@ class TurnLoop:
         self._lesson.committed.add(scene.id)
         self._publish()
         error = ""
-        reason = ""
-        for attempt in (1, 2):
+        backoff = RETRY_FIRST_S
+        for attempt in itertools.count(1):
             logger.info("scene.build scene_id=%s attempt=%d", scene.id, attempt)
-            failure = await self._attempt(scene, error)
+            # An unexpected error comes back as the value; a cancel still propagates.
+            (failure,) = await asyncio.gather(self._attempt(scene, error), return_exceptions=True)
+            if isinstance(failure, BaseException):
+                logger.warning(
+                    "scene.attempt_failed scene_id=%s attempt=%d reason=raised error=%s",
+                    scene.id,
+                    attempt,
+                    type(failure).__name__,
+                )
+                await self._pace(backoff)
+                backoff = min(backoff * 2, RETRY_CAP_S)
+                continue
             if failure is None:
                 self._publish()
                 return
             reason, error = failure
-            if self._lesson.being_taught(scene.id):
-                break
-        self._lesson.failed.add(scene.id)
-        logger.info("scene.failed scene_id=%s attempt=%d reason=%s", scene.id, attempt, reason)
-        self._release_build_waits()
-        self._publish()
+            backoff = RETRY_FIRST_S
+            logger.info(
+                "scene.attempt_failed scene_id=%s attempt=%d reason=%s", scene.id, attempt, reason
+            )
 
     async def _attempt(self, scene: Scene, error: str) -> tuple[str, str] | None:
         plan = self._lesson.plan
