@@ -8,8 +8,10 @@ import pytest
 from tests.test_lesson import TEACH, plan
 from tests.test_session import FakeReasoning, visual_call
 from tutor.lesson import LessonPlan
+from tutor.motion.catalogue import CATALOGUE
 from tutor.planner import (
     EMPTY_REPLY,
+    NAMES_REFUSED,
     NO_TOOL_CALL,
     PLAN_TOOL,
     PLAN_TOOLS,
@@ -17,8 +19,11 @@ from tutor.planner import (
     POSITION_REFUSED,
     RERUN,
     TEACH_MISSING,
+    named_paths,
     plan_prompt,
+    planner_pieces,
     run_planner,
+    unknown_names,
 )
 from tutor.prompt import Message
 from tutor.reasoning import TurnChunk
@@ -88,7 +93,8 @@ def test_the_connect_prompt_carries_the_form_and_no_history() -> None:
     assert prompt.system == PLANNER_PROMPT
     assert prompt.history == [] and prompt.tool_context == [] and prompt.tool_exchange == []
     assert prompt.user_text == f"Subject: PPO\nStarting from: {STARTING}"
-    assert prompt.system.isascii() and "phase" not in prompt.system.lower()
+    assert prompt.system.isascii()
+    assert "phase" not in prompt.system.lower().replace("needs: a phase-portrait block", "")
     assert "A label is at most five words." in prompt.system
     for word in ("profile", "three to five", "ask", "misconception", "numbers", "file path"):
         assert word in prompt.system, word
@@ -149,6 +155,98 @@ def test_rerun_prompt_names_what_protects_a_scene() -> None:
     ):
         assert cause in flat, cause
     assert "voice reply" not in flat and "exposed" not in flat
+
+
+PIECES_RULE = (
+    "The builder draws only the pieces listed under Pieces at the end, and nothing else. A show "
+    "line that adds a piece names it by its name in that list, written as listed, such as "
+    "number_line or curve_descent, and gives its numbers, as in stocks_and_flows: the tank starts "
+    "at 84 of 120; inflow 9, outflow 6. A show line holds no code, no place on the board and no "
+    "region; the builder lays the pieces out. A pattern is several pieces that arrive and move "
+    "together; name one where the scene is what its line describes. Prefer plain pieces: axes, "
+    "plot, point, vector, bars, box, label and math. A show line names a piece the list lacks in "
+    "one way only: when nothing in the list suits a step, its show line begins needs:, names the "
+    "missing piece, then says the picture in plain words, as in needs: a phase-portrait block; "
+    "paths spiralling in to one point."
+)
+
+
+def offered(lines: list[str]) -> list[str]:
+    return [line for line in lines if line.startswith(("block ", "pattern "))]
+
+
+def test_the_planner_is_shown_blocks_and_patterns_only() -> None:
+    pieces = planner_pieces(CATALOGUE)
+    assert PLANNER_PROMPT.endswith("\n\nPieces:\n" + pieces)
+    lines = pieces.split("\n")
+    assert all(line.startswith(("family ", "block ", "pattern ")) for line in lines)
+    assert offered(CATALOGUE.index_lines()) and set(offered(CATALOGUE.index_lines())) <= set(lines)
+    names = {re.split(r"[ :]", line)[1] for line in lines}
+    assert "code" not in names and "custom" not in names
+
+
+def test_the_pieces_follow_the_catalogue() -> None:
+    drafts = CATALOGUE.with_drafts()
+    lines = drafts.index_text().split("\n")
+    assert any(line.startswith("motion ") for line in lines)
+    expected = "\n".join(line for line in lines if not line.startswith("motion "))
+    assert planner_pieces(drafts) == expected
+
+
+def test_the_rule_replaces_the_plain_pieces_line() -> None:
+    flat = " ".join(PLANNER_PROMPT.split())
+    assert PIECES_RULE in flat
+    assert "stamp" not in flat and "Draw with plain pieces first" not in flat
+
+
+def test_piece_names_are_not_source_positions() -> None:
+    names = [re.split(r"[ :]", line)[1] for line in offered(CATALOGUE.index_lines())]
+    assert named_paths([" ".join(names)]) == 0
+
+
+def stepped(show: str) -> dict[str, object]:
+    body = plan()
+    body["scenes"][0]["steps"][0] = {"teach": TEACH, "show": show, "ask": ""}
+    return body
+
+
+async def test_a_show_line_naming_an_unlisted_piece_is_refused_without_its_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    unlisted = stepped("Add spring_mass on a beam")
+    listed = stepped("Add number_line from 0 to 10")
+    log: list[tuple[str, object]] = []
+    refusing = FakeReasoning(log, [], asyncio.Event(), plans=[[call(json.dumps(unlisted))]])
+    keeping = FakeReasoning(log, [], asyncio.Event(), plans=[[call(json.dumps(listed))]])
+    prompt = plan_prompt("springs", "", False, None, [], [])
+    with caplog.at_level(logging.INFO, logger="tutor.planner"):
+        refused = await run_planner(refusing, prompt, 8000, "high")
+        kept = await run_planner(keeping, prompt, 8000, "high")
+
+    assert refused == NAMES_REFUSED + "spring_mass"
+    assert kept == LessonPlan.model_validate(listed)
+    assert "planner.names count=1" in caplog.messages
+    assert not any("spring" in m or "beam" in m for m in caplog.messages)
+
+
+def test_unknown_names_are_show_line_names_before_the_mark_in_first_seen_order() -> None:
+    body = stepped("Add axes and wave_tank; needs: a spring_mass block")
+    body["scenes"][0]["show"] = "A wave_tank beside a number_line, then a ripple_dish"
+    body["scenes"][0]["title"] = "The heat_sink"
+    body["scenes"][0]["steps"][1] = {"teach": "The heat_sink warms.", "show": "Axes", "ask": ""}
+    body["scenes"][1]["steps"][0] = {"teach": TEACH, "show": "Axes", "ask": "The heat_sink?"}
+    shown = "block number_line (number): a line"
+
+    assert unknown_names(LessonPlan.model_validate(body), shown) == ["wave_tank", "ripple_dish"]
+
+
+async def test_a_needs_mark_passes_the_name_check() -> None:
+    marked = stepped("needs: a spring_mass block; a mass bobbing on a spring")
+    log: list[tuple[str, object]] = []
+    reasoning = FakeReasoning(log, [], asyncio.Event(), plans=[[call(json.dumps(marked))]])
+    prompt = plan_prompt("springs", "", False, None, [], [])
+
+    assert await run_planner(reasoning, prompt, 8000, "high") == LessonPlan.model_validate(marked)
 
 
 async def test_a_tool_call_becomes_a_plan_and_is_logged_without_its_text(

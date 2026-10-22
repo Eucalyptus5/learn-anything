@@ -1,12 +1,14 @@
 import asyncio
 import json
 import logging
+import re
 import time
 from collections.abc import Iterable, Sequence
 
 from pydantic import ValidationError
 
 from tutor.lesson import LessonPlan
+from tutor.motion.catalogue import CATALOGUE, Catalogue
 from tutor.prompt import Message, TurnPrompt
 from tutor.reasoning import ReasoningClient
 from tutor.tools.citations import extract_positions
@@ -18,8 +20,19 @@ NO_TOOL_CALL = "planner: error: no tool call"
 EMPTY_REPLY = "planner: error: empty reply"
 POSITION_REFUSED = "planner: error: the plan names a source position"
 TEACH_MISSING = "planner: error: a step has no teach line"
+NAMES_REFUSED = "planner: error: a show line names pieces the list lacks: "
+NEEDS = "needs:"
+TOKEN = re.compile(r"(?<![A-Za-z0-9_])[a-z][a-z0-9_]*(?![A-Za-z0-9_])")
 
-PLANNER_PROMPT = """
+
+def planner_pieces(catalogue: Catalogue) -> str:
+    lines = catalogue.index_text().split("\n")
+    return "\n".join(line for line in lines if not line.startswith("motion "))
+
+
+PIECES = planner_pieces(CATALOGUE)
+PLANNER_PROMPT = (
+    """
 You plan a spoken lesson on one subject for one learner. A tutor teaches it aloud, scene by
 scene, and one picture per scene is drawn from your words alone. You produce exactly one call
 to write_plan and no prose.
@@ -40,8 +53,16 @@ where an earlier number matters, repeat the number. Never put a scene number on 
 
 Text on the canvas is short labels, numbers and equations. A label is at most five words.
 Explaining is the voice's job and goes in teach, so no caption, note or bubble holds a sentence.
-Draw with plain pieces first: axes, curves, points, bars, arrows, boxes, short labels and
-equations. Use an object such as a dial or a stamp only when the idea needs it.
+The builder draws only the pieces listed under Pieces at the end, and nothing else. A show
+line that adds a piece names it by its name in that list, written as listed, such as
+number_line or curve_descent, and gives its numbers, as in stocks_and_flows: the tank starts
+at 84 of 120; inflow 9, outflow 6. A show line holds no code, no place on the board and no
+region; the builder lays the pieces out. A pattern is several pieces that arrive and move
+together; name one where the scene is what its line describes. Prefer plain pieces: axes,
+plot, point, vector, bars, box, label and math. A show line names a piece the list lacks in one
+way only: when nothing in the list suits a step, its show line begins needs:, names the
+missing piece, then says the picture in plain words, as in needs: a phase-portrait block;
+paths spiralling in to one point.
 
 The tutor asks a step's question, waits for the answer, then shows that step. Put a question
 in ask only where predicting or explaining helps the learner, never one per scene by habit.
@@ -63,6 +84,9 @@ searching while it teaches, and the pictures show only the idea. Write a library
 runtime's name without a file extension (Node, not Node.js). Scene ids are short, unique,
 lowercase: letters, digits and hyphens.
 """.strip()
+    + "\n\nPieces:\n"
+    + PIECES
+)
 
 RERUN = """
 
@@ -98,6 +122,17 @@ def _named_paths(plan: LessonPlan) -> int:
         texts += [scene.title, scene.show]
         texts += [text for step in scene.steps for text in (step.teach, step.show, step.ask)]
     return named_paths(texts)
+
+
+def unknown_names(plan: LessonPlan, shown: str) -> list[str]:
+    known = frozenset(TOKEN.findall(shown))
+    unknown: list[str] = []
+    for scene in plan.scenes:
+        for show in [scene.show, *(step.show for step in scene.steps)]:
+            for name in TOKEN.findall(show.split(NEEDS, 1)[0]):
+                if "_" in name and name not in known and name not in unknown:
+                    unknown.append(name)
+    return unknown
 
 
 PLAN_TOOLS: list[dict[str, object]] = [
@@ -199,6 +234,10 @@ async def run_planner(
     if named:
         logger.warning("planner.positions count=%d", named)
         return POSITION_REFUSED
+    unknown = unknown_names(plan, PIECES)
+    if unknown:
+        logger.warning("planner.names count=%d", len(unknown))
+        return NAMES_REFUSED + ", ".join(unknown)
     logger.info(
         "planner.call ms=%d finish=%s scenes=%d steps=%d",
         int((time.perf_counter() - start) * 1000),
