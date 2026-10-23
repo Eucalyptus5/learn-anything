@@ -174,6 +174,7 @@ class LessonState:
         self.scripts: dict[str, list[ScriptChunk]] = {}
         self.scripting: set[str] = set()
         self.asked: set[tuple[str, int]] = set()
+        self.reasked: tuple[tuple[str, int], int] | None = None
         self._cue_id = 0
         self._stale: set[int] = set()
 
@@ -210,14 +211,27 @@ class LessonState:
     def next_scene(self) -> Scene | None:
         return self.scene_at(max(self.position().scene, 1) + 1)
 
-    def pending(self) -> int | None:
+    def asking(self) -> tuple[str, int] | None:
         at = self.position()
         scene = self.scene_at(at.scene)
         if scene is None or at.step >= len(scene.steps):
             scene, at = self.scene_at(at.scene + 1), Cursor(scene=at.scene + 1)
         if scene is None or not scene.steps[at.step].ask:
             return None
-        return at.step + 1 if (scene.id, at.step + 1) in self.asked else None
+        key = (scene.id, at.step + 1)
+        return key if key in self.asked else None
+
+    def pending(self) -> int | None:
+        key = self.asking()
+        return None if key is None else key[1]
+
+    def reask(self, key: tuple[str, int]) -> int:
+        held = self.reasked[1] if self.reasked is not None and self.reasked[0] == key else 0
+        self.reasked = (key, held + 1)
+        return held
+
+    def answered(self) -> None:
+        self.reasked = None
 
     def done(self) -> bool:
         if self.plan is None:

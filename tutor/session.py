@@ -44,8 +44,10 @@ from tutor.prompt import (
 )
 from tutor.reasoning import ReasoningClient, TurnChunk
 from tutor.reply import (
+    ANSWERS,
     BRIDGED,
     LIVE_PROMPT,
+    REASKS,
     RELAXED,
     STRIP,
     Question,
@@ -1157,10 +1159,13 @@ class TurnLoop:
 
     async def _split(self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]) -> None:
         try:
-            at, pending = self._lesson.position(), self._lesson.pending()
+            at, asking = self._lesson.position(), self._lesson.asking()
+            pending = None if asking is None else asking[1]
             move, said = "open", False
             if user_text != OPENING_TEXT:
-                move, said = await self._live(turn_id, user_text, at, pending, queue)
+                move, said = await self._live(turn_id, user_text, at, asking, queue)
+            if move == "tell_me" or (move in ANSWERS and pending is not None):
+                self._lesson.answered()
             queued = 0
             redirected = False
             while True:
@@ -1257,9 +1262,10 @@ class TurnLoop:
         turn_id: str,
         user_text: str,
         at: Cursor,
-        pending: int | None,
+        asking: tuple[str, int] | None,
         queue: asyncio.Queue[Item | None],
     ) -> tuple[str, bool]:
+        pending = None if asking is None else asking[1]
         scene = self._lesson.current()
         if at.scene >= 1 and at.step == len(scene.steps) and pending is not None:
             scene = self._lesson.next_scene()
@@ -1319,6 +1325,11 @@ class TurnLoop:
                     await speak(False)
             if status == "wait":
                 decide(True)
+            if label == "go_on" and asking is not None and self._lesson.reask(asking) >= REASKS:
+                logger.info(
+                    "reply.reveal_after_reasks turn_id=%s scene_id=%s n=%d", turn_id, *asking
+                )
+                label = "tell_me"
             if label in BRIDGED:
                 bridge, self._rights = bridge_for(label, pending, self._rights)
                 if bridge:

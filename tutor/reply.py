@@ -28,6 +28,7 @@ STRIP = re.compile(
 RIGHT_BRIDGES = ("Yes, that's right.", "Exactly right.", "Right, well done.")
 TELL_ME_BRIDGE = "Sure, here it is."
 RECENT = 6
+REASKS = 2
 
 LIVE_PROMPT = """
 You are the live voice of a spoken lesson, taught aloud to one learner beside a picture. The

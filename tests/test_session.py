@@ -8525,6 +8525,80 @@ async def test_tell_me_speaks_its_bridge_and_the_rest_of_the_scene() -> None:
     ]
 
 
+async def test_three_go_ons_at_a_question_move_the_lesson_on(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    labels = [spoken_chunks(["go_on"]) for _ in range(3)]
+    reasoning = FakeReasoning(log, [], speaker.received, turns=labels, plans=[planned_call(LESSON)])
+    gates = [asyncio.Event() for _ in labels]
+    stop = asyncio.Event()
+    source = ScriptedSource(
+        [item for gate in gates for item in (gate, EndOfTurn(text="go on"))] + [stop]
+    )
+    loop = split_loop(log, source, speaker, reasoning, page)
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await opening_done(page)
+        marks = []
+        for n, gate in enumerate(gates, start=2):
+            marks.append(len(log))
+            await turn_after(source, gate, f"turn-{n}")
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    asked = said("ratio", 2, True)
+    told = ["Sure, here it is.", *said("ratio", 2), *said("ratio", 3)]
+    assert speaker.utterances[1:] == [asked, asked, told]
+    assert cued(log[marks[2] :], speaker) == [
+        (step_cue(2), said("ratio", 2)[0]),
+        (step_cue(3), said("ratio", 3)[0]),
+    ]
+    reveals = [m for m in session_messages(caplog) if m.startswith("reply.reveal_after_reasks")]
+    assert reveals == ["reply.reveal_after_reasks turn_id=turn-4 scene_id=ratio n=2"]
+
+
+async def test_an_answered_question_asked_again_after_a_rewind_starts_its_count_over(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, fires=True)
+    labels = [spoken_chunks([label]) for label in ("go_on", "go_on", "answered_right", "go_on")]
+    reasoning = FakeReasoning(log, [], speaker.received, turns=labels, plans=[planned_call(LESSON)])
+    gates = [asyncio.Event() for _ in labels]
+    stop = asyncio.Event()
+    source = ScriptedSource(
+        [item for gate in gates for item in (gate, EndOfTurn(text="go on"))] + [stop]
+    )
+    loop = split_loop(log, source, speaker, reasoning, page)
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await opening_done(page)
+        for n, gate in enumerate(gates[:3], start=2):
+            await turn_after(source, gate, f"turn-{n}")
+        page.scene_id, page.step = "ratio", 1
+        with line_seen("lesson.synced ") as synced:
+            page.reply({**RESTORE, "revision": page.revision})
+            await asyncio.wait_for(synced.wait(), HANG_GUARD_S)
+        await turn_after(source, gates[3], "turn-5")
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    asked = said("ratio", 2, True)
+    assert speaker.utterances[1:3] == [asked, asked]
+    assert said("ratio", 2)[0] in speaker.utterances[3]
+    assert speaker.utterances[4] == asked
+    reveals = [m for m in session_messages(caplog) if m.startswith("reply.reveal_after_reasks")]
+    assert reveals == []
+
+
 async def test_an_unlabelled_reply_is_spoken_whole_without_label_words(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
