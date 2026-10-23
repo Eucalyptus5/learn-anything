@@ -279,6 +279,7 @@ class TurnLoop:
         self._staging: dict[str, tuple[asyncio.Queue[Clause | None], asyncio.Event]] = {}
         self._due: dict[str, dict[int, list[Marker | Question]]] = {}
         self._played: dict[str, Played] = {}
+        self._barriers: dict[str, int] = {}
         self._speculations: dict[str, Speculation] = {}
         self._results: dict[str, list[SearchResult]] = {}
         self._chunk_id = 0
@@ -347,7 +348,10 @@ class TurnLoop:
         )
         if ack.outcome == "failed":
             self._resync("failed")
-        if ack.outcome != "fired" or self._lesson.sent[:1] == [head]:
+        if ack.outcome != "fired":
+            self._release_waits()
+            return
+        if self._lesson.sent[:1] == [head]:
             return
         if isinstance(head.tag, SceneCue):
             logger.info(
@@ -367,6 +371,7 @@ class TurnLoop:
         self._pending_barrier = None
         self._lesson.synced(message)
         self._wake()
+        self._release_waits()
         self._settled.set()
         if self._sync_wait is not None:
             self._sync_wait.cancel()
@@ -387,6 +392,7 @@ class TurnLoop:
             return
         self._lesson.retain(message)
         self._wake()
+        self._release_waits()
         self._resync("restore")
 
     async def run(self) -> None:
@@ -533,6 +539,13 @@ class TurnLoop:
         self._build_waits.set()
         self._build_waits.clear()
 
+    def _release_waits(self) -> None:
+        self._release_build_waits()
+        self._release_script_waits()
+
+    def _behind(self, n: int) -> bool:
+        return self._lesson.position().scene < n - 1
+
     def _publish(self) -> None:
         scenes, current = self._lesson.statuses()
         self._keep(
@@ -651,6 +664,7 @@ class TurnLoop:
             return
         self._pending_barrier = None
         self._lesson.forget()
+        self._release_waits()
         self._settled.set()
         logger.warning("lesson.sync_timeout epoch=%d barrier=%d", self._epoch, barrier)
 
@@ -746,7 +760,7 @@ class TurnLoop:
     ) -> TurnState:
         return TurnState(state=state, interrupted=interrupted)
 
-    def _caption(self, turn_id: str, barrier: int) -> OnPlay:
+    def _caption(self, turn_id: str) -> OnPlay:
         async def on_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
             await self._visuals.push(Caption(turn_id=turn_id, text=chunk.text, lead_ms=lead_ms))
             played = Played(chunk, lead_ms, audio_ms, self._clock())
@@ -754,7 +768,6 @@ class TurnLoop:
             markers = self._due.get(turn_id, {}).pop(chunk.id, [])
             await self._send_cues(
                 turn_id,
-                barrier,
                 markers,
                 chunk.id,
                 lead_ms,
@@ -767,7 +780,6 @@ class TurnLoop:
     async def _trailing(
         self,
         turn_id: str,
-        barrier: int,
         markers: list[Marker | Question],
         silence: Silence | None,
     ) -> None:
@@ -785,7 +797,6 @@ class TurnLoop:
             return
         await self._send_cues(
             turn_id,
-            barrier,
             markers,
             played.chunk.id,
             remaining,
@@ -797,13 +808,11 @@ class TurnLoop:
         if remaining_ms:
             await self._pace(remaining_ms / 1000)
         silence.fell.set()
-        self._release_build_waits()
-        self._release_script_waits()
+        self._release_waits()
 
     async def _send_cues(
         self,
         turn_id: str,
-        barrier: int,
         markers: list[Marker | Question],
         chunk_id: int,
         lead_ms: int,
@@ -811,7 +820,7 @@ class TurnLoop:
         heard_at: float,
     ) -> None:
         for at, marker in enumerate(markers):
-            if barrier != self._barrier:
+            if self._barriers.get(turn_id) != self._barrier:
                 logger.info(
                     "tag.discarded turn_id=%s count=%d reason=barrier", turn_id, len(markers) - at
                 )
@@ -831,7 +840,7 @@ class TurnLoop:
             await self._visuals.push(
                 LessonCue(
                     epoch=self._epoch,
-                    barrier=barrier,
+                    barrier=self._barrier,
                     cue_id=entry.cue_id,
                     chunk_id=chunk_id,
                     scene_id=entry.scene_id,
@@ -868,6 +877,9 @@ class TurnLoop:
             marker.n,
             lead_ms + round(grace * 1000),
         )
+        # Only a parked voice is synced: mid-speech it drops cues up to the next scene opening.
+        if self._holds and self._pending_barrier is None:
+            self._sync("unacked")
 
     async def _turn(self, turn_id: str, user_text: str) -> None:
         start = self._clock()
@@ -877,7 +889,7 @@ class TurnLoop:
         await self._plan_ready.wait()
         await self._settled.wait()
         opens = not self._lesson.opened
-        barrier = self._barrier
+        self._barriers[turn_id] = self._barrier
         split = self._splitting()
         grounded = await self._claim(turn_id, user_text)
         self._visuals.set_grounding(self._registry, turn_id)
@@ -894,9 +906,7 @@ class TurnLoop:
                 # A cancelled turn must not cancel the future the speculation is about to
                 # resolve, or set_result() raises inside the speculation.
                 _, feed = await asyncio.shield(grounded)
-            await self._speaker.speak(
-                self._utterance(turn_id, feed, barrier), self._caption(turn_id, barrier)
-            )
+            await self._speaker.speak(self._utterance(turn_id, feed), self._caption(turn_id))
             await self._await_drain(turn_id)
         except asyncio.CancelledError:
             # The drain has to stop before the id is cleared, or a late record() finds no turn.
@@ -938,6 +948,7 @@ class TurnLoop:
         self._staging.pop(turn_id, None)
         self._due.pop(turn_id, None)
         self._played.pop(turn_id, None)
+        self._barriers.pop(turn_id, None)
         self._results.pop(turn_id, None)
         await self._stop(self._pumps, turn_id)
         await self._stop(self._stagers, turn_id)
@@ -952,7 +963,7 @@ class TurnLoop:
         await asyncio.gather(task, return_exceptions=True)
 
     async def _utterance(
-        self, turn_id: str, feed: asyncio.Queue[Item | None] | Fill, barrier: int
+        self, turn_id: str, feed: asyncio.Queue[Item | None] | Fill
     ) -> AsyncIterator[Chunk]:
         if isinstance(feed, asyncio.Queue):
             queue = feed
@@ -973,7 +984,7 @@ class TurnLoop:
             if clause is None:
                 return
             if not clause.text:
-                await self._trailing(turn_id, barrier, clause.markers, clause.silence)
+                await self._trailing(turn_id, clause.markers, clause.silence)
                 continue
             if first:
                 await self._visuals.push(self._state("speaking"))
@@ -1151,16 +1162,18 @@ class TurnLoop:
             if user_text != OPENING_TEXT:
                 move, said = await self._live(turn_id, user_text, at, pending, queue)
             queued = 0
-            closed = False
+            redirected = False
             while True:
                 plan = self._lesson.plan
                 pieces, missing = direct(plan, self._lesson.scripts, move, at, pending)
+                stopped: int | None = None
                 for piece in pieces[queued:]:
                     if piece.cue is not None:
                         if piece.cue.kind == "scene":
                             scene_id = plan.scenes[piece.cue.n - 1].id
-                            closed = await self._hold(turn_id, scene_id, queue)
-                            if closed:
+                            held = await self._hold(turn_id, scene_id, piece.cue.n, queue)
+                            if held or await self._left_behind(turn_id, piece.cue.n):
+                                stopped = piece.cue.n
                                 break
                         await queue.put(piece.cue)
                     await queue.put(" " + piece.text if said else piece.text)
@@ -1168,13 +1181,24 @@ class TurnLoop:
                     if piece.question is not None:
                         await queue.put(piece.question)
                 queued = len(pieces)
-                if closed or missing is None:
+                if stopped is None and missing is not None:
+                    scene_id = plan.scenes[missing.n - 1].id
+                    await queue.put(Flush())
+                    logger.info("script.waiting turn_id=%s scene_id=%s", turn_id, scene_id)
+                    script = await self._script_for(missing.n, queue)
+                    if script is not None and not await self._left_behind(turn_id, missing.n):
+                        continue
+                    stopped = missing.n
+                if stopped is None or redirected or not self._behind(stopped):
                     break
-                scene_id = plan.scenes[missing.n - 1].id
-                await queue.put(Flush())
-                logger.info("script.waiting turn_id=%s scene_id=%s", turn_id, scene_id)
-                if await self._script_for(missing.n, queue) is None:
-                    break
+                # A sync the page still owes would move the position this re-direct starts from.
+                await self._settled.wait()
+                redirected = True
+                at, pending, queued = self._lesson.position(), self._lesson.pending(), 0
+                self._barriers[turn_id] = self._barrier
+                logger.info(
+                    "speech.redirected turn_id=%s scene=%d step=%d", turn_id, at.scene, at.step
+                )
         except BaseException:
             if queue.full():
                 queue.get_nowait()
@@ -1182,17 +1206,32 @@ class TurnLoop:
             raise
         await queue.put(None)
 
-    async def _hold(self, turn_id: str, scene_id: str, queue: asyncio.Queue[Item | None]) -> bool:
+    async def _left_behind(self, turn_id: str, n: int) -> bool:
+        if self._barriers[turn_id] == self._barrier:
+            return False
+        await self._settled.wait()
+        if self._behind(n):
+            return True
+        self._barriers[turn_id] = self._barrier
+        return False
+
+    async def _hold(
+        self, turn_id: str, scene_id: str, n: int, queue: asyncio.Queue[Item | None]
+    ) -> bool:
         if scene_id in self._lesson.built:
             return False
         silence = Silence(asyncio.Event())
         await queue.put(silence)
         start = self._clock()
+        behind = False
         builder = self._builder
         if builder is not None and not builder.done():
             shown = False
             try:
                 while scene_id not in self._lesson.built and not builder.done():
+                    if silence.fell.is_set() and self._behind(n):
+                        behind = True
+                        break
                     if silence.fell.is_set() and not shown:
                         shown = True
                         self._holds += 1
@@ -1202,7 +1241,8 @@ class TurnLoop:
                 if shown:
                     self._holds -= 1
                     self._publish()
-        outcome = "built" if scene_id in self._lesson.built else "closed"
+        built = scene_id in self._lesson.built
+        outcome = "behind" if behind else "built" if built else "closed"
         logger.info(
             "speech.held turn_id=%s scene_id=%s ms=%d outcome=%s",
             turn_id,
@@ -1210,7 +1250,7 @@ class TurnLoop:
             _elapsed_ms(start, self._clock()),
             outcome,
         )
-        return outcome == "closed"
+        return outcome != "built"
 
     async def _live(
         self,
@@ -1313,6 +1353,8 @@ class TurnLoop:
                     silence = Silence(asyncio.Event())
                     await queue.put(silence)
                     continue
+                if silence.fell.is_set() and self._behind(n):
+                    return None
                 if silence.fell.is_set() and not shown:
                     shown = True
                     self._holds += 1

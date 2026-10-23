@@ -4221,6 +4221,7 @@ class FakePage(LoggingTransport):
         self.last_cue = 0
         self.syncs_seen: list[dict[str, object]] = []
         self.arrived: dict[str, asyncio.Event] = {}
+        self.drops = 0
 
     def send_json_nowait(self, payload: dict[str, object]) -> bool:
         self._log.append(("send_json", payload))
@@ -4251,7 +4252,10 @@ class FakePage(LoggingTransport):
         kind = str(payload["type"])
         if kind == "lesson.cue":
             self.held[int(payload["cue_id"])] = payload
-            if self.fires:
+            if self.drops:
+                self.drops -= 1
+                asyncio.get_running_loop().call_soon(self.drop, int(payload["cue_id"]))
+            elif self.fires:
                 asyncio.get_running_loop().call_soon(self.fire, int(payload["cue_id"]))
         elif kind == "lesson.sync":
             self.syncs_seen.append(payload)
@@ -4259,7 +4263,7 @@ class FakePage(LoggingTransport):
                 asyncio.get_running_loop().call_soon(self.answer_sync)
         self.arrival(kind).set()
 
-    def fire(self, cue_id: int) -> None:
+    def fire(self, cue_id: int, acked: bool = True) -> None:
         cue = self.held.pop(cue_id)
         tag = typing.cast(dict[str, object], cue["tag"])
         if tag["kind"] == "scene":
@@ -4268,10 +4272,14 @@ class FakePage(LoggingTransport):
             self.step = int(typing.cast(int, tag["n"]))
         self.revision += 1
         self.last_cue = cue_id
-        self._ack(cue, "fired", None)
+        if acked:
+            self._ack(cue, "fired", None)
 
     def fail(self, cue_id: int, reason: str) -> None:
         self._ack(self.held.pop(cue_id), "failed", reason)
+
+    def drop(self, cue_id: int) -> None:
+        self._ack(self.held.pop(cue_id), "dropped", "runtime")
 
     def reply(self, message: dict[str, object]) -> None:
         for handler in self.handlers:
@@ -7090,7 +7098,7 @@ async def test_a_hold_with_no_builder_publishes_no_wait() -> None:
     await asyncio.wait_for(running, HANG_GUARD_S)
     await asyncio.wait_for(asyncio.gather(*loop._background), HANG_GUARD_S)
     before = len(sent(log, "lesson.state"))
-    closed = await loop._hold("turn-2", "clip", asyncio.Queue())
+    closed = await loop._hold("turn-2", "clip", 2, asyncio.Queue())
     await asyncio.wait_for(asyncio.gather(*loop._background), HANG_GUARD_S)
     states = sent(log, "lesson.state")[before:]
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
@@ -9393,3 +9401,516 @@ async def test_the_scripter_starts_in_every_planned_session_and_never_without_a_
     assert unplanned._scripter is None
     assert unplanned_reasoning.script_prompts == []
     assert unplanned_speaker.utterances == [SPOKEN_CLAUSES]
+
+
+CLIP_ASK = "What should the objective do with a ratio far above one?"
+CLIP_QUESTION = (
+    "Here is the ratio again, now as an axis. What should the objective do far above one?"
+)
+CLIP_OPENED = [*said("clip", 1), *said("clip", 2), *said("clip", 3)]
+EPOCHS_OPENED = [*said("epochs", 1), *said("epochs", 2), *said("epochs", 3)]
+CLIP_CUES = [
+    (scene_cue(2, "clip"), said("clip", 1)[0]),
+    (step_cue(2), said("clip", 2)[0]),
+    (step_cue(3), said("clip", 3)[0]),
+]
+EPOCHS_CUES = [
+    (scene_cue(3, "epochs"), said("epochs", 1)[0]),
+    (step_cue(2), said("epochs", 2)[0]),
+    (step_cue(3), said("epochs", 3)[0]),
+]
+
+
+def answering_into_clip(
+    log: list[tuple[str, object]],
+    page: FakePage,
+    epochs: asyncio.Event,
+    speaker: FakeSpeaker | None = None,
+    pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    grace_s: float = 0,
+    build: FakeBuild | None = None,
+) -> tuple[TurnLoop, ScriptedSource, FakeSpeaker, list[asyncio.Event], asyncio.Event]:
+    plan, scripts = ask_on("clip", 1, CLIP_ASK, CLIP_QUESTION)
+    speaker = speaker if speaker is not None else FakeSpeaker(log)
+    reasoning = FakeReasoning(
+        log,
+        [],
+        speaker.received,
+        turns=[spoken_chunks(["answered_right"]), spoken_chunks(["answered_right"])],
+        plans=[planned_call(plan)],
+        scripts=[script_call("epochs")],
+        script_gates=[epochs],
+    )
+    gates = [asyncio.Event(), asyncio.Event()]
+    stop = asyncio.Event()
+    source = ScriptedSource(
+        [gates[0], EndOfTurn(text="one"), gates[1], EndOfTurn(text="it goes flat"), stop]
+    )
+    drawn = {"ratio": scripts["ratio"], "clip": scripts["clip"]}
+    cfg = lesson_cfg().model_copy(update={"cue_ack_grace_s": grace_s})
+    return (
+        split_loop(
+            log, source, speaker, reasoning, page, scripts=drawn, cfg=cfg, build=build, pace=pace
+        ),
+        source,
+        speaker,
+        gates,
+        stop,
+    )
+
+
+async def asked_on_clip(page: FakePage, source: ScriptedSource, gate: asyncio.Event) -> None:
+    await opening_done(page)
+    await turn_after(source, gate, "turn-2")
+    await asyncio.wait_for(page.state_where(status_is("clip", "built")), HANG_GUARD_S)
+
+
+def picture_since(last: dict[str, object]) -> Callable[[dict[str, object]], bool]:
+    def match(payload: dict[str, object]) -> bool:
+        seq = typing.cast(int, payload["seq"])
+        return waits_on("picture")(payload) and seq > typing.cast(int, last["seq"])
+
+    return match
+
+
+async def parked_on_epochs(
+    log: list[tuple[str, object]],
+    page: FakePage,
+    source: ScriptedSource,
+    gates: list[asyncio.Event],
+) -> asyncio.Task[None]:
+    await asked_on_clip(page, source, gates[0])
+    page.fires = False
+    shown = picture_since(sent(log, "lesson.state")[-1])
+    with line_seen("script.waiting turn_id=turn-3 scene_id=epochs") as waiting:
+        await pull_past(source, gates[1])
+        await asyncio.wait_for(waiting.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(page.state_where(shown), HANG_GUARD_S)
+    return turn_task("turn-3")
+
+
+async def test_a_dropped_scene_cue_wakes_the_waiting_voice() -> None:
+    log: list[tuple[str, object]] = []
+    page = FakePage(log, fires=True)
+    loop, source, speaker, gates, stop = answering_into_clip(log, page, opened())
+
+    running = asyncio.create_task(loop.run())
+    turn = await parked_on_epochs(log, page, source, gates)
+    scene_two, _, _ = sorted(page.held)
+    page.fires = True
+    page.drop(scene_two)
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert not turn.cancelled() and turn.exception() is None
+    assert speaker.utterances[2][-len(EPOCHS_OPENED) :] == EPOCHS_OPENED
+    assert sent(log, "lesson.state")[-1]["wait"] is None and loop._holds == 0
+
+
+async def test_a_turn_out_of_step_cues_the_pages_scene_again() -> None:
+    log: list[tuple[str, object]] = []
+    page = FakePage(log, fires=True)
+    loop, source, speaker, gates, stop = answering_into_clip(log, page, opened())
+
+    running = asyncio.create_task(loop.run())
+    await asked_on_clip(page, source, gates[0])
+    page.drops = 1
+    mark = len(log)
+    await turn_after(source, gates[1], "turn-3")
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
+    assert cued(log[mark:], speaker) == [CLIP_CUES[0], *CLIP_CUES, *EPOCHS_CUES]
+    assert loop._lesson.acked == Cursor(scene=3, step=3)
+
+
+async def test_a_sync_behind_the_voice_starts_the_turn_from_the_page() -> None:
+    log: list[tuple[str, object]] = []
+    page = FakePage(log, fires=True)
+    epochs = asyncio.Event()
+    loop, source, speaker, gates, stop = answering_into_clip(log, page, epochs)
+
+    running = asyncio.create_task(loop.run())
+    turn = await parked_on_epochs(log, page, source, gates)
+    scene_two, step_two, _ = sorted(page.held)
+    page.fire(scene_two)
+    page.scene_id, page.step = "ratio", 3
+    page.fires = True
+    synced = len(log)
+    page.fail(step_two, "runtime")
+    await asyncio.wait_for(page.seen("lesson.cue", len(sent(log, "lesson.cue")) + 1), HANG_GUARD_S)
+    epochs.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    (sync,) = page.syncs_seen
+    after = sent(log[synced:], "lesson.cue")
+    assert after[0]["tag"] == scene_cue(2, "clip") and after[0]["barrier"] == sync["barrier"]
+    assert cued(log[synced:], speaker) == [*CLIP_CUES, *EPOCHS_CUES]
+    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
+    assert sent(log, "lesson.state")[-1]["wait"] is None and loop._holds == 0
+
+
+async def test_an_out_of_step_turn_redirects_at_most_once() -> None:
+    log: list[tuple[str, object]] = []
+    page = FakePage(log, fires=True)
+    loop, source, speaker, gates, stop = answering_into_clip(log, page, opened())
+
+    running = asyncio.create_task(loop.run())
+    await asked_on_clip(page, source, gates[0])
+    page.drops = 3
+    mark = len(log)
+    await turn_after(source, gates[1], "turn-3")
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert [cue["tag"] for cue in sent(log[mark:], "lesson.cue")] == [scene_cue(2, "clip")] * 2
+    assert page.drops == 1
+    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *CLIP_OPENED]
+    assert [state for state in sent(log[mark:], "lesson.state") if state["wait"]] == []
+    assert loop._holds == 0
+
+
+async def test_a_barge_in_after_a_shown_script_wait_clears_it() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    reasoning = FakeReasoning(
+        log,
+        [],
+        speaker.received,
+        plans=[planned_call(LESSON)],
+        scripts=[script_call("ratio")],
+        script_gates=[asyncio.Event()],
+    )
+    barge = asyncio.Event()
+    stop = asyncio.Event()
+    source = ScriptedSource([barge, SpeechStarted(), stop])
+    loop = split_loop(log, source, speaker, reasoning, page, scripts={})
+
+    running = asyncio.create_task(loop.run())
+    await asyncio.wait_for(page.state_where(waits_on("picture")), HANG_GUARD_S)
+    opening = turn_task("turn-1")
+    await pull_past(source, barge)
+    await asyncio.wait_for(asyncio.wait([opening]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert opening.cancelled() and speaker.chunks == []
+    assert sent(log, "lesson.state")[-1]["wait"] is None and loop._holds == 0
+
+
+class LongWaits:
+    def __init__(self) -> None:
+        self.held: list[tuple[float, asyncio.Future[None]]] = []
+        self.arrived = asyncio.Event()
+
+    async def __call__(self, wait: float) -> None:
+        if wait < LESSON_SYNC_TIMEOUT_S:
+            return
+        future = asyncio.get_running_loop().create_future()
+        self.held.append((wait, future))
+        self.arrived.set()
+        await future
+
+    async def holding(self, match: Callable[[float], bool]) -> None:
+        while not [wait for wait, future in self.held if match(wait) and not future.done()]:
+            self.arrived.clear()
+            await self.arrived.wait()
+
+    def release(self, match: Callable[[float], bool]) -> int:
+        due = [future for wait, future in self.held if match(wait) and not future.done()]
+        for future in due:
+            future.set_result(None)
+        return len(due)
+
+
+def graces(wait: float) -> bool:
+    return wait >= GRACE_S
+
+
+def bound(wait: float) -> bool:
+    return wait == LESSON_SYNC_TIMEOUT_S
+
+
+def sync_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [line for line in session_messages(caplog) if line.startswith("lesson.sync ")]
+
+
+async def test_a_lost_ack_while_the_voice_waits_is_recovered_by_a_sync(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    page = FakePage(log, fires=True)
+    epochs = asyncio.Event()
+    pace = LongWaits()
+    loop, source, speaker, gates, stop = answering_into_clip(
+        log, page, epochs, pace=pace, grace_s=GRACE_S
+    )
+
+    running = asyncio.create_task(loop.run())
+    turn = await parked_on_epochs(log, page, source, gates)
+    page.fires = True
+    synced = len(log)
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        assert pace.release(graces)
+        await asyncio.wait_for(
+            page.seen("lesson.cue", len(sent(log, "lesson.cue")) + 1), HANG_GUARD_S
+        )
+    epochs.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    (sync,) = page.syncs_seen
+    assert sync_lines(caplog) == [
+        f"lesson.sync epoch={sync['epoch']} barrier={sync['barrier']} waiting=True reason=unacked"
+    ]
+    after = sent(log[synced:], "lesson.cue")
+    assert after[0]["tag"] == scene_cue(2, "clip") and after[0]["barrier"] == sync["barrier"]
+    assert cued(log[synced:], speaker) == [*CLIP_CUES, *EPOCHS_CUES]
+    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
+    assert sent(log, "lesson.state")[-1]["wait"] is None and loop._holds == 0
+
+
+async def test_a_sync_answered_at_the_voices_position_keeps_the_picture_following(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    page = FakePage(log, fires=True)
+    epochs = asyncio.Event()
+    pace = LongWaits()
+    loop, source, speaker, gates, stop = answering_into_clip(
+        log, page, epochs, pace=pace, grace_s=GRACE_S
+    )
+
+    running = asyncio.create_task(loop.run())
+    turn = await parked_on_epochs(log, page, source, gates)
+    for cue_id in sorted(page.held):
+        page.fire(cue_id, acked=False)
+    page.fires = True
+    synced = len(log)
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        with line_seen("lesson.synced ") as answered:
+            assert pace.release(graces)
+            await asyncio.wait_for(answered.wait(), HANG_GUARD_S)
+        epochs.set()
+        await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    (sync,) = page.syncs_seen
+    assert cued(log[synced:], speaker) == EPOCHS_CUES
+    assert {cue["barrier"] for cue in sent(log[synced:], "lesson.cue")} == {sync["barrier"]}
+    assert [line for line in session_messages(caplog) if line.startswith("tag.discarded ")] == []
+    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *EPOCHS_OPENED]
+    assert loop._lesson.acked == Cursor(scene=3, step=3)
+
+
+async def test_a_script_that_lands_before_the_sync_is_answered_keeps_the_picture_following() -> (
+    None
+):
+    log: list[tuple[str, object]] = []
+    page = FakePage(log, fires=True, syncs=False)
+    epochs = asyncio.Event()
+    pace = LongWaits()
+    loop, source, speaker, gates, stop = answering_into_clip(
+        log, page, epochs, pace=pace, grace_s=GRACE_S
+    )
+
+    running = asyncio.create_task(loop.run())
+    turn = await parked_on_epochs(log, page, source, gates)
+    scene_two, *steps = sorted(page.held)
+    page.fire(scene_two)
+    for cue_id in steps:
+        page.fire(cue_id, acked=False)
+    page.fires = True
+    synced = len(log)
+    last = typing.cast(int, sent(log, "lesson.state")[-1]["seq"])
+
+    def cleared(payload: dict[str, object]) -> bool:
+        return payload["wait"] is None and typing.cast(int, payload["seq"]) > last
+
+    assert pace.release(graces)
+    await asyncio.wait_for(page.seen("lesson.sync", 1), HANG_GUARD_S)
+    epochs.set()
+    await asyncio.wait_for(page.state_where(cleared), HANG_GUARD_S)
+    assert sent(log[synced:], "lesson.cue") == []
+    page.answer_sync()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    (sync,) = page.syncs_seen
+    assert cued(log[synced:], speaker) == EPOCHS_CUES
+    assert {cue["barrier"] for cue in sent(log[synced:], "lesson.cue")} == {sync["barrier"]}
+    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *EPOCHS_OPENED]
+    assert loop._lesson.acked == Cursor(scene=3, step=3)
+
+
+async def test_a_sync_the_page_never_answers_still_releases_the_wait() -> None:
+    log: list[tuple[str, object]] = []
+    page = FakePage(log, fires=True, syncs=False)
+    epochs = asyncio.Event()
+    pace = LongWaits()
+    loop, source, speaker, gates, stop = answering_into_clip(
+        log, page, epochs, pace=pace, grace_s=GRACE_S
+    )
+
+    running = asyncio.create_task(loop.run())
+    turn = await parked_on_epochs(log, page, source, gates)
+    page.fires = True
+    assert pace.release(graces)
+    await asyncio.wait_for(page.seen("lesson.sync", 1), HANG_GUARD_S)
+    cues = len(sent(log, "lesson.cue"))
+    await asyncio.wait_for(pace.holding(bound), HANG_GUARD_S)
+    assert loop._holds == 1
+    timed_out = len(log)
+    assert pace.release(bound) == 1
+    await asyncio.wait_for(page.seen("lesson.cue", cues + 1), HANG_GUARD_S)
+    epochs.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    (sync,) = page.syncs_seen
+    after = sent(log[timed_out:], "lesson.cue")
+    assert after[0]["tag"] == scene_cue(2, "clip") and after[0]["barrier"] == sync["barrier"]
+    assert cued(log[timed_out:], speaker) == [*CLIP_CUES, *EPOCHS_CUES]
+    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
+    assert sent(log, "lesson.state")[-1]["wait"] is None and loop._holds == 0
+
+
+async def test_a_lost_ack_while_the_voice_speaks_sends_no_sync(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    page = FakePage(log, fires=True)
+    pace = LongWaits()
+    gate = asyncio.Event()
+    gate.set()
+    speaker = FakeSpeaker(log, gate)
+    loop, source, _, gates, stop = answering_into_clip(
+        log, page, opened(), speaker=speaker, pace=pace, grace_s=GRACE_S
+    )
+
+    running = asyncio.create_task(loop.run())
+    await asked_on_clip(page, source, gates[0])
+    page.fires = False
+    gate.clear()
+    speaker.held.clear()
+    mark = len(log)
+    await pull_past(source, gates[1])
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    (scene_two,) = sent(log[mark:], "lesson.cue")
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        assert pace.release(graces)
+        await asyncio.wait_for(asyncio.wait(cue_watches(loop)), HANG_GUARD_S)
+    page.fires = True
+    page.fire(int(typing.cast(int, scene_two["cue_id"])))
+    gate.set()
+    await asyncio.wait_for(asyncio.wait([turn_task("turn-3")]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    unacked = f"lesson.cue_unacked epoch=1 cue_id={scene_two['cue_id']} kind=scene n=2"
+    assert f"{unacked} waited_ms=10000" in unacked_lines(caplog)
+    assert sync_lines(caplog) == [] and page.syncs_seen == []
+    cues = sent(log[mark:], "lesson.cue")
+    assert {cue["barrier"] for cue in cues} == {scene_two["barrier"]}
+    assert cued(log[mark:], speaker) == [*CLIP_CUES, *EPOCHS_CUES]
+    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *EPOCHS_OPENED]
+
+
+async def test_a_sync_raised_mid_speech_lets_the_next_scene_cue_again(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    page = FakePage(log, fires=True)
+    gate = asyncio.Event()
+    gate.set()
+    speaker = FakeSpeaker(log, gate, hold_at=2 + len(said("clip", 1)) + len(said("clip", 2)))
+    epochs = asyncio.Event()
+    build = FakeBuild(log, gates=[opened(), opened(), epochs])
+    loop, source, _, gates, stop = answering_into_clip(
+        log, page, opened(), speaker=speaker, build=build
+    )
+    loop._lesson.scripts["epochs"] = SCRIPTS["epochs"]
+
+    running = asyncio.create_task(loop.run())
+    await asked_on_clip(page, source, gates[0])
+    page.fires = False
+    gate.clear()
+    speaker.held.clear()
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        await pull_past(source, gates[1])
+        await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+        scene_two, step_two, step_three = sorted(page.held)
+        page.fire(scene_two)
+        page.fire(step_two)
+        failed = len(log)
+        with line_seen("lesson.synced ") as synced:
+            page.fail(step_three, "runtime")
+            await asyncio.wait_for(synced.wait(), HANG_GUARD_S)
+        assert "epochs" not in loop._lesson.built
+        with line_seen("speech.held turn_id=turn-3 scene_id=epochs") as held:
+            epochs.set()
+            await asyncio.wait_for(held.wait(), HANG_GUARD_S)
+        page.fires = True
+        gate.set()
+        await asyncio.wait_for(asyncio.wait([turn_task("turn-3")]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    (sync,) = page.syncs_seen
+    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *EPOCHS_OPENED]
+    assert not [line for line in caplog.messages if line.startswith("speech.redirected")]
+    assert cued(log[failed:], speaker) == EPOCHS_CUES
+    assert {cue["barrier"] for cue in sent(log[failed:], "lesson.cue")} == {sync["barrier"]}
+    assert loop._lesson.acked == Cursor(scene=3, step=3)
+
+
+async def test_a_hold_the_page_falls_behind_logs_behind(caplog: pytest.LogCaptureFixture) -> None:
+    log: list[tuple[str, object]] = []
+    page = FakePage(log, fires=True)
+    loop, source, speaker, gates, stop = answering_into_clip(log, page, opened())
+    loop._lesson.scripts["epochs"] = SCRIPTS["epochs"]
+
+    running = asyncio.create_task(loop.run())
+    await asked_on_clip(page, source, gates[0])
+    page.fires = False
+    shown = picture_since(sent(log, "lesson.state")[-1])
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        await pull_past(source, gates[1])
+        await asyncio.wait_for(page.state_where(shown), HANG_GUARD_S)
+        turn = turn_task("turn-3")
+        scene_two, _, _ = sorted(page.held)
+        page.scene_id, page.step = "ratio", 3
+        page.fires = True
+        with line_seen("speech.held turn_id=turn-3 scene_id=epochs") as held:
+            page.fail(scene_two, "runtime")
+            await asyncio.wait_for(held.wait(), HANG_GUARD_S)
+        await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    held_lines = [line for line in caplog.messages if line.startswith("speech.held turn_id=turn-3")]
+    assert [line.rsplit("outcome=", 1)[1] for line in held_lines] == ["behind", "built"]
+    assert "speech.redirected turn_id=turn-3 scene=1 step=3" in caplog.messages
+    assert not turn.cancelled() and turn.exception() is None
+    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
