@@ -6799,6 +6799,38 @@ async def test_a_later_scene_opening_holds_until_it_is_built(
     assert line.endswith(" outcome=built")
 
 
+async def test_a_cue_pending_at_a_hold_goes_out_with_the_last_played_chunk() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, fires=True)
+    clip_gate = asyncio.Event()
+    reasoning = queue_reasoning(log, speaker, ["answered_right"], plans=[LESSON] * 3)
+    first = asyncio.Event()
+    stop = asyncio.Event()
+    source = ScriptedSource([first, EndOfTurn(text="one"), stop])
+    build = FakeBuild(log, gates=[opened(), clip_gate])
+    scripts = with_chunk("ratio", 3, False, UNGROUNDED)
+    loop = split_loop(log, source, speaker, reasoning, page, scripts, TurnRegistry(), build=build)
+    running = asyncio.create_task(loop.run())
+
+    await opening_done(page)
+    await pull_past(source, first)
+    await asyncio.wait_for(page.state_where(holding_for("clip")), HANG_GUARD_S)
+    held = [cue for cue in sent(log, "lesson.cue") if cue["tag"] == step_cue(3)]
+    turn = turn_task("turn-2")
+    clip_gate.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    (cue,) = held
+    (last,) = [chunk for chunk in speaker.chunks if chunk.text == said("ratio", 2)[-1]]
+    assert (cue["chunk_id"], cue["audio_ms"]) == (last.id, 0)
+    assert UNGROUNDED not in [chunk.text for chunk in speaker.chunks]
+    assert [cue for cue in scene_cues(log) if cue_scene(cue) == "clip"] != []
+
+
 async def test_lesson_state_waits_on_the_picture_while_held() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
@@ -6826,6 +6858,107 @@ async def test_lesson_state_waits_on_the_picture_while_held() -> None:
     assert all(state["wait"] is None for state in states[cleared:])
     (cue,) = scene_cues(log)
     assert log.index(("send_json", states[cleared])) < log.index(("send_json", cue))
+
+
+class BackloggedHold(typing.NamedTuple):
+    log: list[tuple[str, object]]
+    page: FakePage
+    loop: TurnLoop
+    running: asyncio.Task[None]
+    pace: HeldPace
+    clip_gate: asyncio.Event
+    source: ScriptedSource
+    opened_states: int
+
+
+async def backlogged_hold(after: list[InputEvent | asyncio.Event]) -> BackloggedHold:
+    log: list[tuple[str, object]] = []
+    speaker = BackloggedSpeaker(log)
+    page = FakePage(log, fires=True)
+    clip_gate = asyncio.Event()
+    reasoning = queue_reasoning(log, speaker, ["answered_right"], plans=[LESSON] * 3)
+    first = asyncio.Event()
+    source = ScriptedSource([first, EndOfTurn(text="one"), *after])
+    pace = HeldPace()
+    build = FakeBuild(log, gates=[opened(), clip_gate])
+    loop = split_loop(
+        log, source, speaker, reasoning, page, clock=SetClock(), build=build, pace=pace
+    )
+    watched = WatchedWaits()
+    loop._build_waits = watched
+    running = asyncio.create_task(loop.run())
+
+    await opening_done(page)
+    opened_states = len(sent(log, "lesson.state"))
+    watched.waiting.clear()
+    await pull_past(source, first)
+    await asyncio.wait_for(watched.waiting.wait(), HANG_GUARD_S)
+    return BackloggedHold(log, page, loop, running, pace, clip_gate, source, opened_states)
+
+
+def pictures_since(hold: BackloggedHold) -> list[dict[str, object]]:
+    states = sent(hold.log, "lesson.state")[hold.opened_states :]
+    return [state for state in states if state["wait"] == "picture"]
+
+
+async def test_the_wait_is_published_once_the_voice_before_the_hold_has_played() -> None:
+    stop = asyncio.Event()
+    hold = await backlogged_hold([stop])
+
+    assert pictures_since(hold) == []
+    await asyncio.wait_for(hold.pace.held.wait(), HANG_GUARD_S)
+    assert hold.pace.waits == [12.0]
+    assert pictures_since(hold) == []
+    hold.pace.release_once()
+    await asyncio.wait_for(hold.page.state_where(holding_for("clip")), HANG_GUARD_S)
+    turn = turn_task("turn-2")
+    hold.clip_gate.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(hold.running, HANG_GUARD_S)
+    await asyncio.wait_for(hold.loop.aclose(), HANG_GUARD_S)
+
+    (picture,) = pictures_since(hold)
+    (cue,) = [cue for cue in scene_cues(hold.log) if cue_scene(cue) == "clip"]
+    assert hold.log.index(("send_json", picture)) < hold.log.index(("send_json", cue))
+
+
+async def test_a_build_that_lands_before_the_voice_falls_silent_publishes_no_wait() -> None:
+    stop = asyncio.Event()
+    hold = await backlogged_hold([stop])
+
+    await asyncio.wait_for(hold.pace.held.wait(), HANG_GUARD_S)
+    turn = turn_task("turn-2")
+    hold.clip_gate.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    hold.pace.release_once()
+    await asyncio.wait_for(asyncio.gather(*hold.loop._background), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(hold.running, HANG_GUARD_S)
+    await asyncio.wait_for(hold.loop.aclose(), HANG_GUARD_S)
+
+    assert [cue for cue in scene_cues(hold.log) if cue_scene(cue) == "clip"] != []
+    assert pictures_since(hold) == []
+
+
+async def test_a_barge_in_before_the_voice_falls_silent_publishes_no_wait() -> None:
+    barge = asyncio.Event()
+    stop = asyncio.Event()
+    hold = await backlogged_hold([barge, SpeechStarted(), stop])
+
+    await asyncio.wait_for(hold.pace.held.wait(), HANG_GUARD_S)
+    turn = turn_task("turn-2")
+    await pull_past(hold.source, barge)
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    assert turn.cancelled()
+    hold.pace.release_once()
+    await asyncio.wait_for(asyncio.gather(*hold.loop._background), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(hold.running, HANG_GUARD_S)
+    await asyncio.wait_for(hold.loop.aclose(), HANG_GUARD_S)
+
+    assert hold.pace.waits[0] == 12.0
+    assert pictures_since(hold) == []
 
 
 async def test_the_queue_follows_an_accepted_rerun() -> None:

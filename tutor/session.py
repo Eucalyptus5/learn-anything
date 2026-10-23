@@ -90,7 +90,11 @@ class Flush(NamedTuple):
     pass
 
 
-Item = str | RawTag | Marker | Question | Flush
+class Silence(NamedTuple):
+    fell: asyncio.Event
+
+
+Item = str | RawTag | Marker | Question | Flush | Silence
 Fill = Callable[[asyncio.Queue[Item | None]], Coroutine[Any, Any, None]]
 Grounded = tuple[TurnPrompt, asyncio.Queue[Item | None]]
 
@@ -182,6 +186,7 @@ async def _queued(queue: asyncio.Queue[Item | None]) -> AsyncIterator[Item]:
 class Clause(NamedTuple):
     text: str
     markers: list[Marker | Question]
+    silence: Silence | None = None
 
 
 class Played(NamedTuple):
@@ -752,21 +757,40 @@ class TurnLoop:
 
         return on_play
 
-    async def _trailing(self, turn_id: str, barrier: int, markers: list[Marker | Question]) -> None:
+    async def _trailing(
+        self,
+        turn_id: str,
+        barrier: int,
+        markers: list[Marker | Question],
+        silence: Silence | None,
+    ) -> None:
         played = self._played.get(turn_id)
+        remaining = 0
+        if played is not None:
+            elapsed = _elapsed_ms(played.at, self._clock())
+            remaining = max(played.lead_ms + played.audio_ms - elapsed, 0)
+        if silence is not None:
+            self._keep(self._fall_silent(silence, remaining), "speech-silence")
+        if not markers:
+            return
         if played is None:
             logger.info("tag.discarded turn_id=%s count=%d reason=no_chunk", turn_id, len(markers))
             return
-        remaining = played.lead_ms + played.audio_ms - _elapsed_ms(played.at, self._clock())
         await self._send_cues(
             turn_id,
             barrier,
             markers,
             played.chunk.id,
-            max(remaining, 0),
+            remaining,
             0,
             played.at + played.lead_ms / 1000,
         )
+
+    async def _fall_silent(self, silence: Silence, remaining_ms: int) -> None:
+        if remaining_ms:
+            await self._pace(remaining_ms / 1000)
+        silence.fell.set()
+        self._release_build_waits()
 
     async def _send_cues(
         self,
@@ -941,7 +965,7 @@ class TurnLoop:
             if clause is None:
                 return
             if not clause.text:
-                await self._trailing(turn_id, barrier, clause.markers)
+                await self._trailing(turn_id, barrier, clause.markers, clause.silence)
                 continue
             if first:
                 await self._visuals.push(self._state("speaking"))
@@ -1005,6 +1029,10 @@ class TurnLoop:
             if item is None:
                 break
             if isinstance(item, Flush):
+                continue
+            if isinstance(item, Silence):
+                await spoken.put(Clause("", markers, item))
+                markers = []
                 continue
             if isinstance(item, RawTag):
                 logger.info(
@@ -1156,18 +1184,23 @@ class TurnLoop:
     async def _hold(self, turn_id: str, scene_id: str, queue: asyncio.Queue[Item | None]) -> bool:
         if scene_id in self._lesson.built:
             return False
-        await queue.put(Flush())
+        silence = Silence(asyncio.Event())
+        await queue.put(silence)
         start = self._clock()
         builder = self._builder
         if builder is not None and not builder.done():
-            self._holds += 1
-            self._publish()
+            shown = False
             try:
                 while scene_id not in self._lesson.built and not builder.done():
+                    if silence.fell.is_set() and not shown:
+                        shown = True
+                        self._holds += 1
+                        self._publish()
                     await self._build_waits.wait()
             finally:
-                self._holds -= 1
-                self._publish()
+                if shown:
+                    self._holds -= 1
+                    self._publish()
         outcome = "built" if scene_id in self._lesson.built else "closed"
         logger.info(
             "speech.held turn_id=%s scene_id=%s ms=%d outcome=%s",
