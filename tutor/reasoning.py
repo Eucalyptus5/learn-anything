@@ -1,12 +1,13 @@
+import asyncio
 import json
 import logging
 import time
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, NamedTuple, get_args
 
 import httpx2
-from openai import AsyncOpenAI, AsyncStream
+from openai import APIError, AsyncOpenAI, AsyncStream
 from openai.types import CompletionUsage
 from openai.types.chat import ChatCompletionChunk
 from pydantic import BaseModel
@@ -16,6 +17,8 @@ from tutor.cost import TurnUsage
 from tutor.prompt import TurnPrompt
 
 logger = logging.getLogger(__name__)
+
+_CALL_ERRORS = (APIError, TimeoutError, httpx2.ReadError, httpx2.RemoteProtocolError)
 
 
 def _elapsed_ms(start: float) -> int:
@@ -212,6 +215,7 @@ class ReasoningClient:
         max_tokens: int | None = None,
         tool_choice: str | None = None,
         model: str | None = None,
+        response_format: dict[str, object] | None = None,
     ) -> TurnStream:
         request: dict[str, object] = {
             "model": model if model is not None else self._cfg.reasoning_model,
@@ -225,7 +229,173 @@ class ReasoningClient:
             request["tools"] = list(tools)
         if tool_choice is not None:
             request["tool_choice"] = tool_choice
+        if response_format is not None:
+            request["response_format"] = response_format
         return TurnStream(self._client, request, time.perf_counter())
 
     async def aclose(self) -> None:
         await self._client.close()
+
+
+class ToolFailure(NamedTuple):
+    code: str
+    detail: str
+
+
+async def _bounded(
+    stream: TurnStream, span: str, name: str, timeout_s: float
+) -> tuple[list[TurnChunk], ToolFailure | None]:
+    chunks: list[TurnChunk] = []
+    failure = None
+    start = time.perf_counter()
+    try:
+        async with asyncio.timeout(timeout_s) as bound:
+            async for chunk in stream:
+                chunks.append(chunk)
+    except _CALL_ERRORS as error:
+        await stream.cancel()
+        if bound.expired():
+            failure = ToolFailure("timeout", f"timed out after {timeout_s:g} s")
+        else:
+            failure = ToolFailure("call", f"the call failed: {type(error).__name__}")
+    usage = stream.usage
+    logger.info(
+        "%s name=%s ms=%d finish=%s prompt_tokens=%s completion_tokens=%s",
+        span,
+        name,
+        _elapsed_ms(start),
+        stream.finish_reason,
+        usage.prompt_tokens if usage else None,
+        usage.completion_tokens if usage else None,
+    )
+    return chunks, failure
+
+
+def _json_object(text: str, what: str) -> dict[str, object] | ToolFailure:
+    try:
+        body = json.loads(text)
+    except (ValueError, RecursionError):
+        return ToolFailure("json", f"the {what} is not valid JSON")
+    if not isinstance(body, dict):
+        return ToolFailure("json", f"the {what} is not a JSON object")
+    return body
+
+
+async def call_tool(
+    reasoning: ReasoningClient,
+    prompt: TurnPrompt,
+    tools: list[dict[str, object]],
+    *,
+    model: str,
+    effort: str,
+    max_tokens: int,
+    timeout_s: float,
+) -> dict[str, object] | ToolFailure:
+    name = tools[0]["function"]["name"]
+    stream = reasoning.start_turn(
+        prompt,
+        tools=tools,
+        effort=effort,
+        max_tokens=max_tokens,
+        # Meta's endpoint refuses tool_choice "required"
+        tool_choice="auto",
+        model=model,
+    )
+    chunks, failure = await _bounded(stream, "tool.call", name, timeout_s)
+    if failure is not None:
+        return failure
+    call = next((chunk for chunk in chunks if chunk.kind == "tool_call"), None)
+    if call is None or not call.tool_name:
+        return ToolFailure("no_tool_call", f"the reply holds no call to {name}")
+    if call.tool_name != name:
+        return ToolFailure("unexpected_tool", f"the reply calls {call.tool_name}, not {name}")
+    if stream.finish_reason == "length":
+        return ToolFailure("truncated", f"the call was cut off at {max_tokens} tokens")
+    return _json_object(call.text, "arguments")
+
+
+def strict_schema(model: type[BaseModel]) -> dict[str, object]:
+    schema = model.model_json_schema()
+
+    def strip(node: object, names: bool = False) -> None:
+        if isinstance(node, dict):
+            if not names and isinstance(node.get("title"), str):
+                node.pop("title")
+            for key, value in node.items():
+                strip(value, names=key in ("properties", "$defs") and not names)
+        elif isinstance(node, list):
+            for item in node:
+                strip(item)
+
+    def close(node: object) -> None:
+        if isinstance(node, dict):
+            if isinstance(node.get("properties"), dict):
+                node["required"] = list(node["properties"])
+                node["additionalProperties"] = False
+            for value in node.values():
+                close(value)
+        elif isinstance(node, list):
+            for item in node:
+                close(item)
+
+    strip(schema)
+    close(schema)
+    return schema
+
+
+def response_format(name: str, model: type[BaseModel]) -> dict[str, object]:
+    return {
+        "type": "json_schema",
+        "json_schema": {"name": name, "strict": True, "schema": strict_schema(model)},
+    }
+
+
+def _nested_model(annotation: object) -> type[BaseModel] | None:
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return annotation
+    for arg in get_args(annotation):
+        found = _nested_model(arg)
+        if found is not None:
+            return found
+    return None
+
+
+def absent_empties(node: object, model: type[BaseModel]) -> object:
+    # strict decoding writes every key, so a field the model leaves optional arrives as "", []
+    # or null; dropping it lets validation judge it as omitted
+    if not isinstance(node, dict):
+        return node
+    fields = {(field.alias or name): field for name, field in model.model_fields.items()}
+    kept = {}
+    for key, value in node.items():
+        field = fields.get(key)
+        if field is not None and not field.is_required() and value in ("", [], None):
+            continue
+        inner = _nested_model(field.annotation) if field is not None else None
+        if inner is not None and isinstance(value, list):
+            value = [absent_empties(item, inner) for item in value]
+        elif inner is not None:
+            value = absent_empties(value, inner)
+        kept[key] = value
+    return kept
+
+
+async def call_strict(
+    reasoning: ReasoningClient,
+    prompt: TurnPrompt,
+    form: dict[str, object],
+    *,
+    model: str,
+    effort: str,
+    max_tokens: int,
+    timeout_s: float,
+) -> dict[str, object] | ToolFailure:
+    stream = reasoning.start_turn(
+        prompt, effort=effort, max_tokens=max_tokens, model=model, response_format=form
+    )
+    chunks, failure = await _bounded(stream, "strict.call", form["json_schema"]["name"], timeout_s)
+    if failure is not None:
+        return failure
+    if stream.finish_reason == "length":
+        return ToolFailure("truncated", f"the reply was cut off at {max_tokens} tokens")
+    return _json_object("".join(c.text for c in chunks if c.kind == "spoken"), "reply")

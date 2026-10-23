@@ -1,0 +1,233 @@
+#### Ideas
+
+##### policy
+
+- **Recall 1:** What does a policy give for each action in a state?
+  - **Expects**
+    - A probability.
+- **Recall 2:** How does the agent turn those probabilities into one action?
+  - **Expects**
+    - It samples from them.
+- **Catch-up:** Choosing actions by chance
+  - **Show:** bars for two actions, left and right, in one state, with their probabilities
+  - **Step 1**
+    - **Teach:** In each state the policy gives every action a probability, and the probabilities add to one.
+    - **Show:** bars for left at 0.7 and right at 0.3
+  - **Step 2**
+    - **Teach:** The agent does not pick the tallest bar; it draws an action at random by those weights.
+    - **Show:** a label on the right bar reading sampled
+  - **Step 3**
+    - **Teach:** Learning changes the weights, so an action that worked well becomes more likely next time.
+    - **Show:** the bars move to left 0.6 and right 0.4
+
+##### returns
+
+- **Recall 1:** Which rewards does the return add up?
+  - **Expects**
+    - Every reward from that step to the end.
+- **Recall 2:** What does gamma do to a reward that arrives later?
+  - **Expects**
+    - It shrinks it.
+- **Catch-up:** Adding up what comes next
+  - **Show:** a number_line of time steps 0 to 3 with the reward at each step written above it
+  - **Step 1**
+    - **Teach:** An episode hands out a reward at each step, and the return from a step adds all that follow.
+    - **Show:** rewards 1, 0 and 2 above steps 1, 2 and 3
+  - **Step 2**
+    - **Teach:** With no discount the return from step 0 is simply 1 plus 0 plus 2, which is 3.
+    - **Show:** math reading G equals 1 plus 0 plus 2 equals 3
+  - **Step 3**
+    - **Teach:** A discount of 0.5 halves each later reward again, so the same rewards give a return of 1.5.
+    - **Show:** math reading G equals 1 plus 0 plus 0.5 equals 1.5
+
+##### advantage
+
+- **Recall 1:** What is subtracted from the return to give the advantage?
+  - **Expects**
+    - The expected value of the state.
+- **Recall 2:** What does a positive advantage say about the action?
+  - **Expects**
+    - It did better than usual.
+- **Catch-up:** Better or worse than usual
+  - **Show:** bars comparing the return of one action with the value expected in its state
+  - **Step 1**
+    - **Teach:** The state usually leads to a return of 7, which is its expected value.
+    - **Show:** a bar for the expected value at 7
+  - **Step 2**
+    - **Teach:** This action earned 5, so it did worse than the state usually does.
+    - **Show:** a bar for the return at 5 beside it
+  - **Step 3**
+    - **Teach:** The advantage is 5 minus 7, which is minus 2, so this action will be made a little less likely.
+    - **Show:** a brace between the bar tops labelled minus 2
+
+##### ratio
+
+- **Recall 1:** Which two probabilities does the ratio divide?
+  - **Expects**
+    - The new policy's over the old policy's, for the same action.
+- **Recall 2:** What ratio means the policy has not changed for an action?
+  - **Expects**
+    - A ratio of 1.
+- **Catch-up:** How much the policy moved
+  - **Show:** a number_line from 0 to 2 where the ratio of new to old probability sits
+  - **Step 1**
+    - **Teach:** The old policy gave this action a probability of 0.4 when the sample was collected.
+    - **Show:** math reading old probability 0.4
+  - **Step 2**
+    - **Teach:** After an update the new policy gives the same action 0.6.
+    - **Show:** math reading new probability 0.6
+  - **Step 3**
+    - **Teach:** Their ratio is 0.6 over 0.4, which is 1.5, so the new policy makes the action half again as likely.
+    - **Show:** a point on the number line at 1.5
+
+##### clip
+
+- **Recall 1:** Between which two numbers is the ratio held when epsilon is 0.2?
+  - **Expects**
+    - 0.8 and 1.2.
+- **Recall 2:** Which of the two terms does the objective keep?
+  - **Expects**
+    - The smaller one.
+- **Catch-up:** A band around one
+  - **Show:** axes with the ratio from 0 to 2 across and the objective up, for a positive advantage of 1
+  - **Step 1**
+    - **Teach:** Without clipping the objective is the ratio times the advantage, so it rises in a straight line.
+    - **Show:** a plot of the line r on the axes
+  - **Step 2**
+    - **Teach:** Clipping holds the ratio between 0.8 and 1.2 when epsilon is 0.2.
+    - **Show:** points on the line at ratios 0.8 and 1.2
+  - **Step 3**
+    - **Teach:** Past 1.2 the objective goes flat, so pushing the ratio further earns nothing.
+    - **Show:** a plot of the clipped line, flat at 1.2 beyond ratio 1.2
+
+##### ppo
+
+- **Recall 1:** Which objective does PPO take gradient steps on?
+  - **Expects**
+    - The clipped objective.
+- **Recall 2:** How many times does PPO use each batch?
+  - **Expects**
+    - Several epochs.
+- **Catch-up:** Collect, then improve a little
+  - **Show:** a pipeline of the PPO loop: collect, advantages, clipped update, repeat
+  - **Step 1**
+    - **Teach:** PPO first runs the current policy to collect a batch of states, actions and rewards.
+    - **Show:** a pipeline with the stage collect
+  - **Step 2**
+    - **Teach:** It then works out each action's advantage from the returns and the value estimate.
+    - **Show:** the stage advantages joins the pipeline
+  - **Step 3**
+    - **Teach:** Several gradient steps on the clipped objective improve the policy while keeping it near the old one.
+    - **Show:** the stage clipped update joins, with an arrow back to collect
+
+##### baseline
+
+- **Recall 1:** What is the baseline subtracted from?
+  - **Expects**
+    - The return.
+- **Recall 2:** What must a baseline not depend on to keep the gradient unbiased?
+  - **Expects**
+    - The action.
+- **Catch-up:** Centring the scores
+  - **Show:** bars for three returns, then the same returns with a baseline taken away
+  - **Step 1**
+    - **Teach:** Three episodes returned 10, 12 and 14, so every action looks good and every update pushes up.
+    - **Show:** bars at 10, 12 and 14
+  - **Step 2**
+    - **Teach:** Taking away a baseline of 12 leaves minus 2, 0 and 2.
+    - **Show:** the bars move to minus 2, 0 and 2
+  - **Step 3**
+    - **Teach:** Now only the better than usual episode is pushed up, and the gradient is less noisy.
+    - **Show:** a label on the bar at 2 reading pushed up
+
+##### trust
+
+- **Recall 1:** What does a trust region limit?
+  - **Expects**
+    - How far one update moves the policy.
+- **Recall 2:** What can a very large update do to performance?
+  - **Expects**
+    - Make it collapse.
+- **Catch-up:** Small safe steps
+  - **Show:** a number_line of the ratio from 0 to 3 with a shaded safe band around 1
+  - **Step 1**
+    - **Teach:** Samples from the old policy describe its behaviour well only near where it already is.
+    - **Show:** a point on the number line at 1 labelled old policy
+  - **Step 2**
+    - **Teach:** A trust region keeps the new policy inside a band where those samples still hold.
+    - **Show:** a box around the band from 0.8 to 1.2
+  - **Step 3**
+    - **Teach:** A step to a ratio of 3 leaves the band, and its estimate can no longer be believed.
+    - **Show:** a point at 3 labelled too far
+
+#### Pairs
+
+- **Pair 1:** advantage and returns
+  - **Question:** An action got a return of 8 in a state worth 9 on average. Which tells you to make it less likely, the return or the advantage, and why?
+    - **Expects**
+      - The advantage.
+      - It compares the return with the expected value.
+- **Pair 2:** clip and trust
+  - **Question:** Which keeps PPO's updates small without a hard constraint, a trust region or the clip, and why?
+    - **Expects**
+      - The clip.
+      - It flattens the objective outside the band.
+
+#### Transfer
+
+- **Transfer for:** policy
+  - **Question 1:** A chess program picks among three moves with chances 0.5, 0.3 and 0.2. What is it using?
+    - **Expects**
+      - A stochastic policy.
+  - **Question 2:** A thermostat always heats below 18 degrees. Is that a stochastic policy?
+    - **Expects**
+      - No, it is deterministic.
+- **Transfer for:** returns
+  - **Question 1:** A savings account pays 1, 1 and 1 over three years and you value later money at half. What is the return now?
+    - **Expects**
+      - 1 plus 0.5 plus 0.25, which is 1.75.
+  - **Question 2:** Why would a game agent with gamma 0 never plan ahead?
+    - **Expects**
+      - Only the next reward counts.
+- **Transfer for:** advantage
+  - **Question 1:** A student scores 70 on a test where the class averages 80. What is the advantage of that answer sheet?
+    - **Expects**
+      - Minus 10.
+  - **Question 2:** Why would a coach praise a 70 in a class that usually scores 50?
+    - **Expects**
+      - It is above the usual, a positive advantage.
+- **Transfer for:** ratio
+  - **Question 1:** A survey reweights an answer that the new sample makes twice as likely. What ratio is that?
+    - **Expects**
+      - 2.
+  - **Question 2:** If the old chance was 0.5 and the new is 0.25, what is the ratio?
+    - **Expects**
+      - 0.5.
+- **Transfer for:** clip
+  - **Question 1:** A bonus pays 10 percent of sales but never more than 1000. How is that like the clip?
+    - **Expects**
+      - Gains past the cap earn nothing more.
+  - **Question 2:** With epsilon 0.1, between which ratios does the objective follow the line?
+    - **Expects**
+      - 0.9 and 1.1.
+- **Transfer for:** ppo
+  - **Question 1:** A robot arm learns to grasp with PPO. Why might it reuse each batch of trials several times?
+    - **Expects**
+      - Trials are costly, and the clip makes reuse safe.
+  - **Question 2:** What would you expect if PPO ran with epsilon set very large?
+    - **Expects**
+      - It behaves like a plain policy gradient and can become unstable.
+- **Transfer for:** baseline
+  - **Question 1:** A shop judges each day's sales against the weekly average. What plays the part of the baseline?
+    - **Expects**
+      - The weekly average.
+  - **Question 2:** Would subtracting a baseline that depends on the chosen action keep the gradient unbiased?
+    - **Expects**
+      - No.
+- **Transfer for:** trust
+  - **Question 1:** A pilot trims the controls a little at a time instead of all at once. How is that like a trust region?
+    - **Expects**
+      - Small changes stay where the pilot's feel is reliable.
+  - **Question 2:** Why might a step size schedule that starts large hurt policy learning?
+    - **Expects**
+      - Early large steps can move the policy too far.

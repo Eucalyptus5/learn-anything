@@ -2,27 +2,33 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from tests.fakes import edited, small
+from tests.fakes import FakeStream, FakeWriter, edited, small
 from tutor.lesson import Scene
 from tutor.subject_map import (
     CATCH_UP_SUFFIX,
+    MAP_CHECK_FORMAT,
+    MAP_CHECK_PROMPT,
     MAP_ERROR,
     CoreIdea,
     MapCore,
+    MapVerdict,
     MapView,
     Misconception,
     SubjectMap,
     branches,
     catch_up_scene,
+    check_map,
     hotwords,
     main_chain,
     map_fault,
     map_view,
     prerequisites,
+    rest_text,
 )
 from tutor.visuals import SCENE_ID
 
@@ -32,6 +38,10 @@ DRAFT_SCHEMAS = {
     MapCore: "0ccc95db83980c811e92a5f74927268835bd9af26f03a0df12525310ed6f4e25",
 }
 POSITION = "see tutor/session.py:12"
+REVIEW_PROMPT_SHA = "1b7e47e7f02f36a43d7d1180dd4df683fa2121a492fa049054f29e5ec3f7558f"
+REVIEW_FORMAT_SHA = "e09d68fdc886fa4122e055a976be36299556e6c05f170c7cc6b420db63867590"
+SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
+CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
 
 view = map_view(small())
 
@@ -305,3 +315,78 @@ def test_an_idea_id_leaves_room_for_the_suffix() -> None:
 
 def test_hotwords_join_the_terms() -> None:
     assert hotwords(view) == ", ".join(view.terms)
+
+
+def review_fault(category: str) -> dict[str, str]:
+    return {
+        "category": category,
+        "idea": "clip",
+        "field": "recall",
+        "item": "Recall 1",
+        "what": "The expected point is wrong.",
+    }
+
+
+def review(*categories: str) -> FakeStream:
+    faults = [review_fault(category) for category in categories]
+    return FakeStream([], finish_reason="stop", content=[json.dumps({"faults": faults})])
+
+
+async def checked(stream: FakeStream) -> MapVerdict | str:
+    return await check_map(FakeWriter([stream]), "PPO", small(), **CHECK)
+
+
+def test_the_check_format_is_the_measured_one() -> None:
+    text = json.dumps(MAP_CHECK_FORMAT, indent=1)
+    assert hashlib.sha256(text.encode()).hexdigest() == REVIEW_FORMAT_SHA
+
+
+def test_rest_text_renders_the_rest() -> None:
+    m = small()
+    text = rest_text(m)
+
+    assert text == SMALL_REST.read_text().removesuffix("\n")
+    transfer = text.split("#### Transfer\n")[1]
+    for entry in m.transfer:
+        for k, question in enumerate(entry.questions, start=1):
+            assert f"- **Question {k}:** {question.text}" in transfer
+    for k, pair in enumerate(m.pairs, start=1):
+        head = f"- **Pair {k}:** {' and '.join(pair.ideas)}\n  - **Question:** "
+        assert head + pair.question.text in text
+
+
+async def test_check_map_sends_the_review() -> None:
+    m = small()
+    stream = review()
+    core = MapCore(
+        ideas=[
+            CoreIdea.model_validate(i.model_dump(exclude={"recall", "catch_up"})) for i in m.ideas
+        ],
+        terms=m.terms,
+    )
+
+    verdict = await checked(stream)
+
+    assert verdict == MapVerdict(faults=[])
+    assert hashlib.sha256(MAP_CHECK_PROMPT.encode()).hexdigest() == REVIEW_PROMPT_SHA
+    assert stream.prompt.system == MAP_CHECK_PROMPT
+    assert stream.request["response_format"] == MAP_CHECK_FORMAT
+    assert "tools" not in stream.request
+    assert stream.prompt.user_text == (
+        f"Subject: PPO\nCore: {core.model_dump_json(by_alias=True)}\n\n"
+        f"Second part, one version:\n\n{rest_text(m)}"
+    )
+
+
+async def test_a_wrong_point_fails_the_verdict() -> None:
+    assert (await checked(review())).passed()
+    kept = await checked(review("gives_away", "repeats_core", "other"))
+    assert kept.passed()
+    assert [fault.category for fault in kept.faults] == ["gives_away", "repeats_core", "other"]
+    assert not (await checked(review("gives_away", "wrong_point", "other"))).passed()
+
+
+async def test_a_failed_check_is_a_string() -> None:
+    cut = FakeStream([], finish_reason="length", content=['{"faults": ['])
+    assert isinstance(await checked(cut), str)
+    assert isinstance(await checked(review("spelling")), str)

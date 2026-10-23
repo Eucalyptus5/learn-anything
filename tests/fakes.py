@@ -1,7 +1,8 @@
 import asyncio
 import fractions
 import threading
-from collections.abc import Callable
+from collections import deque
+from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
 
 import av
@@ -10,6 +11,9 @@ import pytest
 from aiortc import RTCConfiguration, RTCPeerConnection
 
 from tutor.constants import FRAME_SAMPLES, SAMPLE_RATE
+from tutor.cost import TurnUsage
+from tutor.prompt import TurnPrompt
+from tutor.reasoning import TurnChunk
 from tutor.subject_map import SubjectMap
 from tutor.tools.models import SearchMatch, SearchResult
 from tutor.tools.provenance import TurnRegistry
@@ -172,3 +176,54 @@ def edited(fn: Callable[[dict], None]) -> SubjectMap:
     data = small().model_dump(by_alias=True)
     fn(data)
     return SubjectMap.model_validate(data)
+
+
+class FakeStream:
+    def __init__(
+        self,
+        chunks: list[TurnChunk],
+        finish_reason: str | None = "tool_calls",
+        raises: BaseException | None = None,
+        hold: asyncio.Event | None = None,
+        content: Sequence[str] = (),
+        usage: TurnUsage | None = None,
+    ) -> None:
+        self._chunks = [*chunks, *(TurnChunk(kind="spoken", text=text) for text in content)]
+        self._raises = raises
+        self._hold = hold
+        self.finish_reason = finish_reason
+        self.usage = usage
+        self.started = asyncio.Event()
+        self.cancels = 0
+        self.prompt: TurnPrompt | None = None
+        self.request: dict[str, object] = {}
+
+    async def _drain(self) -> AsyncIterator[TurnChunk]:
+        self.started.set()
+        for chunk in self._chunks:
+            yield chunk
+        if self._hold is not None:
+            await self._hold.wait()
+        if self._raises is not None:
+            raise self._raises
+
+    def __aiter__(self) -> AsyncIterator[TurnChunk]:
+        return self._drain()
+
+    async def cancel(self) -> None:
+        self.cancels += 1
+
+
+class FakeWriter:
+    def __init__(self, streams: list[FakeStream]) -> None:
+        self._streams = deque(streams)
+        self.prompts: list[TurnPrompt] = []
+        self.calls: list[dict[str, object]] = []
+
+    def start_turn(self, prompt: TurnPrompt, **kwargs: object) -> FakeStream:
+        self.prompts.append(prompt)
+        self.calls.append(kwargs)
+        stream = self._streams.popleft()
+        stream.prompt = prompt
+        stream.request = kwargs
+        return stream

@@ -3,17 +3,15 @@ import hashlib
 import json
 import logging
 import re
-from collections import deque
-from collections.abc import AsyncIterator
 
 import httpx2
 import pytest
 from openai import APIError
 
+from tests.fakes import FakeStream, FakeWriter
 from tests.test_session import LESSON
 from tutor.lesson import LessonPlan, Scene, ScriptChunk, Step
 from tutor.planner import named_paths
-from tutor.prompt import TurnPrompt
 from tutor.reasoning import TurnChunk
 from tutor.script import (
     SCRIPT_PROMPT,
@@ -71,49 +69,6 @@ OWNER_RULE = (
     "IT EXPLAINS THE TOPIC, AND THE ANIMATION GOES WITH IT. It doesnt explain the animation, "
     "the animation explains the topic."
 )
-
-
-class FakeStream:
-    def __init__(
-        self,
-        chunks: list[TurnChunk],
-        finish_reason: str | None = "tool_calls",
-        raises: BaseException | None = None,
-        hold: asyncio.Event | None = None,
-    ) -> None:
-        self._chunks = chunks
-        self._raises = raises
-        self._hold = hold
-        self.finish_reason = finish_reason
-        self.started = asyncio.Event()
-        self.cancels = 0
-
-    async def _drain(self) -> AsyncIterator[TurnChunk]:
-        self.started.set()
-        for chunk in self._chunks:
-            yield chunk
-        if self._hold is not None:
-            await self._hold.wait()
-        if self._raises is not None:
-            raise self._raises
-
-    def __aiter__(self) -> AsyncIterator[TurnChunk]:
-        return self._drain()
-
-    async def cancel(self) -> None:
-        self.cancels += 1
-
-
-class FakeWriter:
-    def __init__(self, streams: list[FakeStream]) -> None:
-        self._streams = deque(streams)
-        self.prompts: list[TurnPrompt] = []
-        self.calls: list[dict[str, object]] = []
-
-    def start_turn(self, prompt: TurnPrompt, **kwargs: object) -> FakeStream:
-        self.prompts.append(prompt)
-        self.calls.append(kwargs)
-        return self._streams.popleft()
 
 
 def call(arguments: object, name: str = SCRIPT_TOOL) -> TurnChunk:

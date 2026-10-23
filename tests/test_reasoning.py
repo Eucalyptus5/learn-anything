@@ -8,11 +8,27 @@ from types import SimpleNamespace
 
 import httpx2
 import pytest
+from openai import APIError
 from openai.types.chat import ChatCompletionChunk
 
+from tests.fakes import FakeStream, FakeWriter
 from tutor.config import Settings
+from tutor.cost import TurnUsage
 from tutor.prompt import TurnPrompt
-from tutor.reasoning import ReasoningClient, ToolCallAccumulator, TurnChunk, TurnStream, parse_chunk
+from tutor.reasoning import (
+    ReasoningClient,
+    ToolCallAccumulator,
+    ToolFailure,
+    TurnChunk,
+    TurnStream,
+    absent_empties,
+    call_strict,
+    call_tool,
+    parse_chunk,
+    response_format,
+    strict_schema,
+)
+from tutor.subject_map import CatchUp, MapVerdict
 
 HANG_GUARD_S = 20.0
 
@@ -750,3 +766,143 @@ async def test_tool_call_only_turn_drains_with_spoke_false(
     assert chunks[0].text == '{"pattern": "acq'
     assert stream.finish_reason == "tool_calls"
     assert stream.spoke is False
+
+
+CALL = {"model": "muse", "effort": "high", "max_tokens": 900, "timeout_s": 30.0}
+MAP_CORE_TOOLS = [
+    {"type": "function", "function": {"name": "write_map_core", "parameters": {"type": "object"}}}
+]
+USAGE = TurnUsage(prompt_tokens=5, completion_tokens=3)
+FORM = response_format("write_review", MapVerdict)
+UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
+
+
+def tool(name: str, args: object) -> TurnChunk:
+    text = args if isinstance(args, str) else json.dumps(args)
+    return TurnChunk(kind="tool_call", text=text, tool_call_id="call-m", tool_name=name)
+
+
+async def called(stream: FakeStream, **overrides: object) -> dict[str, object] | ToolFailure:
+    return await call_tool(FakeWriter([stream]), PROMPT, MAP_CORE_TOOLS, **{**CALL, **overrides})
+
+
+async def strict(stream: FakeStream, **overrides: object) -> dict[str, object] | ToolFailure:
+    return await call_strict(FakeWriter([stream]), PROMPT, FORM, **{**CALL, **overrides})
+
+
+async def test_call_tool_returns_the_arguments() -> None:
+    stream = FakeStream([tool("write_map_core", {"a": 1})])
+
+    assert await called(stream) == {"a": 1}
+    assert stream.request["tools"] == MAP_CORE_TOOLS
+    assert stream.request["tool_choice"] == "auto"
+    assert stream.request["model"] == "muse"
+    assert stream.request["effort"] == "high"
+    assert stream.request["max_tokens"] == 900
+
+
+async def test_call_tool_failures() -> None:
+    good = tool("write_map_core", {"a": 1})
+    held = FakeStream([good], hold=asyncio.Event())
+
+    assert (await called(FakeStream([], finish_reason="stop"))).code == "no_tool_call"
+    assert (await called(FakeStream([tool("write_plan", {"a": 1})]))).code == "unexpected_tool"
+    assert (await called(FakeStream([good], finish_reason="length"))).code == "truncated"
+    assert (await called(FakeStream([tool("write_map_core", "{")]))).code == "json"
+    assert (await called(FakeStream([good], raises=UPSTREAM))).code == "call"
+    assert (await called(held, timeout_s=0.01)).code == "timeout"
+    assert held.cancels == 1
+
+
+async def test_call_tool_logs_its_span(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.reasoning")
+
+    await called(FakeStream([tool("write_map_core", {"a": 1})], usage=USAGE))
+
+    (line,) = [m for m in caplog.messages if m.startswith("tool.call ")]
+    assert line.startswith("tool.call name=write_map_core ")
+    assert " ms=" in line
+    assert " finish=tool_calls" in line
+    assert " prompt_tokens=5" in line
+    assert " completion_tokens=3" in line
+
+
+async def test_start_turn_sends_a_response_format() -> None:
+    bodies: list[dict[str, object]] = []
+    client = ReasoningClient(_settings(), http_client=_mock_client(TWO_THEN_THREE, bodies))
+    form = {"type": "json_schema", "json_schema": {"name": "f", "strict": True, "schema": {}}}
+
+    assert [chunk async for chunk in client.start_turn(PROMPT, response_format=form)]
+    assert [chunk async for chunk in client.start_turn(PROMPT)]
+
+    await client.aclose()
+
+    assert bodies[0]["response_format"] == form
+    assert "response_format" not in bodies[1]
+
+
+async def test_call_strict_reads_the_content(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.reasoning")
+    stream = FakeStream([], finish_reason="stop", content=['{"a": ', "1}"], usage=USAGE)
+
+    assert await strict(stream) == {"a": 1}
+    assert stream.request["response_format"] == FORM
+    assert "tools" not in stream.request
+    (line,) = [m for m in caplog.messages if m.startswith("strict.call ")]
+    assert line.startswith("strict.call name=write_review ")
+    assert " ms=" in line
+    assert " finish=stop" in line
+    assert " prompt_tokens=5" in line
+    assert " completion_tokens=3" in line
+
+
+async def test_call_strict_failures() -> None:
+    held = FakeStream([], finish_reason="stop", content=['{"a": 1}'], hold=asyncio.Event())
+
+    assert (await strict(FakeStream([], finish_reason="length", content=['{"a"']))).code == (
+        "truncated"
+    )
+    assert (await strict(FakeStream([], finish_reason="stop", content=["{"]))).code == "json"
+    raising = FakeStream([], finish_reason="stop", content=["{"], raises=UPSTREAM)
+    assert (await strict(raising)).code == "call"
+    assert (await strict(held, timeout_s=0.01)).code == "timeout"
+    assert held.cancels == 1
+
+
+def test_the_strict_schema_closes_every_object() -> None:
+    schema = strict_schema(MapVerdict)
+    objects: list[dict] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            assert "title" not in node
+            if "properties" in node:
+                objects.append(node)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(schema)
+    assert len(objects) == 2
+    for node in objects:
+        assert node["additionalProperties"] is False
+        assert node["required"] == list(node["properties"])
+
+
+def test_absent_empties_drops_forced_empties() -> None:
+    forced = {"ask": "", "kind": None, "idea": "", "expects": []}
+    data = {
+        "heading": "Choosing actions by chance",
+        "show": "bars for two actions",
+        "steps": [{"teach": f"Line {k}.", "show": f"bar {k}", **forced} for k in (1, 2, 3)],
+    }
+
+    kept = absent_empties(data, CatchUp)
+
+    assert [sorted(step) for step in kept["steps"]] == [["show", "teach"]] * 3
+    assert CatchUp.model_validate(kept).steps[0].teach == "Line 1."
+
+    data["steps"][0] = {"teach": "", "show": "", **forced}
+    assert absent_empties(data, CatchUp)["steps"][0] == {"show": ""}
