@@ -1266,6 +1266,67 @@ async def test_a_refused_load_reaches_the_model_through_submit(tmp_path: Path) -
     assert f"- error, line 4, column 1: {LOAD_REFUSED}" in reply
 
 
+LEANING = [
+    (
+        'board full\nm = math "\\foo"\nb = box of [m]\nstep 1: write m; draw b',
+        "line 2, column 11: \\foo is not in the math subset",
+    ),
+    (
+        (
+            'board full\nn = math "F = m a"\nm = math "\\foo" below n\nb = box of [n, m]\n'
+            "step 1: write n; write m; draw b"
+        ),
+        "line 3, column 11: \\foo is not in the math subset",
+    ),
+    (
+        (
+            'ax = axes x 0..4 y 0..4 in nowhere\nw = vector_field "(1, 0)" on ax by 1\n'
+            "step 1: draw ax; draw w"
+        ),
+        "line 1, column 1: there is no region nowhere on this board",
+    ),
+    (
+        'ax = axes x 3..-3 y 0..4\nw = vector_field "(1, 0)" on ax by 1\nstep 1: draw ax; draw w',
+        "line 2, column 1: w's by 1 is longer than ax's x range 3..-3, so no arrow fits",
+    ),
+    (
+        "board full\ng = graph nodes [s, a] edges [(s, z)]\nb = box of [g]\nstep 1: draw g; draw b",
+        "line 2, column 1: g's edge (s, z) names z, which is not one of its nodes",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("script", "error"), LEANING, ids=["box", "second", "axes", "reversed", "graph"]
+)
+async def test_a_script_leaning_on_a_refused_line_is_answered_not_raised(
+    tmp_path: Path, script: str, error: str
+) -> None:
+    reasoning = ScriptedReasoning(
+        [
+            Round([call("check", script=script), look_call(script), submit(script)]),
+            Round([call("check", script=TINY)]),
+        ]
+    )
+
+    result = await run_build(
+        reasoning,
+        "Gradient descent",
+        "Knows derivatives.",
+        SCENE,
+        None,
+        None,
+        settings=settings(tmp_path, 2),
+    )
+
+    assert result == "scene: error: no admitted submit in 2 rounds"
+    checked, looked, submitted = replies(reasoning, 1)
+    assert error in checked
+    assert looked == checked
+    assert submitted.startswith("Admission item 1 ")
+    assert error in submitted
+
+
 async def test_a_look_then_a_submit_of_the_same_script_repair_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

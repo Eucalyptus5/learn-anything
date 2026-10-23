@@ -2356,6 +2356,22 @@ def test_a_box_surrounds_objects_of_one_region_and_takes_that_region() -> None:
     ]
 
 
+def refused_lines(text: str) -> list[tuple[str, int]]:
+    scene, problems = compiled(text, DRAFTS)
+    assert scene is None
+    return [(p.code, p.line) for p in problems if p.severity == "error"]
+
+
+def test_a_box_of_a_refused_first_member_is_refused_not_raised() -> None:
+    head = 'board full\nm = math "\\foo"\n'
+    assert refused_lines(boxed(head, "of [m]")) == [("tex", 2)]
+
+
+def test_a_box_of_a_refused_later_member_is_refused_not_raised() -> None:
+    head = 'board full\nn = math "F = m a"\nm = math "\\foo" below n\n'
+    assert refused_lines(boxed(head, "of [n, m]")) == [("tex", 3)]
+
+
 def test_a_box_at_names_the_parts_of_one_parted_member() -> None:
     for head, setting in (
         (FLOW, "of [g] at [s, a]"),
@@ -2557,3 +2573,14 @@ def test_a_vector_field_zero_at_every_arrow_is_refused() -> None:
     assert drafted(fielded("(k*x, 0)", "k = dial 0 range 0..0.5\n", "x -2..2 y -2..2")) == []
     assert drafted(fielded("(x - 2.5, y - 2.5)", axes="x 0..5 y 0..5")) == []
     assert drafted(fielded("(k*x - k*x, 0)", "k = dial 0 range 0..2\n")) == [zero]
+
+
+def test_a_vector_field_on_refused_axes_is_refused_not_raised() -> None:
+    text = fielded("(1, 0)", axes="x 0..4 y 0..4 in nowhere")
+    assert refused_lines(text) == [("unknown_region", 1)]
+
+
+def test_a_vector_field_on_reversed_axes_fits_no_arrow() -> None:
+    assert drafted(fielded("(1, 0)", axes="x 3..-3 y 0..4")) == [
+        ("too_few", "w's by 1 is longer than ax's x range 3..-3, so no arrow fits")
+    ]

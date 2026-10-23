@@ -1026,12 +1026,14 @@ def _vector_field(
     by = checked["by"].value
     if by <= 0:
         return refused("setting_type", f"{name}'s by {by:g} needs to be above 0")
-    axes = known.objects[checked["on"].name]
+    axes = known.objects.get(checked["on"].name)
+    if axes is None:
+        return []
     for key in ("x", "y"):
         span = axes.settings[key]
         count = _field_steps(span, by)
         runs = f"{axes.name}'s {key} range {span.low:g}..{span.high:g}"
-        if count == 0:
+        if count <= 0:
             return refused("too_few", f"{name}'s by {by:g} is longer than {runs}, so no arrow fits")
         if count > _FIELD_SIDE:
             message = f"{name}'s grid puts {count:g} arrows across {runs}; at most {_FIELD_SIDE}"
@@ -1355,6 +1357,8 @@ def _box(
         if name in names:
             return refused("wrong_kind", f"of names {name} twice; name each object once")
         names.append(name)
+    if any(name not in known.objects for name in names):
+        return []
     first = known.objects[names[0]]
     for name in names[1:]:
         region = known.objects[name].region
