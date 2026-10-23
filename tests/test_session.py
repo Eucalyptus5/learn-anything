@@ -3,6 +3,7 @@ import contextlib
 import json
 import logging
 import re
+import traceback
 import typing
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
@@ -43,6 +44,7 @@ from tutor.lesson import (
 )
 from tutor.motion.builder import BuilderSettings
 from tutor.motion.check import compile_scene
+from tutor.motion.expr import Budget, EvalError, evaluate, parse_expr
 from tutor.motion.language import parse_script
 from tutor.motion.look import LookConfig
 from tutor.motion.schema import Script
@@ -7596,11 +7598,48 @@ async def test_a_raising_build_is_retried_after_a_backoff(
     assert pace.waits == [2.0, 4.0]
     assert len(builds(build, "clip")) == 3 and pushed(log)[:2] == ["ratio", "clip"]
     raised = [line for line in session_messages(caplog) if "reason=raised" in line]
-    assert raised == [
+    assert [line.partition(" at=")[0] for line in raised] == [
         "scene.attempt_failed scene_id=clip attempt=1 reason=raised error=RuntimeError",
         "scene.attempt_failed scene_id=clip attempt=2 reason=raised error=RuntimeError",
     ]
     assert no_scene_failed(caplog) and shown_statuses(log) <= KEPT_STATUSES
+
+
+class EvaluatingBuild(FakeBuild):
+    async def __call__(self, *args: typing.Any, **kwargs: typing.Any) -> BuiltScene | str:
+        built = await super().__call__(*args, **kwargs)
+        if len(self.calls) == 1:
+            evaluate(parse_expr("drift"), {}, Budget(8))
+        return built
+
+
+async def test_a_raised_build_attempt_logs_where_it_was_raised(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with pytest.raises(EvalError) as raised:
+        evaluate(parse_expr("drift"), {}, Budget(8))
+    [*_, frame] = traceback.extract_tb(raised.value.__traceback__)
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, fires=True)
+    reasoning = queue_reasoning(log, speaker, [])
+    build = EvaluatingBuild(log)
+    stop = asyncio.Event()
+    loop = split_loop(
+        log, ScriptedSource([stop]), speaker, reasoning, page, build=build, pace=RecordingPace()
+    )
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(page.state_where(status_is("clip", "built")), HANG_GUARD_S)
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    at = f"at=tutor/motion/expr.py:{frame.lineno}"
+    assert [line for line in session_messages(caplog) if "reason=raised" in line] == [
+        f"scene.attempt_failed scene_id=ratio attempt=1 reason=raised error=EvalError {at}"
+    ]
 
 
 async def test_the_build_backoff_doubles_to_its_cap(caplog: pytest.LogCaptureFixture) -> None:
@@ -7834,9 +7873,9 @@ async def test_an_unexpected_build_error_is_retried_after_a_backoff(
     assert pushed(log)[0] == "ratio" and pace.waits == [2.0, 4.0]
     assert [call.error for call in builds(build, "ratio")] == ["", "", ""]
     messages = session_messages(caplog)
-    assert "scene.attempt_failed scene_id=ratio attempt=2 reason=raised error=ChannelClosed" in (
-        messages
-    )
+    assert "scene.attempt_failed scene_id=ratio attempt=2 reason=raised error=ChannelClosed" in [
+        message.partition(" at=")[0] for message in messages
+    ]
     assert no_scene_failed(caplog) and shown_statuses(log) <= KEPT_STATUSES
 
 
@@ -9126,9 +9165,11 @@ async def test_a_raising_script_is_retried_after_a_backoff(
     assert pace.waits == [2.0]
     assert speaker.utterances == [PREPARED_OPENING]
     messages = session_messages(caplog)
-    assert [message for message in messages if message.startswith("script.attempt_failed")] == [
-        "script.attempt_failed scene_id=ratio attempt=1 reason=raised error=RuntimeError"
-    ]
+    [failed] = [message for message in messages if message.startswith("script.attempt_failed")]
+    assert failed.startswith(
+        "script.attempt_failed scene_id=ratio attempt=1 reason=raised error=RuntimeError "
+        "at=tutor/script.py:"
+    )
     assert not [message for message in messages if message.startswith("script.task_failed")]
     assert scripted_titles(reasoning) == ["The ratio"] * 2
     assert loop._lesson.scripts["ratio"] == SCRIPTS["ratio"]

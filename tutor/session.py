@@ -3,6 +3,7 @@ import itertools
 import json
 import logging
 import time
+import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
 from functools import partial
 from pathlib import Path
@@ -140,6 +141,13 @@ def _planner_reason(result: str) -> str:
 
 def _scene_reason(result: str) -> str:
     return next((token for prefix, token in SCENE_REASONS if result.startswith(prefix)), "rejected")
+
+
+def _raised_at(error: Exception) -> str:
+    root = Path(__file__).parent
+    frames = traceback.extract_tb(error.__traceback__)
+    frame = next(f for f in reversed(frames) if Path(f.filename).is_relative_to(root))
+    return f"{Path(frame.filename).relative_to(root.parent)}:{frame.lineno}"
 
 
 def _search_arguments(text: str) -> tuple[str, list[str]] | None:
@@ -1340,10 +1348,11 @@ class TurnLoop:
                 raise written
             if isinstance(written, Exception):
                 logger.warning(
-                    "script.attempt_failed scene_id=%s attempt=%d reason=raised error=%s",
+                    "script.attempt_failed scene_id=%s attempt=%d reason=raised error=%s at=%s",
                     scene_id,
                     attempt,
                     type(written).__name__,
+                    _raised_at(written),
                 )
                 await self._pace(backoff)
                 backoff = min(backoff * 2, RETRY_CAP_S)
@@ -1418,10 +1427,11 @@ class TurnLoop:
                 raise failure
             if isinstance(failure, Exception):
                 logger.warning(
-                    "scene.attempt_failed scene_id=%s attempt=%d reason=raised error=%s",
+                    "scene.attempt_failed scene_id=%s attempt=%d reason=raised error=%s at=%s",
                     scene.id,
                     attempt,
                     type(failure).__name__,
+                    _raised_at(failure),
                 )
                 await self._pace(backoff)
                 backoff = min(backoff * 2, RETRY_CAP_S)
