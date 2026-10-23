@@ -50,7 +50,7 @@ from tests.test_geometry import STALE
 from tests.test_look import BLOCKED, refusing
 from tests.test_repair import BUSY, OVER, SIDE, TANGENT
 from tutor.config import Settings
-from tutor.lesson import BuiltScene, Scene
+from tutor.lesson import BuiltScene, Scene, Step
 from tutor.motion import builder
 from tutor.motion.admit import Cause, Rejection, incomplete_look, look_samples
 from tutor.motion.builder import (
@@ -93,6 +93,7 @@ from tutor.motion.look import LookConfig, LookResult, LookSamples, look, look_te
 from tutor.motion.repair import REPAIR_LOOKS_MAX
 from tutor.motion.schema import SceneData, Script
 from tutor.motion.theme import THEME
+from tutor.prompt import TurnPrompt
 
 EXAMPLE_FAMILIES: dict[str, str] = {
     "newtons_method": "functions",
@@ -240,6 +241,21 @@ def test_the_builder_never_sees_the_teach_line() -> None:
 
     assert "TEACH-MARK" not in marked.user_text
     assert marked.user_text == blank.user_text
+
+
+def test_the_builder_never_sees_ask_kinds() -> None:
+    def asked(**fields: object) -> Scene:
+        second = Step(teach="t", show=SCENE.steps[1].show, ask="Where does it land?", **fields)
+        return SCENE.model_copy(update={"steps": [SCENE.steps[0], second, SCENE.steps[2]]})
+
+    kinded = asked(kind="predict", idea="clip", expects=["e"])
+    plain = asked()
+    assert kinded.steps[1].kind == "predict" and plain.steps[1].kind is None
+
+    def prompt(scene: Scene) -> TurnPrompt:
+        return builder_prompt("Gradient descent", "Knows derivatives.", scene, None, CARDS, THEME)
+
+    assert prompt(kinded) == prompt(plain)
 
 
 def test_the_rules_say_regions_roles_and_one_say_line_per_step() -> None:

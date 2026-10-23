@@ -1,3 +1,5 @@
+import hashlib
+import json
 import logging
 
 import pytest
@@ -125,7 +127,30 @@ def test_a_step_without_teach_still_loads_and_teach_is_bounded() -> None:
     assert Step.model_validate({"show": "s", "ask": ""}).teach == ""
     with pytest.raises(ValueError):
         Step.model_validate({"teach": "t" * 301, "show": "s"})
-    assert list(Step.model_validate(STEP).model_dump()) == ["teach", "show", "ask"]
+    assert list(Step.model_validate(STEP).model_dump()) == [
+        "teach",
+        "show",
+        "ask",
+        "kind",
+        "idea",
+        "expects",
+    ]
+
+
+def test_a_step_carries_an_ask_kind() -> None:
+    asking = Step(teach="t", show="s", ask="q", kind="predict", idea="clip", expects=["e"])
+    stored = LessonPlan.model_validate(
+        {"profile": "p", "scenes": [{**scene(), "steps": [STEP, asking.model_dump(), STEP]}]}
+    )
+    assert LessonPlan.model_validate_json(stored.model_dump_json()).scenes[0].steps[1] == asking
+    schema = json.dumps(Step.model_json_schema(), sort_keys=True).encode()
+    assert (
+        hashlib.sha256(schema).hexdigest()
+        == "8499e536d721fe380a666f10263fa10654010e22c054ea7cc1b514733e553c7d"
+    )
+    for wrong in [{"kind": "guess"}, {"expects": ["a", "b", "c", "d"]}, {"expects": [""]}]:
+        with pytest.raises(ValidationError):
+            Step.model_validate({**asking.model_dump(), **wrong})
 
 
 def test_a_scene_loads_from_heading_or_title_and_stores_title() -> None:

@@ -10,6 +10,7 @@ import pytest
 from aiortc import RTCConfiguration, RTCPeerConnection
 
 from tutor.constants import FRAME_SAMPLES, SAMPLE_RATE
+from tutor.subject_map import SubjectMap
 from tutor.tools.models import SearchMatch, SearchResult
 from tutor.tools.provenance import TurnRegistry
 
@@ -158,3 +159,16 @@ def grounded_registry(turn_id: str, path: str, lines: list[int]) -> TurnRegistry
     registry.open_turn(turn_id)
     registry.record(turn_id, search_result(path, lines))
     return registry
+
+
+SMALL_MAP = Path(__file__).parent / "data" / "maps" / "small.json"
+
+
+def small() -> SubjectMap:
+    return SubjectMap.model_validate_json(SMALL_MAP.read_text())
+
+
+def edited(fn: Callable[[dict], None]) -> SubjectMap:
+    data = small().model_dump(by_alias=True)
+    fn(data)
+    return SubjectMap.model_validate(data)

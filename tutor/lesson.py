@@ -1,7 +1,14 @@
 import logging
-from typing import NamedTuple, Self
+from typing import Annotated, Literal, NamedTuple, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 
 from tutor.motion.language import SCRIPT_MAX_CHARS
 from tutor.motion.schema import SceneData
@@ -20,6 +27,9 @@ logger = logging.getLogger(__name__)
 
 OPENING_TEXT = "(the lesson begins)"
 REPEAT = "repeat"
+
+AskKind = Literal["predict", "check", "explain_back"]
+Point = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 
 
 class Step(BaseModel):
@@ -45,8 +55,24 @@ class Step(BaseModel):
         default="",
         max_length=300,
         description=(
-            "Optional. A question for the learner to predict or explain before this step "
-            "appears, answered by this step's picture; empty when they just watch."
+            "Optional. A question for the learner before this step appears, answered by this "
+            "step's picture and teach line; empty when they just watch."
+        ),
+    )
+    kind: AskKind | None = Field(
+        default=None,
+        description="The ask's kind: predict, check or explain_back. Null on a step with no ask.",
+    )
+    idea: str = Field(
+        default="",
+        description="The id of the idea the ask targets. Empty on a step with no ask.",
+    )
+    expects: list[Point] = Field(
+        default_factory=list,
+        max_length=3,
+        description=(
+            "On a step that asks: one to three short points a complete answer to its question "
+            "contains. Empty on a step with no ask."
         ),
     )
 

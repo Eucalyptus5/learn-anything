@@ -61,7 +61,7 @@ def test_the_tool_schema_is_the_plan_and_nothing_else() -> None:
     assert scene["properties"]["steps"]["minItems"] == 3
     assert scene["properties"]["steps"]["maxItems"] == 5
     step = parameters["$defs"]["Step"]
-    assert set(step["properties"]) == {"teach", "show", "ask"}
+    assert set(step["properties"]) == {"teach", "show", "ask", "kind", "idea", "expects"}
     assert step["required"] == ["teach", "show"]
     assert "title" not in parameters and "title" not in scene and "title" not in step
     assert '"title":' not in json.dumps(PLAN_TOOLS)
