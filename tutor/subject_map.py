@@ -185,11 +185,7 @@ def _texts(m: SubjectMap) -> list[str]:
         texts += [
             text for wrong in idea.misconceptions for text in (wrong.belief, wrong.correction)
         ]
-        texts += [
-            text
-            for step in idea.catch_up.steps
-            for text in (step.teach, step.show, step.ask, step.idea, *step.expects)
-        ]
+        texts += [text for step in idea.catch_up.steps for text in (step.teach, step.show)]
         questions += [idea.first_step, idea.predict, idea.explain, *idea.recall]
     texts += [text for question in questions for text in (question.text, *question.expects)]
     return texts

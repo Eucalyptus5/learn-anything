@@ -210,7 +210,7 @@ def test_a_source_position_anywhere_is_refused() -> None:
 
 
 @pytest.mark.parametrize("field, value", [("expects", [POSITION]), ("idea", POSITION)])
-def test_a_source_position_in_a_catch_up_ask_field_is_refused(
+def test_a_source_position_in_a_catch_up_ask_field_is_refused_as_an_ask(
     field: str, value: str | list[str]
 ) -> None:
     def changed(data: dict) -> None:
