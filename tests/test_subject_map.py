@@ -181,10 +181,19 @@ def test_pairs_name_two_existing_ideas(ideas: list[str]) -> None:
     assert ", ".join(ideas) in fault(paired)
 
 
-@pytest.mark.parametrize("field, text", [("ask", "What comes next?"), ("teach", "")])
-def test_a_catch_up_step_never_asks(field: str, text: str) -> None:
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("ask", "What comes next?"),
+        ("teach", ""),
+        ("kind", "predict"),
+        ("idea", "clip"),
+        ("expects", ["e"]),
+    ],
+)
+def test_a_catch_up_step_never_asks(field: str, value: str | list[str]) -> None:
     def changed(data: dict) -> None:
-        idea(data, "clip")["catch_up"]["steps"][1][field] = text
+        idea(data, "clip")["catch_up"]["steps"][1][field] = value
 
     assert "catch-up for clip" in fault(changed)
 
@@ -198,6 +207,16 @@ def test_a_source_position_anywhere_is_refused() -> None:
 
     assert "source position" in fault(in_correction)
     assert "source position" in fault(in_transfer)
+
+
+@pytest.mark.parametrize("field, value", [("expects", [POSITION]), ("idea", POSITION)])
+def test_a_source_position_in_a_catch_up_ask_field_is_refused(
+    field: str, value: str | list[str]
+) -> None:
+    def changed(data: dict) -> None:
+        idea(data, "clip")["catch_up"]["steps"][1][field] = value
+
+    assert "catch-up for clip asks" in fault(changed)
 
 
 def test_a_catch_up_names_only_catalogue_pieces() -> None:

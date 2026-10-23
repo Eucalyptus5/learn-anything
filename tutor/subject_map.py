@@ -186,7 +186,9 @@ def _texts(m: SubjectMap) -> list[str]:
             text for wrong in idea.misconceptions for text in (wrong.belief, wrong.correction)
         ]
         texts += [
-            text for step in idea.catch_up.steps for text in (step.teach, step.show, step.ask)
+            text
+            for step in idea.catch_up.steps
+            for text in (step.teach, step.show, step.ask, step.idea, *step.expects)
         ]
         questions += [idea.first_step, idea.predict, idea.explain, *idea.recall]
     texts += [text for question in questions for text in (question.text, *question.expects)]
@@ -230,7 +232,7 @@ def map_fault(m: SubjectMap) -> str | None:
             )
     for idea in m.ideas:
         for number, step in enumerate(idea.catch_up.steps, start=1):
-            if step.ask.strip():
+            if step.ask.strip() or step.kind or step.idea.strip() or step.expects:
                 return f"{MAP_ERROR}step {number} of the catch-up for {idea.id} asks a question."
             if not step.teach.strip():
                 return f"{MAP_ERROR}step {number} of the catch-up for {idea.id} has no teach line."
