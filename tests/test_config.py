@@ -104,7 +104,7 @@ def test_filled_template_yields_defaults(tmp_path: Path) -> None:
     assert cfg.scene_model == "muse-spark-1.3-contributor"
     assert cfg.scene_effort == "minimal"
     assert cfg.scene_max_tokens == 128000
-    assert cfg.scene_timeout_s == 600.0
+    assert cfg.scene_timeout_s == 180.0
     assert cfg.planner_model == "muse-spark-1.3-contributor"
     assert cfg.planner_effort == "high"
     assert cfg.planner_max_tokens == 22000
@@ -121,7 +121,7 @@ def test_builder_settings_are_the_gate_two_configuration(tmp_path: Path) -> None
         settings.max_tokens,
         settings.rounds,
         settings.timeout_s,
-    ) == ("muse-spark-1.3-contributor", "minimal", 128000, 12, 600.0)
+    ) == ("muse-spark-1.3-contributor", "minimal", 128000, 12, 180.0)
     assert prompt_hash() == "364f968427fcf8f12362daf72c26f5255c0e27eb2f5466feb6ab2ca190f3e81b"
 
 
@@ -188,3 +188,7 @@ def test_the_planner_keeps_high_effort(tmp_path: Path) -> None:
 
     assert cfg.planner_effort == "high"
     assert "# PLANNER_EFFORT=high" in (REPO_ROOT / ".env.example").read_text().splitlines()
+
+
+def test_the_template_states_the_scene_timeout_default() -> None:
+    assert "# SCENE_TIMEOUT_S=180" in (REPO_ROOT / ".env.example").read_text().splitlines()

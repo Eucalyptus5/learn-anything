@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     scene_model: str = "muse-spark-1.3-contributor"
     scene_effort: str = "minimal"
     scene_max_tokens: int = Field(default=128000, gt=0)
-    scene_timeout_s: float = Field(default=600.0, gt=0)
+    scene_timeout_s: float = Field(default=180.0, gt=0)
     scene_rounds: int = Field(default=12, ge=1, le=40)
     planner_model: str = "muse-spark-1.3-contributor"
     planner_effort: str = "high"
