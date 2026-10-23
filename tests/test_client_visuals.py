@@ -1002,7 +1002,7 @@ def test_every_lesson_payload_reaches_its_listener_through_all_three_layers() ->
 def test_the_page_holds_cues_in_the_scheduler_and_every_drop_trigger_acks() -> None:
     client = CLIENT.read_text()
     assert client.startswith(
-        "import { entries, mount, onPayload, receive, reset, staged, theme } "
+        "import { entries, mount, onPayload, receive, reset, staged, theme, transitionMs } "
         'from "/visuals.js";\n'
         'import { createCues } from "/cues.js";\n'
         "import { ackFor, checkpointFor, createScenes, cueCommand, landing } "
@@ -1047,7 +1047,7 @@ def test_every_lesson_message_leaves_on_one_chain_in_the_order_of_its_cause() ->
     assert body.index("ackFor(") < body.index(
         "if (result.position !== null) moved(result.position)"
     )
-    assert 'if (result.outcome === "fired") lastCue = cue.cue_id' in body
+    assert re.search(r'if \(result\.outcome === "fired"\) \{\s*lastCue = cue\.cue_id;', body)
     drop = re.search(r"\n  drop: \(cue, reason\) => \{(.*?)\n  \},", client, re.DOTALL)
     assert drop is not None and drop[1].index("after(") < drop[1].index("sendLesson(")
     sync = re.search(r'onPayload\("sync", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
@@ -1291,6 +1291,23 @@ report({ got, reasons });
     }
 
 
+def test_lesson_state_refuses_a_failed_scene_row() -> None:
+    out = run_staged("""
+const got = [];
+const reasons = [];
+console.warn = (line) => reasons.push(line.replace("visual payload rejected: ", ""));
+onPayload("lesson", (payload) => got.push(payload.scenes[0].status));
+const state = (seq, status) => ({
+  type: "lesson.state", seq, scenes: [{ id: "ratio", title: "The ratio", status }],
+  current: "ratio", wait: null,
+});
+receive(state(1, "building"));
+receive(state(2, "failed"));
+report({ got, reasons });
+""")
+    assert out == {"got": ["building"], "reasons": ["bad scene row"]}
+
+
 def test_the_lesson_list_is_written_as_text() -> None:
     index = INDEX.read_text()
     client = CLIENT.read_text()
@@ -1453,6 +1470,7 @@ function place(name) {
   const centre = x + width / 2;
   return {
     stage: { x, y: 0, width, height: 788 },
+    cover: { x, y: 0, width, height: 788 },
     hidden: { x: 0, y: 0, width: 0, height: 0 },
     title: { x: centre - 736 * u, y: 394 - 418 * u - 10, width: 180, height: 20 },
     expand: { x: x + 12, y: Math.max(4, 394 - 418 * u - 16), width: 32, height: 32 },
@@ -1499,6 +1517,7 @@ const canvas = {
 const band = {
   children: [element("chip", "SPAN"), element("reply", "DIV"), element("say", "INPUT")],
 };
+const cover = element("cover", "DIV");
 const everything = [side, ...canvas.children, ...band.children];
 const keys = { hidden: false };
 const keysButton = { setAttribute() {} };
@@ -1871,7 +1890,7 @@ def test_the_first_outline_moves_the_loading_screen_to_preparing() -> None:
         assert gone not in overlay, gone
     assert body.count('document.createElement("li")') == 2
     assert client.count("item.textContent = scene.title") == 1
-    assert client.count("dataset.wait =") == 2
+    assert client.count("loading.dataset.wait =") == 2
     assert "dataset.wait" not in function_body(client, "release(reason)").replace(
         "delete loading.dataset.wait;", ""
     )
@@ -2135,21 +2154,46 @@ const document = {
     made += 1;
     return element(tag);
   },
+  createElement: (tag) => element(tag),
 };
 function matchMedia() {
   return { matches: REDUCED };
 }
-const svg = element("svg", { class: "sketchbook" });
-const book = element("g", { class: "book" });
-const bookPaths = Array.from({ length: 7 }, (_, i) =>
-  element("path", { pathLength: "1", class: i < 3 ? "" : "edge" }),
-);
-book.append(...bookPaths);
-const loops = element("g", { class: "loops" });
-const points = element("g", { class: "points" });
-svg.append(book, loops, points);
-svg.querySelectorAll = (selector) => (selector === ".book path" ? bookPaths : []);
-svg.querySelector = (selector) => ({ ".loops": loops, ".points": points })[selector] ?? null;
+function sketchSvg() {
+  const svg = element("svg", { class: "sketchbook" });
+  const book = element("g", { class: "book" });
+  const bookPaths = Array.from({ length: 7 }, (_, i) =>
+    element("path", { pathLength: "1", class: i < 3 ? "" : "edge" }),
+  );
+  book.append(...bookPaths);
+  const loops = element("g", { class: "loops" });
+  const points = element("g", { class: "points" });
+  svg.append(book, loops, points);
+  svg.querySelectorAll = (selector) => (selector === ".book path" ? bookPaths : []);
+  svg.querySelector = (selector) => ({ ".loops": loops, ".points": points })[selector] ?? null;
+  return { svg, bookPaths, loops, points };
+}
+const { svg, bookPaths, loops, points } = sketchSvg();
+const board = sketchSvg();
+const canvas = element("div", { class: "canvas" });
+canvas.dataset = {};
+const cover = element("div", { class: "canvas-wait" });
+cover.append(board.svg);
+canvas.append(cover);
+canvas.querySelector = (selector) =>
+  ({ ".canvas-wait .sketchbook": board.svg, ".canvas-wait": cover })[selector] ?? null;
+cover.styled = () => {
+  if (REDUCED || !cover.classList.contains("leaving")) return;
+  cover.animate([], { duration: 450 });
+};
+let holding = false;
+let leaving = null;
+let bargedIn = false;
+let pendingState = null;
+const held = new Set();
+const said = { querySelector: () => null, append() {} };
+const you = {};
+function applyState() {}
 const loading = element("section", { class: "loading" });
 loading.hidden = true;
 loading.dataset = {};
@@ -2185,20 +2229,73 @@ function owned() {
 function fade() {
   return animations.find((each) => each.target === loading && each.running);
 }
+function boardOwned() {
+  return {
+    wait: canvas.dataset.wait ?? null,
+    running: animations.filter((each) => each.running && board.svg.all().includes(each.target))
+      .length,
+    children: board.loops.children.length + board.points.children.length,
+    still: board.svg.classList.contains("still"),
+  };
+}
+function coverFade() {
+  return animations.find((each) => each.target === cover && each.running);
+}
+function coverOwned() {
+  return { ...boardOwned(), leaving: cover.classList.contains("leaving"), timers: timers.size };
+}
+const settled = () => new Promise((resolve) => setImmediate(resolve));
 const report = {};
+const { ackFor, createScenes, cueCommand } = await import("HOST_URL");
+const scenes = createScenes();
+let position = { scene_id: "intro", version: 1, step: 1, revision: 0 };
+let lastCue = 0;
+const staged = Promise.resolve({
+  cue: async () => ({ outcome: "fired", position: null, report: null }),
+});
+function sendLesson() {}
+function moved() {}
+const transitionMs = () => 1200;
 """
 
 
 def run_sketch(probe: str, *, reduced: bool = False) -> dict:
     client = CLIENT.read_text()
     functions = [
-        re.search(rf"\nfunction {re.escape(signature)} \{{.*?\n\}}", client, re.DOTALL)
-        for signature in ("sketchbook(svg)", "openLoading()", "endLoading()", "release(reason)")
+        re.search(rf"\nfunction {name}\([^)]*\) \{{.*?\n\}}", client, re.DOTALL)
+        for name in (
+            "sketchbook",
+            "openLoading",
+            "endLoading",
+            "openWait",
+            "endWait",
+            "closeWait",
+            "release",
+            "after",
+        )
     ]
-    binding = re.search(r"\nconst drawing = [^\n]*;\n", client)
-    assert all(found is not None for found in functions) and binding is not None
-    harness = SKETCH_HARNESS.replace("REDUCED", str(reduced).lower())
-    body = harness + "".join(found[0] for found in functions) + binding[0] + probe
+    bindings = [
+        re.search(rf"\n(?:const|let) {name} = [^\n]*;\n", client)
+        for name in ("drawing", "waiting", "chain")
+    ]
+    fire = re.search(r"\n  fire: \(cue\) => \{(.*?)\n  \},\n  drop:", client, re.DOTALL)
+    state = re.search(r'onPayload\("state", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
+    shown = re.search(
+        r"const timer = setTimeout\(\(\) => \{(.*?)\n  \}, payload\.lead_ms\);",
+        caption_handler(client),
+        re.DOTALL,
+    )
+    assert all(found is not None for found in [*functions, *bindings, fire, state, shown])
+    handlers = (
+        f"\nfunction fire(cue) {{{fire[1]}\n}}\n"
+        f"function onState(payload) {{{state[1]}\n}}\n"
+        f"function showCaption(text) {{\nconst payload = {{ text }};\nconst timer = null;"
+        f"{shown[1]}\n}}\n"
+    )
+    harness = SKETCH_HARNESS.replace("REDUCED", str(reduced).lower()).replace(
+        "HOST_URL", HOST.as_uri()
+    )
+    body = harness + "".join(found[0] for found in [*functions, *bindings]) + handlers + probe
     source = f"(async () => {{\n{body}\nconsole.log(JSON.stringify(report));\n}})();"
     run = subprocess.run(["node", "-e", source], capture_output=True, text=True, check=True)
     return json.loads(run.stdout)
@@ -2333,3 +2430,352 @@ report.closed = owned();
     assert out["points"] == 0
     assert out["hidden"] is True
     assert out["closed"] == {"timers": 0, "running": 0, "detached": 0}
+
+
+def canvas_markup() -> str:
+    index = INDEX.read_text()
+    return index[index.index('<div class="canvas">') : index.index('<div class="band">')]
+
+
+def lesson_handler(client: str) -> str:
+    found = re.search(r'onPayload\("lesson", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
+    assert found is not None
+    return found[1]
+
+
+def test_the_canvas_sketchbook_covers_the_board_with_a_live_label() -> None:
+    canvas = canvas_markup()
+    wait = re.search(
+        r'<div class="canvas-wait">\s*<svg class="sketchbook"([^>]*)>(.*?)</svg>\s*</div>',
+        canvas,
+        re.DOTALL,
+    )
+    assert wait is not None
+    assert 'aria-hidden="true"' in wait[1] and 'viewBox="0 0 420 220"' in wait[1]
+    book = re.search(r'<svg class="sketchbook"[^>]*>(.*?)</svg>', loading_markup(), re.DOTALL)
+    assert book is not None
+    assert re.sub(r"\s+", " ", wait[2]).strip() == re.sub(r"\s+", " ", book[1]).strip()
+    assert canvas.index('class="canvas-wait"') < canvas.index('class="title"')
+    label = re.search(r'<p class="canvas-wait-line" role="status"><span>([^<]*)</span></p>', canvas)
+    assert label is not None and label[1] == "Drawing the next scene"
+    cover = css_rule(".canvas-wait")
+    for prop in (
+        "position: absolute;",
+        "inset: 0;",
+        "z-index: 2;",
+        "display: none;",
+        "background: var(--stage);",
+    ):
+        assert prop in cover, prop
+    assert "display: grid;" in css_rule('.canvas[data-wait="picture"] .canvas-wait')
+    assert "clip-path: inset(50%);" in css_rule(".canvas-wait-line")
+    assert "visibility: hidden;" in css_rule(".canvas-wait-line span")
+    shown = css_rule('.canvas[data-wait="picture"] .canvas-wait-line span')
+    assert "visibility: visible;" in shown
+    client = CLIENT.read_text()
+    assert 'const waiting = sketchbook(canvas.querySelector(".canvas-wait .sketchbook"));' in client
+    assert "canvas-wait-line" not in client
+
+
+def test_a_picture_wait_opens_the_canvas_sketchbook() -> None:
+    client = CLIENT.read_text()
+    handler = lesson_handler(client)
+    assert 'holding = payload.wait === "picture";' in handler
+    opens = "if (holding && loading.hidden) openWait();"
+    assert opens in handler
+    assert len(re.findall(r"(?<!function )openWait\(\)", client)) == 1
+    body = function_body(client, "openWait()")
+    assert 'canvas.dataset.wait = "picture";' in body
+    assert 'waiting.start(matchMedia("(prefers-reduced-motion: reduce)").matches);' in body
+    out = run_sketch(
+        """
+report.before = boardOwned();
+openWait();
+report.opened = boardOwned();
+tick(20000);
+report.later = boardOwned();
+report.loader = owned().running;
+report.timers = timers.size;
+"""
+    )
+    assert out["before"] == {"wait": None, "running": 0, "children": 0, "still": False}
+    assert out["opened"]["wait"] == "picture" and out["opened"]["running"] > 0
+    assert out["later"]["wait"] == "picture" and out["later"]["running"] > 0
+    assert out["later"]["still"] is False
+    assert out["loader"] == 0 and out["timers"] == 1
+    still = run_sketch(
+        "openWait();\nreport.opened = boardOwned();\nreport.timers = timers.size;", reduced=True
+    )
+    assert still["opened"]["wait"] == "picture" and still["opened"]["still"] is True
+    assert still["opened"]["running"] == 0 and still["opened"]["children"] > 0
+    assert still["timers"] == 0
+
+
+def test_the_canvas_sketchbook_leaves_at_the_next_cue_or_caption() -> None:
+    client = CLIENT.read_text()
+    fired = re.search(r'if \(result\.outcome === "fired"\) \{(.*?)\n      \}', client, re.DOTALL)
+    assert fired is not None
+    assert "lastCue = cue.cue_id;" in fired[1] and "endWait(" in fired[1]
+    timer = re.search(
+        r"const timer = setTimeout\(\(\) => \{(.*?)\n  \}, payload\.lead_ms\);",
+        caption_handler(client),
+        re.DOTALL,
+    )
+    assert timer is not None
+    shown = timer[1].index('said.append(" ", span);')
+    assert shown < timer[1].index("if (bargedIn) endWait(0);")
+    assert len(re.findall(r"(?<!function )endWait\(", client)) == 2
+    body = function_body(client, "endWait(settle_ms)")
+    assert "if (holding || canvas.dataset.wait === undefined || leaving !== null) return;" in body
+    out = run_sketch(
+        """
+holding = true;
+openWait();
+tick(5000);
+endWait(0);
+report.held = boardOwned();
+holding = false;
+tick(5000);
+report.cleared = boardOwned();
+endWait(0);
+tick(0);
+coverFade().finish();
+await settled();
+report.closed = boardOwned();
+report.timers = timers.size;
+const before = made;
+tick(60000);
+report.made = made - before;
+"""
+    )
+    assert out["held"]["wait"] == "picture" and out["held"]["running"] > 0
+    assert out["cleared"]["wait"] == "picture" and out["cleared"]["running"] > 0
+    assert out["closed"] == {"wait": None, "running": 0, "children": 0, "still": False}
+    assert out["timers"] == 0 and out["made"] == 0
+
+
+def test_release_closes_the_canvas_sketchbook() -> None:
+    body = function_body(CLIENT.read_text(), "release(reason)")
+    assert body.index("holding = false;") < body.index("closeWait();")
+    out = run_sketch(
+        """
+holding = true;
+openWait();
+tick(9000);
+holding = false;
+endWait(1200);
+release("connection failed");
+report.released = boardOwned();
+report.holding = holding;
+report.timers = timers.size;
+"""
+    )
+    assert out["released"] == {"wait": None, "running": 0, "children": 0, "still": False}
+    assert out["holding"] is False and out["timers"] == 0
+
+
+def test_no_failed_status_rule_remains() -> None:
+    assert 'data-status="failed"' not in INDEX.read_text()
+    statuses = re.search(r"\nconst STATUSES = new Set\((\[[^\]]*\])\);", VISUALS.read_text())
+    assert statuses is not None
+    assert json.loads(statuses[1]) == ["planned", "building", "built", "done"]
+
+
+def test_the_fold_glide_leaves_the_canvas_cover_out() -> None:
+    probe = "canvas.children.unshift(cover);\ntoggleOutline();"
+    for collapsed in (False, True):
+        out = run_outline(probe, collapsed=collapsed)
+        assert [each["target"] for each in out["glides"]] == [
+            "title",
+            "expand",
+            "stage",
+            "chip",
+            "reply",
+            "say",
+        ], collapsed
+        assert "cover" not in out["running"] and "cover" not in out["styled"]
+    assert 'const cover = canvas.querySelector(".canvas-wait");' in CLIENT.read_text()
+
+
+def canvas_layers() -> dict[str, int]:
+    layers = {}
+    for selector, body in re.findall(r"\n  ([^\n{}]*\.canvas[^\n{}]*) \{([^}]*)\}", stylesheet()):
+        found = re.search(r"(?<![\w-])z-index: (\d+);", body)
+        if found is not None:
+            layers[selector] = int(found[1])
+    return layers
+
+
+def test_the_canvas_cover_paints_above_the_highlight_and_below_the_title() -> None:
+    layers = canvas_layers()
+    cover = layers.pop(".canvas-wait")
+    assert layers.pop(".canvas .highlight") < cover
+    assert layers.pop(".canvas .title") > cover
+    expand = re.search(r"z-index: (\d+);", css_rule(".expand"))
+    assert expand is not None and int(expand[1]) > cover
+    assert all(z < cover for z in layers.values()), layers
+    assert "z-index" not in css_rule(".canvas iframe")
+    canvas = canvas_markup()
+    assert canvas.index('class="canvas-wait"') < canvas.index('class="title"')
+
+
+def test_the_cover_stays_until_the_old_scene_has_faded() -> None:
+    client = CLIENT.read_text()
+    fired = re.search(r'if \(result\.outcome === "fired"\) \{(.*?)\n      \}', client, re.DOTALL)
+    assert fired is not None
+    assert 'if (op === "transition") endWait(transitionMs());' in fired[1]
+    assert "if (bargedIn) endWait(0);" in caption_handler(client)
+    visuals = run_staged("""
+globalThis.fetch = async () => ({ json: async () => ({ durations: { change: 1.2 } }) });
+await staging();
+report({ ms: transitionMs() });
+""")
+    assert visuals == {"ms": 1200}
+    assert "transition: opacity 450ms" in css_rule(".canvas-wait")
+    assert "opacity: 0;" in css_rule(".canvas-wait.leaving")
+    assert ".canvas-wait { transition: none; }" in reduced_motion()
+    out = run_sketch(
+        """
+holding = true;
+openWait();
+holding = false;
+endWait(1200);
+endWait(0);
+tick(1199);
+report.covering = coverOwned();
+tick(1);
+report.leaving = { ...coverOwned(), fading: coverFade() !== undefined };
+await settled();
+report.still = coverOwned();
+coverFade().finish();
+await settled();
+report.closed = coverOwned();
+openWait();
+endWait(1200);
+tick(1200);
+const stale = coverFade();
+holding = true;
+openWait();
+report.reopened = coverOwned();
+stale.finish();
+await settled();
+report.kept = coverOwned();
+"""
+    )
+    assert out["covering"]["wait"] == "picture" and out["covering"]["leaving"] is False
+    assert out["covering"]["running"] > 0
+    assert out["leaving"]["wait"] == "picture" and out["leaving"]["leaving"] is True
+    assert out["leaving"]["fading"] is True
+    assert out["still"]["wait"] == "picture"
+    assert out["closed"] == {
+        "wait": None,
+        "running": 0,
+        "children": 0,
+        "still": False,
+        "leaving": False,
+        "timers": 0,
+    }
+    assert out["reopened"]["wait"] == "picture" and out["reopened"]["leaving"] is False
+    assert out["kept"]["wait"] == "picture" and out["kept"]["running"] > 0
+    reduced = run_sketch(
+        """
+openWait();
+endWait(1200);
+tick(1199);
+report.covering = coverOwned();
+tick(1);
+report.closed = { ...coverOwned(), fading: coverFade() !== undefined };
+""",
+        reduced=True,
+    )
+    assert reduced["covering"]["wait"] == "picture"
+    assert reduced["closed"]["wait"] is None and reduced["closed"]["fading"] is False
+    assert reduced["closed"]["timers"] == 0
+
+
+def test_a_fired_step_cue_leaves_the_cover_up() -> None:
+    out = run_sketch(
+        """
+const cue = (cue_id, tag) => ({ cue_id, epoch: 1, scene_id: "intro", revision: 0, audio_ms: 0, tag });
+holding = true;
+openWait();
+holding = false;
+fire(cue(7, { kind: "step", n: 2 }));
+await settled();
+report.stepped = { ...coverOwned(), cue: lastCue };
+tick(5000);
+await settled();
+report.later = coverOwned();
+fire(cue(8, { kind: "scene", scene_id: "next" }));
+await settled();
+tick(1199);
+report.settling = { ...coverOwned(), cue: lastCue };
+tick(1);
+report.leaving = { ...coverOwned(), fading: coverFade() !== undefined };
+coverFade().finish();
+await settled();
+report.closed = coverOwned();
+"""
+    )
+    assert out["stepped"]["cue"] == 7 and out["stepped"]["wait"] == "picture"
+    assert out["stepped"]["leaving"] is False and out["stepped"]["timers"] == 1
+    assert out["later"]["wait"] == "picture" and out["later"]["leaving"] is False
+    assert out["later"]["running"] > 0
+    assert out["settling"]["cue"] == 8 and out["settling"]["wait"] == "picture"
+    assert out["settling"]["leaving"] is False
+    assert out["leaving"]["leaving"] is True and out["leaving"]["fading"] is True
+    assert out["closed"]["wait"] is None and out["closed"]["timers"] == 0
+
+
+def test_a_caption_beside_the_scene_cue_leaves_the_cover_to_the_transition() -> None:
+    out = run_sketch(
+        """
+holding = true;
+openWait();
+holding = false;
+showCaption("the held scene opens");
+tick(0);
+await settled();
+report.captioned = coverOwned();
+endWait(1200);
+tick(1199);
+report.settling = coverOwned();
+tick(1);
+report.leaving = { ...coverOwned(), fading: coverFade() !== undefined };
+coverFade().finish();
+await settled();
+report.closed = coverOwned();
+"""
+    )
+    assert out["captioned"]["wait"] == "picture" and out["captioned"]["leaving"] is False
+    assert out["captioned"]["running"] > 0
+    assert out["settling"]["wait"] == "picture" and out["settling"]["leaving"] is False
+    assert out["leaving"]["leaving"] is True and out["leaving"]["fading"] is True
+    assert out["closed"]["wait"] is None and out["closed"]["timers"] == 0
+
+
+def test_after_an_interruption_the_next_caption_closes_the_cover() -> None:
+    out = run_sketch(
+        """
+holding = true;
+openWait();
+onState({ state: "listening", interrupted: true });
+holding = false;
+showCaption("the reply to the learner");
+tick(0);
+report.fading = coverFade() !== undefined;
+coverFade().finish();
+await settled();
+report.closed = coverOwned();
+holding = true;
+openWait();
+holding = false;
+showCaption("the next held scene opens");
+tick(0);
+await settled();
+report.reopened = coverOwned();
+"""
+    )
+    assert out["fading"] is True
+    assert out["closed"]["wait"] is None and out["closed"]["timers"] == 0
+    assert out["reopened"]["wait"] == "picture" and out["reopened"]["leaving"] is False

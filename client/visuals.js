@@ -3,7 +3,7 @@ import { mountRuntime } from "./motion/host.mjs";
 const KINDS = new Set(["flowchart", "sequence"]);
 const STATES = new Set(["listening", "thinking", "speaking"]);
 const SCENE_ID = /^[a-z][a-z0-9-]{0,31}$/;
-const STATUSES = new Set(["planned", "building", "built", "failed", "done"]);
+const STATUSES = new Set(["planned", "building", "built", "done"]);
 const KEYS = {
   "diagram.push": ["type", "seq", "id", "kind", "source", "title"],
   "diagram.clear": ["type", "seq"],
@@ -43,6 +43,7 @@ let lastSeq = 0;
 let themeSeq = 0;
 let scheme = "light";
 let runtime = null;
+let durations = null;
 
 function reject(reason) {
   console.warn("visual payload rejected: " + reason);
@@ -213,6 +214,7 @@ export function mount(root) {
   fetch("/motion/theme.json")
     .then((response) => response.json())
     .then((table) => {
+      durations = table.durations;
       runtime = mountRuntime(canvas, { clock: "live", theme: table, scheme });
       mounted(runtime);
     })
@@ -311,6 +313,10 @@ export function show(i) {
 
 export function entries() {
   return history.map((h) => ({ title: h.title, payload: h.payload }));
+}
+
+export function transitionMs() {
+  return durations.change * 1000;
 }
 
 export function theme(name) {

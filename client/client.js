@@ -1,4 +1,4 @@
-import { entries, mount, onPayload, receive, reset, staged, theme } from "/visuals.js";
+import { entries, mount, onPayload, receive, reset, staged, theme, transitionMs } from "/visuals.js";
 import { createCues } from "/cues.js";
 import { ackFor, checkpointFor, createScenes, cueCommand, landing } from "/motion/host.mjs";
 
@@ -32,6 +32,8 @@ const loading = document.querySelector(".loading");
 const loadingSubject = loading.querySelector(".loading-subject");
 const loadingOutline = loading.querySelector(".loading-outline");
 const drawing = sketchbook(loading.querySelector(".sketchbook"));
+const cover = canvas.querySelector(".canvas-wait");
+const waiting = sketchbook(canvas.querySelector(".canvas-wait .sketchbook"));
 const drawer = document.querySelector(".drawer");
 const thread = drawer.querySelector(".thread");
 const audioEl = document.getElementById("tutor");
@@ -67,6 +69,11 @@ let position = UNPLACED;
 let lastCue = 0;
 let chain = Promise.resolve();
 let glides = [];
+let holding = false;
+let leaving = null;
+// A held scene's first caption shares its lead with the scene cue, so a caption may close the
+// canvas cover only after a barge-in, when no transition is coming.
+let bargedIn = false;
 
 function after(run) {
   chain = chain.then(run).catch((error) => console.warn("lesson message failed: " + error));
@@ -86,7 +93,10 @@ const cues = createCues({
       const result = await answered;
       sendLesson(ackFor(cue, result, position));
       if (result.position !== null) moved(result.position);
-      if (result.outcome === "fired") lastCue = cue.cue_id;
+      if (result.outcome === "fired") {
+        lastCue = cue.cue_id;
+        if (op === "transition") endWait(transitionMs());
+      }
     });
   },
   drop: (cue, reason) => {
@@ -171,6 +181,8 @@ function release(reason) {
   loading.hidden = true;
   loading.classList.remove("leaving");
   delete loading.dataset.wait;
+  holding = false;
+  closeWait();
   note.textContent = reason;
   welcome.hidden = false;
   stage.hidden = true;
@@ -214,6 +226,40 @@ function endLoading() {
   const fades = loading.getAnimations();
   if (fades.length === 0) close();
   else Promise.all(fades.map((fade) => fade.finished)).then(close, close);
+}
+
+function openWait() {
+  bargedIn = false;
+  clearTimeout(leaving);
+  leaving = null;
+  cover.classList.remove("leaving");
+  if (canvas.dataset.wait !== undefined) return;
+  canvas.dataset.wait = "picture";
+  waiting.start(matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+// The runtime fades the old scene out for settle_ms after a transition fires, whatever the
+// motion setting, so the cover stays opaque until that fade is over.
+function endWait(settle_ms) {
+  if (holding || canvas.dataset.wait === undefined || leaving !== null) return;
+  const timer = setTimeout(() => {
+    cover.classList.add("leaving");
+    const close = () => {
+      if (leaving === timer) closeWait();
+    };
+    const fades = cover.getAnimations();
+    if (fades.length === 0) close();
+    else Promise.all(fades.map((fade) => fade.finished)).then(close, close);
+  }, settle_ms);
+  leaving = timer;
+}
+
+function closeWait() {
+  clearTimeout(leaving);
+  leaving = null;
+  cover.classList.remove("leaving");
+  waiting.stop();
+  delete canvas.dataset.wait;
 }
 
 function sketchbook(svg) {
@@ -588,7 +634,7 @@ function fold() {
 
 function toggleOutline() {
   for (const running of [...side.getAnimations(), ...glides]) running.finish();
-  const moving = [...canvas.children, ...band.children];
+  const moving = [...canvas.children, ...band.children].filter((each) => each !== cover);
   const first = moving.map((each) => each.getBoundingClientRect());
   if (app.classList.contains("collapsed")) unfold();
   else fold();
@@ -825,6 +871,7 @@ dark.addEventListener("change", () => {
 
 onPayload("state", (payload) => {
   if (payload.interrupted) dropHeld();
+  bargedIn ||= payload.interrupted;
   pendingState = null;
   if (payload.state === "listening" && !payload.interrupted && held.size > 0) {
     pendingState = payload;
@@ -849,6 +896,7 @@ onPayload("caption", (payload) => {
     said.querySelector(".now")?.classList.remove("now");
     said.append(" ", span);
     endLoading();
+    if (bargedIn) endWait(0);
     you.textContent = "";
     if (held.size === 0 && pendingState !== null) applyState(pendingState);
   }, payload.lead_ms);
@@ -944,6 +992,8 @@ function moved(next) {
 }
 
 onPayload("lesson", (payload) => {
+  holding = payload.wait === "picture";
+  if (holding && loading.hidden) openWait();
   rows = payload.scenes;
   const current = position.scene_id ?? payload.current;
   lessonList.replaceChildren(
