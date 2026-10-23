@@ -172,7 +172,6 @@ class LessonState:
         self.first_answer_done = False
         self.planned_through: str | None = None
         self.scripts: dict[str, list[ScriptChunk]] = {}
-        self.unscripted: set[str] = set()
         self.scripting: set[str] = set()
         self.asked: set[tuple[str, int]] = set()
         self._cue_id = 0
@@ -338,8 +337,7 @@ class LessonState:
         return next((s for s in self._window() if s.id not in self.committed), None)
 
     def next_to_script(self) -> Scene | None:
-        done = self.scripts.keys() | self.unscripted
-        return next((s for s in self._window() if s.id not in done), None)
+        return next((s for s in self._window() if s.id not in self.scripts), None)
 
     def statuses(self) -> tuple[list[SceneStatus], str | None]:
         if self.plan is None:

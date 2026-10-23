@@ -44,40 +44,40 @@ right answer and tell me also get a fixed short bridge such as "Yes, that's righ
 partial answer the call's short reaction is spoken first; on a side question or anything else the
 reaction is all that is spoken, and the lesson waits. After any other label, code then plays the
 prepared chunks that follow. When the next scene's narration is still being written, code waits for
-it; when that script failed, the tutor says the next part is not ready and the script writer tries
-the scene again. Code, not the voice, puts each picture cue at the start of its chunk; the page
-fires it on that chunk's timer and acknowledges it, so a barge-in resumes from what the page
-actually showed, and a cue left unacknowledged past its lead time and a grace period is logged as a
-warning. Scenes build one ahead of the page from the plan's drawing lines alone: the builder gets
-the scene's title, its show line and each step's drawing line but never a teach line. A builder call
-writes each scene as typed blocks in a small checked language, with one say line per step, checked
-for count and source positions and never spoken or captioned, and code compiles the script into
-scene data. Admission then lays the scene out in a separate headless Chrome and checks that every
-step restores to where playing it ends and that the geometry holds; only an admitted scene reaches
-the page. The page runs that checked scene data in the motion runtime and never runs model code. The
-catalogue holds 27 approved pieces: 12 blocks, 12 motions and 3 patterns. Gate 2, the adoption test
-for scenes built from them, passed on its third run on 2026-10-16: 14 of 15 planned scenes were
-usable (admitted with at most one repair and no custom piece, then passing an independent check),
-14 of the 14 scored 4 or above in every scored dimension (interaction is not scored), the owner
-preferred the library scene in 14 of 14 pairs, and the 15 admitted scenes took a median 44.8 s and
-a 90th percentile of 61.2 s to build (n=15). The scores and pair choices are the owner's one
-overall verdict, entered as a 4 in every dimension and the library in every pair. Two earlier runs
-under earlier criteria each stopped with 2 of 15 usable. Once the plan exists and scene one's
-narration is written, the opening waits up to 60 s for scene one to build or fail before it speaks.
-In three typed live sessions on 2026-10-16, the two that reached first sound took a median 277.1 s
-from connect to it (range 259.9 to 294.3 s, n=2), and the planner call was most of that time: 70 and
-67 percent. The other produced no sound: its planner call hit the 300 s planner timeout and the
-retry had not returned when the 360 s session ended. The planner runs at high effort by owner
-ruling. A scene that is still not built when its narration starts, or whose build failed, leaves an
-empty board under its title while its narration plays, until the scene lands. The motion runtime
-draws in a sandboxed stage frame, which receives only checked scene data and never runs model code.
-The look check alone may evaluate a custom piece, in a blob worker inside its own sandboxed stage
-frame; such a scene is experimental and never reaches a learner. Diagrams and small apps render only
-inside a sandboxed iframe with no network and no bridge to the host page. The planner runs again
-after the learner's first turn and at every scene boundary, keeps every scene up to the last one
-whose build or script has started or that the page is showing, and rewrites only the scenes after
-it. Without a plan, or once the last scene is done, a turn is one streamed voice call built from the
-last ten turns.
+it. A script or scene build that fails is tried again until it lands, and the voice waits for it
+with a sketchbook drawing on the canvas meanwhile. Code, not the voice, puts each picture cue at
+the start of its chunk; the page fires it on that chunk's timer and acknowledges it, so a barge-in
+resumes from what the page actually showed, and a cue left unacknowledged past its lead time and a
+grace period is logged as a warning. Scenes build one ahead of the page from the plan's drawing
+lines alone: the builder gets the scene's title, its show line and each step's drawing line but
+never a teach line. A builder call writes each scene as typed blocks in a small checked language,
+with one say line per step, checked for count and source positions and never spoken or captioned,
+and code compiles the script into scene data. Admission then lays the scene out in a separate
+headless Chrome and checks that every step restores to where playing it ends and that the geometry
+holds; only an admitted scene reaches the page. The page runs that checked scene data in the motion
+runtime and never runs model code. The catalogue holds 27 approved pieces: 12 blocks, 12 motions and
+3 patterns. Gate 2, the adoption test for scenes built from them, passed on its third run on
+2026-10-16: 14 of 15 planned scenes were usable (admitted with at most one repair and no custom
+piece, then passing an independent check), 14 of the 14 scored 4 or above in every scored dimension
+(interaction is not scored), the owner preferred the library scene in 14 of 14 pairs, and the 15
+admitted scenes took a median 44.8 s and a 90th percentile of 61.2 s to build (n=15). The scores and
+pair choices are the owner's one overall verdict, entered as a 4 in every dimension and the library
+in every pair. Two earlier runs under earlier criteria each stopped with 2 of 15 usable. Once the
+plan exists and scene one's narration is written, the opening waits for scene one to build before it
+speaks, with no limit. In three typed live sessions on 2026-10-16, the two that reached first sound
+took a median 277.1 s from connect to it (range 259.9 to 294.3 s, n=2), and the planner call was
+most of that time: 70 and 67 percent. The other produced no sound: its planner call hit the 300 s
+planner timeout and the retry had not returned when the 360 s session ended. The planner runs at
+high effort by owner ruling. No scene's narration starts before its picture is built: the voice
+falls silent and waits, and the canvas shows the sketchbook drawing until the new scene's cue fires.
+The motion runtime draws in a sandboxed stage frame, which receives only checked scene data and
+never runs model code. The look check alone may evaluate a custom piece, in a blob worker inside its
+own sandboxed stage frame; such a scene is experimental and never reaches a learner. Diagrams and
+small apps render only inside a sandboxed iframe with no network and no bridge to the host page. The
+planner runs again after the learner's first turn and at every scene boundary, keeps every scene up
+to the last one whose build or script has started or that the page is showing, and rewrites only the
+scenes after it. Without a plan, or once the last scene is done, a turn is one streamed voice call
+built from the last ten turns.
 
 In folder mode, when a turn takes the voice call, the model gets a `search_code` tool. A gate
 between the model's text and the synthesizer withholds any clause that names a file path, symbol

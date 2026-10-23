@@ -45,7 +45,6 @@ from tutor.reasoning import ReasoningClient, TurnChunk
 from tutor.reply import (
     BRIDGED,
     LIVE_PROMPT,
-    NOT_READY,
     RELAXED,
     STRIP,
     Question,
@@ -791,6 +790,7 @@ class TurnLoop:
             await self._pace(remaining_ms / 1000)
         silence.fell.set()
         self._release_build_waits()
+        self._release_script_waits()
 
     async def _send_cues(
         self,
@@ -1164,15 +1164,8 @@ class TurnLoop:
                     break
                 scene_id = plan.scenes[missing.n - 1].id
                 await queue.put(Flush())
-                if scene_id not in self._lesson.unscripted:
-                    logger.info("script.waiting turn_id=%s scene_id=%s", turn_id, scene_id)
-                if await self._script_for(missing.n) is None:
-                    if self._closing:
-                        break
-                    await queue.put(" " + NOT_READY if said else NOT_READY)
-                    logger.info("reply.not_ready turn_id=%s scene_id=%s", turn_id, scene_id)
-                    self._lesson.unscripted.discard(scene_id)
-                    self._scripts_changed.set()
+                logger.info("script.waiting turn_id=%s scene_id=%s", turn_id, scene_id)
+                if await self._script_for(missing.n, queue) is None:
                     break
         except BaseException:
             if queue.full():
@@ -1293,17 +1286,34 @@ class TurnLoop:
             raise
         return label or "other", said
 
-    async def _script_for(self, n: int) -> list[ScriptChunk] | None:
-        while True:
-            scene = self._lesson.scene_at(n)
-            if scene is None or scene.id in self._lesson.unscripted:
-                return None
-            script = self._lesson.scripts.get(scene.id)
-            if script is not None:
-                return script
-            if self._scripter is None or self._scripter.done():
-                return None
-            await self._script_waits.wait()
+    async def _script_for(
+        self, n: int, queue: asyncio.Queue[Item | None]
+    ) -> list[ScriptChunk] | None:
+        silence: Silence | None = None
+        shown = False
+        try:
+            while True:
+                scene = self._lesson.scene_at(n)
+                if scene is None:
+                    return None
+                script = self._lesson.scripts.get(scene.id)
+                if script is not None:
+                    return script
+                if self._scripter is None or self._scripter.done():
+                    return None
+                if silence is None:
+                    silence = Silence(asyncio.Event())
+                    await queue.put(silence)
+                    continue
+                if silence.fell.is_set() and not shown:
+                    shown = True
+                    self._holds += 1
+                    self._publish()
+                await self._script_waits.wait()
+        finally:
+            if shown:
+                self._holds -= 1
+                self._publish()
 
     async def _script_loop(self) -> None:
         await self._plan_ready.wait()
@@ -1317,15 +1327,35 @@ class TurnLoop:
             n = [each.id for each in plan.scenes].index(scene.id) + 1
             self._lesson.scripting.add(scene.id)
             self._lesson_changed.set()
-            # The error returns as a value, so only its type is logged; a cancel still propagates.
-            (error,) = await asyncio.gather(self._script(plan, n), return_exceptions=True)
-            if isinstance(error, BaseException):
-                self._lesson.unscripted.add(scene.id)
-                logger.error("script.failed scene_id=%s error=%s", scene.id, type(error).__name__)
+            await self._script(plan, n)
             self._release_script_waits()
 
     async def _script(self, plan: LessonPlan, n: int) -> None:
         scene_id = plan.scenes[n - 1].id
+        backoff = RETRY_FIRST_S
+        for attempt in itertools.count(1):
+            # gather returns any raise as the value, a cancel inside the attempt included.
+            (written,) = await asyncio.gather(self._script_attempt(plan, n), return_exceptions=True)
+            if isinstance(written, BaseException) and not isinstance(written, Exception):
+                raise written
+            if isinstance(written, Exception):
+                logger.warning(
+                    "script.attempt_failed scene_id=%s attempt=%d reason=raised error=%s",
+                    scene_id,
+                    attempt,
+                    type(written).__name__,
+                )
+                await self._pace(backoff)
+                backoff = min(backoff * 2, RETRY_CAP_S)
+                continue
+            if written:
+                return
+            backoff = RETRY_FIRST_S
+            logger.info(
+                "script.attempt_failed scene_id=%s attempt=%d reason=refused", scene_id, attempt
+            )
+
+    async def _script_attempt(self, plan: LessonPlan, n: int) -> bool:
         script = await write_script(
             self._reasoning,
             self._cfg.subject,
@@ -1338,10 +1368,9 @@ class TurnLoop:
             timeout_s=self._cfg.script_timeout_s,
         )
         if isinstance(script, str):
-            self._lesson.unscripted.add(scene_id)
-            logger.info("script.failed scene_id=%s", scene_id)
-        else:
-            self._lesson.scripts[scene_id] = script
+            return False
+        self._lesson.scripts[plan.scenes[n - 1].id] = script
+        return True
 
     async def _build_loop(self) -> None:
         if self._planner is not None:

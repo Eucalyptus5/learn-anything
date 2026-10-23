@@ -543,7 +543,7 @@ def test_next_to_script_follows_the_builders_window() -> None:
     assert state.next_to_script().id == "scene-1"
     state.scripts["scene-1"] = script
     assert state.next_to_script().id == "scene-2"
-    state.unscripted.add("scene-2")
+    state.scripts["scene-2"] = script
     assert state.next_to_script() is None
     assert state.scene_tag(1) is None and state.scene_tag(2) is None
     assert state.next_to_script() is None
@@ -553,8 +553,6 @@ def test_next_to_script_follows_the_builders_window() -> None:
     assert state.next_to_script().id == "scene-3"
     state.scripts["scene-3"] = script
     assert state.next_to_script() is None
-    state.unscripted.discard("scene-2")
-    assert state.next_to_script().id == "scene-2"
     assert LessonState().next_to_script() is None
 
 

@@ -50,7 +50,7 @@ from tutor.motion.theme import THEME
 from tutor.planner import PLAN_TOOL
 from tutor.prompt import SEARCH_CODE_TOOL, Message, TurnPrompt
 from tutor.reasoning import TurnChunk
-from tutor.reply import LIVE_PROMPT, NOT_READY
+from tutor.reply import LIVE_PROMPT
 from tutor.script import SCRIPT_TOOL
 from tutor.session import (
     BAD_ARGUMENTS,
@@ -8665,7 +8665,6 @@ async def test_a_scene_that_asks_first_opens_on_a_right_answer() -> None:
 
 
 NO_SCRIPT = spoken_chunks(["The script follows."])
-NOT_READY_SAID = re.split(r"(?<=[.?]) ", NOT_READY)
 RIGHT_ANSWER = ["Yes, that's right.", *said("ratio", 2), *said("ratio", 3)]
 
 
@@ -8897,83 +8896,84 @@ async def test_an_answer_that_opens_the_next_scene_waits_after_its_bridge() -> N
     ]
 
 
-async def test_a_script_that_fails_twice_speaks_not_ready_and_is_written_again(
+async def test_a_failed_script_is_written_again_without_a_learner_move(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
-    page = FakePage(log)
+    page = FakePage(log, fires=True)
+    clip = asyncio.Event()
     reasoning = FakeReasoning(
         log,
         [],
         speaker.received,
-        turns=[spoken_chunks(["answered_right"]), spoken_chunks(["go_on"])],
+        turns=[spoken_chunks(["answered_right"])],
         plans=[planned_call(LESSON)],
         scripts=[NO_SCRIPT, NO_SCRIPT, script_call("clip")],
+        script_gates=[opened(), opened(), clip],
     )
     first = asyncio.Event()
-    second = asyncio.Event()
     stop = asyncio.Event()
-    source = ScriptedSource([first, EndOfTurn(text="one"), second, EndOfTurn(text="go on"), stop])
+    source = ScriptedSource([first, EndOfTurn(text="one"), stop])
     loop = split_loop(log, source, speaker, reasoning, page, scripts={"ratio": SCRIPTS["ratio"]})
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
-        with line_seen("script.failed scene_id=clip") as failed:
-            running = asyncio.create_task(loop.run())
-            await asyncio.wait_for(failed.wait(), HANG_GUARD_S)
+        running = asyncio.create_task(loop.run())
         await opening_done(page)
-        page.fire(1)
-        await turn_after(source, first, "turn-2")
-        await turn_after(source, second, "turn-3")
+        with line_seen("script.waiting turn_id=turn-2 scene_id=clip") as waiting:
+            await pull_past(source, first)
+            await asyncio.wait_for(waiting.wait(), HANG_GUARD_S)
+        turn = turn_task("turn-2")
+        await asyncio.wait_for(reasoning.scripted(3), HANG_GUARD_S)
+        clip.set()
+        await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
         stop.set()
         await asyncio.wait_for(running, HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert speaker.utterances[1] == [*RIGHT_ANSWER, *NOT_READY_SAID]
-    assert speaker.utterances[2] == [*said("clip", 1), *said("clip", 2), *said("clip", 3)]
+    opened_clip = [*said("clip", 1), *said("clip", 2), *said("clip", 3)]
+    assert speaker.utterances == [PREPARED_OPENING, [*RIGHT_ANSWER, *opened_clip]]
     messages = session_messages(caplog)
-    assert messages.count("script.failed scene_id=clip") == 1
-    assert "reply.not_ready turn_id=turn-2 scene_id=clip" in messages
-    assert scripted_titles(reasoning) == ["The clip"] * 3
-    assert "rejected" not in reasoning.script_prompts[2].user_text
-    assert loop._lesson.scripts["clip"] == SCRIPTS["clip"] and loop._lesson.unscripted == set()
+    assert messages.count("script.attempt_failed scene_id=clip attempt=1 reason=refused") == 1
+    assert scripted_titles(reasoning)[:3] == ["The clip"] * 3
+    assert loop._lesson.scripts["clip"] == SCRIPTS["clip"]
 
 
-async def test_a_script_that_fails_twice_while_the_opening_waits_speaks_not_ready(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+async def test_the_voice_waits_for_a_missing_script_with_a_picture_wait() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
     page = FakePage(log)
-    gates = [asyncio.Event(), asyncio.Event()]
+    ratio = asyncio.Event()
     reasoning = FakeReasoning(
         log,
         [],
         speaker.received,
         plans=[planned_call(LESSON)],
-        scripts=[NO_SCRIPT, NO_SCRIPT],
-        script_gates=gates,
+        scripts=[script_call("ratio")],
+        script_gates=[ratio],
     )
     stop = asyncio.Event()
-    loop = split_loop(log, ScriptedSource([stop]), speaker, reasoning, page, scripts={})
+    loop = split_loop(
+        log, ScriptedSource([stop]), speaker, reasoning, page, scripts={"clip": SCRIPTS["clip"]}
+    )
 
-    with caplog.at_level(logging.INFO, logger="tutor.session"):
-        with line_seen("script.waiting turn_id=turn-1 scene_id=ratio") as waiting:
-            running = asyncio.create_task(loop.run())
-            await asyncio.wait_for(waiting.wait(), HANG_GUARD_S)
-        opening = turn_task("turn-1")
-        for gate in gates:
-            gate.set()
-        await asyncio.wait_for(asyncio.wait([opening]), HANG_GUARD_S)
-        stop.set()
-        await asyncio.wait_for(running, HANG_GUARD_S)
-        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+    running = asyncio.create_task(loop.run())
+    await asyncio.wait_for(page.state_where(waits_on("picture")), HANG_GUARD_S)
+    assert "ratio" not in loop._lesson.scripts and sent(log, "caption") == []
+    ratio.set()
+    await opening_done(page)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert speaker.utterances == [NOT_READY_SAID]
-    assert sent(log, "lesson.cue") == []
-    messages = session_messages(caplog)
-    failed = messages.index("script.failed scene_id=ratio")
-    assert failed < messages.index("reply.not_ready turn_id=turn-1 scene_id=ratio")
+    states = sent(log, "lesson.state")
+    picture = next(n for n, state in enumerate(states) if state["wait"] == "picture")
+    cleared = next(n for n in range(picture, len(states)) if states[n]["wait"] is None)
+    assert all(state["wait"] is None for state in states[:picture])
+    assert all(state["wait"] == "picture" for state in states[picture:cleared])
+    first_chunk = log.index(("send_json", sent(log, "caption")[0]))
+    assert log.index(("send_json", states[cleared])) < first_chunk
+    assert speaker.utterances == [PREPARED_OPENING]
 
 
 async def test_a_fired_scene_cue_wakes_both_the_builder_and_the_scripter() -> None:
@@ -9090,54 +9090,94 @@ async def test_aclose_ends_the_scripter() -> None:
     ]
 
 
-async def test_a_script_call_that_raises_counts_as_a_failed_script(
+async def test_a_raising_script_is_retried_after_a_backoff(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
     page = FakePage(log)
-    gate = asyncio.Event()
     reasoning = FakeReasoning(
         log,
         [],
         speaker.received,
-        turns=[spoken_chunks(["go_on"])],
         plans=[planned_call(LESSON)],
         scripts=[spoken_chunks([""]), script_call("ratio")],
-        script_gates=[gate],
         script_raises=RuntimeError("the script call broke"),
     )
-    first = asyncio.Event()
+    pace = RecordingPace()
     stop = asyncio.Event()
-    source = ScriptedSource([first, EndOfTurn(text="go on"), stop])
-    loop = split_loop(log, source, speaker, reasoning, page, scripts={"clip": SCRIPTS["clip"]})
+    loop = split_loop(
+        log,
+        ScriptedSource([stop]),
+        speaker,
+        reasoning,
+        page,
+        scripts={"clip": SCRIPTS["clip"]},
+        pace=pace,
+    )
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await opening_done(page)
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert pace.waits == [2.0]
+    assert speaker.utterances == [PREPARED_OPENING]
+    messages = session_messages(caplog)
+    assert [message for message in messages if message.startswith("script.attempt_failed")] == [
+        "script.attempt_failed scene_id=ratio attempt=1 reason=raised error=RuntimeError"
+    ]
+    assert not [message for message in messages if message.startswith("script.task_failed")]
+    assert scripted_titles(reasoning) == ["The ratio"] * 2
+    assert loop._lesson.scripts["ratio"] == SCRIPTS["ratio"]
+
+
+async def test_a_cancel_raised_inside_a_script_call_ends_the_scripter(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    reasoning = FakeReasoning(
+        log,
+        [],
+        speaker.received,
+        plans=[planned_call(LESSON)],
+        scripts=[spoken_chunks([""])],
+        script_raises=asyncio.CancelledError(),
+    )
+    pace = RecordingPace()
+    stop = asyncio.Event()
+    loop = split_loop(
+        log,
+        ScriptedSource([stop]),
+        speaker,
+        reasoning,
+        page,
+        scripts={"clip": SCRIPTS["clip"]},
+        pace=pace,
+    )
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         with line_seen("script.waiting turn_id=turn-1 scene_id=ratio") as waiting:
             running = asyncio.create_task(loop.run())
             await asyncio.wait_for(waiting.wait(), HANG_GUARD_S)
         opening = turn_task("turn-1")
-        scripter = scripter_task()
-        gate.set()
         await asyncio.wait_for(asyncio.wait([opening]), HANG_GUARD_S)
-        await turn_after(source, first, "turn-2")
-        assert not scripter.done()
+        assert loop._scripter is not None and loop._scripter.cancelled()
         stop.set()
         await asyncio.wait_for(running, HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert speaker.utterances == [NOT_READY_SAID, PREPARED_OPENING]
-    messages = session_messages(caplog)
-    assert messages.count("script.failed scene_id=ratio error=RuntimeError") == 1
-    failed = messages.index("script.failed scene_id=ratio error=RuntimeError")
-    assert failed < messages.index("reply.not_ready turn_id=turn-1 scene_id=ratio")
-    assert not [message for message in messages if message.startswith("script.task_failed")]
-    assert scripted_titles(reasoning) == ["The ratio"] * 2
-    assert "rejected" not in reasoning.script_prompts[1].user_text
-    assert loop._lesson.scripts["ratio"] == SCRIPTS["ratio"] and loop._lesson.unscripted == set()
+    assert len(reasoning.script_prompts) == 1 and pace.waits == []
+    assert sent(log, "caption") == []
+    assert not [line for line in session_messages(caplog) if "attempt_failed" in line]
+    assert sent(log, "lesson.state")[-1]["wait"] is None
 
 
-async def test_a_scripter_that_fails_outside_the_script_call_still_speaks_not_ready(
+async def test_a_scripter_that_fails_outside_the_script_call_ends_the_wait(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     broke = RuntimeError("the window broke")
@@ -9165,11 +9205,11 @@ async def test_a_scripter_that_fails_outside_the_script_call_still_speaks_not_re
 
     assert loop._scripter is not None and loop._scripter.exception() is broke
     assert reasoning.script_prompts == []
-    assert speaker.utterances == [NOT_READY_SAID]
+    assert sent(log, "caption") == []
     messages = session_messages(caplog)
     assert "script.task_failed error=RuntimeError" in messages
-    assert not [message for message in messages if message.startswith("script.failed")]
-    assert "reply.not_ready turn_id=turn-1 scene_id=ratio" in messages
+    assert not [message for message in messages if message.startswith("script.attempt_failed")]
+    assert sent(log, "lesson.state")[-1]["wait"] is None
 
 
 async def test_a_source_that_ends_during_the_opening_wait_ends_run(
@@ -9202,8 +9242,8 @@ async def test_a_source_that_ends_during_the_opening_wait_ends_run(
     assert scripter.cancelled() and not gate.is_set()
     assert "ratio" not in loop._lesson.scripts
     assert spoken_texts(speaker) == []
-    closing = ("reply.not_ready", "script.failed")
-    assert not [message for message in session_messages(caplog) if message.startswith(closing)]
+    messages = session_messages(caplog)
+    assert not [message for message in messages if message.startswith("script.attempt_failed")]
 
 
 async def test_aclose_during_the_opening_wait_speaks_nothing(
@@ -9235,8 +9275,8 @@ async def test_aclose_during_the_opening_wait_speaks_nothing(
 
     assert scripter.cancelled() and opening.done()
     assert spoken_texts(speaker) == []
-    closing = ("reply.not_ready", "script.failed")
-    assert not [message for message in session_messages(caplog) if message.startswith(closing)]
+    messages = session_messages(caplog)
+    assert not [message for message in messages if message.startswith("script.attempt_failed")]
 
 
 async def test_a_barge_in_cancels_the_script_wait_and_not_the_scripter() -> None:
