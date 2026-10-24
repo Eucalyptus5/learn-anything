@@ -12210,6 +12210,32 @@ async def test_route_rows_fill_the_outline(lead: MakeLead, tmp_path: Path) -> No
     assert s.loop._lesson.route == revised
 
 
+async def test_held_ideas_stay_skipped_in_a_revised_route(lead: MakeLead, tmp_path: Path) -> None:
+    ratio_late = [LEAD_ROUTE[0], LEAD_ROUTE[2], LEAD_ROUTE[1], *LEAD_ROUTE[3:]]
+    p = await committing(
+        lead,
+        tmp_path,
+        scores=[COVERED] * 3 + [MISSING] * 6 + [COVERED] * 6,
+        routes=[route_reply(ratio_late)] * 2,
+        route_gates=[None, asyncio.Event()],
+        scenes=[scene_reply(BASELINE_SCENE, ratio_late), scene_reply(TRUST_SCENE)],
+        scene_gates=[None, asyncio.Event()],
+    )
+    s = p.s
+    await s.lines.until("probe.scored idea=ratio")
+    await trust_turn(p)
+    await s.lines.until("later.result idea=baseline")
+    await p.close()
+
+    assert s.loop._lesson.route == depth_of(ratio_late, "ratio", "skip")
+    assert s.lines.starting("later.started") == [
+        "later.started idea=baseline",
+        "later.started idea=trust",
+    ]
+    shown = [row[0] for row in rows(pushes(s)[-1])]
+    assert shown == ["clip", "baseline", "trust", "ppo"]
+
+
 async def test_a_refused_commit_is_retried_until_valid(lead: MakeLead, tmp_path: Path) -> None:
     opens_on_ratio = [LEAD_ROUTE[1], LEAD_ROUTE[0], *LEAD_ROUTE[2:]]
     lacks_advantage = LEAD_ROUTE[:-1]
@@ -12329,6 +12355,40 @@ async def test_a_turn_past_the_written_scenes_holds_not_closes(
     assert s.voice()[-1].system == LIVE_PROMPT
     assert not [prompt for prompt in s.voice() if LESSON_DONE in prompt.system]
     assert s.speaker.utterances[-1][-1] == teach_text("clip", 5)
+
+
+async def test_a_later_prediction_is_recorded_when_the_director_moves_past_it(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p = await committing(
+        lead,
+        tmp_path,
+        told(SECOND_ANSWER),
+        told(EXPLAINED),
+        told(EXPLAINED),
+        routes=[route_reply()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scenes=[scene_reply(RATIO_SCENE), scene_reply(BASELINE_SCENE)],
+        scene_gates=[None, asyncio.Event()],
+        scripts=[scene_script(SCENE_ONE), scene_script(RATIO_SCENE)],
+        replies=[PREDICTION_DELTAS, RIGHT_DELTAS, RIGHT_DELTAS],
+        fires=True,
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    with line_seen("script.written scene_id=clip", "tutor.script") as written:
+        await trust_turn(p)
+        await asyncio.wait_for(written.wait(), HANG_GUARD_S)
+    await p.turn(6)
+    await s.lines.until("turn.spoken turn_id=turn-9")
+    await turn_after(s.source, p.gates[7], "turn-10")
+    asked, before = ("ratio", 2) in s.loop._lesson.asked, set(s.loop._lesson.predicted)
+    await turn_after(s.source, p.gates[8], "turn-11")
+    await p.close()
+
+    assert asked
+    assert before == {"clip"}
+    assert s.loop._lesson.predicted == {"clip", "ratio"}
 
 
 async def test_the_lesson_ends_only_past_the_route(lead: MakeLead, tmp_path: Path) -> None:

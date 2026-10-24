@@ -878,7 +878,7 @@ class TurnLoop:
         if commit is None:
             self._routes[start] = self._route(start, "fresh", report)
             commit = await self._routes[start]
-        self._adopt_route(start, report, commit)
+        self._adopt_route(start, commit)
 
     async def _fits(self, start: str, report: ProbeReport, commit: Commit) -> bool:
         brief = _brief(report, start, self._probe.chain[-1])
@@ -890,12 +890,15 @@ class TurnLoop:
             )
         return fault is None
 
-    def _adopt_route(self, start: str, report: ProbeReport, commit: Commit) -> None:
-        held = set(report.held)
-        route = [
+    def _held_skipped(self, route: list[RouteEntry]) -> list[RouteEntry]:
+        held = set(self._report.held)
+        return [
             RouteEntry(idea=entry.idea, depth="skip") if entry.idea in held else entry
-            for entry in commit.route
+            for entry in route
         ]
+
+    def _adopt_route(self, start: str, commit: Commit) -> None:
+        route = self._held_skipped(commit.route)
         self._lesson.route = route
         self._lesson.mode = mode_for(self._probe.chain, start)
         self._lesson.titles = {idea.id: idea.title for idea in self._view.ideas}
@@ -937,7 +940,7 @@ class TurnLoop:
                 self._attempts[event],
             )
             if update.route is not None:
-                self._lesson.route = update.route
+                self._lesson.route = self._held_skipped(update.route)
             if update.mode is not None:
                 self._lesson.mode = update.mode
             self._lesson.append(update.scene)
@@ -1681,6 +1684,10 @@ class TurnLoop:
                 self._dispute(user_text, self._in_play())
             if move == "tell_me" or (move in ANSWERS and pending is not None):
                 self._lesson.answered()
+                if asking is not None:
+                    scene = next(s for s in self._lesson.plan.scenes if s.id == asking[0])
+                    if scene.steps[pending - 1].kind == "predict":
+                        self._lesson.predicted.add(scene.id)
             queued = 0
             redirected = False
             while True:
