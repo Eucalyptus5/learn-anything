@@ -1,0 +1,126 @@
+from itertools import product
+
+from tutor.ladder import WEAK, AskState, Ladder, Turn, turn_policy
+from tutor.subject_map import MapQuestion
+
+
+def climb(ladder: Ladder, *labels: str) -> list[str]:
+    return [ladder.take(label) for label in labels]
+
+
+def test_partial_climbs_pump_hint_reveal():
+    L = Ladder()
+    assert climb(L, "answered_partly", "answered_partly", "answered_partly") == [
+        "pump",
+        "hint",
+        "reveal",
+    ]
+
+
+def test_wrong_climbs_hint_prompt_reveal():
+    L = Ladder()
+    assert climb(L, "answered_wrong", "answered_wrong", "answered_wrong") == [
+        "hint",
+        "prompt",
+        "reveal",
+    ]
+
+
+def test_not_yet_reveals_after_one_failure():
+    L = Ladder()
+    assert climb(L, "not_yet", "answered_wrong") == ["hint", "reveal"]
+
+
+def test_tell_me_gets_one_hint_then_the_reveal():
+    assert climb(Ladder(), "tell_me", "answered_partly") == ["hint", "reveal"]
+    assert climb(Ladder(), "answered_wrong", "tell_me") == ["hint", "reveal"]
+    assert climb(Ladder(), "answered_partly", "tell_me", "answered_partly") == [
+        "pump",
+        "hint",
+        "reveal",
+    ]
+
+
+def test_the_first_label_sets_the_cap():
+    L = Ladder()
+    assert climb(L, "answered_partly", "not_yet", "not_yet") == ["pump", "hint", "reveal"]
+
+
+def test_no_first_answer_is_revealed():
+    for label in WEAK:
+        assert Ladder().take(label) != "reveal"
+    sequences = list(product(WEAK, repeat=3))
+    assert len(sequences) == 64
+    for labels in sequences:
+        assert "reveal" in climb(Ladder(), *labels), labels
+
+
+def test_next_changes_nothing():
+    L = Ladder()
+    assert L.next("answered_wrong") == "hint"
+    assert L.next("answered_wrong") == "hint"
+    assert L.rung is None
+    assert L.failed == 0
+
+
+def test_reveal_next():
+    L = Ladder()
+    assert L.take("answered_wrong") == "hint"
+    L.reveal_next()
+    assert [L.next(label) for label in WEAK] == ["reveal"] * len(WEAK)
+    assert L.take("answered_partly") == "reveal"
+    fresh = Ladder()
+    fresh.reveal_next()
+    assert fresh.take("tell_me") == "reveal"
+
+
+def test_one_hint():
+    assert climb(Ladder(one_hint=True), "answered_partly", "answered_partly") == [
+        "hint",
+        "reveal",
+    ]
+    assert climb(Ladder(one_hint=True), "not_yet", "not_yet") == ["hint", "reveal"]
+
+
+def test_turn_policy_rows():
+    L = Ladder()
+    assert turn_policy("predict", "answered_wrong", L) == Turn("ask_sure", None, "sure", False)
+    assert turn_policy("predict", "not_yet", L) == Turn("resolve", None, None, True)
+    assert turn_policy("predict", "go_on", L) == Turn("resolve", None, None, False)
+    assert turn_policy("sure", "go_on", L) == Turn("resolve", None, None, True)
+    assert turn_policy("sure", "side_question", L) == Turn("hold", None, "sure", False)
+    assert turn_policy("check", "answered_right", L) == Turn("resolve", None, None, True)
+    assert L.rung is None
+    assert turn_policy("explain_back", "answered_partly", L) == Turn(
+        "hold", "pump", "explain_back", True
+    )
+    assert turn_policy("explain_back", "answered_partly", L) == Turn(
+        "hold", "hint", "explain_back", True
+    )
+    assert turn_policy("explain_back", "answered_partly", L) == Turn(
+        "hold", "reveal", "after_reveal", True
+    )
+    assert turn_policy("after_reveal", "answered_wrong", Ladder()) == Turn(
+        "resolve", None, None, True
+    )
+    assert turn_policy("recall", "go_on", Ladder()) == Turn("reask", None, "recall", False)
+    assert turn_policy("check", "unclear", Ladder()) == Turn("hold", None, "check", False)
+    pair = Ladder()
+    assert turn_policy("pair", "disputes", pair) == Turn("hold", None, "pair", False)
+    assert pair.rung is None
+
+
+def test_the_answer_text():
+    question = MapQuestion(text="Why?", expects=["it holds"])
+    ask = AskState(
+        kind="check",
+        ideas=["bayes"],
+        question=question,
+        ladder=Ladder(),
+        attempts=["a"],
+        held=None,
+        scores={},
+    )
+    assert ask.answer_text() == "a"
+    ask.attempts = ["a", "b"]
+    assert ask.answer_text() == "Attempt 1: a\nAttempt 2: b"
