@@ -43,7 +43,7 @@ class LearnerRecord:
     ) -> None:
         record = self.ideas.setdefault(idea, IdeaRecord())
         if scored.agreed and scored.status == "solid" and not after_reveal:
-            earlier = any(s <= scene - 1 for s in record.solid_scenes)
+            earlier = any(s < scene for s in record.solid_scenes)
             record.solid_scenes.append(scene)
             record.status = "secure" if earlier else "solid"
         else:

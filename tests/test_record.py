@@ -1,7 +1,5 @@
-from typing import Literal
-
 from tests.fakes import small
-from tutor.record import Answered, IdeaRecord, LearnerRecord
+from tutor.record import Answered, Confidence, IdeaRecord, LearnerRecord
 from tutor.scorer import PriorHit, Scored, ScoreResult, Status, TermHit
 from tutor.subject_map import map_view
 
@@ -65,7 +63,7 @@ def scored(
     misconception: int | None = None,
     prior: PriorHit | None = None,
     misused_term: TermHit | None = None,
-    confidence: Literal["sure", "guess"] | None = None,
+    confidence: Confidence | None = None,
 ) -> Scored:
     result = ScoreResult(
         marks=MARKS[status],
@@ -198,7 +196,7 @@ def test_the_text_lines() -> None:
     assert record.text(view).split("\n")[-1] == "Last answers: none."
 
 
-def test_plan_16_calls_still_work() -> None:
+def test_apply_without_a_scene_records_scene_zero() -> None:
     record = LearnerRecord()
     record.apply("clip", scored("solid"), 1.0)
     assert record.ideas["clip"].solid_scenes == [0]
