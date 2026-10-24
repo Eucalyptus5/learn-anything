@@ -166,6 +166,11 @@ class Pending(NamedTuple):
     go_ons: int = 0
 
 
+class Waiting(NamedTuple):
+    key: str
+    long: bool
+
+
 Item = str | RawTag | Marker | Question | ProbeAsk | Handed | Flush | Silence
 Fill = Callable[[asyncio.Queue[Item | None]], Coroutine[Any, Any, None]]
 Grounded = tuple[TurnPrompt, asyncio.Queue[Item | None]]
@@ -1102,8 +1107,11 @@ class TurnLoop:
 
     async def aclose(self) -> None:
         self._closing = True
+        pump = self._pump_timer
         self._stop_pump()
-        lesson = [task for task in (self._builder, self._scripter, self._later) if task is not None]
+        lesson = [
+            task for task in (pump, self._builder, self._scripter, self._later) if task is not None
+        ]
         for task in lesson:
             task.cancel()
         await asyncio.gather(*lesson, return_exceptions=True)
@@ -1256,11 +1264,11 @@ class TurnLoop:
                 self._asking[key] = heard_at
                 if key not in self._asks:
                     self._asks[key] = self._ask_state(key)
-                self._set_window()
+                self._set_window(self._waiting())
                 continue
             if isinstance(marker, ProbeAsk):
                 self._asked(marker.ask, heard_at)
-                self._set_window()
+                self._set_window(self._waiting())
                 continue
             if marker.kind == "step":
                 reason = self._lesson.step_tag(marker.n)
@@ -1415,7 +1423,7 @@ class TurnLoop:
             feed: asyncio.Queue[Item | None] | Fill
             if user_text == PUMP_TEXT:
                 waiting = self._waiting()
-                logger.info("turn.pump key=%s", "none" if waiting is None else waiting[0])
+                logger.info("turn.pump key=%s", "none" if waiting is None else waiting.key)
                 feed = asyncio.Queue(SPOKEN_DEPTH)
                 feed.put_nowait(SILENCE_PUMP)
                 feed.put_nowait(None)
@@ -1454,14 +1462,15 @@ class TurnLoop:
             await self._stop_turn(turn_id)
         logger.info("turn.spoken turn_id=%s ms=%d", turn_id, _elapsed_ms(start, self._clock()))
         await self._visuals.push(self._state("listening"))
-        self._set_window()
-        if user_text != PUMP_TEXT and not self._closing and self._waiting() is not None:
+        waiting = self._waiting()
+        self._set_window(waiting)
+        if user_text != PUMP_TEXT and not self._closing and waiting is not None:
             self._pump_timer = asyncio.create_task(self._silence_pump(), name="silence-pump")
 
-    def _waiting(self) -> tuple[str, bool] | None:
+    def _waiting(self) -> Waiting | None:
         if self._phase == "probing" and self._pending is not None:
             ask = self._pending.ask
-            return f"{ask.idea}:{ask.kind}", ask.kind in ("predict", "explain")
+            return Waiting(f"{ask.idea}:{ask.kind}", ask.kind in ("predict", "explain"))
         predicting = self._phase == "predicting"
         if not predicting and self._leads and self._phase != "teaching":
             return None
@@ -1470,11 +1479,12 @@ class TurnLoop:
             return None
         kind = self._asks[key].kind
         worked = not predicting and self._lesson.mode == "worked"
-        return f"{key[0]}:{key[1]}", kind in OPEN_KINDS or (kind == "predict" and not worked)
+        return Waiting(
+            f"{key[0]}:{key[1]}", kind in OPEN_KINDS or (kind == "predict" and not worked)
+        )
 
-    def _set_window(self) -> None:
-        waiting = self._waiting()
-        ms = LONG_WINDOW_MS if waiting is not None and waiting[1] else SILENCE_WINDOW_MS
+    def _set_window(self, waiting: Waiting | None) -> None:
+        ms = LONG_WINDOW_MS if waiting is not None and waiting.long else SILENCE_WINDOW_MS
         if ms == self._window:
             return
         self._window = ms

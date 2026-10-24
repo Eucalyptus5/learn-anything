@@ -12184,7 +12184,7 @@ async def test_long_windows_follow_open_questions(
     explained = await split_windows(
         caplog, kind_at_ratio("explain_back"), answers=["answered_right\nYes, they agree."]
     )
-    opened = await split_windows(caplog, kind_at_ratio("predict"))
+    opened = await split_windows(caplog, kind_at_ratio("predict"), mode="open")
     worked = await split_windows(caplog, kind_at_ratio("predict"), mode="worked")
     checked = await split_windows(caplog, LESSON)
 
@@ -12255,14 +12255,15 @@ async def test_the_pump_after_nine_silent_seconds(caplog: pytest.LogCaptureFixtu
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         running = asyncio.create_task(loop.run())
         await opening_done(page)
-        await timeline.sleeping(SILENCE_PUMP_S)
+        await asyncio.wait_for(timeline.changed.wait(), HANG_GUARD_S)
         state = loop._asks[("ratio", 2)]
         before = (loop._lesson.position(), loop._lesson.asking(), state.kind, state.ladder.rung)
         mark = len(log)
         timer = loop._pump_timer
         assert timer is not None
         timeline.advance(SILENCE_PUMP_S - 0.1)
-        early = (loop._dispatched, timer.done())
+        await asyncio.wait([timer], timeout=0)
+        early = (loop._dispatched, timer.done(), timeline.due())
         timeline.advance(SILENCE_PUMP_S)
         await asyncio.wait_for(timer, HANG_GUARD_S)
         await asyncio.wait_for(asyncio.wait([turn_task("turn-2")]), HANG_GUARD_S)
@@ -12275,7 +12276,7 @@ async def test_the_pump_after_nine_silent_seconds(caplog: pytest.LogCaptureFixtu
         await asyncio.wait_for(running, HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert early == (1, False)
+    assert early == (1, False, [SILENCE_PUMP_S])
     assert speaker.utterances[1] == [SILENCE_PUMP]
     assert sent(pumped, "lesson.cue") == []
     assert sent(pumped, "transcript") == []
