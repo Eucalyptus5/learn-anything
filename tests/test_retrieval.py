@@ -124,12 +124,25 @@ def test_a_pair_after_ten_minutes() -> None:
     pair = retrieval.pick(record, 2, 600.0)
     assert pair == Aside("pair", "ratio", view.pairs[0].question, 0)
     retrieval.asked(pair, 600.0)
-    assert retrieval.pick(record, 2, 1199.0) == recall("ratio")
     record.taught("advantage", 1000.0, 2)
     record.taught("baseline", 1000.0, 2)
-    assert retrieval.pick(record, 3, 1200.0) == Aside(
+    assert retrieval.pick(record, 2, 1199.0) == recall("ratio")
+    assert retrieval.pick(record, 2, 1200.0) == Aside(
         "pair", "advantage", view.pairs[1].question, 1
     )
+
+
+def test_the_mixed_clock_starts_at_adoption() -> None:
+    record = taught("ratio", "clip")
+    retrieval = Retrieval(view, started=100.0)
+    assert retrieval.pick(record, 2, 699.0) == recall("ratio")
+    assert retrieval.pick(record, 2, 700.0) == Aside("pair", "ratio", view.pairs[0].question, 0)
+
+
+def test_the_first_pair_in_map_order_goes_first() -> None:
+    record = taught("ratio", "clip", "advantage", "baseline")
+    pick = Retrieval(view, started=0.0).pick(record, 2, 600.0)
+    assert pick == Aside("pair", "ratio", view.pairs[0].question, 0)
 
 
 def test_a_pair_needs_both_ideas_taught() -> None:
@@ -147,6 +160,17 @@ def test_front_clears_when_asked() -> None:
     assert first == recall("ratio")
     retrieval.asked(first, 300.0)
     assert retrieval.pick(record, 2, 300.0) == recall("baseline")
+
+
+def test_the_front_list_keeps_its_order() -> None:
+    record = taught("ratio", "trust")
+    retrieval = Retrieval(view, started=0.0)
+    retrieval.front("trust")
+    retrieval.front("ratio")
+    first = retrieval.pick(record, 2, 300.0)
+    assert first == recall("trust")
+    retrieval.asked(first, 300.0)
+    assert retrieval.pick(record, 2, 300.0) == recall("ratio")
 
 
 def test_aside_text() -> None:
