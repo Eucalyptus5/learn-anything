@@ -30,6 +30,7 @@ STRIP = re.compile(
 )
 RIGHT_BRIDGES = ("Yes, that's right.", "Exactly right.", "Right, well done.")
 TELL_ME_BRIDGE = "Sure, here it is."
+THINK_LINE = "Take a few seconds."
 RECENT = 6
 REASKS = 2
 

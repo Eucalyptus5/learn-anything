@@ -1,0 +1,91 @@
+from typing import Literal, NamedTuple
+
+from tutor.record import IdeaRecord, LearnerRecord
+from tutor.reply import THINK_LINE
+from tutor.subject_map import MapQuestion, MapView
+
+RETRIEVE_AFTER_S = 180.0
+MIXED_EVERY_S = 600.0
+RECALL_LEAD = "Before we go on, a question on something from earlier."
+PAIR_LEAD = "Here is one that mixes two ideas."
+RETURN_LEAD = "Now let's see how that sits."
+CATCH_UP_LEAD = "Let's come at this from another angle."
+STATUS_RANK = {"partial": 2, "solid": 3, "unknown": 4}
+
+AsideKind = Literal["recall", "pair", "return"]
+
+
+class Aside(NamedTuple):
+    kind: AsideKind
+    idea: str
+    question: MapQuestion
+    pair: int | None
+
+
+class Retrieval:
+    def __init__(self, view: MapView, started: float) -> None:
+        self._view = view
+        self._mixed_at = started
+        self._front: list[str] = []
+        self._used: dict[str, int] = {}
+        self._pairs_asked: set[int] = set()
+
+    def front(self, idea: str) -> None:
+        if idea not in self._front:
+            self._front.append(idea)
+
+    def pick(self, record: LearnerRecord, ended: int, now: float) -> Aside | None:
+        if now - self._mixed_at >= MIXED_EVERY_S:
+            for i, pair in enumerate(self._view.pairs):
+                if i not in self._pairs_asked and all(
+                    idea in record.ideas and record.ideas[idea].taught_scene is not None
+                    for idea in pair.ideas
+                ):
+                    return Aside("pair", pair.ideas[0], pair.question, i)
+        due = [
+            (self._rank(idea.id, entry), place, idea.id)
+            for place, idea in enumerate(self._view.ideas)
+            if (entry := record.ideas.get(idea.id)) is not None
+            and entry.taught_scene is not None
+            and entry.taught_scene <= ended - 1
+            and entry.last_taught is not None
+            and now - entry.last_taught >= RETRIEVE_AFTER_S
+            and entry.status != "secure"
+            and self.unused(idea.id) is not None
+        ]
+        if not due:
+            return None
+        idea = min(due)[2]
+        return Aside("recall", idea, self._view.idea(idea).recall[self._used.get(idea, 0)], None)
+
+    def _rank(self, idea: str, entry: IdeaRecord) -> tuple[int, int, float]:
+        asked = (0, 0.0) if entry.last_asked is None else (1, entry.last_asked)
+        if idea in self._front:
+            return 0, self._front.index(idea), 0.0
+        if entry.confident_errors > 0:
+            return 1, *asked
+        return STATUS_RANK[entry.status], *asked
+
+    def asked(self, aside: Aside, now: float) -> None:
+        if aside.kind == "recall":
+            self._used[aside.idea] = self._used.get(aside.idea, 0) + 1
+            if aside.idea in self._front:
+                self._front.remove(aside.idea)
+        elif aside.kind == "pair":
+            self._pairs_asked.add(aside.pair)
+            self._mixed_at = now
+
+    def unused(self, idea: str) -> MapQuestion | None:
+        recall = self._view.idea(idea).recall
+        used = self._used.get(idea, 0)
+        return recall[used] if used < len(recall) else None
+
+
+def return_aside(view: MapView, idea: str) -> Aside:
+    return Aside("return", idea, view.idea(idea).explain, None)
+
+
+def aside_text(aside: Aside) -> str:
+    lead = {"recall": RECALL_LEAD, "pair": PAIR_LEAD, "return": RETURN_LEAD}[aside.kind]
+    text = f"{lead} {aside.question.text}"
+    return f"{text} {THINK_LINE}" if aside.kind == "return" else text
