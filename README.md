@@ -43,30 +43,31 @@ Once the core is in, the tutor greets with a fixed line that asks what brings th
 subject and whether they have built or used anything like it. The reply gets a short spoken answer,
 and a background call reads it for the learner's goal without the conversation waiting on it. A
 short probe follows, asking the map's questions along its main chain, the line of ideas up to the
-subject as a whole, from near its middle. The voice labels each answer as it streams, right,
-partly, wrong or not yet among others, and code picks the next question from the label; in the
-background a scorer marks the answer against the question's expectations in three runs, and its
-status replaces the label, as partly right when the runs disagree. The probe stops by rule, once
-scored answers place the learner on the chain and settle its open side branches, or at a cap of
-five questions or 240 s, and the scores decide where the lesson starts: the idea after the highest
-one answered right.
+subject as a whole, from near its middle. The voice labels each answer as it streams, right, partly,
+wrong or not yet among others, and code picks the next question from the label; in the background a
+scorer marks the answer against the question's expectations in three runs, and its status replaces
+the label, as partly right when the runs disagree. The probe stops by rule, once scored answers
+place the learner on the chain and settle its open side branches, or at a cap of five questions or
+240 s, and the scores decide where the lesson starts: the idea just above the highest one answered
+right, the chain's first idea when none is, or the top idea when it is answered right.
 
-Route calls start before the probe ends. Once the labelled answers bracket the chain, a right answer
-just below a weak one, and the whole map is in, code starts a route call for the idea above the
-bracket and, while the bracket is still unscored, one for the idea below it. A route call writes the
-learner profile, the route, every map idea once in teaching order as full, brief or skip, and scene
-one, which teaches the start idea; a route or scene code finds at fault is asked for again with the
-reason until one passes. When the start is decided, the tutor says where it will start and asks a
-prediction question on the start idea from the map, and code keeps the route call whose start
-matches, drops the others and checks the kept one against the final probe; a fresh route call
-replaces it when none matches or it fails. Each later scene is written by its own call, one after
-another in route order from the moment the route is adopted, from the route, the scenes so far and
-the learner record, and that call may revise the route. While the probe waits on its scores or the
-lesson waits on scene one's narration, the tutor may fill the wait once with an orientation, a
-short spoken piece on what problem the subject solves, cut at the next sentence end once the wait
-is over; a later wait gets a fixed line saying what is still being prepared. The page shows what
-the session is waiting on: mapping the subject, finding your starting point or drawing the first
-picture.
+Route calls start before the probe ends. Once the labelled answers bracket the chain, meaning the
+idea just above the highest right answer, or the first idea when none is right, was answered weakly
+or the top was answered right, and the whole map is in, code starts a route call for the idea the
+lesson would start on and, while the bracket is still unscored, one for the idea below it. A route
+call writes the learner profile, the route, every map idea once in teaching order as full, brief or
+skip, and scene one, which teaches the start idea; a route or scene code finds at fault is asked for
+again with the reason until one passes. When the start is decided, the tutor announces that the
+lesson is about to start and asks a prediction question on the start idea from the map, and code
+keeps the route call whose start matches, drops the others and checks the kept one against the final
+probe; a fresh route call replaces it when none matches or it fails. Each later scene is written by
+its own call, one after another in route order from the moment the route is adopted, from the route,
+the scenes so far and the learner record, and that call may revise the route. While the probe waits
+on its scores or the lesson waits on scene one's narration, the tutor may fill the wait once with an
+orientation, a short spoken piece on what problem the subject solves, cut at the next sentence end
+once the wait is over; a later wait gets a fixed line saying what is still being prepared. The page
+shows what the session is waiting on: mapping the subject, finding your starting point or drawing
+the first picture.
 
 Each scene has three to five steps. Each step carries a teach line, what the voice teaches while the
 step is drawn, and a drawing line, the one change the step makes to the picture; a scene with a
