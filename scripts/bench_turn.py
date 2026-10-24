@@ -4,12 +4,12 @@ Without ``--root`` the turns are a concept lesson on PPO; with it they walk the 
 only tree searched. Text only on the wire. Each turn's reply length is appended to the capture
 file (``--capture``, default ``scratch/bench/replies.jsonl``). ``--soak MINUTES`` runs the same
 turns for a stated number of minutes while sampling power, thermal pressure, cluster frequency,
-process RSS and swap. ``--plan`` answers the planner from a fixed lesson and ``--stub-scenes``
-answers every scene build with a stub; ``--scenarios`` writes every scene's script once, seeds
-each case at its target, runs it through the split reply and reads the tags of the reply rebuilt
-from the captions and cues on the wire, writing it and the scripts to ``--out``; ``--connect``
-times connect to the first audio frame and to scene one checked on the real planner, builder and
-voice. The page is simulated.
+process RSS and swap. ``--plan`` hands the loop a fixed lesson and ``--stub-scenes`` answers
+every scene build with a stub; ``--scenarios`` writes every scene's script once, seeds each case
+at its target, runs it through the split reply and reads the tags of the reply rebuilt from the
+captions and cues on the wire, writing it and the scripts to ``--out``; ``--connect`` times
+connect to the first audio frame, the hold line on a fresh map, and to the map core landing, on
+the real map call and voice. The page is simulated.
 """
 
 import argparse
@@ -22,6 +22,7 @@ import logging
 import os
 import statistics
 import sys
+import tempfile
 import time
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator, Sequence
@@ -52,18 +53,20 @@ from tutor.lesson import (
     Scene,
     ScriptChunk,
 )
-from tutor.motion.builder import BUILDER_TOOLS, BuilderSettings, build_scene, builder_settings
+from tutor.motion.builder import BUILDER_TOOLS, BuilderSettings, build_scene
 from tutor.motion.catalogue import CATALOGUE
 from tutor.motion.check import compile_scene
 from tutor.motion.language import parse_script
 from tutor.motion.schema import SceneData
 from tutor.motion.theme import THEME
-from tutor.planner import PLAN_TOOL
+from tutor.planner import ROUTE_TOOL, SCENE_TOOL
 from tutor.prompt import TurnPrompt
 from tutor.reasoning import ReasoningClient, TurnChunk, TurnStream
+from tutor.scorer import BACKGROUND_TOOL, SCORE_TOOL
 from tutor.script import SCRIPT_TOOL, write_script
 from tutor.session import TurnLoop, TurnLoopConfig
 from tutor.signaling import SessionRequest
+from tutor.subject_map import MAP_CORE_TOOL
 from tutor.tags import TAG_NAMES, TagSplitter, parse_marker, tag_name
 from tutor.transport import Connection
 from tutor.tts import KokoroSynthesizer
@@ -105,6 +108,7 @@ PPO_UTTERANCES = (
 CAPTURE_DIR = REPO / "scratch" / "bench"
 LISTENING_OUTCOME = REPO / "scratch" / "experiments" / "12" / "listening" / "outcome.json"
 SCRIPT_TIMEOUT_S = TurnLoopConfig.model_fields["script_timeout_s"].default
+PLANNER_TOOLS = frozenset((MAP_CORE_TOOL, BACKGROUND_TOOL, SCORE_TOOL, ROUTE_TOOL, SCENE_TOOL))
 BUILDER_TOOL = BUILDER_TOOLS[0]["function"]["name"]
 SAY_LINE_CHARS = 120  # tutor.visuals.StepLine's limit; a plan's show line may run to 300
 STUB_LINES = (
@@ -159,10 +163,6 @@ def model_text(streams: Sequence[Sequence[str]]) -> str:
 
 def is_model(text: str | None, model: str) -> bool:
     return text is not None and text in model
-
-
-def is_truncated(result: str) -> bool:
-    return result.startswith(("scene: error: truncated", "planner: error: truncated"))
 
 
 def floored(pcm: np.ndarray) -> np.ndarray:
@@ -394,6 +394,10 @@ class Sampler:
 class ScriptedSource:
     def __init__(self) -> None:
         self._queue: asyncio.Queue[InputEvent | None] = asyncio.Queue()
+        self.hotwords: str | None = None
+
+    def set_hotwords(self, text: str | None) -> None:
+        self.hotwords = text
 
     def inject(self, event: InputEvent) -> None:
         self._queue.put_nowait(event)
@@ -492,18 +496,6 @@ class MeteredStream:
         await self._inner.cancel()
 
 
-class CannedStream:
-    def __init__(self, chunks: list[TurnChunk], finish_reason: str) -> None:
-        self._chunks = chunks
-        self.finish_reason = finish_reason
-        self.usage: TurnUsage | None = None
-        self.first_chunk_ms: int | None = None
-
-    async def __aiter__(self) -> AsyncIterator[TurnChunk]:
-        for chunk in self._chunks:
-            yield chunk
-
-
 def stub_data(count: int) -> tuple[str, SceneData]:
     script = "\n".join(STUB_LINES[: count + 1])
     data, _ = compile_scene(parse_script(script), CATALOGUE.with_drafts(), THEME)
@@ -530,9 +522,8 @@ async def stub_build(
 
 
 class MeteredReasoning:
-    def __init__(self, inner: ReasoningClient, plan: LessonPlan | None = None) -> None:
+    def __init__(self, inner: ReasoningClient) -> None:
         self._inner = inner
-        self._plan = plan
         self.ledger = UsageLedger()
         self.ledgers = {kind: UsageLedger() for kind in ("voice", "visual", "planner", "script")}
         self.calls: Counter[str] = Counter()
@@ -551,19 +542,13 @@ class MeteredReasoning:
         max_tokens: int | None = None,
         tool_choice: str | None = None,
         model: str | None = None,
-    ) -> MeteredStream | CannedStream:
+        response_format: dict[str, object] | None = None,
+    ) -> MeteredStream:
         name = tools[0]["function"]["name"] if tools else None
-        kind = {PLAN_TOOL: "planner", BUILDER_TOOL: "visual", SCRIPT_TOOL: "script"}.get(
-            name, "voice"
-        )
-        if kind == "planner" and self._plan is not None:
-            call = TurnChunk(
-                kind="tool_call",
-                text=self._plan.model_dump_json(),
-                tool_call_id="call-plan",
-                tool_name=PLAN_TOOL,
-            )
-            return CannedStream([call], "tool_calls")
+        if name in PLANNER_TOOLS or response_format is not None:
+            kind = "planner"
+        else:
+            kind = {BUILDER_TOOL: "visual", SCRIPT_TOOL: "script"}.get(name, "voice")
         self.calls[kind] += 1
         record = self.record
         # A build or a planner call runs beside the turn; only a voice call starts its clock.
@@ -576,6 +561,7 @@ class MeteredReasoning:
             max_tokens=max_tokens,
             tool_choice=tool_choice,
             model=model,
+            response_format=response_format,
         )
         ledgers = (self.ledger, self.ledgers[kind])
         return MeteredStream(inner, record, ledgers, kind, self.cancelled)
@@ -748,8 +734,8 @@ class OutcomeWatch(logging.Filter):
     def __init__(self) -> None:
         super().__init__()
         self.seen: set[str] = set()
-        self.planned_at: float | None = None
-        self.unplanned = False
+        self.map_at: float | None = None
+        self.map_source: str | None = None
         self.labels: dict[str, str] = {}
         self.event = asyncio.Event()
 
@@ -757,10 +743,9 @@ class OutcomeWatch(logging.Filter):
         if record.msg.startswith(("turn.spoken ", "turn.failed ")):
             self.seen.add(str(record.args[0]))
             self.event.set()
-        elif record.msg.startswith("lesson.planned ") and self.planned_at is None:
-            self.planned_at = time.perf_counter()
-        elif record.msg.startswith("planner.failed stage=connect "):
-            self.unplanned = True
+        elif record.msg.startswith("map.result ") and self.map_at is None:
+            self.map_at = time.perf_counter()
+            self.map_source = record.msg.split()[1].removeprefix("source=")
         elif record.msg.startswith("reply.label "):
             self.labels[str(record.args[0])] = str(record.args[1])
         return True
@@ -826,20 +811,27 @@ class Bench:
         scripts: dict[str, list[ScriptChunk]] | None = None,
         seed: Seed | None = None,
     ) -> "Bench":
-        reasoning = MeteredReasoning(inner, plan)
+        reasoning = MeteredReasoning(inner)
         transport = BenchTransport(models.synth)
         source = ScriptedSource()
         build = stub_build if stub_scenes else build_scene
         loop = build_loop(
-            cfg, models, reasoning, source, transport, request, planned=planned, build=build
+            cfg,
+            models,
+            reasoning,
+            source,
+            transport,
+            request,
+            planned=planned,
+            build=build,
+            lesson=plan,
         )
         lesson = loop._lesson
         if scripts is not None:
             lesson.scripts = dict(scripts)
         if seed is not None:
             lesson.acked, lesson.asked = seed.acked, set(seed.asked)
-            lesson.opened = lesson.first_answer_done = True
-            # The planner dispatches the opening only while no turn has been dispatched.
+            # The loop dispatches the opening only while no turn has been dispatched.
             loop._dispatched = seed.turns
             n = 1
             loop._transcript.learner("turn-1", OPENING_TEXT)
@@ -1266,10 +1258,9 @@ async def run_scenarios(
 
 
 class ConnectSample(BaseModel):
-    plan_ms: int | None
-    plan_valid: bool
     first_audio_frame_ms: int | None
-    scene_checked_ms: int | None
+    map_ms: int | None
+    map_source: str | None
 
 
 def first_scene_checked(checks: Sequence[tuple[float, str]], plan: LessonPlan) -> float | None:
@@ -1363,11 +1354,12 @@ def report(
     )
     print("first content delta: the model's first spoken delta after the turn's first voice call.")
     print(
-        "planner calls, scene builds and script writes run beside the turns, not inside them: a "
-        "turn's cost is its voice calls, and the planner, visual and script ledger lines carry the "
-        "rest. With --plan the planner is answered from the file and with --stub-scenes every "
-        "build is a stub; neither reaches the model. The page is simulated: it records each "
-        "lesson.scene, fires each lesson.cue after its lead and answers each lesson.sync."
+        "map, route and scene calls, scene builds and script writes run beside the turns, not "
+        "inside them: a turn's cost is its voice calls, and the planner, visual and script ledger "
+        "lines carry the rest. With --plan the loop is handed the lesson in the file and makes no "
+        "map or route call, and with --stub-scenes every build is a stub that never reaches the "
+        "model. The page is simulated: it records each lesson.scene, fires each lesson.cue after "
+        "its lead and answers each lesson.sync."
     )
     print(
         "a one-LSB floor is applied to every buffer before playout so an all-zero frame is exactly "
@@ -1485,36 +1477,29 @@ def connect_series(label: str, values: list[int | None]) -> str:
 
 def report_connect(cfg: Settings, samples: list[ConnectSample], bound_s: float) -> None:
     print(
-        "connect: each sample is a fresh loop on the real planner, the library builder, the "
-        "voice and Kokoro, with t0 taken immediately before the loop's task is created. First "
-        "audio is the first non-silent frame leaving the outbound track; scene checked is the "
-        "simulated page receiving the plan's first scene as a lesson.scene the builder admitted. "
-        "Excluded: model loading before t0, browser output, the page's drawing and frame "
-        "visibility. A sample that reaches the bound is kept with its nulls."
+        "connect: each sample is a fresh loop on an empty map store, the real map call, the voice "
+        "and Kokoro, with t0 taken immediately before the loop's task is created. First audio is "
+        "the first non-silent frame leaving the outbound track, the hold line on a fresh map; map "
+        "is the map.result line, the map core landing. Excluded: model loading before t0, browser "
+        "output and the rest of the map, the probe and the lesson after it; a simulated page "
+        "answers the lesson messages. A sample that reaches the bound is kept with its nulls."
     )
     print(
         f"planner_model={cfg.planner_model or cfg.reasoning_model}  "
-        f"planner_effort={cfg.planner_effort}  "
-        f"scene_model={cfg.scene_model or cfg.reasoning_model}  scene_effort={cfg.scene_effort}  "
-        f"scene_rounds={cfg.scene_rounds}  "
-        f"voice_model={cfg.reasoning_model}  builder=library  simulated page  "
+        f"planner_effort={cfg.planner_effort}  map_max_tokens={cfg.map_max_tokens}  "
+        f"map_timeout_s={cfg.map_timeout_s:g}  voice_model={cfg.reasoning_model}  "
         f"bound_s={bound_s:g}  samples={len(samples)} (plus {WARMUP} discarded warm-ups)"
     )
     print(
         connect_series(
-            "connect to first outbound synthesized audio frame",
+            "connect to first outbound synthesized audio frame (the hold line on a fresh map)",
             [s.first_audio_frame_ms for s in samples],
         )
     )
-    print(
-        connect_series(
-            "connect to scene checked (library builder, simulated page)",
-            [s.scene_checked_ms for s in samples],
-        )
-    )
-    print(f"plan valid {sum(1 for s in samples if s.plan_valid)}/{len(samples)}")
+    print(connect_series("connect to map.result", [s.map_ms for s in samples]))
+    print(f"map fresh {sum(1 for s in samples if s.map_source == 'fresh')}/{len(samples)}")
     complete = sum(
-        1 for s in samples if s.first_audio_frame_ms is not None and s.scene_checked_ms is not None
+        1 for s in samples if s.first_audio_frame_ms is not None and s.map_ms is not None
     )
     print(f"measurement complete {complete}/{len(samples)}")
 
@@ -1769,36 +1754,28 @@ async def connect_sample(
     request: SessionRequest,
     bound_s: float,
 ) -> tuple[ConnectSample, Counter[str]]:
-    bench = Bench.boot(cfg, models, inner, request, True)
-    transport, lesson, watch = bench.transport, bench.lesson, bench.watch
+    with tempfile.TemporaryDirectory() as state:
+        fresh = cfg.model_copy(update={"state_dir": Path(state)})
+        bench = Bench.boot(fresh, models, inner, request, True)
+        transport, watch = bench.transport, bench.watch
 
-    def checked() -> float | None:
-        return None if lesson.plan is None else first_scene_checked(transport.checks, lesson.plan)
+        def since_t0(at: float | None) -> int | None:
+            return None if at is None else int((at - bench.started) * 1000)
 
-    # A plan that failed cannot be observed any later.
-    def settled() -> bool:
-        if transport.first_sound is None:
-            return False
-        if lesson.plan is None:
-            return watch.unplanned
-        return checked() is not None
-
-    def since_t0(at: float | None) -> int | None:
-        return None if at is None else int((at - bench.started) * 1000)
-
-    try:
-        with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout(bound_s):
-                await transport.wait_frames(settled)
-        sample = ConnectSample(
-            plan_ms=since_t0(watch.planned_at),
-            plan_valid=watch.planned_at is not None,
-            first_audio_frame_ms=since_t0(transport.first_sound),
-            scene_checked_ms=since_t0(checked()),
-        )
-        return sample, transport.simulated
-    finally:
-        await bench.aclose()
+        try:
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(bound_s):
+                    await transport.wait_frames(
+                        lambda: transport.first_sound is not None and watch.map_at is not None
+                    )
+            sample = ConnectSample(
+                first_audio_frame_ms=since_t0(transport.first_sound),
+                map_ms=since_t0(watch.map_at),
+                map_source=watch.map_source,
+            )
+            return sample, transport.simulated
+        finally:
+            await bench.aclose()
 
 
 async def run_connect(
@@ -1808,8 +1785,7 @@ async def run_connect(
     inner: ReasoningClient,
     request: SessionRequest,
 ) -> int:
-    builder = builder_settings(cfg)
-    bound_s = 2 * cfg.planner_timeout_s + builder.timeout_s + 2 * SCRIPT_TIMEOUT_S + 60
+    bound_s = 2 * cfg.map_timeout_s + 60
     total = WARMUP + args.samples
     samples: list[ConnectSample] = []
     simulated: Counter[str] = Counter()

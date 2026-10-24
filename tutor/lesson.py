@@ -6,7 +6,6 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
-    ValidationError,
     model_validator,
 )
 
@@ -167,27 +166,6 @@ class BuiltScene(BaseModel):
         return self
 
 
-def rerun_conflict(old: LessonPlan, new: LessonPlan, protected: int) -> str | None:
-    if len(new.scenes) < protected:
-        return "committed_removed"
-    for position in range(protected):
-        if new.scenes[position] != old.scenes[position]:
-            return "committed_changed"
-    return None
-
-
-def splice_rerun(old: LessonPlan, new: LessonPlan, protected: int) -> LessonPlan | str:
-    prefix = old.scenes[:protected]
-    drawn = {scene.id for scene in prefix}
-    tail = [scene for scene in new.scenes if scene.id not in drawn]
-    try:
-        return LessonPlan.model_validate(
-            {**new.model_dump(exclude={"scenes"}), "scenes": [*prefix, *tail]}
-        )
-    except ValidationError:
-        return "splice_invalid"
-
-
 class SentCue(NamedTuple):
     cue_id: int
     tag: StepCue | SceneCue
@@ -206,9 +184,6 @@ class LessonState:
         self.committed: set[str] = set()
         self.built: dict[str, BuiltScene] = {}
         self.resync = False
-        self.opened = False
-        self.first_answer_done = False
-        self.planned_through: str | None = None
         self.scripts: dict[str, list[ScriptChunk]] = {}
         self.scripting: set[str] = set()
         self.asked: set[tuple[str, int]] = set()
@@ -235,22 +210,6 @@ class LessonState:
         return next(
             (e.idea for e in self.route if e.depth != "skip" and e.idea not in written), None
         )
-
-    def accept(self, plan: LessonPlan, shown: int) -> str | None:
-        if self.plan is None:
-            self.adopt(plan)
-            return None
-        live = self.protected_count()
-        note = rerun_conflict(self.plan, plan, shown)
-        if note is None and rerun_conflict(self.plan, plan, live) is not None:
-            note = "stale_prefix"
-        if note is not None:
-            logger.info("lesson.prefix_touched reason=%s", note)
-        spliced = splice_rerun(self.plan, plan, max(shown, live))
-        if isinstance(spliced, str):
-            return spliced
-        self.adopt(spliced)
-        return None
 
     def scene_at(self, n: int) -> Scene | None:
         if self.plan is None or not 1 <= n <= len(self.plan.scenes):
@@ -388,13 +347,6 @@ class LessonState:
     def forget(self) -> None:
         self.sent = []
         self._stale.clear()
-
-    def protected_count(self) -> int:
-        if self.plan is None:
-            return 0
-        held = self.committed | self.scripting
-        drawn = [n for n, s in enumerate(self.plan.scenes, start=1) if s.id in held]
-        return max([self.position().scene, *drawn])
 
     def _window(self) -> list[Scene]:
         if self.plan is None:

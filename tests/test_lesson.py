@@ -22,8 +22,6 @@ from tutor.lesson import (
     SentCue,
     Step,
     lesson_block,
-    rerun_conflict,
-    splice_rerun,
 )
 from tutor.motion.language import SCRIPT_MAX_CHARS
 from tutor.visuals import LessonAck, LessonCheckpoint, LessonSynced, SceneCue, StepCue
@@ -212,66 +210,6 @@ def test_a_built_scene_never_carries_experimental_data() -> None:
 
 def test_the_opening_text_is_fixed() -> None:
     assert OPENING_TEXT == "(the lesson begins)" and OPENING_TEXT.isascii()
-
-
-def test_a_rerun_may_not_touch_the_protected_prefix() -> None:
-    old = LessonPlan.model_validate(plan(3))
-    same = LessonPlan.model_validate(plan(3))
-    assert rerun_conflict(old, same, 2) is None
-    appended = LessonPlan.model_validate(plan(4))
-    assert rerun_conflict(old, appended, 2) is None
-    reshaped = LessonPlan.model_validate({**plan(2), "scenes": [scene(1), scene(3)]})
-    assert rerun_conflict(old, reshaped, 1) is None
-    retitled = plan(3)
-    retitled["scenes"][1]["title"] = "Another"
-    assert rerun_conflict(old, LessonPlan.model_validate(retitled), 2) == "committed_changed"
-    restepped = plan(3)
-    restepped["scenes"][0]["steps"][0] = {"show": "Other", "ask": ""}
-    assert rerun_conflict(old, LessonPlan.model_validate(restepped), 1) == "committed_changed"
-    dropped = LessonPlan.model_validate({**plan(1), "scenes": [scene(1)]})
-    assert rerun_conflict(old, dropped, 2) == "committed_removed"
-    inserted = LessonPlan.model_validate({**plan(3), "scenes": [scene(9), scene(1), scene(2)]})
-    assert rerun_conflict(old, inserted, 1) == "committed_changed"
-    assert rerun_conflict(old, inserted, 0) is None
-
-
-def test_a_splice_puts_the_drawn_scenes_back_from_the_current_plan() -> None:
-    old = LessonPlan.model_validate(plan(3))
-    reshown = plan(3)
-    reshown["scenes"][0]["steps"][1] = {"show": "The ratio axis from 0.5 to 2", "ask": ""}
-    reshown["scenes"][1]["show"] = "The surrogate against the ratio"
-    reshown["scenes"][2]["title"] = "Retold"
-    restored = LessonPlan.model_validate(
-        {**plan(3), "scenes": [scene(1), scene(2), reshown["scenes"][2]]}
-    )
-    assert splice_rerun(old, LessonPlan.model_validate(reshown), 2) == restored
-    dropped = LessonPlan.model_validate({**plan(2), "scenes": [scene(1), scene(3)]})
-    assert splice_rerun(old, dropped, 2) == old
-    inserted = {**plan(3), "scenes": [scene(9), {**scene(1), "title": "Other"}, scene(2)]}
-    moved = LessonPlan.model_validate({**plan(3), "scenes": [scene(1), scene(9), scene(2)]})
-    assert splice_rerun(old, LessonPlan.model_validate(inserted), 1) == moved
-
-
-def test_a_splice_keeps_the_reply_tail_and_profile() -> None:
-    old = LessonPlan.model_validate(plan(3))
-    appended = plan(4)
-    appended["scenes"][0]["title"] = "Other"
-    longer = LessonPlan.model_validate(plan(4))
-    assert splice_rerun(old, LessonPlan.model_validate(appended), 2) == longer
-    profile = "Knows the clip, not why it is there."
-    reprofiled = {**plan(3), "profile": profile}
-    reprofiled["scenes"][0]["show"] = "The surrogate"
-    kept = LessonPlan.model_validate({**plan(3), "profile": profile})
-    assert splice_rerun(old, LessonPlan.model_validate(reprofiled), 1) == kept
-
-
-def test_a_splice_past_twelve_scenes_is_invalid() -> None:
-    old = LessonPlan.model_validate(plan(2))
-    twelve = LessonPlan.model_validate({**plan(), "scenes": [scene(n) for n in range(3, 15)]})
-    assert splice_rerun(old, twelve, 2) == "splice_invalid"
-    assert splice_rerun(old, twelve, 1) == "splice_invalid"
-    ten = LessonPlan.model_validate({**plan(), "scenes": [scene(n) for n in range(3, 13)]})
-    assert splice_rerun(old, ten, 2) == LessonPlan.model_validate(plan(12))
 
 
 def three_scenes() -> LessonState:
@@ -583,15 +521,11 @@ def test_next_to_script_follows_the_builders_window() -> None:
     assert LessonState().next_to_script() is None
 
 
-def test_a_scene_whose_script_call_started_is_protected_but_still_built() -> None:
+def test_a_scene_whose_script_call_started_is_still_built() -> None:
     state = three_scenes()
     state.committed.add("scene-1")
     state.scripting.update({"scene-1", "scene-2"})
-    assert state.protected_count() == 2
     assert state.next_to_build().id == "scene-2"
-    state.scripting.add("scene-3")
-    assert state.protected_count() == 3
-    assert LessonState().protected_count() == 0
 
 
 def test_statuses_follow_the_acknowledged_position() -> None:
@@ -618,42 +552,6 @@ def test_statuses_follow_the_acknowledged_position() -> None:
     assert [r.status for r in rows] == ["done", "building", "planned"] and current == "scene-2"
 
 
-def test_a_rerun_keeps_the_larger_of_the_prefix_it_was_shown_and_the_live_one(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    fresh = LessonState()
-    assert fresh.accept(LessonPlan.model_validate(plan(3)), 0) is None
-    assert fresh.plan is not None
-    state = three_scenes()
-    state.committed.add("scene-1")
-    reshaped = LessonPlan.model_validate({**plan(3), "scenes": [scene(1), scene(7), scene(8)]})
-    assert state.accept(reshaped, 1) is None and state.plan == reshaped
-    assert state.scene_tag(1) is None and state.scene_tag(2) is None
-    assert state.protected_count() == 2
-    touched = LessonPlan.model_validate({**plan(3), "scenes": [scene(1), scene(9), scene(8)]})
-    third = LessonPlan.model_validate({**plan(3), "scenes": [scene(1), scene(7), scene(5)]})
-    shorter = LessonPlan.model_validate({**plan(1), "scenes": [scene(1)]})
-    crowded = LessonPlan.model_validate({**plan(12), "scenes": [scene(n) for n in range(20, 32)]})
-    with caplog.at_level(logging.INFO, logger="tutor.lesson"):
-        assert state.accept(touched, 2) is None
-        assert [s.id for s in state.plan.scenes] == ["scene-1", "scene-7", "scene-9", "scene-8"]
-        state.scripting.add("scene-9")
-        assert state.accept(third, 2) is None
-        assert [s.id for s in state.plan.scenes] == ["scene-1", "scene-7", "scene-9", "scene-5"]
-        state.scripting.clear()
-        assert state.accept(shorter, 2) is None
-        assert [s.id for s in state.plan.scenes] == ["scene-1", "scene-7"]
-        assert state.accept(crowded, 2) == "splice_invalid"
-        assert [s.id for s in state.plan.scenes] == ["scene-1", "scene-7"]
-    assert [m for m in caplog.messages if m.startswith("lesson.prefix_touched")] == [
-        "lesson.prefix_touched reason=committed_changed",
-        "lesson.prefix_touched reason=stale_prefix",
-        "lesson.prefix_touched reason=committed_removed",
-        "lesson.prefix_touched reason=committed_changed",
-    ]
-    assert state.acked == Cursor()
-
-
 def test_the_lesson_block_is_no_plan_or_the_close() -> None:
     assert LESSON_DONE == (
         "This was the last scene and it is done: close the lesson in a few sentences, and keep "
@@ -667,7 +565,6 @@ def test_the_lesson_block_is_no_plan_or_the_close() -> None:
     )
     state = three_scenes()
     blocks = [lesson_block(state)]
-    state.opened = True
     assert state.scene_tag(1) is None and state.step_tag(2) is None
     blocks.append(lesson_block(state))
     state.built["scene-1"] = built_scene("scene-1", ["The axes", "The curve", "The band"])

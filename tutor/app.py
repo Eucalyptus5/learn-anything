@@ -9,6 +9,7 @@ from aiohttp import web
 from tutor import signaling
 from tutor.config import Settings, settings
 from tutor.input_path import InputPath
+from tutor.lesson import LessonPlan
 from tutor.motion.builder import build_scene, builder_settings
 from tutor.prompt import LESSON_PROMPT
 from tutor.reasoning import ReasoningClient
@@ -56,6 +57,7 @@ def build_loop(
     request: SessionRequest,
     planned: bool = True,
     build: BuildFn = build_scene,
+    lesson: LessonPlan | None = None,
 ) -> TurnLoop:
     speaker = Speaker(models.synth, transport)
     loop_cfg = TurnLoopConfig(
@@ -70,6 +72,12 @@ def build_loop(
         planner_effort=cfg.planner_effort,
         planner_max_tokens=cfg.planner_max_tokens,
         planner_timeout_s=cfg.planner_timeout_s,
+        lesson=lesson,
+        state_dir=cfg.state_dir,
+        map_max_tokens=cfg.map_max_tokens,
+        map_timeout_s=cfg.map_timeout_s,
+        scorer_max_tokens=cfg.scorer_max_tokens,
+        scorer_timeout_s=cfg.scorer_timeout_s,
     )
     return TurnLoop(
         loop_cfg, source, search, speaker, transport, reasoning, TurnRegistry(), build=build

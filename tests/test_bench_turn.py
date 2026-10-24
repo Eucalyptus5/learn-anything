@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests.fakes import core
 from tests.test_session import HANG_GUARD_S, LESSON, SCRIPTS, WATCHED, taught
 from tutor.app import Models
 from tutor.chunker import Scrubber, clause_chunks, spoken_text
@@ -21,13 +22,13 @@ from tutor.cost import TurnUsage, UsageLedger
 from tutor.input_path import EndOfTurn, SpeechStarted
 from tutor.lesson import OPENING_TEXT, Cursor, LessonState, ScriptChunk, Step
 from tutor.motion.builder import BUILDER_TOOLS, build_scene, builder_settings
-from tutor.planner import PLAN_TOOL, PLAN_TOOLS
+from tutor.opening import HOLD
 from tutor.prompt import Message, TurnPrompt
 from tutor.reasoning import TurnChunk
 from tutor.reply import LIVE_PROMPT
 from tutor.script import SCRIPT_PROMPT, SCRIPT_TOOL
-from tutor.session import TurnLoopConfig
 from tutor.signaling import SessionRequest
+from tutor.subject_map import MAP_CORE_TOOL, MAP_CORE_TOOLS, MAP_REST_FORMAT
 from tutor.visuals import LessonAck
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "bench_turn.py"
@@ -194,6 +195,8 @@ class ScriptedReasoning:
     def __init__(self, streams: list[ScriptedStream]) -> None:
         self._streams = streams
         self.prompts: list[TurnPrompt] = []
+        self.formats: list[dict | None] = []
+        self.tools: list[str | None] = []
 
     def start_turn(
         self,
@@ -203,8 +206,11 @@ class ScriptedReasoning:
         max_tokens: int | None = None,
         tool_choice: str | None = None,
         model: str | None = None,
+        response_format: dict | None = None,
     ) -> ScriptedStream:
         self.prompts.append(prompt)
+        self.formats.append(response_format)
+        self.tools.append(tools[0]["function"]["name"] if tools else None)
         return self._streams.pop(0)
 
 
@@ -340,13 +346,6 @@ def test_a_kokoro_run_leaves_the_model_line_alone(capsys) -> None:
     assert "synth=" not in model
     (first_sound,) = [line for line in lines if line.startswith(f"{'time to first sound':34s}")]
     assert "n=  1" in first_sound
-
-
-def test_is_truncated_reads_a_scene_result() -> None:
-    assert bench_turn.is_truncated("scene: error: truncated at 32000 tokens")
-    assert not bench_turn.is_truncated("scene: sent")
-    assert bench_turn.is_truncated("planner: error: truncated at 8000 tokens")
-    assert not bench_turn.is_truncated("planner: sent")
 
 
 POWERMETRICS_BLOCKS = """Machine model: Mac14,2
@@ -559,20 +558,26 @@ def test_capture_writes_one_ascii_json_line_per_turn(tmp_path) -> None:
     assert second["reply_chars"] == 80
 
 
-async def test_a_planner_stream_is_attributed_to_the_planner_ledger() -> None:
+async def test_a_map_stream_is_attributed_to_the_planner_ledger() -> None:
     usage = TurnUsage(prompt_tokens=10, completion_tokens=20)
-    chunk = TurnChunk(kind="tool_call", text="{}", tool_call_id="c", tool_name="write_plan")
+    chunk = TurnChunk(kind="tool_call", text="{}", tool_call_id="c", tool_name=MAP_CORE_TOOL)
     stream = ScriptedStream([chunk], usage=usage, first_chunk_ms=12)
-    reasoning = bench_turn.MeteredReasoning(ScriptedReasoning([stream]))
+    rest = ScriptedStream(_spoken("{}"), usage=usage)
+    inner = ScriptedReasoning([stream, rest])
+    reasoning = bench_turn.MeteredReasoning(inner)
     record = reasoning.begin()
-    metered = reasoning.start_turn(_prompt_with_history(), tools=PLAN_TOOLS, tool_choice="required")
+    metered = reasoning.start_turn(_prompt_with_history(), tools=MAP_CORE_TOOLS)
     async for _ in metered:
         pass
-    assert reasoning.ledgers["planner"].turns == 1
-    assert reasoning.ledgers["planner"].total.prompt_tokens == 10
-    assert reasoning.ledgers["visual"].turns == 0
-    assert record.planner_usage == usage and record.planner_first_chunk_ms == 12
+    assert record.planner_first_chunk_ms == 12
+    async for _ in reasoning.start_turn(PROMPT, response_format=MAP_REST_FORMAT):
+        pass
+    assert reasoning.ledgers["planner"].turns == 2
+    assert reasoning.ledgers["planner"].total.prompt_tokens == 20
+    assert reasoning.ledgers["visual"].turns == 0 and reasoning.ledgers["voice"].turns == 0
+    assert record.requested is None
     assert record.visual_usage is None
+    assert inner.formats == [None, MAP_REST_FORMAT]
 
 
 def test_the_harness_imports_nothing_from_the_brief_or_the_phase_machine() -> None:
@@ -1171,28 +1176,26 @@ def test_replay_reaches_each_target_and_refuses_a_bad_setup() -> None:
         bench_turn.replay(LESSON, short)
 
 
-async def test_the_plan_never_reaches_the_model() -> None:
-    measured = ScriptedStream(
-        _spoken("The real reply."), usage=TurnUsage(prompt_tokens=5, completion_tokens=3)
+async def test_the_bench_plan_goes_through_the_lesson() -> None:
+    inner = ScriptedReasoning([])
+    bench = bench_turn.Bench.boot(
+        CFG, _models(), inner, REQUEST, True, taught(LESSON), True, scripts=SCRIPTS
     )
-    inner = ScriptedReasoning([measured])
-    reasoning = bench_turn.MeteredReasoning(inner, plan=LESSON)
-
-    plan = [c async for c in reasoning.start_turn(PROMPT, tools=PLAN_TOOLS, tool_choice="required")]
-    real = [c.text async for c in reasoning.start_turn(PROMPT)]
-
-    assert plan == [
-        TurnChunk(
-            kind="tool_call",
-            text=LESSON.model_dump_json(),
-            tool_call_id="call-plan",
-            tool_name=PLAN_TOOL,
+    page = bench.transport
+    try:
+        assert bench._loop._cfg.lesson == taught(LESSON)
+        await asyncio.wait_for(
+            page.wait_frames(lambda: bench_turn.first_scene_checked(page.checks, LESSON)),
+            HANG_GUARD_S,
         )
-    ]
-    assert real == ["The real reply."]
-    assert inner.prompts == [PROMPT]
-    assert reasoning.ledger.turns == 1 and reasoning.ledgers["voice"].turns == 1
-    assert reasoning.ledgers["planner"].turns == 0 and reasoning.ledgers["visual"].turns == 0
+        assert bench.lesson.plan == taught(LESSON)
+    finally:
+        await bench.aclose()
+
+    assert inner.prompts == []
+    assert "plan" not in inspect.signature(bench_turn.MeteredReasoning).parameters
+    assert bench.reasoning.ledgers["planner"].turns == 0
+    assert not hasattr(bench_turn, "CannedStream")
 
 
 async def test_stub_builds_reach_the_page_as_lesson_scenes_and_never_the_model() -> None:
@@ -1261,32 +1264,51 @@ async def test_the_page_records_each_lesson_scene_and_answers_none() -> None:
     assert heard == [] and page.simulated == Counter()
 
 
-def test_the_connect_report_keeps_a_sample_at_its_bound_with_its_nulls(capsys) -> None:
-    cfg = Settings(_env_file=None, reasoning_api_base="http://x", reasoning_api_key="k")
-    samples = [
-        bench_turn.ConnectSample(
-            plan_ms=900, plan_valid=True, first_audio_frame_ms=2000, scene_checked_ms=40000
-        ),
-        bench_turn.ConnectSample(
-            plan_ms=None, plan_valid=False, first_audio_frame_ms=None, scene_checked_ms=None
-        ),
-    ]
+class HeardSynth(bench_turn.SilentSynth):
+    def __init__(self) -> None:
+        self.texts: list[str] = []
 
-    bench_turn.report_connect(cfg, samples, 420.0)
+    def synthesize(self, text: str) -> np.ndarray:
+        self.texts.append(text)
+        return super().synthesize(text)
+
+
+async def test_connect_times_the_hold_line_and_the_map(
+    capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    landed = TurnChunk(
+        kind="tool_call",
+        text=core().model_dump_json(by_alias=True),
+        tool_call_id="call-core",
+        tool_name=MAP_CORE_TOOL,
+    )
+    inner = ScriptedReasoning([ScriptedStream([landed])])
+    heard = HeardSynth()
+    models = Models(partial=None, final=None, synth=bench_turn.TaggedSynth(heard))
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        sample, _ = await bench_turn.connect_sample(CFG, models, inner, REQUEST, HANG_GUARD_S)
+
+    assert inner.tools[0] == MAP_CORE_TOOL
+    assert sample.first_audio_frame_ms is not None and sample.map_ms is not None
+    assert sample.map_source == "fresh"
+    assert heard.texts[0] == HOLD
+    missing = bench_turn.ConnectSample(first_audio_frame_ms=None, map_ms=None, map_source=None)
+
+    bench_turn.report_connect(CFG, [sample, missing], 420.0)
 
     lines = capsys.readouterr().out.splitlines()
-    assert any("builder=library" in line and "simulated page" in line for line in lines)
-    assert not any("interim" in line or "HTML" in line for line in lines)
-    assert (
-        "connect to first outbound synthesized audio frame: observed 1 missing 1 "
-        "median=2000ms p95=2000ms max=2000ms"
-    ) in lines
-    assert (
-        "connect to scene checked (library builder, simulated page): observed 1 missing 1 "
-        "median=40000ms p95=40000ms max=40000ms"
-    ) in lines
-    assert "plan valid 1/2" in lines
+    assert any("empty map store" in line and "simulated page" in line for line in lines)
+    hold = "connect to first outbound synthesized audio frame (the hold line on a fresh map): "
+    (heard,) = [line for line in lines if line.startswith(hold)]
+    assert heard.startswith(f"{hold}observed 1 missing 1 median={sample.first_audio_frame_ms}ms")
+    (mapped,) = [line for line in lines if line.startswith("connect to map.result: ")]
+    assert mapped.startswith(
+        f"connect to map.result: observed 1 missing 1 median={sample.map_ms}ms"
+    )
+    assert "map fresh 1/2" in lines
     assert lines[-1] == "measurement complete 1/2"
+    assert not any(line.startswith(("plan valid", "connect to scene checked")) for line in lines)
 
 
 @pytest.mark.parametrize(
@@ -1577,9 +1599,7 @@ async def test_a_seeded_case_skips_the_opening_and_starts_at_its_target(
         try:
             assert loop._dispatched == 2
             assert loop._transcript.history(before="turn-3") == setup
-            assert loop._transcript.latest() == "turn-2"
             assert (lesson.acked, lesson.asked) == (Cursor(scene=1, step=2), {("ratio", 2)})
-            assert lesson.opened and lesson.first_answer_done
             assert lesson.scripts == SCRIPTS
             await asyncio.wait_for(page.wait_frames(lambda: page._epoch == 1), HANG_GUARD_S)
             assert (page._scene_id, page._step, page._revision) == ("ratio", 2, 0)
@@ -1731,7 +1751,7 @@ async def test_a_stream_closed_at_its_label_is_reported_apart(
     assert voice.startswith("voice turns=1 prompt_tokens=5 completion_tokens=3 ")
 
 
-async def test_the_connect_bound_counts_two_script_attempts(
+async def test_the_connect_bound_counts_two_map_attempts(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bounds: list[float] = []
@@ -1740,9 +1760,7 @@ async def test_the_connect_bound_counts_two_script_attempts(
         cfg: Settings, models: Models, inner: object, request: SessionRequest, bound_s: float
     ) -> tuple["bench_turn.ConnectSample", Counter[str]]:
         bounds.append(bound_s)
-        sample = bench_turn.ConnectSample(
-            plan_ms=None, plan_valid=False, first_audio_frame_ms=None, scene_checked_ms=None
-        )
+        sample = bench_turn.ConnectSample(first_audio_frame_ms=None, map_ms=None, map_source=None)
         return sample, Counter()
 
     monkeypatch.setattr(bench_turn, "connect_sample", connect_sample)
@@ -1751,11 +1769,9 @@ async def test_the_connect_bound_counts_two_script_attempts(
 
     assert await bench_turn.run_connect(CFG, args, _models(), None, REQUEST) == 0
 
-    script_s = TurnLoopConfig.model_fields["script_timeout_s"].default
-    bound = 2 * CFG.planner_timeout_s + builder_settings(CFG).timeout_s + 2 * script_s + 60
+    bound = 2 * CFG.map_timeout_s + 60
     assert bounds == [bound] * (bench_turn.WARMUP + 1)
     assert f"bound_s={bound:g}" in capsys.readouterr().out
-    assert not hasattr(bench_turn, "SCENE_READY_TIMEOUT_S")
 
 
 async def test_run_fixture_scores_a_scripted_split_case(

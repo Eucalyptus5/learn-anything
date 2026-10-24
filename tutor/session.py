@@ -48,17 +48,12 @@ from tutor.opening import (
     probe_text,
 )
 from tutor.planner import (
-    EMPTY_REPLY,
-    NO_TOOL_CALL,
-    POSITION_REFUSED,
     Commit,
     _brief,
     mode_for,
     named_paths,
-    plan_prompt,
     route_fault,
     route_minutes,
-    run_planner,
     scene_fault,
     write_route,
     write_scene,
@@ -165,17 +160,6 @@ VISUAL_TOOL_NAMES = frozenset(tool["function"]["name"] for tool in VOICE_VISUAL_
 SPOKEN_DEPTH = 32
 BAD_ARGUMENTS = "search_code takes a query string and a non-empty list of glob strings"
 LESSON_SYNC_TIMEOUT_S = 5.0  # a control bound on the page's answer, not a measured latency
-PLANNER_TIMEOUT = "planner: error: timeout"
-PLANNER_CALL_FAILED = "planner: error: call failed"
-PLANNER_REASONS = (
-    (NO_TOOL_CALL, "prose"),
-    (EMPTY_REPLY, "empty"),
-    (POSITION_REFUSED, "position"),
-    (PLANNER_TIMEOUT, "timeout"),
-    (PLANNER_CALL_FAILED, "call"),
-    ("planner: error: unexpected tool", "unexpected_tool"),
-    ("planner: error: truncated", "cap"),
-)
 SCENE_REASONS = (
     (NO_TOOL_CALL_SCENE, "prose"),
     (EMPTY_REPLY_SCENE, "empty"),
@@ -197,12 +181,6 @@ DRAFT_POSITION = "write no file path, symbol or line number; the scene is concep
 
 def _elapsed_ms(start: float, now: float) -> int:
     return int((now - start) * 1000)
-
-
-def _planner_reason(result: str) -> str:
-    return next(
-        (token for prefix, token in PLANNER_REASONS if result.startswith(prefix)), "invalid"
-    )
 
 
 def _scene_reason(result: str) -> str:
@@ -296,7 +274,7 @@ class TurnLoopConfig(BaseModel):
     script_max_tokens: int = Field(default=22000, gt=0)
     script_timeout_s: float = Field(default=300.0, gt=0)
     cue_ack_grace_s: float = Field(default=10.0, ge=0)
-    lead: bool = False
+    lesson: LessonPlan | None = None
     state_dir: Path | None = None
     map_max_tokens: int = Field(default=28000, gt=0)
     map_timeout_s: float = Field(default=300.0, gt=0)
@@ -364,10 +342,7 @@ class TurnLoop:
         self._settled.set()
         self._sync_wait: asyncio.Task[None] | None = None
         self._background: set[asyncio.Task[None]] = set()
-        self._plan_ready = asyncio.Event()
-        if not cfg.planned or cfg.lead:
-            self._plan_ready.set()
-        self._planner: asyncio.Task[None] | None = None
+        self._leads = cfg.planned and cfg.lesson is None
         self._builder: asyncio.Task[None] | None = None
         self._scripter: asyncio.Task[None] | None = None
         self._lesson_changed = asyncio.Event()
@@ -376,7 +351,6 @@ class TurnLoop:
         self._build_waits = asyncio.Event()
         # A cancelled turn is not awaited, so its hold can still be unwinding when the next starts.
         self._holds = 0
-        self._rerun_pending: str | None = None
         self._closing = False
         self._hearing = False
         self._rights = 0
@@ -459,8 +433,6 @@ class TurnLoop:
             )
             self._publish()
             self._wake()
-            if head.tag.n >= 2:
-                self._rerun("boundary")
             return
         logger.info("cursor.step scene_id=%s n=%d cue_id=%d", ack.scene_id, head.tag.n, ack.cue_id)
 
@@ -498,15 +470,17 @@ class TurnLoop:
     async def run(self) -> None:
         self._keep(self._visuals.push(LessonAttach(epoch=self._epoch)), "lesson-attach")
         if self._cfg.planned:
-            if not self._cfg.lead:
-                self._planner = asyncio.create_task(self._plan(), name="lesson-planner")
-                self._planner.add_done_callback(self._planner_done)
-            self._builder = asyncio.create_task(self._build_loop(), name="lesson-builder")
-            self._builder.add_done_callback(lambda _: self._release_build_waits())
             self._scripter = asyncio.create_task(self._script_loop(), name="lesson-scripter")
             self._scripter.add_done_callback(self._scripter_done)
-        if self._cfg.lead:
+            self._builder = asyncio.create_task(self._build_loop(), name="lesson-builder")
+            self._builder.add_done_callback(lambda _: self._release_build_waits())
+        if self._leads:
             await self._connect()
+        elif self._cfg.lesson is not None:
+            self._adopt(self._cfg.lesson)
+            # A seeded run starts with its turns already dispatched.
+            if self._dispatched == 0:
+                self._dispatch(OPENING_TEXT)
         async for event in self._source.events():
             if isinstance(event, SpeechStarted):
                 self._hearing = True
@@ -524,104 +498,11 @@ class TurnLoop:
         self._closing = True
         pending = [speculation.task for speculation in self._speculations.values()]
         pending += [
-            task
-            for task in (self._planner, self._builder, self._scripter, self._later)
-            if task is not None
+            task for task in (self._builder, self._scripter, self._later) if task is not None
         ]
         for task in pending:
             task.cancel()
         await asyncio.gather(*self._turns, *pending, return_exceptions=True)
-
-    async def _plan(self) -> None:
-        try:
-            result: LessonPlan | str = EMPTY_REPLY
-            for _ in (1, 2):
-                result = await self._planner_call("connect", None, 0)
-                if isinstance(result, LessonPlan):
-                    self._adopt(result)
-                    break
-            else:
-                logger.info("planner.failed stage=connect reason=%s", _planner_reason(result))
-        finally:
-            self._plan_ready.set()
-        if self._dispatched == 0 and not self._hearing and not self._closing:
-            self._dispatch(OPENING_TEXT)
-
-    async def _planner_call(
-        self, stage: str, snapshot: LessonPlan | None, protected: int
-    ) -> LessonPlan | str:
-        ids = [] if snapshot is None else [scene.id for scene in snapshot.scenes[:protected]]
-        transcript = self._transcript.since(self._lesson.planned_through, self._cfg.history_turns)
-        self._lesson.planned_through = self._transcript.latest()
-        prompt = plan_prompt(
-            self._cfg.subject,
-            self._cfg.starting_from,
-            self._cfg.root is not None,
-            snapshot,
-            ids,
-            transcript,
-        )
-        logger.info("planner.started stage=%s protected=%d", stage, protected)
-        start = self._clock()
-        try:
-            async with asyncio.timeout(self._cfg.planner_timeout_s):
-                # A reasoning-client error comes back as the value; a cancel still propagates.
-                (result,) = await asyncio.gather(
-                    run_planner(
-                        self._reasoning,
-                        prompt,
-                        self._cfg.planner_max_tokens,
-                        self._cfg.planner_effort,
-                        model=self._cfg.planner_model or None,
-                    ),
-                    return_exceptions=True,
-                )
-        except TimeoutError:
-            result = PLANNER_TIMEOUT
-        if isinstance(result, BaseException):
-            logger.warning("planner.call_failed stage=%s error=%s", stage, type(result).__name__)
-            result = f"{PLANNER_CALL_FAILED} {type(result).__name__}"
-        logger.info(
-            "planner.result stage=%s ms=%d valid=%s",
-            stage,
-            _elapsed_ms(start, self._clock()),
-            isinstance(result, LessonPlan),
-        )
-        return result
-
-    async def _replan(self, stage: str) -> None:
-        snapshot, size = self._lesson.plan, self._lesson.protected_count()
-        result = await self._planner_call(stage, snapshot, size)
-        if isinstance(result, str):
-            logger.info("planner.rejected stage=%s reason=%s", stage, _planner_reason(result))
-            return
-        conflict = self._lesson.accept(result, size)
-        if conflict is not None:
-            logger.info("planner.rejected stage=%s reason=%s", stage, conflict)
-            return
-        if snapshot is None:
-            logger.info("lesson.planned scenes=%d", len(result.scenes))
-        else:
-            logger.info("planner.accepted stage=%s scenes=%d", stage, len(self._lesson.plan.scenes))
-        self._publish()
-        self._wake()
-
-    def _rerun(self, stage: str) -> None:
-        if not self._cfg.planned or self._cfg.lead or self._closing:
-            return
-        if self._planner is not None and not self._planner.done():
-            self._rerun_pending = stage
-            logger.info("planner.queued stage=%s", stage)
-            return
-        self._planner = asyncio.create_task(self._replan(stage), name="lesson-planner")
-        self._planner.add_done_callback(self._planner_done)
-
-    def _planner_done(self, task: asyncio.Task[None]) -> None:
-        if not task.cancelled() and task.exception() is not None:
-            logger.error("planner.task_failed error=%s", type(task.exception()).__name__)
-        stage, self._rerun_pending = self._rerun_pending, None
-        if stage is not None:
-            self._rerun(stage)
 
     def _scripter_done(self, task: asyncio.Task[None]) -> None:
         if not task.cancelled() and task.exception() is not None:
@@ -1011,7 +892,7 @@ class TurnLoop:
     def _wait(self) -> Literal["map", "start", "picture"] | None:
         if self._holds:
             return "picture"
-        if not self._cfg.lead:
+        if not self._leads:
             return None
         if self._core is None:
             return "map"
@@ -1058,7 +939,7 @@ class TurnLoop:
         return not self._lesson.done() or self._lesson.next_idea() is not None
 
     def _prime(self, text: str) -> None:
-        if self._splitting() or (self._cfg.lead and self._phase != "teaching"):
+        if self._splitting() or (self._leads and self._phase != "teaching"):
             return
         turn_id = f"turn-{self._dispatched + 1}"
         previous = self._speculations.get(turn_id)
@@ -1179,11 +1060,7 @@ class TurnLoop:
 
     async def aclose(self) -> None:
         self._closing = True
-        lesson = [
-            task
-            for task in (self._planner, self._builder, self._scripter, self._later)
-            if task is not None
-        ]
+        lesson = [task for task in (self._builder, self._scripter, self._later) if task is not None]
         for task in lesson:
             task.cancel()
         await asyncio.gather(*lesson, return_exceptions=True)
@@ -1204,7 +1081,6 @@ class TurnLoop:
     ) -> None:
         if previous is not None:
             await asyncio.gather(previous, return_exceptions=True)
-        await self._plan_ready.wait()
         await self._settled.wait()
         start = self._clock()
         self._registry.open_turn(turn_id)
@@ -1401,10 +1277,8 @@ class TurnLoop:
         self._transcript.learner(turn_id, user_text)
         if user_text not in LEADS:
             await self._visuals.push(LearnerText(turn_id=turn_id, text=user_text))
-        await self._plan_ready.wait()
         await self._settled.wait()
-        lead = self._cfg.lead and self._phase != "teaching"
-        opens = not self._lesson.opened
+        lead = self._leads and self._phase != "teaching"
         self._barriers[turn_id] = self._barrier
         split = self._splitting()
         grounded = await self._claim(turn_id, user_text)
@@ -1443,11 +1317,6 @@ class TurnLoop:
             raise
         finally:
             await self._stop_turn(turn_id)
-        if not lead and opens:
-            self._lesson.opened = True
-        elif not lead and not self._lesson.first_answer_done:
-            self._lesson.first_answer_done = True
-            self._rerun("first_answer")
         logger.info("turn.spoken turn_id=%s ms=%d", turn_id, _elapsed_ms(start, self._clock()))
         await self._visuals.push(self._state("listening"))
 
@@ -2210,7 +2079,6 @@ class TurnLoop:
         return scene
 
     async def _script_loop(self) -> None:
-        await self._plan_ready.wait()
         while True:
             scene = self._lesson.next_to_script()
             if scene is None:
@@ -2269,37 +2137,13 @@ class TurnLoop:
         return True
 
     async def _build_loop(self) -> None:
-        if self._planner is not None:
-            await asyncio.wait({self._planner})
-        waiting: str | None = None
         while True:
             scene = self._lesson.next_to_build()
             if scene is None:
                 self._lesson_changed.clear()
                 await self._lesson_changed.wait()
                 continue
-            planner = self._planner
-            if planner is not None and not planner.done():
-                ids = [each.id for each in self._lesson.plan.scenes]
-                if ids.index(scene.id) + 1 > self._lesson.protected_count():
-                    if waiting != scene.id:
-                        logger.info("scene.waiting scene_id=%s reason=planner", scene.id)
-                        waiting = scene.id
-                    await self._planner_or_change(planner)
-                    continue
-            waiting = None
             await self._build(scene)
-
-    async def _planner_or_change(self, planner: asyncio.Task[None]) -> None:
-        def ended(_: asyncio.Task[None]) -> None:
-            self._lesson_changed.set()
-
-        self._lesson_changed.clear()
-        planner.add_done_callback(ended)
-        try:
-            await self._lesson_changed.wait()
-        finally:
-            planner.remove_done_callback(ended)
 
     async def _build(self, scene: Scene) -> None:
         self._lesson.committed.add(scene.id)

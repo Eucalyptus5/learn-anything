@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     planner_effort: str = "high"
     planner_max_tokens: int = Field(default=22000, gt=0)
     planner_timeout_s: float = Field(default=300.0, gt=0)
+    map_max_tokens: int = Field(default=28000, gt=0)
+    map_timeout_s: float = Field(default=300.0, gt=0)
+    scorer_max_tokens: int = Field(default=5000, gt=0)
+    scorer_timeout_s: float = Field(default=60.0, gt=0)
     signaling_port: int = 8080
     look_chrome: str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     look_timeout_s: float = Field(default=120.0, gt=0)

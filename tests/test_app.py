@@ -328,13 +328,18 @@ async def test_a_failing_session_is_logged_by_type_only(
     assert sessions.live == 0
 
 
-async def test_build_loop_plans_by_default_with_the_planner_settings(tmp_path: Path) -> None:
+async def test_the_app_wires_the_settings(tmp_path: Path) -> None:
     cfg = settings_for(
         tmp_path,
         PLANNER_MODEL="plan-1",
         PLANNER_EFFORT="medium",
         PLANNER_MAX_TOKENS="9000",
         PLANNER_TIMEOUT_S="90",
+        STATE_DIR=str(tmp_path / "kept"),
+        MAP_MAX_TOKENS="31000",
+        MAP_TIMEOUT_S="240",
+        SCORER_MAX_TOKENS="4000",
+        SCORER_TIMEOUT_S="45",
     )
     request = SessionRequest(subject="PPO")
     reasoning = FakeReasoning([], [], asyncio.Event())
@@ -345,12 +350,20 @@ async def test_build_loop_plans_by_default_with_the_planner_settings(tmp_path: P
     )
 
     assert loop._cfg.planned is True and quiet._cfg.planned is False
+    assert loop._cfg.lesson is None
     assert (
         loop._cfg.planner_model,
         loop._cfg.planner_effort,
         loop._cfg.planner_max_tokens,
         loop._cfg.planner_timeout_s,
     ) == ("plan-1", "medium", 9000, 90.0)
+    assert loop._cfg.state_dir == tmp_path / "kept"
+    assert (
+        loop._cfg.map_max_tokens,
+        loop._cfg.map_timeout_s,
+        loop._cfg.scorer_max_tokens,
+        loop._cfg.scorer_timeout_s,
+    ) == (31000, 240.0, 4000, 45.0)
 
 
 async def test_build_loop_hands_the_scene_model_to_the_builder_only(tmp_path: Path) -> None:

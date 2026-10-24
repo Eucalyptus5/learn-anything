@@ -565,6 +565,7 @@ class ScriptedReasoning:
         max_tokens: int | None = None,
         tool_choice: str | None = None,
         model: str | None = None,
+        response_format: dict | None = None,
     ) -> ScriptedStream:
         n = len(self.prompts) + 1
         scripted = self._rounds[n - 1]

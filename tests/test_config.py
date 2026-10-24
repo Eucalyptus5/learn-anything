@@ -159,6 +159,22 @@ def test_state_dir_defaults_to_the_repo_state_folder(tmp_path: Path) -> None:
     assert cfg.state_dir == REPO_ROOT / "state"
 
 
+def test_the_map_and_scorer_calls_have_their_own_limits(tmp_path: Path) -> None:
+    cfg = Settings(_env_file=_write(tmp_path, "limits.env", f"REASONING_API_KEY={FAKE_KEY}\n"))
+
+    assert (cfg.map_max_tokens, cfg.map_timeout_s) == (28000, 300.0)
+    assert (cfg.scorer_max_tokens, cfg.scorer_timeout_s) == (5000, 60.0)
+    for line in (
+        "MAP_MAX_TOKENS=0",
+        "MAP_TIMEOUT_S=0",
+        "SCORER_MAX_TOKENS=0",
+        "SCORER_TIMEOUT_S=0",
+    ):
+        body = f"REASONING_API_KEY={FAKE_KEY}\n{line}\n"
+        with pytest.raises(ValidationError):
+            Settings(_env_file=_write(tmp_path, "zero.env", body))
+
+
 def test_a_zero_look_timeout_is_refused(tmp_path: Path) -> None:
     body = f"REASONING_API_KEY={FAKE_KEY}\nLOOK_TIMEOUT_S=0\n"
 
