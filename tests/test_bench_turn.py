@@ -1300,8 +1300,8 @@ async def test_connect_times_the_hold_line_and_the_map(
     lines = capsys.readouterr().out.splitlines()
     assert any("empty map store" in line and "simulated page" in line for line in lines)
     hold = "connect to first outbound synthesized audio frame (the hold line on a fresh map): "
-    (heard,) = [line for line in lines if line.startswith(hold)]
-    assert heard.startswith(f"{hold}observed 1 missing 1 median={sample.first_audio_frame_ms}ms")
+    (held,) = [line for line in lines if line.startswith(hold)]
+    assert held.startswith(f"{hold}observed 1 missing 1 median={sample.first_audio_frame_ms}ms")
     (mapped,) = [line for line in lines if line.startswith("connect to map.result: ")]
     assert mapped.startswith(
         f"connect to map.result: observed 1 missing 1 median={sample.map_ms}ms"

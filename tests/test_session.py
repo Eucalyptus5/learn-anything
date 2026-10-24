@@ -5566,8 +5566,8 @@ async def test_a_planned_session_leads(tmp_path: Path) -> None:
     level = watched.level
     watched.setLevel(logging.INFO)
     watched.addHandler(lines)
+    running = asyncio.create_task(loop.run())
     try:
-        running = asyncio.create_task(loop.run())
         await lines.until("turn.spoken turn_id=turn-1")
         await asyncio.wait_for(reasoning.sided(MAP_CORE_TOOL, 1), HANG_GUARD_S)
         held = [" ".join(utterance) for utterance in speaker.utterances]
@@ -5575,8 +5575,10 @@ async def test_a_planned_session_leads(tmp_path: Path) -> None:
         await lines.until("turn.spoken turn_id=turn-2")
         stop.set()
         await asyncio.wait_for(running, HANG_GUARD_S)
-        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
     finally:
+        running.cancel()
+        await asyncio.wait_for(asyncio.wait([running]), HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
         watched.removeHandler(lines)
         watched.setLevel(level)
 
