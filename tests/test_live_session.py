@@ -376,6 +376,20 @@ def test_answers_are_typed_in_order(tmp_path: Path) -> None:
     assert live_session.read_answers(None) == []
 
 
+def test_a_question_without_its_mark_gets_tell_me() -> None:
+    tell, go = "I'm not sure, tell me.", "go on"
+    cases = {
+        "What is the first thing you combine": tell,
+        "What is the first thing you combine  ": tell,
+        "Which count goes on top?": tell,
+        "Please hold tight while I prepare the lesson.": go,
+        "That is the whole trick!": go,
+        "": go,
+    }
+    for caption, want in cases.items():
+        assert live_session.reply_line([], 0, caption, None) == want, caption
+
+
 def test_the_snapshot_reads_the_chip_without_the_bar() -> None:
     assert '".chip.live"' in live_session.SNAP
     assert ".bar" not in live_session.SNAP

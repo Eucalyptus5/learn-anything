@@ -241,7 +241,8 @@ def reply_line(answers: list[str], typed: int, caption: str, wait: str | None) -
         return None
     if typed < len(answers):
         return answers[typed]
-    return "I'm not sure, tell me." if caption.strip().endswith("?") else "go on"
+    text = caption.strip()
+    return "go on" if not text or text.endswith((".", "!")) else "I'm not sure, tell me."
 
 
 class Cdp:
