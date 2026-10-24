@@ -1,7 +1,9 @@
+from typing import Literal
+
 from tests.fakes import small
 from tutor.probe import Ask, ProbeResult, ProbeState, Result
 from tutor.scorer import Scored
-from tutor.subject_map import map_view
+from tutor.subject_map import QuestionKind, map_view
 
 view = map_view(small())
 ok = Scored("solid", True, [])
@@ -19,7 +21,7 @@ def ask(
     result: Result | None = None,
     t: float = 0.0,
     fast: bool = False,
-    kind: str = "first_step",
+    kind: QuestionKind | Literal["follow_up"] = "first_step",
 ) -> int:
     index = p.asked(Ask(idea, kind), t)
     if result is not None:
@@ -220,6 +222,16 @@ def test_the_cap_leaves_ideas_unsettled() -> None:
     assert p.report().unsettled == ["clip", "ratio", "baseline", "trust"]
 
 
+def test_the_question_cap_reaches_the_report_unstopped() -> None:
+    p = probe()
+    confirm(p, "advantage", ok)
+    confirm(p, "ratio", split)
+    confirm(p, "policy", ok)
+    ask(p, "baseline")
+    ask(p, "trust")
+    assert p.report().unsettled == ["clip", "ratio", "baseline", "trust"]
+
+
 def test_weak_prerequisites_of_the_start_are_held() -> None:
     p = probe()
     confirm(p, "advantage", ok)
@@ -245,6 +257,7 @@ def test_a_solid_top_starts_after_its_weak_branches() -> None:
 def test_moves_follow_each_result() -> None:
     p = probe()
     advantage = ask(p, "advantage", t=0.0)
+    before = p.next_ask(1.0)
     assert p.moves(advantage, False, 1.0) == {
         "solid": Ask("clip", "first_step"),
         "partial": Ask("advantage", "follow_up"),
@@ -253,6 +266,7 @@ def test_moves_follow_each_result() -> None:
     }
     assert p.moves(advantage, True, 1.0)["solid"] == Ask("ppo", "first_step")
     assert p.questions == 1
+    assert p.next_ask(1.0) == before
     p.answered(advantage, "solid", False)
     assert p.next_ask(1.0) == Ask("clip", "first_step")
 

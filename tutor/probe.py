@@ -155,6 +155,7 @@ class ProbeState:
         if self._rule():
             return "rule"
         if self._cap(now):
+            # report() has no clock, so the time cap can only reach it through stopped().
             self._capped = True
             return "cap"
         return None
@@ -164,7 +165,8 @@ class ProbeState:
 
     def report(self) -> ProbeReport:
         settled = self._settled()
-        stop = "rule" if self._rule() else "cap" if self._capped else None
+        capped = self._capped or len(self._live()) >= PROBE_CAP_QUESTIONS
+        stop = "rule" if self._rule() else "cap" if capped else None
         start = self._start(stop)
         unsettled = {
             idea
@@ -238,8 +240,7 @@ class ProbeState:
     def _rule(self) -> bool:
         settled = self._settled()
         h = self._highest_solid(settled)
-        open_branches = self._open_branches(settled, h)
-        return self._bracketed(settled, h) and all(b in settled for b in open_branches)
+        return self.bracket_settled() and all(b in settled for b in self._open_branches(settled, h))
 
     def _start(self, stop: Literal["rule", "cap"] | None) -> str | None:
         if stop is None:
