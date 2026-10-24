@@ -87,6 +87,7 @@ const cues = createCues({
   setTimer: (run, ms) => setTimeout(run, ms),
   clearTimer: (timer) => clearTimeout(timer),
   fire: (cue) => {
+    endLoading();
     const { op, args, stamp } = cueCommand(cue, scenes);
     const answered = staged.then((runtime) => runtime.cue(op, args, stamp));
     after(async () => {
@@ -100,6 +101,7 @@ const cues = createCues({
     });
   },
   drop: (cue, reason) => {
+    endLoading();
     const result = { outcome: "dropped", reason, position: null, report: null };
     after(() => sendLesson(ackFor(cue, result, position)));
   },
@@ -209,7 +211,7 @@ function begin() {
 
 function openLoading() {
   loading.hidden = false;
-  loading.dataset.wait = "planning";
+  loading.dataset.wait = "map";
   loadingSubject.textContent = card.subject;
   loadingOutline.replaceChildren();
   drawing.start(matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -895,7 +897,6 @@ onPayload("caption", (payload) => {
     span.textContent = payload.text;
     said.querySelector(".now")?.classList.remove("now");
     said.append(" ", span);
-    endLoading();
     if (bargedIn) endWait(0);
     you.textContent = "";
     if (held.size === 0 && pendingState !== null) applyState(pendingState);
@@ -1007,8 +1008,8 @@ onPayload("lesson", (payload) => {
     }),
   );
   if (rows.length > 0) setSceneLine(rows.find((row) => row.id === current)?.title ?? "");
+  if (!loading.hidden && payload.wait !== null) loading.dataset.wait = payload.wait;
   if (!loading.hidden && rows.length > 0) {
-    loading.dataset.wait = "preparing";
     const first = loadingOutline.children.length === 0;
     loadingOutline.replaceChildren(
       ...rows.map((row, i) => {

@@ -1270,7 +1270,7 @@ report({ frames: names(), second: frames()[2] === second });
     assert out == {"frames": ["diagram", "stage", "app"], "second": True}
 
 
-def test_lesson_state_takes_only_a_picture_wait_or_none() -> None:
+def test_lesson_state_takes_only_a_known_wait_or_none() -> None:
     out = run_staged("""
 const got = [];
 const reasons = [];
@@ -1279,14 +1279,16 @@ onPayload("lesson", (payload) => got.push(payload.wait));
 const scenes = [{ id: "ratio", title: "The ratio", status: "built" }];
 const state = (seq, extra) => ({ type: "lesson.state", seq, scenes, current: "ratio", ...extra });
 receive(state(1, { wait: null }));
-receive(state(2, { wait: "picture" }));
-receive(state(3, { wait: "planning" }));
-receive(state(4, { wait: 1 }));
-receive(state(5, {}));
+receive(state(2, { wait: "map" }));
+receive(state(3, { wait: "start" }));
+receive(state(4, { wait: "picture" }));
+receive(state(5, { wait: "planning" }));
+receive(state(6, { wait: 1 }));
+receive(state(7, {}));
 report({ got, reasons });
 """)
     assert out == {
-        "got": [None, "picture"],
+        "got": [None, "map", "start", "picture"],
         "reasons": ["bad wait", "bad wait", "unexpected keys for lesson.state"],
     }
 
@@ -1751,8 +1753,13 @@ def test_the_check_page_probes_the_lesson_payloads() -> None:
         '"lesson.cue scene"',
         '"lesson.sync"',
         '"lesson.state"',
+        '"lesson.state wait start"',
     ):
         assert name in good[1], name
+    assert re.search(r'\["lesson\.state wait start", \{[^\n]*, wait: "start" \}\]', good[1])
+    assert re.search(
+        r'\["lesson\.state wait planning", \{[^\n]*, wait: "planning" \}\]', hostile[1]
+    )
     for name in (
         '"lesson.cue extra key"',
         '"lesson.cue tag kind set"',
@@ -1813,7 +1820,7 @@ def test_the_welcome_has_no_sidebar_and_a_flat_ground() -> None:
     assert "side.hidden = true;" in function_body(client, "release(reason)")
 
 
-def test_open_loading_shows_the_loading_screen_at_planning() -> None:
+def test_open_loading_shows_the_loading_screen_at_the_map_wait() -> None:
     index = INDEX.read_text()
     tag = re.search(r'<section class="loading"[^>]*>', index)
     assert tag is not None and re.search(r"\shidden[\s>]", tag[0])
@@ -1843,7 +1850,7 @@ def test_open_loading_shows_the_loading_screen_at_planning() -> None:
     body = function_body(client, "openLoading()")
     for line in (
         "loading.hidden = false;",
-        'loading.dataset.wait = "planning";',
+        'loading.dataset.wait = "map";',
         "loadingSubject.textContent = card.subject;",
         "loadingOutline.replaceChildren();",
     ):
@@ -1851,7 +1858,7 @@ def test_open_loading_shows_the_loading_screen_at_planning() -> None:
     assert "loading" not in function_body(client, "begin()")
 
 
-def test_the_first_outline_moves_the_loading_screen_to_preparing() -> None:
+def test_the_loading_screen_follows_the_wait_and_opens_the_outline_on_rows() -> None:
     client = CLIENT.read_text()
     lesson = re.search(r'onPayload\("lesson", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
     assert lesson is not None
@@ -1869,12 +1876,17 @@ def test_the_first_outline_moves_the_loading_screen_to_preparing() -> None:
   );
 """
     assert sidebar in body
+    waits = (
+        "\n  if (!loading.hidden && payload.wait !== null) loading.dataset.wait = payload.wait;\n"
+    )
+    assert waits in body
     shown = re.search(
         r"\n  if \(!loading\.hidden && rows\.length > 0\) \{\n(.*?)\n  \}", body, re.DOTALL
     )
     assert shown is not None
+    assert body.index(waits) < shown.start()
     overlay = shown[1]
-    assert 'loading.dataset.wait = "preparing";' in overlay
+    assert "dataset.wait" not in overlay and "payload.wait" not in overlay
     first = overlay.index("const first = loadingOutline.children.length === 0;")
     rebuild = overlay.index("loadingOutline.replaceChildren(")
     assert first < rebuild
@@ -1911,8 +1923,9 @@ def test_the_first_outline_moves_the_loading_screen_to_preparing() -> None:
     reveal = css_rule(".loading-reveal")
     assert "grid-template-rows: 0fr;" in reveal
     assert "transition: grid-template-rows 800ms cubic-bezier(.2,.7,.2,1);" in reveal
-    opened = css_rule('.loading[data-wait="preparing"] .loading-reveal')
+    opened = css_rule(".loading-reveal:has(li)")
     assert "grid-template-rows: 1fr;" in opened
+    assert not re.search(r"\[data-wait=[^\]]*\] \.loading-reveal", stylesheet())
     clipped = css_rule(".loading-outline")
     assert "min-height: 0;" in clipped and "overflow: hidden;" in clipped
     assert "padding: 0;" in clipped
@@ -1932,18 +1945,21 @@ def test_the_stage_line_is_static_markup() -> None:
     assert 'role="status"' in line[1]
     spans = re.findall(r'<span data-wait="(\w+)">([^<]*)</span>', line[2])
     assert spans == [
-        ("planning", "Planning the lesson"),
-        ("preparing", "Preparing the first scene"),
+        ("map", "Mapping the subject"),
+        ("start", "Finding your starting point"),
+        ("picture", "Drawing the first picture"),
     ]
-    assert line[2].count("<span") == 2
+    assert line[2].count("<span") == 3
     assert "stage-line" not in CLIENT.read_text()
     assert "visibility: hidden;" in css_rule(".stage-line span")
-    for wait in ("planning", "preparing"):
+    for gone in ("planning", "preparing"):
+        assert f'[data-wait="{gone}"]' not in stylesheet(), gone
+    for wait in ("map", "start", "picture"):
         rule = css_rule(f'.loading[data-wait="{wait}"] .stage-line [data-wait="{wait}"]')
         assert "visibility: visible;" in rule, wait
 
 
-def test_the_first_shown_caption_ends_the_loading_screen() -> None:
+def test_the_first_fired_or_dropped_cue_ends_the_loading_screen() -> None:
     client = CLIENT.read_text()
     timer = re.search(
         r"const timer = setTimeout\(\(\) => \{(.*?)\n  \}, payload\.lead_ms\);",
@@ -1951,8 +1967,17 @@ def test_the_first_shown_caption_ends_the_loading_screen() -> None:
         re.DOTALL,
     )
     assert timer is not None
-    assert timer[1].index('said.append(" ", span);') < timer[1].index("endLoading();")
-    assert len(re.findall(r"(?<!function )endLoading\(\)", client)) == 1
+    assert "endLoading" not in caption_handler(client)
+    assert '    said.append(" ", span);\n    if (bargedIn) endWait(0);\n' in timer[1]
+    callbacks = re.search(
+        r"\n  fire: \(cue\) => \{\n(.*?)\n  drop: \(cue, reason\) => \{\n(.*?)\n  \},\n\}\);",
+        client,
+        re.DOTALL,
+    )
+    assert callbacks is not None
+    assert callbacks[1].startswith("    endLoading();\n")
+    assert callbacks[2].startswith("    endLoading();\n")
+    assert len(re.findall(r"(?<!function )endLoading\(\)", client)) == 2
     body = function_body(client, "endLoading()")
     assert body.strip().startswith(
         'if (loading.hidden || loading.classList.contains("leaving")) return;'
@@ -2279,15 +2304,17 @@ def run_sketch(probe: str, *, reduced: bool = False) -> dict:
         for name in ("drawing", "waiting", "chain")
     ]
     fire = re.search(r"\n  fire: \(cue\) => \{(.*?)\n  \},\n  drop:", client, re.DOTALL)
+    drop = re.search(r"\n  drop: \(cue, reason\) => \{(.*?)\n  \},\n\}\);", client, re.DOTALL)
     state = re.search(r'onPayload\("state", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
     shown = re.search(
         r"const timer = setTimeout\(\(\) => \{(.*?)\n  \}, payload\.lead_ms\);",
         caption_handler(client),
         re.DOTALL,
     )
-    assert all(found is not None for found in [*functions, *bindings, fire, state, shown])
+    assert all(found is not None for found in [*functions, *bindings, fire, drop, state, shown])
     handlers = (
         f"\nfunction fire(cue) {{{fire[1]}\n}}\n"
+        f"function drop(cue, reason) {{{drop[1]}\n}}\n"
         f"function onState(payload) {{{state[1]}\n}}\n"
         f"function showCaption(text) {{\nconst payload = {{ text }};\nconst timer = null;"
         f"{shown[1]}\n}}\n"
@@ -2359,6 +2386,25 @@ report.quiet = { made: made - before, owned: owned(), children: loops.children.l
         "owned": {"timers": 0, "running": 0, "detached": 0},
         "children": 0,
     }
+
+
+def test_captions_leave_the_loading_screen_up_until_a_cue_lands() -> None:
+    probe = """
+const cue = { cue_id: 1, epoch: 1, barrier: 0, scene_id: "intro", revision: 0, audio_ms: 0,
+  tag: { kind: "scene", scene_id: "next" } };
+openLoading();
+showCaption("the hold line");
+showCaption("the greeting");
+await settled();
+report.captioned = { hidden: loading.hidden, leaving: loading.classList.contains("leaving") };
+LAND;
+await settled();
+report.landed = { leaving: loading.classList.contains("leaving"), fade: fade() !== undefined };
+"""
+    for land in ("fire(cue)", 'drop(cue, "stale")'):
+        out = run_sketch(probe.replace("LAND", land))
+        assert out["captioned"] == {"hidden": False, "leaving": False}, land
+        assert out["landed"] == {"leaving": True, "fade": True}, land
 
 
 def test_release_stops_the_sketchbook() -> None:

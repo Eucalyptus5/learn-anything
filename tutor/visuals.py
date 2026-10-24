@@ -111,7 +111,7 @@ class LessonStatePush(BaseModel):
     type: Literal["lesson.state"] = "lesson.state"
     scenes: list[SceneStatus] = Field(max_length=12)
     current: SceneId | None
-    wait: Literal["picture"] | None = None
+    wait: Literal["map", "start", "picture"] | None = None
 
 
 class LessonAttach(BaseModel):

@@ -712,8 +712,8 @@ def test_the_lesson_models_round_trip_through_json(model: type, body: dict[str, 
 def test_lesson_state_wait_is_bounded() -> None:
     scenes = [SceneStatus(id="ratio", title="The ratio", status="building")]
     with pytest.raises(ValidationError):
-        LessonStatePush.model_validate({**LESSON_STATE, "wait": "map"})
-    for wait in (None, "picture"):
+        LessonStatePush.model_validate({**LESSON_STATE, "wait": "planning"})
+    for wait in (None, "map", "start", "picture"):
         state = LessonStatePush(scenes=scenes, current=None, wait=wait)
         assert state.model_dump(mode="json")["wait"] == wait
     assert LessonStatePush(scenes=scenes, current=None).model_dump(mode="json")["wait"] is None

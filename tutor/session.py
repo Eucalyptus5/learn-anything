@@ -2,6 +2,7 @@ import asyncio
 import itertools
 import json
 import logging
+import re
 import time
 import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
@@ -15,6 +16,9 @@ from tutor.chunker import Scrubber, clause_chunks, spoken_text
 from tutor.input_path import EndOfTurn, InputPath, PartialTranscript, SpeechStarted
 from tutor.lead_in import lead_in_sentence, lead_in_stages
 from tutor.lesson import (
+    GO_ON_TEXT,
+    GREETING_TEXT,
+    LEADS,
     OPENING_TEXT,
     BuiltScene,
     Cursor,
@@ -24,9 +28,11 @@ from tutor.lesson import (
     ScriptChunk,
     lesson_block,
 )
+from tutor.map_cache import MapStore, map_key
 from tutor.motion.builder import EMPTY_REPLY as EMPTY_REPLY_SCENE
 from tutor.motion.builder import NO_TOOL_CALL as NO_TOOL_CALL_SCENE
 from tutor.motion.builder import BuilderSettings, build_scene
+from tutor.opening import HOLD, LEAD_PROMPT, PROBE_BRIDGE, greeting, lead_text
 from tutor.planner import (
     EMPTY_REPLY,
     NO_TOOL_CALL,
@@ -42,7 +48,7 @@ from tutor.prompt import (
     ToolCallFunction,
     TurnPrompt,
 )
-from tutor.reasoning import ReasoningClient, TurnChunk
+from tutor.reasoning import ReasoningClient, ToolFailure, TurnChunk
 from tutor.reply import (
     ANSWERS,
     BRIDGED,
@@ -56,8 +62,19 @@ from tutor.reply import (
     live_text,
     read_label,
 )
+from tutor.scorer import Background, read_background
 from tutor.script import write_script
 from tutor.speech import Chunk, OnPlay, Speaker
+from tutor.subject_map import (
+    MapCore,
+    MapView,
+    SubjectMap,
+    check_map,
+    map_prompt_text,
+    map_view,
+    write_map_core,
+    write_map_rest,
+)
 from tutor.tags import Marker, RawTag, TagSplitter, tag_name
 from tutor.tools.models import SearchBudget, SearchResult
 from tutor.tools.provenance import TurnRegistry
@@ -99,6 +116,7 @@ class Silence(NamedTuple):
 Item = str | RawTag | Marker | Question | Flush | Silence
 Fill = Callable[[asyncio.Queue[Item | None]], Coroutine[Any, Any, None]]
 Grounded = tuple[TurnPrompt, asyncio.Queue[Item | None]]
+Phase = Literal["opening", "mapping", "probing", "settling", "predicting", "waiting", "teaching"]
 
 SEARCH_CODE = "search_code"
 TURN_TOOLS: list[dict[str, object]] = [SEARCH_CODE_TOOL, *VOICE_VISUAL_TOOLS]
@@ -128,6 +146,9 @@ SCENE_REASONS = (
 )
 RETRY_FIRST_S = 2.0
 RETRY_CAP_S = 60.0
+RAISED_CODES = ("timeout", "call")
+LEAD_LABELS = ("disputes", "other")
+LEAD_LABEL = re.compile(r"\s*(" + "|".join(LEAD_LABELS) + r")\b\s*:?", re.IGNORECASE)
 DRAFT_POSITION = "write no file path, symbol or line number; the scene is concept content only"
 
 
@@ -150,6 +171,16 @@ def _raised_at(error: Exception) -> str:
     frames = traceback.extract_tb(error.__traceback__)
     frame = next(f for f in reversed(frames) if Path(f.filename).is_relative_to(root))
     return f"{Path(frame.filename).relative_to(root.parent)}:{frame.lineno}"
+
+
+def _lead_start(content: str, ended: bool) -> int | None:
+    found = LEAD_LABEL.match(content)
+    if found is not None and (found.end(1) < len(content) or ended):
+        return found.end()
+    head = content.lstrip().lower()
+    if ended or "\n" in head or not any(label.startswith(head) for label in LEAD_LABELS):
+        return 0
+    return None
 
 
 def _search_arguments(text: str) -> tuple[str, list[str]] | None:
@@ -232,6 +263,12 @@ class TurnLoopConfig(BaseModel):
     script_max_tokens: int = Field(default=22000, gt=0)
     script_timeout_s: float = Field(default=300.0, gt=0)
     cue_ack_grace_s: float = Field(default=10.0, ge=0)
+    lead: bool = False
+    state_dir: Path | None = None
+    map_max_tokens: int = Field(default=28000, gt=0)
+    map_timeout_s: float = Field(default=300.0, gt=0)
+    scorer_max_tokens: int = Field(default=5000, gt=0)
+    scorer_timeout_s: float = Field(default=60.0, gt=0)
 
 
 class Speculation:
@@ -295,7 +332,7 @@ class TurnLoop:
         self._sync_wait: asyncio.Task[None] | None = None
         self._background: set[asyncio.Task[None]] = set()
         self._plan_ready = asyncio.Event()
-        if not cfg.planned:
+        if not cfg.planned or cfg.lead:
             self._plan_ready.set()
         self._planner: asyncio.Task[None] | None = None
         self._builder: asyncio.Task[None] | None = None
@@ -311,6 +348,14 @@ class TurnLoop:
         self._hearing = False
         self._rights = 0
         self._asking: dict[tuple[str, int], float] = {}
+        self._phase: Phase = "mapping"
+        self._store = None if cfg.state_dir is None else MapStore(cfg.state_dir / "maps")
+        self._map: SubjectMap | None = None
+        self._view: MapView | None = None
+        self._map_key: str | None = None
+        self._core: MapCore | None = None
+        self._reading: Background | None = None
+        self._attempts: dict[str, int] = {}
         transport.on_json(self._on_json)
 
     def _on_json(self, payload: dict[str, object]) -> None:
@@ -400,12 +445,15 @@ class TurnLoop:
     async def run(self) -> None:
         self._keep(self._visuals.push(LessonAttach(epoch=self._epoch)), "lesson-attach")
         if self._cfg.planned:
-            self._planner = asyncio.create_task(self._plan(), name="lesson-planner")
-            self._planner.add_done_callback(self._planner_done)
+            if not self._cfg.lead:
+                self._planner = asyncio.create_task(self._plan(), name="lesson-planner")
+                self._planner.add_done_callback(self._planner_done)
             self._builder = asyncio.create_task(self._build_loop(), name="lesson-builder")
             self._builder.add_done_callback(lambda _: self._release_build_waits())
             self._scripter = asyncio.create_task(self._script_loop(), name="lesson-scripter")
             self._scripter.add_done_callback(self._scripter_done)
+        if self._cfg.lead:
+            await self._connect()
         async for event in self._source.events():
             if isinstance(event, SpeechStarted):
                 self._hearing = True
@@ -502,7 +550,7 @@ class TurnLoop:
         self._wake()
 
     def _rerun(self, stage: str) -> None:
-        if not self._cfg.planned or self._closing:
+        if not self._cfg.planned or self._cfg.lead or self._closing:
             return
         if self._planner is not None and not self._planner.done():
             self._rerun_pending = stage
@@ -529,6 +577,139 @@ class TurnLoop:
         self._publish()
         self._wake()
 
+    async def _connect(self) -> None:
+        self._map_key = map_key(self._cfg.subject, map_prompt_text())
+        start = self._clock()
+        cached = None if self._store is None else await self._store.load(self._map_key)
+        if cached is not None:
+            self._map, self._view = cached, map_view(cached)
+            self._core = self._view
+            logger.info("map.result source=cache ms=%d", _elapsed_ms(start, self._clock()))
+            self._publish()
+            self._go()
+            return
+        self._publish()
+        if self._dispatched == 0 and not self._hearing:
+            logger.info("lead.hold")
+            self._dispatch(GO_ON_TEXT)
+        self._keep(self._write_map(), "lead-map")
+
+    def _map_limits(self) -> dict[str, Any]:
+        return {
+            "model": self._cfg.planner_model,
+            "effort": self._cfg.planner_effort,
+            "max_tokens": self._cfg.map_max_tokens,
+            "timeout_s": self._cfg.map_timeout_s,
+        }
+
+    async def _write_map(self) -> None:
+        start = self._clock()
+        subject, folder = self._cfg.subject, self._cfg.root is not None
+        event = "map.attempt_failed call=core"
+        core = await self._until_valid(
+            event, partial(write_map_core, self._reasoning, subject, folder, **self._map_limits())
+        )
+        self._core = core
+        logger.info(
+            "map.result source=fresh ms=%d attempts=%d",
+            _elapsed_ms(start, self._clock()),
+            self._attempts[event],
+        )
+        self._publish()
+        self._go()
+        start = self._clock()
+        event = "map.attempt_failed call=rest"
+        joined = await self._until_valid(
+            event,
+            partial(write_map_rest, self._reasoning, subject, folder, core, **self._map_limits()),
+        )
+        self._map, self._view = joined, map_view(joined)
+        logger.info(
+            "map.rest ms=%d attempts=%d", _elapsed_ms(start, self._clock()), self._attempts[event]
+        )
+        self._keep(self._check(joined), "map-check")
+
+    async def _check(self, m: SubjectMap) -> None:
+        start = self._clock()
+        verdict = await check_map(self._reasoning, self._cfg.subject, m, **self._map_limits())
+        if isinstance(verdict, str):
+            logger.warning("map.check_failed reason=%s", verdict.partition(":")[0])
+            return
+        if self._store is not None:
+            await self._store.keep(self._map_key, self._cfg.subject, m, verdict)
+        logger.info(
+            "map.checked passed=%s faults=%d ms=%d",
+            verdict.passed(),
+            len(verdict.faults),
+            _elapsed_ms(start, self._clock()),
+        )
+
+    async def _read(self, answer: str) -> None:
+        found = await read_background(
+            self._reasoning,
+            self._cfg.subject,
+            greeting(self._cfg.subject),
+            answer,
+            self._cfg.starting_from,
+            model=self._cfg.planner_model,
+            effort=self._cfg.planner_effort,
+            max_tokens=self._cfg.scorer_max_tokens,
+            timeout_s=self._cfg.scorer_timeout_s,
+        )
+        if isinstance(found, str):
+            logger.warning("lead.background_failed reason=%s", found.partition(":")[0])
+            return
+        self._reading = found
+        logger.info("lead.background built=%s", found.built)
+
+    async def _until_valid[T](
+        self, event: str, attempt: Callable[[str | None], Awaitable[T | ToolFailure]]
+    ) -> T:
+        fault: str | None = None
+        backoff = RETRY_FIRST_S
+        n = 0
+        while True:
+            n += 1
+            # gather returns any raise as the value, a cancel inside the attempt included.
+            (result,) = await asyncio.gather(attempt(fault), return_exceptions=True)
+            if isinstance(result, BaseException) and not isinstance(result, Exception):
+                raise result
+            if isinstance(result, ToolFailure) and result.code not in RAISED_CODES:
+                logger.info("%s attempt=%d reason=%s", event, n, result.code)
+                fault, backoff = result.detail, RETRY_FIRST_S
+                continue
+            if isinstance(result, ToolFailure | Exception):
+                reason = result.code if isinstance(result, ToolFailure) else type(result).__name__
+                logger.warning("%s attempt=%d reason=%s", event, n, reason)
+                await self._pace(backoff)
+                backoff = min(backoff * 2, RETRY_CAP_S)
+                continue
+            self._attempts[event] = n
+            return result
+
+    def _enter(self, phase: Phase) -> None:
+        logger.info("lead.phase from=%s to=%s", self._phase, phase)
+        self._phase = phase
+
+    def _go(self) -> None:
+        if self._turns or self._hearing or self._closing:
+            return
+        if self._phase == "mapping" and self._core is not None:
+            self._enter("opening")
+            logger.info("lead.greeting")
+            self._dispatch(GREETING_TEXT)
+
+    def _wait(self) -> Literal["map", "start", "picture"] | None:
+        if self._holds:
+            return "picture"
+        if not self._cfg.lead:
+            return None
+        if self._core is None:
+            return "map"
+        if self._lesson.scene_at(1) is None:
+            return "start"
+        return None
+
     def _wake(self) -> None:
         self._lesson_changed.set()
         self._scripts_changed.set()
@@ -551,11 +732,7 @@ class TurnLoop:
     def _publish(self) -> None:
         scenes, current = self._lesson.statuses()
         self._keep(
-            self._visuals.push(
-                LessonStatePush(
-                    scenes=scenes, current=current, wait="picture" if self._holds else None
-                )
-            ),
+            self._visuals.push(LessonStatePush(scenes=scenes, current=current, wait=self._wait())),
             "lesson-state",
         )
 
@@ -570,7 +747,7 @@ class TurnLoop:
         return self._lesson.plan is not None and not self._lesson.done()
 
     def _prime(self, text: str) -> None:
-        if self._splitting():
+        if self._splitting() or (self._cfg.lead and self._phase != "teaching"):
             return
         turn_id = f"turn-{self._dispatched + 1}"
         previous = self._speculations.get(turn_id)
@@ -672,6 +849,7 @@ class TurnLoop:
 
     def _turn_done(self, turn: asyncio.Task[None]) -> None:
         self._turns.discard(turn)
+        self._go()
         if turn.cancelled():
             return
         error = turn.exception()
@@ -886,10 +1064,11 @@ class TurnLoop:
     async def _turn(self, turn_id: str, user_text: str) -> None:
         start = self._clock()
         self._transcript.learner(turn_id, user_text)
-        if user_text != OPENING_TEXT:
+        if user_text not in LEADS:
             await self._visuals.push(LearnerText(turn_id=turn_id, text=user_text))
         await self._plan_ready.wait()
         await self._settled.wait()
+        lead = self._cfg.lead and self._phase != "teaching"
         opens = not self._lesson.opened
         self._barriers[turn_id] = self._barrier
         split = self._splitting()
@@ -898,7 +1077,9 @@ class TurnLoop:
         await self._visuals.push(self._state("thinking"))
         try:
             feed: asyncio.Queue[Item | None] | Fill
-            if split:
+            if lead:
+                feed = partial(self._lead, turn_id, user_text)
+            elif split:
                 feed = partial(self._split, turn_id, user_text)
             elif grounded is None:
                 tools = TURN_TOOLS if self._cfg.root is not None else []
@@ -927,9 +1108,9 @@ class TurnLoop:
             raise
         finally:
             await self._stop_turn(turn_id)
-        if opens:
+        if not lead and opens:
             self._lesson.opened = True
-        elif not self._lesson.first_answer_done:
+        elif not lead and not self._lesson.first_answer_done:
             self._lesson.first_answer_done = True
             self._rerun("first_answer")
         logger.info("turn.spoken turn_id=%s ms=%d", turn_id, _elapsed_ms(start, self._clock()))
@@ -1162,7 +1343,7 @@ class TurnLoop:
             at, asking = self._lesson.position(), self._lesson.asking()
             pending = None if asking is None else asking[1]
             move, said = "open", False
-            if user_text != OPENING_TEXT:
+            if user_text not in LEADS:
                 move, said = await self._live(turn_id, user_text, at, asking, queue)
             if move == "tell_me" or (move in ANSWERS and pending is not None):
                 self._lesson.answered()
@@ -1344,6 +1525,87 @@ class TurnLoop:
             await chunks.aclose()
             raise
         return label or "other", said
+
+    async def _lead(self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]) -> None:
+        try:
+            if user_text == GO_ON_TEXT:
+                await queue.put(HOLD)
+            elif user_text == GREETING_TEXT:
+                await queue.put(greeting(self._cfg.subject))
+            else:
+                opening = self._phase == "opening"
+                if opening:
+                    self._keep(self._read(user_text), "lead-background")
+                said = await self._lead_reply(turn_id, user_text, queue)
+                if opening:
+                    await queue.put(f" {PROBE_BRIDGE}" if said else PROBE_BRIDGE)
+                    self._enter("probing")
+        except BaseException:
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait(None)
+            raise
+        await queue.put(None)
+
+    async def _lead_reply(
+        self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
+    ) -> bool:
+        history = self._transcript.history(before=turn_id)
+        probe_over = self._phase not in ("mapping", "opening", "probing")
+        prompt = TurnPrompt(
+            system=LEAD_PROMPT,
+            user_text=lead_text(self._cfg.subject, probe_over, history, user_text),
+        )
+        tags = TagSplitter()
+        content, heard, said = "", 0, False
+        start: int | None = None
+
+        async def speak(ended: bool) -> None:
+            nonlocal heard, said
+            # A colon after the label can arrive in a later delta than the label itself.
+            found = LEAD_LABEL.match(content) if start else None
+            reaction = content if found is None else content[found.end() :].lstrip()
+            fresh, heard = reaction[heard:], len(reaction)
+            for item in [*tags.feed(fresh), *(tags.finish() if ended else [])]:
+                if isinstance(item, RawTag):
+                    logger.info(
+                        "tag.dropped turn_id=%s kind=%s reason=lead chars=%d",
+                        turn_id,
+                        tag_name(item),
+                        len(item.text),
+                    )
+                elif item:
+                    await queue.put(item)
+                    said = True
+
+        def decide(ended: bool) -> int | None:
+            found = _lead_start(content, ended)
+            if found is not None:
+                label = LEAD_LABEL.match(content) if found else None
+                logger.info(
+                    "lead.label turn_id=%s label=%s",
+                    turn_id,
+                    "none" if label is None else label.group(1).lower(),
+                )
+            return found
+
+        chunks = aiter(self._reasoning.start_turn(prompt))
+        try:
+            async for chunk in chunks:
+                if chunk.kind != "spoken":
+                    continue
+                content += chunk.text
+                if start is None:
+                    start = decide(False)
+                if start is not None:
+                    await speak(False)
+            if start is None:
+                start = decide(True)
+            await speak(True)
+        except BaseException:
+            await chunks.aclose()
+            raise
+        return said
 
     async def _script_for(
         self, n: int, queue: asyncio.Queue[Item | None]

@@ -4,7 +4,15 @@ import pytest
 
 from tests.test_lesson import ASKS_FIRST, DIRECTED
 from tests.test_session import LESSON, SCRIPTS
-from tutor.lesson import OPENING_TEXT, Cursor, LessonPlan, ScriptChunk
+from tutor.lesson import (
+    GO_ON_TEXT,
+    GREETING_TEXT,
+    LEADS,
+    OPENING_TEXT,
+    Cursor,
+    LessonPlan,
+    ScriptChunk,
+)
 from tutor.prompt import Message
 from tutor.reply import (
     ANSWERS,
@@ -116,6 +124,22 @@ def test_the_live_input_is_the_prototypes() -> None:
             *RECENT_LINES,
         ]
     )
+
+
+def test_lead_texts_stay_out_of_the_live_history() -> None:
+    ratio = LESSON.scenes[0]
+    history = [
+        *HISTORY[1:],
+        Message(role="user", content=GREETING_TEXT),
+        Message(role="user", content=GO_ON_TEXT),
+        Message(role="assistant", content=GO_ON_TEXT),
+        Message(role="user", content=OPENING_TEXT),
+    ]
+
+    text = live_text(SUBJECT, ratio, None, history, "one")
+
+    assert text == live_text(SUBJECT, ratio, None, HISTORY, "one")
+    assert not any(lead in text for lead in LEADS)
 
 
 def test_the_director_opens_scene_one_to_its_first_question() -> None:

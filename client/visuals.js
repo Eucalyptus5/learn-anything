@@ -182,7 +182,7 @@ export function validate(payload) {
       }
       if (!payload.scenes.every(sceneRow)) return reject("bad scene row");
       if (payload.current !== null && !sceneId(payload.current)) return reject("bad current");
-      if (payload.wait !== null && payload.wait !== "picture") return reject("bad wait");
+      if (![null, "map", "start", "picture"].includes(payload.wait)) return reject("bad wait");
       return true;
   }
 }

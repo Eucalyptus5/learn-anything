@@ -2,7 +2,7 @@ import re
 from collections.abc import Mapping
 from typing import Literal, NamedTuple
 
-from tutor.lesson import OPENING_TEXT, Cursor, LessonPlan, Scene, ScriptChunk
+from tutor.lesson import LEADS, Cursor, LessonPlan, Scene, ScriptChunk
 from tutor.prompt import Message
 from tutor.tags import Marker
 
@@ -108,7 +108,7 @@ def live_text(
         lines.append(
             f"What the picture will show once it is answered, for judging only: {step.show}"
         )
-    said = [m for m in history if not (m.role == "user" and m.content == OPENING_TEXT)]
+    said = [m for m in history if m.content not in LEADS]
     lines += ["", "Recent conversation, oldest first:"]
     lines += [
         f"{'Tutor' if m.role == 'assistant' else 'Learner'}: {m.content}" for m in said[-RECENT:]

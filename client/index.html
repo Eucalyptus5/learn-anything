@@ -579,7 +579,7 @@
     max-width: 100%;
     transition: grid-template-rows 800ms cubic-bezier(.2,.7,.2,1);
   }
-  .loading[data-wait="preparing"] .loading-reveal { grid-template-rows: 1fr; }
+  .loading-reveal:has(li) { grid-template-rows: 1fr; }
   .loading-outline {
     min-height: 0;
     overflow: hidden;
@@ -670,8 +670,9 @@
     color: var(--ink-2);
   }
   .stage-line span { grid-area: 1 / 1; visibility: hidden; }
-  .loading[data-wait="planning"] .stage-line [data-wait="planning"] { visibility: visible; }
-  .loading[data-wait="preparing"] .stage-line [data-wait="preparing"] { visibility: visible; }
+  .loading[data-wait="map"] .stage-line [data-wait="map"] { visibility: visible; }
+  .loading[data-wait="start"] .stage-line [data-wait="start"] { visibility: visible; }
+  .loading[data-wait="picture"] .stage-line [data-wait="picture"] { visibility: visible; }
   @media (prefers-reduced-motion: reduce) {
     .bars i { animation: none; height: 60%; }
     .canvas iframe { transition: none; }
@@ -792,7 +793,7 @@
       <g class="loops"></g>
       <g class="points"></g>
     </svg>
-    <p class="stage-line" role="status"><span data-wait="planning">Planning the lesson</span><span data-wait="preparing">Preparing the first scene</span></p>
+    <p class="stage-line" role="status"><span data-wait="map">Mapping the subject</span><span data-wait="start">Finding your starting point</span><span data-wait="picture">Drawing the first picture</span></p>
   </section>
 </div>
 
