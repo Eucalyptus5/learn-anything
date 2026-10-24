@@ -187,7 +187,6 @@ class LessonState:
         self.scripts: dict[str, list[ScriptChunk]] = {}
         self.scripting: set[str] = set()
         self.asked: set[tuple[str, int]] = set()
-        self.reasked: tuple[tuple[str, int], int] | None = None
         self.route: list[RouteEntry] | None = None
         self.mode: Mode | None = None
         self.predicted: set[str] = set()
@@ -238,14 +237,6 @@ class LessonState:
     def pending(self) -> int | None:
         key = self.asking()
         return None if key is None else key[1]
-
-    def reask(self, key: tuple[str, int]) -> int:
-        held = self.reasked[1] if self.reasked is not None and self.reasked[0] == key else 0
-        self.reasked = (key, held + 1)
-        return held
-
-    def answered(self) -> None:
-        self.reasked = None
 
     def done(self) -> bool:
         if self.plan is None:

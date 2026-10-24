@@ -2,8 +2,10 @@ import re
 from collections.abc import Mapping
 from typing import Literal, NamedTuple
 
-from tutor.lesson import LEADS, Cursor, LessonPlan, Scene, ScriptChunk
+from tutor.ladder import LADDERED, PendingKind, Rung
+from tutor.lesson import LEADS, Cursor, LessonPlan, Mode, Scene, ScriptChunk
 from tutor.prompt import NAME_IT, TONE, Message
+from tutor.subject_map import Misconception
 from tutor.tags import Marker
 
 LABELS = (
@@ -18,8 +20,7 @@ LABELS = (
     "tell_me",
     "other",
 )
-ANSWERS = LABELS[:4]
-BRIDGED = ("go_on", "answered_right", "tell_me")
+BRIDGED = ("go_on",)
 RELAXED = re.compile(r"\s*(?:label\s*:\s*)?(" + "|".join(LABELS) + r")\b\s*:?", re.IGNORECASE)
 STARTS = (*LABELS, *(f"label:{label}" for label in LABELS))
 STRIP = re.compile(
@@ -28,9 +29,45 @@ STRIP = re.compile(
     + r")\b\s*:?",
     re.IGNORECASE,
 )
-RIGHT_BRIDGES = ("Yes, that's right.", "Exactly right.", "Right, well done.")
-TELL_ME_BRIDGE = "Sure, here it is."
 THINK_LINE = "Take a few seconds."
+RUNG_TEXT: dict[Rung, str] = {
+    "pump": "ask them to say more about it, with no hint.",
+    "hint": "give one clue toward the part that is missing, then ask again.",
+    "prompt": (
+        "say the answer as one sentence with the missing part left blank, and ask them to fill "
+        "it in."
+    ),
+    "reveal": (
+        "give the answer in at most two sentences, then ask them to explain it back in their own "
+        f"words, ending with: {THINK_LINE}"
+    ),
+}
+REVEAL_WORKED = (
+    "give the answer in at most two sentences, then ask them to complete one sentence that "
+    "states it."
+)
+PREDICT_LINE = (
+    "It is a prediction: note what they predict without judging it, then ask: Sure, or a guess? "
+    "If they make no prediction, say that is fine and ask nothing."
+)
+SURE_PENDING_LINE = (
+    "They were asked whether they are sure or guessing; any reply settles it. Reply in at most "
+    "one short sentence and ask nothing."
+)
+AFTER_REVEAL_LINE = (
+    "The answer was given; this is their explain-back. Reply in one sentence and ask nothing."
+)
+DIRECTIONS = (
+    ("answered_partly", "If the answer is partly right: "),
+    ("answered_wrong", "If the answer is wrong: "),
+    ("not_yet", "If the learner says not yet: "),
+    ("tell_me", "If the learner asks to be told: "),
+)
+SINGLE_LINES: dict[str, str] = {
+    "predict": PREDICT_LINE,
+    "sure": SURE_PENDING_LINE,
+    "after_reveal": AFTER_REVEAL_LINE,
+}
 RECENT = 6
 REASKS = 2
 
@@ -38,9 +75,8 @@ Move = Literal["open", "answered", "go_on", "hold"]
 
 LIVE_PROMPT = f"""
 You are the live voice of a spoken lesson, taught aloud to one learner beside a picture. The
-learner has just spoken. You label what they said, and for some labels you write the tutor's
-short reaction. The lesson's next part is prepared already and plays straight after you; you
-never see it, so never narrate it.
+learner has just spoken. You label what they said, and for every label but one you write the
+tutor's short reaction.
 
 The first word of your reply is exactly one of the labels below, written as it is here, with
 nothing before it.
@@ -59,23 +95,29 @@ tell_me: the learner asks to be told the answer, or to have the rest explained w
 questions.
 other: anything else.
 
-On go_on, answered_right and tell_me, write the label and nothing else: the tutor's words there
-are prepared. On side_question, answered_wrong, answered_partly, not_yet, unclear, disputes and
-other, write the label, a new line, then the tutor's reaction, which is spoken aloud as you write
-it.
+On go_on, write the label and nothing else. On every other label, write the label, a new line,
+then the tutor's reaction, which is spoken aloud as you write it.
 
-The reaction. On a wrong or partial answer, write one kind sentence saying it is not quite
-right, with no hint, nothing like "think back" or "think again", and without handing the turn
-back: the answer plays straight after your sentence. On not_yet, write one kind sentence that it
-is fine not to know it yet, in the same way. On a side question, answer it briefly, then
-put the pending question again in words close to it; with no question pending, just answer it.
-Otherwise, reply briefly and naturally, in one to three short sentences.
+The reaction. On answered_right, say in one sentence what was right, plus one sentence that
+extends it when the pending question is a check or an explain_back; no generic praise. On a weak
+answer to a question that has direction lines, follow the direction line for its label, ending on
+a question. When the answer states one of the listed misconceptions, do this in place of that
+direction: say the belief, say plainly that it is wrong, give the correction with its reason,
+then ask the question again in a different form; if the learner said they were sure, add that you
+will come back to this idea. A prediction, the reply to Sure, or a guess?, and an explain-back
+after the answer was given each follow their line; a prediction is never called right or wrong.
+On a side question, answer it fully, then ask one active question that returns the learner to the
+step: the pending question in other words, or with none pending a short question on the scene's
+idea. On unclear, ask a confirming question that names the term as you heard it. On disputes,
+answer honestly, and say plainly when the learner is right. On other, reply in one to three short
+sentences.
 
 You are shown what the picture will show once the pending question is answered, only so you
 can judge the answer. Never describe it, never say what comes next in the lesson, and never
-give the pending question's answer unless the learner has already given it. Write plain spoken
-English in ASCII only: no symbols, no markdown, no angle brackets, no tags, and no label name
-inside the reaction. Never name a scene number or a step number aloud.
+give the pending question's answer unless the learner has already given it or a direction line
+tells you to give it. Write plain spoken English in ASCII only: no symbols, no markdown, no angle
+brackets, no tags, and no label name inside the reaction. Never name a scene number or a step
+number aloud.
 
 {TONE} {NAME_IT}
 """.strip()
@@ -113,18 +155,44 @@ def read_label(text: str, ended: bool) -> tuple[Literal["label", "none", "wait"]
     return "wait", None, 0
 
 
+class Pending(NamedTuple):
+    kind: PendingKind
+    question: str
+    expects: list[str]
+    misconceptions: list[Misconception]
+    shows: str | None
+    rungs: dict[str, Rung]
+
+
 def live_text(
-    subject: str, scene: Scene, pending: int | None, history: list[Message], learner: str
+    subject: str,
+    title: str,
+    mode: Mode,
+    pending: Pending | None,
+    history: list[Message],
+    learner: str,
 ) -> str:
-    lines = [f"Subject: {subject}", f"Current scene: {scene.title}"]
+    lines = [f"Subject: {subject}", f"Current scene: {title}", f"Mode: {mode}"]
     if pending is None:
         lines.append("Pending question: none.")
     else:
-        step = scene.steps[pending - 1]
-        lines.append(f"Pending question: {step.ask}")
-        lines.append(
-            f"What the picture will show once it is answered, for judging only: {step.show}"
-        )
+        lines.append(f"Pending question ({pending.kind}): {pending.question}")
+        lines.append(f"A complete answer covers: {'; '.join(pending.expects)}")
+        lines += [
+            f"Misconception {k}: {m.belief} Correction: {m.correction}"
+            for k, m in enumerate(pending.misconceptions, 1)
+        ]
+        if pending.kind in LADDERED:
+            for label, opening in DIRECTIONS:
+                rung = pending.rungs[label]
+                text = REVEAL_WORKED if rung == "reveal" and mode == "worked" else RUNG_TEXT[rung]
+                lines.append(opening + text)
+        else:
+            lines.append(SINGLE_LINES[pending.kind])
+        if pending.shows is not None:
+            lines.append(
+                f"What the picture will show once it is answered, for judging only: {pending.shows}"
+            )
     said = [m for m in history if m.content not in LEADS]
     lines += ["", "Recent conversation, oldest first:"]
     lines += [
@@ -132,14 +200,6 @@ def live_text(
     ]
     lines += ["", f"The learner now says: {learner}"]
     return "\n".join(lines)
-
-
-def bridge_for(label: str | None, pending: int | None, rights: int) -> tuple[str, int]:
-    if label == "tell_me":
-        return TELL_ME_BRIDGE, rights
-    if label == "answered_right" and pending is not None:
-        return RIGHT_BRIDGES[rights % len(RIGHT_BRIDGES)], rights + 1
-    return "", rights
 
 
 def _pick(script: list[ScriptChunk], step: int, question: bool) -> str:

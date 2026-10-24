@@ -72,7 +72,7 @@ from tutor.opening import (
 from tutor.planner import ROUTE_TOOL, SCENE_TOOL, route_fault
 from tutor.prompt import SEARCH_CODE_TOOL, Message, TurnPrompt
 from tutor.reasoning import ToolFailure, TurnChunk
-from tutor.reply import LIVE_PROMPT, THINK_LINE
+from tutor.reply import LIVE_PROMPT, PREDICT_LINE, RUNG_TEXT, SURE_PENDING_LINE, THINK_LINE
 from tutor.scorer import BACKGROUND_TOOL, SCORE_TOOL, Background
 from tutor.script import SCRIPT_TOOL
 from tutor.session import (
@@ -87,6 +87,7 @@ from tutor.subject_map import (
     MAP_CHECK_FORMAT,
     MAP_CORE_TOOL,
     MAP_REST_FORMAT,
+    MapQuestion,
     MapVerdict,
     ReviewFault,
     hotwords,
@@ -7287,7 +7288,7 @@ async def test_go_on_ends_the_live_stream_at_its_label(caplog: pytest.LogCapture
     (prompt,) = reasoning.prompts
     assert prompt.system == LIVE_PROMPT
     assert prompt.history == []
-    assert "Pending question: What is the ratio where they agree?" in prompt.user_text
+    assert "Pending question (check): What is the ratio where they agree?" in prompt.user_text
     assert prompt.user_text.endswith("The learner now says: go on")
     assert (reasoning.tools, reasoning.max_tokens, reasoning.efforts, reasoning.models) == (
         [None],
@@ -7522,10 +7523,7 @@ async def test_an_answer_typed_once_the_page_shows_the_question_is_heard() -> No
     await asyncio.wait_for(running, HANG_GUARD_S)
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert speaker.utterances[1][:2] == [
-        "Yes, that's right.",
-        "Where the two policies agree the ratio is exactly one.",
-    ]
+    assert speaker.utterances[1][0] == "Where the two policies agree the ratio is exactly one."
     assert asked == {("ratio", 2)}
 
 
@@ -7693,7 +7691,7 @@ async def turn_after(source: ScriptedSource, gate: asyncio.Event, turn_id: str) 
     await asyncio.wait_for(asyncio.wait([turn_task(turn_id)]), HANG_GUARD_S)
 
 
-async def test_a_right_answer_speaks_the_bridge_then_the_answer_step() -> None:
+async def test_a_right_answer_speaks_its_reaction_then_the_answer_step() -> None:
     plan, scripts = ask_on(
         "epochs",
         2,
@@ -7703,7 +7701,8 @@ async def test_a_right_answer_speaks_the_bridge_then_the_answer_step() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
     page = FakePage(log, fires=True)
-    labels = [spoken_chunks([label]) for label in ("answered_right", "go_on", "answered_right")]
+    replies = ("answered_right\nYes, they agree at one.", "go_on", "answered_right")
+    labels = [spoken_chunks([reply]) for reply in replies]
     reasoning = FakeReasoning(log, [], speaker.received, turns=labels)
     gates = [asyncio.Event() for _ in labels]
     stop = asyncio.Event()
@@ -7725,7 +7724,7 @@ async def test_a_right_answer_speaks_the_bridge_then_the_answer_step() -> None:
 
     answered = [*said("ratio", 2), *said("ratio", 3)]
     opened = [*said("clip", 1), *said("clip", 2), *said("clip", 3)]
-    assert speaker.utterances[1] == ["Yes, that's right.", *answered, *opened]
+    assert speaker.utterances[1] == ["Yes, they agree at one.", *answered, *opened]
     assert cued(log[marks[0] : marks[1]], speaker) == [
         (step_cue(2), said("ratio", 2)[0]),
         (step_cue(3), said("ratio", 3)[0]),
@@ -7734,10 +7733,10 @@ async def test_a_right_answer_speaks_the_bridge_then_the_answer_step() -> None:
         (step_cue(3), said("clip", 3)[0]),
     ]
     assert speaker.utterances[2] == [*said("epochs", 1), *said("epochs", 2, True, scripts)]
-    assert speaker.utterances[3] == ["Exactly right.", *said("epochs", 2), *said("epochs", 3)]
+    assert speaker.utterances[3] == [*said("epochs", 2), *said("epochs", 3)]
 
 
-async def test_a_wrong_answer_reaction_comes_before_the_answer_step() -> None:
+async def test_a_wrong_answer_gets_its_reaction_and_holds() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
     page = FakePage(log, fires=True)
@@ -7756,8 +7755,9 @@ async def test_a_wrong_answer_reaction_comes_before_the_answer_step() -> None:
     await asyncio.wait_for(running, HANG_GUARD_S)
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert speaker.utterances[1][:3] == ["Not quite right.", *said("ratio", 2)]
-    assert cued(log[mark:], speaker)[0] == (step_cue(2), said("ratio", 2)[0])
+    assert speaker.utterances[1] == ["Not quite right."]
+    assert sent(log[mark:], "lesson.cue") == []
+    assert loop._lesson.pending() == 2
 
 
 async def test_a_turn_crosses_a_scene_end() -> None:
@@ -7779,7 +7779,7 @@ async def test_a_turn_crosses_a_scene_end() -> None:
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
     answered = [*said("ratio", 2), *said("ratio", 3)]
-    assert speaker.utterances[1] == ["Yes, that's right.", *answered, *CLIP_OPENED]
+    assert speaker.utterances[1] == [*answered, *CLIP_OPENED]
     assert cued(log[mark:], speaker) == [
         (step_cue(2), said("ratio", 2)[0]),
         (step_cue(3), said("ratio", 3)[0]),
@@ -7789,18 +7789,16 @@ async def test_a_turn_crosses_a_scene_end() -> None:
     ]
 
 
-async def test_tell_me_answers_for_now() -> None:
-    plan, scripts = ask_on(
-        "ratio", 3, "How many actions rise above one?", "How many of the three rise above one?"
-    )
+async def test_tell_me_gets_a_clue_and_holds() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
     page = FakePage(log)
-    reasoning = FakeReasoning(log, [], speaker.received, turns=[spoken_chunks(["tell_me"])])
+    reaction = spoken_chunks(["tell_me\nThink of where the two bars match. Where is that?"])
+    reasoning = FakeReasoning(log, [], speaker.received, turns=[reaction])
     first = asyncio.Event()
     stop = asyncio.Event()
     source = ScriptedSource([first, EndOfTurn(text="just tell me"), stop])
-    loop = split_loop(log, source, speaker, reasoning, page, scripts=scripts, cfg=lesson_cfg(plan))
+    loop = split_loop(log, source, speaker, reasoning, page)
 
     running = asyncio.create_task(loop.run())
     await opening_done(page)
@@ -7810,9 +7808,10 @@ async def test_tell_me_answers_for_now() -> None:
     await asyncio.wait_for(running, HANG_GUARD_S)
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    asked = said("ratio", 3, True, scripts)
-    assert speaker.utterances[1] == ["Sure, here it is.", *said("ratio", 2), *asked]
-    assert cued(log[mark:], speaker) == [(step_cue(2), said("ratio", 2)[0])]
+    assert speaker.utterances[1] == ["Think of where the two bars match.", "Where is that?"]
+    assert sent(log[mark:], "lesson.cue") == []
+    assert loop._lesson.pending() == 2
+    assert loop._asks[("ratio", 2)].ladder.rung == "hint"
 
 
 async def test_unclear_holds() -> None:
@@ -7839,7 +7838,7 @@ async def test_unclear_holds() -> None:
     assert loop._lesson.pending() == 2
 
 
-async def test_three_go_ons_at_a_question_move_the_lesson_on(
+async def test_three_go_ons_at_a_question_reveal_and_hold(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     log: list[tuple[str, object]] = []
@@ -7852,10 +7851,7 @@ async def test_three_go_ons_at_a_question_move_the_lesson_on(
     source = ScriptedSource(
         [item for gate in gates for item in (gate, EndOfTurn(text="go on"))] + [stop]
     )
-    plan, scripts = ask_on(
-        "ratio", 3, "How many actions rise above one?", "How many of the three rise above one?"
-    )
-    loop = split_loop(log, source, speaker, reasoning, page, scripts=scripts, cfg=lesson_cfg(plan))
+    loop = split_loop(log, source, speaker, reasoning, page)
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         running = asyncio.create_task(loop.run())
@@ -7869,9 +7865,10 @@ async def test_three_go_ons_at_a_question_move_the_lesson_on(
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
     asked = said("ratio", 2, True)
-    told = ["Sure, here it is.", *said("ratio", 2), *said("ratio", 3, True, scripts)]
-    assert speaker.utterances[1:] == [asked, asked, told]
-    assert cued(log[marks[2] :], speaker) == [(step_cue(2), said("ratio", 2)[0])]
+    assert speaker.utterances[1:3] == [asked, asked]
+    assert sent(log[marks[2] :], "lesson.cue") == []
+    state = loop._asks[("ratio", 2)]
+    assert (state.ladder.rung, state.kind) == ("reveal", "after_reveal")
     reveals = [m for m in session_messages(caplog) if m.startswith("reply.reveal_after_reasks")]
     assert reveals == ["reply.reveal_after_reasks turn_id=turn-4 scene_id=ratio n=2"]
 
@@ -8067,20 +8064,16 @@ async def test_a_scene_that_asks_first_opens_on_a_right_answer() -> None:
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
     answered = [*said("ratio", 2), *said("ratio", 3)]
-    assert speaker.utterances[1] == [
-        "Yes, that's right.",
-        *answered,
-        *said("clip", 1, True, scripts),
-    ]
+    assert speaker.utterances[1] == [*answered, *said("clip", 1, True, scripts)]
     assert cued(log[mark:later], speaker) == [
         (step_cue(2), said("ratio", 2)[0]),
         (step_cue(3), said("ratio", 3)[0]),
     ]
     assert ("clip", 1) in asked
-    assert f"Pending question: {ask}" in reasoning.prompts[1].user_text
+    assert f"Pending question (check): {ask}" in reasoning.prompts[1].user_text
     clip = [*said("clip", 1), *said("clip", 2), *said("clip", 3)]
     epochs = [*said("epochs", 1), *said("epochs", 2), *said("epochs", 3)]
-    assert speaker.utterances[2] == ["Exactly right.", *clip, *epochs]
+    assert speaker.utterances[2] == [*clip, *epochs]
     assert cued(log[later:], speaker) == [
         (scene_cue(2, "clip"), said("clip", 1)[0]),
         (step_cue(2), said("clip", 2)[0]),
@@ -8092,7 +8085,7 @@ async def test_a_scene_that_asks_first_opens_on_a_right_answer() -> None:
 
 
 NO_SCRIPT = spoken_chunks(["The script follows."])
-RIGHT_ANSWER = ["Yes, that's right.", *said("ratio", 2), *said("ratio", 3)]
+RIGHT_ANSWER = [*said("ratio", 2), *said("ratio", 3)]
 
 
 def script_call(scene_id: str) -> list[TurnChunk]:
@@ -8237,7 +8230,7 @@ async def test_the_opening_waits_for_scene_ones_script() -> None:
     assert cue["tag"] == scene_cue(1, "ratio")
 
 
-async def test_an_answer_that_opens_the_next_scene_waits_after_its_bridge() -> None:
+async def test_an_answer_that_opens_the_next_scene_waits_after_its_answer_step() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
     page = FakePage(log, fires=True)
@@ -8804,7 +8797,7 @@ async def test_a_turn_out_of_step_cues_the_pages_scene_again() -> None:
     await asyncio.wait_for(running, HANG_GUARD_S)
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
+    assert speaker.utterances[2] == [*CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
     assert cued(log[mark:], speaker) == [CLIP_CUES[0], *CLIP_CUES, *EPOCHS_CUES]
     assert loop._lesson.acked == Cursor(scene=3, step=3)
 
@@ -8834,7 +8827,7 @@ async def test_a_sync_behind_the_voice_starts_the_turn_from_the_page() -> None:
     after = sent(log[synced:], "lesson.cue")
     assert after[0]["tag"] == scene_cue(2, "clip") and after[0]["barrier"] == sync["barrier"]
     assert cued(log[synced:], speaker) == [*CLIP_CUES, *EPOCHS_CUES]
-    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
+    assert speaker.utterances[2] == [*CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
     assert sent(log, "lesson.state")[-1]["wait"] is None and loop._holds == 0
 
 
@@ -8854,7 +8847,7 @@ async def test_an_out_of_step_turn_redirects_at_most_once() -> None:
 
     assert [cue["tag"] for cue in sent(log[mark:], "lesson.cue")] == [scene_cue(2, "clip")] * 2
     assert page.drops == 1
-    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *CLIP_OPENED]
+    assert speaker.utterances[2] == [*CLIP_OPENED, *CLIP_OPENED]
     assert [state for state in sent(log[mark:], "lesson.state") if state["wait"]] == []
     assert loop._holds == 0
 
@@ -8958,7 +8951,7 @@ async def test_a_lost_ack_while_the_voice_waits_is_recovered_by_a_sync(
     after = sent(log[synced:], "lesson.cue")
     assert after[0]["tag"] == scene_cue(2, "clip") and after[0]["barrier"] == sync["barrier"]
     assert cued(log[synced:], speaker) == [*CLIP_CUES, *EPOCHS_CUES]
-    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
+    assert speaker.utterances[2] == [*CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
     assert sent(log, "lesson.state")[-1]["wait"] is None and loop._holds == 0
 
 
@@ -8993,7 +8986,7 @@ async def test_a_sync_answered_at_the_voices_position_keeps_the_picture_followin
     assert cued(log[synced:], speaker) == EPOCHS_CUES
     assert {cue["barrier"] for cue in sent(log[synced:], "lesson.cue")} == {sync["barrier"]}
     assert [line for line in session_messages(caplog) if line.startswith("tag.discarded ")] == []
-    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *EPOCHS_OPENED]
+    assert speaker.utterances[2] == [*CLIP_OPENED, *EPOCHS_OPENED]
     assert loop._lesson.acked == Cursor(scene=3, step=3)
 
 
@@ -9035,7 +9028,7 @@ async def test_a_script_that_lands_before_the_sync_is_answered_keeps_the_picture
     (sync,) = page.syncs_seen
     assert cued(log[synced:], speaker) == EPOCHS_CUES
     assert {cue["barrier"] for cue in sent(log[synced:], "lesson.cue")} == {sync["barrier"]}
-    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *EPOCHS_OPENED]
+    assert speaker.utterances[2] == [*CLIP_OPENED, *EPOCHS_OPENED]
     assert loop._lesson.acked == Cursor(scene=3, step=3)
 
 
@@ -9069,7 +9062,7 @@ async def test_a_sync_the_page_never_answers_still_releases_the_wait() -> None:
     after = sent(log[timed_out:], "lesson.cue")
     assert after[0]["tag"] == scene_cue(2, "clip") and after[0]["barrier"] == sync["barrier"]
     assert cued(log[timed_out:], speaker) == [*CLIP_CUES, *EPOCHS_CUES]
-    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
+    assert speaker.utterances[2] == [*CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
     assert sent(log, "lesson.state")[-1]["wait"] is None and loop._holds == 0
 
 
@@ -9112,7 +9105,7 @@ async def test_a_lost_ack_while_the_voice_speaks_sends_no_sync(
     cues = sent(log[mark:], "lesson.cue")
     assert {cue["barrier"] for cue in cues} == {scene_two["barrier"]}
     assert cued(log[mark:], speaker) == [*CLIP_CUES, *EPOCHS_CUES]
-    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *EPOCHS_OPENED]
+    assert speaker.utterances[2] == [*CLIP_OPENED, *EPOCHS_OPENED]
 
 
 async def test_a_sync_raised_mid_speech_lets_the_next_scene_cue_again(
@@ -9157,7 +9150,7 @@ async def test_a_sync_raised_mid_speech_lets_the_next_scene_cue_again(
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
     (sync,) = page.syncs_seen
-    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *EPOCHS_OPENED]
+    assert speaker.utterances[2] == [*CLIP_OPENED, *EPOCHS_OPENED]
     assert not [line for line in caplog.messages if line.startswith("speech.redirected")]
     assert cued(log[failed:], speaker) == EPOCHS_CUES
     assert {cue["barrier"] for cue in sent(log[failed:], "lesson.cue")} == {sync["barrier"]}
@@ -9193,7 +9186,7 @@ async def test_a_hold_the_page_falls_behind_logs_behind(caplog: pytest.LogCaptur
     assert [line.rsplit("outcome=", 1)[1] for line in held_lines] == ["behind", "built"]
     assert "speech.redirected turn_id=turn-3 scene=1 step=3" in caplog.messages
     assert not turn.cancelled() and turn.exception() is None
-    assert speaker.utterances[2] == ["Exactly right.", *CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
+    assert speaker.utterances[2] == [*CLIP_OPENED, *CLIP_OPENED, *EPOCHS_OPENED]
 
 
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
@@ -10715,7 +10708,9 @@ async def test_disputes_are_logged(
     stop = asyncio.Event()
     source = ScriptedSource([first, EndOfTurn(text=objection), stop])
     teaching = tmp_path / "teaching"
-    cfg = lesson_cfg().model_copy(update={"state_dir": teaching})
+    mapped = LESSON.model_copy(deep=True)
+    mapped.scenes[0].steps[1].idea = "ratio"
+    cfg = lesson_cfg(mapped).model_copy(update={"state_dir": teaching})
     loop = split_loop(log, source, speaker, reasoning, page, cfg=cfg)
     loop._core, loop._map_key, loop._phase = map_view(small()), MAP_KEY, "teaching"
 
@@ -10874,8 +10869,8 @@ async def test_hotwords_reach_both_transcribers(lead: MakeLead, tmp_path: Path) 
 
 PREDICT = VIEW.idea("clip").predict.text
 PROBE_ANSWERS = ["the advantage", "the clip", "the ratio", "the baseline", "the trust"]
-PREDICTION_DELTAS = ["answered_wrong\n", "Good guess. ", "We will see."]
-PREDICTION_CLAUSES = ["Good guess.", "We will see."]
+PREDICTION_DELTAS = ["not_yet\n", "That is fine. ", "We will see."]
+PREDICTION_CLAUSES = ["That is fine.", "We will see."]
 RIGHT_DELTAS = ["answered_right\n", "Yes, exactly."]
 EXPLAINED = "it grows by one notch each step"
 PROFILE = "Knows the advantage; has the clipped objective backwards."
@@ -11703,3 +11698,350 @@ async def test_the_lesson_ends_only_past_the_route(lead: MakeLead, tmp_path: Pat
     assert not [system for system in systems if LESSON_DONE in system]
     assert LESSON_DONE in s.voice()[-1].system
     assert s.speaker.utterances[-2][-1] == teach_text("clip", 5)
+
+
+CHECK_SCENE = lead_scene("clip", {1: "predict", 3: "check", 5: "explain_back"}, 5)
+CHECK_ASK = ("clip", 3)
+SURE_WORDS = "just a guess"
+WRONG_PREDICTION = ["answered_wrong\n", "Interesting. ", "Sure, or a guess?"]
+SURE_DELTAS = ["other\n", "Fair enough."]
+NUDGE = ["Say a little more.", "What grows?"]
+COVERED_BOTH = score_call("covered", "covered")
+
+
+def check_route() -> list[TurnChunk]:
+    entries = [entry.model_dump() for entry in LEAD_ROUTE]
+    scene = drafted(CHECK_SCENE)
+    return tool_reply(ROUTE_TOOL, {"profile": PROFILE, "route": entries, "scene": scene})
+
+
+def voiced(label: str) -> list[str]:
+    return [label] if label == "go_on" else [f"{label}\n", " ".join(NUDGE)]
+
+
+async def checking(
+    lead: MakeLead,
+    state_dir: Path,
+    *answers: tuple[str, str],
+    scores: Sequence[list[TurnChunk]] = (),
+    score_gates: Sequence[asyncio.Event | None] = (),
+) -> Probing:
+    p = await committing(
+        lead,
+        state_dir,
+        told(SECOND_ANSWER),
+        told(SURE_WORDS),
+        *(told(text) for text, _ in answers),
+        scores=[*SCORES, COVERED_BOTH, *scores],
+        score_gates=[*[None] * (len(SCORES) + 1), *score_gates],
+        routes=[check_route()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scenes=[scene_reply(RATIO_SCENE)],
+        scripts=[scene_script(CHECK_SCENE), scene_script(RATIO_SCENE)],
+        replies=[WRONG_PREDICTION, SURE_DELTAS, *(voiced(label) for _, label in answers)],
+        fires=True,
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    with line_seen("script.written scene_id=clip", "tutor.script") as written:
+        await trust_turn(p)
+        await asyncio.wait_for(written.wait(), HANG_GUARD_S)
+    await p.turn(6)
+    await p.turn(7)
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    return p
+
+
+async def answer(p: Probing, k: int) -> None:
+    await turn_after(p.s.source, p.gates[8 + k], f"turn-{11 + k}")
+
+
+async def scored_to(s: Lead, count: int) -> list[dict[str, object]]:
+    await asyncio.wait_for(s.reasoning.sided(SCORE_TOOL, len(SCORES) + 1 + count), HANG_GUARD_S)
+    return scored_items(s)[len(SCORES) + 1 :]
+
+
+async def test_a_weak_check_holds_the_scene(lead: MakeLead, tmp_path: Path) -> None:
+    labels = ["answered_wrong"] * 3 + ["answered_partly"]
+    p = await checking(lead, tmp_path, *((f"try {n}", label) for n, label in enumerate(labels)))
+    s = p.s
+    state = s.loop._asks[CHECK_ASK]
+    seen = []
+    for k in range(4):
+        await answer(p, k)
+        seen.append((state.ladder.rung, state.kind, s.loop._lesson.asking()))
+    await p.close()
+
+    assert f"If the answer is wrong: {RUNG_TEXT['hint']}" in s.voice()[-4].user_text.splitlines()
+    assert seen[:3] == [
+        ("hint", "check", CHECK_ASK),
+        ("prompt", "check", CHECK_ASK),
+        ("reveal", "after_reveal", CHECK_ASK),
+    ]
+    assert s.speaker.utterances[-4:-1] == [NUDGE] * 3
+    assert s.speaker.utterances[-1][:3] == [*NUDGE, teach_text("clip", 3)]
+
+
+async def test_a_right_answer_after_a_pump_skips_the_reveal(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(
+        lead, tmp_path, ("it grows", "answered_partly"), ("by one", "answered_right")
+    )
+    s = p.s
+    await answer(p, 0)
+    pumped = s.loop._asks[CHECK_ASK].ladder.rung
+    await answer(p, 1)
+    await p.close()
+
+    assert pumped == "pump"
+    assert s.loop._asks[CHECK_ASK].ladder.rung == "pump"
+    assert s.speaker.utterances[-1][:3] == [*NUDGE, teach_text("clip", 3)]
+
+
+async def test_not_yet_reveals_on_the_second_turn(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(lead, tmp_path, ("no idea", "not_yet"), ("it shrinks", "answered_wrong"))
+    s = p.s
+    rungs = []
+    for k in range(2):
+        await answer(p, k)
+        rungs.append(s.loop._asks[CHECK_ASK].ladder.rung)
+    await p.close()
+
+    assert rungs == ["hint", "reveal"]
+
+
+async def test_a_prediction_is_noted_then_sure_is_asked(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(
+        lead,
+        tmp_path,
+        ("it grows", "answered_right"),
+        ("it grows by one each step", "answered_right"),
+        ("it drops", "answered_wrong"),
+        ("pretty sure", "other"),
+    )
+    s = p.s
+    await answer(p, 0)
+    await answer(p, 1)
+    asked = s.loop._lesson.asking()
+    await answer(p, 2)
+    noted = (list(s.speaker.utterances[-1]), s.voice()[-1].user_text, set(s.loop._lesson.predicted))
+    before = len(s.reasoning.side_prompts[SCORE_TOOL])
+    await answer(p, 3)
+    await asyncio.wait_for(s.reasoning.sided(SCORE_TOOL, before + 1), HANG_GUARD_S)
+    await p.close()
+
+    assert asked == ("ratio", 2)
+    assert noted[0] == NUDGE
+    assert PREDICT_LINE in noted[1].splitlines()
+    assert noted[2] == {"clip", "ratio"}
+    assert s.speaker.utterances[-1][:3] == [*NUDGE, teach_text("ratio", 2)]
+    added = scored_items(s)[before:]
+    assert [(item["answer"], item["confidence_reply"]) for item in added] == [
+        ("it drops", "pretty sure")
+    ]
+
+
+async def test_the_commit_prediction_asks_sure(lead: MakeLead, tmp_path: Path) -> None:
+    p = await committing(
+        lead,
+        tmp_path,
+        told(SECOND_ANSWER),
+        told(SURE_WORDS),
+        routes=[check_route()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scripts=[scene_script(CHECK_SCENE)],
+        replies=[WRONG_PREDICTION, SURE_DELTAS],
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    with line_seen("script.written scene_id=clip", "tutor.script") as written:
+        await trust_turn(p)
+        await asyncio.wait_for(written.wait(), HANG_GUARD_S)
+    await p.turn(6)
+    phase, asked = s.loop._phase, s.voice()[-1].user_text
+    await p.turn(7)
+    await asyncio.wait_for(s.reasoning.sided(SCORE_TOOL, len(SCORES) + 1), HANG_GUARD_S)
+    await p.close()
+
+    assert phase == "predicting"
+    assert PREDICT_LINE in asked.splitlines()
+    assert SURE_PENDING_LINE in s.voice()[-1].user_text.splitlines()
+    assert "lead.phase from=predicting to=waiting" in s.lines.lines
+    items = scored_items(s)[len(SCORES) :]
+    assert [(i["question"], i["answer"], i["confidence_reply"]) for i in items] == [
+        (PREDICT, SECOND_ANSWER, SURE_WORDS)
+    ]
+
+
+async def test_lesson_answers_are_scored_three_times(lead: MakeLead, tmp_path: Path) -> None:
+    gate = asyncio.Event()
+    p = await checking(
+        lead,
+        tmp_path,
+        ("it grows", "answered_right"),
+        scores=[score_call("covered")] * 3,
+        score_gates=[gate] * 3,
+    )
+    s = p.s
+    record = s.loop._record
+    await s.lines.until("answer.scored idea=clip kind=sure")
+    before = list(record.ideas["clip"].solid_scenes)
+    await answer(p, 0)
+    items = await scored_to(s, 3)
+    unlanded = (record.answers[-1].status, list(record.ideas["clip"].solid_scenes))
+    gate.set()
+    await s.lines.until("answer.scored idea=clip kind=check")
+    await p.close()
+
+    assert [(i["question"], i["expects"], i["answer"]) for i in items] == [
+        ("What happens next?", ["it grows"], "it grows")
+    ] * 3
+    assert unlanded == (None, before)
+    assert record.answers[-1].status == "solid"
+    assert record.ideas["clip"].solid_scenes == [*before, 0]
+
+
+async def test_attempts_are_joined(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(
+        lead, tmp_path, ("it shrinks", "answered_wrong"), ("it stays put", "answered_wrong")
+    )
+    s = p.s
+    await answer(p, 0)
+    await answer(p, 1)
+    items = await scored_to(s, 6)
+    await p.close()
+
+    assert [item["answer"] for item in items] == [
+        *["it shrinks"] * 3,
+        *["Attempt 1: it shrinks\nAttempt 2: it stays put"] * 3,
+    ]
+
+
+async def test_an_after_reveal_answer_scores_once(lead: MakeLead, tmp_path: Path) -> None:
+    labels = ["answered_wrong"] * 3 + ["answered_partly"]
+    p = await checking(
+        lead,
+        tmp_path,
+        *((f"try {n}", label) for n, label in enumerate(labels)),
+        scores=[MISSING] * 9 + [score_call("covered")],
+    )
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    await s.lines.until("answer.scored idea=clip kind=after_reveal")
+    items = await scored_to(s, 10)
+    await p.close()
+
+    assert len(items) == 10
+    (line,) = s.lines.starting("answer.scored idea=clip kind=after_reveal")
+    assert re.fullmatch(
+        r"answer\.scored idea=clip kind=after_reveal status=solid agreed=True runs=1 ms=\d+", line
+    )
+    assert s.loop._record.ideas["clip"].status == "partial"
+
+
+async def test_unclear_waits_for_confirmation(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(lead, tmp_path, ("the clip", "unclear"), ("yes the clip", "answered_right"))
+    s = p.s
+    await answer(p, 0)
+    await answer(p, 1)
+    items = await scored_to(s, 3)
+    await p.close()
+
+    assert [item["answer"] for item in items] == ["the clip\nConfirmation: yes the clip"] * 3
+    assert len(scored_items(s)) == len(SCORES) + 4
+    assert s.speaker.utterances[-1][:3] == [*NUDGE, teach_text("clip", 3)]
+
+
+async def test_go_on_reasks_without_moving_the_ladder(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(lead, tmp_path, ("go on", "go_on"))
+    s = p.s
+    await answer(p, 0)
+    await p.close()
+
+    assert s.speaker.utterances[-1] == [ask_text("clip", 3)]
+    assert s.loop._asks[CHECK_ASK].ladder.rung is None
+
+
+async def test_a_third_go_on_reveals(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(lead, tmp_path, *[("go on", "go_on")] * 3)
+    s = p.s
+    state = s.loop._asks[CHECK_ASK]
+    seen = []
+    for k in range(3):
+        await answer(p, k)
+        seen.append((state.ladder.rung, state.kind))
+    await p.close()
+
+    asked = [ask_text("clip", 3)]
+    assert s.speaker.utterances[-3:-1] == [asked, asked]
+    assert seen == [(None, "check"), (None, "check"), ("reveal", "after_reveal")]
+    assert s.lines.starting("reply.reveal_after_reasks") == [
+        "reply.reveal_after_reasks turn_id=turn-13 scene_id=clip n=3"
+    ]
+
+    between = [("go on", "go_on"), ("go on", "go_on"), ("it shrinks", "answered_wrong")]
+    p = await checking(lead, tmp_path / "between", *between, ("go on", "go_on"))
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    await p.close()
+
+    assert s.speaker.utterances[-1] == asked
+    assert s.loop._asks[CHECK_ASK].ladder.rung == "hint"
+    assert s.lines.starting("reply.reveal_after_reasks") == []
+
+
+async def test_a_third_go_on_after_a_reveal_resolves(lead: MakeLead, tmp_path: Path) -> None:
+    turns = [*[("it shrinks", "answered_wrong")] * 3, *[("go on", "go_on")] * 3]
+    p = await checking(lead, tmp_path, *turns)
+    s = p.s
+    for k in range(6):
+        await answer(p, k)
+    await p.close()
+
+    asked = [ask_text("clip", 3)]
+    assert s.speaker.utterances[-3:-1] == [asked, asked]
+    assert s.speaker.utterances[-1][0] == teach_text("clip", 3)
+
+
+async def test_the_history_takes_not_yet_at_once(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(lead, tmp_path, ("not sure yet", "not_yet"))
+    s = p.s
+    after_prediction = list(s.loop._record.answers)
+    await answer(p, 0)
+    await p.close()
+
+    assert after_prediction == []
+    (entry,) = s.loop._record.answers
+    assert (entry.ideas, entry.kind, entry.not_yet, entry.status) == (["clip"], "check", True, None)
+
+
+async def test_a_fixed_lesson_scores_nothing() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    labels = [spoken_chunks(["answered_wrong\nNot quite."]) for _ in range(2)]
+    reasoning = FakeReasoning(log, [], speaker.received, turns=labels)
+    gates = [asyncio.Event() for _ in labels]
+    stop = asyncio.Event()
+    source = ScriptedSource(
+        [item for gate in gates for item in (gate, EndOfTurn(text="two"))] + [stop]
+    )
+    loop = split_loop(log, source, speaker, reasoning, page)
+
+    running = asyncio.create_task(loop.run())
+    await opening_done(page)
+    state = loop._asks[("ratio", 2)]
+    opened = (state.kind, state.question)
+    rungs = []
+    for n, gate in enumerate(gates, start=2):
+        await turn_after(source, gate, f"turn-{n}")
+        rungs.append(state.ladder.rung)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    step = LESSON.scenes[0].steps[1]
+    assert opened == ("check", MapQuestion(text=step.ask, expects=step.expects))
+    assert rungs == ["hint", "prompt"]
+    assert [name for name, _ in reasoning.every if name == SCORE_TOOL] == []

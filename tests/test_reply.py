@@ -4,6 +4,7 @@ import pytest
 
 from tests.test_lesson import ASKS_FIRST, DIRECTED, shaped
 from tests.test_session import LESSON, SCRIPTS
+from tutor import reply
 from tutor.lesson import (
     GO_ON_TEXT,
     GREETING_TEXT,
@@ -13,21 +14,29 @@ from tutor.lesson import (
     LessonPlan,
     ScriptChunk,
 )
-from tutor.prompt import Message
+from tutor.prompt import NAME_IT, TONE, Message
 from tutor.reply import (
+    AFTER_REVEAL_LINE,
+    BRIDGED,
+    LABELS,
     LIVE_PROMPT,
+    PREDICT_LINE,
+    REVEAL_WORKED,
+    RUNG_TEXT,
     STRIP,
+    SURE_PENDING_LINE,
     THINK_LINE,
     End,
     Missing,
     Move,
+    Pending,
     Piece,
     Question,
-    bridge_for,
     direct,
     live_text,
     read_label,
 )
+from tutor.subject_map import Misconception
 from tutor.tags import Marker
 
 SUBJECT = "The clipped objective in PPO"
@@ -95,37 +104,121 @@ def test_unlabelled_text_loses_its_label_words_but_keeps_the_word_other() -> Non
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "23d1a9c4ce6483d35a392e97fd74655a29cf82a0d53b9de0620d25b100a68c86"
+    assert digest == "da5d54125647643b673cdda6db3ef09774e660031caf64eca6d01755b361c955"
 
 
-def test_the_live_input_is_the_prototypes() -> None:
-    ratio = LESSON.scenes[0]
+DIRECTIONS = (
+    "If the answer is partly right: ",
+    "If the answer is wrong: ",
+    "If the learner says not yet: ",
+    "If the learner asks to be told: ",
+)
+WEAK_RUNGS = ("answered_partly", "answered_wrong", "not_yet", "tell_me")
 
-    pending = live_text(SUBJECT, ratio, 2, HISTORY, "one")
-    settled = live_text(SUBJECT, ratio, None, HISTORY, "one")
 
-    assert pending == "\n".join(
+def test_live_text_for_a_check() -> None:
+    pending = Pending(
+        "check",
+        "Why clip?",
+        ["a", "b"],
+        [Misconception(belief="x", correction="y")],
+        "shows",
+        {"answered_partly": "pump", "answered_wrong": "hint", "not_yet": "hint", "tell_me": "hint"},
+    )
+
+    text = live_text(SUBJECT, "The ratio", "open", pending, HISTORY, "one")
+
+    clue = "give one clue toward the part that is missing, then ask again."
+    assert text == "\n".join(
         [
             "Subject: The clipped objective in PPO",
             "Current scene: The ratio",
-            "Pending question: What is the ratio where they agree?",
-            (
-                "What the picture will show once it is answered, for judging only: "
-                "Their ratio at one action"
-            ),
+            "Mode: open",
+            "Pending question (check): Why clip?",
+            "A complete answer covers: a; b",
+            "Misconception 1: x Correction: y",
+            "If the answer is partly right: ask them to say more about it, with no hint.",
+            f"If the answer is wrong: {clue}",
+            f"If the learner says not yet: {clue}",
+            f"If the learner asks to be told: {clue}",
+            "What the picture will show once it is answered, for judging only: shows",
             "",
             *RECENT_LINES,
         ]
     )
-    assert settled == "\n".join(
+
+
+def test_a_worked_reveal() -> None:
+    pending = Pending(
+        "explain_back", "Say why.", ["a"], [], None, dict.fromkeys(WEAK_RUNGS, "reveal")
+    )
+
+    worked = live_text(SUBJECT, "The ratio", "worked", pending, HISTORY, "one").splitlines()
+    opened = live_text(SUBJECT, "The ratio", "open", pending, HISTORY, "one").splitlines()
+
+    assert [line for line in worked if line.startswith("If the")] == [
+        direction + REVEAL_WORKED for direction in DIRECTIONS
+    ]
+    assert [line for line in opened if line.startswith("If the")] == [
+        direction + RUNG_TEXT["reveal"] for direction in DIRECTIONS
+    ]
+
+
+@pytest.mark.parametrize(
+    ("kind", "line"),
+    [("predict", PREDICT_LINE), ("sure", SURE_PENDING_LINE), ("after_reveal", AFTER_REVEAL_LINE)],
+)
+def test_single_lines(kind: str, line: str) -> None:
+    pending = Pending(kind, "What next?", ["a"], [], "shows", {})
+
+    lines = live_text(SUBJECT, "The ratio", "open", pending, HISTORY, "one").splitlines()
+
+    assert lines[4:7] == [
+        "A complete answer covers: a",
+        line,
+        "What the picture will show once it is answered, for judging only: shows",
+    ]
+    assert not [each for each in lines if each.startswith("If the")]
+
+
+def test_nothing_pending() -> None:
+    text = live_text(SUBJECT, "none", "worked", None, HISTORY, "one")
+
+    assert text == "\n".join(
         [
             "Subject: The clipped objective in PPO",
-            "Current scene: The ratio",
+            "Current scene: none",
+            "Mode: worked",
             "Pending question: none.",
             "",
             *RECENT_LINES,
         ]
     )
+
+
+def test_only_go_on_is_bridged() -> None:
+    assert BRIDGED == ("go_on",)
+    for gone in ("RIGHT_BRIDGES", "TELL_ME_BRIDGE", "bridge_for"):
+        assert not hasattr(reply, gone)
+
+
+def test_the_live_prompt_holds_the_policy() -> None:
+    held = [
+        "Sure, or a guess?",
+        "in a different form",
+        "come back to this idea",
+        "one active question",
+        "when the pending question is a check or an explain_back",
+        "or a direction line tells you to give it",
+        TONE,
+        NAME_IT,
+    ]
+    flat = " ".join(LIVE_PROMPT.split())
+
+    assert all(label in LIVE_PROMPT for label in LABELS)
+    assert [phrase for phrase in held if " ".join(phrase.split()) not in flat] == []
+    for gone in ("saying it is not quite right", "prepared already", "plays straight after"):
+        assert gone not in flat
 
 
 def test_lead_texts_stay_out_of_the_live_history() -> None:
@@ -138,9 +231,9 @@ def test_lead_texts_stay_out_of_the_live_history() -> None:
         Message(role="user", content=OPENING_TEXT),
     ]
 
-    text = live_text(SUBJECT, ratio, None, history, "one")
+    text = live_text(SUBJECT, ratio.title, "open", None, history, "one")
 
-    assert text == live_text(SUBJECT, ratio, None, HISTORY, "one")
+    assert text == live_text(SUBJECT, ratio.title, "open", None, HISTORY, "one")
     assert not any(lead in text for lead in LEADS)
 
 
@@ -348,21 +441,6 @@ def test_a_scene_that_asks_at_its_first_step_opens_on_the_answer(
     played = direct(ASKS_FIRST, ASKS_FIRST_SCRIPTS, move, Cursor(scene=at[0], step=at[1]), pending)
 
     assert played == (spelled(ASKS_FIRST, ASKS_FIRST_SCRIPTS, at[0], pieces), ended)
-
-
-def test_bridges_rotate_on_right_answers_only() -> None:
-    walked = [bridge_for("answered_right", 3, rights) for rights in range(4)]
-
-    assert walked == [
-        ("Yes, that's right.", 1),
-        ("Exactly right.", 2),
-        ("Right, well done.", 3),
-        ("Yes, that's right.", 4),
-    ]
-    assert bridge_for("answered_right", None, 5) == ("", 5)
-    assert bridge_for("tell_me", 3, 2) == ("Sure, here it is.", 2)
-    for label in ("go_on", "answered_wrong", "answered_partly", "side_question", "other"):
-        assert bridge_for(label, 3, 0) == ("", 0)
 
 
 def test_a_script_needed_only_for_the_next_scene_is_named() -> None:

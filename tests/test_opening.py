@@ -16,7 +16,7 @@ from tutor.opening import (
 )
 from tutor.probe import Ask, ProbeState
 from tutor.prompt import Message
-from tutor.reply import LIVE_PROMPT
+from tutor.reply import LIVE_PROMPT, PREDICT_LINE, SURE_PENDING_LINE
 from tutor.subject_map import map_view
 
 
@@ -170,6 +170,7 @@ def test_the_prediction_input() -> None:
             f"Pending question: {question.text}",
             "What a full answer covers, for judging only:",
             *(f"- {expect}" for expect in question.expects),
+            PREDICT_LINE,
             "",
             "Recent conversation, oldest first:",
             f"Tutor: {PREDICT_LEAD} {question.text}",
@@ -178,3 +179,14 @@ def test_the_prediction_input() -> None:
         ]
     )
     assert "disputes:" in LIVE_PROMPT and "answered_right:" in LIVE_PROMPT
+
+
+def test_the_prediction_input_asks_sure() -> None:
+    question = map_view(small()).idea("clip").predict
+
+    asked = prediction_text("PPO", question, [], "it keeps growing")
+    sure = prediction_text("PPO", question, [], "pretty sure", sure=True)
+
+    assert PREDICT_LINE in asked.splitlines()
+    assert SURE_PENDING_LINE in sure.splitlines()
+    assert PREDICT_LINE not in sure

@@ -3,7 +3,7 @@ from typing import Literal
 from tutor.lesson import LEADS
 from tutor.probe import RESULTS, Ask, Result
 from tutor.prompt import TONE, Message
-from tutor.reply import RECENT
+from tutor.reply import PREDICT_LINE, RECENT, SURE_PENDING_LINE
 from tutor.subject_map import MapCore, MapQuestion
 
 GREETING = (
@@ -160,13 +160,19 @@ def probe_text(
 
 
 def prediction_text(
-    subject: str, question: MapQuestion, history: list[Message], learner: str
+    subject: str,
+    question: MapQuestion,
+    history: list[Message],
+    learner: str,
+    *,
+    sure: bool = False,
 ) -> str:
     lines = [
         f"Subject: {subject}",
         f"Pending question: {question.text}",
         "What a full answer covers, for judging only:",
         *(f"- {expect}" for expect in question.expects),
+        SURE_PENDING_LINE if sure else PREDICT_LINE,
     ]
     lines += ["", *_recent(history), "", f"The learner now says: {learner}"]
     return "\n".join(lines)

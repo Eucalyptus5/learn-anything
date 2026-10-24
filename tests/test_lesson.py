@@ -602,26 +602,6 @@ def test_a_question_on_the_next_scenes_first_step_is_pending() -> None:
     assert state.pending() == 1
 
 
-def test_go_ons_are_counted_per_question() -> None:
-    state = LessonState()
-    first, second = ((each.id, 1) for each in ASKS_FIRST.scenes)
-    counted = [state.reask(first), state.reask(first), state.reask(first), state.reask(second)]
-    assert counted == [0, 1, 2, 0]
-    assert state.reasked == (second, 1)
-
-
-def test_an_answer_resets_the_count_for_the_same_question() -> None:
-    state = LessonState()
-    state.adopt(ASKS_FIRST)
-    state.asked.add((ASKS_FIRST.scenes[0].id, 1))
-    key = state.asking()
-    state.reask(key)
-    state.reask(key)
-    state.answered()
-    assert state.asking() == key
-    assert state.reask(key) == 0
-
-
 ROUTE = [
     RouteEntry(idea="policy", depth="skip"),
     RouteEntry(idea="returns", depth="skip"),
