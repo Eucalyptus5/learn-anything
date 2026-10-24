@@ -10,12 +10,15 @@ LABELS = (
     "answered_right",
     "answered_wrong",
     "answered_partly",
+    "not_yet",
+    "unclear",
     "side_question",
+    "disputes",
     "go_on",
     "tell_me",
     "other",
 )
-ANSWERS = LABELS[:3]
+ANSWERS = LABELS[:4]
 BRIDGED = ("go_on", "answered_right", "tell_me")
 RELAXED = re.compile(r"\s*(?:label\s*:\s*)?(" + "|".join(LABELS) + r")\b\s*:?", re.IGNORECASE)
 STARTS = (*LABELS, *(f"label:{label}" for label in LABELS))
@@ -43,7 +46,10 @@ The labels:
 answered_right: a question is pending and the learner answers it correctly.
 answered_wrong: a question is pending and the learner's answer is wrong.
 answered_partly: a question is pending and the answer is partly right or incomplete.
+not_yet: a question is pending and the learner says they do not know yet or have not met it.
+unclear: the learner's answer has a technical word that looks misheard; react by asking whether they said the word you think they meant.
 side_question: the learner asks a question of their own instead of answering or moving on.
+disputes: the learner says the tutor or the lesson is wrong; react by answering honestly, and say plainly when they are right.
 go_on: the learner acknowledges, agrees, comments, or asks to continue, and is not answering a
 pending question.
 tell_me: the learner asks to be told the answer, or to have the rest explained without
@@ -51,12 +57,14 @@ questions.
 other: anything else.
 
 On go_on, answered_right and tell_me, write the label and nothing else: the tutor's words there
-are prepared. On side_question, answered_wrong, answered_partly and other, write the label, a
-new line, then the tutor's reaction, which is spoken aloud as you write it.
+are prepared. On side_question, answered_wrong, answered_partly, not_yet, unclear, disputes and
+other, write the label, a new line, then the tutor's reaction, which is spoken aloud as you write
+it.
 
 The reaction. On a wrong or partial answer, write one kind sentence saying it is not quite
 right, with no hint, nothing like "think back" or "think again", and without handing the turn
-back: the answer plays straight after your sentence. On a side question, answer it briefly, then
+back: the answer plays straight after your sentence. On not_yet, write one kind sentence that it
+is fine not to know it yet, in the same way. On a side question, answer it briefly, then
 put the pending question again in words close to it; with no question pending, just answer it.
 Otherwise, reply briefly and naturally, in one to three short sentences.
 

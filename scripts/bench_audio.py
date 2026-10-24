@@ -415,9 +415,9 @@ class TimedTranscriber:
         self._transcriber = transcriber
         self.spans: list[tuple[float, float]] = []
 
-    def transcribe(self, audio: np.ndarray) -> str:
+    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
         started = time.perf_counter()
-        text = self._transcriber.transcribe(audio)
+        text = self._transcriber.transcribe(audio, hotwords)
         self.spans.append((started, time.perf_counter()))
         return text
 

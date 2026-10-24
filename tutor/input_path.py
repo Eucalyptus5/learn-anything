@@ -62,6 +62,10 @@ class InputPath:
         self._final: asyncio.Future[str] | None = None
         self._partial_samples = 0
         self._partial_text = ""
+        self._hotwords: str | None = None
+
+    def set_hotwords(self, text: str | None) -> None:
+        self._hotwords = text
 
     @property
     def partial_transcript(self) -> str:
@@ -97,7 +101,10 @@ class InputPath:
                         self._partial = None
                     audio = np.concatenate(self._utterance)
                     self._final = loop.run_in_executor(
-                        self._final_executor, self._final_transcriber.transcribe, audio
+                        self._final_executor,
+                        self._final_transcriber.transcribe,
+                        audio,
+                        self._hotwords,
                     )
                 elif event is EndpointEvent.END_OF_TURN:
                     text = await self._final
@@ -120,7 +127,10 @@ class InputPath:
                     ):
                         audio = np.concatenate(self._utterance)
                         self._partial = loop.run_in_executor(
-                            self._partial_executor, self._partial_transcriber.transcribe, audio
+                            self._partial_executor,
+                            self._partial_transcriber.transcribe,
+                            audio,
+                            self._hotwords,
                         )
                         self._partial_samples = samples
         finally:

@@ -82,9 +82,11 @@ class FakeTranscriber:
         self._name = name
         self.handed: list[np.ndarray] = []
         self.threads: list[int] = []
+        self.hotwords: list[str | None] = []
 
-    def transcribe(self, audio: np.ndarray) -> str:
+    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
         self.handed.append(audio)
+        self.hotwords.append(hotwords)
         self.threads.append(threading.get_ident())
         return f"{self._name} {audio.size}"
 
@@ -94,8 +96,8 @@ class GatedTranscriber(FakeTranscriber):
         super().__init__(name)
         self._release = release
 
-    def transcribe(self, audio: np.ndarray) -> str:
-        text = super().transcribe(audio)
+    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
+        text = super().transcribe(audio, hotwords)
         self._release.wait()
         return text
 
@@ -113,8 +115,8 @@ class HeldTranscriber(FakeTranscriber):
         self._started = started
         self._loop = loop
 
-    def transcribe(self, audio: np.ndarray) -> str:
-        text = super().transcribe(audio)
+    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
+        text = super().transcribe(audio, hotwords)
         self._loop.call_soon_threadsafe(self._started.set)
         self._release.wait()
         return text
@@ -125,9 +127,9 @@ class ReleasingTranscriber(FakeTranscriber):
         super().__init__(name)
         self._release = release
 
-    def transcribe(self, audio: np.ndarray) -> str:
+    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
         self._release.set()
-        return super().transcribe(audio)
+        return super().transcribe(audio, hotwords)
 
 
 @pytest.fixture
@@ -315,6 +317,21 @@ async def test_transcription_does_not_run_on_the_event_loop() -> None:
     assert final.threads[0] != loop_thread
     assert partial.threads[0] != loop_thread
     assert partial.threads[0] != final.threads[0]
+
+
+async def test_hotwords_reach_both_transcribers() -> None:
+    path, _, partial, final = build(CANONICAL)
+    path.set_hotwords("policy, PPO")
+
+    events = [event async for event in path.events()]
+
+    assert len(without_partials(events)) == 2
+    assert partial.hotwords and set(partial.hotwords) == {"policy, PPO"}
+    assert final.hotwords == ["policy, PPO"]
+
+    unset, _, partial, final = build(CANONICAL)
+    [event async for event in unset.events()]
+    assert set(partial.hotwords) == {None} and final.hotwords == [None]
 
 
 async def test_aclose_closes_the_frame_generator_after_the_consumer_stops() -> None:

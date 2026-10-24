@@ -22,11 +22,11 @@ class Transcriber:
     def __init__(self, model: WhisperModel) -> None:
         self._model = model
 
-    def transcribe(self, audio: np.ndarray) -> str:
+    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
         if audio.dtype != np.int16:
             raise ValueError(f"expected int16 audio, got {audio.dtype}")
 
         segments, _ = self._model.transcribe(
-            audio.astype(np.float32) / 32768.0, language="en", beam_size=5
+            audio.astype(np.float32) / 32768.0, language="en", beam_size=5, hotwords=hotwords
         )
         return " ".join(s.text for s in segments).strip()

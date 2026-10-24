@@ -93,7 +93,7 @@ def test_unlabelled_text_loses_its_label_words_but_keeps_the_word_other() -> Non
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "9d96c0e73012195512b4d1d0dbc949ca7c4e070290e7c5dcbb7efa61d09e7602"
+    assert digest == "813970a4df94bb73ad18f4572eef05205f588a3ecdda06dcab2dc96c8916655c"
 
 
 def test_the_live_input_is_the_prototypes() -> None:
@@ -170,6 +170,35 @@ def test_a_reaction_label_plays_no_piece(move: str) -> None:
 
 def test_a_missing_script_is_named() -> None:
     assert direct(LESSON, {}, "open", Cursor(), None) == ([], Missing(1))
+
+
+NEW_LABEL_LINES = [
+    "not_yet: a question is pending and the learner says they do not know yet or have not met it.",
+    (
+        "unclear: the learner's answer has a technical word that looks misheard; react by asking "
+        "whether they said the word you think they meant."
+    ),
+    (
+        "disputes: the learner says the tutor or the lesson is wrong; react by answering honestly, "
+        "and say plainly when they are right."
+    ),
+]
+
+
+def test_new_labels_are_read() -> None:
+    for text, label in (("not_yet", "not_yet"), ("unclear:", "unclear"), ("disputes", "disputes")):
+        assert read_label(text, False)[:2] == ("label", label)
+    assert STRIP.sub("", "not_yet: I have not met it") == " I have not met it"
+    assert all(line in LIVE_PROMPT.splitlines() for line in NEW_LABEL_LINES)
+
+
+def test_new_labels_while_teaching() -> None:
+    for at, pending in ((Cursor(scene=1, step=1), 2), (Cursor(), None)):
+        wrong = direct(LESSON, SCRIPTS, "answered_wrong", at, pending)
+        assert wrong[0]
+        assert direct(LESSON, SCRIPTS, "not_yet", at, pending) == wrong
+    for move in ("unclear", "disputes"):
+        assert direct(LESSON, SCRIPTS, move, Cursor(scene=1, step=1), 2) == ([], None)
 
 
 def scripted(plan: LessonPlan) -> dict[str, list[ScriptChunk]]:

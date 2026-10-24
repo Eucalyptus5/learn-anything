@@ -57,7 +57,16 @@ def test_segments_are_joined_and_stripped() -> None:
     text = Transcriber(model).transcribe(np.zeros(160, dtype=np.int16))
 
     assert text == "hello there. how are you"
-    assert model.calls[0][1] == {"language": "en", "beam_size": 5}
+    assert model.calls[0][1] == {"language": "en", "beam_size": 5, "hotwords": None}
+
+
+def test_hotwords_reach_both_transcribers() -> None:
+    model = FakeModel(["ok"])
+
+    Transcriber(model).transcribe(np.zeros(160, dtype=np.int16), "a, b")
+    Transcriber(model).transcribe(np.zeros(160, dtype=np.int16))
+
+    assert [kwargs["hotwords"] for _, kwargs in model.calls] == ["a, b", None]
 
 
 def test_no_segments_gives_empty_string() -> None:

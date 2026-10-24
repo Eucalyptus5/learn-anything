@@ -39,7 +39,7 @@ READY_LINE = re.compile(r"^tutor_ready host=127\.0\.0\.1 port=\d+$")
 
 
 class FakeTranscriber:
-    def transcribe(self, audio: np.ndarray) -> str:
+    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
         return USER_TEXT
 
 
@@ -313,7 +313,7 @@ async def test_a_failing_session_is_logged_by_type_only(
     models = fake_models()
 
     class Exploding:
-        def transcribe(self, audio: np.ndarray) -> str:
+        def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
             raise RuntimeError(FAKE_KEY)
 
     models.final = Exploding()

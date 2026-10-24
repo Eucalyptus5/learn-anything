@@ -1,14 +1,21 @@
+from tests.fakes import small
 from tutor.lesson import GO_ON_TEXT, GREETING_TEXT, LEADS, OPENING_TEXT
 from tutor.opening import (
     HOLD,
     LEAD_PROMPT,
+    ORIENT_PROMPT,
     PREDICT_LEAD,
     PROBE_BRIDGE,
+    PROBE_PROMPT,
     WAIT_LINES,
     greeting,
     lead_text,
+    orient_text,
+    probe_text,
 )
+from tutor.probe import Ask, ProbeState
 from tutor.prompt import Message
+from tutor.subject_map import map_view
 
 
 def test_the_opening_lines() -> None:
@@ -66,3 +73,62 @@ def test_lead_texts_stay_out_of_the_lead_history() -> None:
     )
     assert over == held.replace("probe_over: false", "probe_over: true")
     assert not any(text in held for text in LEADS)
+
+
+def test_the_orientation_input() -> None:
+    answer = "I want to train a walking robot"
+    history = [
+        Message(role="user", content=GREETING_TEXT),
+        Message(role="assistant", content=greeting("PPO")),
+        Message(role="user", content=answer),
+    ]
+
+    text = orient_text("PPO", answer, history)
+
+    assert "Subject: PPO" in text
+    assert answer in text
+    assert GREETING_TEXT not in text
+    assert ORIENT_PROMPT.isascii()
+
+
+def line_for(text: str, label: str) -> str:
+    (line,) = [line for line in text.splitlines() if line.startswith(f"{label}:")]
+    return line
+
+
+def test_the_probe_reply_input() -> None:
+    view = map_view(small())
+    state = ProbeState(view)
+    ask = state.first(None)
+    index = state.asked(ask, 0.0)
+    moves = state.moves(index, False, 0.0)
+    shown = {
+        result: None if move is None else (move, state.question(move))
+        for result, move in moves.items()
+    }
+    question = state.question(ask)
+    history = [Message(role="assistant", content=question.text)]
+
+    text = probe_text("PPO", view, ask, question, shown, history, "subtract the two")
+
+    advantage = view.idea("advantage")
+    assert ask == Ask("advantage", "first_step")
+    assert question.text in text
+    assert all(expect in text for expect in question.expects)
+    assert all(m.belief in text for m in advantage.misconceptions)
+    assert all(term in text for term in view.terms)
+    right = line_for(text, "answered_right")
+    assert "clip" in right and view.idea("clip").first_step.text in right
+    partly = line_for(text, "answered_partly")
+    assert "follow-up" in partly and "advantage" in partly and question.text in partly
+    for label in ("answered_wrong", "not_yet", "tell_me"):
+        line = line_for(text, label)
+        assert "returns" in line and view.idea("returns").first_step.text in line
+    assert text.endswith("The learner now says: subtract the two")
+    transfer = [q.text for entry in small().transfer for q in entry.questions]
+    assert not [t for t in transfer if t in text]
+
+    ended = probe_text("PPO", view, ask, question, dict.fromkeys(shown), [], "no idea")
+    for label in ("answered_right", "answered_partly", "answered_wrong", "not_yet", "tell_me"):
+        assert line_for(ended, label) == f"{label}: no question follows."
+    assert PROBE_PROMPT.isascii() and "that tells me where to start" in PROBE_PROMPT
