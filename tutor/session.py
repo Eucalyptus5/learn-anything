@@ -1806,6 +1806,8 @@ class TurnLoop:
                 [] if self._core is None else self._core.idea(state.ideas[0]).misconceptions
             )
             rungs = {label: state.ladder.next(label) for label in WEAK}
+            if state.reasks >= REASKS:
+                rungs["go_on"] = "reveal"
             pending = VoicePending(
                 state.kind,
                 state.question.text,
@@ -1820,6 +1822,7 @@ class TurnLoop:
             system=LIVE_PROMPT,
             user_text=live_text(self._cfg.subject, title, mode, pending, history, user_text),
         )
+        bridged = () if pending is not None and "go_on" in pending.rungs else BRIDGED
         tags = TagSplitter()
         content, heard, said = "", 0, False
         status, label, end = "wait", None, 0
@@ -1865,13 +1868,13 @@ class TurnLoop:
                 content += chunk.text
                 if status == "wait":
                     decide(False)
-                if label in BRIDGED:
+                if label in bridged:
                     break
                 if status != "wait":
                     await speak(False)
             if status == "wait":
                 decide(True)
-            if label in BRIDGED:
+            if label in bridged:
                 await chunks.aclose()
                 await stream.cancel()
                 logger.info("reply.discarded turn_id=%s chars=%d", turn_id, len(content) - end)

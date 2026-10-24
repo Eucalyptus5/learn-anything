@@ -62,6 +62,7 @@ DIRECTIONS = (
     ("answered_wrong", "If the answer is wrong: "),
     ("not_yet", "If the learner says not yet: "),
     ("tell_me", "If the learner asks to be told: "),
+    ("go_on", "If the learner asks to go on: "),
 )
 SINGLE_LINES: dict[str, str] = {
     "predict": PREDICT_LINE,
@@ -95,8 +96,9 @@ tell_me: the learner asks to be told the answer, or to have the rest explained w
 questions.
 other: anything else.
 
-On go_on, write the label and nothing else. On every other label, write the label, a new line,
-then the tutor's reaction, which is spoken aloud as you write it.
+On go_on, write the label and nothing else, unless there is a direction line for going on; then
+write the label, a new line, and the reaction that line directs. On every other label, write the
+label, a new line, then the tutor's reaction, which is spoken aloud as you write it.
 
 The reaction. On answered_right, say in one sentence what was right, plus one sentence that
 extends it when the pending question is a check or an explain_back; no generic praise. On a weak
@@ -184,6 +186,8 @@ def live_text(
         ]
         if pending.kind in LADDERED:
             for label, opening in DIRECTIONS:
+                if label not in pending.rungs:
+                    continue
                 rung = pending.rungs[label]
                 text = REVEAL_WORKED if rung == "reveal" and mode == "worked" else RUNG_TEXT[rung]
                 lines.append(opening + text)

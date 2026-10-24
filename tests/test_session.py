@@ -7838,13 +7838,16 @@ async def test_unclear_holds() -> None:
     assert loop._lesson.pending() == 2
 
 
+REVEALED = "The ratio is capped."
+
+
 async def test_three_go_ons_at_a_question_reveal_and_hold(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
     page = FakePage(log)
-    labels = [spoken_chunks(["go_on"]) for _ in range(3)]
+    labels = [spoken_chunks([label]) for label in ("go_on", "go_on", f"go_on\n{REVEALED}")]
     reasoning = FakeReasoning(log, [], speaker.received, turns=labels)
     gates = [asyncio.Event() for _ in labels]
     stop = asyncio.Event()
@@ -7865,7 +7868,7 @@ async def test_three_go_ons_at_a_question_reveal_and_hold(
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
     asked = said("ratio", 2, True)
-    assert speaker.utterances[1:3] == [asked, asked]
+    assert speaker.utterances[1:] == [asked, asked, [REVEALED]]
     assert sent(log[marks[2] :], "lesson.cue") == []
     state = loop._asks[("ratio", 2)]
     assert (state.ladder.rung, state.kind) == ("reveal", "after_reveal")
@@ -11716,7 +11719,7 @@ def check_route() -> list[TurnChunk]:
 
 
 def voiced(label: str) -> list[str]:
-    return [label] if label == "go_on" else [f"{label}\n", " ".join(NUDGE)]
+    return [label] if label.startswith("go_on") else [f"{label}\n", " ".join(NUDGE)]
 
 
 async def checking(
@@ -11963,7 +11966,8 @@ async def test_go_on_reasks_without_moving_the_ladder(lead: MakeLead, tmp_path: 
 
 
 async def test_a_third_go_on_reveals(lead: MakeLead, tmp_path: Path) -> None:
-    p = await checking(lead, tmp_path, *[("go on", "go_on")] * 3)
+    go_ons = [("go on", "go_on")] * 2
+    p = await checking(lead, tmp_path, *go_ons, ("go on", f"go_on\n{REVEALED}"))
     s = p.s
     state = s.loop._asks[CHECK_ASK]
     seen = []
@@ -11973,19 +11977,24 @@ async def test_a_third_go_on_reveals(lead: MakeLead, tmp_path: Path) -> None:
     await p.close()
 
     asked = [ask_text("clip", 3)]
-    assert s.speaker.utterances[-3:-1] == [asked, asked]
+    assert s.speaker.utterances[-3:] == [asked, asked, [REVEALED]]
     assert seen == [(None, "check"), (None, "check"), ("reveal", "after_reveal")]
     assert s.lines.starting("reply.reveal_after_reasks") == [
         "reply.reveal_after_reasks turn_id=turn-13 scene_id=clip n=3"
     ]
+    inputs = [prompt.user_text for prompt in s.voice()[-3:]]
+    go_on_line = "If the learner asks to go on: "
+    assert [go_on_line in text for text in inputs] == [False, False, True]
+    assert go_on_line + RUNG_TEXT["reveal"] in inputs[2].splitlines()
 
-    between = [("go on", "go_on"), ("go on", "go_on"), ("it shrinks", "answered_wrong")]
+    between = [*go_ons, ("it shrinks", "answered_wrong")]
     p = await checking(lead, tmp_path / "between", *between, ("go on", "go_on"))
     s = p.s
     for k in range(4):
         await answer(p, k)
     await p.close()
 
+    assert go_on_line not in s.voice()[-1].user_text
     assert s.speaker.utterances[-1] == asked
     assert s.loop._asks[CHECK_ASK].ladder.rung == "hint"
     assert s.lines.starting("reply.reveal_after_reasks") == []

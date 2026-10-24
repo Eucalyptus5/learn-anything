@@ -5,6 +5,7 @@ import pytest
 from tests.test_lesson import ASKS_FIRST, DIRECTED, shaped
 from tests.test_session import LESSON, SCRIPTS
 from tutor import reply
+from tutor.ladder import Rung
 from tutor.lesson import (
     GO_ON_TEXT,
     GREETING_TEXT,
@@ -104,7 +105,7 @@ def test_unlabelled_text_loses_its_label_words_but_keeps_the_word_other() -> Non
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "da5d54125647643b673cdda6db3ef09774e660031caf64eca6d01755b361c955"
+    assert digest == "f701e7c58e6d6cf9dd4ee26c20d54095fc0560f1a351be116c67f87ecbae5e06"
 
 
 DIRECTIONS = (
@@ -162,6 +163,23 @@ def test_a_worked_reveal() -> None:
     assert [line for line in opened if line.startswith("If the")] == [
         direction + RUNG_TEXT["reveal"] for direction in DIRECTIONS
     ]
+
+
+def test_a_go_on_that_would_reveal_gets_its_own_direction() -> None:
+    rungs: dict[str, Rung] = {**dict.fromkeys(WEAK_RUNGS, "hint"), "go_on": "reveal"}
+    pending = Pending("check", "Why clip?", ["a"], [], None, rungs)
+
+    opened = live_text(SUBJECT, "The ratio", "open", pending, HISTORY, "one").splitlines()
+    worked = live_text(SUBJECT, "The ratio", "worked", pending, HISTORY, "one").splitlines()
+
+    told = opened.index(f"If the learner asks to be told: {RUNG_TEXT['hint']}")
+    assert opened[told + 1] == "If the learner asks to go on: " + RUNG_TEXT["reveal"]
+    told = worked.index(f"If the learner asks to be told: {RUNG_TEXT['hint']}")
+    assert worked[told + 1] == "If the learner asks to go on: " + REVEAL_WORKED
+
+
+def test_the_live_prompt_lets_a_directed_go_on_speak() -> None:
+    assert "unless there is a direction line for going on" in LIVE_PROMPT
 
 
 @pytest.mark.parametrize(
