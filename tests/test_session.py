@@ -7874,6 +7874,10 @@ async def test_three_go_ons_at_a_question_reveal_and_hold(
     assert (state.ladder.rung, state.kind) == ("reveal", "after_reveal")
     reveals = [m for m in session_messages(caplog) if m.startswith("reply.reveal_after_reasks")]
     assert reveals == ["reply.reveal_after_reasks turn_id=turn-4 scene_id=ratio n=2"]
+    inputs = [prompt.user_text for name, prompt in reasoning.every if name == "voice"][-3:]
+    go_on_line = "If the learner asks to go on: "
+    assert [go_on_line in text for text in inputs] == [False, False, True]
+    assert go_on_line + RUNG_TEXT["reveal"] in inputs[2].splitlines()
 
 
 async def test_an_answered_question_asked_again_after_a_rewind_starts_its_count_over(
