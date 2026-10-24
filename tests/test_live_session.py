@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from tutor.probe import PROBE_CAP_QUESTIONS
+
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "live_session.py"
 _spec = importlib.util.spec_from_file_location("live_session", SCRIPT)
 live_session = importlib.util.module_from_spec(_spec)
@@ -290,8 +292,16 @@ def test_probe_check_faults() -> None:
     )
     greeting = "10:01:35,400 INFO tutor.session lead.greeting"
     cached = "10:00:00,040 INFO tutor.session map.result source=cache ms=40"
+    early_strict = (
+        "10:00:01,000 INFO tutor.reasoning strict.call name=map_core ms=900 finish=stop"
+        " prompt_tokens=1 completion_tokens=1"
+    )
     cut = "10:01:00,000 INFO tutor.session lead.orientation outcome=cut"
-    six = "10:05:00,000 INFO tutor.session probe.stopped reason=cap questions=6 s=200"
+    over = PROBE_CAP_QUESTIONS + 1
+    past_cap = f"the probe asked {over} questions, past the cap of {PROBE_CAP_QUESTIONS}"
+    stopped_over = (
+        f"10:05:00,000 INFO tutor.session probe.stopped reason=cap questions={over} s=200"
+    )
     edits = {
         "the hold line waited on a model call": _before(LEAD, "tts.first_audio", early_call),
         "the greeting came before the map": _before(
@@ -299,17 +309,21 @@ def test_probe_check_faults() -> None:
         ),
         "the hold line played on a cached map": _swap(LEAD, "map.result", cached),
         "the voice filled the map wait": _before(LEAD, "map.result", cut),
-        "the probe asked 6 questions, past the cap of 5": _swap(LEAD, "probe.stopped", six),
+        past_cap: _swap(LEAD, "probe.stopped", stopped_over),
         "the probe never stopped": _without(LEAD, "probe.stopped"),
         "a wait went uncovered": _without(LEAD, "lead.orientation"),
         "scene one never played": _without(LEAD, "lesson.ack"),
     }
     for fault, lines in edits.items():
         assert live_session.probe_check(lines) == [fault], fault
-    asked_six = _before(
-        LEAD, "probe.stopped", "10:04:50,000 INFO tutor.session probe.asked idea=ratio kind=x n=6"
+    strict_first = _before(LEAD, "tts.first_audio", early_strict)
+    assert live_session.probe_check(strict_first) == ["the hold line waited on a model call"]
+    asked_over = _before(
+        LEAD,
+        "probe.stopped",
+        f"10:04:50,000 INFO tutor.session probe.asked idea=ratio kind=x n={over}",
     )
-    assert live_session.probe_check(asked_six) == ["the probe asked 6 questions, past the cap of 5"]
+    assert live_session.probe_check(asked_over) == [past_cap]
     map_wait_only = _without(_without(LEAD, "lead.orientation"), "lead.wait kind=start")
     assert live_session.probe_check(map_wait_only) == []
     late_wait = _before(
