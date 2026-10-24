@@ -1,0 +1,320 @@
+import asyncio
+from typing import Literal, NamedTuple
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from tutor.prompt import TurnPrompt
+from tutor.reasoning import ReasoningClient, ToolFailure, call_tool, untitled_schema
+from tutor.subject_map import MapCore, MapQuestion, Misconception, _fit
+
+SCORE_ERROR = "score: error: "
+
+Mark = Literal["covered", "partial", "missing"]
+Status = Literal["solid", "partial", "wrong"]
+
+
+class PriorIdea(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    misconceptions: list[Misconception]
+
+
+class ScoreInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str
+    expects: list[str]
+    misconceptions: list[Misconception]
+    prior: list[PriorIdea]
+    terms: list[str]
+    answer: str
+    confidence_reply: str | None = None
+
+
+class PriorHit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    idea: str = Field(description="The id of the prerequisite whose misconception matched.")
+    misconception: int = Field(
+        description="The 0-based place of the matched belief in that prerequisite's list."
+    )
+
+
+class TermHit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    term: str = Field(description="The misused term, exactly as it appears in terms.")
+    idea: str = Field(description="The id of the prerequisite that term belongs to.")
+
+
+class ScoreResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    marks: list[Mark] = Field(
+        description="One mark per expect, in the order given: covered, partial or missing."
+    )
+    misconception: int | None = Field(
+        default=None,
+        description="The 0-based place of the idea's own misconception the answer states, or null.",
+    )
+    prior: PriorHit | None = Field(
+        default=None, description="A prerequisite's misconception the answer states, or null."
+    )
+    misused_term: TermHit | None = Field(
+        default=None, description="A prerequisite's term the answer misuses, or null."
+    )
+    confidence: Literal["sure", "guess"] | None = Field(
+        default=None,
+        description="sure or guess when the learner said how confident they are, else null.",
+    )
+
+
+class Scored(NamedTuple):
+    status: Status
+    agreed: bool
+    results: list[ScoreResult]
+
+
+def score_input(view: MapCore, idea_id: str, question: MapQuestion, answer: str) -> ScoreInput:
+    idea = view.idea(idea_id)
+    prior = [PriorIdea(id=n, misconceptions=view.idea(n).misconceptions) for n in idea.needs]
+    return ScoreInput(
+        question=question.text,
+        expects=question.expects,
+        misconceptions=idea.misconceptions,
+        prior=prior,
+        terms=view.terms,
+        answer=answer,
+    )
+
+
+def result_fault(item: ScoreInput, result: ScoreResult) -> str | None:
+    if len(result.marks) != len(item.expects):
+        return f"{SCORE_ERROR}marks: {len(result.marks)} marks for {len(item.expects)} expects"
+    if result.misconception is not None and not 0 <= result.misconception < len(
+        item.misconceptions
+    ):
+        return (
+            f"{SCORE_ERROR}misconception: {result.misconception} is out of range for "
+            f"{len(item.misconceptions)} misconceptions"
+        )
+    prior = {p.id: p.misconceptions for p in item.prior}
+    if result.prior is not None:
+        if result.prior.idea not in prior:
+            return f"{SCORE_ERROR}prior: {result.prior.idea} is not a given prerequisite"
+        if not 0 <= result.prior.misconception < len(prior[result.prior.idea]):
+            return (
+                f"{SCORE_ERROR}prior: misconception {result.prior.misconception} is out of "
+                f"range for {result.prior.idea}"
+            )
+    if result.misused_term is not None:
+        if result.misused_term.term not in item.terms:
+            return f"{SCORE_ERROR}misused_term: {result.misused_term.term!r} is not a given term"
+        if result.misused_term.idea not in prior:
+            return (
+                f"{SCORE_ERROR}misused_term: {result.misused_term.idea} is not a given prerequisite"
+            )
+    return None
+
+
+def status_of(result: ScoreResult) -> Status:
+    if result.misconception is not None:
+        return "wrong"
+    if all(mark == "covered" for mark in result.marks):
+        return "solid"
+    if not any(mark == "covered" for mark in result.marks):
+        return "wrong"
+    return "partial"
+
+
+def agree(runs: list[ScoreResult | str]) -> Scored:
+    results = [run for run in runs if isinstance(run, ScoreResult)]
+    statuses = {status_of(result) for result in results}
+    if len(results) == len(runs) and len(statuses) == 1:
+        return Scored(statuses.pop(), True, results)
+    return Scored("partial", False, results)
+
+
+SCORE_TOOL = "score_answer"
+SCORE_TOOLS: list[dict[str, object]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": SCORE_TOOL,
+            "description": (
+                "Hand over one mark per expect and any matched misconception, prerequisite "
+                "misconception, misused term and stated confidence."
+            ),
+            "parameters": untitled_schema(ScoreResult),
+        },
+    }
+]
+
+SCORER_PROMPT = """
+You score one spoken answer from a learner against a short rubric. The answer is a speech
+recognizer's transcript, so it may hold misheard words, false starts and filler; judge what the
+learner meant, not how it is phrased. You produce exactly one call to score_answer and no prose.
+
+You are given, as JSON: the question the tutor asked; expects, the points a complete answer
+contains; misconceptions, the beliefs about this idea that are known to be wrong, each with its
+correction; prior, the idea's prerequisites, each with its id and its own misconceptions; terms,
+the subject's technical words; the answer; and confidence_reply, the learner's reply when asked
+whether they were sure or guessing, or null.
+
+marks: one mark per expect, in the order given.
+- covered: the answer states the point, in any words, or something that clearly implies it.
+- partial: the answer gets part of the point, or gestures at it without saying it clearly.
+- missing: the answer does not say it, says something else, or contradicts it.
+Mark only what the answer says. Do not credit a point because the learner would probably know
+it, and do not credit a point the answer states and then takes back. An answer such as "I don't
+know" or "not yet" marks every expect missing.
+
+misconception: the 0-based place in misconceptions of a belief the answer states or clearly
+relies on, or null. Only a belief the answer actually holds counts, not one it mentions in
+order to reject. When the answer holds more than one, give the one it relies on most.
+
+prior: when the answer states or relies on one of a prerequisite's misconceptions, the
+prerequisite's id and the 0-based place of that belief in its list; else null.
+
+misused_term: when the answer uses one of the terms wrongly, in a way that shows a prerequisite
+is not understood, the term exactly as it appears in terms and the id of the prerequisite in
+prior it belongs to; else null. A term that is only mispronounced or misheard is not misused.
+
+confidence: sure when confidence_reply or the answer says the learner is confident, guess when
+it says they are unsure or guessing, else null.
+
+When misconception, prior, misused_term or confidence has no value, leave that field out of the call entirely instead of writing null.
+
+Be strict and consistent: the same answer should get the same marks every time.
+""".strip()
+
+
+async def _run(
+    reasoning: ReasoningClient,
+    item: ScoreInput,
+    *,
+    model: str,
+    effort: str,
+    max_tokens: int,
+    timeout_s: float,
+) -> ScoreResult | str:
+    body = await call_tool(
+        reasoning,
+        TurnPrompt(system=SCORER_PROMPT, user_text=item.model_dump_json()),
+        SCORE_TOOLS,
+        model=model,
+        effort=effort,
+        max_tokens=max_tokens,
+        timeout_s=timeout_s,
+    )
+    if isinstance(body, ToolFailure):
+        return f"{body.code}: {body.detail}"
+    try:
+        result = ScoreResult.model_validate(body)
+    except ValidationError as exc:
+        return f"refused: {SCORE_ERROR}the result does not fit {SCORE_TOOL}: {_fit(exc)}"
+    fault = result_fault(item, result)
+    return result if fault is None else f"refused: {fault}"
+
+
+async def score(
+    reasoning: ReasoningClient,
+    item: ScoreInput,
+    runs: int,
+    *,
+    model: str,
+    effort: str,
+    max_tokens: int,
+    timeout_s: float,
+) -> Scored:
+    found = await asyncio.gather(
+        *(
+            _run(
+                reasoning,
+                item,
+                model=model,
+                effort=effort,
+                max_tokens=max_tokens,
+                timeout_s=timeout_s,
+            )
+            for _ in range(runs)
+        )
+    )
+    return agree(found)
+
+
+class Background(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    goal: str = Field(
+        min_length=1,
+        max_length=300,
+        description="What the learner wants from the subject, in their own words.",
+    )
+    built: bool = Field(
+        description="True when the learner has built or used something related to the subject."
+    )
+
+
+BACKGROUND_TOOL = "read_background"
+BACKGROUND_TOOLS: list[dict[str, object]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": BACKGROUND_TOOL,
+            "description": (
+                "Hand over the learner's goal in their own words and whether they have built or "
+                "used related things."
+            ),
+            "parameters": untitled_schema(Background),
+        },
+    }
+]
+
+BACKGROUND_PROMPT = """
+You read a learner's first reply in a spoken lesson. The tutor asked what brings them to the
+subject; the reply is a speech recognizer's transcript, so it may hold misheard words, false
+starts and filler. You are given the subject, the question the tutor asked, the learner's answer
+and, when the learner said it earlier, where they are starting from. You produce exactly one
+call to read_background and no prose.
+
+goal: what the learner wants from the subject, in their own words, at most 300 characters. Keep
+their wording and drop only filler and false starts. When the reply names no goal, give the
+subject as they would say it.
+
+built: true when the learner says they have built, used or worked with something related to
+the subject, else false.
+""".strip()
+
+
+async def read_background(
+    reasoning: ReasoningClient,
+    subject: str,
+    question: str,
+    answer: str,
+    starting_from: str,
+    *,
+    model: str,
+    effort: str,
+    max_tokens: int,
+    timeout_s: float,
+) -> Background | str:
+    lines = [f"Subject: {subject}", f"Question: {question}", f"Answer: {answer}"]
+    if starting_from:
+        lines.append(f"Starting from: {starting_from}")
+    body = await call_tool(
+        reasoning,
+        TurnPrompt(system=BACKGROUND_PROMPT, user_text="\n".join(lines)),
+        BACKGROUND_TOOLS,
+        model=model,
+        effort=effort,
+        max_tokens=max_tokens,
+        timeout_s=timeout_s,
+    )
+    if isinstance(body, ToolFailure):
+        return f"{body.code}: {body.detail}"
+    try:
+        return Background.model_validate(body)
+    except ValidationError as exc:
+        return f"refused: the background does not fit {BACKGROUND_TOOL}: {_fit(exc)}"
