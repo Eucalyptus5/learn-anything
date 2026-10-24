@@ -10250,6 +10250,155 @@ async def test_a_side_question_re_asks_without_counting(lead: MakeLead, tmp_path
     assert p.s.reasoning.side_prompts[SCORE_TOOL] == []
 
 
+def go_on_reply(question: str, reaction: str = "Take your time. ") -> list[str]:
+    return ["go_on\n", reaction, question]
+
+
+def probe_lines(s: Lead) -> list[str]:
+    kept = ("probe.asked", "probe.label", "probe.reasks_as_tell_me")
+    return [line for line in s.lines.lines if line.startswith(kept)]
+
+
+async def test_a_second_go_on_counts_as_tell_me(lead: MakeLead, tmp_path: Path) -> None:
+    question = asked_text("advantage")
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        told(SECOND_ANSWER),
+        replies=[
+            LEAD_DELTAS,
+            go_on_reply(question, "Fine. "),
+            go_on_reply(question, "Sure, take your time. "),
+        ],
+    )
+    for n in range(3):
+        await p.turn(n)
+    await asyncio.wait_for(p.s.reasoning.sided(SCORE_TOOL, 3), HANG_GUARD_S)
+    await p.close()
+
+    s = p.s
+    assert s.speaker.utterances[2] == ["Fine.", *clauses(question)]
+    assert s.speaker.utterances[3] == clauses(asked_text("returns"))
+    assert not any("take your time" in clause for said in s.speaker.utterances for clause in said)
+    label = "probe.label idea=advantage label=go_on fast=False"
+    assert probe_lines(s) == [
+        "probe.asked idea=advantage kind=first_step n=1",
+        label,
+        label,
+        "probe.reasks_as_tell_me idea=advantage n=2",
+        "probe.asked idea=returns kind=first_step n=2",
+    ]
+    assert [item["answer"] for item in scored_items(s)] == [SECOND_ANSWER] * 3
+    assert [stream.cancels for stream in s.reasoning.streams] == [0, 0, 1]
+
+
+@pytest.mark.parametrize("between", ["side_question", "unclear"])
+async def test_other_labels_neither_count_nor_reset_go_on(
+    lead: MakeLead, tmp_path: Path, between: str
+) -> None:
+    question = asked_text("advantage")
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        told("what is a state value anyway"),
+        told(SECOND_ANSWER),
+        replies=[
+            LEAD_DELTAS,
+            go_on_reply(question),
+            [f"{between}\n", "It is the usual return. ", question],
+            go_on_reply(question),
+        ],
+    )
+    for n in range(3):
+        await p.turn(n)
+    assert p.s.lines.starting("probe.reasks_as_tell_me") == []
+    await p.turn(3)
+    await p.close()
+
+    assert [line.split(" fast=")[0] for line in probe_lines(p.s)] == [
+        "probe.asked idea=advantage kind=first_step n=1",
+        "probe.label idea=advantage label=go_on",
+        f"probe.label idea=advantage label={between}",
+        "probe.label idea=advantage label=go_on",
+        "probe.reasks_as_tell_me idea=advantage n=2",
+        "probe.asked idea=returns kind=first_step n=2",
+    ]
+
+
+async def test_a_new_ask_starts_the_count_over(lead: MakeLead, tmp_path: Path) -> None:
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        told(SECOND_ANSWER),
+        told("go on"),
+        replies=[
+            LEAD_DELTAS,
+            go_on_reply(asked_text("advantage")),
+            probe_reply("answered_partly", FOLLOW_UP),
+            go_on_reply(FOLLOW_UP, "Fine. "),
+        ],
+    )
+    for n in range(4):
+        await p.turn(n)
+    await p.close()
+
+    assert p.s.speaker.utterances[4] == ["Fine.", *clauses(FOLLOW_UP)]
+    assert p.s.lines.starting("probe.reasks_as_tell_me") == []
+    assert p.s.lines.starting("probe.asked") == [
+        "probe.asked idea=advantage kind=first_step n=1",
+        "probe.asked idea=advantage kind=follow_up n=2",
+    ]
+
+
+async def test_go_on_alone_cannot_stall_the_probe(lead: MakeLead, tmp_path: Path) -> None:
+    ideas = ("advantage", "returns", "policy", "ratio", "baseline")
+    p = await probing(
+        lead,
+        tmp_path,
+        *(told(f"go on {n}") for n in range(10)),
+        replies=[
+            LEAD_DELTAS,
+            *(go_on_reply(asked_text(idea)) for idea in ideas for _ in range(2)),
+            ORIENT_DELTAS,
+        ],
+    )
+    for n in range(11):
+        await p.turn(n)
+    await p.close()
+
+    s = p.s
+    assert s.lines.starting("probe.asked") == [
+        f"probe.asked idea={idea} kind=first_step n={n}" for n, idea in enumerate(ideas, 1)
+    ]
+    assert s.lines.starting("probe.reasks_as_tell_me") == [
+        f"probe.reasks_as_tell_me idea={idea} n=2" for idea in ideas
+    ]
+    (stopped,) = s.lines.starting("probe.stopped")
+    assert stopped.startswith("probe.stopped reason=cap questions=5 s=")
+    runs = " ".join(
+        "A" if line.startswith("probe.asked") else "L" if "label=go_on" in line else "R"
+        for line in probe_lines(s)
+    )
+    assert runs == " ".join(["A L L R"] * 5)
+
+
+async def test_a_lead_reply_is_spoken_whole(lead: MakeLead, tmp_path: Path) -> None:
+    p = await probing(lead, tmp_path, replies=[["go_on\n", *LEAD_DELTAS[1:], " Then we start."]])
+    await p.turn(0)
+    await p.close()
+
+    assert p.s.speaker.utterances[1] == [
+        *LEAD_CLAUSES,
+        "Then we start.",
+        PROBE_BRIDGE,
+        *clauses(asked_text("advantage")),
+    ]
+    assert p.s.lines.starting("probe.label") == []
+
+
 async def test_a_fast_answer_moves_two(lead: MakeLead, tmp_path: Path) -> None:
     p = await probing(
         lead,

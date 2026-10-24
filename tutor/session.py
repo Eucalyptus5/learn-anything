@@ -147,6 +147,7 @@ class Pending(NamedTuple):
     index: int
     ask: Ask
     at: float
+    go_ons: int = 0
 
 
 Item = str | RawTag | Marker | Question | ProbeAsk | Handed | Flush | Silence
@@ -1821,7 +1822,14 @@ class TurnLoop:
                 self._cfg.subject, self._core, ask, question, shown, history, user_text
             ),
         )
-        on_label = partial(self._probe_label, asked, question, user_text, fast)
+        converted = False
+
+        def on_label(label: str) -> str:
+            nonlocal converted
+            acted = self._probe_label(asked, question, user_text, fast, label)
+            converted = acted != label
+            return acted
+
         label, _ = await self._reply(turn_id, prompt, queue, on_label)
         if label not in RESULTS:
             return
@@ -1830,20 +1838,27 @@ class TurnLoop:
             await self._predict(queue)
         elif move is None:
             await self._settle(turn_id, queue)
+        elif converted:
+            await self._put_ask(queue, move)
         else:
             await queue.put(ProbeAsk(move))
 
     def _probe_label(
         self, asked: Pending, question: MapQuestion, text: str, fast: bool, label: str
-    ) -> None:
+    ) -> str:
         ask = asked.ask
         logger.info("probe.label idea=%s label=%s fast=%s", ask.idea, label, fast)
+        if label == "go_on" and asked.go_ons + 1 < REASKS:
+            self._pending = asked._replace(go_ons=asked.go_ons + 1)
+        elif label == "go_on":
+            logger.info("probe.reasks_as_tell_me idea=%s n=%d", ask.idea, REASKS)
+            label = "tell_me"
         if label == "disputes":
             self._dispute(text, ask.idea)
         if label == "unclear" and self._unclear is None:
             self._unclear = text
         if label not in RESULTS:
-            return
+            return label
         answer = text if self._unclear is None else f"{self._unclear}\nConfirmation: {text}"
         scored = answer
         if ask.kind == "follow_up":
@@ -1855,6 +1870,7 @@ class TurnLoop:
         self._enter("settling")
         self._score(ask.idea, question, scored, PROBE_RUNS, partial(self._confirmed, asked))
         self._stopping()
+        return label
 
     async def _settle(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
         ask = self._ready()
@@ -1973,17 +1989,19 @@ class TurnLoop:
         turn_id: str,
         prompt: TurnPrompt,
         queue: asyncio.Queue[Item | None],
-        on_label: Callable[[str], None] | None = None,
+        on_label: Callable[[str], str] | None = None,
     ) -> tuple[str, bool]:
         tags = TagSplitter()
         content, spoken, said = "", 0, False
         status, label, end = "wait", None, 0
+        overruled = False
 
         def decide(ended: bool) -> None:
-            nonlocal status, label, end
+            nonlocal status, label, end, overruled
             status, label, end = read_label(content, ended)
             if label is not None and on_label is not None:
-                on_label(label)
+                read, label = label, on_label(label)
+                overruled = label != read
 
         async def speak(ended: bool) -> None:
             nonlocal spoken, said
@@ -2007,7 +2025,8 @@ class TurnLoop:
                     await queue.put(item)
                     said = True
 
-        chunks = aiter(self._reasoning.start_turn(prompt))
+        stream = self._reasoning.start_turn(prompt)
+        chunks = aiter(stream)
         try:
             async for chunk in chunks:
                 if chunk.kind != "spoken":
@@ -2015,13 +2034,21 @@ class TurnLoop:
                 content += chunk.text
                 if status == "wait":
                     decide(False)
+                if overruled:
+                    break
                 if status != "wait":
                     await speak(False)
             if status == "wait":
                 decide(True)
-            await speak(True)
+            if overruled:
+                await chunks.aclose()
+                await stream.cancel()
+            else:
+                await speak(True)
         except BaseException:
             await chunks.aclose()
+            if overruled:
+                await stream.cancel()
             raise
         return label or "other", said
 
