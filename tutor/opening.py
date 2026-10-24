@@ -2,7 +2,7 @@ from typing import Literal
 
 from tutor.lesson import LEADS
 from tutor.probe import RESULTS, Ask, Result
-from tutor.prompt import Message
+from tutor.prompt import TONE, Message
 from tutor.reply import RECENT
 from tutor.subject_map import MapCore, MapQuestion
 
@@ -20,7 +20,7 @@ WAIT_LINES: dict[Literal["start", "picture"], str] = {
     "picture": "I'm still preparing the first picture. It will be ready in a moment.",
 }
 
-LEAD_PROMPT = """
+LEAD_PROMPT = f"""
 You are the voice of a spoken lesson, talking aloud with one learner before the lesson's first
 picture. The learner has just spoken. You label what they said and write the tutor's short
 reply, which is spoken aloud as you write it.
@@ -37,9 +37,11 @@ the learner said and show you noticed it. While probe_over is false, never expla
 of the subject works, even when asked: no mechanism, step, formula or part; say the lesson will
 get to it. Never say what comes next in the lesson. Write plain spoken English in ASCII only: no
 symbols, no markdown, no angle brackets, no tags, and no label name inside the reply.
+
+{TONE}
 """.strip()
 
-ORIENT_PROMPT = """
+ORIENT_PROMPT = f"""
 You are the voice of a spoken lesson, talking aloud with one learner while the lesson is being
 prepared. You write a short orientation, which is spoken aloud as you write it.
 
@@ -48,9 +50,11 @@ Then speak about 150 to 220 words on what problem the subject solves and why it 
 explain how it works: no mechanism, step, formula or part; the lesson will teach that. Do not end
 with a question. Write plain spoken English in ASCII only: no symbols, no markdown, no angle
 brackets, no tags and no labels.
+
+{TONE}
 """.strip()
 
-PROBE_PROMPT = """
+PROBE_PROMPT = f"""
 You are the voice of a spoken lesson, asking one learner a few quick questions before the lesson
 starts, to find out what they already know. A question is pending and the learner has just
 spoken. You label what they said and write the tutor's reply, which is spoken aloud as you write
@@ -85,6 +89,8 @@ other, answer briefly, then put the pending question again in words close to it.
 
 Write plain spoken English in ASCII only: no symbols beyond ordinary sentence punctuation, no markdown, no angle brackets, no tags, and no label name inside the reply.
 End every question you ask with a question mark.
+
+{TONE}
 """.strip()
 
 

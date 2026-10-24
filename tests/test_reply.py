@@ -93,7 +93,7 @@ def test_unlabelled_text_loses_its_label_words_but_keeps_the_word_other() -> Non
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "813970a4df94bb73ad18f4572eef05205f588a3ecdda06dcab2dc96c8916655c"
+    assert digest == "23d1a9c4ce6483d35a392e97fd74655a29cf82a0d53b9de0620d25b100a68c86"
 
 
 def test_the_live_input_is_the_prototypes() -> None:

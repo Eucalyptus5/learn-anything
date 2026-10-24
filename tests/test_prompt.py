@@ -2,15 +2,19 @@ import inspect
 import json
 import re
 
+from tutor.opening import LEAD_PROMPT, ORIENT_PROMPT, PROBE_PROMPT
 from tutor.prompt import (
     LESSON_PROMPT,
+    NAME_IT,
     SEARCH_CODE_TOOL,
+    TONE,
     TOOL_CONTEXT_BYTES,
     Message,
     ToolCall,
     ToolCallFunction,
     TurnPrompt,
 )
+from tutor.reply import LIVE_PROMPT
 from tutor.tags import TAG_NAMES
 from tutor.tools.models import SearchMatch, SearchResult
 from tutor.tools.search import search
@@ -400,3 +404,28 @@ def test_the_voice_prompt_says_it_speaks_only_without_a_plan_or_after_the_last_s
     flat = " ".join(LESSON_PROMPT.split())
     for gone in ("direct the lesson from the plan", "the current scene's steps", "same breath"):
         assert gone not in flat, gone
+
+
+def test_the_tone_rule_ends_every_voice_prompt() -> None:
+    for prompt in (LIVE_PROMPT, LESSON_PROMPT, ORIENT_PROMPT, LEAD_PROMPT, PROBE_PROMPT):
+        assert TONE in prompt
+    assert TONE.isascii()
+    assert "never from praise" in TONE and "never in accuracy" in TONE
+
+
+def test_only_the_lesson_voice_names_wrong_answers() -> None:
+    assert NAME_IT in LIVE_PROMPT and NAME_IT in LESSON_PROMPT
+    for prompt in (ORIENT_PROMPT, LEAD_PROMPT, PROBE_PROMPT):
+        assert NAME_IT not in prompt
+
+
+def test_the_no_plan_voice_hints_before_telling() -> None:
+    flat = " ".join(LESSON_PROMPT.split())
+    assert "give one hint first" in flat and "explain it back" in flat
+    for gone in ("tell them and move on", "demanding", "No praise for a wrong answer"):
+        assert gone not in flat, gone
+
+
+def test_the_no_plan_voice_refutes() -> None:
+    flat = " ".join(LESSON_PROMPT.split())
+    assert "say plainly that it is wrong" in flat and "in a different form" in flat

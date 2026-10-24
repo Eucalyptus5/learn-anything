@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from typing import Literal, NamedTuple
 
 from tutor.lesson import LEADS, Cursor, LessonPlan, Scene, ScriptChunk
-from tutor.prompt import Message
+from tutor.prompt import NAME_IT, TONE, Message
 from tutor.tags import Marker
 
 LABELS = (
@@ -33,7 +33,7 @@ TELL_ME_BRIDGE = "Sure, here it is."
 RECENT = 6
 REASKS = 2
 
-LIVE_PROMPT = """
+LIVE_PROMPT = f"""
 You are the live voice of a spoken lesson, taught aloud to one learner beside a picture. The
 learner has just spoken. You label what they said, and for some labels you write the tutor's
 short reaction. The lesson's next part is prepared already and plays straight after you; you
@@ -73,6 +73,8 @@ can judge the answer. Never describe it, never say what comes next in the lesson
 give the pending question's answer unless the learner has already given it. Write plain spoken
 English in ASCII only: no symbols, no markdown, no angle brackets, no tags, and no label name
 inside the reaction. Never name a scene number or a step number aloud.
+
+{TONE} {NAME_IT}
 """.strip()
 
 
