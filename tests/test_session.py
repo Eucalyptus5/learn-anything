@@ -11856,6 +11856,60 @@ async def test_the_confirmed_start_keeps_its_call(lead: MakeLead, tmp_path: Path
     assert " ".join(s.speaker.utterances[-1]) == f"{PREDICT_LEAD} {PREDICT}"
 
 
+class StuckSpeaker(FakeSpeaker):
+    def __init__(self, log: list[tuple[str, object]]) -> None:
+        super().__init__(log)
+        self.cut = asyncio.Event()
+        self.let_go = asyncio.Event()
+
+    async def speak(self, chunks: AsyncIterator[Chunk], on_play: OnPlay) -> None:
+        async def stuck(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
+            await on_play(chunk, lead_ms, audio_ms)
+            if chunk.text.strip() == PREDICT_LEAD.split(". ")[0] + ".":
+                self.held.set()
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    self.cut.set()
+                    await self.let_go.wait()
+                    raise
+
+        await super().speak(chunks, stuck)
+
+
+async def test_a_route_landing_at_close_starts_no_later_call(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    landed = asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path,
+        speaker_for=StuckSpeaker,
+        routes=[route_reply()] * 2,
+        route_gates=[landed, asyncio.Event()],
+    )
+    s = p.s
+    speaker = typing.cast(StuckSpeaker, s.speaker)
+    await s.lines.until("probe.scored idea=clip")
+    await pull_past(s.source, p.gates[5])
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(s.lines.until("commit.kept start=clip"), HANG_GUARD_S)
+    (choose,) = [task for task in s.loop._background if task.get_name() == "commit"]
+    closing = asyncio.create_task(s.loop.aclose())
+    await asyncio.wait_for(speaker.cut.wait(), HANG_GUARD_S)
+    landed.set()
+    await asyncio.wait_for(asyncio.wait([choose]), HANG_GUARD_S)
+    speaker.let_go.set()
+    await asyncio.wait_for(closing, HANG_GUARD_S)
+    p.stop.set()
+    await asyncio.wait_for(p.running, HANG_GUARD_S)
+
+    assert s.lines.starting("commit.result start=clip")
+    assert not s.lines.starting("later.started")
+    assert not s.reasoning.side_streams[SCENE_TOOL]
+    assert asyncio.all_tasks() == {asyncio.current_task()}
+
+
 async def no_match(lead: MakeLead, state_dir: Path, **routes: object) -> Probing:
     confirm = asyncio.Event()
     p = await committing(

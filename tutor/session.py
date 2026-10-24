@@ -96,6 +96,7 @@ from tutor.subject_map import (
     SubjectMap,
     check_map,
     hotwords,
+    main_chain,
     map_prompt_text,
     map_view,
     write_map_core,
@@ -881,7 +882,7 @@ class TurnLoop:
         self._adopt_route(start, commit)
 
     async def _fits(self, start: str, report: ProbeReport, commit: Commit) -> bool:
-        brief = _brief(report, start, self._probe.chain[-1])
+        brief = _brief(report, start, main_chain(self._view)[-1])
         fault = route_fault(self._view, commit.route, start, [], brief, None, None)
         if fault is None:
             depth = next(entry.depth for entry in commit.route if entry.idea == start)
@@ -898,6 +899,8 @@ class TurnLoop:
         ]
 
     def _adopt_route(self, start: str, commit: Commit) -> None:
+        if self._closing:
+            return
         route = self._held_skipped(commit.route)
         self._lesson.route = route
         self._lesson.mode = mode_for(self._probe.chain, start)
