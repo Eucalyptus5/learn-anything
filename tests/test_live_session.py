@@ -281,6 +281,13 @@ def test_the_timeline_of_a_lead_session() -> None:
     )
 
 
+def test_a_build_logged_before_its_script_is_timed() -> None:
+    build = "10:05:30,510 INFO tutor.session scene.build scene_id=clip-one attempt=1"
+    lines = _before(_without(LEAD, "scene.build"), "script.started", build)
+    assert _at(lines, "scene.build") < _at(lines, "script.started")
+    assert live_session.timeline(lines).build_one_s == 20.0
+
+
 def test_probe_check_passes_a_good_log() -> None:
     assert live_session.probe_check(LEAD) == []
 

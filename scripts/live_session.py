@@ -161,9 +161,10 @@ def timeline(lines: Iterable[str]) -> Timeline:
         return round((events[b].at - events[a].at).total_seconds(), 1)
 
     started = find("session.started")
-    script = find("script.started", find("lesson.planned"))
+    planned = find("lesson.planned")
+    script = find("script.started", planned)
     scene = field(script, "scene_id")
-    build = find("scene.build", script, scene_id=scene)
+    build = find("scene.build", planned, scene_id=scene)
     held = find("speech.held", scene_id=scene)
     mapped = find("map.result")
     stopped = find("probe.stopped")
