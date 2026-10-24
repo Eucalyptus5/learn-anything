@@ -607,10 +607,10 @@ async def test_the_scene_prompt() -> None:
         "Mode: open",
         f"Scenes so far: {json.dumps([s.model_dump(by_alias=True) for s in so_far])}",
         "Learner record:",
-        record.text(VIEW),
+        *record.text(VIEW).split("\n"),
         "Next idea: trust (depth brief; threshold no; unsettled yes)",
     ]
     assert transferred(text) == []
     lines = baseline.prompts[0].user_text.split("\n")
-    assert "Learner record:" in lines and "none" in lines
+    assert "Learner record:" in lines and "Last answers: none." in lines
     assert lines[-1] == "Next idea: baseline (depth brief; threshold no; unsettled no)"
