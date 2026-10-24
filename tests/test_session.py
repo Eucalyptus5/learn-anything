@@ -83,6 +83,7 @@ from tutor.reply import (
     SURE_PENDING_LINE,
     THINK_LINE,
 )
+from tutor.retrieval import PAIR_LEAD, RECALL_LEAD, Aside, aside_text
 from tutor.scorer import BACKGROUND_TOOL, SCORE_TOOL, Background
 from tutor.script import SCRIPT_TOOL
 from tutor.session import (
@@ -7898,7 +7899,7 @@ async def test_three_go_ons_at_a_question_reveal_and_hold(
     state = loop._asks[("ratio", 2)]
     assert (state.ladder.rung, state.kind) == ("reveal", "after_reveal")
     reveals = [m for m in session_messages(caplog) if m.startswith("reply.reveal_after_reasks")]
-    assert reveals == ["reply.reveal_after_reasks turn_id=turn-4 scene_id=ratio n=2"]
+    assert reveals == ["reply.reveal_after_reasks turn_id=turn-4 key=ratio:2"]
     inputs = [prompt.user_text for name, prompt in reasoning.every if name == "voice"][-3:]
     go_on_line = "If the learner asks to go on: "
     assert [go_on_line in text for text in inputs] == [False, False, True]
@@ -12011,7 +12012,7 @@ async def test_a_third_go_on_reveals(lead: MakeLead, tmp_path: Path) -> None:
     assert s.speaker.utterances[-3:] == [asked, asked, [REVEALED]]
     assert seen == [(None, "check"), (None, "check"), ("reveal", "after_reveal")]
     assert s.lines.starting("reply.reveal_after_reasks") == [
-        "reply.reveal_after_reasks turn_id=turn-13 scene_id=clip n=3"
+        "reply.reveal_after_reasks turn_id=turn-13 key=clip:3"
     ]
     inputs = [prompt.user_text for prompt in s.voice()[-3:]]
     go_on_line = "If the learner asks to go on: "
@@ -12437,3 +12438,376 @@ async def test_the_pump_runs_in_the_probe(lead: MakeLead, tmp_path: Path) -> Non
     assert p.s.speaker.utterances[2] == [SILENCE_PUMP]
     assert "turn.pump key=advantage:first_step" in p.s.lines.lines
     assert p.s.loop._pending == pending and p.s.loop._phase == "probing"
+
+
+RETRIEVAL_ROUTE = [
+    RouteEntry(idea="clip", depth="full"),
+    RouteEntry(idea="trust", depth="brief"),
+    RouteEntry(idea="ppo", depth="brief"),
+    *(
+        RouteEntry(idea=idea, depth="skip")
+        for idea in ("ratio", "baseline", "policy", "returns", "advantage")
+    ),
+]
+BRIEF_PPO = lead_scene("ppo", {1: "predict", 3: "explain_back"}, 3)
+CLIP_RECALL = VIEW.idea("clip").recall[0]
+CLIP_ASIDE = aside_text(Aside("recall", "clip", CLIP_RECALL, None))
+GUESSED = score_call("missing", "missing")
+SURE_MISS = [
+    TurnChunk(
+        kind="tool_call",
+        text=json.dumps({"marks": ["missing"], "confidence": "sure"}),
+        tool_call_id="call-score",
+        tool_name=SCORE_TOOL,
+    )
+]
+CLIP_ANSWERS = [("it grows", "answered_right"), ("it grows by one each step", "answered_right")]
+TRUST_ANSWERS = [
+    ("no idea", "not_yet"),
+    ("it grows", "answered_right"),
+    ("it grows by one", "answered_right"),
+]
+CLIP_TRUST_SCORES = [MISSING] * 13
+RECALLED = ("between point eight and one point two", "answered_right")
+
+
+async def unpumped(wait: float) -> None:
+    await asyncio.Event().wait()
+
+
+def retrieval_route() -> list[TurnChunk]:
+    entries = [entry.model_dump() for entry in RETRIEVAL_ROUTE]
+    scene = drafted(CHECK_SCENE)
+    return tool_reply(ROUTE_TOOL, {"profile": PROFILE, "route": entries, "scene": scene})
+
+
+async def retrieving(
+    lead: MakeLead,
+    state_dir: Path,
+    *answers: tuple[str, str] | list[InputEvent],
+    scores: Sequence[list[TurnChunk]] = (),
+    score_gates: Sequence[asyncio.Event | None] = (),
+    speaker_for: Callable[[list[tuple[str, object]]], FakeSpeaker] | None = None,
+) -> tuple[Probing, SetClock]:
+    clock = SetClock()
+    p = await committing(
+        lead,
+        state_dir,
+        told(SECOND_ANSWER),
+        told(SURE_WORDS),
+        *(each if isinstance(each, list) else told(each[0]) for each in answers),
+        scores=[*SCORES, GUESSED, *scores],
+        score_gates=[*[None] * (len(SCORES) + 1), *score_gates],
+        routes=[retrieval_route()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scenes=[scene_reply(TRUST_SCENE), scene_reply(BRIEF_PPO)],
+        scripts=[scene_script(CHECK_SCENE), scene_script(TRUST_SCENE), scene_script(BRIEF_PPO)],
+        replies=[
+            WRONG_PREDICTION,
+            SURE_DELTAS,
+            *(voiced(each[1]) for each in answers if isinstance(each, tuple)),
+        ],
+        fires=True,
+        clock=clock,
+        pump_pace=unpumped,
+        speaker_for=speaker_for,
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    with line_seen("script.written scene_id=clip", "tutor.script") as written:
+        await trust_turn(p)
+        await asyncio.wait_for(written.wait(), HANG_GUARD_S)
+    await p.turn(6)
+    await p.turn(7)
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    return p, clock
+
+
+def picked(s: Lead) -> list[str]:
+    return s.lines.starting("retrieval.picked")
+
+
+async def test_scene_ends_are_counted(lead: MakeLead, tmp_path: Path) -> None:
+    p, clock = await retrieving(lead, tmp_path, *CLIP_ANSWERS)
+    s = p.s
+    clock.now = 50.0
+    await answer(p, 0)
+    before = s.loop._ended
+    clock.now = 70.0
+    await answer(p, 1)
+    await p.close()
+
+    clip = s.loop._record.ideas["clip"]
+    assert (before, s.loop._ended) == (0, 1)
+    assert (clip.taught_scene, clip.last_taught) == (1, 70.0)
+    assert s.lines.starting("scene.ended") == ["scene.ended n=1 idea=clip"]
+
+
+async def test_a_closing_answer_keeps_its_scene(lead: MakeLead, tmp_path: Path) -> None:
+    gate = asyncio.Event()
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        scores=[COVERED] * 6,
+        score_gates=[None] * 3 + [gate] * 3,
+    )
+    s = p.s
+    clock.now = 10.0
+    await answer(p, 0)
+    await s.lines.until("answer.scored idea=clip kind=check")
+    clock.now = 20.0
+    await answer(p, 1)
+    passed = s.loop._ended
+    clock.now = 30.0
+    gate.set()
+    await s.lines.until("answer.scored idea=clip kind=explain_back")
+    await p.close()
+
+    clip = s.loop._record.ideas["clip"]
+    assert passed == 1
+    assert (clip.solid_scenes, clip.status, clip.last_asked) == ([0, 0], "solid", 20.0)
+
+
+async def test_nothing_is_due_at_the_first_boundary(lead: MakeLead, tmp_path: Path) -> None:
+    p, _ = await retrieving(lead, tmp_path, *CLIP_ANSWERS)
+    s = p.s
+    await answer(p, 0)
+    await answer(p, 1)
+    await p.close()
+
+    assert picked(s) == ["retrieval.picked ended=1 idea=none kind=none"]
+    assert s.speaker.utterances[-1] == [*NUDGE, teach_text("clip", 5), ask_text("trust", 1)]
+
+
+async def test_a_due_idea_is_asked_before_the_next_scene(lead: MakeLead, tmp_path: Path) -> None:
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        RECALLED,
+        scores=[*CLIP_TRUST_SCORES, *[COVERED] * 3],
+    )
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    clock.now = 400.0
+    await answer(p, 4)
+    boundary = list(s.speaker.utterances[-1])
+    status = s.loop._record.ideas["clip"].status
+    await answer(p, 5)
+    items = await scored_to(s, 16)
+    await p.close()
+
+    assert status == "partial"
+    assert picked(s)[-1] == "retrieval.picked ended=2 idea=clip kind=recall"
+    assert boundary == [*NUDGE, teach_text("trust", 3), *clauses(CLIP_ASIDE)]
+    assert [(i["question"], i["answer"]) for i in items[-3:]] == [
+        (CLIP_RECALL.text, RECALLED[0])
+    ] * 3
+    assert s.speaker.utterances[-1] == [*NUDGE, ask_text("ppo", 1)]
+    assert s.loop._aside is None
+
+
+async def test_an_aside_runs_the_ladder(lead: MakeLead, tmp_path: Path) -> None:
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        ("between zero and one", "answered_wrong"),
+        scores=[*CLIP_TRUST_SCORES, *[MISSING] * 3],
+    )
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    clock.now = 400.0
+    await answer(p, 4)
+    await answer(p, 5)
+    await p.close()
+
+    assert s.loop._aside is not None
+    state = s.loop._aside[1]
+    assert (state.kind, state.ladder.rung) == ("recall", "hint")
+    asked = s.voice()[-1].user_text.splitlines()
+    assert f"Pending question (recall): {CLIP_RECALL.text}" in asked
+    assert f"If the answer is wrong: {RUNG_TEXT['hint']}" in asked
+    assert s.speaker.utterances[-1] == NUDGE
+    assert not [text for text in s.said() if ask_text("ppo", 1) in text]
+
+
+async def test_an_aside_cut_off_is_picked_again(lead: MakeLead, tmp_path: Path) -> None:
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        [SpeechStarted()],
+        ("go on", "go_on"),
+        scores=CLIP_TRUST_SCORES,
+        speaker_for=lambda log: HeldOnSpeaker(log, RECALL_LEAD),
+    )
+    s = p.s
+    speaker = typing.cast(HeldOnSpeaker, s.speaker)
+    for k in range(4):
+        await answer(p, k)
+    clock.now = 400.0
+    await pull_past(s.source, p.gates[12])
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    await pull_past(s.source, p.gates[13])
+    cut = s.loop._aside
+    speaker.release.set()
+    await turn_after(s.source, p.gates[14], "turn-16")
+    await p.close()
+
+    assert cut is None
+    assert picked(s)[1:] == ["retrieval.picked ended=2 idea=clip kind=recall"] * 2
+    assert s.speaker.utterances[-1] == clauses(CLIP_ASIDE)
+    assert s.loop._aside is not None
+    assert s.loop._aside[0].question == CLIP_RECALL
+
+
+async def test_an_unheard_aside_is_not_pending(lead: MakeLead, tmp_path: Path) -> None:
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        [SpeechStarted()],
+        ("go on", "go_on"),
+        [SpeechStarted()],
+        ("go on", "go_on"),
+        scores=CLIP_TRUST_SCORES,
+        speaker_for=BackloggedSpeaker,
+    )
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    clock.now = 400.0
+    await answer(p, 4)
+    boundary = s.loop._aside is not None
+    clock.now = 401.0
+    await pull_past(s.source, p.gates[13])
+    early = (s.loop._aside, s.loop._retrieval.unused("clip"))
+    await turn_after(s.source, p.gates[14], "turn-16")
+    again = list(s.speaker.utterances[-1])
+    clock.now = 413.0
+    await pull_past(s.source, p.gates[15])
+    kept = s.loop._aside is not None
+    await turn_after(s.source, p.gates[16], "turn-17")
+    await p.close()
+
+    assert boundary
+    assert early == (None, CLIP_RECALL)
+    assert again == clauses(CLIP_ASIDE)
+    assert kept
+    assert s.speaker.utterances[-1] == clauses(CLIP_ASIDE)
+    assert s.loop._aside is not None
+    assert s.loop._aside[1].reasks == 1
+    assert s.loop._retrieval.unused("clip") == VIEW.idea("clip").recall[1]
+
+
+async def test_a_pair_after_ten_minutes(lead: MakeLead, tmp_path: Path) -> None:
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        ("the clip, it flattens the objective", "answered_right"),
+        scores=[*CLIP_TRUST_SCORES, *[COVERED_BOTH] * 3],
+    )
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    clock.now = 600.0
+    await answer(p, 4)
+    boundary = list(s.speaker.utterances[-1])
+    await answer(p, 5)
+    await s.lines.until("answer.scored idea=clip kind=pair")
+    await p.close()
+
+    pair = VIEW.pairs[1]
+    assert picked(s)[-1] == "retrieval.picked ended=2 idea=clip kind=pair"
+    assert boundary[2:] == [teach_text("trust", 3), *clauses(f"{PAIR_LEAD} {pair.question.text}")]
+    record = s.loop._record
+    entry = record.answers[-1]
+    assert (entry.ideas, entry.kind, entry.status) == (["clip", "trust"], "pair", "solid")
+    clip, trust = (record.ideas[idea] for idea in pair.ideas)
+    assert (clip.status, clip.solid_scenes, clip.last_asked) == ("solid", [2], 600.0)
+    assert (trust.status, trust.solid_scenes, trust.last_asked) == ("secure", [0, 2], 600.0)
+
+
+async def test_a_confident_wrong_prediction_goes_first(lead: MakeLead, tmp_path: Path) -> None:
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        ("it shrinks", "answered_wrong"),
+        ("pretty sure", "other"),
+        *TRUST_ANSWERS[1:],
+        ("no idea", "not_yet"),
+        ("it grows by one", "answered_right"),
+        scores=[
+            *[SURE_MISS] * 3,
+            *[MISSING] * 3,
+            SURE_MISS,
+            *[MISSING] * 6,
+            MISSING,
+            *[MISSING] * 3,
+        ],
+    )
+    s = p.s
+    await answer(p, 0)
+    await answer(p, 1)
+    clock.now = 100.0
+    for k in range(2, 7):
+        await answer(p, k)
+    clock.now = 400.0
+    await answer(p, 7)
+    await p.close()
+
+    record = s.loop._record
+    assert record.ideas["clip"].confident_errors == 1
+    assert record.ideas["trust"].confident_errors == 1
+    assert picked(s) == [
+        "retrieval.picked ended=1 idea=none kind=none",
+        "retrieval.picked ended=2 idea=none kind=none",
+        "retrieval.picked ended=3 idea=trust kind=recall",
+    ]
+    trust = aside_text(Aside("recall", "trust", VIEW.idea("trust").recall[0], None))
+    assert s.speaker.utterances[-1][-len(clauses(trust)) :] == clauses(trust)
+
+
+async def test_the_last_scene_runs_its_boundary(lead: MakeLead, tmp_path: Path) -> None:
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        ("no idea", "not_yet"),
+        ("it grows by one", "answered_right"),
+        RECALLED,
+        (LATER_WORDS, "other"),
+        scores=[*CLIP_TRUST_SCORES, MISSING, *[MISSING] * 3, *[COVERED] * 3],
+    )
+    s = p.s
+    await answer(p, 0)
+    await answer(p, 1)
+    clock.now = 100.0
+    for k in range(2, 6):
+        await answer(p, k)
+    clock.now = 400.0
+    await answer(p, 6)
+    ending = (s.loop._lesson.done(), s.loop._splitting(), list(s.speaker.utterances[-1]))
+    await answer(p, 7)
+    answered = (s.voice()[-1], list(s.speaker.utterances[-1]), s.loop._splitting())
+    await answer(p, 8)
+    await p.close()
+
+    assert picked(s)[-1] == "retrieval.picked ended=3 idea=clip kind=recall"
+    assert ending == (True, True, [*NUDGE, teach_text("ppo", 3), *clauses(CLIP_ASIDE)])
+    assert answered[0].system == LIVE_PROMPT
+    assert f"Pending question (recall): {CLIP_RECALL.text}" in answered[0].user_text
+    assert answered[1:] == (NUDGE, False)
+    assert LESSON_DONE in s.voice()[-1].system
