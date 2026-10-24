@@ -14,6 +14,7 @@ import time
 import wave
 from collections.abc import Iterable
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -21,6 +22,7 @@ import aiohttp
 from pydantic import ValidationError
 
 from tutor.config import settings
+from tutor.probe import PROBE_CAP_QUESTIONS
 
 MARKER = "--learn-anything-live-session"
 ROOT = Path(__file__).resolve().parent.parent
@@ -99,37 +101,56 @@ LOADED = "document.readyState === 'complete'"
 LOG_LINE = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}) \S+ \S+ (\S+)(.*)")
 
 
+class Event(NamedTuple):
+    at: datetime
+    name: str
+    fields: dict[str, str]
+
+
 class Timeline(NamedTuple):
-    planner_s: float | None
     script_one_s: float | None
     build_one_s: float | None
     held_s: float | None
     held_outcome: str | None
     first_sound_s: float | None
-    after_plan_s: float | None
     cue_one_acked: str | None
+    scene_one_s: float | None
+    greeting_s: float | None
+    map_s: float | None
+    map_source: str | None
+    probe_questions: int | None
+    probe_stop: str | None
+    start_s: float | None
+    commit_wait_s: float | None
 
 
-def timeline(lines: Iterable[str]) -> Timeline:
-    events: list[tuple[datetime, str, dict[str, str]]] = []
+def _events(lines: Iterable[str]) -> list[Event]:
+    events = []
     for line in lines:
         match = LOG_LINE.match(line)
         if match is None:
             continue
         stamp, name, rest = match.groups()
         fields = dict(token.split("=", 1) for token in rest.split() if "=" in token)
-        events.append((datetime.fromisoformat(stamp.replace(",", ".")), name, fields))
+        events.append(Event(datetime.fromisoformat(stamp.replace(",", ".")), name, fields))
+    return events
 
-    def find(name: str, start: int | None = 0, **want: str | None) -> int | None:
-        if start is None:
-            return None
-        for i in range(start, len(events)):
-            if events[i][1] == name and want.items() <= events[i][2].items():
-                return i
+
+def _find(events: list[Event], name: str, start: int | None = 0, **want: str | None) -> int | None:
+    if start is None:
         return None
+    for i in range(start, len(events)):
+        if events[i].name == name and want.items() <= events[i].fields.items():
+            return i
+    return None
+
+
+def timeline(lines: Iterable[str]) -> Timeline:
+    events = _events(lines)
+    find = partial(_find, events)
 
     def field(i: int | None, key: str) -> str | None:
-        return None if i is None else events[i][2].get(key)
+        return None if i is None else events[i].fields.get(key)
 
     def seconds(ms: str | None) -> float | None:
         return None if ms is None else round(int(ms) / 1000, 1)
@@ -137,25 +158,90 @@ def timeline(lines: Iterable[str]) -> Timeline:
     def span(a: int | None, b: int | None) -> float | None:
         if a is None or b is None:
             return None
-        return round((events[b][0] - events[a][0]).total_seconds(), 1)
+        return round((events[b].at - events[a].at).total_seconds(), 1)
 
     started = find("session.started")
-    planned = find("planner.result", stage="connect")
     script = find("script.started", find("lesson.planned"))
     scene = field(script, "scene_id")
     build = find("scene.build", script, scene_id=scene)
-    held = find("speech.held", turn_id="turn-1")
-    sound = find("tts.first_audio")
+    held = find("speech.held", scene_id=scene)
+    mapped = find("map.result")
+    stopped = find("probe.stopped")
+    questions = field(stopped, "questions")
+    begun = find("probe.start")
+    acked = find("lesson.ack", cue_id="1")
     return Timeline(
-        planner_s=seconds(field(planned, "ms")),
         script_one_s=seconds(field(find("script.written", script, scene_id=scene), "ms")),
         build_one_s=span(build, find("scene.built", build, scene_id=scene)),
         held_s=seconds(field(held, "ms")),
         held_outcome=field(held, "outcome"),
-        first_sound_s=span(started, sound),
-        after_plan_s=span(planned, sound),
-        cue_one_acked=field(find("lesson.ack", cue_id="1"), "outcome"),
+        first_sound_s=span(started, find("tts.first_audio")),
+        cue_one_acked=field(acked, "outcome"),
+        scene_one_s=span(started, acked),
+        greeting_s=span(started, find("lead.greeting")),
+        map_s=seconds(field(mapped, "ms")),
+        map_source=field(mapped, "source"),
+        probe_questions=None if questions is None else int(questions),
+        probe_stop=field(stopped, "reason"),
+        start_s=span(started, begun),
+        commit_wait_s=span(begun, find("commit.adopted", begun)),
     )
+
+
+def probe_check(lines: Iterable[str]) -> list[str]:
+    events = _events(lines)
+    names = [event.name for event in events]
+
+    def first(*wanted: str) -> int | None:
+        return next((i for i, name in enumerate(names) if name in wanted), None)
+
+    faults = []
+    mapped = first("map.result")
+    cached = _find(events, "map.result", source="cache") is not None
+    sound, call = first("tts.first_audio"), first("tool.call", "strict.call")
+    if not cached and (sound is None or (call is not None and call < sound)):
+        faults.append("the hold line waited on a model call")
+    greeting = first("lead.greeting")
+    if greeting is not None and (mapped is None or mapped > greeting):
+        faults.append("the greeting came before the map")
+    if cached and "lead.hold" in names:
+        faults.append("the hold line played on a cached map")
+    oriented = first("lead.orientation")
+    if oriented is not None and (mapped is None or oriented < mapped):
+        faults.append("the voice filled the map wait")
+    asked = [
+        int(event.fields["questions" if event.name == "probe.stopped" else "n"])
+        for event in events
+        if event.name in ("probe.stopped", "probe.asked")
+    ]
+    if max(asked, default=0) > PROBE_CAP_QUESTIONS:
+        faults.append(
+            f"the probe asked {max(asked)} questions, past the cap of {PROBE_CAP_QUESTIONS}"
+        )
+    if "probe.stopped" not in names:
+        faults.append("the probe never stopped")
+    scene = _find(events, "lesson.ack", cue_id="1")
+    before = events[: len(events) if scene is None else scene]
+    waited = any(e.name == "lead.wait" and e.fields.get("kind") != "map" for e in before)
+    if waited and not any(e.name == "lead.orientation" for e in before):
+        faults.append("a wait went uncovered")
+    if _find(events, "lesson.ack", cue_id="1", outcome="fired") is None:
+        faults.append("scene one never played")
+    return faults
+
+
+def read_answers(path: Path | None) -> list[str]:
+    if path is None:
+        return []
+    return [line.strip() for line in path.read_text().splitlines() if line.strip()]
+
+
+def reply_line(answers: list[str], typed: int, caption: str, wait: str | None) -> str | None:
+    if wait == "map":
+        return None
+    if typed < len(answers):
+        return answers[typed]
+    return "I'm not sure, tell me." if caption.strip().endswith("?") else "go on"
 
 
 class Cdp:
@@ -243,6 +329,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seconds", type=float, default=600)
     parser.add_argument("--turns", type=int, default=0)
+    parser.add_argument("--answers", type=Path)
     parser.add_argument("--expect-ack", action="store_true")
     parser.add_argument("--window", type=window_size, default=(1440, 900))
     parser.add_argument("--scale", type=float, default=1.0)
@@ -346,6 +433,7 @@ async def devtools_port(profile: Path, chrome: asyncio.subprocess.Process) -> in
 
 async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
     out: Path = args.out
+    answers = read_answers(args.answers)
     await cdp.call("Page.enable")
     await cdp.call("Runtime.enable")
     await cdp.call("Log.enable")
@@ -407,13 +495,14 @@ async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
         if live != last_live:
             quiet_since = time.monotonic() if live == "listening" else None
             last_live = live
+        wait = (snap["layout"] or {}).get("loading")
         if (
             spoke
             and quiet_since is not None
             and time.monotonic() - quiet_since > QUIET_S
             and turns < args.turns
+            and (line := reply_line(answers, turns, caption, wait)) is not None
         ):
-            line = "I'm not sure, tell me." if caption.strip().endswith("?") else "go on"
             typed = (
                 "(() => { const s = document.getElementById('say');"
                 f" s.value = {json.dumps(line)};"
@@ -514,6 +603,7 @@ async def main() -> int:
         shutil.rmtree(profile, ignore_errors=True)
         lines = log.read_text(errors="replace").splitlines()
         (out / "timeline.json").write_text(json.dumps(timeline(lines)._asdict(), indent=2) + "\n")
+        (out / "probe_check.json").write_text(json.dumps(probe_check(lines), indent=2) + "\n")
 
 
 if __name__ == "__main__":

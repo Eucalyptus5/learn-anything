@@ -87,7 +87,6 @@ LV1_R1 = [
     "2026-10-16 " + line
     for line in [
         "14:39:55,988 INFO tutor.app session.started name=session-1 live=1",
-        "14:41:37,263 INFO tutor.session planner.result stage=connect ms=101167 valid=True",
         "14:41:37,263 INFO tutor.session lesson.planned scenes=8",
         "14:41:37,266 INFO tutor.script script.started scene_id=ratio-reuse attempt=1",
         "14:41:37,270 INFO tutor.session scene.build scene_id=ratio-reuse attempt=1",
@@ -106,7 +105,6 @@ LV1_R1 = [
 
 LV1_R3 = [
     "2026-10-16 14:55:51,407 INFO tutor.app session.started name=session-1 live=1",
-    "2026-10-16 14:59:00,715 INFO tutor.session planner.result stage=connect ms=189199 valid=True",
     "2026-10-16 14:59:00,715 INFO tutor.session lesson.planned scenes=9",
     "2026-10-16 14:59:00,718 INFO tutor.script script.started scene_id=find-lowest-loss attempt=1",
     "2026-10-16 14:59:00,727 INFO tutor.session scene.build scene_id=find-lowest-loss attempt=1",
@@ -124,15 +122,25 @@ LV1_R3 = [
     "2026-10-16 15:00:01,106 INFO tutor.session lesson.ack cue_id=1 outcome=fired reason=None",
 ]
 
+NO_LEAD = {
+    "greeting_s": None,
+    "map_s": None,
+    "map_source": None,
+    "probe_questions": None,
+    "probe_stop": None,
+    "start_s": None,
+    "commit_wait_s": None,
+}
+
 R1_TIMELINE = {
-    "planner_s": 101.2,
     "script_one_s": 22.2,
     "build_one_s": 34.6,
     "held_s": 12.4,
     "held_outcome": "built",
     "first_sound_s": 139.4,
-    "after_plan_s": 38.2,
     "cue_one_acked": None,
+    "scene_one_s": None,
+    **NO_LEAD,
 }
 
 
@@ -155,14 +163,14 @@ def test_a_later_scenes_lines_do_not_count_as_scene_one() -> None:
 
 def test_an_acked_cue_one_and_a_missing_hold() -> None:
     assert live_session.timeline(LV1_R3) == live_session.Timeline(
-        planner_s=189.2,
         script_one_s=58.2,
         build_one_s=37.2,
         held_s=None,
         held_outcome=None,
         first_sound_s=249.7,
-        after_plan_s=60.4,
         cue_one_acked="fired",
+        scene_one_s=249.7,
+        **NO_LEAD,
     )
 
 
@@ -171,20 +179,187 @@ def test_lv1_logs_give_f9() -> None:
     if not lv1.is_dir():
         pytest.skip("the lv1 session logs are not on this machine")
     expected = {
-        "r1": (101.2, 139.4, 12.4, 22.2, 34.6),
-        "r2": (143.9, 167.2, None, 21.2, 19.8),
-        "r3": (189.2, 249.7, None, 58.2, 37.2),
+        "r1": (139.4, 12.4, 22.2, 34.6),
+        "r2": (167.2, None, 21.2, 19.8),
+        "r3": (249.7, None, 58.2, 37.2),
     }
     for run, values in expected.items():
         with (lv1 / run / "server.log").open(errors="replace") as log:
             got = live_session.timeline(log)
         assert (
-            got.planner_s,
             got.first_sound_s,
             got.held_s,
             got.script_one_s,
             got.build_one_s,
         ) == values, run
+
+
+def _log(rows: list[str]) -> list[str]:
+    return [f"2026-10-24 {row}" for row in rows]
+
+
+LEAD = _log(
+    [
+        "10:00:00,000 INFO tutor.app session.started name=session-1 live=1",
+        "10:00:00,010 INFO tutor.session lead.hold",
+        "10:00:00,020 INFO tutor.session lead.wait kind=map",
+        "10:00:02,100 INFO tutor.speech tts.first_audio words=9 ms=2050",
+        (
+            "10:01:34,900 INFO tutor.reasoning strict.call name=map_core ms=94800 finish=stop"
+            " prompt_tokens=900 completion_tokens=4000"
+        ),
+        "10:01:35,000 INFO tutor.session map.result source=fresh ms=95000 attempts=1",
+        "10:01:35,400 INFO tutor.session lead.greeting",
+        "10:01:36,000 INFO tutor.speech tts.first_audio words=20 ms=600",
+        "10:01:40,000 INFO tutor.session probe.asked idea=clip kind=recall n=1",
+        "10:02:20,000 INFO tutor.session probe.asked idea=ratio kind=apply n=2",
+        "10:03:00,000 INFO tutor.session probe.asked idea=trust kind=recall n=3",
+        "10:03:40,000 INFO tutor.session probe.asked idea=bias kind=apply n=4",
+        "10:04:20,000 INFO tutor.session probe.asked idea=clip kind=explain n=5",
+        "10:05:00,000 INFO tutor.session probe.stopped reason=rule questions=5 s=200",
+        "10:05:00,500 INFO tutor.session probe.start idea=clip",
+        "10:05:00,600 INFO tutor.session lead.wait kind=start",
+        "10:05:01,000 INFO tutor.session commit.started start=clip why=rule",
+        "10:05:10,000 INFO tutor.session lead.orientation outcome=ended",
+        (
+            "10:05:30,400 INFO tutor.reasoning tool.call name=commit ms=29400 finish=tool_calls"
+            " prompt_tokens=2000 completion_tokens=3000"
+        ),
+        "10:05:30,450 INFO tutor.session commit.result start=clip ms=29450 attempts=1",
+        "10:05:30,500 INFO tutor.session commit.adopted start=clip route_minutes=12.0",
+        "10:05:30,500 INFO tutor.session lesson.planned scenes=1",
+        "10:05:30,510 INFO tutor.script script.started scene_id=clip-one attempt=1",
+        "10:05:30,520 INFO tutor.session scene.build scene_id=clip-one attempt=1",
+        "10:05:38,510 INFO tutor.script script.written scene_id=clip-one attempt=1 ms=8000 chunks=3",
+        "10:05:50,520 INFO tutor.session scene.built scene_id=clip-one steps=3",
+        (
+            "10:05:50,600 INFO tutor.session speech.held turn_id=turn-7 scene_id=clip-one"
+            " ms=12000 outcome=built"
+        ),
+        "10:05:51,000 INFO tutor.session lesson.ack cue_id=1 outcome=fired reason=None",
+    ]
+)
+
+
+def _at(lines: list[str], text: str) -> int:
+    return next(i for i, line in enumerate(lines) if text in line)
+
+
+def _without(lines: list[str], text: str) -> list[str]:
+    i = _at(lines, text)
+    return [*lines[:i], *lines[i + 1 :]]
+
+
+def _before(lines: list[str], text: str, row: str) -> list[str]:
+    i = _at(lines, text)
+    return [*lines[:i], *_log([row]), *lines[i:]]
+
+
+def _swap(lines: list[str], text: str, row: str) -> list[str]:
+    i = _at(lines, text)
+    return [*lines[:i], *_log([row]), *lines[i + 1 :]]
+
+
+def test_the_timeline_of_a_lead_session() -> None:
+    assert live_session.timeline(LEAD) == live_session.Timeline(
+        script_one_s=8.0,
+        build_one_s=20.0,
+        held_s=12.0,
+        held_outcome="built",
+        first_sound_s=2.1,
+        cue_one_acked="fired",
+        scene_one_s=351.0,
+        greeting_s=95.4,
+        map_s=95.0,
+        map_source="fresh",
+        probe_questions=5,
+        probe_stop="rule",
+        start_s=300.5,
+        commit_wait_s=30.0,
+    )
+
+
+def test_probe_check_passes_a_good_log() -> None:
+    assert live_session.probe_check(LEAD) == []
+
+
+def test_probe_check_faults() -> None:
+    early_call = (
+        "10:00:01,000 INFO tutor.reasoning tool.call name=probe ms=900 finish=stop"
+        " prompt_tokens=1 completion_tokens=1"
+    )
+    greeting = "10:01:35,400 INFO tutor.session lead.greeting"
+    cached = "10:00:00,040 INFO tutor.session map.result source=cache ms=40"
+    cut = "10:01:00,000 INFO tutor.session lead.orientation outcome=cut"
+    six = "10:05:00,000 INFO tutor.session probe.stopped reason=cap questions=6 s=200"
+    edits = {
+        "the hold line waited on a model call": _before(LEAD, "tts.first_audio", early_call),
+        "the greeting came before the map": _before(
+            _without(LEAD, "lead.greeting"), "map.result", greeting
+        ),
+        "the hold line played on a cached map": _swap(LEAD, "map.result", cached),
+        "the voice filled the map wait": _before(LEAD, "map.result", cut),
+        "the probe asked 6 questions, past the cap of 5": _swap(LEAD, "probe.stopped", six),
+        "the probe never stopped": _without(LEAD, "probe.stopped"),
+        "a wait went uncovered": _without(LEAD, "lead.orientation"),
+        "scene one never played": _without(LEAD, "lesson.ack"),
+    }
+    for fault, lines in edits.items():
+        assert live_session.probe_check(lines) == [fault], fault
+    asked_six = _before(
+        LEAD, "probe.stopped", "10:04:50,000 INFO tutor.session probe.asked idea=ratio kind=x n=6"
+    )
+    assert live_session.probe_check(asked_six) == ["the probe asked 6 questions, past the cap of 5"]
+    map_wait_only = _without(_without(LEAD, "lead.orientation"), "lead.wait kind=start")
+    assert live_session.probe_check(map_wait_only) == []
+    late_wait = _before(
+        _without(LEAD, "lead.orientation"),
+        "lesson.ack",
+        "10:05:50,900 INFO tutor.session lead.wait kind=picture",
+    )
+    assert "a wait went uncovered" in live_session.probe_check(late_wait)
+    assert live_session.probe_check([]) == [
+        "the hold line waited on a model call",
+        "the probe never stopped",
+        "scene one never played",
+    ]
+
+
+def test_a_cached_map_log_parses() -> None:
+    lines = _log(
+        [
+            "10:00:00,000 INFO tutor.app session.started name=session-1 live=1",
+            "10:00:00,040 INFO tutor.session map.result source=cache ms=40",
+            "10:00:00,050 INFO tutor.session lead.greeting",
+            "10:00:01,500 INFO tutor.speech tts.first_audio words=20 ms=1400",
+        ]
+    ) + _without(LEAD[_at(LEAD, "probe.asked") :], "lead.orientation")
+    got = live_session.timeline(lines)
+    assert got.map_source == "cache"
+    assert got.map_s == 0.0
+    assert got.first_sound_s == 1.5
+    assert got.greeting_s == 0.1
+    assert live_session.probe_check(lines) == ["a wait went uncovered"]
+    assert live_session.probe_check(_without(lines, "lead.wait kind=start")) == []
+
+
+def test_answers_are_typed_in_order(tmp_path: Path) -> None:
+    answers = ["a", "b"]
+    line = live_session.reply_line
+    assert line(answers, 0, "What is a ratio?", None) == "a"
+    assert line(answers, 1, "", "start") == "b"
+    assert line(answers, 2, "That is the ratio.", None) == "go on"
+    assert line(answers, 2, "What do you think?", "picture") == "I'm not sure, tell me."
+    assert line(answers, 0, "Hold on while I map it.", "map") is None
+    assert line([], 0, "What is it?  ", None) == "I'm not sure, tell me."
+    parser = live_session.build_parser()
+    session = ["--subject", "s", "--starting", "t", "--out", "o"]
+    assert parser.parse_args([*session, "--answers", "a.txt"]).answers == Path("a.txt")
+    assert parser.parse_args(session).answers is None
+    path = tmp_path / "answers.txt"
+    path.write_text("first\n\n  \nsecond\n")
+    assert live_session.read_answers(path) == ["first", "second"]
+    assert live_session.read_answers(None) == []
 
 
 def test_the_snapshot_reads_the_chip_without_the_bar() -> None:
