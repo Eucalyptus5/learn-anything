@@ -21,6 +21,7 @@ from tutor.planner import (
     TEACH_MISSING,
     Commit,
     SceneUpdate,
+    ask_fault,
     key_step,
     mode_for,
     named_paths,
@@ -36,7 +37,7 @@ from tutor.probe import ProbeReport, ProbeResult
 from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.record import IdeaRecord, LearnerRecord
 from tutor.scorer import Background
-from tutor.subject_map import main_chain, map_view
+from tutor.subject_map import MapQuestion, main_chain, map_view
 
 PIECES_RULE = (
     "The builder draws only the pieces listed under Pieces at the end, and nothing else. A show "
@@ -200,6 +201,49 @@ def test_kind_and_ask_go_together() -> None:
 
     assert checked(kindless) == ERROR + "step 2 asks without a kind"
     assert checked(askless) == ERROR + "step 4 has a kind but no ask"
+
+
+def test_an_ask_needs_expects() -> None:
+    bare = GOOD.model_copy(deep=True)
+    bare.steps[1].expects = []
+
+    assert checked(bare) == ERROR + "step 2 asks without expects"
+
+
+def test_expects_only_on_asks() -> None:
+    watched = GOOD.model_copy(deep=True)
+    watched.steps[0].expects = ["e"]
+
+    assert checked(watched) == ERROR + "step 1 has expects but no ask"
+
+
+def test_ask_fault_checks_one_scene() -> None:
+    kindless = GOOD.model_copy(deep=True)
+    kindless.steps[1].kind = None
+    bare = GOOD.model_copy(deep=True)
+    bare.steps[1].expects = []
+
+    assert ask_fault(GOOD) is None
+    assert ask_fault(kindless) == ERROR + "step 2 asks without a kind"
+    assert ask_fault(bare) == ERROR + "step 2 asks without expects"
+
+
+def test_the_longest_ask_builds_its_question() -> None:
+    longest = GOOD.model_copy(deep=True)
+    step = longest.steps[1]
+    step.ask = "a" * 300
+    step.kind = "check"
+    step.expects = ["e" * 200] * 3
+
+    assert ask_fault(Scene.model_validate(longest.model_dump())) is None
+    assert MapQuestion(text=step.ask, expects=step.expects).expects == step.expects
+
+
+def test_expects_are_checked_for_positions() -> None:
+    placed = GOOD.model_copy(deep=True)
+    placed.steps[1].expects = ["it sits in tutor/session.py:12"]
+
+    assert checked(placed) == POSITION_REFUSED
 
 
 def test_a_check_targets_what_is_taught() -> None:

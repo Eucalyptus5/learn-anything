@@ -45,6 +45,7 @@ def _named_paths(plan: LessonPlan) -> int:
     for scene in plan.scenes:
         texts += [scene.title, scene.show]
         texts += [text for step in scene.steps for text in (step.teach, step.show, step.ask)]
+        texts += [text for step in scene.steps for text in step.expects]
     return named_paths(texts)
 
 
@@ -130,6 +131,19 @@ def route_fault(
     return None
 
 
+def ask_fault(scene: Scene) -> str | None:
+    for n, step in enumerate(scene.steps, start=1):
+        if step.ask and step.kind is None:
+            return f"{_ERROR}step {n} asks without a kind"
+        if not step.ask and step.kind is not None:
+            return f"{_ERROR}step {n} has a kind but no ask"
+        if step.ask and not step.expects:
+            return f"{_ERROR}step {n} asks without expects"
+        if not step.ask and step.expects:
+            return f"{_ERROR}step {n} has expects but no ask"
+    return None
+
+
 def scene_fault(
     scene: Scene,
     view: "MapView",
@@ -148,11 +162,9 @@ def scene_fault(
         return NAMES_REFUSED + ", ".join(unknown)
     idea = scene.id
     asks = [(n, step) for n, step in enumerate(scene.steps, start=1) if step.ask]
-    for n, step in enumerate(scene.steps, start=1):
-        if step.ask and step.kind is None:
-            return f"{_ERROR}step {n} asks without a kind"
-        if not step.ask and step.kind is not None:
-            return f"{_ERROR}step {n} has a kind but no ask"
+    fault = ask_fault(scene)
+    if fault is not None:
+        return fault
     if not 2 <= len(asks) <= 3:
         noun = "question" if len(asks) == 1 else "questions"
         return f"{_ERROR}the scene asks {len(asks)} {noun}; it must ask 2 or 3"

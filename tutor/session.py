@@ -8,9 +8,9 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Seque
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, Self
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from tutor.chunker import Scrubber, clause_chunks, split_clauses, spoken_text
 from tutor.input_path import EndOfTurn, InputPath, PartialTranscript, SpeechStarted
@@ -50,6 +50,7 @@ from tutor.opening import (
 from tutor.planner import (
     Commit,
     _brief,
+    ask_fault,
     mode_for,
     named_paths,
     route_fault,
@@ -281,6 +282,14 @@ class TurnLoopConfig(BaseModel):
     map_timeout_s: float = Field(default=300.0, gt=0)
     scorer_max_tokens: int = Field(default=5000, gt=0)
     scorer_timeout_s: float = Field(default=60.0, gt=0)
+
+    @model_validator(mode="after")
+    def _lesson_asks(self) -> Self:
+        for scene in self.lesson.scenes if self.lesson else []:
+            fault = ask_fault(scene)
+            if fault is not None:
+                raise ValueError(f"scene {scene.id}: {fault}")
+        return self
 
 
 class Speculation:

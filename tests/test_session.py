@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 from aiortc.mediastreams import MediaStreamError, MediaStreamTrack
 from openai import APIError
+from pydantic import ValidationError
 
 from tests.fakes import FakeStream as WriterStream
 from tests.fakes import FakeWriter, core, local_peer, numbered_frames, rest, small, strict
@@ -4185,7 +4186,12 @@ LESSON = LessonPlan(
             show="The probability ratio between the new and the old policy",
             steps=[
                 Step(show="The old and the new policy over three actions"),
-                Step(show="Their ratio at one action", ask="What is the ratio where they agree?"),
+                Step(
+                    show="Their ratio at one action",
+                    ask="What is the ratio where they agree?",
+                    kind="check",
+                    expects=["e"],
+                ),
                 Step(show="The ratio across all three actions"),
             ],
         ),
@@ -5482,7 +5488,24 @@ def taught(plan: LessonPlan) -> LessonPlan:
 
 
 def lesson_cfg(plan: LessonPlan = LESSON) -> TurnLoopConfig:
-    return concept_cfg().model_copy(update={"planned": True, "lesson": taught(plan)})
+    return TurnLoopConfig(**{**dict(concept_cfg()), "planned": True, "lesson": taught(plan)})
+
+
+def test_a_fixed_lesson_is_checked_like_a_scene() -> None:
+    bare = LESSON.model_copy(deep=True)
+    bare.scenes[0].steps[1].expects = []
+    kindless = LESSON.model_copy(deep=True)
+    kindless.scenes[0].steps[1].kind = None
+
+    for plan, sentence in [
+        (bare, "step 2 asks without expects"),
+        (kindless, "step 2 asks without a kind"),
+    ]:
+        with pytest.raises(ValidationError) as caught:
+            lesson_cfg(plan)
+        (error,) = caught.value.errors()
+        assert str(error["ctx"]["error"]) == "scene ratio: planner: error: " + sentence
+    assert lesson_cfg().lesson == taught(LESSON)
 
 
 def opened() -> asyncio.Event:
@@ -7660,7 +7683,7 @@ def ask_on(
 ) -> tuple[LessonPlan, dict[str, list[ScriptChunk]]]:
     body = LESSON.model_dump()
     (scene,) = [each for each in body["scenes"] if each["id"] == scene_id]
-    scene["steps"][step - 1]["ask"] = ask
+    scene["steps"][step - 1] |= {"ask": ask, "kind": "check", "expects": ["e"]}
     chunk = ScriptChunk(step=step, question=True, text=question)
     return LessonPlan.model_validate(body), {**SCRIPTS, scene_id: [*SCRIPTS[scene_id], chunk]}
 
