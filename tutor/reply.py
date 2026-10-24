@@ -34,6 +34,8 @@ THINK_LINE = "Take a few seconds."
 RECENT = 6
 REASKS = 2
 
+Move = Literal["open", "answered", "go_on", "hold"]
+
 LIVE_PROMPT = f"""
 You are the live voice of a spoken lesson, taught aloud to one learner beside a picture. The
 learner has just spoken. You label what they said, and for some labels you write the tutor's
@@ -94,6 +96,10 @@ class Missing(NamedTuple):
     n: int
 
 
+class End(NamedTuple):
+    n: int
+
+
 def read_label(text: str, ended: bool) -> tuple[Literal["label", "none", "wait"], str | None, int]:
     found = RELAXED.match(text)
     if found is not None and (
@@ -144,59 +150,58 @@ def _cue(n: int, step: int, opened: bool) -> Marker:
     return Marker("scene", n) if opened and step == 1 else Marker("step", step)
 
 
+def _question(scene: Scene, script: list[ScriptChunk], step: int) -> Piece:
+    text = _pick(script, step, True)
+    if scene.steps[step - 1].kind == "explain_back":
+        text = f"{text} {THINK_LINE}"
+    return Piece(None, text, Question(scene.id, step))
+
+
 def _play_from(
     scene: Scene, n: int, script: list[ScriptChunk], first: int, answered: bool, opened: bool
-) -> list[Piece]:
+) -> tuple[list[Piece], End | None]:
     pieces: list[Piece] = []
     for step in range(first, len(scene.steps) + 1):
         if scene.steps[step - 1].ask and not (answered and step == first):
-            question = Question(scene.id, step)
-            return [*pieces, Piece(None, _pick(script, step, True), question)]
+            return [*pieces, _question(scene, script, step)], None
         pieces.append(Piece(_cue(n, step, opened), _pick(script, step, False), None))
-    return pieces
+    return pieces, End(n)
 
 
 def _open(
-    plan: LessonPlan, scripts: Mapping[str, list[ScriptChunk]], n: int, asked: bool = False
-) -> tuple[list[Piece], Missing | None]:
+    plan: LessonPlan, scripts: Mapping[str, list[ScriptChunk]], n: int, asked: bool, more: bool
+) -> tuple[list[Piece], Missing | End | None]:
+    if n > len(plan.scenes):
+        return [], Missing(n) if more else None
     scene = plan.scenes[n - 1]
     script = scripts.get(scene.id)
     if script is None:
         return [], Missing(n)
-    return _play_from(scene, n, script, 1, asked, True), None
+    return _play_from(scene, n, script, 1, asked, True)
 
 
 def direct(
     plan: LessonPlan,
     scripts: Mapping[str, list[ScriptChunk]],
-    move: str,
+    move: Move,
     at: Cursor,
     pending: int | None,
     more: bool = False,
-) -> tuple[list[Piece], Missing | None]:
-    n, step = at.scene, at.step
-    past = Missing(len(plan.scenes) + 1) if more else None
-    if move == "open" or (n == 0 and pending is None):
-        return _open(plan, scripts, 1, move == "open" and pending == 1)
-    if move not in (*ANSWERS, "go_on", "tell_me"):
+) -> tuple[list[Piece], Missing | End | None]:
+    if move == "hold":
         return [], None
+    n, step = at.scene, at.step
     # with nothing open, or at a scene's end, a pending question is the next scene's step 1
-    opened = n == 0 or step >= len(plan.scenes[n - 1].steps)
-    if opened and pending is None:
-        return ([], past) if n == len(plan.scenes) else _open(plan, scripts, n + 1)
-    if opened:
+    ended = n == 0 or step >= len(plan.scenes[n - 1].steps)
+    if move == "open" or (ended and move == "answered" and pending is not None):
+        return _open(plan, scripts, n + 1, pending == 1, more)
+    if ended and pending is None:
+        return [], End(n)
+    if ended:
         n, step = n + 1, 0
     scene = plan.scenes[n - 1]
     script = scripts.get(scene.id)
     if script is None:
         return [], Missing(n)
-    if move == "tell_me":
-        told = range(step + 1, len(scene.steps) + 1)
-        return [Piece(_cue(n, k, opened), _pick(script, k, False), None) for k in told], None
-    pieces = _play_from(scene, n, script, step + 1, move in ANSWERS and pending is not None, opened)
-    if pieces[-1].question is not None:
-        return pieces, None
-    if n == len(plan.scenes):
-        return pieces, past
-    following, missing = _open(plan, scripts, n + 1)
-    return [*pieces, *following], missing
+    answered = move == "answered" and pending is not None
+    return _play_from(scene, n, script, step + 1, answered, ended)

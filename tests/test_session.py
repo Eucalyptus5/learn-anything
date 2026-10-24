@@ -72,7 +72,7 @@ from tutor.opening import (
 from tutor.planner import ROUTE_TOOL, SCENE_TOOL, route_fault
 from tutor.prompt import SEARCH_CODE_TOOL, Message, TurnPrompt
 from tutor.reasoning import ToolFailure, TurnChunk
-from tutor.reply import LIVE_PROMPT
+from tutor.reply import LIVE_PROMPT, THINK_LINE
 from tutor.scorer import BACKGROUND_TOOL, SCORE_TOOL, Background
 from tutor.script import SCRIPT_TOOL
 from tutor.session import (
@@ -7760,19 +7760,14 @@ async def test_a_wrong_answer_reaction_comes_before_the_answer_step() -> None:
     assert cued(log[mark:], speaker)[0] == (step_cue(2), said("ratio", 2)[0])
 
 
-async def test_tell_me_speaks_its_bridge_and_the_rest_of_the_scene() -> None:
+async def test_a_turn_crosses_a_scene_end() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
-    page = FakePage(log)
-    reasoning = FakeReasoning(
-        log,
-        [],
-        speaker.received,
-        turns=[spoken_chunks(["tell_me"])],
-    )
+    page = FakePage(log, fires=True)
+    reasoning = FakeReasoning(log, [], speaker.received, turns=[spoken_chunks(["answered_right"])])
     first = asyncio.Event()
     stop = asyncio.Event()
-    source = ScriptedSource([first, EndOfTurn(text="just tell me"), stop])
+    source = ScriptedSource([first, EndOfTurn(text="one"), stop])
     loop = split_loop(log, source, speaker, reasoning, page)
 
     running = asyncio.create_task(loop.run())
@@ -7783,11 +7778,65 @@ async def test_tell_me_speaks_its_bridge_and_the_rest_of_the_scene() -> None:
     await asyncio.wait_for(running, HANG_GUARD_S)
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    assert speaker.utterances[1] == ["Sure, here it is.", *said("ratio", 2), *said("ratio", 3)]
+    answered = [*said("ratio", 2), *said("ratio", 3)]
+    assert speaker.utterances[1] == ["Yes, that's right.", *answered, *CLIP_OPENED]
     assert cued(log[mark:], speaker) == [
         (step_cue(2), said("ratio", 2)[0]),
         (step_cue(3), said("ratio", 3)[0]),
+        (scene_cue(2, "clip"), said("clip", 1)[0]),
+        (step_cue(2), said("clip", 2)[0]),
+        (step_cue(3), said("clip", 3)[0]),
     ]
+
+
+async def test_tell_me_answers_for_now() -> None:
+    plan, scripts = ask_on(
+        "ratio", 3, "How many actions rise above one?", "How many of the three rise above one?"
+    )
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    reasoning = FakeReasoning(log, [], speaker.received, turns=[spoken_chunks(["tell_me"])])
+    first = asyncio.Event()
+    stop = asyncio.Event()
+    source = ScriptedSource([first, EndOfTurn(text="just tell me"), stop])
+    loop = split_loop(log, source, speaker, reasoning, page, scripts=scripts, cfg=lesson_cfg(plan))
+
+    running = asyncio.create_task(loop.run())
+    await opening_done(page)
+    mark = len(log)
+    await turn_after(source, first, "turn-2")
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    asked = said("ratio", 3, True, scripts)
+    assert speaker.utterances[1] == ["Sure, here it is.", *said("ratio", 2), *asked]
+    assert cued(log[mark:], speaker) == [(step_cue(2), said("ratio", 2)[0])]
+
+
+async def test_unclear_holds() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    reaction = spoken_chunks(["unclear\nDid you say the ratio is one?"])
+    reasoning = FakeReasoning(log, [], speaker.received, turns=[reaction])
+    first = asyncio.Event()
+    stop = asyncio.Event()
+    source = ScriptedSource([first, EndOfTurn(text="won"), stop])
+    loop = split_loop(log, source, speaker, reasoning, page)
+
+    running = asyncio.create_task(loop.run())
+    await opening_done(page)
+    mark = len(log)
+    await turn_after(source, first, "turn-2")
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert speaker.utterances[1] == ["Did you say the ratio is one?"]
+    assert sent(log[mark:], "lesson.cue") == []
+    assert loop._lesson.pending() == 2
 
 
 async def test_three_go_ons_at_a_question_move_the_lesson_on(
@@ -7803,7 +7852,10 @@ async def test_three_go_ons_at_a_question_move_the_lesson_on(
     source = ScriptedSource(
         [item for gate in gates for item in (gate, EndOfTurn(text="go on"))] + [stop]
     )
-    loop = split_loop(log, source, speaker, reasoning, page)
+    plan, scripts = ask_on(
+        "ratio", 3, "How many actions rise above one?", "How many of the three rise above one?"
+    )
+    loop = split_loop(log, source, speaker, reasoning, page, scripts=scripts, cfg=lesson_cfg(plan))
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         running = asyncio.create_task(loop.run())
@@ -7817,12 +7869,9 @@ async def test_three_go_ons_at_a_question_move_the_lesson_on(
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
     asked = said("ratio", 2, True)
-    told = ["Sure, here it is.", *said("ratio", 2), *said("ratio", 3)]
+    told = ["Sure, here it is.", *said("ratio", 2), *said("ratio", 3, True, scripts)]
     assert speaker.utterances[1:] == [asked, asked, told]
-    assert cued(log[marks[2] :], speaker) == [
-        (step_cue(2), said("ratio", 2)[0]),
-        (step_cue(3), said("ratio", 3)[0]),
-    ]
+    assert cued(log[marks[2] :], speaker) == [(step_cue(2), said("ratio", 2)[0])]
     reveals = [m for m in session_messages(caplog) if m.startswith("reply.reveal_after_reasks")]
     assert reveals == ["reply.reveal_after_reasks turn_id=turn-4 scene_id=ratio n=2"]
 
@@ -11316,7 +11365,7 @@ async def test_scene_one_opens_without_re_asking(lead: MakeLead, tmp_path: Path)
     assert cued(s.log, s.speaker)[0] == (scene_cue(1, "clip"), teach_text("clip", 1))
     opening = s.speaker.utterances[-1]
     assert opening[0] == teach_text("clip", 1)
-    assert opening[-1] == ask_text("clip", 5)
+    assert opening[-2:] == [ask_text("clip", 5), THINK_LINE]
     assert not [text for text in s.said() if ask_text("clip", 1) in text]
     assert s.loop._phase == "teaching"
 

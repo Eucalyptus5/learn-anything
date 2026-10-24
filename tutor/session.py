@@ -76,6 +76,9 @@ from tutor.reply import (
     REASKS,
     RELAXED,
     STRIP,
+    End,
+    Missing,
+    Move,
     Question,
     bridge_for,
     direct,
@@ -1564,23 +1567,33 @@ class TurnLoop:
         try:
             at, asking = self._lesson.position(), self._lesson.asking()
             pending = None if asking is None else asking[1]
-            move, said = "open", False
+            label, said = "open", False
             if user_text not in LEADS:
-                move, said = await self._live(turn_id, user_text, at, asking, queue)
-            if move == "disputes":
+                label, said = await self._live(turn_id, user_text, at, asking, queue)
+            if label == "disputes":
                 self._dispute(user_text, self._in_play())
-            if move == "tell_me" or (move in ANSWERS and pending is not None):
+            if label == "tell_me" or (label in ANSWERS and pending is not None):
                 self._lesson.answered()
                 if asking is not None:
                     scene = next(s for s in self._lesson.plan.scenes if s.id == asking[0])
                     if scene.steps[pending - 1].kind == "predict":
                         self._lesson.predicted.add(scene.id)
+            chosen: Move
+            if label == "open" or (at.scene == 0 and pending is None):
+                chosen = "open"
+            elif label in (*ANSWERS, "tell_me"):
+                chosen = "answered" if pending is not None else "go_on"
+            elif label == "go_on":
+                chosen = "go_on"
+            else:
+                chosen = "hold"
+            move = chosen
             queued = 0
             redirected = False
             while True:
                 plan = self._lesson.plan
                 more = self._lesson.next_idea() is not None
-                pieces, missing = direct(plan, self._lesson.scripts, move, at, pending, more)
+                pieces, ended = direct(plan, self._lesson.scripts, move, at, pending, more)
                 stopped: int | None = None
                 for piece in pieces[queued:]:
                     if piece.cue is not None:
@@ -1596,26 +1609,32 @@ class TurnLoop:
                     if piece.question is not None:
                         await queue.put(piece.question)
                 queued = len(pieces)
-                if stopped is None and missing is not None and missing.n > len(plan.scenes):
+                if stopped is None and isinstance(ended, End) and move != "open":
+                    # the next scene's step-1 question has not been spoken in this turn
+                    steps = len(plan.scenes[ended.n - 1].steps) if ended.n else 0
+                    at, move, pending, queued = Cursor(scene=ended.n, step=steps), "open", None, 0
+                    continue
+                if stopped is None and isinstance(ended, Missing) and ended.n > len(plan.scenes):
                     await queue.put(Flush())
-                    later = await self._later_for(missing.n, queue)
-                    if later is not None and not await self._left_behind(turn_id, missing.n):
+                    later = await self._later_for(ended.n, queue)
+                    if later is not None and not await self._left_behind(turn_id, ended.n):
                         continue
-                    stopped = missing.n
-                elif stopped is None and missing is not None:
-                    scene_id = plan.scenes[missing.n - 1].id
+                    stopped = ended.n
+                elif stopped is None and isinstance(ended, Missing):
+                    scene_id = plan.scenes[ended.n - 1].id
                     await queue.put(Flush())
                     logger.info("script.waiting turn_id=%s scene_id=%s", turn_id, scene_id)
-                    script = await self._script_for(missing.n, queue)
-                    if script is not None and not await self._left_behind(turn_id, missing.n):
+                    script = await self._script_for(ended.n, queue)
+                    if script is not None and not await self._left_behind(turn_id, ended.n):
                         continue
-                    stopped = missing.n
+                    stopped = ended.n
                 if stopped is None or redirected or not self._behind(stopped):
                     break
                 # A sync the page still owes would move the position this re-direct starts from.
                 await self._settled.wait()
                 redirected = True
                 at, pending, queued = self._lesson.position(), self._lesson.pending(), 0
+                move = chosen
                 self._barriers[turn_id] = self._barrier
                 logger.info(
                     "speech.redirected turn_id=%s scene=%d step=%d", turn_id, at.scene, at.step

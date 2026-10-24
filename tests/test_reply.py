@@ -2,7 +2,7 @@ import hashlib
 
 import pytest
 
-from tests.test_lesson import ASKS_FIRST, DIRECTED
+from tests.test_lesson import ASKS_FIRST, DIRECTED, shaped
 from tests.test_session import LESSON, SCRIPTS
 from tutor.lesson import (
     GO_ON_TEXT,
@@ -15,10 +15,12 @@ from tutor.lesson import (
 )
 from tutor.prompt import Message
 from tutor.reply import (
-    ANSWERS,
     LIVE_PROMPT,
     STRIP,
+    THINK_LINE,
+    End,
     Missing,
+    Move,
     Piece,
     Question,
     bridge_for,
@@ -154,18 +156,17 @@ def test_the_director_opens_scene_one_to_its_first_question() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("move", "pending"), [("go_on", 2), ("go_on", None), ("answered_right", None)]
-)
-def test_go_on_before_an_asked_step_puts_its_question_again(move: str, pending: int | None) -> None:
+@pytest.mark.parametrize(("move", "pending"), [("go_on", 2), ("go_on", None), ("answered", None)])
+def test_go_on_before_an_asked_step_puts_its_question_again(
+    move: Move, pending: int | None
+) -> None:
     played = direct(LESSON, SCRIPTS, move, Cursor(scene=1, step=1), pending)
 
     assert played == ([ASKED_AGAIN], None)
 
 
-@pytest.mark.parametrize("move", ["side_question", "other"])
-def test_a_reaction_label_plays_no_piece(move: str) -> None:
-    assert direct(LESSON, SCRIPTS, move, Cursor(scene=1, step=1), 2) == ([], None)
+def test_hold_plays_no_piece() -> None:
+    assert direct(LESSON, SCRIPTS, "hold", Cursor(scene=1, step=1), 2) == ([], None)
 
 
 def test_a_missing_script_is_named() -> None:
@@ -192,15 +193,6 @@ def test_new_labels_are_read() -> None:
     assert all(line in LIVE_PROMPT.splitlines() for line in NEW_LABEL_LINES)
 
 
-def test_new_labels_while_teaching() -> None:
-    for at, pending in ((Cursor(scene=1, step=1), 2), (Cursor(), None)):
-        wrong = direct(LESSON, SCRIPTS, "answered_wrong", at, pending)
-        assert wrong[0]
-        assert direct(LESSON, SCRIPTS, "not_yet", at, pending) == wrong
-    for move in ("unclear", "disputes"):
-        assert direct(LESSON, SCRIPTS, move, Cursor(scene=1, step=1), 2) == ([], None)
-
-
 def scripted(plan: LessonPlan) -> dict[str, list[ScriptChunk]]:
     return {
         each.id: [
@@ -216,6 +208,9 @@ def scripted(plan: LessonPlan) -> dict[str, list[ScriptChunk]]:
 
 DIRECTED_SCRIPTS = scripted(DIRECTED)
 ASKS_FIRST_SCRIPTS = scripted(ASKS_FIRST)
+TAUGHT = shaped((3, 2), (3, 2), (3, 2, 3))
+TAUGHT.scenes[2].steps[2].kind = "explain_back"
+TAUGHT_SCRIPTS = scripted(TAUGHT)
 
 
 def spelled(
@@ -237,52 +232,122 @@ def spelled(
     return played
 
 
+def taught(scene: int, pieces: str) -> list[Piece]:
+    return spelled(TAUGHT, TAUGHT_SCRIPTS, scene, pieces)
+
+
+EXPLAIN_BACK = Piece(
+    None, f"{chunk('scene-3', 3, True, TAUGHT_SCRIPTS)} {THINK_LINE}", Question("scene-3", 3)
+)
+
+
+def test_answered_plays_to_the_next_question() -> None:
+    played = direct(TAUGHT, TAUGHT_SCRIPTS, "answered", Cursor(scene=3, step=1), 2)
+
+    assert played == ([*taught(3, "step 2"), EXPLAIN_BACK], None)
+
+
+def test_a_scene_end_returns_end() -> None:
+    played = direct(TAUGHT, TAUGHT_SCRIPTS, "answered", Cursor(scene=1, step=1), 2)
+
+    assert played == (taught(1, "step 2, step 3"), End(1))
+
+
+def test_any_move_at_an_end_returns_end() -> None:
+    at = Cursor(scene=1, step=3)
+
+    for move in ("answered", "go_on"):
+        assert direct(TAUGHT, TAUGHT_SCRIPTS, move, at, None) == ([], End(1))
+    assert direct(TAUGHT, TAUGHT_SCRIPTS, "hold", at, None) == ([], None)
+    assert direct(TAUGHT, TAUGHT_SCRIPTS, "go_on", Cursor(), None) == ([], End(0))
+
+
+def test_open_opens_the_next_scene() -> None:
+    assert direct(TAUGHT, TAUGHT_SCRIPTS, "open", Cursor(scene=1, step=3), None) == (
+        taught(1, "scene 2, q(2.2)"),
+        None,
+    )
+    assert direct(TAUGHT, TAUGHT_SCRIPTS, "open", Cursor(), None) == (
+        taught(0, "scene 1, q(1.2)"),
+        None,
+    )
+
+
+def test_open_passes_over_an_asked_step_one() -> None:
+    played = direct(ASKS_FIRST, ASKS_FIRST_SCRIPTS, "open", Cursor(scene=1, step=3), 1)
+
+    assert played == (spelled(ASKS_FIRST, ASKS_FIRST_SCRIPTS, 1, "scene 2, step 2, q(2.3)"), None)
+
+
+def test_open_past_the_last_scene() -> None:
+    at = Cursor(scene=3, step=3)
+
+    assert direct(TAUGHT, TAUGHT_SCRIPTS, "open", at, None) == ([], None)
+    assert direct(TAUGHT, TAUGHT_SCRIPTS, "open", at, None, more=True) == ([], Missing(4))
+
+
+def test_go_on_reasks() -> None:
+    played = direct(TAUGHT, TAUGHT_SCRIPTS, "go_on", Cursor(scene=1, step=1), 2)
+
+    assert played == (taught(1, "q(1.2)"), None)
+
+
+def test_an_explain_back_question_takes_time() -> None:
+    answered = direct(TAUGHT, TAUGHT_SCRIPTS, "answered", Cursor(scene=3, step=1), 2)
+    reasked = direct(TAUGHT, TAUGHT_SCRIPTS, "go_on", Cursor(scene=3, step=2), 3)
+
+    assert answered[0][-1].text.endswith(" Take a few seconds.")
+    assert reasked == ([EXPLAIN_BACK], None)
+    assert direct(TAUGHT, TAUGHT_SCRIPTS, "go_on", Cursor(scene=3, step=1), 2) == (
+        taught(3, "q(3.2)"),
+        None,
+    )
+
+
 @pytest.mark.parametrize(
-    ("move", "at", "pending", "pieces"),
+    ("move", "at", "pending", "pieces", "ended"),
     [
-        *[(move, (1, 2), 3, "step 3, step 4, scene 2, q(2.2)") for move in ANSWERS],
-        ("answered_right", (1, 1), None, "step 2, q(1.3)"),
-        ("go_on", (1, 2), 3, "q(1.3)"),
-        ("answered_right", (2, 1), 2, "step 2, q(2.3)"),
-        ("tell_me", (2, 1), 2, "step 2, step 3"),
-        *[(move, (1, 4), None, "scene 2, q(2.2)") for move in ("tell_me", "go_on")],
-        ("go_on", (2, 3), None, "scene 3, step 2, step 3"),
-        *[(move, (1, 2), 3, "none") for move in ("side_question", "other")],
-        *[
-            (move, (0, 0), None, "scene 1, step 2, q(1.3)")
-            for move in ("go_on", "side_question", "tell_me")
-        ],
+        ("answered", (1, 2), 3, "step 3, step 4", End(1)),
+        ("answered", (1, 1), None, "step 2, q(1.3)", None),
+        ("go_on", (1, 2), 3, "q(1.3)", None),
+        ("answered", (2, 1), 2, "step 2, q(2.3)", None),
+        *[(move, (1, 4), None, "none", End(1)) for move in ("answered", "go_on")],
+        ("open", (1, 4), None, "scene 2, q(2.2)", None),
+        ("go_on", (2, 3), None, "none", End(2)),
+        ("open", (2, 3), None, "scene 3, step 2, step 3", End(3)),
+        ("hold", (1, 2), 3, "none", None),
+        ("go_on", (0, 0), None, "none", End(0)),
+        ("open", (0, 0), None, "scene 1, step 2, q(1.3)", None),
     ],
 )
 def test_the_director_follows_the_prototype(
-    move: str, at: tuple[int, int], pending: int | None, pieces: str
+    move: Move, at: tuple[int, int], pending: int | None, pieces: str, ended: End | None
 ) -> None:
     played = direct(DIRECTED, DIRECTED_SCRIPTS, move, Cursor(scene=at[0], step=at[1]), pending)
 
-    assert played == (spelled(DIRECTED, DIRECTED_SCRIPTS, at[0], pieces), None)
+    assert played == (spelled(DIRECTED, DIRECTED_SCRIPTS, at[0], pieces), ended)
 
 
 @pytest.mark.parametrize(
-    ("move", "at", "pending", "pieces"),
+    ("move", "at", "pending", "pieces", "ended"),
     [
-        ("open", (0, 0), None, "q(1.1)"),
-        ("go_on", (0, 0), 1, "q(1.1)"),
-        *[(move, (0, 0), 1, "scene 1, step 2, step 3, q(2.1)") for move in ANSWERS],
-        ("tell_me", (0, 0), 1, "scene 1, step 2, step 3"),
-        *[(move, (0, 0), 1, "none") for move in ("side_question", "other")],
-        *[(move, (1, 3), None, "q(2.1)") for move in ("go_on", "tell_me", "answered_right")],
-        ("go_on", (1, 3), 1, "q(2.1)"),
-        ("answered_right", (1, 3), 1, "scene 2, step 2, q(2.3)"),
-        ("tell_me", (1, 3), 1, "scene 2, step 2, step 3"),
-        *[(move, (1, 3), 1, "none") for move in ("side_question", "other")],
+        ("open", (0, 0), None, "q(1.1)", None),
+        ("go_on", (0, 0), 1, "q(1.1)", None),
+        ("answered", (0, 0), 1, "scene 1, step 2, step 3", End(1)),
+        ("hold", (0, 0), 1, "none", None),
+        *[(move, (1, 3), None, "none", End(1)) for move in ("go_on", "answered")],
+        ("open", (1, 3), None, "q(2.1)", None),
+        ("go_on", (1, 3), 1, "q(2.1)", None),
+        ("answered", (1, 3), 1, "scene 2, step 2, q(2.3)", None),
+        ("hold", (1, 3), 1, "none", None),
     ],
 )
 def test_a_scene_that_asks_at_its_first_step_opens_on_the_answer(
-    move: str, at: tuple[int, int], pending: int | None, pieces: str
+    move: Move, at: tuple[int, int], pending: int | None, pieces: str, ended: End | None
 ) -> None:
     played = direct(ASKS_FIRST, ASKS_FIRST_SCRIPTS, move, Cursor(scene=at[0], step=at[1]), pending)
 
-    assert played == (spelled(ASKS_FIRST, ASKS_FIRST_SCRIPTS, at[0], pieces), None)
+    assert played == (spelled(ASKS_FIRST, ASKS_FIRST_SCRIPTS, at[0], pieces), ended)
 
 
 def test_bridges_rotate_on_right_answers_only() -> None:
@@ -306,17 +371,20 @@ def test_a_script_needed_only_for_the_next_scene_is_named() -> None:
         scene_id: chunks for scene_id, chunks in DIRECTED_SCRIPTS.items() if scene_id != second
     }
 
-    assert direct(DIRECTED, scripts, "go_on", Cursor(scene=1, step=4), None) == ([], Missing(2))
-    assert direct(DIRECTED, scripts, "answered_right", Cursor(scene=1, step=2), 3) == (
+    assert direct(DIRECTED, scripts, "open", Cursor(scene=1, step=4), None) == ([], Missing(2))
+    assert direct(DIRECTED, scripts, "answered", Cursor(scene=1, step=2), 3) == (
         spelled(DIRECTED, DIRECTED_SCRIPTS, 1, "step 3, step 4"),
-        Missing(2),
+        End(1),
     )
 
 
 def test_direct_opens_past_an_asked_first_question() -> None:
     played = direct(ASKS_FIRST, ASKS_FIRST_SCRIPTS, "open", Cursor(), 1)
 
-    assert played == (spelled(ASKS_FIRST, ASKS_FIRST_SCRIPTS, 0, "scene 1, step 2, step 3"), None)
+    assert played == (
+        spelled(ASKS_FIRST, ASKS_FIRST_SCRIPTS, 0, "scene 1, step 2, step 3"),
+        End(1),
+    )
     assert direct(ASKS_FIRST, ASKS_FIRST_SCRIPTS, "open", Cursor(), None) == (
         spelled(ASKS_FIRST, ASKS_FIRST_SCRIPTS, 0, "q(1.1)"),
         None,
@@ -324,23 +392,18 @@ def test_direct_opens_past_an_asked_first_question() -> None:
 
 
 @pytest.mark.parametrize(
-    ("move", "at", "pending", "pieces"),
+    ("move", "at", "pending", "pieces", "ended"),
     [
-        ("go_on", (3, 3), None, "none"),
-        ("tell_me", (3, 3), None, "none"),
-        ("go_on", (3, 1), None, "step 2, step 3"),
-        ("go_on", (1, 2), 3, "q(1.3)"),
+        ("answered", (3, 3), None, "none", End(3)),
+        ("go_on", (3, 1), None, "step 2, step 3", End(3)),
+        ("go_on", (1, 2), 3, "q(1.3)", None),
     ],
 )
-def test_direct_past_the_written_scenes_signals_more(
-    move: str, at: tuple[int, int], pending: int | None, pieces: str
+def test_only_open_past_the_written_scenes_signals_more(
+    move: Move, at: tuple[int, int], pending: int | None, pieces: str, ended: End | None
 ) -> None:
-    n = len(DIRECTED.scenes)
     cursor = Cursor(scene=at[0], step=at[1])
     played = spelled(DIRECTED, DIRECTED_SCRIPTS, at[0], pieces)
 
-    assert direct(DIRECTED, DIRECTED_SCRIPTS, move, cursor, pending) == (played, None)
-    assert direct(DIRECTED, DIRECTED_SCRIPTS, move, cursor, pending, more=True) == (
-        played,
-        Missing(n + 1) if at[0] == n else None,
-    )
+    assert direct(DIRECTED, DIRECTED_SCRIPTS, move, cursor, pending) == (played, ended)
+    assert direct(DIRECTED, DIRECTED_SCRIPTS, move, cursor, pending, more=True) == (played, ended)
