@@ -1,5 +1,5 @@
 from tutor.constants import FRAME_SAMPLES, SAMPLE_RATE
-from tutor.endpointer import SILENCE_WINDOW_MS, Endpointer, EndpointEvent
+from tutor.endpointer import LONG_WINDOW_MS, SILENCE_WINDOW_MS, Endpointer, EndpointEvent
 
 WINDOW_SAMPLES = SILENCE_WINDOW_MS * SAMPLE_RATE // 1000
 SILENT_FRAMES_TO_CLOSE = -(-WINDOW_SAMPLES // FRAME_SAMPLES)
@@ -79,3 +79,38 @@ def test_reset_returns_to_idle() -> None:
 
     assert drive(endpointer, [0.9, 0.9]) == [None, None]
     assert endpointer.push(0.9) is EndpointEvent.SPEECH_START
+
+
+def frames_for(ms: int) -> int:
+    return -(-(ms * SAMPLE_RATE // 1000) // FRAME_SAMPLES)
+
+
+def test_the_window_changes_per_turn() -> None:
+    endpointer = confirmed()
+    endpointer.set_window(LONG_WINDOW_MS)
+    short_of_long = (2000 * SAMPLE_RATE // 1000) // FRAME_SAMPLES
+
+    events = drive(endpointer, [0.0] * short_of_long)
+    assert EndpointEvent.END_OF_TURN not in events
+    rest = drive(endpointer, [0.0] * (frames_for(LONG_WINDOW_MS) - short_of_long))
+    assert rest[-1] is EndpointEvent.END_OF_TURN
+    assert EndpointEvent.END_OF_TURN not in rest[:-1]
+
+    endpointer.set_window(SILENCE_WINDOW_MS)
+    assert drive(endpointer, [0.9, 0.9, 0.9])[-1] is EndpointEvent.SPEECH_START
+    events = drive(endpointer, [0.0] * frames_for(SILENCE_WINDOW_MS))
+    assert events[-1] is EndpointEvent.END_OF_TURN
+    assert EndpointEvent.END_OF_TURN not in events[:-1]
+
+
+def test_a_new_window_applies_mid_silence() -> None:
+    endpointer = confirmed()
+    endpointer.set_window(LONG_WINDOW_MS)
+    heard = (300 * SAMPLE_RATE // 1000) // FRAME_SAMPLES
+    assert EndpointEvent.END_OF_TURN not in drive(endpointer, [0.0] * heard)
+
+    endpointer.set_window(SILENCE_WINDOW_MS)
+    events = drive(endpointer, [0.0] * (frames_for(SILENCE_WINDOW_MS) - heard))
+
+    assert events[-1] is EndpointEvent.END_OF_TURN
+    assert EndpointEvent.END_OF_TURN not in events[:-1]

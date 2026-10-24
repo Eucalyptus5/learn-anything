@@ -1,5 +1,5 @@
 from tests.fakes import small
-from tutor.lesson import GO_ON_TEXT, GREETING_TEXT, LEADS, OPENING_TEXT
+from tutor.lesson import GO_ON_TEXT, GREETING_TEXT, LEADS, OPENING_TEXT, PUMP_TEXT
 from tutor.opening import (
     HOLD,
     LEAD_PROMPT,
@@ -34,8 +34,8 @@ def test_the_opening_lines() -> None:
         "start": "I'm still working out where to start. It won't be long.",
         "picture": "I'm still preparing the first picture. It will be ready in a moment.",
     }
-    assert LEADS == (OPENING_TEXT, GREETING_TEXT, GO_ON_TEXT)
-    assert len(set(LEADS)) == 3 and all(text.isascii() for text in LEADS)
+    assert LEADS == (OPENING_TEXT, GREETING_TEXT, GO_ON_TEXT, PUMP_TEXT)
+    assert len(set(LEADS)) == 4 and all(text.isascii() for text in LEADS)
 
 
 def test_the_lead_prompt_labels_disputes_or_other() -> None:

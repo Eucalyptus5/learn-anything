@@ -30,6 +30,7 @@ STRIP = re.compile(
     re.IGNORECASE,
 )
 THINK_LINE = "Take a few seconds."
+SILENCE_PUMP = "Take your time and start with any part of it you can."
 RUNG_TEXT: dict[Rung, str] = {
     "pump": "ask them to say more about it, with no hint.",
     "hint": "give one clue toward the part that is missing, then ask again.",

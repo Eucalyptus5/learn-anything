@@ -13,6 +13,7 @@ from typing import Any, Literal, NamedTuple, Self
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from tutor.chunker import Scrubber, clause_chunks, split_clauses, spoken_text
+from tutor.endpointer import LONG_WINDOW_MS, SILENCE_WINDOW_MS
 from tutor.input_path import EndOfTurn, InputPath, PartialTranscript, SpeechStarted
 from tutor.ladder import (
     ANSWER_LABELS,
@@ -30,6 +31,7 @@ from tutor.lesson import (
     GREETING_TEXT,
     LEADS,
     OPENING_TEXT,
+    PUMP_TEXT,
     BuiltScene,
     Cursor,
     LessonPlan,
@@ -84,6 +86,7 @@ from tutor.reply import (
     LIVE_PROMPT,
     REASKS,
     RELAXED,
+    SILENCE_PUMP,
     STRIP,
     End,
     Missing,
@@ -189,6 +192,8 @@ RAISED_CODES = ("timeout", "call")
 PROBE_RUNS = 3
 ANSWER_RUNS = 3
 SINGLE_RUN_KINDS = ("predict", "sure", "after_reveal")
+OPEN_KINDS = ("explain_back", "after_reveal", "recall", "pair", "return")
+SILENCE_PUMP_S = 9.0
 # clause_chunks' bound, so the orientation's cut and the pump split a sentence alike
 ORIENT_WORDS = 40
 DRAFT_POSITION = "write no file path, symbol or line number; the scene is concept content only"
@@ -332,6 +337,7 @@ class TurnLoop:
         pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
         *,
         build: BuildFn = build_scene,
+        pump_pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._cfg = cfg
         self._source = source
@@ -343,6 +349,7 @@ class TurnLoop:
         self._registry = registry
         self._clock = clock
         self._pace = pace
+        self._pump_pace = pump_pace
         self._build_scene = build
         self._transcript = Transcript(cfg.history_turns)
         self._turns: set[asyncio.Task[None]] = set()
@@ -397,6 +404,8 @@ class TurnLoop:
         self._first_asked: float | None = None
         self._played_end: float | None = None
         self._lag: float | None = None
+        self._window = SILENCE_WINDOW_MS
+        self._pump_timer: asyncio.Task[None] | None = None
         self._oriented = False
         self._waited: set[str] = set()
         self._stopped: str | None = None
@@ -508,6 +517,7 @@ class TurnLoop:
         async for event in self._source.events():
             if isinstance(event, SpeechStarted):
                 self._hearing = True
+                self._stop_pump()
                 if self._played_end is not None:
                     self._lag = self._clock() - self._played_end
                 self._interrupt()
@@ -520,6 +530,7 @@ class TurnLoop:
                     self._interrupt()
                 self._dispatch(event.text)
         self._closing = True
+        self._stop_pump()
         pending = [speculation.task for speculation in self._speculations.values()]
         pending += [
             task for task in (self._builder, self._scripter, self._later) if task is not None
@@ -957,6 +968,7 @@ class TurnLoop:
         )
 
     def _dispatch(self, text: str) -> None:
+        self._stop_pump()
         self._dispatched += 1
         turn_id = f"turn-{self._dispatched}"
         turn = asyncio.create_task(self._turn(turn_id, text), name=turn_id)
@@ -1090,6 +1102,7 @@ class TurnLoop:
 
     async def aclose(self) -> None:
         self._closing = True
+        self._stop_pump()
         lesson = [task for task in (self._builder, self._scripter, self._later) if task is not None]
         for task in lesson:
             task.cancel()
@@ -1169,12 +1182,14 @@ class TurnLoop:
     ) -> TurnState:
         return TurnState(state=state, interrupted=interrupted)
 
-    def _caption(self, turn_id: str) -> OnPlay:
+    def _caption(self, turn_id: str, timed: bool) -> OnPlay:
         async def on_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
             await self._visuals.push(Caption(turn_id=turn_id, text=chunk.text, lead_ms=lead_ms))
             played = Played(chunk, lead_ms, audio_ms, self._clock())
             self._played[turn_id] = played
-            self._played_end = played.at + (lead_ms + audio_ms) / 1000
+            # a pump turn leaves the clock on the question, so the answer after it is never fast
+            if timed:
+                self._played_end = played.at + (lead_ms + audio_ms) / 1000
             markers = self._due.get(turn_id, {}).pop(chunk.id, [])
             await self._send_cues(
                 turn_id,
@@ -1241,9 +1256,11 @@ class TurnLoop:
                 self._asking[key] = heard_at
                 if key not in self._asks:
                     self._asks[key] = self._ask_state(key)
+                self._set_window()
                 continue
             if isinstance(marker, ProbeAsk):
                 self._asked(marker.ask, heard_at)
+                self._set_window()
                 continue
             if marker.kind == "step":
                 reason = self._lesson.step_tag(marker.n)
@@ -1396,7 +1413,13 @@ class TurnLoop:
         await self._visuals.push(self._state("thinking"))
         try:
             feed: asyncio.Queue[Item | None] | Fill
-            if lead:
+            if user_text == PUMP_TEXT:
+                waiting = self._waiting()
+                logger.info("turn.pump key=%s", "none" if waiting is None else waiting[0])
+                feed = asyncio.Queue(SPOKEN_DEPTH)
+                feed.put_nowait(SILENCE_PUMP)
+                feed.put_nowait(None)
+            elif lead:
                 feed = partial(self._lead, turn_id, user_text)
             elif split:
                 feed = partial(self._split, turn_id, user_text)
@@ -1408,7 +1431,9 @@ class TurnLoop:
                 # A cancelled turn must not cancel the future the speculation is about to
                 # resolve, or set_result() raises inside the speculation.
                 _, feed = await asyncio.shield(grounded)
-            await self._speaker.speak(self._utterance(turn_id, feed), self._caption(turn_id))
+            await self._speaker.speak(
+                self._utterance(turn_id, feed), self._caption(turn_id, user_text != PUMP_TEXT)
+            )
             await self._await_drain(turn_id)
         except asyncio.CancelledError:
             # The drain has to stop before the id is cleared, or a late record() finds no turn.
@@ -1429,6 +1454,44 @@ class TurnLoop:
             await self._stop_turn(turn_id)
         logger.info("turn.spoken turn_id=%s ms=%d", turn_id, _elapsed_ms(start, self._clock()))
         await self._visuals.push(self._state("listening"))
+        self._set_window()
+        if user_text != PUMP_TEXT and not self._closing and self._waiting() is not None:
+            self._pump_timer = asyncio.create_task(self._silence_pump(), name="silence-pump")
+
+    def _waiting(self) -> tuple[str, bool] | None:
+        if self._phase == "probing" and self._pending is not None:
+            ask = self._pending.ask
+            return f"{ask.idea}:{ask.kind}", ask.kind in ("predict", "explain")
+        predicting = self._phase == "predicting"
+        if not predicting and self._leads and self._phase != "teaching":
+            return None
+        key = (self._start, 1) if predicting else self._lesson.asking()
+        if key not in self._lesson.asked:
+            return None
+        kind = self._asks[key].kind
+        worked = not predicting and self._lesson.mode == "worked"
+        return f"{key[0]}:{key[1]}", kind in OPEN_KINDS or (kind == "predict" and not worked)
+
+    def _set_window(self) -> None:
+        waiting = self._waiting()
+        ms = LONG_WINDOW_MS if waiting is not None and waiting[1] else SILENCE_WINDOW_MS
+        if ms == self._window:
+            return
+        self._window = ms
+        self._source.set_end_window(ms)
+        logger.info("turn.window ms=%d", ms)
+
+    async def _silence_pump(self) -> None:
+        await self._pump_pace(self._played_end + SILENCE_PUMP_S - self._clock())
+        self._pump_timer = None
+        if self._turns or self._hearing or self._closing:
+            return
+        self._dispatch(PUMP_TEXT)
+
+    def _stop_pump(self) -> None:
+        if self._pump_timer is not None:
+            self._pump_timer.cancel()
+            self._pump_timer = None
 
     async def _await_drain(self, turn_id: str) -> None:
         drain = self._drains.get(turn_id)

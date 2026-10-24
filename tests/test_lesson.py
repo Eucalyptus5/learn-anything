@@ -8,9 +8,11 @@ from pydantic import ValidationError
 from tests.fakes import small
 from tests.motion_fakes import DESCENT, descent_data
 from tutor.lesson import (
+    LEADS,
     LESSON_DONE,
     NO_PLAN,
     OPENING_TEXT,
+    PUMP_TEXT,
     REPEAT,
     BuiltScene,
     Cursor,
@@ -210,6 +212,10 @@ def test_a_built_scene_never_carries_experimental_data() -> None:
 
 def test_the_opening_text_is_fixed() -> None:
     assert OPENING_TEXT == "(the lesson begins)" and OPENING_TEXT.isascii()
+
+
+def test_the_pump_text_is_a_lead() -> None:
+    assert PUMP_TEXT == "(the tutor prompts)" and PUMP_TEXT in LEADS
 
 
 def three_scenes() -> LessonState:

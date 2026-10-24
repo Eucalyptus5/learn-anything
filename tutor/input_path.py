@@ -67,6 +67,9 @@ class InputPath:
     def set_hotwords(self, text: str | None) -> None:
         self._hotwords = text
 
+    def set_end_window(self, ms: int) -> None:
+        self._endpointer.set_window(ms)
+
     @property
     def partial_transcript(self) -> str:
         return self._partial_text

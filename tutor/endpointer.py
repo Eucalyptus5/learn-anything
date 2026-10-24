@@ -3,6 +3,7 @@ from enum import Enum, StrEnum, auto
 from tutor.constants import FRAME_SAMPLES, SAMPLE_RATE
 
 SILENCE_WINDOW_MS = 500
+LONG_WINDOW_MS = 2500
 
 
 class EndpointEvent(StrEnum):
@@ -25,7 +26,7 @@ class Endpointer:
         continue_threshold: float = 0.35,
         start_frames: int = 3,
     ) -> None:
-        self._window_samples = silence_window_ms * SAMPLE_RATE // 1000
+        self.set_window(silence_window_ms)
         self._start_threshold = start_threshold
         self._continue_threshold = continue_threshold
         self._start_frames = start_frames
@@ -57,6 +58,9 @@ class Endpointer:
             return None
         self.reset()
         return EndpointEvent.END_OF_TURN
+
+    def set_window(self, ms: int) -> None:
+        self._window_samples = ms * SAMPLE_RATE // 1000
 
     def reset(self) -> None:
         self._state = _State.IDLE

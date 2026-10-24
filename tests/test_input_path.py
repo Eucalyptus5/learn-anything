@@ -5,7 +5,8 @@ from collections.abc import AsyncIterator, Iterator
 import numpy as np
 import pytest
 
-from tutor.constants import FRAME_SAMPLES
+from tutor.constants import FRAME_SAMPLES, SAMPLE_RATE
+from tutor.endpointer import LONG_WINDOW_MS
 from tutor.input_path import (
     PRE_ROLL_FRAMES,
     START_FRAMES,
@@ -433,3 +434,25 @@ async def test_vad_reset_lands_after_the_in_flight_hop(release: threading.Event)
 
     assert vad.log == ["call", "done", "reset"]
     await path.aclose()
+
+
+async def test_the_input_path_passes_the_window_on() -> None:
+    loop_thread = threading.get_ident()
+    two_seconds = 2 * SAMPLE_RATE // FRAME_SAMPLES
+    long_frames = -(-(LONG_WINDOW_MS * SAMPLE_RATE // 1000) // FRAME_SAMPLES)
+
+    short, _, _, _ = build([0.9] * SPEECH_FRAMES + [0.0] * two_seconds)
+    short.set_end_window(LONG_WINDOW_MS)
+    cut = [event async for event in short.events()]
+
+    path, _, _, final = build([0.9] * SPEECH_FRAMES + [0.0] * long_frames)
+    path.set_end_window(LONG_WINDOW_MS)
+    events = [event async for event in path.events()]
+
+    assert without_partials(cut) == [SpeechStarted()]
+    assert without_partials(events) == [
+        SpeechStarted(),
+        EndOfTurn(text=f"final {(SPEECH_FRAMES + 1) * FRAME_SAMPLES}"),
+    ]
+    assert len(final.threads) == 1
+    assert final.threads[0] != loop_thread

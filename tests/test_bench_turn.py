@@ -111,6 +111,14 @@ async def test_scripted_source_yields_in_order_and_ends_on_close() -> None:
     assert events == [EndOfTurn(text="one"), SpeechStarted(), EndOfTurn(text="two")]
 
 
+def test_scripted_source_takes_the_end_window() -> None:
+    source = bench_turn.ScriptedSource()
+
+    source.set_end_window(2500)
+
+    assert source.window == 2500
+
+
 def test_floor_lifts_every_zero_sample_and_leaves_the_original_alone() -> None:
     pcm = np.array([0, 5, 0, -3, 0], dtype=np.int16)
 

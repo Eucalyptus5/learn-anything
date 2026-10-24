@@ -27,7 +27,8 @@ logger = logging.getLogger(__name__)
 OPENING_TEXT = "(the lesson begins)"
 GREETING_TEXT = "(the session begins)"
 GO_ON_TEXT = "(the tutor goes on)"
-LEADS = (OPENING_TEXT, GREETING_TEXT, GO_ON_TEXT)
+PUMP_TEXT = "(the tutor prompts)"
+LEADS = (OPENING_TEXT, GREETING_TEXT, GO_ON_TEXT, PUMP_TEXT)
 REPEAT = "repeat"
 
 AskKind = Literal["predict", "check", "explain_back"]

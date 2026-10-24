@@ -24,7 +24,7 @@ from tests.motion_fakes import CARDS, DESCENT, descent_data
 from tests.test_transport import FakeChannel
 from tutor.chunker import split_clauses
 from tutor.constants import FRAME_SAMPLES, SAMPLE_RATE
-from tutor.endpointer import SILENCE_WINDOW_MS
+from tutor.endpointer import LONG_WINDOW_MS, SILENCE_WINDOW_MS
 from tutor.input_path import (
     START_FRAMES,
     EndOfTurn,
@@ -40,11 +40,13 @@ from tutor.lesson import (
     LEADS,
     LESSON_DONE,
     OPENING_TEXT,
+    PUMP_TEXT,
     AskKind,
     BuiltScene,
     Cursor,
     LessonPlan,
     LessonState,
+    Mode,
     RouteEntry,
     Scene,
     ScriptChunk,
@@ -70,14 +72,23 @@ from tutor.opening import (
     greeting,
 )
 from tutor.planner import ROUTE_TOOL, SCENE_TOOL, route_fault
+from tutor.probe import Ask
 from tutor.prompt import SEARCH_CODE_TOOL, Message, TurnPrompt
 from tutor.reasoning import ToolFailure, TurnChunk
-from tutor.reply import LIVE_PROMPT, PREDICT_LINE, RUNG_TEXT, SURE_PENDING_LINE, THINK_LINE
+from tutor.reply import (
+    LIVE_PROMPT,
+    PREDICT_LINE,
+    RUNG_TEXT,
+    SILENCE_PUMP,
+    SURE_PENDING_LINE,
+    THINK_LINE,
+)
 from tutor.scorer import BACKGROUND_TOOL, SCORE_TOOL, Background
 from tutor.script import SCRIPT_TOOL
 from tutor.session import (
     BAD_ARGUMENTS,
     LESSON_SYNC_TIMEOUT_S,
+    SILENCE_PUMP_S,
     SPOKEN_DEPTH,
     TurnLoop,
     TurnLoopConfig,
@@ -89,6 +100,7 @@ from tutor.subject_map import (
     MAP_REST_FORMAT,
     MapQuestion,
     MapVerdict,
+    QuestionKind,
     ReviewFault,
     hotwords,
     map_prompt_text,
@@ -345,9 +357,13 @@ class ScriptedSource:
         self._script = script
         self.blocked = asyncio.Event()
         self.hotwords: list[str | None] = []
+        self.windows: list[int] = []
 
     def set_hotwords(self, text: str | None) -> None:
         self.hotwords.append(text)
+
+    def set_end_window(self, ms: int) -> None:
+        self.windows.append(ms)
 
     async def events(self) -> AsyncIterator[InputEvent]:
         for item in self._script:
@@ -361,6 +377,10 @@ class ScriptedSource:
 class SerialSource:
     def __init__(self, texts: list[str]) -> None:
         self._texts = texts
+        self.windows: list[int] = []
+
+    def set_end_window(self, ms: int) -> None:
+        self.windows.append(ms)
 
     async def events(self) -> AsyncIterator[InputEvent]:
         for n, text in enumerate(self._texts, start=1):
@@ -373,6 +393,9 @@ class RecordingSource:
     def __init__(self, path: InputPath) -> None:
         self._path = path
         self.seen: list[InputEvent] = []
+
+    def set_end_window(self, ms: int) -> None:
+        self._path.set_end_window(ms)
 
     async def events(self) -> AsyncIterator[InputEvent]:
         async for event in self._path.events():
@@ -7178,6 +7201,7 @@ def split_loop(
     cfg: TurnLoopConfig | None = None,
     build: FakeBuild | None = None,
     pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    pump_pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> TurnLoop:
     loop = TurnLoop(
         cfg if cfg is not None else lesson_cfg(),
@@ -7190,6 +7214,7 @@ def split_loop(
         clock if clock is not None else FakeClock(),
         pace=pace,
         build=build if build is not None else FakeBuild(log),
+        pump_pace=pump_pace,
     )
     loop._lesson.scripts = dict(SCRIPTS if scripts is None else scripts)
     return loop
@@ -9358,6 +9383,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
         replies: list[list[str]] | None = None,
         state_dir: Path | None = None,
         pace: Callable[[float], Awaitable[None]] | None = None,
+        pump_pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] | None = None,
         speaker_for: Callable[[list[tuple[str, object]]], FakeSpeaker] | None = None,
         scripts: Sequence[list[TurnChunk]] | None = None,
@@ -9403,6 +9429,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
             time.perf_counter if clock is None else clock,
             pace=recording if pace is None else pace,
             build=FakeBuild(log, gates=build_gates, per_step=True),
+            pump_pace=pump_pace,
         )
         return Lead(log, speaker, page, reasoning, loop, source, recording, lines, folder)
 
@@ -12058,3 +12085,354 @@ async def test_a_fixed_lesson_scores_nothing() -> None:
     assert opened == ("check", MapQuestion(text=step.ask, expects=step.expects))
     assert rungs == ["hint", "prompt"]
     assert [name for name, _ in reasoning.every if name == SCORE_TOOL] == []
+
+
+class Timeline:
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.changed = asyncio.Event()
+        self._sleepers: list[tuple[float, asyncio.Future[None]]] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def pace(self, wait: float) -> None:
+        woken = asyncio.get_running_loop().create_future()
+        self._sleepers.append((self.now + wait, woken))
+        self.changed.set()
+        await woken
+
+    def due(self) -> list[float]:
+        return [due for due, woken in self._sleepers if not woken.done()]
+
+    async def sleeping(self, due: float) -> None:
+        async def seen() -> None:
+            while due not in self.due():
+                self.changed.clear()
+                await self.changed.wait()
+
+        await asyncio.wait_for(seen(), HANG_GUARD_S)
+
+    def advance(self, to: float) -> None:
+        self.now = to
+        for due, woken in self._sleepers:
+            if due <= to and not woken.done():
+                woken.set_result(None)
+
+
+def kind_at_ratio(kind: AskKind) -> LessonPlan:
+    plan = LESSON.model_copy(deep=True)
+    plan.scenes[0].steps[1].kind = kind
+    return plan
+
+
+def windowed(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        m.split(" ms=")[0] if m.startswith("turn.spoken") else m
+        for m in session_messages(caplog)
+        if m.startswith(("turn.window ", "turn.spoken "))
+    ]
+
+
+async def split_windows(
+    caplog: pytest.LogCaptureFixture,
+    plan: LessonPlan,
+    mode: Mode | None = None,
+    answers: Sequence[str] = (),
+) -> tuple[list[int], list[str]]:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, fires=True)
+    reasoning = FakeReasoning(
+        log, [], speaker.received, turns=[spoken_chunks([answer]) for answer in answers]
+    )
+    gates = [asyncio.Event() for _ in answers]
+    stop = asyncio.Event()
+    source = ScriptedSource(
+        [item for gate in gates for item in (gate, EndOfTurn(text="one"))] + [stop]
+    )
+    loop = split_loop(log, source, speaker, reasoning, page, cfg=lesson_cfg(plan))
+    loop._lesson.mode = mode
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await opening_done(page)
+        for n, gate in enumerate(gates, start=2):
+            await turn_after(source, gate, f"turn-{n}")
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+    return source.windows, windowed(caplog)
+
+
+async def probe_window(
+    lead: MakeLead, state_dir: Path, used: Sequence[QuestionKind]
+) -> tuple[list[int], list[str]]:
+    p = await probing(lead, state_dir)
+    assert p.s.loop._probe is not None
+    for kind in used:
+        p.s.loop._probe.asked(Ask("advantage", kind), 0.0)
+    await p.turn(0)
+    await p.close()
+    lines = [line for line in p.s.lines.lines if line.startswith(("turn.window ", "probe.asked"))]
+    return p.s.source.windows, lines
+
+
+async def test_long_windows_follow_open_questions(
+    caplog: pytest.LogCaptureFixture, lead: MakeLead, tmp_path: Path
+) -> None:
+    explained = await split_windows(
+        caplog, kind_at_ratio("explain_back"), answers=["answered_right\nYes, they agree."]
+    )
+    opened = await split_windows(caplog, kind_at_ratio("predict"))
+    worked = await split_windows(caplog, kind_at_ratio("predict"), mode="worked")
+    checked = await split_windows(caplog, LESSON)
+
+    assert explained == (
+        [LONG_WINDOW_MS, SILENCE_WINDOW_MS],
+        [
+            f"turn.window ms={LONG_WINDOW_MS}",
+            "turn.spoken turn_id=turn-1",
+            "turn.spoken turn_id=turn-2",
+            f"turn.window ms={SILENCE_WINDOW_MS}",
+        ],
+    )
+    assert opened == (
+        [LONG_WINDOW_MS],
+        [f"turn.window ms={LONG_WINDOW_MS}", "turn.spoken turn_id=turn-1"],
+    )
+    assert worked == ([], ["turn.spoken turn_id=turn-1"])
+    assert checked == ([], ["turn.spoken turn_id=turn-1"])
+
+    p = await committing(lead, tmp_path / "commit", **gated_routes())
+    await trust_turn(p)
+    await p.close()
+    window = f"turn.window ms={LONG_WINDOW_MS}"
+    assert p.s.source.windows == [LONG_WINDOW_MS]
+    assert p.s.lines.lines.index(window) < p.s.lines.lines.index(
+        next(line for line in p.s.lines.lines if line.startswith("turn.spoken turn_id=turn-7"))
+    )
+    assert p.s.loop._phase == "predicting"
+
+    first = await probe_window(lead, tmp_path / "first", [])
+    predicted = await probe_window(lead, tmp_path / "predict", ["first_step"])
+    explain = await probe_window(lead, tmp_path / "explain", ["first_step", "predict"])
+    assert first == ([], ["probe.asked idea=advantage kind=first_step n=1"])
+    assert predicted == (
+        [LONG_WINDOW_MS],
+        ["probe.asked idea=advantage kind=predict n=2", window],
+    )
+    assert explain == (
+        [LONG_WINDOW_MS],
+        ["probe.asked idea=advantage kind=explain n=3", window],
+    )
+
+
+async def fire_pump(loop: TurnLoop, timeline: Timeline, turn_id: str) -> None:
+    timer = loop._pump_timer
+    assert timer is not None
+    timeline.advance(timeline.now + SILENCE_PUMP_S)
+    await asyncio.wait_for(timer, HANG_GUARD_S)
+    await asyncio.wait_for(asyncio.wait([turn_task(turn_id)]), HANG_GUARD_S)
+
+
+async def test_the_pump_after_nine_silent_seconds(caplog: pytest.LogCaptureFixture) -> None:
+    timeline = Timeline()
+    answer = asyncio.Event()
+    stop = asyncio.Event()
+    script: list[InputEvent | asyncio.Event] = [answer, EndOfTurn(text="two"), stop]
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    reasoning = FakeReasoning(
+        log, [], speaker.received, turns=[spoken_chunks(["answered_wrong\nNot quite."])]
+    )
+    source = ScriptedSource(script)
+    loop = split_loop(
+        log, source, speaker, reasoning, page, clock=timeline, pump_pace=timeline.pace
+    )
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await opening_done(page)
+        await timeline.sleeping(SILENCE_PUMP_S)
+        state = loop._asks[("ratio", 2)]
+        before = (loop._lesson.position(), loop._lesson.asking(), state.kind, state.ladder.rung)
+        mark = len(log)
+        timer = loop._pump_timer
+        assert timer is not None
+        timeline.advance(SILENCE_PUMP_S - 0.1)
+        early = (loop._dispatched, timer.done())
+        timeline.advance(SILENCE_PUMP_S)
+        await asyncio.wait_for(timer, HANG_GUARD_S)
+        await asyncio.wait_for(asyncio.wait([turn_task("turn-2")]), HANG_GUARD_S)
+        after = (loop._lesson.position(), loop._lesson.asking(), state.kind, state.ladder.rung)
+        pumped = log[mark:]
+        timeline.advance(2 * SILENCE_PUMP_S)
+        second = (loop._dispatched, loop._pump_timer, timeline.due())
+        await turn_after(source, answer, "turn-3")
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert early == (1, False)
+    assert speaker.utterances[1] == [SILENCE_PUMP]
+    assert sent(pumped, "lesson.cue") == []
+    assert sent(pumped, "transcript") == []
+    assert after == before
+    assert second == (2, None, [])
+    assert "turn.pump key=ratio:2" in session_messages(caplog)
+    assert not [
+        prompt
+        for _, prompt in reasoning.every
+        if PUMP_TEXT in prompt.user_text or any(m.content == PUMP_TEXT for m in prompt.history)
+    ]
+    assert speaker.utterances[2] == ["Not quite."]
+
+
+async def test_the_pump_holds_the_commit_prediction(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    p = await committing(lead, tmp_path, clock=timeline, pump_pace=timeline.pace, **gated_routes())
+    s = p.s
+    await trust_turn(p)
+    await timeline.sleeping(SILENCE_PUMP_S)
+    voiced = len(s.voice())
+    await fire_pump(s.loop, timeline, "turn-8")
+    await p.close()
+
+    assert s.speaker.utterances[-1] == [SILENCE_PUMP]
+    assert "turn.pump key=clip:1" in s.lines.lines
+    assert s.loop._phase == "predicting"
+    assert len(s.voice()) == voiced
+    state = s.loop._asks[("clip", 1)]
+    assert (state.kind, state.attempts, state.scores) == ("predict", [], {})
+    assert not [prompt for _, prompt in s.reasoning.every if PUMP_TEXT in prompt.user_text]
+
+
+async def test_a_pumped_answer_is_slow(
+    caplog: pytest.LogCaptureFixture, lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    answer = asyncio.Event()
+    stop = asyncio.Event()
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, fires=True)
+    reasoning = FakeReasoning(
+        log, [], speaker.received, turns=[spoken_chunks(["answered_wrong\nNot quite."])]
+    )
+    source = ScriptedSource([answer, SpeechStarted(), EndOfTurn(text="two"), stop])
+    loop = split_loop(
+        log, source, speaker, reasoning, page, clock=timeline, pump_pace=timeline.pace
+    )
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await opening_done(page)
+        await timeline.sleeping(SILENCE_PUMP_S)
+        await fire_pump(loop, timeline, "turn-2")
+        timeline.advance(timeline.now + 3.0)
+        await turn_after(source, answer, "turn-3")
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert speaker.utterances[1] == [SILENCE_PUMP]
+    assert "answer.labelled key=ratio:2 kind=check label=answered_wrong fast=False" in (
+        session_messages(caplog)
+    )
+
+    probed = Timeline()
+    p = await probing(
+        lead,
+        tmp_path,
+        quick(FIRST_ANSWER),
+        replies=[LEAD_DELTAS, probe_reply("answered_right", asked_text("clip"))],
+        clock=probed,
+        pump_pace=probed.pace,
+    )
+    await p.turn(0)
+    await probed.sleeping(SILENCE_PUMP_S)
+    await fire_pump(p.s.loop, probed, "turn-3")
+    probed.advance(probed.now + 3.0)
+    await turn_after(p.s.source, p.gates[1], "turn-4")
+    await p.close()
+
+    assert p.s.speaker.utterances[2] == [SILENCE_PUMP]
+    assert "probe.label idea=advantage label=answered_right fast=False" in p.s.lines.lines
+
+
+async def test_speech_cancels_the_pump() -> None:
+    timeline = Timeline()
+    heard = asyncio.Event()
+    stop = asyncio.Event()
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    reasoning = FakeReasoning(log, [], speaker.received)
+    source = ScriptedSource([heard, SpeechStarted(), stop])
+    loop = split_loop(
+        log, source, speaker, reasoning, page, clock=timeline, pump_pace=timeline.pace
+    )
+
+    running = asyncio.create_task(loop.run())
+    await opening_done(page)
+    await timeline.sleeping(SILENCE_PUMP_S)
+    timer = loop._pump_timer
+    timeline.advance(5.0)
+    await pull_past(source, heard)
+    timeline.advance(SILENCE_PUMP_S)
+    assert timer is not None
+    await asyncio.gather(timer, return_exceptions=True)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert timer.cancelled()
+    assert loop._dispatched == 1
+    assert len(speaker.utterances) == 1
+
+
+async def test_no_pump_without_a_question() -> None:
+    timeline = Timeline()
+    stop = asyncio.Event()
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    reasoning = FakeReasoning(log, [], speaker.received)
+    loop = split_loop(
+        log,
+        ScriptedSource([stop]),
+        speaker,
+        reasoning,
+        page,
+        scripts=WATCHED_SCRIPTS,
+        clock=timeline,
+        cfg=lesson_cfg(WATCHED),
+        pump_pace=timeline.pace,
+    )
+
+    running = asyncio.create_task(loop.run())
+    await opening_done(page)
+    armed = (loop._pump_timer, timeline.due())
+    timeline.advance(SILENCE_PUMP_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert loop._lesson.asking() is None
+    assert armed == (None, [])
+    assert loop._dispatched == 1
+
+
+async def test_the_pump_runs_in_the_probe(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    p = await probing(lead, tmp_path, clock=timeline, pump_pace=timeline.pace)
+    await p.turn(0)
+    await timeline.sleeping(SILENCE_PUMP_S)
+    pending = p.s.loop._pending
+    await fire_pump(p.s.loop, timeline, "turn-3")
+    await p.close()
+
+    assert p.s.speaker.utterances[2] == [SILENCE_PUMP]
+    assert "turn.pump key=advantage:first_step" in p.s.lines.lines
+    assert p.s.loop._pending == pending and p.s.loop._phase == "probing"

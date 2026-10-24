@@ -395,9 +395,13 @@ class ScriptedSource:
     def __init__(self) -> None:
         self._queue: asyncio.Queue[InputEvent | None] = asyncio.Queue()
         self.hotwords: str | None = None
+        self.window: int | None = None
 
     def set_hotwords(self, text: str | None) -> None:
         self.hotwords = text
+
+    def set_end_window(self, ms: int) -> None:
+        self.window = ms
 
     def inject(self, event: InputEvent) -> None:
         self._queue.put_nowait(event)
