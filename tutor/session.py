@@ -351,6 +351,7 @@ class TurnLoop:
         self._build_waits = asyncio.Event()
         # A cancelled turn is not awaited, so its hold can still be unwinding when the next starts.
         self._holds = 0
+        self._published_wait: Literal["map", "start", "picture"] | None = None
         self._closing = False
         self._hearing = False
         self._rights = 0
@@ -921,8 +922,12 @@ class TurnLoop:
 
     def _publish(self) -> None:
         scenes, current = self._lesson.statuses()
+        wait = self._wait()
+        if wait is not None and wait != self._published_wait:
+            logger.info("lead.wait kind=%s", wait)
+        self._published_wait = wait
         self._keep(
-            self._visuals.push(LessonStatePush(scenes=scenes, current=current, wait=self._wait())),
+            self._visuals.push(LessonStatePush(scenes=scenes, current=current, wait=wait)),
             "lesson-state",
         )
 

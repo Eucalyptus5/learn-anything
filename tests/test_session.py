@@ -6240,6 +6240,47 @@ async def test_a_build_that_lands_before_the_voice_falls_silent_publishes_no_wai
     assert pictures_since(hold) == []
 
 
+async def test_a_held_picture_logs_its_wait(caplog: pytest.LogCaptureFixture) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    built = asyncio.Event()
+    reasoning = queue_reasoning(log, speaker, [])
+    stop = asyncio.Event()
+    source = ScriptedSource([stop])
+    loop, watched = holding(log, source, speaker, reasoning, page, FakeBuild(log, gates=[built]))
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(watched.waiting.wait(), HANG_GUARD_S)
+        assert "lead.wait kind=picture" not in session_messages(caplog)
+        await asyncio.wait_for(page.state_where(waits_on("picture")), HANG_GUARD_S)
+        built.set()
+        await opening_done(page)
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+    waits = [line for line in session_messages(caplog) if line.startswith("lead.wait")]
+    caplog.clear()
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        landed = asyncio.Event()
+        hold = await backlogged_hold([landed])
+        await asyncio.wait_for(hold.pace.held.wait(), HANG_GUARD_S)
+        turn = turn_task("turn-2")
+        hold.clip_gate.set()
+        await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+        hold.pace.release_once()
+        await asyncio.wait_for(asyncio.gather(*hold.loop._background), HANG_GUARD_S)
+        landed.set()
+        await asyncio.wait_for(hold.running, HANG_GUARD_S)
+        await asyncio.wait_for(hold.loop.aclose(), HANG_GUARD_S)
+
+    assert waits == ["lead.wait kind=picture"]
+    assert [cue for cue in scene_cues(hold.log) if cue_scene(cue) == "clip"] != []
+    assert not [line for line in session_messages(caplog) if line.startswith("lead.wait")]
+
+
 async def test_a_barge_in_before_the_voice_falls_silent_publishes_no_wait() -> None:
     barge = asyncio.Event()
     stop = asyncio.Event()
@@ -9632,6 +9673,25 @@ async def test_the_page_hears_the_wait(lead: MakeLead) -> None:
     waits = [payload["wait"] for payload in sent(s.log, "lesson.state")]
     assert waits[0] == "map"
     assert waits.index("start") > waits.index("map")
+
+
+async def test_each_page_wait_is_logged(lead: MakeLead) -> None:
+    released = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        side={MAP_CORE_TOOL: [core_call()], ROUTE_TOOL: [route_reply()]},
+        gates={MAP_CORE_TOOL: [released], ROUTE_TOOL: [asyncio.Event()]},
+    )
+
+    running = s.start()
+    await s.lines.until("lead.wait kind=map")
+    assert not s.lines.starting("lead.wait kind=start")
+    released.set()
+    await s.lines.until("lead.wait kind=start")
+    await s.close(stop, running)
+
+    assert s.lines.starting("lead.wait") == ["lead.wait kind=map", "lead.wait kind=start"]
 
 
 async def test_a_fresh_map_is_checked_and_kept(lead: MakeLead, tmp_path: Path) -> None:
