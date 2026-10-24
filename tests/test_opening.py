@@ -136,6 +136,15 @@ def test_the_probe_reply_input() -> None:
     assert PROBE_PROMPT.isascii() and "that tells me where to start" in PROBE_PROMPT
 
 
+def test_probe_questions_end_with_a_question_mark() -> None:
+    line = "End every question you ask with a question mark."
+    lines = PROBE_PROMPT.splitlines()
+    assert lines.count(line) == 1 and PROBE_PROMPT.count(line) == 1
+    before = lines[lines.index(line) - 1]
+    assert before.startswith("Write plain spoken English in ASCII only")
+    assert PROBE_PROMPT.isascii()
+
+
 def test_the_prediction_input() -> None:
     question = map_view(small()).idea("clip").predict
     history = [
