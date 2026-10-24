@@ -355,6 +355,7 @@ class TurnLoop:
         self._map_key: str | None = None
         self._core: MapCore | None = None
         self._reading: Background | None = None
+        self._read_asked = False
         self._attempts: dict[str, int] = {}
         transport.on_json(self._on_json)
 
@@ -660,7 +661,6 @@ class TurnLoop:
             logger.warning("lead.background_failed reason=%s", found.partition(":")[0])
             return
         self._reading = found
-        logger.info("lead.background built=%s", found.built)
 
     async def _until_valid[T](
         self, event: str, attempt: Callable[[str | None], Awaitable[T | ToolFailure]]
@@ -930,7 +930,7 @@ class TurnLoop:
         system = f"{self._cfg.system}\n\nSubject: {self._cfg.subject}\n\n{starting}{block}"
         return TurnPrompt(
             system=system,
-            history=self._transcript.history(before=turn_id),
+            history=[m for m in self._transcript.history(before=turn_id) if m.content not in LEADS],
             tool_context=results,
             user_text=user_text,
         )
@@ -1534,7 +1534,8 @@ class TurnLoop:
                 await queue.put(greeting(self._cfg.subject))
             else:
                 opening = self._phase == "opening"
-                if opening:
+                if opening and not self._read_asked:
+                    self._read_asked = True
                     self._keep(self._read(user_text), "lead-background")
                 said = await self._lead_reply(turn_id, user_text, queue)
                 if opening:
@@ -1578,17 +1579,6 @@ class TurnLoop:
                     await queue.put(item)
                     said = True
 
-        def decide(ended: bool) -> int | None:
-            found = _lead_start(content, ended)
-            if found is not None:
-                label = LEAD_LABEL.match(content) if found else None
-                logger.info(
-                    "lead.label turn_id=%s label=%s",
-                    turn_id,
-                    "none" if label is None else label.group(1).lower(),
-                )
-            return found
-
         chunks = aiter(self._reasoning.start_turn(prompt))
         try:
             async for chunk in chunks:
@@ -1596,11 +1586,11 @@ class TurnLoop:
                     continue
                 content += chunk.text
                 if start is None:
-                    start = decide(False)
+                    start = _lead_start(content, False)
                 if start is not None:
                     await speak(False)
             if start is None:
-                start = decide(True)
+                start = _lead_start(content, True)
             await speak(True)
         except BaseException:
             await chunks.aclose()

@@ -5596,6 +5596,26 @@ async def test_two_failed_connect_calls_open_once_in_words(
     assert sent(log, "lesson.state") == []
 
 
+async def test_the_grounded_prompt_history_drops_the_lead_texts() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
+    opened = asyncio.Event()
+    source = ScriptedSource([opened, EndOfTurn(text=SECOND_TEXT)])
+    loop = concept_loop(log, source, speaker, reasoning, cfg=lesson_cfg())
+
+    running = asyncio.create_task(loop.run())
+    await asyncio.wait_for(speaker.finished.wait(), HANG_GUARD_S)
+    opened.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    opening, answer = reasoning.prompts
+    assert opening.user_text == OPENING_TEXT
+    assert answer.user_text == SECOND_TEXT
+    assert answer.history == [Message(role="assistant", content=" ".join(SPOKEN_CLAUSES))]
+
+
 async def test_a_connect_plan_that_names_a_source_path_is_a_failed_attempt(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -10437,6 +10457,38 @@ async def test_a_barge_in_during_the_greeting_is_the_background_answer(
     assert s.loop._reading == Background(goal="train a walking robot", built=True)
 
 
+async def test_the_background_is_read_once(lead: MakeLead, tmp_path: Path) -> None:
+    await keep_small(tmp_path)
+    greeted = asyncio.Event()
+    barged = asyncio.Event()
+    voice_gate = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [greeted, EndOfTurn(text=GREETING_REPLY), barged, SpeechStarted()]
+        + [EndOfTurn(text=LATER_WORDS), stop],
+        side={BACKGROUND_TOOL: [background_call()]},
+        gates={BACKGROUND_TOOL: [asyncio.Event()]},
+        voice_gate=voice_gate,
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await pull_past(s.source, greeted)
+    await asyncio.wait_for(s.reasoning.sided(BACKGROUND_TOOL, 1), HANG_GUARD_S)
+    await asyncio.wait_for(s.reasoning.started.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(s.reasoning.streams[0].held.wait(), HANG_GUARD_S)
+    await pull_past(s.source, barged)
+    voice_gate.set()
+    await s.lines.until("turn.spoken turn_id=turn-3")
+    await s.close(stop, running)
+
+    assert len(s.reasoning.side_prompts[BACKGROUND_TOOL]) == 1
+    assert [prompt.system for prompt in s.voice()] == [LEAD_PROMPT, LEAD_PROMPT]
+    assert s.speaker.utterances[-1] == [*LEAD_CLAUSES, PROBE_BRIDGE]
+    assert " ".join(s.said()).count(PROBE_BRIDGE) == 1
+    assert s.loop._phase == "probing"
+
+
 async def test_a_turn_during_the_hold_gets_one_lead_reply(lead: MakeLead) -> None:
     first = asyncio.Event()
     second = asyncio.Event()
@@ -10818,16 +10870,14 @@ async def test_a_refused_rest_is_retried_while_the_probe_runs(lead: MakeLead) ->
 
 
 @pytest.mark.parametrize(
-    ("deltas", "label"),
+    "deltas",
     [
-        (["disp", "utes", ":", "\nYou are right. ", "It is clipped."], "disputes"),
-        (["Other", " \n", "You are right. ", "It is clipped."], "other"),
-        (["You are right. ", "It is clipped."], "none"),
+        pytest.param(["disp", "utes", ":", "\nYou are right. ", "It is clipped."], id="disputes"),
+        pytest.param(["Other", " \n", "You are right. ", "It is clipped."], id="other"),
+        pytest.param(["You are right. ", "It is clipped."], id="none"),
     ],
 )
-async def test_the_lead_label_is_never_spoken(
-    lead: MakeLead, deltas: list[str], label: str
-) -> None:
+async def test_the_lead_label_is_never_spoken(lead: MakeLead, deltas: list[str]) -> None:
     asked = asyncio.Event()
     stop = asyncio.Event()
     s = lead(
@@ -10843,4 +10893,3 @@ async def test_the_lead_label_is_never_spoken(
     await s.close(stop, running)
 
     assert s.speaker.utterances[1] == ["You are right.", "It is clipped."]
-    assert s.lines.starting("lead.label") == [f"lead.label turn_id=turn-2 label={label}"]
