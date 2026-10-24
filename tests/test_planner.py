@@ -1,11 +1,14 @@
 import asyncio
+import hashlib
 import json
 import logging
 import re
 
+import httpx2
 import pytest
+from openai import APIError
 
-from tests.fakes import small
+from tests.fakes import FakeStream, FakeWriter, small
 from tests.test_lesson import TEACH, plan
 from tests.test_session import FakeReasoning, visual_call
 from tutor.lesson import AskKind, Depth, LessonPlan, RouteEntry, Scene, Step
@@ -19,7 +22,15 @@ from tutor.planner import (
     PLANNER_PROMPT,
     POSITION_REFUSED,
     RERUN,
+    ROUTE_PROMPT,
+    ROUTE_TOOL,
+    ROUTE_TOOLS,
+    SCENE_PROMPT,
+    SCENE_TOOL,
+    SCENE_TOOLS,
     TEACH_MISSING,
+    Commit,
+    SceneUpdate,
     key_step,
     mode_for,
     named_paths,
@@ -30,9 +41,14 @@ from tutor.planner import (
     run_planner,
     scene_fault,
     unknown_names,
+    write_route,
+    write_scene,
 )
+from tutor.probe import ProbeReport, ProbeResult
 from tutor.prompt import Message
-from tutor.reasoning import TurnChunk
+from tutor.reasoning import ToolFailure, TurnChunk
+from tutor.record import IdeaRecord, LearnerRecord
+from tutor.scorer import Background
 from tutor.subject_map import main_chain, map_view
 
 PLAN = plan()
@@ -691,3 +707,253 @@ def test_a_start_in_the_brief_set_is_brief() -> None:
     assert route(ROUTE, unsettled) == (
         ERROR + "clip is in the brief set, so the route must teach it brief, not full"
     )
+
+
+CALL = {"model": "muse", "effort": "high", "max_tokens": 16000, "timeout_s": 120.0}
+UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
+ROUTE_PROMPT_SHA = "91ea83fec07bb018722e2b0a4940c841cc728a3acc3efaec477015b63b392021"
+SCENE_PROMPT_SHA = "dc8adf6bae6983593c05d3f0e2eb8780c133cb58dfc13bdc2f26f10a4a0225a1"
+REPORT = ProbeReport(
+    results=[
+        ProbeResult("advantage", "solid", True, True),
+        ProbeResult("clip", "wrong", False, False),
+    ],
+    known=["policy", "returns"],
+    unsettled=["ratio", "trust"],
+    held=["ratio"],
+)
+READING = Background(goal="I want to fine-tune a chat model with PPO", built=True)
+PROFILE = "Knows the advantage; has the clipped objective backwards."
+ADOPTED = changed("ratio", "skip")
+SCENE_ONE = scene("clip", {1: ("predict", "clip"), 5: ("explain_back", "clip")}, steps=5)
+BASELINE = scene("baseline", {1: ("predict", "baseline"), 3: ("explain_back", "baseline")}, 3)
+TRUST = scene(
+    "trust", {1: ("predict", "trust"), 2: ("check", "trust"), 3: ("explain_back", "trust")}, 3
+)
+
+
+def draft(s: Scene) -> dict[str, object]:
+    return s.model_dump(by_alias=True, exclude={"id"})
+
+
+def entries(route: list[RouteEntry]) -> list[dict[str, object]]:
+    return [entry.model_dump() for entry in route]
+
+
+def tool_call(
+    name: str, args: dict[str, object], raises: BaseException | None = None
+) -> FakeStream:
+    chunk = TurnChunk(kind="tool_call", text=json.dumps(args), tool_call_id="c", tool_name=name)
+    return FakeStream([chunk], raises=raises)
+
+
+def commit_args(route: list[RouteEntry] = ROUTE, scene_one: Scene = SCENE_ONE) -> dict:
+    return {"profile": PROFILE, "route": entries(route), "scene": draft(scene_one)}
+
+
+async def routed(
+    stream: FakeStream,
+    reading: Background | None = READING,
+    fault: str | None = None,
+    start: str = "clip",
+    folder: bool = False,
+) -> tuple[Commit | ToolFailure, FakeWriter]:
+    writer = FakeWriter([stream])
+    done = await write_route(
+        writer, "PPO", folder, VIEW, REPORT, reading, start, "open", fault, **CALL
+    )
+    return done, writer
+
+
+async def scened(
+    stream: FakeStream,
+    idea: str = "trust",
+    so_far: tuple[Scene, ...] = (SCENE_ONE, BASELINE),
+    record: LearnerRecord | None = None,
+    fault: str | None = None,
+) -> tuple[SceneUpdate | ToolFailure, FakeWriter]:
+    writer = FakeWriter([stream])
+    plan = LessonPlan(profile=PROFILE, scenes=list(so_far))
+    done = await write_scene(
+        writer,
+        "PPO",
+        False,
+        VIEW,
+        ADOPTED,
+        "open",
+        plan,
+        record or LearnerRecord(),
+        REPORT,
+        idea,
+        fault,
+        **CALL,
+    )
+    return done, writer
+
+
+def transferred(text: str) -> list[str]:
+    asked = [question.text for entry in small().transfer for question in entry.questions]
+    return [question for question in asked if question in text]
+
+
+def test_the_route_and_scene_prompts_are_the_drafts() -> None:
+    assert hashlib.sha256(ROUTE_PROMPT.encode()).hexdigest() == ROUTE_PROMPT_SHA
+    assert hashlib.sha256(SCENE_PROMPT.encode()).hexdigest() == SCENE_PROMPT_SHA
+
+
+def test_the_route_and_scene_tools_are_the_measured_ones() -> None:
+    def sha(tools: list[dict]) -> str:
+        parameters = json.dumps(tools[0]["function"]["parameters"], sort_keys=True)
+        return hashlib.sha256(parameters.encode()).hexdigest()
+
+    assert ROUTE_TOOLS[0]["function"]["name"] == ROUTE_TOOL == "write_route"
+    assert SCENE_TOOLS[0]["function"]["name"] == SCENE_TOOL == "write_scene"
+    assert sha(ROUTE_TOOLS) == "2c8f6151d49b41881f22f39923f5f9bcdc0e1b2c4c660dbf49c6cb4a267993c0"
+    assert sha(SCENE_TOOLS) == "ad2e65f86b729b57ae74c4f6f40307f9aa6ee5947ec80b47e89b2d266e8264e2"
+
+
+async def test_write_route_returns_a_commit() -> None:
+    done, writer = await routed(tool_call(ROUTE_TOOL, commit_args()))
+
+    assert done == Commit(PROFILE, ROUTE, SCENE_ONE)
+    assert done.scene.id == "clip"
+    (prompt,) = writer.prompts
+    assert prompt.system == ROUTE_PROMPT
+    assert writer.calls[0]["tools"] == ROUTE_TOOLS
+
+
+async def test_the_route_prompt() -> None:
+    _, read = await routed(tool_call(ROUTE_TOOL, commit_args()))
+    _, unread = await routed(tool_call(ROUTE_TOOL, commit_args()), reading=None, folder=True)
+    _, top = await routed(tool_call(ROUTE_TOOL, commit_args()), start="ppo")
+
+    text = read.prompts[0].user_text
+    assert text.split("\n") == [
+        "Subject: PPO",
+        f"Map: {VIEW.model_dump_json(by_alias=True)}",
+        "Probe results:",
+        "- advantage: solid (confirmed)",
+        "- clip: wrong (label)",
+        "Known from the probe: policy, returns",
+        "Learner's goal: I want to fine-tune a chat model with PPO",
+        "Has built or used related things: yes",
+        "Start: clip",
+        "Mode: open",
+        "Brief ideas: trust",
+        "Held ideas: ratio",
+        f"Prediction already asked on clip: {VIEW.idea('clip').predict.text}",
+    ]
+    assert transferred(text) == []
+    lines = unread.prompts[0].user_text.split("\n")
+    assert lines[1] == (
+        "A folder of source code is attached; the tutor can search it while teaching."
+    )
+    assert "Learner's goal: not read yet" in lines
+    assert "Has built or used related things: not read yet" in lines
+    assert "Brief ideas: trust, ppo" in top.prompts[0].user_text.split("\n")
+
+
+async def test_a_refused_route_is_a_refusal() -> None:
+    opening = [ROUTE[1], ROUTE[0], *ROUTE[2:]]
+    late = scene("clip", {2: ("predict", "clip"), 5: ("explain_back", "clip")}, steps=5)
+
+    refused, writer = await routed(tool_call(ROUTE_TOOL, commit_args(opening)))
+    unfit, _ = await routed(tool_call(ROUTE_TOOL, {**commit_args(), "mode": "open"}))
+    unchecked, _ = await routed(tool_call(ROUTE_TOOL, commit_args(scene_one=late)))
+    failed, failing = await routed(tool_call(ROUTE_TOOL, commit_args(), raises=UPSTREAM))
+
+    assert isinstance(refused, ToolFailure) and refused.code == "refused"
+    assert refused.detail.startswith(ERROR) and "clip" in refused.detail
+    assert len(writer.prompts) == 1
+    assert unfit.code == "refused"
+    assert unfit.detail.startswith(f"{ERROR}the route does not fit {ROUTE_TOOL}: ")
+    assert unchecked == ToolFailure(
+        "refused", ERROR + "scene one asks its predict at step 2; it must ask it at step 1"
+    )
+    assert isinstance(failed, ToolFailure) and failed.code == "call"
+    assert len(failing.prompts) == 1
+
+
+async def test_the_fault_is_fed_back() -> None:
+    _, route_fed = await routed(tool_call(ROUTE_TOOL, commit_args()), fault="x")
+    _, route_plain = await routed(tool_call(ROUTE_TOOL, commit_args()))
+    _, scene_fed = await scened(tool_call(SCENE_TOOL, {"scene": draft(TRUST)}), fault="x")
+    _, scene_plain = await scened(tool_call(SCENE_TOOL, {"scene": draft(TRUST)}))
+
+    assert route_fed.prompts[0].user_text.endswith(
+        "\nYour previous call was rejected: x. Call write_route again with the whole route and "
+        "scene."
+    )
+    assert scene_fed.prompts[0].user_text.endswith(
+        "\nYour previous call was rejected: x. Call write_scene again with the whole scene."
+    )
+    assert "rejected" not in route_plain.prompts[0].user_text
+    assert "rejected" not in scene_plain.prompts[0].user_text
+
+
+async def test_write_scene_returns_an_update() -> None:
+    tail = [RouteEntry(idea="ppo", depth="brief") if e.idea == "ppo" else e for e in ADOPTED]
+    unchecked = scene("trust", {1: ("predict", "trust"), 3: ("explain_back", "trust")}, 3)
+
+    done, writer = await scened(tool_call(SCENE_TOOL, {"scene": draft(TRUST)}))
+    revised, _ = await scened(
+        tool_call(SCENE_TOOL, {"scene": draft(TRUST), "route": entries(tail), "mode": "worked"})
+    )
+    unsettled, _ = await scened(tool_call(SCENE_TOOL, {"scene": draft(unchecked)}))
+
+    assert done == SceneUpdate(TRUST, None, None)
+    assert done.scene.id == "trust"
+    (prompt,) = writer.prompts
+    assert prompt.system == SCENE_PROMPT
+    assert writer.calls[0]["tools"] == SCENE_TOOLS
+    assert revised == SceneUpdate(TRUST, tail, "worked")
+    assert unsettled == ToolFailure(
+        "refused", ERROR + "trust is unsettled, so the scene must hold a check on it"
+    )
+
+
+async def test_a_scene_revision_may_not_touch_the_taught() -> None:
+    async def revised(idea: str, depth: Depth) -> SceneUpdate | ToolFailure:
+        route = [RouteEntry(idea=idea, depth=depth) if e.idea == idea else e for e in ADOPTED]
+        done, _ = await scened(
+            tool_call(SCENE_TOOL, {"scene": draft(TRUST), "route": entries(route)})
+        )
+        return done
+
+    clip = await revised("clip", "brief")
+    trust = await revised("trust", "full")
+    baseline = await revised("baseline", "full")
+
+    assert isinstance(clip, ToolFailure) and clip.code == "refused" and "clip" in clip.detail
+    assert isinstance(trust, ToolFailure) and trust.code == "refused" and "trust" in trust.detail
+    assert baseline == ToolFailure(
+        "refused",
+        ERROR + "the route changes the entry for baseline; keep every entry up to and including "
+        "trust as it is",
+    )
+
+
+async def test_the_scene_prompt() -> None:
+    record = LearnerRecord({"clip": IdeaRecord(status="partial", misconceptions=[0])})
+
+    _, trust = await scened(tool_call(SCENE_TOOL, {"scene": draft(TRUST)}), record=record)
+    _, baseline = await scened(
+        tool_call(SCENE_TOOL, {"scene": draft(BASELINE)}), idea="baseline", so_far=(SCENE_ONE,)
+    )
+
+    text = trust.prompts[0].user_text
+    so_far = (SCENE_ONE, BASELINE)
+    assert text.split("\n") == [
+        "Subject: PPO",
+        f"Map: {VIEW.model_dump_json(by_alias=True)}",
+        f"Route: {json.dumps(entries(ADOPTED))}",
+        "Mode: open",
+        f"Scenes so far: {json.dumps([s.model_dump(by_alias=True) for s in so_far])}",
+        "Learner record:",
+        record.text(VIEW),
+        "Next idea: trust (depth brief; threshold no; unsettled yes)",
+    ]
+    assert transferred(text) == []
+    lines = baseline.prompts[0].user_text.split("\n")
+    assert "Learner record:" in lines and "none" in lines
+    assert lines[-1] == "Next idea: baseline (depth brief; threshold no; unsettled no)"
