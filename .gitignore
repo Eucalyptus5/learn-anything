@@ -31,6 +31,7 @@ secrets/
 models/
 captures/
 recordings/
+state/
 *.onnx
 *.gguf
 *.bin

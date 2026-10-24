@@ -153,6 +153,12 @@ def test_the_look_settings_have_their_defaults(tmp_path: Path) -> None:
     assert cfg.look_chrome == "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 
+def test_state_dir_defaults_to_the_repo_state_folder(tmp_path: Path) -> None:
+    cfg = Settings(_env_file=_write(tmp_path, "state.env", f"REASONING_API_KEY={FAKE_KEY}\n"))
+
+    assert cfg.state_dir == REPO_ROOT / "state"
+
+
 def test_a_zero_look_timeout_is_refused(tmp_path: Path) -> None:
     body = f"REASONING_API_KEY={FAKE_KEY}\nLOOK_TIMEOUT_S=0\n"
 

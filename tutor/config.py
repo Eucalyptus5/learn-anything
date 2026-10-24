@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,6 +28,7 @@ class Settings(BaseSettings):
     look_chrome: str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     look_timeout_s: float = Field(default=120.0, gt=0)
     look_dir: str = "scratch/look"
+    state_dir: Path = Path(__file__).resolve().parent.parent / "state"
 
 
 @lru_cache(maxsize=1)
