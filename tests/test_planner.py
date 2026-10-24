@@ -677,6 +677,13 @@ def test_a_revision_keeps_the_taught_prefix() -> None:
     assert revised(changed("trust", "full")) is None
 
 
+def test_a_revision_may_change_what_follows_the_idea() -> None:
+    entries = changed("ratio", "full")
+
+    assert route_fault(VIEW, entries, "clip", ["clip"], (), ROUTE, "clip") is None
+    assert route_fault(VIEW, entries, "clip", ["clip", "ratio"], (), ROUTE, "clip") is None
+
+
 def test_a_start_in_the_brief_set_is_brief() -> None:
     unsettled = UNSETTLED | {"clip"}
 

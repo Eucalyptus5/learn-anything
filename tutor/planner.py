@@ -319,7 +319,7 @@ def route_fault(
     if current is not None and idea is not None:
         cut = [entry.idea for entry in current].index(idea)
         for n, (old, new) in enumerate(zip(current, route, strict=True)):
-            if (n <= cut or old.idea in taught) and old != new:
+            if n <= cut and old != new:
                 return (
                     f"{_ERROR}the route changes the entry for {old.idea}; keep every entry up "
                     f"to and including {idea} as it is"
