@@ -314,7 +314,7 @@ async def call_tool(
     return _json_object(call.text, "arguments")
 
 
-def strict_schema(model: type[BaseModel]) -> dict[str, object]:
+def untitled_schema(model: type[BaseModel]) -> dict[str, object]:
     schema = model.model_json_schema()
 
     def strip(node: object, names: bool = False) -> None:
@@ -327,6 +327,13 @@ def strict_schema(model: type[BaseModel]) -> dict[str, object]:
             for item in node:
                 strip(item)
 
+    strip(schema)
+    return schema
+
+
+def strict_schema(model: type[BaseModel]) -> dict[str, object]:
+    schema = untitled_schema(model)
+
     def close(node: object) -> None:
         if isinstance(node, dict):
             if isinstance(node.get("properties"), dict):
@@ -338,7 +345,6 @@ def strict_schema(model: type[BaseModel]) -> dict[str, object]:
             for item in node:
                 close(item)
 
-    strip(schema)
     close(schema)
     return schema
 

@@ -1,34 +1,51 @@
+import asyncio
+import copy
 import hashlib
 import json
 import re
 from collections.abc import Callable
 from pathlib import Path
 
+import httpx2
 import pytest
+from openai import APIError
 from pydantic import BaseModel, ValidationError
 
-from tests.fakes import FakeStream, FakeWriter, edited, small
+from tests.fakes import FakeStream, FakeWriter, core, edited, rest, small, strict
+from tutor import subject_map
 from tutor.lesson import Scene
+from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.subject_map import (
     CATCH_UP_SUFFIX,
     MAP_CHECK_FORMAT,
     MAP_CHECK_PROMPT,
+    MAP_CORE_PROMPT,
+    MAP_CORE_TOOL,
+    MAP_CORE_TOOLS,
     MAP_ERROR,
+    MAP_REST_FORMAT,
+    MAP_REST_PROMPT,
     CoreIdea,
     MapCore,
+    MapRest,
     MapVerdict,
     MapView,
     Misconception,
+    RestIdea,
     SubjectMap,
     branches,
     catch_up_scene,
     check_map,
     hotwords,
+    join_map,
     main_chain,
     map_fault,
+    map_prompt_text,
     map_view,
     prerequisites,
     rest_text,
+    write_map_core,
+    write_map_rest,
 )
 from tutor.visuals import SCENE_ID
 
@@ -36,12 +53,19 @@ DRAFT_SCHEMAS = {
     Misconception: "10e55ed586e68114cd0c8658d7dff6903f1d30bebe910a6383e404f984b0467c",
     CoreIdea: "4be1ab5b451cccd78393c2eccb0f4df874e20bb9df3011fefd5b794e5baf4e1e",
     MapCore: "0ccc95db83980c811e92a5f74927268835bd9af26f03a0df12525310ed6f4e25",
+    RestIdea: "64afad8f6475abb2a89cee9179418c06a13d053c6a14ffff4a51b35d4b234318",
+    MapRest: "15473e88b84a255eab2d7f38493722cdf235223b93fc5187e19042dce713bb98",
 }
 POSITION = "see tutor/session.py:12"
 REVIEW_PROMPT_SHA = "1b7e47e7f02f36a43d7d1180dd4df683fa2121a492fa049054f29e5ec3f7558f"
 REVIEW_FORMAT_SHA = "e09d68fdc886fa4122e055a976be36299556e6c05f170c7cc6b420db63867590"
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
+CORE_PROMPT_SHA = "a22814c0136a987242766de80ae4e548d9787b94d3bcb5fdbd28c15b32a63c3e"
+REST_PROMPT_SHA = "52c89a8a2fa4cacda20184db51e71b1a4b6445a522811c978d99e33eb0bed953"
+CORE_TOOL_SHA = "037d375b9e7a396b5a81bfc2190d0318d83d2b72a753bd5c11d5be3f211b8f11"
+REST_FORMAT_SHA = "d3c022ed324b768de137228f84c59ac718e74a97f63bdb35987ebdf65211445a"
+UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
 
 view = map_view(small())
 
@@ -390,3 +414,188 @@ async def test_a_failed_check_is_a_string() -> None:
     cut = FakeStream([], finish_reason="length", content=['{"faults": ['])
     assert isinstance(await checked(cut), str)
     assert isinstance(await checked(review("spelling")), str)
+
+
+def core_call(
+    args: dict, raises: BaseException | None = None, hold: asyncio.Event | None = None
+) -> FakeStream:
+    text = json.dumps(args)
+    call = TurnChunk(kind="tool_call", text=text, tool_call_id="c", tool_name=MAP_CORE_TOOL)
+    return FakeStream([call], raises=raises, hold=hold)
+
+
+def rest_reply(text: str) -> FakeStream:
+    return FakeStream([], finish_reason="stop", content=[text])
+
+
+def without_trust(data: dict) -> None:
+    data["ideas"] = [entry for entry in data["ideas"] if entry["id"] != "trust"]
+
+
+async def wrote_core(
+    stream: FakeStream, fault: str | None = None, folder: bool = False
+) -> MapCore | ToolFailure:
+    return await write_map_core(FakeWriter([stream]), "PPO", folder, fault, **CHECK)
+
+
+async def wrote_rest(
+    stream: FakeStream, fault: str | None = None, folder: bool = False
+) -> SubjectMap | ToolFailure:
+    return await write_map_rest(FakeWriter([stream]), "PPO", folder, core(), fault, **CHECK)
+
+
+def test_the_map_prompts_are_the_drafts() -> None:
+    assert hashlib.sha256(MAP_CORE_PROMPT.encode()).hexdigest() == CORE_PROMPT_SHA
+    assert hashlib.sha256(MAP_REST_PROMPT.encode()).hexdigest() == REST_PROMPT_SHA
+
+
+def test_the_core_is_parsed_without_the_rest() -> None:
+    data = core().model_dump(by_alias=True)
+    assert MapCore.model_validate(data) == core()
+    data["ideas"][0]["recall"] = small().ideas[0].model_dump(by_alias=True)["recall"]
+    with pytest.raises(ValidationError):
+        MapCore.model_validate(data)
+
+
+async def test_the_core_is_checked_alone() -> None:
+    looped = core().model_dump(by_alias=True)
+    idea(looped, "ratio")["needs"].append("trust")
+    placed = core().model_dump(by_alias=True)
+    idea(placed, "clip")["misconceptions"][0]["correction"] += " " + POSITION
+    carrying = core().model_dump(by_alias=True)
+    carrying["ideas"][0]["recall"] = []
+
+    cycle = await wrote_core(core_call(looped))
+    position = await wrote_core(core_call(placed))
+    unfit = await wrote_core(core_call(carrying))
+
+    assert cycle.code == "refused" and "ratio, trust" in cycle.detail
+    assert cycle.detail.startswith(MAP_ERROR) and not cycle.detail.endswith(".")
+    assert position.code == "refused" and "source position" in position.detail
+    assert unfit.code == "refused"
+    assert unfit.detail.startswith(f"{MAP_ERROR}the core does not fit {MAP_CORE_TOOL}: ")
+    assert await wrote_core(core_call(core().model_dump(by_alias=True))) == core()
+
+
+async def test_a_fault_is_fed_back() -> None:
+    good = core().model_dump(by_alias=True)
+    fed = core_call(good)
+    plain = core_call(good)
+    attached = core_call(good)
+
+    await wrote_core(fed, fault="x")
+    await wrote_core(plain)
+    await wrote_core(attached, folder=True)
+
+    assert fed.prompt.system == MAP_CORE_PROMPT
+    assert fed.request["tools"] == MAP_CORE_TOOLS
+    assert fed.prompt.user_text.endswith(
+        "\nYour previous call was rejected: x. Call write_map_core again with the whole core."
+    )
+    assert plain.prompt.user_text == "Subject: PPO"
+    assert attached.prompt.user_text == (
+        "Subject: PPO\nA folder of source code is attached; the tutor can search it while teaching."
+    )
+
+
+def test_the_core_serves_the_probe() -> None:
+    assert main_chain(core()) == ["policy", "returns", "advantage", "clip", "ppo"]
+    assert hotwords(core()) == ", ".join(small().terms)
+
+
+def test_join_needs_every_core_id() -> None:
+    missing = rest().model_dump(by_alias=True)
+    without_trust(missing)
+    extra = rest().model_dump(by_alias=True)
+    extra["ideas"].append({**extra["ideas"][0], "id": "value"})
+
+    short = join_map(core(), MapRest.model_validate(missing))
+    long = join_map(core(), MapRest.model_validate(extra))
+
+    assert isinstance(short, str) and short.startswith(MAP_ERROR) and "trust" in short
+    assert isinstance(long, str) and "value" in long
+    assert join_map(core(), rest()) == small()
+
+
+async def test_the_rest_is_strict_and_read_from_content() -> None:
+    stream = rest_reply(strict(rest()))
+
+    assert await wrote_rest(stream) == small()
+    assert stream.prompt.system == MAP_REST_PROMPT
+    assert stream.request["response_format"] == MAP_REST_FORMAT
+    assert "tools" not in stream.request
+    step = json.loads(strict(rest()))["ideas"][0]["catch_up"]["steps"][0]
+    assert step["ask"] == "" and step["kind"] is None and step["expects"] == []
+
+
+def test_the_rest_format_is_the_measured_one() -> None:
+    text = json.dumps(MAP_REST_FORMAT, indent=1)
+    assert hashlib.sha256(text.encode()).hexdigest() == REST_FORMAT_SHA
+
+
+def test_the_core_tool_is_the_measured_one() -> None:
+    (only,) = MAP_CORE_TOOLS
+    assert only["function"]["name"] == MAP_CORE_TOOL == "write_map_core"
+    text = json.dumps(only["function"]["parameters"], sort_keys=True)
+    assert hashlib.sha256(text.encode()).hexdigest() == CORE_TOOL_SHA
+
+
+async def test_the_rest_call_reads_the_core() -> None:
+    read = rest_reply(strict(rest()))
+    fed = rest_reply(strict(rest()))
+    short = rest().model_dump(by_alias=True)
+    without_trust(short)
+
+    await wrote_rest(read)
+    await wrote_rest(fed, fault="x")
+    lacking = await wrote_rest(rest_reply(json.dumps(short)))
+    unfit = await wrote_rest(rest_reply(json.dumps({**short, "pairs": []})))
+
+    assert read.prompt.user_text == (
+        f"Subject: PPO\nFirst part: {core().model_dump_json(by_alias=True)}"
+    )
+    for entry in small().transfer:
+        for question in entry.questions:
+            assert question.text not in read.prompt.user_text
+    assert lacking.code == "refused" and "trust" in lacking.detail
+    assert not lacking.detail.endswith(".")
+    assert unfit.code == "refused"
+    assert unfit.detail.startswith(f"{MAP_ERROR}the rest does not fit write_map_rest: ")
+    assert fed.prompt.user_text == (
+        f"{read.prompt.user_text}\nYour previous reply was rejected: x. Write the whole rest again."
+    )
+
+
+async def test_a_raise_is_not_a_refusal() -> None:
+    good = core().model_dump(by_alias=True)
+    raising_core = core_call(good, raises=UPSTREAM)
+    held_core = core_call(good, hold=asyncio.Event())
+    raising_rest = FakeStream([], finish_reason="stop", content=["{"], raises=UPSTREAM)
+    held_rest = FakeStream([], finish_reason="stop", content=[strict(rest())], hold=asyncio.Event())
+
+    assert (await wrote_core(raising_core)).code == "call"
+    assert (await wrote_rest(raising_rest)).code == "call"
+    held = {**CHECK, "timeout_s": 0.01}
+    timed_core = await write_map_core(FakeWriter([held_core]), "PPO", False, None, **held)
+    timed_rest = await write_map_rest(FakeWriter([held_rest]), "PPO", False, core(), None, **held)
+    assert timed_core.code == "timeout" and timed_rest.code == "timeout"
+
+
+def test_the_cache_key_text_covers_both_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    before = map_prompt_text()
+    tools = copy.deepcopy(MAP_CORE_TOOLS)
+    tools[0]["function"]["parameters"]["properties"]["terms"]["description"] = "Words."
+    form = copy.deepcopy(MAP_REST_FORMAT)
+    form["json_schema"]["schema"]["properties"]["pairs"]["description"] = "Pairs."
+
+    for name, value in [
+        ("MAP_CORE_PROMPT", MAP_CORE_PROMPT + " More."),
+        ("MAP_REST_PROMPT", MAP_REST_PROMPT + " More."),
+        ("MAP_CORE_TOOLS", tools),
+        ("MAP_REST_FORMAT", form),
+    ]:
+        with monkeypatch.context() as patch:
+            patch.setattr(subject_map, name, value)
+            assert map_prompt_text() != before
+
+    assert map_prompt_text() == before

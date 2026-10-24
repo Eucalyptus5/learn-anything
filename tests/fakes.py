@@ -14,7 +14,7 @@ from tutor.constants import FRAME_SAMPLES, SAMPLE_RATE
 from tutor.cost import TurnUsage
 from tutor.prompt import TurnPrompt
 from tutor.reasoning import TurnChunk
-from tutor.subject_map import SubjectMap
+from tutor.subject_map import MapCore, MapRest, SubjectMap
 from tutor.tools.models import SearchMatch, SearchResult
 from tutor.tools.provenance import TurnRegistry
 
@@ -227,3 +227,22 @@ class FakeWriter:
         stream.prompt = prompt
         stream.request = kwargs
         return stream
+
+
+def core() -> MapCore:
+    data = small().model_dump(by_alias=True)
+    for idea in data["ideas"]:
+        del idea["recall"], idea["catch_up"]
+    return MapCore.model_validate({"ideas": data["ideas"], "terms": data["terms"]})
+
+
+def rest() -> MapRest:
+    data = small().model_dump(by_alias=True, include={"ideas", "pairs", "transfer"})
+    data["ideas"] = [
+        {key: idea[key] for key in ("id", "recall", "catch_up")} for idea in data["ideas"]
+    ]
+    return MapRest.model_validate(data)
+
+
+def strict(rest: MapRest) -> str:
+    return rest.model_dump_json(by_alias=True)

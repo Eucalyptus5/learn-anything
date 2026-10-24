@@ -1,5 +1,8 @@
+import asyncio
+import json
 import re
 from collections import Counter
+from collections.abc import Sequence
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
@@ -7,7 +10,15 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from tutor.lesson import LessonPlan, Point, Scene, Step
 from tutor.planner import PIECES, named_paths, unknown_names
 from tutor.prompt import TurnPrompt
-from tutor.reasoning import ReasoningClient, ToolFailure, call_strict, response_format
+from tutor.reasoning import (
+    ReasoningClient,
+    ToolFailure,
+    absent_empties,
+    call_strict,
+    call_tool,
+    response_format,
+    untitled_schema,
+)
 
 IDEA_ID = r"^[a-z][a-z0-9-]{0,22}$"
 CATCH_UP_SUFFIX = "-catch-up"
@@ -164,6 +175,34 @@ class SubjectMap(BaseModel):
     )
 
 
+class RestIdea(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=IDEA_ID, description="The id of an idea of the first part.")
+    recall: list[MapQuestion] = Field(
+        min_length=2, max_length=2, description="Exactly two cued recall questions."
+    )
+    catch_up: CatchUp = Field(description="A three-step scene of 60 to 90 seconds, no asks.")
+
+
+class MapRest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ideas: list[RestIdea] = Field(
+        min_length=6,
+        max_length=12,
+        description="A JSON array of 6 to 12 idea objects, never a string.",
+    )
+    pairs: list[Pair] = Field(
+        min_length=1,
+        max_length=3,
+        description="A JSON array of 1 to 3 pair objects, never a string.",
+    )
+    transfer: list[Transfer] = Field(
+        description="A JSON array with one transfer object per idea, never a string."
+    )
+
+
 def _scene(idea: Idea) -> Scene:
     return Scene.model_validate({"id": idea.id + CATCH_UP_SUFFIX, **idea.catch_up.model_dump()})
 
@@ -179,45 +218,71 @@ def _reaches(needs: dict[str, list[str]], start: str) -> set[str]:
     return seen
 
 
-def _texts(m: SubjectMap) -> list[str]:
-    texts = list(m.terms)
-    questions = [pair.question for pair in m.pairs]
-    questions += [question for entry in m.transfer for question in entry.questions]
-    for idea in m.ideas:
-        texts += [idea.title, *idea.expectations, idea.catch_up.title, idea.catch_up.show]
+def _spoken(questions: list[MapQuestion]) -> list[str]:
+    return [text for question in questions for text in (question.text, *question.expects)]
+
+
+def _core_texts(ideas: Sequence[CoreIdea], terms: list[str]) -> list[str]:
+    texts = list(terms)
+    for idea in ideas:
+        texts += [idea.title, *idea.expectations]
         texts += [
             text for wrong in idea.misconceptions for text in (wrong.belief, wrong.correction)
         ]
-        texts += [text for step in idea.catch_up.steps for text in (step.teach, step.show)]
-        questions += [idea.first_step, idea.predict, idea.explain, *idea.recall]
-    texts += [text for question in questions for text in (question.text, *question.expects)]
+        texts += _spoken([idea.first_step, idea.predict, idea.explain])
     return texts
 
 
-def map_fault(m: SubjectMap) -> str | None:
-    ids = [idea.id for idea in m.ideas]
+def _texts(m: SubjectMap) -> list[str]:
+    texts = _core_texts(m.ideas, m.terms)
+    questions = [pair.question for pair in m.pairs]
+    questions += [question for entry in m.transfer for question in entry.questions]
+    for idea in m.ideas:
+        texts += [idea.catch_up.title, idea.catch_up.show]
+        texts += [text for step in idea.catch_up.steps for text in (step.teach, step.show)]
+        questions += idea.recall
+    return texts + _spoken(questions)
+
+
+def _graph_fault(ideas: Sequence[CoreIdea]) -> str | None:
+    ids = [idea.id for idea in ideas]
     repeated = [idea_id for idea_id, count in Counter(ids).items() if count > 1]
     if repeated:
         return f"{MAP_ERROR}these idea ids repeat: {', '.join(repeated)}."
-    for idea in m.ideas:
+    for idea in ideas:
         for need in idea.needs:
             if need == idea.id:
                 return f"{MAP_ERROR}the idea {idea.id} needs itself."
             if need not in ids:
                 return f"{MAP_ERROR}the idea {idea.id} needs {need}, which the map lacks."
-    needs = {idea.id: idea.needs for idea in m.ideas}
+    needs = {idea.id: idea.needs for idea in ideas}
     for idea_id in ids:
         below = _reaches(needs, idea_id)
         if idea_id in below:
             cycle = [other for other in ids if other in below and idea_id in _reaches(needs, other)]
             return f"{MAP_ERROR}the needs form a cycle through {', '.join(cycle)}."
-    needed = {need for idea in m.ideas for need in idea.needs}
+    needed = {need for idea in ideas for need in idea.needs}
     tops = [idea_id for idea_id in ids if idea_id not in needed]
     if len(tops) != 1:
         return f"{MAP_ERROR}one idea must be needed by no other, but these are: {', '.join(tops)}."
-    thresholds = [idea.id for idea in m.ideas if idea.threshold]
+    thresholds = [idea.id for idea in ideas if idea.threshold]
     if not 1 <= len(thresholds) <= 2:
         return f"{MAP_ERROR}{len(thresholds)} ideas are marked threshold, where one or two must be."
+    return None
+
+
+def _core_fault(core: MapCore) -> str | None:
+    fault = _graph_fault(core.ideas)
+    if fault is None and named_paths(_core_texts(core.ideas, core.terms)):
+        return f"{MAP_ERROR}the map names a source position."
+    return fault
+
+
+def map_fault(m: SubjectMap) -> str | None:
+    fault = _graph_fault(m.ideas)
+    if fault is not None:
+        return fault
+    ids = [idea.id for idea in m.ideas]
     covered = Counter(entry.idea for entry in m.transfer)
     if covered != Counter(ids):
         wrong = [idea_id for idea_id in ids if covered[idea_id] != 1]
@@ -366,6 +431,13 @@ taste; if a version has none, the list is empty.
 MAP_CHECK_FORMAT = response_format("write_review", MapVerdict)
 
 
+def _fit(exc: ValidationError) -> str:
+    return "; ".join(
+        f"{'.'.join(str(part) for part in item['loc']) or 'body'}: {item['msg']}"
+        for item in exc.errors()
+    )
+
+
 def _clean(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
@@ -451,8 +523,244 @@ async def check_map(
     try:
         return MapVerdict.model_validate(body)
     except ValidationError as exc:
-        fit = "; ".join(
-            f"{'.'.join(str(part) for part in item['loc']) or 'body'}: {item['msg']}"
-            for item in exc.errors()
+        return f"refused: the review does not fit write_review: {_fit(exc)}"
+
+
+MAP_CORE_TOOL = "write_map_core"
+MAP_CORE_TOOLS: list[dict[str, object]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": MAP_CORE_TOOL,
+            "description": (
+                "Hand over the map's first part: 6 to 12 ideas with their needs, threshold flags, "
+                "expectations, misconceptions and three diagnostic questions, and the terms."
+            ),
+            "parameters": untitled_schema(MapCore),
+        },
+    }
+]
+
+MAP_CORE_PROMPT = """
+You write the first part of the subject map for a spoken lesson. A voice tutor uses the map to
+find out what a learner already knows, to teach the subject idea by idea, and to check what they
+have learned. This part holds the ideas, with their needs, threshold flags, expectations,
+misconceptions and three diagnostic questions each, and the subject's terms; a second call
+writes the rest of the map from it. The map describes the subject, not any learner: never
+assume who will learn it. You produce exactly one call to write_map_core and no prose.
+
+Ideas. Break the subject into 6 to 12 ideas. Each idea is one thing a learner can understand or
+fail to understand on its own. Give each idea a short unique id (lowercase letters, digits and
+hyphens, starting with a letter, at most 23 characters) and a title under eight words.
+
+Needs. List in needs the ids of the ideas a learner must understand first, most important
+first. Only direct prerequisites: if b needs a and c needs b, c does not list a. The ideas form
+a graph with no cycles, and exactly one idea, the top, is needed by no other: the subject
+itself as a whole. Every other idea leads up to it. Most subjects have one long line of ideas
+up to the top with a few side ideas joining it.
+
+Threshold. Set threshold true on one or two ideas: the ideas that, once grasped, reorganize the
+subject, and that learners most often get stuck on. Every other idea is false.
+
+Expectations. For each idea, two to four short points that a complete explanation of the idea
+contains. Each is one plain sentence a tutor can check an answer against.
+
+Misconceptions. For each idea, zero to four beliefs learners commonly hold about it that are
+wrong. Give only real, common mistakes, never a made-up one to fill the list. The belief says
+what the learner thinks, in their words. The correction says what is true instead and the
+reason the belief is wrong, in one or two sentences; the tutor speaks it after stating the
+belief and saying plainly that it is wrong.
+
+Questions. Every question is spoken aloud by the tutor and answered aloud by the learner, so it
+is short, has no symbols to read out, no lists, no diagrams, and can be answered in a few
+sentences. Each question carries one to three expects: the short points a complete answer
+contains. For each idea write:
+- first_step: asks what the first step or the first thing to look at would be when using the
+  idea on a small concrete case;
+- predict: describes a small concrete situation and asks what will happen, before any teaching;
+- explain: asks the learner to explain the idea or why it holds, in their own words.
+
+Terms. At map level, 1 to 30 terms: the subject's technical words and names a speech
+recognizer might mishear, each as the learner would say it.
+
+All text is plain English in ASCII. Questions, expects, beliefs, corrections and teach lines
+are said aloud, so they hold no formula the listener would have to see. Never write a file
+path, a line number or a name from source code.
+
+Format. The call's arguments are one JSON object. Fill every field of every idea, expectations
+included, for every idea. ideas and terms are JSON arrays, never strings holding JSON. An id is
+one to three short words joined by hyphens, at most 23 characters in all, such as light-capture
+or base-rates.
+""".strip()
+
+MAP_REST_FORMAT = response_format("write_map_rest", MapRest)
+
+MAP_REST_PROMPT = (
+    """
+You write the second part of the subject map for a spoken lesson. A voice tutor uses the map to
+find out what a learner already knows, to teach the subject idea by idea, and to check what they
+have learned. You are given the subject and the map's first part as JSON: its ideas, each with
+its id, title, needs, threshold flag, expectations, misconceptions and three diagnostic
+questions, and its terms. Write, for every idea of the first part, in the same order and under
+the same id, its two recall questions and its catch-up; then the map's pairs and one transfer
+entry per idea. Keep to what the first part says each idea is. You produce exactly one call to
+write_map_rest and no prose.
+
+Questions. Every question is spoken aloud by the tutor and answered aloud by the learner, so it
+is short, has no symbols to read out, no lists, no diagrams, and can be answered in a few
+sentences. Each question carries one to three expects: the short points a complete answer
+contains. For each idea write:
+- recall: exactly two cued questions for later retrieval, each naming a cue (a case, a word, a
+  number) that points the learner at the idea without giving the answer.
+
+Catch-up. For each idea, a catch_up: a short three-step scene the tutor can teach in 60 to 90
+seconds when a learner is weak on the idea. Teach it from a different angle than a full lesson
+would: a fresh example, an analogy or the simplest special case. It has a heading under eight
+words, a show line saying what its picture shows as a whole, and exactly three steps, each with
+a teach line and a show line and no ask: no question, kind, idea or expects. The teach line is
+what the voice teaches while the step is drawn, written about the subject, never about the
+picture. The show line is the one visible change to the picture, with the numbers and the case.
+Text on the canvas is short labels, numbers and equations. The builder draws only the pieces
+listed under Pieces at the end. A show line that adds a piece names it by its name in that
+list, written as listed, such as number_line or bars, and gives its numbers. A show line holds
+no code, no place on the board and no region. When nothing in the list suits a step, its show
+line begins needs:, names the missing piece, then says the picture in plain words.
+
+Pairs. At map level, one to three pairs of ideas learners easily confuse. Each pair names its
+two idea ids and one question that asks which one of the two applies to a described case, and
+why, with its expects.
+
+Transfer. For every idea, exactly one transfer entry naming the idea, with exactly two
+questions that test whether the learner can use the idea beyond what a lesson shows. Each
+follows a different one of these four templates:
+- apply the idea in a new situation, a surface a lesson on it would not use;
+- change a parameter or a condition and ask what changes;
+- a flawed claim built from the idea's misconceptions, which the learner diagnoses;
+- a comparison with a neighbouring idea, asking how the two differ.
+Transfer questions are spoken too, with their expects.
+
+All text is plain English in ASCII. Questions, expects, beliefs, corrections and teach lines
+are said aloud, so they hold no formula the listener would have to see. Never write a file
+path, a line number or a name from source code.
+
+Format. The call's arguments are one JSON object. Fill every field of every entry. ideas, pairs
+and transfer are JSON arrays, never strings holding JSON. Each entry's id is the id of an idea
+in the first part, written exactly as there.
+""".strip()
+    + "\n\nPieces:\n"
+    + PIECES
+)
+
+
+def map_prompt_text() -> str:
+    return "\n".join(
+        [
+            MAP_CORE_PROMPT,
+            json.dumps(MAP_CORE_TOOLS, sort_keys=True),
+            MAP_REST_PROMPT,
+            json.dumps(MAP_REST_FORMAT, sort_keys=True),
+        ]
+    )
+
+
+def join_map(core: MapCore, rest: MapRest) -> SubjectMap | str:
+    ids = [idea.id for idea in core.ideas]
+    held = Counter(idea.id for idea in rest.ideas)
+    if held != Counter(ids):
+        wrong = [idea_id for idea_id in ids if held[idea_id] != 1]
+        wrong += [idea_id for idea_id in held if idea_id not in ids]
+        return f"{MAP_ERROR}the rest must hold each idea of the core once: {', '.join(wrong)}."
+    extra = {idea.id: idea.model_dump(by_alias=True, exclude={"id"}) for idea in rest.ideas}
+    joined = SubjectMap.model_validate(
+        {
+            "ideas": [{**idea.model_dump(by_alias=True), **extra[idea.id]} for idea in core.ideas],
+            "terms": core.terms,
+            **rest.model_dump(by_alias=True, include={"pairs", "transfer"}),
+        }
+    )
+    return map_fault(joined) or joined
+
+
+def _lines(subject: str, folder: bool) -> list[str]:
+    lines = [f"Subject: {subject}"]
+    if folder:
+        lines.append("A folder of source code is attached; the tutor can search it while teaching.")
+    return lines
+
+
+async def write_map_core(
+    reasoning: ReasoningClient,
+    subject: str,
+    folder: bool,
+    fault: str | None,
+    *,
+    model: str,
+    effort: str,
+    max_tokens: int,
+    timeout_s: float,
+) -> MapCore | ToolFailure:
+    lines = _lines(subject, folder)
+    if fault is not None:
+        lines.append(
+            f"Your previous call was rejected: {fault}. "
+            f"Call {MAP_CORE_TOOL} again with the whole core."
         )
-        return f"refused: the review does not fit write_review: {fit}"
+    body = await call_tool(
+        reasoning,
+        TurnPrompt(system=MAP_CORE_PROMPT, user_text="\n".join(lines)),
+        MAP_CORE_TOOLS,
+        model=model,
+        effort=effort,
+        max_tokens=max_tokens,
+        timeout_s=timeout_s,
+    )
+    if isinstance(body, ToolFailure):
+        return body
+    try:
+        core = MapCore.model_validate(body)
+    except ValidationError as exc:
+        return ToolFailure(
+            "refused", f"{MAP_ERROR}the core does not fit {MAP_CORE_TOOL}: {_fit(exc)}"
+        )
+    found = await asyncio.to_thread(_core_fault, core)
+    if found is not None:
+        return ToolFailure("refused", found.removesuffix("."))
+    return core
+
+
+async def write_map_rest(
+    reasoning: ReasoningClient,
+    subject: str,
+    folder: bool,
+    core: MapCore,
+    fault: str | None,
+    *,
+    model: str,
+    effort: str,
+    max_tokens: int,
+    timeout_s: float,
+) -> SubjectMap | ToolFailure:
+    lines = [*_lines(subject, folder), f"First part: {core.model_dump_json(by_alias=True)}"]
+    if fault is not None:
+        lines.append(f"Your previous reply was rejected: {fault}. Write the whole rest again.")
+    body = await call_strict(
+        reasoning,
+        TurnPrompt(system=MAP_REST_PROMPT, user_text="\n".join(lines)),
+        MAP_REST_FORMAT,
+        model=model,
+        effort=effort,
+        max_tokens=max_tokens,
+        timeout_s=timeout_s,
+    )
+    if isinstance(body, ToolFailure):
+        return body
+    try:
+        rest = MapRest.model_validate(absent_empties(body, MapRest))
+    except ValidationError as exc:
+        return ToolFailure(
+            "refused", f"{MAP_ERROR}the rest does not fit write_map_rest: {_fit(exc)}"
+        )
+    joined = await asyncio.to_thread(join_map, core, rest)
+    if isinstance(joined, str):
+        return ToolFailure("refused", joined.removesuffix("."))
+    return joined
