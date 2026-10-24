@@ -10,7 +10,7 @@ RECALL_LEAD = "Before we go on, a question on something from earlier."
 PAIR_LEAD = "Here is one that mixes two ideas."
 RETURN_LEAD = "Now let's see how that sits."
 CATCH_UP_LEAD = "Let's come at this from another angle."
-STATUS_RANK = {"partial": 2, "solid": 3, "unknown": 4}
+_STATUS_RANK = {"partial": 2, "solid": 3, "unknown": 4}
 
 AsideKind = Literal["recall", "pair", "return"]
 
@@ -64,7 +64,7 @@ class Retrieval:
             return 0, self._front.index(idea), 0.0
         if entry.confident_errors > 0:
             return 1, *asked
-        return STATUS_RANK[entry.status], *asked
+        return _STATUS_RANK[entry.status], *asked
 
     def asked(self, aside: Aside, now: float) -> None:
         if aside.kind == "recall":

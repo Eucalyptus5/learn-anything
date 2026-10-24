@@ -60,7 +60,7 @@ def test_secure_ideas_are_not_asked() -> None:
 def test_the_order() -> None:
     record = taught("trust", "baseline", "advantage", "ratio")
     record.apply("ratio", scored("solid"), 50.0, scene=1)
-    record.apply("advantage", scored("wrong", confidence="sure"), 0.0, scene=1)
+    record.apply("advantage", scored("wrong", confidence="sure"), 20.0, scene=1)
     record.apply("baseline", scored("partial"), 0.0, scene=1)
     record.apply("trust", scored("solid"), 0.0, scene=1)
     assert record.ideas["advantage"].confident_errors == 1
