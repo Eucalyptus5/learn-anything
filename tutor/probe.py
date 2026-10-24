@@ -1,0 +1,255 @@
+import copy
+from typing import Literal, NamedTuple, get_args
+
+from tutor.scorer import Scored
+from tutor.subject_map import (
+    MapCore,
+    MapQuestion,
+    QuestionKind,
+    branches,
+    main_chain,
+    prerequisites,
+)
+
+PROBE_CAP_QUESTIONS = 5
+PROBE_CAP_S = 240.0
+FAST_S = 5.0
+
+Result = Literal["solid", "partial", "wrong", "not_yet"]
+RESULTS: dict[str, Result] = {
+    "answered_right": "solid",
+    "answered_partly": "partial",
+    "answered_wrong": "wrong",
+    "not_yet": "not_yet",
+    "tell_me": "not_yet",
+}
+WEAK = {"partial", "wrong", "not_yet"}
+KINDS: tuple[QuestionKind, ...] = get_args(QuestionKind)
+
+
+class Ask(NamedTuple):
+    idea: str
+    kind: QuestionKind | Literal["follow_up"]
+
+
+class ProbeResult(NamedTuple):
+    idea: str
+    result: Result
+    confirmed: bool
+    agreed: bool
+
+
+class ProbeReport(NamedTuple):
+    results: list[ProbeResult]
+    known: list[str]
+    unsettled: list[str]
+    held: list[str]
+
+
+class _Record(NamedTuple):
+    ask: Ask
+    at: float
+    label: Result | None = None
+    fast: bool = False
+    scored: Scored | None = None
+    undone: bool = False
+
+    @property
+    def result(self) -> Result | None:
+        return self.scored.status if self.scored is not None else self.label
+
+
+class ProbeState:
+    def __init__(self, view: MapCore) -> None:
+        self.view = view
+        self.chain = main_chain(view)
+        self._branches = branches(view)
+        self._order = [
+            *self.chain,
+            *(branch for branch, _ in self._branches),
+            *(idea.id for idea in view.ideas),
+        ]
+        self._records: list[_Record] = []
+        self._capped = False
+
+    @property
+    def questions(self) -> int:
+        return len(self._live())
+
+    def first(self, built: bool | None) -> Ask:
+        middle = (len(self.chain) - 1) // 2
+        return self._ask(self.chain[middle + 1 if built else middle])
+
+    def asked(self, ask: Ask, at: float) -> int:
+        self._records.append(_Record(ask, at))
+        return len(self._records) - 1
+
+    def unasked(self, index: int) -> None:
+        self._records[index] = self._records[index]._replace(undone=True)
+
+    def answered(self, index: int, result: Result, fast: bool) -> None:
+        self._records[index] = self._records[index]._replace(label=result, fast=fast)
+
+    def confirmed(self, index: int, scored: Scored) -> None:
+        self._records[index] = self._records[index]._replace(scored=scored)
+
+    def follow_up_allowed(self, index: int, now: float) -> bool:
+        follow_up = Ask(self._records[index].ask.idea, "follow_up")
+        return not self._cap(now) and all(r.ask != follow_up for r in self._live())
+
+    def moves(self, index: int, fast: bool, now: float) -> dict[Result, Ask | None]:
+        moves: dict[Result, Ask | None] = {}
+        for result in get_args(Result):
+            if result == "partial" and self.follow_up_allowed(index, now):
+                moves[result] = Ask(self._records[index].ask.idea, "follow_up")
+                continue
+            after = copy.copy(self)
+            after._records = list(self._records)
+            after.answered(index, result, fast)
+            moves[result] = after.next_ask(now)
+        return moves
+
+    def next_ask(self, now: float) -> Ask | None:
+        if self._cap(now):
+            return None
+        results = self._effective()
+        h = self._highest_solid(results)
+        if self._bracketed(results, h):
+            asked = {r.ask.idea for r in self._live()}
+            open_branches = self._open_branches(results, h)
+            return next((self._ask(b) for b in open_branches if b not in asked), None)
+        above = range(h + 1, len(self.chain))
+        weak = [i for i in above if results.get(self.chain[i]) in WEAK]
+        if weak:
+            return self._ask(self.chain[weak[0] - 1])
+        answers = [r for r in self._live() if r.result is not None]
+        latest = answers[-1] if answers else None
+        leap = (
+            h >= 0
+            and latest is not None
+            and latest.ask.idea == self.chain[h]
+            and latest.result == "solid"
+            and latest.fast
+        )
+        return self._ask(self.chain[min(h + (2 if leap else 1), len(self.chain) - 1)])
+
+    def question(self, ask: Ask) -> MapQuestion:
+        kind = ask.kind
+        if kind == "follow_up":
+            kinds = [r.ask.kind for r in self._live() if r.ask.idea == ask.idea]
+            kind = [k for k in kinds if k != "follow_up"][-1]
+        return getattr(self.view.idea(ask.idea), kind)
+
+    def label_start(self) -> str | None:
+        results = self._effective()
+        h = self._highest_solid(results)
+        if not self._bracketed(results, h):
+            return None
+        return self.chain[min(h + 1, len(self.chain) - 1)]
+
+    def bracket_settled(self) -> bool:
+        settled = self._settled()
+        return self._bracketed(settled, self._highest_solid(settled))
+
+    def stopped(self, now: float) -> Literal["rule", "cap"] | None:
+        if self._rule():
+            return "rule"
+        if self._cap(now):
+            self._capped = True
+            return "cap"
+        return None
+
+    def start(self, now: float) -> str | None:
+        return self._start(self.stopped(now))
+
+    def report(self) -> ProbeReport:
+        settled = self._settled()
+        stop = "rule" if self._rule() else "cap" if self._capped else None
+        start = self._start(stop)
+        unsettled = {
+            idea
+            for idea, r in self._latest().items()
+            if r.scored is not None and not r.scored.agreed
+        }
+        if stop == "cap":
+            if start is not None and start not in {r.ask.idea for r in self._live()}:
+                unsettled.add(start)
+            open_branches = self._open_branches(settled, self._highest_solid(settled))
+            unsettled.update(b for b in open_branches if b not in settled)
+        held: set[str] = set()
+        if start is not None:
+            effective = self._effective()
+            held = {
+                idea
+                for idea in prerequisites(self.view, start)
+                if effective.get(idea) in WEAK or idea in unsettled
+            }
+        results = [
+            ProbeResult(
+                r.ask.idea, r.result, r.scored is not None, r.scored is not None and r.scored.agreed
+            )
+            for r in self._live()
+            if r.result is not None
+        ]
+        return ProbeReport(
+            results=results,
+            known=self._ordered(self._known(settled)),
+            unsettled=self._ordered(unsettled),
+            held=self._ordered(held),
+        )
+
+    def _live(self) -> list[_Record]:
+        return [r for r in self._records if not r.undone]
+
+    def _ask(self, idea: str) -> Ask:
+        used = {r.ask.kind for r in self._live() if r.ask.idea == idea}
+        return Ask(idea, next((k for k in KINDS if k not in used), KINDS[0]))
+
+    def _cap(self, now: float) -> bool:
+        live = self._live()
+        if len(live) >= PROBE_CAP_QUESTIONS:
+            return True
+        return bool(live) and now - min(r.at for r in live) >= PROBE_CAP_S
+
+    def _latest(self) -> dict[str, _Record]:
+        return {r.ask.idea: r for r in self._live() if r.result is not None}
+
+    def _effective(self) -> dict[str, Result]:
+        return {idea: r.result for idea, r in self._latest().items() if r.result is not None}
+
+    def _settled(self) -> dict[str, Result]:
+        return {idea: r.scored.status for idea, r in self._latest().items() if r.scored is not None}
+
+    def _highest_solid(self, results: dict[str, Result]) -> int:
+        solid = [i for i, idea in enumerate(self.chain) if results.get(idea) == "solid"]
+        return max(solid, default=-1)
+
+    def _bracketed(self, results: dict[str, Result], h: int) -> bool:
+        return h == len(self.chain) - 1 or results.get(self.chain[h + 1]) in WEAK
+
+    def _known(self, results: dict[str, Result]) -> set[str]:
+        solid = [idea for idea in self.chain if results.get(idea) == "solid"]
+        return set().union(*(prerequisites(self.view, idea) for idea in solid))
+
+    def _open_branches(self, results: dict[str, Result], h: int) -> list[str]:
+        known = self._known(results)
+        return [b for b, join in self._branches if self.chain.index(join) > h and b not in known]
+
+    def _rule(self) -> bool:
+        settled = self._settled()
+        h = self._highest_solid(settled)
+        open_branches = self._open_branches(settled, h)
+        return self._bracketed(settled, h) and all(b in settled for b in open_branches)
+
+    def _start(self, stop: Literal["rule", "cap"] | None) -> str | None:
+        if stop is None:
+            return None
+        settled = self._settled()
+        if stop == "cap" and any(
+            r.ask.idea in self.chain and r.ask.idea not in settled for r in self._live()
+        ):
+            return None
+        return self.chain[min(self._highest_solid(settled) + 1, len(self.chain) - 1)]
+
+    def _ordered(self, ideas: set[str]) -> list[str]:
+        return list(dict.fromkeys(idea for idea in self._order if idea in ideas))
