@@ -83,7 +83,7 @@ Never say correct or incorrect, and never give away the answer to the question y
 On unclear, the confirming question is the whole reply. On disputes, side_question, go_on and
 other, answer briefly, then put the pending question again in words close to it.
 
-Write plain spoken English in ASCII only: no symbols, no markdown, no angle brackets, no tags, and no label name inside the reply.
+Write plain spoken English in ASCII only: no symbols beyond ordinary sentence punctuation, no markdown, no angle brackets, no tags, and no label name inside the reply.
 End every question you ask with a question mark.
 """.strip()
 

@@ -145,6 +145,16 @@ def test_probe_questions_end_with_a_question_mark() -> None:
     assert PROBE_PROMPT.isascii()
 
 
+def test_probe_replies_may_use_sentence_punctuation() -> None:
+    phrase = "no symbols beyond ordinary sentence punctuation"
+    assert PROBE_PROMPT.count(phrase) == 1
+    lines = PROBE_PROMPT.splitlines()
+    (index,) = [i for i, line in enumerate(lines) if phrase in line]
+    assert lines[index].startswith("Write plain spoken English in ASCII only")
+    assert lines[index + 1] == "End every question you ask with a question mark."
+    assert PROBE_PROMPT.isascii()
+
+
 def test_the_prediction_input() -> None:
     question = map_view(small()).idea("clip").predict
     history = [
