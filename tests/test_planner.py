@@ -292,7 +292,7 @@ UNSETTLED = frozenset({"ratio"})
 
 
 def route(entries: list[RouteEntry], unsettled: frozenset[str] = UNSETTLED) -> str | None:
-    return route_fault(VIEW, entries, "clip", [], unsettled, None, None)
+    return route_fault(VIEW, entries, "clip", unsettled, None, None)
 
 
 def changed(idea: str, depth: Depth) -> list[RouteEntry]:
@@ -338,7 +338,7 @@ def test_route_faults() -> None:
 
 def test_a_revision_keeps_the_taught_prefix() -> None:
     def revised(entries: list[RouteEntry]) -> str | None:
-        return route_fault(VIEW, entries, "clip", ["clip", "ratio"], (), ROUTE, "baseline")
+        return route_fault(VIEW, entries, "clip", (), ROUTE, "baseline")
 
     assert revised(changed("ratio", "skip")) == (
         ERROR + "the route changes the entry for ratio; keep every entry up to and including "
@@ -354,8 +354,7 @@ def test_a_revision_keeps_the_taught_prefix() -> None:
 def test_a_revision_may_change_what_follows_the_idea() -> None:
     entries = changed("ratio", "full")
 
-    assert route_fault(VIEW, entries, "clip", ["clip"], (), ROUTE, "clip") is None
-    assert route_fault(VIEW, entries, "clip", ["clip", "ratio"], (), ROUTE, "clip") is None
+    assert route_fault(VIEW, entries, "clip", (), ROUTE, "clip") is None
 
 
 def test_a_start_in_the_brief_set_is_brief() -> None:

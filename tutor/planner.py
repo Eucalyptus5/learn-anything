@@ -1,7 +1,7 @@
 import asyncio
 import json
 import re
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable
 from typing import TYPE_CHECKING, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -76,7 +76,6 @@ def route_fault(
     view: "MapView",
     route: list[RouteEntry],
     start: str,
-    taught: Sequence[str],
     unsettled: Collection[str],
     current: list[RouteEntry] | None,
     idea: str | None,
@@ -521,7 +520,7 @@ async def write_route(
     except ValidationError as exc:
         return ToolFailure("refused", f"{_ERROR}the route does not fit {ROUTE_TOOL}: {_fit(exc)}")
     scene = Scene(id=start, title=args.scene.title, show=args.scene.show, steps=args.scene.steps)
-    found = route_fault(view, args.route, start, [], brief, None, None)
+    found = route_fault(view, args.route, start, brief, None, None)
     if found is None:
         depth = next(entry.depth for entry in args.route if entry.idea == start)
         found = await asyncio.to_thread(scene_fault, scene, view, depth, [], True, start in brief)
@@ -591,7 +590,7 @@ async def write_scene(
     taught = [written.id for written in plan.scenes]
     found = await asyncio.to_thread(scene_fault, scene, view, depth, taught, False, idea in brief)
     if found is None and args.route is not None:
-        found = route_fault(view, args.route, start, taught, brief, route, idea)
+        found = route_fault(view, args.route, start, brief, route, idea)
     if found is not None:
         return ToolFailure("refused", found)
     return SceneUpdate(scene, args.route, args.mode)

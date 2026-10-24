@@ -11480,7 +11480,7 @@ async def test_a_refused_commit_is_retried_until_valid(lead: MakeLead, tmp_path:
         f"commit.attempt_failed start=clip attempt={n} reason=refused" for n in (1, 2, 3)
     ]
     faults = [
-        route_fault(VIEW, r, "clip", [], [], None, None)
+        route_fault(VIEW, r, "clip", [], None, None)
         for r in (opens_on_ratio, lacks_advantage, doubled)
     ]
     clip = routes_of(s, "clip")

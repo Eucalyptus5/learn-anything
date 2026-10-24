@@ -766,7 +766,7 @@ class TurnLoop:
 
     async def _fits(self, start: str, report: ProbeReport, commit: Commit) -> bool:
         brief = _brief(report, start, main_chain(self._view)[-1])
-        fault = route_fault(self._view, commit.route, start, [], brief, None, None)
+        fault = route_fault(self._view, commit.route, start, brief, None, None)
         if fault is None:
             depth = next(entry.depth for entry in commit.route if entry.idea == start)
             fault = await asyncio.to_thread(
