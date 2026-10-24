@@ -947,6 +947,8 @@ class TurnLoop:
         if self._pending is not None and self._pending.at > self._clock():
             self._probe.unasked(self._pending.index)
             self._pending = None
+            if not self._probe.questions:
+                self._first_asked = None
         # a bridge cut before its question was recorded leaves nothing asked
         if self._phase == "probing" and self._pending is None:
             self._enter("settling")
@@ -1834,15 +1836,14 @@ class TurnLoop:
                         break
                 if cut:
                     break
-            else:
-                if rest := (buffer + text_of(tags.finish())).strip():
-                    await hand(rest)
         except BaseException:
             await chunks.aclose()
             raise
         if cut:
             await chunks.aclose()
             await stream.cancel()
+        elif rest := (buffer + text_of(tags.finish())).strip():
+            await hand(rest)
         logger.info("lead.orientation outcome=%s", "cut" if cut else "ended")
 
     async def _reply(

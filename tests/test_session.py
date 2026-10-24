@@ -11268,6 +11268,35 @@ async def test_a_barge_in_before_the_question_plays_leaves_the_ask_unrecorded(
     assert all(item["question"] == asked_text("clip") for item in scored_items(late)[3:])
 
 
+async def test_the_stop_time_counts_from_the_first_ask_heard(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    clock = SetClock()
+    p = await probing(
+        lead,
+        tmp_path,
+        [SpeechStarted()],
+        told(BARGE_WORDS),
+        told(FIRST_ANSWER),
+        clock=clock,
+        speaker_for=BackloggedSpeaker,
+        replies=[LEAD_DELTAS, LEAD_DELTAS, probe_reply("answered_right"), ORIENT_DELTAS],
+    )
+    await p.turn(0)
+    clock.now = 1.0
+    await pull_past(p.s.source, p.gates[1])
+    clock.now = 100.0
+    await turn_after(p.s.source, p.gates[2], "turn-3")
+    clock.now = 400.0
+    await turn_after(p.s.source, p.gates[3], "turn-4")
+    await p.close()
+
+    assert [line.split(" n=")[0] for line in p.s.lines.starting("probe.asked")] == [
+        "probe.asked idea=advantage kind=first_step"
+    ] * 2
+    assert p.s.lines.starting("probe.stopped") == ["probe.stopped reason=cap questions=1 s=291"]
+
+
 async def test_scores_never_hold_the_conversation(lead: MakeLead, tmp_path: Path) -> None:
     p = await probing(
         lead,
@@ -11536,6 +11565,23 @@ async def test_a_long_sentence_is_finished_before_the_cut(lead: MakeLead, tmp_pa
         *clauses(asked_text("clip")),
     ]
     assert "lead.orientation outcome=cut" in s.lines.lines
+
+
+async def test_a_finished_orientation_drops_its_last_sentence_without_a_cancel(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    orientation = [f"{ORIENT_SENTENCES[0]} ", ORIENT_SENTENCES[1]]
+
+    s = await cut_orientation(lead, tmp_path, orientation, ORIENT_SENTENCES[0])
+
+    assert s.speaker.utterances[3] == [
+        *REACTION_CLAUSES,
+        ORIENT_SENTENCES[0],
+        *clauses(asked_text("clip")),
+    ]
+    assert s.lines.starting("lead.orientation") == ["lead.orientation outcome=cut"]
+    assert s.voice()[3].system == ORIENT_PROMPT
+    assert s.reasoning.streams[3].cancels == 0
 
 
 async def test_hotwords_reach_both_transcribers(lead: MakeLead, tmp_path: Path) -> None:
