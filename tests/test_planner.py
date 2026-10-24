@@ -5,9 +5,10 @@ import re
 
 import pytest
 
+from tests.fakes import small
 from tests.test_lesson import TEACH, plan
 from tests.test_session import FakeReasoning, visual_call
-from tutor.lesson import LessonPlan
+from tutor.lesson import AskKind, Depth, LessonPlan, RouteEntry, Scene, Step
 from tutor.motion.catalogue import CATALOGUE
 from tutor.planner import (
     EMPTY_REPLY,
@@ -19,14 +20,20 @@ from tutor.planner import (
     POSITION_REFUSED,
     RERUN,
     TEACH_MISSING,
+    key_step,
+    mode_for,
     named_paths,
     plan_prompt,
     planner_pieces,
+    route_fault,
+    route_minutes,
     run_planner,
+    scene_fault,
     unknown_names,
 )
 from tutor.prompt import Message
 from tutor.reasoning import TurnChunk
+from tutor.subject_map import main_chain, map_view
 
 PLAN = plan()
 PLAN_ARGUMENTS = LessonPlan.model_validate(PLAN).model_dump_json(by_alias=True)
@@ -421,3 +428,259 @@ async def test_a_teach_line_naming_a_source_path_is_refused(
 
     assert result == POSITION_REFUSED
     assert not any("pool" in m for m in caplog.messages)
+
+
+VIEW = map_view(small())
+ERROR = "planner: error: "
+
+
+def scene(idea: str, asks: dict[int, tuple[AskKind, str]], steps: int = 4) -> Scene:
+    rows = []
+    for n in range(1, steps + 1):
+        kind, target = asks.get(n, (None, ""))
+        rows.append(
+            Step(
+                teach=f"The idea grows by one more notch at step {n}.",
+                show=f"One more bar, {n} in all",
+                ask="What happens next?" if kind else "",
+                kind=kind,
+                idea=target,
+                expects=["it grows"] if kind else [],
+            )
+        )
+    return Scene(id=idea, title="One idea", show="Bars growing one by one", steps=rows)
+
+
+GOOD = scene("ratio", {2: ("predict", "ratio"), 4: ("explain_back", "ratio")})
+
+
+def checked(
+    s: Scene,
+    depth: Depth = "full",
+    taught: tuple[str, ...] = (),
+    first: bool = False,
+    unsettled: bool = False,
+) -> str | None:
+    return scene_fault(s, VIEW, depth, taught, first, unsettled)
+
+
+def test_a_good_full_scene_passes() -> None:
+    assert checked(GOOD) is None
+
+
+def test_ask_count() -> None:
+    one = scene("ratio", {4: ("explain_back", "ratio")})
+    four = scene(
+        "ratio",
+        {
+            1: ("check", "ratio"),
+            2: ("predict", "ratio"),
+            3: ("check", "ratio"),
+            4: ("explain_back", "ratio"),
+        },
+    )
+
+    assert checked(one) == ERROR + "the scene asks 1 question; it must ask 2 or 3"
+    assert checked(four) == ERROR + "the scene asks 4 questions; it must ask 2 or 3"
+
+
+def test_one_predict_on_the_scene_idea() -> None:
+    none = scene("ratio", {2: ("check", "ratio"), 4: ("explain_back", "ratio")})
+    two = scene(
+        "ratio", {2: ("predict", "ratio"), 3: ("predict", "ratio"), 4: ("explain_back", "ratio")}
+    )
+    elsewhere = scene("ratio", {2: ("predict", "clip"), 4: ("explain_back", "ratio")})
+
+    assert checked(none) == (
+        ERROR + "the scene holds 0 predict asks; it must hold exactly one, on ratio"
+    )
+    assert checked(two) == (
+        ERROR + "the scene holds 2 predict asks; it must hold exactly one, on ratio"
+    )
+    assert checked(elsewhere) == (
+        ERROR + "the predict at step 2 targets clip; it must target the scene's idea, ratio"
+    )
+
+
+def test_the_last_step_explains_back() -> None:
+    silent = scene("ratio", {2: ("predict", "ratio"), 3: ("check", "ratio")})
+    checking = scene("ratio", {2: ("predict", "ratio"), 4: ("check", "ratio")})
+    other = scene("ratio", {2: ("predict", "ratio"), 4: ("explain_back", "clip")})
+
+    assert checked(silent) == (
+        ERROR + "the last step, 4, asks nothing; it must ask explain_back on ratio"
+    )
+    assert checked(checking) == (
+        ERROR + "the last step, 4, asks check on ratio; it must ask explain_back on ratio"
+    )
+    assert checked(other) == (
+        ERROR + "the last step, 4, asks explain_back on clip; it must ask explain_back on ratio"
+    )
+
+
+def test_kind_and_ask_go_together() -> None:
+    kindless = GOOD.model_copy(deep=True)
+    kindless.steps[1].kind = None
+    askless = GOOD.model_copy(deep=True)
+    askless.steps[3].ask = ""
+
+    assert checked(kindless) == ERROR + "step 2 asks without a kind"
+    assert checked(askless) == ERROR + "step 4 has a kind but no ask"
+
+
+def test_a_check_targets_what_is_taught() -> None:
+    trust = scene(
+        "ratio", {2: ("predict", "ratio"), 3: ("check", "trust"), 4: ("explain_back", "ratio")}
+    )
+
+    assert checked(trust) == (
+        ERROR + "the check at step 3 targets trust, which is neither ratio nor an idea "
+        "already taught"
+    )
+    assert checked(trust, taught=("clip", "trust")) is None
+
+
+def test_step_counts_by_depth() -> None:
+    brief = scene("ratio", {2: ("predict", "ratio"), 4: ("explain_back", "ratio")})
+    short = scene("ratio", {2: ("predict", "ratio"), 3: ("explain_back", "ratio")}, steps=3)
+    clip = scene("clip", {2: ("predict", "clip"), 4: ("explain_back", "clip")})
+    clip5 = scene("clip", {2: ("predict", "clip"), 5: ("explain_back", "clip")}, steps=5)
+
+    assert checked(brief, "brief") == ERROR + "a brief scene has 3 steps; this one has 4"
+    assert checked(short) == ERROR + "a full scene has 4 or 5 steps; this one has 3"
+    assert checked(clip) == (
+        ERROR + "clip is a threshold idea, so its full scene has 5 steps; this one has 4"
+    )
+    assert checked(clip5) is None
+
+
+def test_scene_one_predicts_on_step_one() -> None:
+    first = scene("ratio", {1: ("predict", "ratio"), 4: ("explain_back", "ratio")})
+
+    assert checked(GOOD, first=True) == (
+        ERROR + "scene one asks its predict at step 2; it must ask it at step 1"
+    )
+    assert checked(first, first=True) is None
+
+
+def test_an_unsettled_idea_gets_a_check() -> None:
+    bare = scene("ratio", {1: ("predict", "ratio"), 3: ("explain_back", "ratio")}, steps=3)
+    held = scene(
+        "ratio",
+        {1: ("predict", "ratio"), 2: ("check", "ratio"), 3: ("explain_back", "ratio")},
+        steps=3,
+    )
+
+    assert checked(bare, "brief", unsettled=True) == (
+        ERROR + "ratio is unsettled, so the scene must hold a check on it"
+    )
+    assert checked(held, "brief", unsettled=True) is None
+    full = [entry.model_copy() for entry in ROUTE]
+    full[1].depth = "full"
+    assert route(full) == (
+        ERROR + "ratio is in the brief set, so the route must teach it brief, not full"
+    )
+
+
+def test_todays_checks_still_run() -> None:
+    untaught = GOOD.model_copy(deep=True)
+    untaught.steps[0].teach = " "
+    placed = GOOD.model_copy(deep=True)
+    placed.steps[0].teach = "It is set in tutor/session.py:12 for now."
+    named = GOOD.model_copy(deep=True)
+    named.steps[2].show = "Add foo_bar beside the bars"
+
+    assert checked(untaught) == TEACH_MISSING
+    assert checked(placed) == POSITION_REFUSED
+    assert checked(named) == NAMES_REFUSED + "foo_bar"
+
+
+def test_key_step_and_mode() -> None:
+    chain = main_chain(VIEW)
+
+    assert key_step(GOOD) == 2
+    assert mode_for(chain, "policy") == "worked"
+    assert mode_for(chain, "returns") == "worked"
+    assert mode_for(chain, "advantage") == "open"
+
+
+ROUTE = [
+    RouteEntry(idea="clip", depth="full"),
+    RouteEntry(idea="ratio", depth="brief"),
+    RouteEntry(idea="baseline", depth="brief"),
+    RouteEntry(idea="trust", depth="brief"),
+    RouteEntry(idea="ppo", depth="full"),
+    RouteEntry(idea="policy", depth="skip"),
+    RouteEntry(idea="returns", depth="skip"),
+    RouteEntry(idea="advantage", depth="skip"),
+]
+UNSETTLED = frozenset({"ratio"})
+
+
+def route(entries: list[RouteEntry], unsettled: frozenset[str] = UNSETTLED) -> str | None:
+    return route_fault(VIEW, entries, "clip", [], unsettled, None, None)
+
+
+def changed(idea: str, depth: Depth) -> list[RouteEntry]:
+    return [
+        RouteEntry(idea=entry.idea, depth=depth) if entry.idea == idea else entry for entry in ROUTE
+    ]
+
+
+def test_a_good_commit_route_passes() -> None:
+    assert route(ROUTE) is None
+    assert route_minutes(ROUTE) == 15.5
+
+
+def test_route_faults() -> None:
+    by_idea = {entry.idea: entry for entry in ROUTE}
+    cases = [
+        (ROUTE[:-1], "the route lacks advantage; it must hold every idea of the map once"),
+        ([*ROUTE, ROUTE[1]], "the route holds ratio more than once"),
+        (
+            [*ROUTE, RouteEntry(idea="entropy", depth="skip")],
+            "the route holds entropy, which the map lacks",
+        ),
+        (
+            [ROUTE[1], ROUTE[0], *ROUTE[2:]],
+            "the route opens on ratio; it must open on the start, clip",
+        ),
+        (
+            changed("clip", "brief"),
+            "the start, clip, is outside the brief set, so the route must teach it full, not brief",
+        ),
+        (
+            [by_idea[i] for i in ("clip", "trust", "ratio", "baseline", "ppo")] + ROUTE[5:],
+            "the route teaches trust before its prerequisite ratio",
+        ),
+        (
+            changed("ratio", "skip"),
+            "ratio is in the brief set, so the route must teach it brief, not skip",
+        ),
+    ]
+    for entries, fault in cases:
+        assert route(entries) == ERROR + fault
+
+
+def test_a_revision_keeps_the_taught_prefix() -> None:
+    def revised(entries: list[RouteEntry]) -> str | None:
+        return route_fault(VIEW, entries, "clip", ["clip", "ratio"], (), ROUTE, "baseline")
+
+    assert revised(changed("ratio", "skip")) == (
+        ERROR + "the route changes the entry for ratio; keep every entry up to and including "
+        "baseline as it is"
+    )
+    assert revised(changed("baseline", "skip")) == (
+        ERROR + "the route changes the entry for baseline; keep every entry up to and including "
+        "baseline as it is"
+    )
+    assert revised(changed("trust", "full")) is None
+
+
+def test_a_start_in_the_brief_set_is_brief() -> None:
+    unsettled = UNSETTLED | {"clip"}
+
+    assert route(changed("clip", "brief"), unsettled) is None
+    assert route(ROUTE, unsettled) == (
+        ERROR + "clip is in the brief set, so the route must teach it brief, not full"
+    )

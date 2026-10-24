@@ -2,6 +2,7 @@ import asyncio
 import logging
 import re
 import time
+from itertools import pairwise
 
 import httpx2
 from openai import APIError
@@ -16,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 SCRIPT_TOOL = "write_script"
 SCRIPT_ERROR = "script: error: "
+STRETCH_WORDS = 300
 _CALL_ERRORS = (APIError, TimeoutError, httpx2.ReadError, httpx2.RemoteProtocolError)
 
 SCRIPT_PROMPT = """
@@ -170,6 +172,19 @@ def script_fault(scene: Scene, chunks: list[ScriptChunk]) -> str | None:
         if phrase is not None:
             name = f"the {'question' if chunk.question else 'chunk'} for step {chunk.step}"
             return f"{name} describes the screen ('{phrase}'){_SCREEN_FAULT}"
+    asks = [n for n, chunk in enumerate(chunks) if chunk.question]
+    bounds = [(-1, "the scene's start")]
+    bounds += [(n, f"question {chunks[n].step}") for n in asks]
+    bounds.append((len(chunks), "the scene's end"))
+    for (first, start), (last, end) in pairwise(bounds):
+        words = sum(len(chunk.text.split()) for chunk in chunks[first + 1 : last])
+        inner = first >= 0 and last < len(chunks)
+        limit = STRETCH_WORDS if inner or not asks else STRETCH_WORDS // 2
+        if words > limit:
+            return (
+                f"the script runs {words} words without a question from {start} to {end}; "
+                f"keep this stretch under {limit} words"
+            )
     return None
 
 

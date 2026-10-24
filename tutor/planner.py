@@ -3,15 +3,19 @@ import json
 import logging
 import re
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
+from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
-from tutor.lesson import LessonPlan
+from tutor.lesson import Depth, LessonPlan, Mode, RouteEntry, Scene
 from tutor.motion.catalogue import CATALOGUE, Catalogue
 from tutor.prompt import Message, TurnPrompt
 from tutor.reasoning import ReasoningClient
 from tutor.tools.citations import extract_positions
+
+if TYPE_CHECKING:
+    from tutor.subject_map import MapView
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +26,9 @@ POSITION_REFUSED = "planner: error: the plan names a source position"
 TEACH_MISSING = "planner: error: a step has no teach line"
 NAMES_REFUSED = "planner: error: a show line names pieces the list lacks: "
 NEEDS = "needs:"
+FULL_MIN = 4.0
+BRIEF_MIN = 2.5
+_ERROR = "planner: error: "
 TOKEN = re.compile(r"(?<![A-Za-z0-9_])[a-z][a-z0-9_]*(?![A-Za-z0-9_])")
 
 
@@ -246,3 +253,143 @@ async def run_planner(
         sum(len(scene.steps) for scene in plan.scenes),
     )
     return plan
+
+
+def key_step(scene: Scene) -> int:
+    return next(n for n, step in enumerate(scene.steps, start=1) if step.kind == "predict")
+
+
+def mode_for(chain: list[str], start: str) -> Mode:
+    return "worked" if start in chain[:2] else "open"
+
+
+def route_minutes(route: list[RouteEntry]) -> float:
+    minutes = {"full": FULL_MIN, "brief": BRIEF_MIN, "skip": 0.0}
+    return sum(minutes[entry.depth] for entry in route)
+
+
+def route_fault(
+    view: "MapView",
+    route: list[RouteEntry],
+    start: str,
+    taught: Sequence[str],
+    unsettled: Collection[str],
+    current: list[RouteEntry] | None,
+    idea: str | None,
+) -> str | None:
+    # subject_map imports this module for the piece list
+    from tutor.subject_map import prerequisites
+
+    ids = [item.id for item in view.ideas]
+    named = [entry.idea for entry in route]
+    for name in named:
+        if name not in ids:
+            return f"{_ERROR}the route holds {name}, which the map lacks"
+    for name in named:
+        if named.count(name) > 1:
+            return f"{_ERROR}the route holds {name} more than once"
+    for name in ids:
+        if name not in named:
+            return f"{_ERROR}the route lacks {name}; it must hold every idea of the map once"
+    if current is None:
+        first = next((entry.idea for entry in route if entry.depth != "skip"), "nothing")
+        if first != start:
+            return f"{_ERROR}the route opens on {first}; it must open on the start, {start}"
+    for n, entry in enumerate(route):
+        if entry.depth == "skip" or entry.idea == start:
+            continue
+        needs = prerequisites(view, entry.idea)
+        for later in route[n + 1 :]:
+            if later.idea in needs and later.depth != "skip":
+                return (
+                    f"{_ERROR}the route teaches {entry.idea} before its prerequisite {later.idea}"
+                )
+    for entry in route:
+        if entry.idea in unsettled and entry.depth != "brief":
+            return (
+                f"{_ERROR}{entry.idea} is in the brief set, so the route must teach it brief, "
+                f"not {entry.depth}"
+            )
+    opening = route[named.index(start)].depth
+    if start not in unsettled and opening != "full":
+        return (
+            f"{_ERROR}the start, {start}, is outside the brief set, so the route must teach it "
+            f"full, not {opening}"
+        )
+    if current is not None and idea is not None:
+        cut = [entry.idea for entry in current].index(idea)
+        for n, (old, new) in enumerate(zip(current, route, strict=True)):
+            if (n <= cut or old.idea in taught) and old != new:
+                return (
+                    f"{_ERROR}the route changes the entry for {old.idea}; keep every entry up "
+                    f"to and including {idea} as it is"
+                )
+    return None
+
+
+def scene_fault(
+    scene: Scene,
+    view: "MapView",
+    depth: Depth,
+    taught: Collection[str],
+    first: bool,
+    unsettled: bool,
+) -> str | None:
+    if any(not step.teach.strip() for step in scene.steps):
+        return TEACH_MISSING
+    plan = LessonPlan(profile="", scenes=[scene])
+    if _named_paths(plan):
+        return POSITION_REFUSED
+    unknown = unknown_names(plan, PIECES)
+    if unknown:
+        return NAMES_REFUSED + ", ".join(unknown)
+    idea = scene.id
+    asks = [(n, step) for n, step in enumerate(scene.steps, start=1) if step.ask]
+    for n, step in enumerate(scene.steps, start=1):
+        if step.ask and step.kind is None:
+            return f"{_ERROR}step {n} asks without a kind"
+        if not step.ask and step.kind is not None:
+            return f"{_ERROR}step {n} has a kind but no ask"
+    if not 2 <= len(asks) <= 3:
+        noun = "question" if len(asks) == 1 else "questions"
+        return f"{_ERROR}the scene asks {len(asks)} {noun}; it must ask 2 or 3"
+    predicts = [(n, step) for n, step in asks if step.kind == "predict"]
+    if len(predicts) != 1:
+        return (
+            f"{_ERROR}the scene holds {len(predicts)} predict asks; it must hold exactly one, "
+            f"on {idea}"
+        )
+    ((key, predict),) = predicts
+    if predict.idea != idea:
+        return (
+            f"{_ERROR}the predict at step {key} targets {predict.idea or 'no idea'}; it must "
+            f"target the scene's idea, {idea}"
+        )
+    last = scene.steps[-1]
+    if last.kind != "explain_back" or last.idea != idea:
+        what = f"{last.kind} on {last.idea or 'no idea'}" if last.ask else "nothing"
+        return (
+            f"{_ERROR}the last step, {len(scene.steps)}, asks {what}; it must ask explain_back "
+            f"on {idea}"
+        )
+    for n, step in asks:
+        if step.kind == "check" and step.idea != idea and step.idea not in taught:
+            return (
+                f"{_ERROR}the check at step {n} targets {step.idea or 'no idea'}, which is "
+                f"neither {idea} nor an idea already taught"
+            )
+    count = len(scene.steps)
+    if depth == "brief" and count != 3:
+        return f"{_ERROR}a brief scene has 3 steps; this one has {count}"
+    if depth != "brief" and view.idea(idea).threshold and count != 5:
+        return (
+            f"{_ERROR}{idea} is a threshold idea, so its full scene has 5 steps; this one has "
+            f"{count}"
+        )
+    if depth != "brief" and not 4 <= count <= 5:
+        return f"{_ERROR}a full scene has 4 or 5 steps; this one has {count}"
+    if first and key != 1:
+        return f"{_ERROR}scene one asks its predict at step {key}; it must ask it at step 1"
+    if unsettled and not any(step.kind == "check" and step.idea == idea for _, step in asks):
+        return f"{_ERROR}{idea} is unsettled, so the scene must hold a check on it"
+    return None

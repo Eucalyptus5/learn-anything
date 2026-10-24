@@ -17,6 +17,7 @@ from tutor.script import (
     SCRIPT_PROMPT,
     SCRIPT_TOOL,
     SCRIPT_TOOLS,
+    STRETCH_WORDS,
     chunk_order,
     screen_phrase,
     script_fault,
@@ -435,3 +436,69 @@ async def test_truncation_and_bad_arguments_refuse(caplog: pytest.LogCaptureFixt
         "script.rejected scene_id=ratio attempt=1 reason=no_tool_call",
         "script.rejected scene_id=ratio attempt=2 reason=unexpected_tool",
     ]
+
+
+def asking(*steps: int) -> Scene:
+    return Scene(
+        id="stretch",
+        title="The ratio",
+        show="The probability ratio between the new and the old policy",
+        steps=[
+            Step(
+                teach="The ratio compares the new policy with the old one.",
+                show="One more bar",
+                ask="What happens next?" if n in steps else "",
+            )
+            for n in range(1, 5)
+        ],
+    )
+
+
+def spoken(scene: Scene, words: dict[int, int]) -> list[ScriptChunk]:
+    rows: list[ScriptChunk] = []
+    for step, question in chunk_order(scene):
+        if question:
+            rows.append(ScriptChunk(step=step, question=True, text=" ".join(["why"] * 10) + "?"))
+        else:
+            text = " ".join(["ratio"] * words.get(step, 10)) + "."
+            rows.append(ScriptChunk(step=step, question=False, text=text))
+    return rows
+
+
+def stretch(n: int, a: str, b: str, m: int) -> str:
+    return (
+        f"the script runs {n} words without a question from {a} to {b}; "
+        f"keep this stretch under {m} words"
+    )
+
+
+def test_a_long_stretch_is_refused() -> None:
+    scene = asking(2, 4)
+
+    assert STRETCH_WORDS == 300
+    assert script_fault(scene, spoken(scene, {2: 150, 3: 151})) == (
+        stretch(301, "question 2", "question 4", 300)
+    )
+    assert script_fault(scene, spoken(scene, {2: 150, 3: 150})) is None
+    assert script_fault(scene, spoken(scene, {4: 151})) == (
+        stretch(151, "question 4", "the scene's end", 150)
+    )
+    assert script_fault(scene, spoken(scene, {4: 150})) is None
+
+
+def test_a_long_opening_is_refused() -> None:
+    scene = asking(3, 4)
+
+    assert script_fault(scene, spoken(scene, {1: 75, 2: 76})) == (
+        stretch(151, "the scene's start", "question 3", 150)
+    )
+    assert script_fault(scene, spoken(scene, {1: 75, 2: 75})) is None
+
+
+def test_a_script_without_a_question_is_one_stretch() -> None:
+    scene = asking()
+
+    assert script_fault(scene, spoken(scene, {1: 271})) == (
+        stretch(301, "the scene's start", "the scene's end", 300)
+    )
+    assert script_fault(scene, spoken(scene, {1: 270})) is None

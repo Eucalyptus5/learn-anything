@@ -29,6 +29,8 @@ OPENING_TEXT = "(the lesson begins)"
 REPEAT = "repeat"
 
 AskKind = Literal["predict", "check", "explain_back"]
+Depth = Literal["full", "brief", "skip"]
+Mode = Literal["worked", "open"]
 Point = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 
 
@@ -75,6 +77,13 @@ class Step(BaseModel):
             "contains. Empty on a step with no ask."
         ),
     )
+
+
+class RouteEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    idea: str
+    depth: Depth
 
 
 class Scene(BaseModel):
