@@ -151,3 +151,16 @@ def probe_text(
             lines.append(f"{label}: a question on {target.title} ({target.id}), from: {text}")
     lines += ["", *_recent(history), "", f"The learner now says: {learner}"]
     return "\n".join(lines)
+
+
+def prediction_text(
+    subject: str, question: MapQuestion, history: list[Message], learner: str
+) -> str:
+    lines = [
+        f"Subject: {subject}",
+        f"Pending question: {question.text}",
+        "What a full answer covers, for judging only:",
+        *(f"- {expect}" for expect in question.expects),
+    ]
+    lines += ["", *_recent(history), "", f"The learner now says: {learner}"]
+    return "\n".join(lines)

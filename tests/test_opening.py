@@ -11,10 +11,12 @@ from tutor.opening import (
     greeting,
     lead_text,
     orient_text,
+    prediction_text,
     probe_text,
 )
 from tutor.probe import Ask, ProbeState
 from tutor.prompt import Message
+from tutor.reply import LIVE_PROMPT
 from tutor.subject_map import map_view
 
 
@@ -132,3 +134,28 @@ def test_the_probe_reply_input() -> None:
     for label in ("answered_right", "answered_partly", "answered_wrong", "not_yet", "tell_me"):
         assert line_for(ended, label) == f"{label}: no question follows."
     assert PROBE_PROMPT.isascii() and "that tells me where to start" in PROBE_PROMPT
+
+
+def test_the_prediction_input() -> None:
+    question = map_view(small()).idea("clip").predict
+    history = [
+        Message(role="user", content=GO_ON_TEXT),
+        Message(role="assistant", content=f"{PREDICT_LEAD} {question.text}"),
+    ]
+
+    text = prediction_text("PPO", question, history, "it stops the ratio growing")
+
+    assert text == "\n".join(
+        [
+            "Subject: PPO",
+            f"Pending question: {question.text}",
+            "What a full answer covers, for judging only:",
+            *(f"- {expect}" for expect in question.expects),
+            "",
+            "Recent conversation, oldest first:",
+            f"Tutor: {PREDICT_LEAD} {question.text}",
+            "",
+            "The learner now says: it stops the ratio growing",
+        ]
+    )
+    assert "disputes:" in LIVE_PROMPT and "answered_right:" in LIVE_PROMPT

@@ -24,6 +24,7 @@ from tutor.lesson import (
     Cursor,
     LessonPlan,
     LessonState,
+    RouteEntry,
     Scene,
     ScriptChunk,
     lesson_block,
@@ -36,23 +37,33 @@ from tutor.opening import (
     HOLD,
     LEAD_PROMPT,
     ORIENT_PROMPT,
+    PREDICT_LEAD,
     PROBE_BRIDGE,
     PROBE_PROMPT,
     WAIT_LINES,
     greeting,
     lead_text,
     orient_text,
+    prediction_text,
     probe_text,
 )
 from tutor.planner import (
     EMPTY_REPLY,
     NO_TOOL_CALL,
     POSITION_REFUSED,
+    Commit,
+    _brief,
+    mode_for,
     named_paths,
     plan_prompt,
+    route_fault,
+    route_minutes,
     run_planner,
+    scene_fault,
+    write_route,
+    write_scene,
 )
-from tutor.probe import FAST_S, RESULTS, Ask, ProbeState
+from tutor.probe import FAST_S, RESULTS, Ask, ProbeReport, ProbeState
 from tutor.prompt import (
     SEARCH_CODE_TOOL,
     Message,
@@ -177,6 +188,7 @@ RETRY_FIRST_S = 2.0
 RETRY_CAP_S = 60.0
 RAISED_CODES = ("timeout", "call")
 PROBE_RUNS = 3
+PREDICTED = (*ANSWERS, "tell_me", "go_on")
 # clause_chunks' bound, so the orientation's cut and the pump split a sentence alike
 ORIENT_WORDS = 40
 DRAFT_POSITION = "write no file path, symbol or line number; the scene is concept content only"
@@ -390,6 +402,12 @@ class TurnLoop:
         self._waited: set[str] = set()
         self._stopped: str | None = None
         self._start: str | None = None
+        self._bracket: list[tuple[str, str]] | None = None
+        self._launched = False
+        self._routes: dict[str, asyncio.Task[Commit]] = {}
+        self._report: ProbeReport | None = None
+        self._committed = False
+        self._later: asyncio.Task[None] | None = None
         transport.on_json(self._on_json)
 
     def _on_json(self, payload: dict[str, object]) -> None:
@@ -505,7 +523,9 @@ class TurnLoop:
         self._closing = True
         pending = [speculation.task for speculation in self._speculations.values()]
         pending += [
-            task for task in (self._planner, self._builder, self._scripter) if task is not None
+            task
+            for task in (self._planner, self._builder, self._scripter, self._later)
+            if task is not None
         ]
         for task in pending:
             task.cancel()
@@ -668,6 +688,8 @@ class TurnLoop:
         logger.info(
             "map.rest ms=%d attempts=%d", _elapsed_ms(start, self._clock()), self._attempts[event]
         )
+        self._launch()
+        self._commit()
         self._keep(self._check(joined), "map-check")
 
     async def _check(self, m: SubjectMap) -> None:
@@ -740,8 +762,15 @@ class TurnLoop:
             self._enter("opening")
             logger.info("lead.greeting")
             self._dispatch(GREETING_TEXT)
-        elif self._phase == "settling" and self._ready() is not None:
+        elif self._phase == "settling" and (self._start is not None or self._ready() is not None):
             self._dispatch(GO_ON_TEXT)
+        elif self._phase == "waiting" and self._scripted_one():
+            self._enter("teaching")
+            self._dispatch(OPENING_TEXT)
+
+    def _scripted_one(self) -> bool:
+        scene = self._lesson.scene_at(1)
+        return scene is not None and scene.id in self._lesson.scripts
 
     def _first(self) -> Ask:
         return self._probe.first(None if self._reading is None else self._reading.built)
@@ -769,6 +798,152 @@ class TurnLoop:
             self._start = self._probe.start(now)
             if self._start is not None:
                 logger.info("probe.start idea=%s", self._start)
+                self._report = self._probe.report()
+                self._commit()
+
+    def _bracketing(self) -> None:
+        start = self._probe.label_start()
+        if self._bracket is not None or start is None:
+            return
+        self._bracket = [(start, "label")]
+        below = self._probe.chain.index(start) - 1
+        if not self._probe.bracket_settled() and below >= 0:
+            self._bracket.append((self._probe.chain[below], "down"))
+        self._launch()
+
+    def _launch(self) -> None:
+        if self._view is None or self._bracket is None or self._launched or self._start is not None:
+            return
+        self._launched = True
+        report = self._probe.report()
+        for start, why in self._bracket:
+            self._routes[start] = self._route(start, why, report)
+
+    def _route(self, start: str, why: str, report: ProbeReport) -> asyncio.Task[Commit]:
+        logger.info("commit.started start=%s why=%s", start, why)
+        return asyncio.create_task(self._write_route(start, report), name=f"commit-{start}")
+
+    def _plan_limits(self) -> dict[str, Any]:
+        return {
+            "model": self._cfg.planner_model,
+            "effort": self._cfg.planner_effort,
+            "max_tokens": self._cfg.planner_max_tokens,
+            "timeout_s": self._cfg.planner_timeout_s,
+        }
+
+    async def _write_route(self, start: str, report: ProbeReport) -> Commit:
+        began = self._clock()
+        event = f"commit.attempt_failed start={start}"
+        write = partial(
+            write_route,
+            self._reasoning,
+            self._cfg.subject,
+            self._cfg.root is not None,
+            self._view,
+            report,
+            self._reading,
+            start,
+            mode_for(self._probe.chain, start),
+            **self._plan_limits(),
+        )
+        commit = await self._until_valid(event, write)
+        logger.info(
+            "commit.result start=%s ms=%d attempts=%d",
+            start,
+            _elapsed_ms(began, self._clock()),
+            self._attempts[event],
+        )
+        return commit
+
+    def _commit(self) -> None:
+        if self._report is None or self._view is None or self._committed:
+            return
+        self._committed = True
+        self._keep(self._choose(self._start, self._report), "commit")
+
+    async def _choose(self, start: str, report: ProbeReport) -> None:
+        kept = self._routes.pop(start, None)
+        dropped, self._routes = self._routes, {}
+        for other, task in dropped.items():
+            task.cancel()
+            logger.info("commit.dropped start=%s", other)
+        await asyncio.gather(*dropped.values(), return_exceptions=True)
+        commit: Commit | None = None
+        if kept is not None:
+            logger.info("commit.kept start=%s", start)
+            self._routes[start] = kept
+            found = await kept
+            if await self._fits(start, report, found):
+                commit = found
+        if commit is None:
+            self._routes[start] = self._route(start, "fresh", report)
+            commit = await self._routes[start]
+        self._adopt_route(start, report, commit)
+
+    async def _fits(self, start: str, report: ProbeReport, commit: Commit) -> bool:
+        brief = _brief(report, start, self._probe.chain[-1])
+        fault = route_fault(self._view, commit.route, start, [], brief, None, None)
+        if fault is None:
+            depth = next(entry.depth for entry in commit.route if entry.idea == start)
+            fault = await asyncio.to_thread(
+                scene_fault, commit.scene, self._view, depth, [], True, start in brief
+            )
+        return fault is None
+
+    def _adopt_route(self, start: str, report: ProbeReport, commit: Commit) -> None:
+        held = set(report.held)
+        route = [
+            RouteEntry(idea=entry.idea, depth="skip") if entry.idea in held else entry
+            for entry in commit.route
+        ]
+        self._lesson.route = route
+        self._lesson.mode = mode_for(self._probe.chain, start)
+        self._lesson.titles = {idea.id: idea.title for idea in self._view.ideas}
+        logger.info("commit.adopted start=%s route_minutes=%.1f", start, route_minutes(route))
+        self._adopt(LessonPlan(profile=commit.profile, scenes=[commit.scene]))
+        self._later = asyncio.create_task(self._write_later(), name="lesson-later")
+        self._later.add_done_callback(self._later_done)
+        self._go()
+
+    def _later_done(self, task: asyncio.Task[None]) -> None:
+        if not task.cancelled() and task.exception() is not None:
+            logger.error("later.task_failed error=%s", type(task.exception()).__name__)
+        self._release_script_waits()
+
+    async def _write_later(self) -> None:
+        while (idea := self._lesson.next_idea()) is not None:
+            logger.info("later.started idea=%s", idea)
+            began = self._clock()
+            event = f"later.attempt_failed idea={idea}"
+            write = partial(
+                write_scene,
+                self._reasoning,
+                self._cfg.subject,
+                self._cfg.root is not None,
+                self._view,
+                self._lesson.route,
+                self._lesson.mode,
+                self._lesson.plan,
+                self._record,
+                self._report,
+                idea,
+                **self._plan_limits(),
+            )
+            update = await self._until_valid(event, write)
+            logger.info(
+                "later.result idea=%s ms=%d attempts=%d",
+                idea,
+                _elapsed_ms(began, self._clock()),
+                self._attempts[event],
+            )
+            if update.route is not None:
+                self._lesson.route = update.route
+            if update.mode is not None:
+                self._lesson.mode = update.mode
+            self._lesson.append(update.scene)
+            self._publish()
+            self._wake()
+            self._release_script_waits()
 
     def _score(
         self,
@@ -805,6 +980,7 @@ class TurnLoop:
     def _confirmed(self, asked: Pending, scored: Scored) -> None:
         self._probe.confirmed(asked.index, scored)
         self._record.apply(asked.ask.idea, scored, asked.at)
+        self._bracketing()
         self._stopping()
         self._go()
 
@@ -871,7 +1047,9 @@ class TurnLoop:
         turn.add_done_callback(self._turn_done)
 
     def _splitting(self) -> bool:
-        return self._lesson.plan is not None and not self._lesson.done()
+        if self._lesson.plan is None:
+            return False
+        return not self._lesson.done() or self._lesson.next_idea() is not None
 
     def _prime(self, text: str) -> None:
         if self._splitting() or (self._cfg.lead and self._phase != "teaching"):
@@ -952,6 +1130,8 @@ class TurnLoop:
         # a bridge cut before its question was recorded leaves nothing asked
         if self._phase == "probing" and self._pending is None:
             self._enter("settling")
+        if self._phase == "predicting" and (self._start, 1) not in self._lesson.asked:
+            self._enter("settling")
         for speculation in self._speculations.values():
             if not speculation.task.cancelling():
                 speculation.task.cancel()
@@ -994,7 +1174,9 @@ class TurnLoop:
     async def aclose(self) -> None:
         self._closing = True
         lesson = [
-            task for task in (self._planner, self._builder, self._scripter) if task is not None
+            task
+            for task in (self._planner, self._builder, self._scripter, self._later)
+            if task is not None
         ]
         for task in lesson:
             task.cancel()
@@ -1004,7 +1186,7 @@ class TurnLoop:
             if not task.cancelling():
                 task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        background = list(self._background)
+        background = [*self._background, *self._routes.values()]
         if self._sync_wait is not None:
             background.append(self._sync_wait)
         for task in background:
@@ -1503,7 +1685,8 @@ class TurnLoop:
             redirected = False
             while True:
                 plan = self._lesson.plan
-                pieces, missing = direct(plan, self._lesson.scripts, move, at, pending)
+                more = self._lesson.next_idea() is not None
+                pieces, missing = direct(plan, self._lesson.scripts, move, at, pending, more)
                 stopped: int | None = None
                 for piece in pieces[queued:]:
                     if piece.cue is not None:
@@ -1519,7 +1702,13 @@ class TurnLoop:
                     if piece.question is not None:
                         await queue.put(piece.question)
                 queued = len(pieces)
-                if stopped is None and missing is not None:
+                if stopped is None and missing is not None and missing.n > len(plan.scenes):
+                    await queue.put(Flush())
+                    later = await self._later_for(missing.n, queue)
+                    if later is not None and not await self._left_behind(turn_id, missing.n):
+                        continue
+                    stopped = missing.n
+                elif stopped is None and missing is not None:
                     scene_id = plan.scenes[missing.n - 1].id
                     await queue.put(Flush())
                     logger.info("script.waiting turn_id=%s scene_id=%s", turn_id, scene_id)
@@ -1684,12 +1873,16 @@ class TurnLoop:
                 await queue.put(greeting(self._cfg.subject))
             elif user_text == GO_ON_TEXT and self._phase == "mapping":
                 await queue.put(HOLD)
+            elif user_text == GO_ON_TEXT and self._start is not None:
+                await self._predict(queue)
             elif user_text == GO_ON_TEXT:
                 ask = self._ready()
                 if ask is not None:
                     await self._put_ask(queue, ask)
             elif self._phase == "probing" and self._pending is not None:
                 await self._probe_answer(turn_id, user_text, queue)
+            elif self._phase == "predicting":
+                await self._prediction_answer(turn_id, user_text, queue)
             else:
                 opening = self._phase == "opening"
                 if opening and not self._read_asked:
@@ -1711,6 +1904,8 @@ class TurnLoop:
                     await self._put_ask(queue, self._first())
                 elif self._phase == "settling":
                     await self._settle(turn_id, queue)
+                elif self._phase == "waiting":
+                    await self._wait_tail(turn_id, queue)
         except BaseException:
             if queue.full():
                 queue.get_nowait()
@@ -1747,7 +1942,9 @@ class TurnLoop:
         if label not in RESULTS:
             return
         move = moves[RESULTS[label]]
-        if move is None:
+        if self._start is not None:
+            await self._predict(queue)
+        elif move is None:
             await self._settle(turn_id, queue)
         else:
             await queue.put(ProbeAsk(move))
@@ -1769,6 +1966,7 @@ class TurnLoop:
             scored = f"First answer: {self._last_answer}\nFollow-up answer: {answer}"
         self._unclear, self._last_answer = None, answer
         self._probe.answered(asked.index, RESULTS[label], fast)
+        self._bracketing()
         self._pending = None
         self._enter("settling")
         self._score(ask.idea, question, scored, PROBE_RUNS, partial(self._confirmed, asked))
@@ -1776,17 +1974,57 @@ class TurnLoop:
 
     async def _settle(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
         ask = self._ready()
-        if ask is None and not self._oriented:
+        if self._start is None and ask is None and not self._oriented:
             self._oriented = True
-            await self._orient(turn_id, queue, lambda: self._ready() is not None)
+            await self._orient(
+                turn_id, queue, lambda: self._start is not None or self._ready() is not None
+            )
             ask = self._ready()
-        elif ask is None:
-            wait = self._wait()
-            if wait in WAIT_LINES and wait not in self._waited:
-                self._waited.add(wait)
-                await queue.put(f" {WAIT_LINES[wait]}")
-        if ask is not None:
+        elif self._start is None and ask is None:
+            await self._wait_line(queue)
+        if self._start is not None:
+            await self._predict(queue)
+        elif ask is not None:
             await self._put_ask(queue, ask)
+
+    async def _wait_line(self, queue: asyncio.Queue[Item | None]) -> None:
+        wait = self._wait()
+        if wait in WAIT_LINES and wait not in self._waited:
+            self._waited.add(wait)
+            await queue.put(f" {WAIT_LINES[wait]}")
+
+    async def _predict(self, queue: asyncio.Queue[Item | None]) -> None:
+        await queue.put(f" {PREDICT_LEAD}")
+        await queue.put(f" {self._core.idea(self._start).predict.text}")
+        await queue.put(Question(self._start, 1))
+        self._enter("predicting")
+
+    async def _prediction_answer(
+        self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
+    ) -> None:
+        question = self._core.idea(self._start).predict
+        history = self._transcript.history(before=turn_id)
+        prompt = TurnPrompt(
+            system=LIVE_PROMPT,
+            user_text=prediction_text(self._cfg.subject, question, history, user_text),
+        )
+        label, _ = await self._reply(turn_id, prompt, queue)
+        if label == "disputes":
+            self._dispute(user_text, self._start)
+        if label not in PREDICTED:
+            return
+        self._lesson.predicted.add(self._start)
+        self._enter("waiting")
+        await self._wait_tail(turn_id, queue)
+
+    async def _wait_tail(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
+        if self._scripted_one():
+            return
+        if not self._oriented:
+            self._oriented = True
+            await self._orient(turn_id, queue, self._scripted_one)
+            return
+        await self._wait_line(queue)
 
     async def _orient(
         self, turn_id: str, queue: asyncio.Queue[Item | None], ready: Callable[[], bool]
@@ -1934,6 +2172,33 @@ class TurnLoop:
                 self._holds -= 1
                 self._publish()
 
+    async def _later_for(self, n: int, queue: asyncio.Queue[Item | None]) -> Scene | None:
+        idea = self._lesson.next_idea()
+        start = self._clock()
+        silence: Silence | None = None
+        shown = False
+        try:
+            while (scene := self._lesson.scene_at(n)) is None:
+                if self._later is None or self._later.done():
+                    return None
+                if silence is None:
+                    silence = Silence(asyncio.Event())
+                    await queue.put(silence)
+                    continue
+                if silence.fell.is_set() and self._behind(n):
+                    return None
+                if silence.fell.is_set() and not shown:
+                    shown = True
+                    self._holds += 1
+                    self._publish()
+                await self._script_waits.wait()
+        finally:
+            if shown:
+                self._holds -= 1
+                self._publish()
+        logger.info("later.waited idea=%s ms=%d", idea, _elapsed_ms(start, self._clock()))
+        return scene
+
     async def _script_loop(self) -> None:
         await self._plan_ready.wait()
         while True:
@@ -1948,6 +2213,7 @@ class TurnLoop:
             self._lesson_changed.set()
             await self._script(plan, n)
             self._release_script_waits()
+            self._go()
 
     async def _script(self, plan: LessonPlan, n: int) -> None:
         scene_id = plan.scenes[n - 1].id

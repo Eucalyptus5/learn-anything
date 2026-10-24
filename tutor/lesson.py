@@ -213,11 +213,28 @@ class LessonState:
         self.scripting: set[str] = set()
         self.asked: set[tuple[str, int]] = set()
         self.reasked: tuple[tuple[str, int], int] | None = None
+        self.route: list[RouteEntry] | None = None
+        self.mode: Mode | None = None
+        self.predicted: set[str] = set()
+        self.titles: dict[str, str] = {}
         self._cue_id = 0
         self._stale: set[int] = set()
 
     def adopt(self, plan: LessonPlan) -> None:
         self.plan = plan
+
+    def append(self, scene: Scene) -> None:
+        if any(s.id == scene.id for s in self.plan.scenes):
+            raise ValueError(f"scene {scene.id} is already in the plan")
+        self.plan = self.plan.model_copy(update={"scenes": [*self.plan.scenes, scene]})
+
+    def next_idea(self) -> str | None:
+        if self.route is None:
+            return None
+        written = set() if self.plan is None else {s.id for s in self.plan.scenes}
+        return next(
+            (e.idea for e in self.route if e.depth != "skip" and e.idea not in written), None
+        )
 
     def accept(self, plan: LessonPlan, shown: int) -> str | None:
         if self.plan is None:
@@ -405,6 +422,14 @@ class LessonState:
             else:
                 status = "planned"
             rows.append(SceneStatus(id=scene.id, title=scene.title, status=status))
+        if self.route is not None:
+            written = {row.id: row for row in rows}
+            rows = [
+                written.get(e.idea)
+                or SceneStatus(id=e.idea, title=self.titles[e.idea], status="planned")
+                for e in self.route
+                if e.depth != "skip"
+            ]
         shown = self.scene_at(self.acked.scene)
         return rows, None if shown is None else shown.id
 

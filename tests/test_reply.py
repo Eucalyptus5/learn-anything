@@ -311,3 +311,36 @@ def test_a_script_needed_only_for_the_next_scene_is_named() -> None:
         spelled(DIRECTED, DIRECTED_SCRIPTS, 1, "step 3, step 4"),
         Missing(2),
     )
+
+
+def test_direct_opens_past_an_asked_first_question() -> None:
+    played = direct(ASKS_FIRST, ASKS_FIRST_SCRIPTS, "open", Cursor(), 1)
+
+    assert played == (spelled(ASKS_FIRST, ASKS_FIRST_SCRIPTS, 0, "scene 1, step 2, step 3"), None)
+    assert direct(ASKS_FIRST, ASKS_FIRST_SCRIPTS, "open", Cursor(), None) == (
+        spelled(ASKS_FIRST, ASKS_FIRST_SCRIPTS, 0, "q(1.1)"),
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("move", "at", "pending", "pieces"),
+    [
+        ("go_on", (3, 3), None, "none"),
+        ("tell_me", (3, 3), None, "none"),
+        ("go_on", (3, 1), None, "step 2, step 3"),
+        ("go_on", (1, 2), 3, "q(1.3)"),
+    ],
+)
+def test_direct_past_the_written_scenes_signals_more(
+    move: str, at: tuple[int, int], pending: int | None, pieces: str
+) -> None:
+    n = len(DIRECTED.scenes)
+    cursor = Cursor(scene=at[0], step=at[1])
+    played = spelled(DIRECTED, DIRECTED_SCRIPTS, at[0], pieces)
+
+    assert direct(DIRECTED, DIRECTED_SCRIPTS, move, cursor, pending) == (played, None)
+    assert direct(DIRECTED, DIRECTED_SCRIPTS, move, cursor, pending, more=True) == (
+        played,
+        Missing(n + 1) if at[0] == n else None,
+    )

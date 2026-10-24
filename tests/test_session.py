@@ -40,10 +40,12 @@ from tutor.lesson import (
     LESSON_DONE,
     NO_PLAN,
     OPENING_TEXT,
+    AskKind,
     BuiltScene,
     Cursor,
     LessonPlan,
     LessonState,
+    RouteEntry,
     Scene,
     ScriptChunk,
     Step,
@@ -61,12 +63,13 @@ from tutor.opening import (
     HOLD,
     LEAD_PROMPT,
     ORIENT_PROMPT,
+    PREDICT_LEAD,
     PROBE_BRIDGE,
     PROBE_PROMPT,
     WAIT_LINES,
     greeting,
 )
-from tutor.planner import PLAN_TOOL
+from tutor.planner import PLAN_TOOL, ROUTE_TOOL, SCENE_TOOL, route_fault
 from tutor.prompt import SEARCH_CODE_TOOL, Message, TurnPrompt
 from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.reply import LIVE_PROMPT
@@ -108,7 +111,15 @@ from tutor.visuals import LessonCheckpoint
 HANG_GUARD_S = 20.0
 REST_FORMAT = typing.cast(dict, MAP_REST_FORMAT["json_schema"])["name"]
 REVIEW_FORMAT = typing.cast(dict, MAP_CHECK_FORMAT["json_schema"])["name"]
-SIDE_CALLS = (MAP_CORE_TOOL, BACKGROUND_TOOL, REST_FORMAT, REVIEW_FORMAT, SCORE_TOOL)
+SIDE_CALLS = (
+    MAP_CORE_TOOL,
+    BACKGROUND_TOOL,
+    REST_FORMAT,
+    REVIEW_FORMAT,
+    SCORE_TOOL,
+    ROUTE_TOOL,
+    SCENE_TOOL,
+)
 TICK_S = 0.25
 SYSTEM = "you tutor an engineer through a codebase"
 SUBJECT = "the inbound frame queue"
@@ -696,6 +707,7 @@ class FakeReasoning:
         self.every: list[tuple[str, TurnPrompt]] = []
         self.side_prompts: dict[str, list[TurnPrompt]] = {name: [] for name in SIDE_CALLS}
         self.side_requests: dict[str, list[dict[str, object]]] = {name: [] for name in SIDE_CALLS}
+        self.side_streams: dict[str, list[FakeStream]] = {name: [] for name in SIDE_CALLS}
         self.side_seen = asyncio.Event()
 
     async def sided(self, name: str, count: int) -> None:
@@ -812,6 +824,7 @@ class FakeReasoning:
             chunks = [] if raises is not None else typing.cast(list[TurnChunk], reply)
         stream = FakeStream(chunks, self._log, self._received, gate, raises=raises)
         stream.finish_reason = "stop" if response_format is not None else "tool_calls"
+        self.side_streams[name].append(stream)
         self.side_seen.set()
         return stream
 
@@ -3764,6 +3777,25 @@ def four_step_scene(scene_id: str) -> BuiltScene:
     return BuiltScene(scene_id=scene_id, version=1, say=say, script=FOUR_STEPS, data=data)
 
 
+FIVE_STEPS = DESCENT.replace(
+    "step 1: draw ax; draw f\nstep 2: arrive d then write m\nstep 3: descend d over clause",
+    "step 1: draw ax\nstep 2: draw f\nstep 3: arrive d\nstep 4: write m\nstep 5: descend d over clause",
+)
+
+
+def stepped_scene(scene_id: str, steps: int) -> BuiltScene:
+    if steps == 3:
+        return built_scene(scene_id)
+    if steps == 4:
+        return four_step_scene(scene_id)
+    script = parse_script(FIVE_STEPS)
+    assert isinstance(script, Script), script
+    data, problems = compile_scene(script, CARDS, THEME)
+    assert data is not None, problems
+    say = [f"say {n}" for n in range(1, 6)]
+    return BuiltScene(scene_id=scene_id, version=1, say=say, script=FIVE_STEPS, data=data)
+
+
 class BuildCall(typing.NamedTuple):
     reasoning: object
     subject: str
@@ -3781,11 +3813,13 @@ class FakeBuild:
         results: dict[str, list[BuiltScene | str | BaseException]] | None = None,
         gates: Sequence[asyncio.Event] | None = None,
         answers: bool = True,
+        per_step: bool = False,
     ) -> None:
         self._log = log
         self._results = {key: deque(queued) for key, queued in (results or {}).items()}
         self._gates = deque(gates) if gates is not None else deque()
         self._answers = answers
+        self._per_step = per_step
         self.calls: list[BuildCall] = []
         self.held: list[asyncio.Event] = []
         self.ended: list[bool] = []
@@ -3818,7 +3852,12 @@ class FakeBuild:
         finally:
             self.ended[n] = True
         queued = self._results.get(scene.id)
-        result = queued.popleft() if queued else built_scene(scene.id)
+        if queued:
+            result = queued.popleft()
+        elif self._per_step:
+            result = stepped_scene(scene.id, len(scene.steps))
+        else:
+            result = built_scene(scene.id)
         if isinstance(result, BaseException):
             raise result
         return result
@@ -10262,6 +10301,10 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
         pace: Callable[[float], Awaitable[None]] | None = None,
         clock: Callable[[], float] | None = None,
         speaker_for: Callable[[list[tuple[str, object]]], FakeSpeaker] | None = None,
+        scripts: Sequence[list[TurnChunk]] | None = None,
+        script_gates: Sequence[asyncio.Event] | None = None,
+        build_gates: Sequence[asyncio.Event] | None = None,
+        fires: bool = False,
         **update: object,
     ) -> Lead:
         log: list[tuple[str, object]] = []
@@ -10269,7 +10312,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
             speaker = FakeSpeaker(log, gate=speaker_gate, hold_at=1)
         else:
             speaker = speaker_for(log)
-        page = FakePage(log)
+        page = FakePage(log, fires=fires)
         reasoning = FakeReasoning(
             log,
             spoken_chunks(LEAD_DELTAS),
@@ -10277,6 +10320,8 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
             gate=voice_gate,
             holds_at=holds_at,
             turns=None if replies is None else [spoken_chunks(reply) for reply in replies],
+            scripts=scripts,
+            script_gates=script_gates,
             side=side,
             side_gates=gates,
         )
@@ -10298,7 +10343,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
             FakeRegistry(log),
             time.perf_counter if clock is None else clock,
             pace=recording if pace is None else pace,
-            build=FakeBuild(log),
+            build=FakeBuild(log, gates=build_gates, per_step=True),
         )
         return Lead(log, speaker, page, reasoning, loop, source, recording, lines, folder)
 
@@ -11601,3 +11646,722 @@ async def test_hotwords_reach_both_transcribers(lead: MakeLead, tmp_path: Path) 
     await fresh.close(fresh_stop, running)
 
     assert fresh.source.hotwords == [hotwords(core())]
+
+
+PREDICT = VIEW.idea("clip").predict.text
+PROBE_ANSWERS = ["the advantage", "the clip", "the ratio", "the baseline", "the trust"]
+PREDICTION_DELTAS = ["answered_wrong\n", "Good guess. ", "We will see."]
+PREDICTION_CLAUSES = ["Good guess.", "We will see."]
+RIGHT_DELTAS = ["answered_right\n", "Yes, exactly."]
+EXPLAINED = "it grows by one notch each step"
+PROFILE = "Knows the advantage; has the clipped objective backwards."
+COVERED = score_call("covered")
+MISSING = score_call("missing")
+SCORES = [COVERED] * 3 + [MISSING] * 3 + [COVERED] * 9
+LEAD_ROUTE = [
+    RouteEntry(idea="clip", depth="full"),
+    RouteEntry(idea="ratio", depth="brief"),
+    RouteEntry(idea="baseline", depth="brief"),
+    RouteEntry(idea="trust", depth="brief"),
+    RouteEntry(idea="ppo", depth="full"),
+    RouteEntry(idea="policy", depth="skip"),
+    RouteEntry(idea="returns", depth="skip"),
+    RouteEntry(idea="advantage", depth="skip"),
+]
+CLIP_ONLY = [LEAD_ROUTE[0], *(RouteEntry(idea=e.idea, depth="skip") for e in LEAD_ROUTE[1:])]
+
+
+def depth_of(route: list[RouteEntry], idea: str, depth: str) -> list[RouteEntry]:
+    return [
+        RouteEntry.model_validate({"idea": idea, "depth": depth}) if e.idea == idea else e
+        for e in route
+    ]
+
+
+def lead_scene(idea: str, asks: dict[int, AskKind], steps: int) -> Scene:
+    rows = [
+        Step(
+            teach=f"The idea grows by one more notch at step {n}.",
+            show=f"One more bar, {n} in all",
+            ask="What happens next?" if n in asks else "",
+            kind=asks.get(n),
+            idea=idea if n in asks else "",
+            expects=["it grows"] if n in asks else [],
+        )
+        for n in range(1, steps + 1)
+    ]
+    return Scene(id=idea, title=f"All about {idea}", show="Bars growing one by one", steps=rows)
+
+
+SCENE_ONE = lead_scene("clip", {1: "predict", 5: "explain_back"}, 5)
+RATIO_SCENE = lead_scene("ratio", {2: "predict", 3: "explain_back"}, 3)
+BASELINE_SCENE = lead_scene("baseline", {1: "predict", 3: "explain_back"}, 3)
+TRUST_SCENE = lead_scene("trust", {1: "predict", 2: "check", 3: "explain_back"}, 3)
+PPO_SCENE = lead_scene("ppo", {1: "predict", 4: "explain_back"}, 4)
+LONG_RATIO = lead_scene("ratio", {1: "predict", 4: "explain_back"}, 4)
+
+
+def tool_reply(name: str, args: dict[str, object]) -> list[TurnChunk]:
+    text = json.dumps(args)
+    return [TurnChunk(kind="tool_call", text=text, tool_call_id=f"call-{name}", tool_name=name)]
+
+
+def drafted(scene: Scene) -> dict[str, object]:
+    return scene.model_dump(by_alias=True, exclude={"id"})
+
+
+def route_reply(route: list[RouteEntry] = LEAD_ROUTE) -> list[TurnChunk]:
+    entries = [entry.model_dump() for entry in route]
+    return tool_reply(
+        ROUTE_TOOL, {"profile": PROFILE, "route": entries, "scene": drafted(SCENE_ONE)}
+    )
+
+
+def scene_reply(scene: Scene, route: list[RouteEntry] | None = None) -> list[TurnChunk]:
+    args: dict[str, object] = {"scene": drafted(scene)}
+    if route is not None:
+        args["route"] = [entry.model_dump() for entry in route]
+    return tool_reply(SCENE_TOOL, args)
+
+
+def teach_text(scene_id: str, n: int) -> str:
+    return f"The {scene_id} idea grows at step {n}."
+
+
+def ask_text(scene_id: str, n: int) -> str:
+    return f"What does {scene_id} do at step {n}?"
+
+
+def scene_script(scene: Scene) -> list[TurnChunk]:
+    chunks: list[dict[str, object]] = []
+    for n, step in enumerate(scene.steps, start=1):
+        if step.ask:
+            chunks.append({"step": n, "question": True, "text": ask_text(scene.id, n)})
+        chunks.append({"step": n, "question": False, "text": teach_text(scene.id, n)})
+    return tool_reply(SCRIPT_TOOL, {"chunks": chunks})
+
+
+def probe_replies() -> list[list[str]]:
+    return [
+        LEAD_DELTAS,
+        probe_reply("answered_right", asked_text("clip")),
+        probe_reply("answered_wrong", asked_text("ratio")),
+        probe_reply("answered_right", asked_text("baseline")),
+        probe_reply("answered_right", asked_text("trust")),
+        probe_reply("answered_right"),
+    ]
+
+
+def routes_of(s: Lead, start: str) -> list[TurnPrompt]:
+    return [
+        prompt
+        for prompt in s.reasoning.side_prompts[ROUTE_TOOL]
+        if f"Start: {start}" in prompt.user_text.splitlines()
+    ]
+
+
+def pushes(s: Lead) -> list[dict[str, object]]:
+    return sent(s.log, "lesson.state")
+
+
+def rows(payload: dict[str, object]) -> list[tuple[str, str, str]]:
+    scenes = typing.cast(list[dict[str, str]], payload["scenes"])
+    return [(row["id"], row["title"], row["status"]) for row in scenes]
+
+
+async def committing(
+    lead: MakeLead,
+    state_dir: Path,
+    *later: list[InputEvent],
+    scores: Sequence[list[TurnChunk]] = SCORES,
+    score_gates: Sequence[asyncio.Event | None] = (),
+    routes: Sequence[list[TurnChunk] | BaseException] = (),
+    route_gates: Sequence[asyncio.Event | None] = (),
+    scenes: Sequence[list[TurnChunk] | BaseException] = (),
+    scene_gates: Sequence[asyncio.Event | None] = (),
+    replies: Sequence[list[str]] = (),
+    **update: object,
+) -> Probing:
+    p = await probing(
+        lead,
+        state_dir,
+        *(told(answer) for answer in PROBE_ANSWERS),
+        *later,
+        side={SCORE_TOOL: list(scores), ROUTE_TOOL: list(routes), SCENE_TOOL: list(scenes)},
+        gates={
+            SCORE_TOOL: list(score_gates),
+            ROUTE_TOOL: list(route_gates),
+            SCENE_TOOL: list(scene_gates),
+        },
+        replies=[*probe_replies(), *replies],
+        **update,
+    )
+    for n in range(5):
+        await p.turn(n)
+    return p
+
+
+async def trust_turn(p: Probing) -> None:
+    await p.s.lines.until("probe.scored idea=clip")
+    await p.turn(5)
+
+
+def gated_routes() -> dict[str, object]:
+    return {"routes": [route_reply()] * 2, "route_gates": [asyncio.Event(), asyncio.Event()]}
+
+
+async def test_the_label_bracket_starts_the_commit_calls(lead: MakeLead, tmp_path: Path) -> None:
+    p = await committing(lead, tmp_path, **gated_routes())
+    s = p.s
+    await asyncio.wait_for(s.reasoning.sided(ROUTE_TOOL, 2), HANG_GUARD_S)
+    await trust_turn(p)
+    await p.close()
+
+    assert s.lines.starting("commit.started") == [
+        "commit.started start=clip why=label",
+        "commit.started start=advantage why=down",
+    ]
+    started = s.lines.lines.index("commit.started start=clip why=label")
+    asked = next(n for n, line in enumerate(s.lines.lines) if "probe.asked idea=ratio" in line)
+    assert started < asked
+    clip, advantage = s.reasoning.side_prompts[ROUTE_TOOL]
+    assert "Start: clip" in clip.user_text.splitlines()
+    assert "Mode: open" in clip.user_text.splitlines()
+    assert "Start: advantage" in advantage.user_text.splitlines()
+    assert "Mode: open" in advantage.user_text.splitlines()
+
+
+async def test_the_confirmed_start_keeps_its_call(lead: MakeLead, tmp_path: Path) -> None:
+    confirm = asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path,
+        score_gates=[confirm] * 6,
+        replies=[ORIENT_DELTAS],
+        **gated_routes(),
+    )
+    s = p.s
+    await p.turn(5)
+    assert not s.lines.starting("probe.start")
+    confirm.set()
+    await s.lines.until("turn.spoken turn_id=turn-8")
+    closed = [stream.closed for stream in s.reasoning.side_streams[ROUTE_TOOL]]
+    await p.close()
+
+    assert "probe.start idea=clip" in s.lines.lines
+    assert s.lines.starting("commit.kept") == ["commit.kept start=clip"]
+    assert s.lines.starting("commit.dropped") == ["commit.dropped start=advantage"]
+    assert closed == [False, True]
+    assert len(s.reasoning.side_prompts[ROUTE_TOOL]) == 2
+    assert " ".join(s.speaker.utterances[-1]) == f"{PREDICT_LEAD} {PREDICT}"
+
+
+async def no_match(lead: MakeLead, state_dir: Path, **routes: object) -> Probing:
+    confirm = asyncio.Event()
+    p = await committing(
+        lead,
+        state_dir,
+        scores=[MISSING] * 6 + [COVERED] * 9,
+        score_gates=[confirm] * 6,
+        replies=[ORIENT_DELTAS],
+        **routes,
+    )
+    await p.turn(5)
+    confirm.set()
+    await p.s.lines.until("commit.started start=policy why=fresh")
+    return p
+
+
+async def test_no_match_makes_a_fresh_call(lead: MakeLead, tmp_path: Path) -> None:
+    p = await no_match(lead, tmp_path, **gated_routes())
+    s = p.s
+    await asyncio.wait_for(s.reasoning.sided(ROUTE_TOOL, 3), HANG_GUARD_S)
+    closed = [stream.closed for stream in s.reasoning.side_streams[ROUTE_TOOL]]
+    await p.close()
+
+    assert "probe.start idea=policy" in s.lines.lines
+    assert not s.lines.starting("commit.kept")
+    assert sorted(s.lines.starting("commit.dropped")) == [
+        "commit.dropped start=advantage",
+        "commit.dropped start=clip",
+    ]
+    assert closed == [True, True, False]
+    assert "Start: policy" in s.reasoning.side_prompts[ROUTE_TOOL][2].user_text.splitlines()
+    assert s.loop._lesson.plan is None
+
+
+async def test_a_kept_call_meets_the_commit_report(lead: MakeLead, tmp_path: Path) -> None:
+    confirm = asyncio.Event()
+    split = [COVERED] * 3 + [COVERED, MISSING, MISSING] + [COVERED] * 9
+    p = await committing(
+        lead,
+        tmp_path,
+        scores=split,
+        score_gates=[confirm] * 6,
+        routes=[route_reply()] * 2,
+        route_gates=[None, asyncio.Event()],
+        replies=[ORIENT_DELTAS],
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    await p.turn(5)
+    confirm.set()
+    await s.lines.until("commit.started start=clip why=fresh")
+    await p.close()
+
+    assert "probe.start idea=clip" in s.lines.lines
+    assert s.lines.starting("commit.kept") == ["commit.kept start=clip"]
+    assert s.lines.starting("commit.started") == [
+        "commit.started start=clip why=label",
+        "commit.started start=advantage why=down",
+        "commit.started start=clip why=fresh",
+    ]
+    assert s.loop._lesson.plan is None
+    assert not s.lines.starting("commit.adopted")
+
+
+async def test_held_ideas_are_skipped_on_adoption(lead: MakeLead, tmp_path: Path) -> None:
+    p = await committing(
+        lead,
+        tmp_path,
+        scores=[COVERED] * 3 + [MISSING] * 6 + [COVERED] * 6,
+        routes=[route_reply()] * 2,
+        route_gates=[None, asyncio.Event()],
+    )
+    s = p.s
+    await s.lines.until("probe.scored idea=ratio")
+    await trust_turn(p)
+    await s.lines.until("commit.adopted")
+    await p.close()
+
+    assert s.loop._lesson.route == depth_of(LEAD_ROUTE, "ratio", "skip")
+    assert s.loop._lesson.mode == "open"
+    (adopted,) = s.lines.starting("commit.adopted")
+    assert adopted == "commit.adopted start=clip route_minutes=13.0"
+    shown = [row[0] for row in rows(pushes(s)[-1])]
+    assert shown == ["clip", "baseline", "trust", "ppo"]
+
+
+async def test_the_prediction_is_asked_at_commit(lead: MakeLead, tmp_path: Path) -> None:
+    p = await committing(lead, tmp_path, **gated_routes())
+    s = p.s
+    await trust_turn(p)
+    await p.close()
+
+    assert "probe.start idea=clip" in s.lines.lines
+    reaction = " ".join(REACTION_CLAUSES)
+    assert " ".join(s.speaker.utterances[-1]) == f"{reaction} {PREDICT_LEAD} {PREDICT}"
+    assert ("clip", 1) in s.loop._lesson.asked
+    assert s.loop._phase == "predicting"
+    assert [prompt.system for prompt in s.voice()] == [LEAD_PROMPT, *[PROBE_PROMPT] * 5]
+
+
+async def test_a_prediction_cut_before_it_plays_is_asked_again(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    clock = SetClock()
+    p = await committing(
+        lead,
+        tmp_path,
+        [SpeechStarted()],
+        told(BARGE_WORDS),
+        replies=[LEAD_DELTAS],
+        clock=clock,
+        speaker_for=BackloggedSpeaker,
+        **gated_routes(),
+    )
+    s = p.s
+    await trust_turn(p)
+    assert ("clip", 1) in s.loop._lesson.asked
+    await pull_past(s.source, p.gates[6])
+    phase, cut = s.loop._phase, ("clip", 1) in s.loop._lesson.asked
+    await turn_after(s.source, p.gates[7], "turn-8")
+    await p.close()
+
+    assert phase == "settling"
+    assert not cut
+    assert [prompt.system for prompt in s.voice()] == [
+        LEAD_PROMPT,
+        *[PROBE_PROMPT] * 5,
+        LEAD_PROMPT,
+    ]
+    lead_words = " ".join(LEAD_CLAUSES)
+    assert " ".join(s.speaker.utterances[-1]) == f"{lead_words} {PREDICT_LEAD} {PREDICT}"
+    assert ("clip", 1) in s.loop._lesson.asked
+    assert s.loop._phase == "predicting"
+    assert not [text for text in s.said() if ask_text("clip", 1) in text]
+
+
+async def waiting(
+    lead: MakeLead, state_dir: Path, **update: object
+) -> tuple[Probing, asyncio.Event]:
+    route_gate = asyncio.Event()
+    p = await committing(
+        lead,
+        state_dir,
+        told(SECOND_ANSWER),
+        told(LATER_WORDS),
+        routes=[route_reply()] * 2,
+        route_gates=[route_gate, asyncio.Event()],
+        replies=[PREDICTION_DELTAS, ORIENT_DELTAS, LEAD_DELTAS],
+        **update,
+    )
+    await trust_turn(p)
+    await p.turn(6)
+    await p.turn(7)
+    return p, route_gate
+
+
+async def test_the_honest_wait_covers_scene_one(lead: MakeLead, tmp_path: Path) -> None:
+    build = asyncio.Event()
+    p, route_gate = await waiting(
+        lead, tmp_path, scripts=[scene_script(SCENE_ONE)], build_gates=[build]
+    )
+    s = p.s
+    assert s.speaker.utterances[7] == [*PREDICTION_CLAUSES, *ORIENT_SENTENCES]
+    assert s.speaker.utterances[8] == [*LEAD_CLAUSES, *clauses(WAIT_LINES["start"])]
+    assert [prompt.system for prompt in s.voice()][6:] == [LIVE_PROMPT, ORIENT_PROMPT, LEAD_PROMPT]
+    assert f"Pending question: {PREDICT}" in s.voice()[6].user_text
+    assert s.loop._phase == "waiting"
+    assert s.loop._lesson.predicted == {"clip"}
+    before = len(pushes(s))
+    assert pushes(s)[-1]["wait"] == "start"
+    route_gate.set()
+    await s.page.state_where(lambda payload: payload["wait"] == "picture")
+    assert not [text for text in s.said() if teach_text("clip", 1) in text]
+    build.set()
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    await p.close()
+
+    after = [payload["wait"] for payload in pushes(s)[before:]]
+    assert after[0] is None
+    assert "start" not in after
+    assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
+
+    script_gate = asyncio.Event()
+    p, route_gate = await waiting(
+        lead, tmp_path / "built", scripts=[scene_script(SCENE_ONE)], script_gates=[script_gate]
+    )
+    s = p.s
+    route_gate.set()
+    await s.page.state_where(lambda payload: ("clip", "All about clip", "built") in rows(payload))
+    script_gate.set()
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    await p.close()
+
+    assert "picture" not in [payload["wait"] for payload in pushes(s)]
+    assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
+
+
+async def teaching_from(
+    lead: MakeLead, state_dir: Path, *later: list[InputEvent], **update: object
+) -> Probing:
+    p = await committing(
+        lead,
+        state_dir,
+        told(SECOND_ANSWER),
+        *later,
+        routes=[route_reply()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scripts=[scene_script(SCENE_ONE), scene_script(RATIO_SCENE)],
+        replies=[PREDICTION_DELTAS, RIGHT_DELTAS],
+        **update,
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    with line_seen("script.written scene_id=clip", "tutor.script") as written:
+        await trust_turn(p)
+        await asyncio.wait_for(written.wait(), HANG_GUARD_S)
+    await p.turn(6)
+    await s.lines.until("turn.spoken turn_id=turn-9")
+    return p
+
+
+async def test_scene_one_opens_without_re_asking(lead: MakeLead, tmp_path: Path) -> None:
+    p = await teaching_from(lead, tmp_path)
+    s = p.s
+    await p.close()
+
+    history = s.loop._transcript.history(before="none")
+    assert [m.content for m in history if m.role == "user"][-1] == OPENING_TEXT
+    assert cued(s.log, s.speaker)[0] == (scene_cue(1, "clip"), teach_text("clip", 1))
+    opening = s.speaker.utterances[-1]
+    assert opening[0] == teach_text("clip", 1)
+    assert opening[-1] == ask_text("clip", 5)
+    assert not [text for text in s.said() if ask_text("clip", 1) in text]
+    assert s.loop._phase == "teaching"
+
+
+async def test_an_adopted_scene_one_waits_for_teaching(lead: MakeLead, tmp_path: Path) -> None:
+    p = await teaching_from(lead, tmp_path)
+    s = p.s
+    await p.close()
+
+    adopted = s.lines.lines.index("commit.adopted start=clip route_minutes=15.5")
+    assert adopted < s.lines.lines.index(next(iter(s.lines.starting("turn.spoken turn_id=turn-7"))))
+    assert [prompt.system for prompt in s.voice()] == [
+        LEAD_PROMPT,
+        *[PROBE_PROMPT] * 5,
+        LIVE_PROMPT,
+    ]
+    assert s.speaker.utterances[7] == PREDICTION_CLAUSES
+    assert len(scene_cues(s.log)) == 1
+    opening = set(s.speaker.utterances[-1])
+    assert all(text in opening for _, text in cued(s.log, s.speaker))
+    assert s.loop._lesson.predicted == {"clip"}
+
+
+async def test_scene_two_starts_when_scene_one_is_written(lead: MakeLead, tmp_path: Path) -> None:
+    route_gate = asyncio.Event()
+    p = await committing(
+        lead, tmp_path, routes=[route_reply()] * 2, route_gates=[route_gate, asyncio.Event()]
+    )
+    s = p.s
+    await trust_turn(p)
+    called = list(s.reasoning.side_prompts[SCENE_TOOL])
+    route_gate.set()
+    await asyncio.wait_for(s.reasoning.sided(SCENE_TOOL, 1), HANG_GUARD_S)
+    await p.close()
+
+    assert called == []
+    (prompt,) = s.reasoning.side_prompts[SCENE_TOOL]
+    assert "Next idea: ratio (depth brief; threshold no; unsettled no)" in prompt.user_text
+    assert s.lines.starting("later.started") == ["later.started idea=ratio"]
+    assert s.loop._lesson.predicted == set()
+
+
+async def test_a_later_call_follows_each_written_scene(lead: MakeLead, tmp_path: Path) -> None:
+    released = [asyncio.Event() for _ in range(4)]
+    p = await committing(
+        lead,
+        tmp_path,
+        routes=[route_reply()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scenes=[
+            scene_reply(each) for each in (RATIO_SCENE, BASELINE_SCENE, TRUST_SCENE, PPO_SCENE)
+        ],
+        scene_gates=released,
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    await trust_turn(p)
+    await s.lines.until("probe.scored idea=trust")
+    for n, gate in enumerate(released, start=1):
+        await asyncio.wait_for(s.reasoning.sided(SCENE_TOOL, n), HANG_GUARD_S)
+        gate.set()
+    await s.lines.until("later.result idea=ppo")
+    await p.close()
+
+    assert s.lines.starting("later.started") == [
+        f"later.started idea={idea}" for idea in ("ratio", "baseline", "trust", "ppo")
+    ]
+    assert [scene.id for scene in s.loop._lesson.plan.scenes] == [
+        "clip",
+        "ratio",
+        "baseline",
+        "trust",
+        "ppo",
+    ]
+    assert len(s.reasoning.side_prompts[SCENE_TOOL]) == 4
+    assert s.loop._lesson.next_idea() is None
+    trust = s.reasoning.side_prompts[SCENE_TOOL][2].user_text
+    assert "Next idea: trust (depth brief; threshold no; unsettled yes)" in trust
+    assert s.loop._lesson.position().scene == 0
+    for line in s.lines.starting("later.result"):
+        assert re.fullmatch(r"later\.result idea=\w+ ms=\d+ attempts=1", line)
+
+
+async def test_route_rows_fill_the_outline(lead: MakeLead, tmp_path: Path) -> None:
+    revised = depth_of(LEAD_ROUTE, "baseline", "skip")
+    gate = asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path,
+        routes=[route_reply()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scenes=[scene_reply(RATIO_SCENE, revised)],
+        scene_gates=[gate],
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    await trust_turn(p)
+    first = await s.page.state_where(lambda payload: bool(payload["scenes"]))
+    gate.set()
+    later = await s.page.state_where(lambda payload: len(payload["scenes"]) == 4)
+    await p.close()
+
+    def title(idea: str) -> str:
+        return VIEW.idea(idea).title
+
+    assert [row[:2] for row in rows(first)] == [
+        ("clip", "All about clip"),
+        ("ratio", title("ratio")),
+        ("baseline", title("baseline")),
+        ("trust", title("trust")),
+        ("ppo", title("ppo")),
+    ]
+    assert [row[2] for row in rows(first)[1:]] == ["planned"] * 4
+    assert [row[:2] for row in rows(later)] == [
+        ("clip", "All about clip"),
+        ("ratio", "All about ratio"),
+        ("trust", title("trust")),
+        ("ppo", title("ppo")),
+    ]
+    assert s.loop._lesson.route == revised
+
+
+async def test_a_refused_commit_is_retried_until_valid(lead: MakeLead, tmp_path: Path) -> None:
+    opens_on_ratio = [LEAD_ROUTE[1], LEAD_ROUTE[0], *LEAD_ROUTE[2:]]
+    lacks_advantage = LEAD_ROUTE[:-1]
+    doubled = [*LEAD_ROUTE, LEAD_ROUTE[1]]
+    first, third, fourth = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path,
+        told(SECOND_ANSWER),
+        routes=[
+            route_reply(opens_on_ratio),
+            route_reply(),
+            route_reply(lacks_advantage),
+            route_reply(doubled),
+            route_reply(),
+        ],
+        route_gates=[first, asyncio.Event(), None, third, fourth],
+        replies=[PREDICTION_DELTAS, ORIENT_DELTAS],
+    )
+    s = p.s
+    first.set()
+    await s.lines.until("commit.attempt_failed start=clip", 2)
+    await trust_turn(p)
+    await p.turn(6)
+    third.set()
+    await s.lines.until("commit.attempt_failed start=clip", 3)
+    await asyncio.wait_for(s.reasoning.sided(ROUTE_TOOL, 5), HANG_GUARD_S)
+    phase, plan = s.loop._phase, s.loop._lesson.plan
+    fourth.set()
+    await s.lines.until("commit.adopted")
+    await p.close()
+
+    assert phase == "waiting"
+    assert plan is None
+    assert s.lines.starting("commit.attempt_failed") == [
+        f"commit.attempt_failed start=clip attempt={n} reason=refused" for n in (1, 2, 3)
+    ]
+    faults = [
+        route_fault(VIEW, r, "clip", [], [], None, None)
+        for r in (opens_on_ratio, lacks_advantage, doubled)
+    ]
+    clip = routes_of(s, "clip")
+    assert len(clip) == 4
+    assert not clip[0].user_text.endswith("whole route and scene.")
+    for prompt, fault in zip(clip[1:], faults):
+        assert prompt.user_text.endswith(
+            f"Your previous call was rejected: {fault}. "
+            f"Call {ROUTE_TOOL} again with the whole route and scene."
+        )
+    (result,) = s.lines.starting("commit.result")
+    assert re.fullmatch(r"commit\.result start=clip ms=\d+ attempts=4", result)
+    assert not [line for line in s.lines.lines if "why=fresh" in line]
+    assert s.loop._phase == "waiting"
+
+    raised = await no_match(
+        lead,
+        tmp_path / "raised",
+        routes=[route_reply(), route_reply(), UPSTREAM],
+        route_gates=[asyncio.Event(), asyncio.Event()],
+    )
+    await asyncio.wait_for(raised.s.reasoning.sided(ROUTE_TOOL, 4), HANG_GUARD_S)
+    await raised.close()
+
+    assert "commit.attempt_failed start=policy attempt=1 reason=call" in raised.s.lines.lines
+    assert raised.s.pace.waits == [2.0]
+    assert len(routes_of(raised.s, "policy")) == 2
+
+
+async def played_to_the_end(
+    lead: MakeLead, state_dir: Path, **scenes: object
+) -> tuple[Probing, asyncio.Task[None]]:
+    p = await teaching_from(lead, state_dir, told(EXPLAINED), fires=True, **scenes)
+    await pull_past(p.s.source, p.gates[7])
+    turn = turn_task("turn-10")
+    await p.s.page.state_where(lambda payload: payload["wait"] == "picture")
+    return p, turn
+
+
+async def test_the_voice_holds_for_an_unwritten_scene(lead: MakeLead, tmp_path: Path) -> None:
+    release = asyncio.Event()
+    p, turn = await played_to_the_end(
+        lead,
+        tmp_path,
+        scenes=[scene_reply(LONG_RATIO), scene_reply(LONG_RATIO), scene_reply(RATIO_SCENE)],
+        scene_gates=[None, None, release],
+    )
+    s = p.s
+    held = list(s.speaker.utterances[-1])
+    assert not turn.done()
+    release.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    await p.close()
+
+    assert held[-1] == teach_text("clip", 5)
+    assert not [prompt for prompt in s.voice() if LESSON_DONE in prompt.system]
+    assert s.lines.starting("later.attempt_failed") == [
+        "later.attempt_failed idea=ratio attempt=1 reason=refused",
+        "later.attempt_failed idea=ratio attempt=2 reason=refused",
+    ]
+    (waited,) = s.lines.starting("later.waited")
+    assert re.fullmatch(r"later\.waited idea=ratio ms=\d+", waited)
+    assert (scene_cue(2, "ratio"), teach_text("ratio", 1)) in cued(s.log, s.speaker)
+    assert s.speaker.utterances[-1][-1] == ask_text("ratio", 2)
+    assert not [name for name, _ in s.reasoning.every if name == PLAN_TOOL]
+
+
+async def test_a_turn_past_the_written_scenes_holds_not_closes(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p, turn = await played_to_the_end(lead, tmp_path)
+    s = p.s
+    done = turn.done()
+    await p.close()
+
+    assert not done
+    assert s.loop._lesson.next_idea() == "ratio"
+    assert s.voice()[-1].system == LIVE_PROMPT
+    assert not [prompt for prompt in s.voice() if LESSON_DONE in prompt.system]
+    assert s.speaker.utterances[-1][-1] == teach_text("clip", 5)
+
+
+async def test_the_lesson_ends_only_past_the_route(lead: MakeLead, tmp_path: Path) -> None:
+    confirm = asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path,
+        told(SECOND_ANSWER),
+        told(EXPLAINED),
+        told(LATER_WORDS),
+        score_gates=[confirm] * 6,
+        routes=[route_reply(CLIP_ONLY), route_reply()],
+        route_gates=[None, asyncio.Event()],
+        scripts=[scene_script(SCENE_ONE)],
+        replies=[ORIENT_DELTAS, PREDICTION_DELTAS, RIGHT_DELTAS],
+        fires=True,
+    )
+    s = p.s
+    await p.turn(5)
+    await s.lines.until("probe.scored idea=trust")
+    confirm.set()
+    await s.lines.until("turn.spoken turn_id=turn-8")
+    await turn_after(s.source, p.gates[6], "turn-9")
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    await turn_after(s.source, p.gates[7], "turn-11")
+    ended = s.loop._lesson.done()
+    systems = [prompt.system for prompt in s.voice()]
+    await turn_after(s.source, p.gates[8], "turn-12")
+    await p.close()
+
+    assert ended
+    assert s.loop._lesson.next_idea() is None
+    assert s.reasoning.side_prompts[SCENE_TOOL] == []
+    assert not [system for system in systems if LESSON_DONE in system]
+    assert LESSON_DONE in s.voice()[-1].system
+    assert s.speaker.utterances[-2][-1] == teach_text("clip", 5)

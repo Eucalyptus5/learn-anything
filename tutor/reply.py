@@ -154,13 +154,13 @@ def _play_from(
 
 
 def _open(
-    plan: LessonPlan, scripts: Mapping[str, list[ScriptChunk]], n: int
+    plan: LessonPlan, scripts: Mapping[str, list[ScriptChunk]], n: int, asked: bool = False
 ) -> tuple[list[Piece], Missing | None]:
     scene = plan.scenes[n - 1]
     script = scripts.get(scene.id)
     if script is None:
         return [], Missing(n)
-    return _play_from(scene, n, script, 1, False, True), None
+    return _play_from(scene, n, script, 1, asked, True), None
 
 
 def direct(
@@ -169,16 +169,18 @@ def direct(
     move: str,
     at: Cursor,
     pending: int | None,
+    more: bool = False,
 ) -> tuple[list[Piece], Missing | None]:
     n, step = at.scene, at.step
+    past = Missing(len(plan.scenes) + 1) if more else None
     if move == "open" or (n == 0 and pending is None):
-        return _open(plan, scripts, 1)
+        return _open(plan, scripts, 1, move == "open" and pending == 1)
     if move not in (*ANSWERS, "go_on", "tell_me"):
         return [], None
     # with nothing open, or at a scene's end, a pending question is the next scene's step 1
     opened = n == 0 or step >= len(plan.scenes[n - 1].steps)
     if opened and pending is None:
-        return ([], None) if n == len(plan.scenes) else _open(plan, scripts, n + 1)
+        return ([], past) if n == len(plan.scenes) else _open(plan, scripts, n + 1)
     if opened:
         n, step = n + 1, 0
     scene = plan.scenes[n - 1]
@@ -189,7 +191,9 @@ def direct(
         told = range(step + 1, len(scene.steps) + 1)
         return [Piece(_cue(n, k, opened), _pick(script, k, False), None) for k in told], None
     pieces = _play_from(scene, n, script, step + 1, move in ANSWERS and pending is not None, opened)
-    if pieces[-1].question is not None or n == len(plan.scenes):
+    if pieces[-1].question is not None:
         return pieces, None
+    if n == len(plan.scenes):
+        return pieces, past
     following, missing = _open(plan, scripts, n + 1)
     return [*pieces, *following], missing

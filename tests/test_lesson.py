@@ -5,6 +5,7 @@ import logging
 import pytest
 from pydantic import ValidationError
 
+from tests.fakes import small
 from tests.motion_fakes import DESCENT, descent_data
 from tutor.lesson import (
     LESSON_DONE,
@@ -15,6 +16,7 @@ from tutor.lesson import (
     Cursor,
     LessonPlan,
     LessonState,
+    RouteEntry,
     Scene,
     ScriptChunk,
     SentCue,
@@ -721,3 +723,85 @@ def test_an_answer_resets_the_count_for_the_same_question() -> None:
     state.answered()
     assert state.asking() == key
     assert state.reask(key) == 0
+
+
+ROUTE = [
+    RouteEntry(idea="policy", depth="skip"),
+    RouteEntry(idea="returns", depth="skip"),
+    RouteEntry(idea="advantage", depth="brief"),
+    RouteEntry(idea="ratio", depth="full"),
+    RouteEntry(idea="baseline", depth="skip"),
+    RouteEntry(idea="clip", depth="full"),
+    RouteEntry(idea="trust", depth="brief"),
+    RouteEntry(idea="ppo", depth="full"),
+]
+
+
+def idea_scene(idea: str) -> Scene:
+    return Scene.model_validate({**scene(), "id": idea, "title": f"Scene on {idea}"})
+
+
+def routed(*written: str) -> LessonState:
+    state = LessonState()
+    state.adopt(LessonPlan(profile="Knows policy gradients.", scenes=[idea_scene(written[0])]))
+    for idea in written[1:]:
+        state.append(idea_scene(idea))
+    state.route = list(ROUTE)
+    state.titles = {idea.id: idea.title for idea in small().ideas}
+    return state
+
+
+def test_a_new_state_has_no_route() -> None:
+    state = LessonState()
+    assert state.route is None and state.mode is None
+    assert state.predicted == set() and state.titles == {}
+    assert state.next_idea() is None
+
+
+def test_a_later_scene_appends() -> None:
+    state = routed("advantage")
+    first = state.plan
+
+    state.append(idea_scene("ratio"))
+
+    assert [s.id for s in state.plan.scenes] == ["advantage", "ratio"]
+    assert state.plan.profile == "Knows policy gradients."
+    assert [s.id for s in first.scenes] == ["advantage"]
+    with pytest.raises(ValueError):
+        state.append(idea_scene("advantage"))
+    assert [s.id for s in state.plan.scenes] == ["advantage", "ratio"]
+
+
+def test_next_idea_is_the_first_unwritten_idea_the_route_teaches() -> None:
+    assert routed("advantage").next_idea() == "ratio"
+    assert routed("advantage", "ratio").next_idea() == "clip"
+    assert routed("advantage", "ratio", "clip", "trust").next_idea() == "ppo"
+    assert routed("advantage", "ratio", "clip", "trust", "ppo").next_idea() is None
+    unrouted = routed("advantage")
+    unrouted.route = None
+    assert unrouted.next_idea() is None
+
+
+def test_route_rows_fill_the_outline() -> None:
+    state = routed("advantage", "ratio")
+    state.committed.add("advantage")
+
+    rows, current = state.statuses()
+
+    assert [(r.id, r.title, r.status) for r in rows] == [
+        ("advantage", "Scene on advantage", "building"),
+        ("ratio", "Scene on ratio", "planned"),
+        ("clip", "Clipping the ratio", "planned"),
+        ("trust", "Staying in a trust region", "planned"),
+        ("ppo", "Proximal policy optimization", "planned"),
+    ]
+    assert current is None
+    state.built["advantage"] = built_scene("advantage", SAY)
+    assert state.scene_tag(1) is None and state.scene_tag(2) is None
+    state.acknowledge(ack(1, scene_id="advantage"))
+    state.acknowledge(ack(2, scene_id="ratio", revision=2))
+    rows, current = state.statuses()
+    assert [r.status for r in rows] == ["done", "planned", "planned", "planned", "planned"]
+    assert current == "ratio"
+    state.route = [*ROUTE[:6], RouteEntry(idea="trust", depth="skip"), ROUTE[7]]
+    assert [r.id for r in state.statuses()[0]] == ["advantage", "ratio", "clip", "ppo"]
