@@ -42,8 +42,6 @@ class Ladder:
                 self._cap = 1
         else:
             self.failed += 1
-            if label == "tell_me" and rung == "hint":
-                self._reveal = True
         self.rung = rung
         return rung
 
