@@ -24,6 +24,12 @@ class IdeaRecord(BaseModel):
     missing: bool = False
 
 
+def seen[T](scored: Scored, values: list[T | None]) -> list[T]:
+    needed = 1 if len(scored.results) == 1 and scored.agreed else 2
+    given = Counter(v for v in values if v is not None)
+    return [v for v, n in given.items() if n >= needed]
+
+
 @dataclass
 class Answered:
     ideas: list[str]
@@ -49,10 +55,10 @@ class LearnerRecord:
         else:
             record.status = "partial"
         record.last_asked = at
-        needed = 1 if len(scored.results) == 1 and scored.agreed else 2
-        seen = Counter(r.misconception for r in scored.results if r.misconception is not None)
         record.misconceptions += [
-            i for i, n in seen.items() if n >= needed and i not in record.misconceptions
+            i
+            for i in seen(scored, [r.misconception for r in scored.results])
+            if i not in record.misconceptions
         ]
         given = Counter(r.confidence for r in scored.results if r.confidence is not None)
         runs_needed = 1 if len(scored.results) == 1 else 2

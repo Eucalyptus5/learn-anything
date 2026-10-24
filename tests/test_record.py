@@ -84,6 +84,7 @@ def answered(code: str) -> Answered:
         "s": ("solid", False),
         "f": ("solid", True),
         "p": ("partial", False),
+        "w": ("wrong", False),
         "?": (None, True),
     }[code]
     return Answered(["ratio"], "check", code == "n", fast, status)
