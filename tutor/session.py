@@ -2380,18 +2380,26 @@ class TurnLoop:
                     said = True
 
         stream = self._reasoning.start_turn(prompt)
-        chunks = aiter(stream)
+        chunks, retried = aiter(stream), False
         try:
-            async for chunk in chunks:
-                if chunk.kind != "spoken":
-                    continue
-                content += chunk.text
-                if status == "wait":
-                    decide(False)
-                if label in bridged:
+            while True:
+                async for chunk in chunks:
+                    if chunk.kind != "spoken":
+                        continue
+                    content += chunk.text
+                    if status == "wait":
+                        decide(False)
+                    if label in bridged:
+                        break
+                    if status != "wait":
+                        await speak(False)
+                if content or retried:
                     break
-                if status != "wait":
-                    await speak(False)
+                retried = True
+                await chunks.aclose()
+                logger.info("reply.retried turn_id=%s why=empty", turn_id)
+                stream = self._reasoning.start_turn(prompt)
+                chunks = aiter(stream)
             if status == "wait":
                 decide(True)
             if label in bridged:
@@ -2683,18 +2691,26 @@ class TurnLoop:
                     said = True
 
         stream = self._reasoning.start_turn(prompt)
-        chunks = aiter(stream)
+        chunks, retried = aiter(stream), False
         try:
-            async for chunk in chunks:
-                if chunk.kind != "spoken":
-                    continue
-                content += chunk.text
-                if status == "wait":
-                    decide(False)
-                if overruled:
+            while True:
+                async for chunk in chunks:
+                    if chunk.kind != "spoken":
+                        continue
+                    content += chunk.text
+                    if status == "wait":
+                        decide(False)
+                    if overruled:
+                        break
+                    if status != "wait":
+                        await speak(False)
+                if content or retried:
                     break
-                if status != "wait":
-                    await speak(False)
+                retried = True
+                await chunks.aclose()
+                logger.info("reply.retried turn_id=%s why=empty", turn_id)
+                stream = self._reasoning.start_turn(prompt)
+                chunks = aiter(stream)
             if status == "wait":
                 decide(True)
             if overruled:

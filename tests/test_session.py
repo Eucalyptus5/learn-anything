@@ -12656,6 +12656,150 @@ async def test_a_silent_turn_after_a_spoken_one_arms_none(lead: MakeLead, tmp_pa
     assert not [line for line in s.lines.lines if line.startswith("turn.pump")]
 
 
+async def test_an_empty_live_reply_is_asked_again(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(lead, tmp_path, ("it shrinks", ""), fallback=voiced("answered_wrong"))
+    s = p.s
+    before = len(s.voice())
+    await answer(p, 0)
+    await p.close()
+
+    first, second = s.voice()[before:]
+    assert (first.system, first.user_text) == (second.system, second.user_text)
+    assert s.lines.starting("reply.retried") == ["reply.retried turn_id=turn-11 why=empty"]
+    retried = s.lines.lines.index("reply.retried turn_id=turn-11 why=empty")
+    (labelled,) = s.lines.starting("reply.label turn_id=turn-11 ")
+    assert retried < s.lines.lines.index(labelled)
+    assert s.lines.starting("reply.unlabelled") == []
+    assert "answer.labelled key=clip:3 kind=check label=answered_wrong fast=False" in s.lines.lines
+    assert s.speaker.utterances[-1] == NUDGE
+
+
+async def test_two_empty_live_replies_keep_the_fallback(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(lead, tmp_path, ("hmm", ""), fallback=[])
+    s = p.s
+    before, spoken = len(s.voice()), len(s.speaker.utterances)
+    await answer(p, 0)
+    await p.close()
+
+    assert len(s.voice()) == before + 2
+    assert s.lines.starting("reply.retried") == ["reply.retried turn_id=turn-11 why=empty"]
+    assert len(s.lines.starting("reply.unlabelled turn_id=turn-11 ")) == 1
+    assert "answer.labelled key=clip:3 kind=check label=other fast=False" in s.lines.lines
+    assert [text for utterance in s.speaker.utterances[spoken:] for text in utterance] == []
+    assert s.loop._lesson.asking() == CHECK_ASK
+    assert not s.loop._asks[CHECK_ASK].resolved
+
+
+async def test_an_empty_probe_reply_is_asked_again(lead: MakeLead, tmp_path: Path) -> None:
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        replies=[LEAD_DELTAS, [], probe_reply("answered_right", asked_text("clip"))],
+    )
+    await p.turn(0)
+    await p.turn(1)
+    await asyncio.wait_for(p.s.reasoning.sided(SCORE_TOOL, 3), HANG_GUARD_S)
+    await p.close()
+
+    s = p.s
+    assert s.speaker.utterances[2] == reply_clauses(asked_text("clip"))
+    lead_call, first, second = s.voice()
+    assert [lead_call.system, first.system] == [LEAD_PROMPT, PROBE_PROMPT]
+    assert (first.system, first.user_text) == (second.system, second.user_text)
+    assert s.lines.starting("reply.retried") == ["reply.retried turn_id=turn-3 why=empty"]
+    assert "probe.label idea=advantage label=answered_right fast=False" in s.lines.lines
+    assert "probe.asked idea=clip kind=first_step n=2" in s.lines.lines
+    assert s.loop._phase == "probing"
+
+
+async def test_an_empty_prediction_reply_is_asked_again(lead: MakeLead, tmp_path: Path) -> None:
+    right = ["answered_right\n", "Interesting. ", "Sure, or a guess?"]
+    p = await committing(
+        lead,
+        tmp_path,
+        told(SECOND_ANSWER),
+        told(SURE_WORDS),
+        routes=[check_route()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scripts=[scene_script(CHECK_SCENE)],
+        replies=[[], right, SURE_DELTAS],
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    with line_seen("script.written scene_id=clip", "tutor.script") as written:
+        await trust_turn(p)
+        await asyncio.wait_for(written.wait(), HANG_GUARD_S)
+    before = len(s.voice())
+    await p.turn(6)
+    asked = (len(s.voice()) - before, s.loop._phase, s.loop._asks[("clip", 1)].kind)
+    await p.turn(7)
+    await p.close()
+
+    assert asked == (2, "predicting", "sure")
+    assert s.lines.starting("reply.retried") == ["reply.retried turn_id=turn-8 why=empty"]
+    assert "answer.labelled key=clip:1 kind=predict label=answered_right fast=False" in (
+        s.lines.lines
+    )
+    assert SURE_PENDING_LINE in s.voice()[-1].user_text.splitlines()
+    assert "lead.phase from=predicting to=waiting" in s.lines.lines
+
+
+async def test_a_reply_that_raises_is_not_asked_again(caplog: pytest.LogCaptureFixture) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    reasoning = FakeReasoning(
+        log, [], speaker.received, turns=[[]], stream_raises=RateLimited(RATE_LIMIT_DETAIL)
+    )
+    first = asyncio.Event()
+    stop = asyncio.Event()
+    source = ScriptedSource([first, EndOfTurn(text="is it one number?"), stop])
+    loop = split_loop(log, source, speaker, reasoning, page)
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await opening_done(page)
+        await pull_past(source, first)
+        await asyncio.wait_for(asyncio.wait([turn_task("turn-2")]), HANG_GUARD_S)
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert [name for name, _ in reasoning.every if name == "voice"] == ["voice"]
+    messages = session_messages(caplog)
+    assert not any(m.startswith("reply.retried") for m in messages)
+    assert "turn.reasoning_failed turn_id=turn-2 error=RateLimited" in messages
+    assert states(log)[-1] == "listening"
+
+
+async def test_an_unlabelled_reply_is_not_asked_again(caplog: pytest.LogCaptureFixture) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    reasoning = FakeReasoning(
+        log, [], speaker.received, turns=[spoken_chunks(["The ratio ", "is one."])]
+    )
+    first = asyncio.Event()
+    stop = asyncio.Event()
+    source = ScriptedSource([first, EndOfTurn(text="hmm"), stop])
+    loop = split_loop(log, source, speaker, reasoning, page)
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await opening_done(page)
+        await turn_after(source, first, "turn-2")
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert [name for name, _ in reasoning.every if name == "voice"] == ["voice"]
+    assert [" ".join(text.split()) for text in speaker.utterances[1]] == ["The ratio is one."]
+    messages = session_messages(caplog)
+    assert any(re.fullmatch(r"reply\.unlabelled turn_id=turn-2 ms=\d+", m) for m in messages)
+    assert not any(m.startswith("reply.retried") for m in messages)
+
+
 RETRIEVAL_ROUTE = [
     RouteEntry(idea="clip", depth="full"),
     RouteEntry(idea="trust", depth="brief"),
