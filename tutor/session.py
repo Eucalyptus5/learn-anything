@@ -525,13 +525,17 @@ class TurnLoop:
         if message.epoch != self._epoch:
             logger.info("lesson.checkpoint_ignored epoch=%d", message.epoch)
             return
-        before = self._lesson.position()
+        before = (self._lesson.acked, self._lesson.revision)
         self._lesson.retain(message)
         at = self._lesson.acked
-        if self._lesson.checkpoint is message and (at.scene, at.step) < (before.scene, before.step):
-            # a restored page replays from an earlier step, so its questions are asked afresh
-            for state in self._asks.values():
-                state.resolved = False
+        if self._lesson.checkpoint is message and (at, self._lesson.revision) != before:
+            # a settle matches the last ack; a restored page replays from an earlier step, so the
+            # questions it moves back past are asked afresh
+            plan = self._lesson.plan
+            n = {scene.id: k for k, scene in enumerate(plan.scenes if plan else [], start=1)}
+            for (scene_id, step), state in self._asks.items():
+                if scene_id in n and (n[scene_id], step - 1) >= (at.scene, at.step):
+                    state.resolved = False
         self._wake()
         self._release_waits()
         self._resync("restore")
@@ -729,7 +733,7 @@ class TurnLoop:
         return (scene.id if held is None else held + CATCH_UP_SUFFIX) in self._lesson.scripts
 
     def _next_held(self) -> str | None:
-        return next((idea for idea in self._report.held if idea not in self._lesson.used), None)
+        return next((due.idea for due in self._catch_ups_due if due.why == "held"), None)
 
     def _first(self) -> Ask:
         return self._probe.first(None if self._reading is None else self._reading.built)
@@ -823,7 +827,9 @@ class TurnLoop:
             for result in self._report.results
             if (record := self._record.ideas.get(result.idea)) and record.status == "partial"
         ]
-        for idea in [*self._report.held, *weak]:
+        for idea in self._report.held:
+            self._fire(Due(idea, True, "held"))
+        for idea in weak:
             self._catch_up(idea)
         self._keep(self._choose(self._start, self._report), "commit")
 
@@ -2060,6 +2066,7 @@ class TurnLoop:
         if n == 0 and (idea := self._next_held()) is not None:
             if not await self._held_script(idea, queue):
                 return True
+            self._catch_ups_due.remove(Due(idea, True, "held"))
             self._record.taught(idea, self._clock(), 0)
             self._lesson.used.add(idea)
             self._retests[idea] = True

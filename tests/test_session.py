@@ -10991,11 +10991,9 @@ def drafted(scene: Scene) -> dict[str, object]:
     return scene.model_dump(by_alias=True, exclude={"id"})
 
 
-def route_reply(route: list[RouteEntry] = LEAD_ROUTE) -> list[TurnChunk]:
+def route_reply(route: list[RouteEntry] = LEAD_ROUTE, scene: Scene = SCENE_ONE) -> list[TurnChunk]:
     entries = [entry.model_dump() for entry in route]
-    return tool_reply(
-        ROUTE_TOOL, {"profile": PROFILE, "route": entries, "scene": drafted(SCENE_ONE)}
-    )
+    return tool_reply(ROUTE_TOOL, {"profile": PROFILE, "route": entries, "scene": drafted(scene)})
 
 
 def scene_reply(scene: Scene, route: list[RouteEntry] | None = None) -> list[TurnChunk]:
@@ -12180,6 +12178,27 @@ async def test_a_third_go_on_reveals(lead: MakeLead, tmp_path: Path) -> None:
     assert s.lines.starting("reply.reveal_after_reasks") == []
 
 
+async def test_a_settle_behind_the_cursor_keeps_answers_resolved(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p = await checking(lead, tmp_path, ("it grows", "answered_right"))
+    s = p.s
+    s.page.fires = False
+    await answer(p, 0)
+    acked, at = s.loop._lesson.acked, s.loop._lesson.position()
+    settle = {**RESTORE, "scene_id": s.page.scene_id, "step": s.page.step}
+    s.page.reply({**settle, "revision": s.page.revision})
+    resolved = [s.loop._asks[key].resolved for key in (("clip", 1), CHECK_ASK)]
+    s.page.reply({**settle, "step": 1, "revision": s.page.revision})
+    restored = [s.loop._asks[key].resolved for key in (("clip", 1), CHECK_ASK)]
+    await p.close()
+
+    assert (acked.scene, acked.step) < (at.scene, at.step)
+    assert resolved == [True, True]
+    assert restored == [True, False]
+    assert s.loop._asks[("clip", 1)].kind == "sure"
+
+
 async def test_a_third_go_on_after_a_reveal_resolves(lead: MakeLead, tmp_path: Path) -> None:
     turns = [*[("it shrinks", "answered_wrong")] * 3, *[("go on", "go_on")] * 3]
     p = await checking(lead, tmp_path, *turns)
@@ -12623,10 +12642,9 @@ async def unpumped(wait: float) -> None:
     await asyncio.Event().wait()
 
 
-def retrieval_route() -> list[TurnChunk]:
+def retrieval_route(scene: Scene = CHECK_SCENE) -> list[TurnChunk]:
     entries = [entry.model_dump() for entry in RETRIEVAL_ROUTE]
-    scene = drafted(CHECK_SCENE)
-    return tool_reply(ROUTE_TOOL, {"profile": PROFILE, "route": entries, "scene": scene})
+    return tool_reply(ROUTE_TOOL, {"profile": PROFILE, "route": entries, "scene": drafted(scene)})
 
 
 async def retrieving(
@@ -12637,6 +12655,8 @@ async def retrieving(
     score_gates: Sequence[asyncio.Event | None] = (),
     speaker_for: Callable[[list[tuple[str, object]]], FakeSpeaker] | None = None,
     spent: Collection[str] = ("clip", "trust"),
+    clip: Scene = CHECK_SCENE,
+    trust: Scene = TRUST_SCENE,
     **update: object,
 ) -> tuple[Probing, SetClock]:
     clock = SetClock()
@@ -12648,10 +12668,10 @@ async def retrieving(
         *(each if isinstance(each, list) else told(each[0]) for each in answers),
         scores=[*SCORES, GUESSED, *scores],
         score_gates=[*[None] * (len(SCORES) + 1), *score_gates],
-        routes=[retrieval_route()] * 2,
+        routes=[retrieval_route(clip)] * 2,
         route_gates=[None, asyncio.Event()],
-        scenes=[scene_reply(TRUST_SCENE), scene_reply(BRIEF_PPO)],
-        scripts=[scene_script(CHECK_SCENE), scene_script(TRUST_SCENE), scene_script(BRIEF_PPO)],
+        scenes=[scene_reply(trust), scene_reply(BRIEF_PPO)],
+        scripts=[scene_script(clip), scene_script(trust), scene_script(BRIEF_PPO)],
         replies=[
             WRONG_PREDICTION,
             SURE_DELTAS,
@@ -13079,6 +13099,7 @@ async def catching_up(
     *answers: tuple[str, str] | list[InputEvent],
     probed: Sequence[list[TurnChunk]] = CLIP_WRONG,
     scores: Sequence[list[TurnChunk]] = (),
+    clip: Scene = SCENE_ONE,
     **update: object,
 ) -> Probing:
     p = await committing(
@@ -13087,9 +13108,9 @@ async def catching_up(
         told(SECOND_ANSWER),
         *(each if isinstance(each, list) else told(each[0]) for each in answers),
         scores=[*probed, *[COVERED] * 3, COVERED, *scores],
-        routes=[route_reply()] * 2,
+        routes=[route_reply(scene=clip)] * 2,
         route_gates=[None, asyncio.Event()],
-        scripts=[scene_script(SCENE_ONE)],
+        scripts=[scene_script(clip)],
         replies=[
             PREDICTION_DELTAS,
             *(voiced(each[1]) for each in answers if isinstance(each, tuple)),
@@ -13139,6 +13160,7 @@ async def test_held_catch_ups_play_before_scene_one(lead: MakeLead, tmp_path: Pa
     assert ids == ["clip"]
     assert at == Cursor()
     assert used == {"ratio"}
+    assert s.lines.starting("catch_up.fired") == ["catch_up.fired idea=ratio why=held hold=True"]
     assert s.lines.starting("catch_up.played") == [
         "catch_up.played idea=ratio built=True scripted=True why=held"
     ]
@@ -13293,6 +13315,7 @@ def scored_with(marks: int = 1, **fields: object) -> list[TurnChunk]:
 
 MISCONCEIVED = scored_with(misconception=0)
 PRIOR_ADVANTAGE = scored_with(prior={"idea": "advantage", "misconception": 0})
+PARTIAL = score_call("covered", "missing")
 CHECKED = [*[COVERED] * 3, *[COVERED] * 3]
 TRUST_SOLID = [COVERED, *[COVERED] * 3, *[COVERED] * 3]
 WRONG_TWICE = [("it shrinks", "answered_wrong"), ("it still shrinks", "answered_wrong")]
@@ -13300,6 +13323,20 @@ CHECK_MISCONCEIVED = [*WRONG_TWICE, ("it grows", "answered_right")]
 MISCONCEIVED_SCORES = [*[MISCONCEIVED] * 3, *[MISSING] * 3, *[COVERED] * 3]
 RETURN_ANSWER = ("it keeps each step close", "answered_right")
 PPO_ANSWERS = [("no idea", "not_yet"), ("it grows by one", "answered_right")]
+
+
+def explained_twice(scene: Scene) -> Scene:
+    steps = [
+        step.model_copy(update={"expects": ["it grows", "it keeps growing"]})
+        if step.kind == "explain_back"
+        else step
+        for step in scene.steps
+    ]
+    return scene.model_copy(update={"steps": steps})
+
+
+def explained_partly(idea: str) -> str:
+    return f"answer.scored idea={idea} kind=explain_back status=partial agreed=True runs=3 "
 
 
 def caught_up(idea: str, *, steps: bool = False) -> list[str]:
@@ -13412,8 +13449,9 @@ async def test_a_weak_threshold_plays_and_goes_first(lead: MakeLead, tmp_path: P
         RETURNED,
         ("it grows by one notch", "answered_right"),
         ("between point eight and one point two", "answered_right"),
-        scores=[*[COVERED] * 3, *[MISSING] * 3, *[COVERED] * 3],
+        scores=[*[COVERED] * 3, *[PARTIAL] * 3, *[COVERED] * 3],
         clock=clock,
+        clip=explained_twice(SCENE_ONE),
     )
     s = p.s
     await s.lines.until("turn.spoken turn_id=turn-9")
@@ -13429,6 +13467,7 @@ async def test_a_weak_threshold_plays_and_goes_first(lead: MakeLead, tmp_path: P
 
     recall = aside_text(Aside("recall", "ratio", VIEW.idea("ratio").recall[0], None))
     assert boundary == [*NUDGE, teach_text("clip", 5), *clauses(recall)]
+    assert len(s.lines.starting(explained_partly("clip"))) == 1
     assert front == ["clip"]
     assert s.lines.starting("catch_up.fired idea=clip") == [
         "catch_up.fired idea=clip why=threshold hold=True"
@@ -13451,9 +13490,10 @@ async def test_a_verdict_landing_during_retrieval_plays_first(
         *TRUST_ANSWERS,
         RECALLED,
         RETURN_ANSWER,
-        scores=[*CHECKED, COVERED, *[COVERED] * 3, *[MISSING] * 3, *[COVERED] * 3],
+        scores=[*CHECKED, COVERED, *[COVERED] * 3, *[PARTIAL] * 3, *[COVERED] * 3],
         score_gates=[*[None] * 10, gate, gate, gate],
         spent=(),
+        trust=explained_twice(TRUST_SCENE),
     )
     s = p.s
     await answer(p, 0)
@@ -13473,6 +13513,7 @@ async def test_a_verdict_landing_during_retrieval_plays_first(
     await p.close()
 
     assert boundary == [*NUDGE, teach_text("trust", 3), *clauses(CLIP_ASIDE)]
+    assert len(s.lines.starting(explained_partly("trust"))) == 1
     assert caught == [*NUDGE, *caught_up("trust")]
     assert s.speaker.utterances[-1] == [*NUDGE, ask_text("ppo", 1)]
     assert s.lines.starting("catch_up.played") == [
@@ -13490,9 +13531,10 @@ async def test_a_verdict_after_the_boundary_slips_a_boundary(
         tmp_path,
         *CLIP_ANSWERS,
         *TRUST_ANSWERS,
-        scores=[*[COVERED] * 3, *[MISSING] * 3, *TRUST_SOLID],
+        scores=[*[COVERED] * 3, *[PARTIAL] * 3, *TRUST_SOLID],
         score_gates=[*[None] * 3, gate, gate, gate],
         spent=(),
+        clip=explained_twice(CHECK_SCENE),
     )
     s = p.s
     await answer(p, 0)
@@ -13507,6 +13549,7 @@ async def test_a_verdict_after_the_boundary_slips_a_boundary(
     await p.close()
 
     assert opened == [*NUDGE, teach_text("clip", 5), ask_text("trust", 1)]
+    assert len(s.lines.starting(explained_partly("clip"))) == 1
     assert s.lines.starting("catch_up.late") == ["catch_up.late idea=clip why=threshold"]
     assert s.speaker.utterances[-1] == [*NUDGE, teach_text("trust", 3), *caught_up("clip")]
     assert [scene.id for scene in s.loop._lesson.plan.scenes][:3] == [
@@ -13530,12 +13573,13 @@ async def test_a_late_weak_prerequisite_plays_at_the_following_boundary(
             *CHECKED,
             COVERED,
             *[COVERED] * 3,
-            *[MISSING] * 3,
+            *[PARTIAL] * 3,
             COVERED_BOTH,
             *[COVERED] * 3,
         ],
         score_gates=[*[None] * 10, gate, gate, gate],
         spent=(),
+        trust=explained_twice(TRUST_SCENE),
     )
     s = p.s
     await answer(p, 0)
@@ -13553,6 +13597,7 @@ async def test_a_late_weak_prerequisite_plays_at_the_following_boundary(
     await p.close()
 
     assert opened == [*NUDGE, teach_text("trust", 3), ask_text("ppo", 1)]
+    assert len(s.lines.starting(explained_partly("trust"))) == 1
     assert s.lines.starting("catch_up.late") == ["catch_up.late idea=trust why=hold_back"]
     assert s.speaker.utterances[-1] == [*NUDGE, teach_text("ppo", 3), *caught_up("trust")]
 
@@ -13571,7 +13616,7 @@ async def test_hold_back_before_the_next_scene(lead: MakeLead, tmp_path: Path) -
             *[MISSING] * 3,
             *[MISSING] * 3,
             *[COVERED] * 3,
-            *[GUESSED] * 3,
+            *[PARTIAL] * 3,
         ],
         spent=(),
     )
@@ -13596,6 +13641,8 @@ async def test_hold_back_before_the_next_scene(lead: MakeLead, tmp_path: Path) -
     assert boundary == [*NUDGE, teach_text("trust", 3), *clauses(CLIP_ASIDE)]
     assert caught == [*NUDGE, *caught_up("trust")]
     assert s.speaker.utterances[-1] == [*NUDGE, ask_text("ppo", 1)]
+    retested = "answer.scored idea=trust kind=return status=partial agreed=True runs=3 "
+    assert len(s.lines.starting(retested)) == 1
     assert s.loop._record.ideas["trust"].missing
     assert not s.loop._record.ideas["clip"].missing
 
