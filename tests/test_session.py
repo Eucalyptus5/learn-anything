@@ -103,6 +103,7 @@ from tutor.subject_map import (
     MapVerdict,
     QuestionKind,
     ReviewFault,
+    catch_up_scene,
     hotwords,
     map_prompt_text,
     map_view,
@@ -684,8 +685,10 @@ class FakeReasoning:
         script_raises: BaseException | None = None,
         side: dict[str, Sequence[list[TurnChunk] | BaseException]] | None = None,
         side_gates: dict[str, Sequence[asyncio.Event | None]] | None = None,
+        catch_up_gates: dict[str, asyncio.Event] | None = None,
     ) -> None:
         self._log = log
+        self._catch_up_gates = catch_up_gates or {}
         self._chunks = chunks
         self._stream_raises = stream_raises
         self._follow_up = follow_up if follow_up is not None else []
@@ -752,7 +755,15 @@ class FakeReasoning:
             self.script_prompts.append(prompt)
             self.script_models.append(model)
             self._log.append(("script", prompt.user_text))
-            if self._scripts:
+            (this,) = [
+                line.removeprefix("This scene: ")
+                for line in prompt.user_text.splitlines()
+                if line.startswith("This scene: ")
+            ]
+            if this in CATCH_UPS:
+                chunks = scene_script(CATCH_UPS[this])
+                gate = self._catch_up_gates.get(CATCH_UPS[this].id)
+            elif self._scripts:
                 chunks = self._scripts.popleft()
                 gate = self._script_gates.popleft() if self._script_gates else None
             else:
@@ -9390,6 +9401,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
         scripts: Sequence[list[TurnChunk]] | None = None,
         script_gates: Sequence[asyncio.Event] | None = None,
         build_gates: Sequence[asyncio.Event] | None = None,
+        catch_up_gates: dict[str, asyncio.Event] | None = None,
         fires: bool = False,
         **update: object,
     ) -> Lead:
@@ -9410,6 +9422,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
             script_gates=script_gates,
             side=side,
             side_gates=gates,
+            catch_up_gates=catch_up_gates,
         )
         made.append(reasoning)
         lines = Lines()
@@ -10081,6 +10094,7 @@ async def test_the_lead_label_is_never_spoken(lead: MakeLead, deltas: list[str])
 
 
 VIEW = map_view(small())
+CATCH_UPS = {scene.title: scene for scene in (catch_up_scene(VIEW, i.id) for i in VIEW.ideas)}
 FIRST_ANSWER = "subtract the seven from the five"
 SECOND_ANSWER = "you take the expected value away"
 FOLLOW_UP = "What do you take away from the return?"
@@ -11226,6 +11240,122 @@ async def test_a_kept_call_meets_the_commit_report(lead: MakeLead, tmp_path: Pat
     ]
     assert s.loop._lesson.plan is None
     assert not s.lines.starting("commit.adopted")
+
+
+CLIP_WRONG = [COVERED] * 3 + [MISSING] * 6 + [COVERED] * 3
+BASELINE_WRONG = [COVERED] * 3 + [MISSING] * 9
+
+
+def queued(s: Lead) -> list[str]:
+    return [scene.id for scene in s.loop._lesson.queued]
+
+
+def script_heads(s: Lead) -> list[tuple[str, str]]:
+    heads = []
+    for prompt in s.reasoning.script_prompts:
+        lines = prompt.user_text.splitlines()
+        (previous,) = [line for line in lines if line.startswith("Previous scene: ")]
+        (this,) = [line for line in lines if line.startswith("This scene: ")]
+        heads.append((this.removeprefix("This scene: "), previous.removeprefix("Previous scene: ")))
+    return heads
+
+
+async def test_probe_stop_queues_catch_ups(lead: MakeLead, tmp_path: Path) -> None:
+    trust = asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path,
+        scores=[*CLIP_WRONG, *[MISSING] * 3],
+        score_gates=[*[None] * 12, *[trust] * 3],
+        routes=[route_reply()] * 2,
+        route_gates=[None, asyncio.Event()],
+    )
+    s = p.s
+    await s.lines.until("probe.scored idea=ratio")
+    await trust_turn(p)
+    await s.lines.until("commit.adopted")
+
+    assert s.loop._report.held == ["ratio"]
+    assert s.loop._record.ideas["clip"].status == "partial"
+    assert queued(s) == ["ratio-catch-up", "clip-catch-up"]
+    trust.set()
+    await s.lines.until("probe.scored idea=trust")
+    await p.close()
+
+    assert queued(s) == ["ratio-catch-up", "clip-catch-up", "trust-catch-up"]
+
+
+async def test_a_catch_up_is_scripted_before_the_plan(lead: MakeLead, tmp_path: Path) -> None:
+    route, ratio, trust = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    catch_ups = {
+        idea: catch_up_scene(VIEW, idea) for idea in ("ratio", "baseline", "clip", "trust")
+    }
+    p = await committing(
+        lead,
+        tmp_path,
+        scores=[*BASELINE_WRONG, *[MISSING] * 3],
+        score_gates=[*[None] * 12, *[trust] * 3],
+        routes=[route_reply()] * 2,
+        route_gates=[route, asyncio.Event()],
+        scenes=[scene_reply(TRUST_SCENE), scene_reply(PPO_SCENE)],
+        scripts=[scene_script(SCENE_ONE), scene_script(TRUST_SCENE)],
+        catch_up_gates={"ratio-catch-up": ratio},
+    )
+    s = p.s
+    await s.lines.until("probe.scored idea=baseline")
+    await trust_turn(p)
+    await asyncio.wait_for(s.reasoning.scripted(1), HANG_GUARD_S)
+
+    assert s.loop._report.held == ["ratio", "baseline"]
+    assert s.loop._lesson.plan is None
+    assert script_heads(s) == [(catch_ups["ratio"].title, "none; this scene opens the lesson")]
+    route.set()
+    await s.lines.until("later.result", 2)
+    trust.set()
+    await s.lines.until("probe.scored idea=trust")
+    ratio.set()
+    await asyncio.wait_for(s.reasoning.scripted(6), HANG_GUARD_S)
+    await p.close()
+
+    assert [scene.id for scene in s.loop._lesson.plan.scenes] == ["clip", "trust", "ppo"]
+    assert s.loop._lesson.current().id == "clip"
+    assert script_heads(s) == [
+        (catch_ups["ratio"].title, "none; this scene opens the lesson"),
+        (SCENE_ONE.title, "none; this scene opens the lesson"),
+        (TRUST_SCENE.title, SCENE_ONE.title),
+        (catch_ups["baseline"].title, "none; this scene opens the lesson"),
+        (catch_ups["clip"].title, SCENE_ONE.title),
+        (catch_ups["trust"].title, SCENE_ONE.title),
+    ]
+
+
+async def test_a_catch_up_builds_behind_the_window(lead: MakeLead, tmp_path: Path) -> None:
+    route = asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path,
+        scores=[*CLIP_WRONG, *[COVERED] * 3],
+        routes=[route_reply()] * 2,
+        route_gates=[route, asyncio.Event()],
+        scene_gates=[asyncio.Event()],
+    )
+    s = p.s
+    await s.lines.until("probe.scored idea=ratio")
+    await trust_turn(p)
+    await asyncio.wait_for(s.reasoning.scripted(1), HANG_GUARD_S)
+
+    assert queued(s) == ["ratio-catch-up", "clip-catch-up"]
+    assert s.loop._lesson.committed == set()
+    route.set()
+    await asyncio.wait_for(s.page.seen("lesson.scene", 2), HANG_GUARD_S)
+    await p.close()
+
+    calls = s.loop._build_scene.calls
+    assert [call.scene.id for call in calls[:2]] == ["clip", "ratio-catch-up"]
+    assert calls[1].previous is None and calls[1].profile == PROFILE
+    assert pushed(s.log)[:2] == ["clip", "ratio-catch-up"]
+    assert s.loop._lesson.acked.scene == 0
+    assert [scene.id for scene in s.loop._lesson.plan.scenes] == ["clip"]
 
 
 async def test_held_ideas_are_skipped_on_adoption(lead: MakeLead, tmp_path: Path) -> None:

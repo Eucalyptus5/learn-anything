@@ -26,6 +26,7 @@ from tutor.lesson import (
     lesson_block,
 )
 from tutor.motion.language import SCRIPT_MAX_CHARS
+from tutor.subject_map import catch_up_scene, map_view
 from tutor.visuals import LessonAck, LessonCheckpoint, LessonSynced, SceneCue, StepCue
 
 TEACH = "The ratio says how much more likely the new policy makes the action."
@@ -688,3 +689,54 @@ def test_route_rows_fill_the_outline() -> None:
     assert current == "ratio"
     state.route = [*ROUTE[:6], RouteEntry(idea="trust", depth="skip"), ROUTE[7]]
     assert [r.id for r in state.statuses()[0]] == ["advantage", "ratio", "clip", "ppo"]
+
+
+VIEW = map_view(small())
+
+
+def test_queue_skips_known() -> None:
+    state = LessonState()
+    assert state.queued == [] and state.used == set()
+
+    assert state.queue("ratio", catch_up_scene(VIEW, "ratio"))
+    assert not state.queue("ratio", catch_up_scene(VIEW, "ratio"))
+    state.used.add("trust")
+    assert not state.queue("trust", catch_up_scene(VIEW, "trust"))
+    state.adopt(
+        LessonPlan(
+            profile="Knows policy gradients.",
+            scenes=[idea_scene("clip"), catch_up_scene(VIEW, "advantage")],
+        )
+    )
+    assert not state.queue("advantage", catch_up_scene(VIEW, "advantage"))
+    assert state.queue("clip", catch_up_scene(VIEW, "clip"))
+
+    assert [s.id for s in state.queued] == ["ratio-catch-up", "clip-catch-up"]
+
+
+def test_catch_ups_wait_behind_the_window() -> None:
+    script = [ScriptChunk(step=1, question=False, text="One step.")]
+    state = LessonState()
+    state.queue("ratio", catch_up_scene(VIEW, "ratio"))
+    state.queue("trust", catch_up_scene(VIEW, "trust"))
+
+    assert state.next_to_script().id == "ratio-catch-up"
+    assert state.next_to_build() is None
+    state.adopt(LessonPlan.model_validate(plan(3)))
+    assert state.next_to_script().id == "scene-1"
+    state.scripts["scene-1"] = script
+    assert state.next_to_script().id == "scene-2"
+    state.scripts["scene-2"] = script
+    assert state.next_to_script().id == "ratio-catch-up"
+    state.scripts["ratio-catch-up"] = script
+    assert state.next_to_script().id == "trust-catch-up"
+    state.scripts["trust-catch-up"] = script
+    assert state.next_to_script() is None
+
+    assert state.next_to_build().id == "scene-1"
+    state.committed.update({"scene-1", "scene-2"})
+    assert state.next_to_build().id == "ratio-catch-up"
+    state.committed.add("ratio-catch-up")
+    assert state.next_to_build().id == "trust-catch-up"
+    state.committed.add("trust-catch-up")
+    assert state.next_to_build() is None

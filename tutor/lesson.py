@@ -192,6 +192,8 @@ class LessonState:
         self.mode: Mode | None = None
         self.predicted: set[str] = set()
         self.titles: dict[str, str] = {}
+        self.queued: list[Scene] = []
+        self.used: set[str] = set()
         self._cue_id = 0
         self._stale: set[int] = set()
 
@@ -202,6 +204,13 @@ class LessonState:
         if any(s.id == scene.id for s in self.plan.scenes):
             raise ValueError(f"scene {scene.id} is already in the plan")
         self.plan = self.plan.model_copy(update={"scenes": [*self.plan.scenes, scene]})
+
+    def queue(self, idea: str, scene: Scene) -> bool:
+        planned = [] if self.plan is None else self.plan.scenes
+        if idea in self.used or any(s.id == scene.id for s in [*planned, *self.queued]):
+            return False
+        self.queued.append(scene)
+        return True
 
     def next_idea(self) -> str | None:
         if self.route is None:
@@ -347,10 +356,14 @@ class LessonState:
         return self.plan.scenes[first - 1 : first + 1]
 
     def next_to_build(self) -> Scene | None:
-        return next((s for s in self._window() if s.id not in self.committed), None)
+        if self.plan is None:
+            return None
+        return next(
+            (s for s in [*self._window(), *self.queued] if s.id not in self.committed), None
+        )
 
     def next_to_script(self) -> Scene | None:
-        return next((s for s in self._window() if s.id not in self.scripts), None)
+        return next((s for s in [*self._window(), *self.queued] if s.id not in self.scripts), None)
 
     def statuses(self) -> tuple[list[SceneStatus], str | None]:
         if self.plan is None:

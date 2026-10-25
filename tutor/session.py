@@ -102,10 +102,12 @@ from tutor.scorer import Background, Scored, read_background, score, score_input
 from tutor.script import write_script
 from tutor.speech import Chunk, OnPlay, Speaker
 from tutor.subject_map import (
+    CATCH_UP_SUFFIX,
     MapCore,
     MapQuestion,
     MapView,
     SubjectMap,
+    catch_up_scene,
     check_map,
     hotwords,
     main_chain,
@@ -788,7 +790,19 @@ class TurnLoop:
         if self._report is None or self._view is None or self._committed:
             return
         self._committed = True
+        weak = [
+            result.idea
+            for result in self._report.results
+            if (record := self._record.ideas.get(result.idea)) and record.status == "partial"
+        ]
+        for idea in [*self._report.held, *weak]:
+            self._catch_up(idea)
         self._keep(self._choose(self._start, self._report), "commit")
+
+    def _catch_up(self, idea: str) -> None:
+        if self._lesson.queue(idea, catch_up_scene(self._view, idea)):
+            logger.info("catch_up.queued idea=%s", idea)
+            self._wake()
 
     async def _choose(self, start: str, report: ProbeReport) -> None:
         kept = self._routes.pop(start, None)
@@ -919,6 +933,8 @@ class TurnLoop:
         )
         self._probe.confirmed(asked.index, scored)
         self._record.apply(asked.ask.idea, scored, asked.at)
+        if self._committed and scored.status in ("partial", "wrong"):
+            self._catch_up(asked.ask.idea)
         self._bracketing()
         self._stopping()
         self._go()
@@ -1390,6 +1406,9 @@ class TurnLoop:
                 )
             if entry is not None:
                 entry.status = scored.status
+            if self._committed and scored.status in ("partial", "wrong"):
+                for idea in state.ideas:
+                    self._catch_up(idea)
             sure = all(result.confidence == "sure" for result in scored.results)
             wrong = scored.status == "wrong" and sure
             if kind in ("predict", "sure") and wrong:
@@ -2406,7 +2425,15 @@ class TurnLoop:
                 await self._scripts_changed.wait()
                 continue
             plan = self._lesson.plan
-            n = [each.id for each in plan.scenes].index(scene.id) + 1
+            ids = [] if plan is None else [each.id for each in plan.scenes]
+            if scene.id in ids:
+                n = ids.index(scene.id) + 1
+            else:
+                held = scene.id.removesuffix(CATCH_UP_SUFFIX) in self._report.held
+                scenes = [scene] if plan is None or held else [self._lesson.current(), scene]
+                # a profile holds at most 800 characters; the subject has no bound
+                profile = self._cfg.subject[:800] if plan is None else plan.profile
+                plan, n = LessonPlan(profile=profile, scenes=scenes), len(scenes)
             self._lesson.scripting.add(scene.id)
             self._lesson_changed.set()
             await self._script(plan, n)
@@ -2499,7 +2526,7 @@ class TurnLoop:
     async def _attempt(self, scene: Scene, error: str) -> tuple[str, str] | None:
         plan = self._lesson.plan
         ids = [each.id for each in plan.scenes]
-        position = ids.index(scene.id)
+        position = ids.index(scene.id) if scene.id in ids else 0
         previous = self._lesson.built.get(ids[position - 1]) if position else None
         built = await self._build_scene(
             self._reasoning,
@@ -2532,6 +2559,8 @@ class TurnLoop:
         logged = False
         while True:
             ids = [each.id for each in self._lesson.plan.scenes]
+            if scene.id not in ids:
+                return
             position = ids.index(scene.id) + 1
             before = ids[position - 2] if position > 1 else None
             if before not in self._lesson.built or self._lesson.acked.scene >= position - 1:
