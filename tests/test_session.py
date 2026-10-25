@@ -11265,7 +11265,7 @@ async def test_probe_stop_queues_catch_ups(lead: MakeLead, tmp_path: Path) -> No
     p = await committing(
         lead,
         tmp_path,
-        scores=[*CLIP_WRONG, *[MISSING] * 3],
+        scores=[*CLIP_WRONG, COVERED, MISSING, MISSING],
         score_gates=[*[None] * 12, *[trust] * 3],
         routes=[route_reply()] * 2,
         route_gates=[None, asyncio.Event()],
@@ -11282,6 +11282,7 @@ async def test_probe_stop_queues_catch_ups(lead: MakeLead, tmp_path: Path) -> No
     await s.lines.until("probe.scored idea=trust")
     await p.close()
 
+    assert len(s.lines.starting("probe.scored idea=trust status=partial")) == 1
     assert queued(s) == ["ratio-catch-up", "clip-catch-up", "trust-catch-up"]
 
 
