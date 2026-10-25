@@ -825,21 +825,19 @@ class TurnLoop:
         if self._report is None or self._view is None or self._committed:
             return
         self._committed = True
-        weak = [
-            result.idea
-            for result in self._report.results
-            if (record := self._record.ideas.get(result.idea)) and record.status == "partial"
-        ]
         for idea in self._report.held:
             self._fire(Due(idea, True, "held"))
-        for idea in weak:
-            self._catch_up(idea)
         self._keep(self._choose(self._start, self._report), "commit")
 
     def _catch_up(self, idea: str) -> None:
         if self._lesson.queue(idea, catch_up_scene(self._view, idea)):
             logger.info("catch_up.queued idea=%s", idea)
             self._wake()
+
+    def _probe_catch_up(self, idea: str) -> None:
+        full = any(entry.idea == idea and entry.depth == "full" for entry in self._lesson.route)
+        if self._record.weak(idea) and idea not in self._report.held and not full:
+            self._catch_up(idea)
 
     async def _choose(self, start: str, report: ProbeReport) -> None:
         kept = self._routes.pop(start, None)
@@ -882,6 +880,8 @@ class TurnLoop:
             return
         route = self._held_skipped(commit.route)
         self._lesson.route = route
+        for result in self._report.results:
+            self._probe_catch_up(result.idea)
         self._lesson.mode = mode_for(self._probe.chain, start)
         self._lesson.titles = {idea.id: idea.title for idea in self._view.ideas}
         logger.info("commit.adopted start=%s route_minutes=%.1f", start, route_minutes(route))
@@ -984,8 +984,8 @@ class TurnLoop:
         )
         self._probe.confirmed(asked.index, scored)
         self._record.apply(asked.ask.idea, scored, asked.at)
-        if self._committed and scored.status in ("partial", "wrong"):
-            self._catch_up(asked.ask.idea)
+        if self._lesson.route is not None:
+            self._probe_catch_up(asked.ask.idea)
         self._bracketing()
         self._stopping()
         self._go()
@@ -2136,6 +2136,8 @@ class TurnLoop:
             self._opened[self._ended] = following
             for due in hold_back(self._view, self._record, following, self._lesson.used):
                 self._fire(due)
+            if not self._catch_ups_due:
+                self._fire(self._built_due(route[: self._ended]))
         if n >= 1 and self._drop_back is not None and await self._place(queue, self._drop_back):
             return False
         if n >= 1:
@@ -2157,6 +2159,24 @@ class TurnLoop:
             await self._play_held(idea, 0, queue)
             return True
         return False
+
+    def _built_due(self, ended: list[str]) -> Due | None:
+        taught = {e.idea for e in self._lesson.route if e.depth != "skip"}
+        for scene in list(self._lesson.queued):
+            idea = scene.id.removesuffix(CATCH_UP_SUFFIX)
+            if (
+                scene.id not in self._lesson.built
+                or scene.id not in self._lesson.scripts
+                or idea in self._lesson.used
+                or (idea in taught and idea not in ended)
+            ):
+                continue
+            if self._record.ideas[idea].status in ("solid", "secure"):
+                self._lesson.queued.remove(scene)
+                logger.info("catch_up.dropped idea=%s why=solid", idea)
+                continue
+            return Due(idea, False, "built")
+        return None
 
     async def _place(
         self, queue: asyncio.Queue[Item | None], drop: tuple[str, Scene | None]

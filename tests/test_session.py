@@ -11291,20 +11291,18 @@ async def test_probe_stop_queues_catch_ups(lead: MakeLead, tmp_path: Path) -> No
 
     assert s.loop._report.held == ["ratio"]
     assert s.loop._record.ideas["clip"].status == "partial"
-    assert queued(s) == ["ratio-catch-up", "clip-catch-up"]
+    assert queued(s) == ["ratio-catch-up"]
     trust.set()
     await s.lines.until("probe.scored idea=trust")
     await p.close()
 
     assert len(s.lines.starting("probe.scored idea=trust status=partial")) == 1
-    assert queued(s) == ["ratio-catch-up", "clip-catch-up", "trust-catch-up"]
+    assert queued(s) == ["ratio-catch-up", "trust-catch-up"]
 
 
 async def test_a_catch_up_is_scripted_before_the_plan(lead: MakeLead, tmp_path: Path) -> None:
     route, ratio, trust = asyncio.Event(), asyncio.Event(), asyncio.Event()
-    catch_ups = {
-        idea: catch_up_scene(VIEW, idea) for idea in ("ratio", "baseline", "clip", "trust")
-    }
+    catch_ups = {idea: catch_up_scene(VIEW, idea) for idea in ("ratio", "baseline", "trust")}
     p = await committing(
         lead,
         tmp_path,
@@ -11329,7 +11327,7 @@ async def test_a_catch_up_is_scripted_before_the_plan(lead: MakeLead, tmp_path: 
     trust.set()
     await s.lines.until("probe.scored idea=trust")
     ratio.set()
-    await asyncio.wait_for(s.reasoning.scripted(6), HANG_GUARD_S)
+    await asyncio.wait_for(s.reasoning.scripted(5), HANG_GUARD_S)
     await p.close()
 
     assert [scene.id for scene in s.loop._lesson.plan.scenes] == ["clip", "trust", "ppo"]
@@ -11339,7 +11337,6 @@ async def test_a_catch_up_is_scripted_before_the_plan(lead: MakeLead, tmp_path: 
         (SCENE_ONE.title, "none; this scene opens the lesson"),
         (TRUST_SCENE.title, SCENE_ONE.title),
         (catch_ups["baseline"].title, "none; this scene opens the lesson"),
-        (catch_ups["clip"].title, SCENE_ONE.title),
         (catch_ups["trust"].title, SCENE_ONE.title),
     ]
 
@@ -11359,7 +11356,7 @@ async def test_a_catch_up_builds_behind_the_window(lead: MakeLead, tmp_path: Pat
     await trust_turn(p)
     await asyncio.wait_for(s.reasoning.scripted(1), HANG_GUARD_S)
 
-    assert queued(s) == ["ratio-catch-up", "clip-catch-up"]
+    assert queued(s) == ["ratio-catch-up"]
     assert s.loop._lesson.committed == set()
     route.set()
     await asyncio.wait_for(s.page.seen("lesson.scene", 2), HANG_GUARD_S)
@@ -11371,6 +11368,91 @@ async def test_a_catch_up_builds_behind_the_window(lead: MakeLead, tmp_path: Pat
     assert pushed(s.log)[:2] == ["clip", "ratio-catch-up"]
     assert s.loop._lesson.acked.scene == 0
     assert [scene.id for scene in s.loop._lesson.plan.scenes] == ["clip"]
+
+
+TRUST_PARTIAL = [*CLIP_WRONG, COVERED, MISSING, MISSING]
+
+
+async def test_the_commit_queues_only_held_catch_ups(lead: MakeLead, tmp_path: Path) -> None:
+    p = await committing(lead, tmp_path, scores=TRUST_PARTIAL, **gated_routes())
+    s = p.s
+    await trust_turn(p)
+    await s.lines.until("probe.scored idea=trust")
+    await s.lines.until("commit.kept start=clip")
+    held = queued(s)
+    await p.close()
+
+    assert s.loop._record.ideas["clip"].status == "partial"
+    assert s.loop._record.ideas["trust"].status == "partial"
+    assert not s.lines.starting("commit.adopted")
+    assert held == ["ratio-catch-up"]
+
+
+async def test_adoption_queues_weak_ideas_the_route_does_not_teach_in_full(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    route = asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path,
+        scores=TRUST_PARTIAL,
+        routes=[route_reply()] * 2,
+        route_gates=[route, asyncio.Event()],
+    )
+    s = p.s
+    await trust_turn(p)
+    await s.lines.until("probe.scored idea=trust")
+    await s.lines.until("commit.kept start=clip")
+    route.set()
+    await s.lines.until("commit.adopted")
+    await p.close()
+
+    assert queued(s) == ["ratio-catch-up", "trust-catch-up"]
+    assert "catch_up.queued idea=clip" not in s.lines.lines
+
+
+async def test_a_late_probe_score_queues_by_the_route(lead: MakeLead, tmp_path: Path) -> None:
+    trust = asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path / "late",
+        scores=TRUST_PARTIAL,
+        score_gates=[*[None] * 12, *[trust] * 3],
+        routes=[route_reply()] * 2,
+        route_gates=[None, asyncio.Event()],
+    )
+    s = p.s
+    await trust_turn(p)
+    await s.lines.until("commit.adopted")
+    adopted = queued(s)
+    trust.set()
+    await s.lines.until("probe.scored idea=trust")
+    await p.close()
+
+    assert adopted == ["ratio-catch-up"]
+    assert queued(s) == ["ratio-catch-up", "trust-catch-up"]
+
+    trust, route = asyncio.Event(), asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path / "early",
+        scores=TRUST_PARTIAL,
+        score_gates=[*[None] * 12, *[trust] * 3],
+        routes=[route_reply()] * 2,
+        route_gates=[route, asyncio.Event()],
+    )
+    s = p.s
+    await trust_turn(p)
+    await s.lines.until("commit.kept start=clip")
+    trust.set()
+    await s.lines.until("probe.scored idea=trust")
+    early = queued(s)
+    route.set()
+    await s.lines.until("commit.adopted")
+    await p.close()
+
+    assert early == ["ratio-catch-up"]
+    assert queued(s) == ["ratio-catch-up", "trust-catch-up"]
 
 
 async def test_held_ideas_are_skipped_on_adoption(lead: MakeLead, tmp_path: Path) -> None:
@@ -11968,6 +12050,20 @@ async def test_a_weak_check_holds_the_scene(lead: MakeLead, tmp_path: Path) -> N
     ]
     assert s.speaker.utterances[-4:-1] == [NUDGE] * 3
     assert s.speaker.utterances[-1][:3] == [*NUDGE, teach_text("clip", 3)]
+
+
+async def test_a_landed_teaching_score_queues_a_full_idea(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(lead, tmp_path, ("it shrinks", "answered_wrong"), scores=[MISSING] * 3)
+    s = p.s
+    before = queued(s)
+    await answer(p, 0)
+    await s.lines.until("answer.scored idea=clip kind=check status=wrong")
+    await p.close()
+
+    assert s.loop._record.ideas["clip"].status == "partial"
+    assert "clip-catch-up" not in before
+    assert "clip-catch-up" in queued(s)
+    assert s.lines.starting("catch_up.queued idea=clip") == ["catch_up.queued idea=clip"]
 
 
 async def test_a_right_answer_after_a_pump_skips_the_reveal(lead: MakeLead, tmp_path: Path) -> None:
@@ -12846,6 +12942,7 @@ async def retrieving(
     lead: MakeLead,
     state_dir: Path,
     *answers: tuple[str, str] | list[InputEvent],
+    probed: Sequence[list[TurnChunk]] = SCORES,
     scores: Sequence[list[TurnChunk]] = (),
     score_gates: Sequence[asyncio.Event | None] = (),
     speaker_for: Callable[[list[tuple[str, object]]], FakeSpeaker] | None = None,
@@ -12867,8 +12964,8 @@ async def retrieving(
         told(SECOND_ANSWER),
         told(SURE_WORDS),
         *(each if isinstance(each, list) else heard(each[0]) for each in answers),
-        scores=[*SCORES, GUESSED, *scores],
-        score_gates=[*[None] * (len(SCORES) + 1), *score_gates],
+        scores=[*probed, GUESSED, *scores],
+        score_gates=[*[None] * (len(probed) + 1), *score_gates],
         routes=[retrieval_route(clip, route)] * 2,
         route_gates=[None, asyncio.Event()],
         scenes=[trust_reply or scene_reply(trust), *(scene_reply(scene) for scene in following)],
@@ -13234,6 +13331,7 @@ async def test_the_last_scene_runs_its_boundary(lead: MakeLead, tmp_path: Path) 
         RECALLED,
         (LATER_WORDS, "other"),
         scores=[*CLIP_TRUST_SCORES, MISSING, *[MISSING] * 3, *[COVERED] * 3],
+        spent=("clip", "trust", "ppo"),
     )
     s = p.s
     await answer(p, 0)
@@ -13962,6 +14060,218 @@ async def test_an_unscripted_hold_true_catch_up_plays_from_its_steps(
     assert s.speaker.utterances[-1] == [*NUDGE, ask_text("ppo", 1)]
 
 
+BUILT_ROUTE = [
+    RouteEntry(idea="clip", depth="full"),
+    RouteEntry(idea="trust", depth="brief"),
+    RouteEntry(idea="baseline", depth="brief"),
+    *(
+        RouteEntry(idea=idea, depth="skip")
+        for idea in ("ppo", "ratio", "policy", "returns", "advantage")
+    ),
+]
+TRUST_PROBED = [*SCORES[:12], COVERED, MISSING, MISSING]
+CLIP_RETURN = ("it grows by one notch", "answered_right")
+BASELINE_ANSWERS = [("no idea", "not_yet"), ("it grows by one", "answered_right")]
+
+
+async def built_lesson(
+    lead: MakeLead, state_dir: Path, *answers: tuple[str, str], **update: object
+) -> Probing:
+    p, _ = await retrieving(
+        lead,
+        state_dir,
+        *answers,
+        route=BUILT_ROUTE,
+        following=(BASELINE_SCENE,),
+        scripted=(BASELINE_SCENE,),
+        spent=(),
+        **update,
+    )
+    return p
+
+
+async def built_and_scripted(s: Lead, scene_id: str) -> None:
+    await s.lines.until(f"scene.built scene_id={scene_id}")
+    await scripted_scene(s, scene_id)
+
+
+async def test_a_built_catch_up_plays_once_its_idea_is_taught(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p = await built_lesson(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        probed=TRUST_PROBED,
+        scores=[*CHECKED, COVERED, *[MISSING] * 3],
+    )
+    s = p.s
+    await answer(p, 0)
+    await s.lines.until("answer.scored idea=clip kind=check")
+    for k in range(1, 4):
+        await answer(p, k)
+    await s.lines.until("answer.scored idea=trust kind=check")
+    await built_and_scripted(s, "trust-catch-up")
+    await answer(p, 4)
+    await p.close()
+
+    fired = "catch_up.fired idea=trust why=built hold=False"
+    played = "catch_up.played idea=trust built=True scripted=True why=built"
+    assert s.lines.starting("catch_up.fired") == [fired]
+    assert s.lines.starting("catch_up.played") == [played]
+    assert s.lines.lines.index(fired) < s.lines.lines.index(played)
+    assert s.speaker.utterances[-1] == [*NUDGE, teach_text("trust", 3), *caught_up("trust")]
+    assert [scene.id for scene in s.loop._lesson.plan.scenes][:3] == [
+        "clip",
+        "trust",
+        "trust-catch-up",
+    ]
+    assert "trust" in s.loop._lesson.used
+
+
+async def test_a_built_catch_up_waits_for_its_own_scene(lead: MakeLead, tmp_path: Path) -> None:
+    p = await built_lesson(lead, tmp_path, *CLIP_ANSWERS, probed=TRUST_PROBED, scores=CHECKED)
+    s = p.s
+    await answer(p, 0)
+    await s.lines.until("answer.scored idea=clip kind=check")
+    await built_and_scripted(s, "trust-catch-up")
+    await answer(p, 1)
+    await p.close()
+
+    assert s.lines.starting("catch_up.fired") == []
+    assert s.speaker.utterances[-1] == [*NUDGE, teach_text("clip", 5), ask_text("trust", 1)]
+    assert "trust-catch-up" in queued(s)
+
+
+async def due_then_built(
+    lead: MakeLead, state_dir: Path, trust: list[list[TurnChunk]], baseline: list[TurnChunk]
+) -> tuple[Probing, list[str], list[str]]:
+    gate = asyncio.Event()
+    p = await built_lesson(
+        lead,
+        state_dir,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        CLIP_RETURN,
+        *BASELINE_ANSWERS,
+        probed=TRUST_PROBED,
+        scores=[
+            *[COVERED] * 3,
+            *[PARTIAL] * 3,
+            COVERED,
+            *trust,
+            *[COVERED_BOTH] * 3,
+            baseline,
+        ],
+        score_gates=[*[None] * 3, gate, gate, gate],
+        clip=explained_twice(CHECK_SCENE),
+    )
+    s = p.s
+    await answer(p, 0)
+    await s.lines.until("answer.scored idea=clip kind=check")
+    await answer(p, 1)
+    gate.set()
+    await s.lines.until("catch_up.late")
+    await scripted_scene(s, "clip-catch-up")
+    for k in range(2, 4):
+        await answer(p, k)
+    await s.lines.until("answer.scored idea=trust kind=check")
+    await built_and_scripted(s, "trust-catch-up")
+    await answer(p, 4)
+    boundary = list(s.speaker.utterances[-1])
+    early = s.lines.starting("catch_up.fired idea=trust")
+    await answer(p, 5)
+    await answer(p, 6)
+    await s.lines.until("answer.scored idea=baseline kind=predict")
+    return p, boundary, early
+
+
+async def test_a_due_catch_up_plays_before_a_built_one(lead: MakeLead, tmp_path: Path) -> None:
+    p, boundary, early = await due_then_built(lead, tmp_path, [MISSING] * 6, COVERED)
+    s = p.s
+    await answer(p, 7)
+    await p.close()
+
+    assert s.lines.starting("catch_up.late") == ["catch_up.late idea=clip why=threshold"]
+    assert boundary == [*NUDGE, teach_text("trust", 3), *caught_up("clip")]
+    assert early == []
+    assert s.lines.starting("catch_up.fired idea=trust") == [
+        "catch_up.fired idea=trust why=built hold=False"
+    ]
+    assert s.speaker.utterances[-1] == [*NUDGE, teach_text("baseline", 3), *caught_up("trust")]
+
+
+async def test_an_unbuilt_catch_up_does_not_play(lead: MakeLead, tmp_path: Path) -> None:
+    p = await built_lesson(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        scores=[*CHECKED, COVERED, *[MISSING] * 3],
+        build_holds={"trust-catch-up": asyncio.Event()},
+    )
+    s = p.s
+    await answer(p, 0)
+    await s.lines.until("answer.scored idea=clip kind=check")
+    for k in range(1, 3):
+        await answer(p, k)
+    await s.lines.until("scene.built scene_id=baseline")
+    await answer(p, 3)
+    await s.lines.until("answer.scored idea=trust kind=check")
+    await scripted_scene(s, "trust-catch-up")
+    await answer(p, 4)
+    await p.close()
+
+    assert "trust-catch-up" not in s.loop._lesson.built
+    assert "trust-catch-up" in queued(s)
+    assert s.lines.starting("catch_up.fired") == []
+    assert s.speaker.utterances[-1] == [*NUDGE, teach_text("trust", 3), ask_text("baseline", 1)]
+
+
+async def test_a_built_catch_up_for_a_solid_idea_is_dropped(lead: MakeLead, tmp_path: Path) -> None:
+    p, _, early = await due_then_built(lead, tmp_path, [COVERED] * 6, MISSING)
+    s = p.s
+    await built_and_scripted(s, "baseline-catch-up")
+    await answer(p, 7)
+    await p.close()
+
+    assert early == []
+    assert s.loop._record.ideas["trust"].status == "solid"
+    assert s.lines.starting("catch_up.dropped idea=trust") == [
+        "catch_up.dropped idea=trust why=solid"
+    ]
+    assert s.lines.starting("catch_up.fired idea=trust") == []
+    assert s.lines.starting("catch_up.played idea=trust") == []
+    assert "trust-catch-up" not in queued(s)
+    assert "trust" not in s.loop._lesson.used
+    assert s.lines.starting("catch_up.fired idea=baseline") == [
+        "catch_up.fired idea=baseline why=built hold=False"
+    ]
+    assert s.lines.starting("catch_up.played idea=baseline") == [
+        "catch_up.played idea=baseline built=True scripted=True why=built"
+    ]
+    assert s.speaker.utterances[-1] == [
+        *NUDGE,
+        teach_text("baseline", 3),
+        *caught_up("baseline"),
+    ]
+
+
+async def test_no_built_catch_up_plays_before_scene_one(lead: MakeLead, tmp_path: Path) -> None:
+    p = await catching_up(lead, tmp_path, RETURNED, probed=TRUST_PARTIAL)
+    s = p.s
+    await s.lines.until("turn.spoken turn_id=turn-9")
+    await built_and_scripted(s, "trust-catch-up")
+    await turn_after(s.source, p.gates[7], "turn-10")
+    await p.close()
+
+    assert s.lines.starting("catch_up.fired") == ["catch_up.fired idea=ratio why=held hold=True"]
+    assert s.lines.starting("catch_up.dropped") == []
+    assert "trust-catch-up" in queued(s)
+    assert s.speaker.utterances[-1] == [*NUDGE, *SCENE_ONE_OPENED]
+
+
 DROP_ROUTE = [
     *(RouteEntry(idea=idea, depth="skip") for idea in ("policy", "advantage", "baseline")),
     RouteEntry(idea="clip", depth="full"),
@@ -14453,6 +14763,7 @@ async def test_a_partial_non_threshold_idea_is_repaired_and_retested(
         trust=RATIO_CHECK,
         following=(BASELINE_SCENE,),
         scripted=(BASELINE_SCENE,),
+        build_holds={"ratio-catch-up": asyncio.Event()},
     )
     s = p.s
     for k in range(4):

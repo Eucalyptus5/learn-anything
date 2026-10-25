@@ -6,7 +6,9 @@ from tutor.record import Answered, LearnerRecord, seen
 from tutor.scorer import Scored
 from tutor.subject_map import MapView, prerequisites
 
-DueWhy = Literal["held", "misconception", "prerequisite", "threshold", "hold_back", "drop_back"]
+DueWhy = Literal[
+    "held", "misconception", "prerequisite", "threshold", "hold_back", "drop_back", "built"
+]
 
 
 class Due(NamedTuple):
