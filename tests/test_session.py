@@ -12779,6 +12779,74 @@ async def test_a_confident_wrong_prediction_goes_first(lead: MakeLead, tmp_path:
     assert s.speaker.utterances[-1][-len(clauses(trust)) :] == clauses(trust)
 
 
+async def test_a_confident_wrong_commit_prediction_goes_first(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    answers = [
+        *CLIP_ANSWERS,
+        ("it shrinks", "answered_wrong"),
+        ("pretty sure", "other"),
+        *TRUST_ANSWERS[1:],
+        ("no idea", "not_yet"),
+        ("it grows by one", "answered_right"),
+    ]
+    sure_guess = [
+        TurnChunk(
+            kind="tool_call",
+            text=json.dumps({"marks": ["missing", "missing"], "confidence": "sure"}),
+            tool_call_id="call-score",
+            tool_name=SCORE_TOOL,
+        )
+    ]
+    route_gate = asyncio.Event()
+    clock = SetClock()
+    p = await committing(
+        lead,
+        tmp_path,
+        told(SECOND_ANSWER),
+        told(SURE_WORDS),
+        *(told(text) for text, _ in answers),
+        scores=[*SCORES, sure_guess, *[MISSING] * 6, SURE_MISS, *[MISSING] * 10],
+        routes=[retrieval_route()] * 2,
+        route_gates=[route_gate, asyncio.Event()],
+        scenes=[scene_reply(TRUST_SCENE), scene_reply(BRIEF_PPO)],
+        scripts=[scene_script(CHECK_SCENE), scene_script(TRUST_SCENE), scene_script(BRIEF_PPO)],
+        replies=[
+            WRONG_PREDICTION,
+            SURE_DELTAS,
+            ORIENT_DELTAS,
+            *(voiced(label) for _, label in answers),
+        ],
+        fires=True,
+        clock=clock,
+        pump_pace=unpumped,
+    )
+    s = p.s
+    await trust_turn(p)
+    await p.turn(6)
+    await p.turn(7)
+    await s.lines.until("answer.scored idea=clip kind=sure status=wrong")
+    adopted_early = s.loop._retrieval is not None
+    route_gate.set()
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    await answer(p, 0)
+    await answer(p, 1)
+    clock.now = 100.0
+    for k in range(2, 7):
+        await answer(p, k)
+    clock.now = 400.0
+    await answer(p, 7)
+    await p.close()
+
+    assert not adopted_early
+    assert s.loop._record.ideas["trust"].confident_errors == 1
+    assert picked(s) == [
+        "retrieval.picked ended=1 idea=none kind=none",
+        "retrieval.picked ended=2 idea=none kind=none",
+        "retrieval.picked ended=3 idea=clip kind=recall",
+    ]
+
+
 async def test_the_last_scene_runs_its_boundary(lead: MakeLead, tmp_path: Path) -> None:
     p, clock = await retrieving(
         lead,

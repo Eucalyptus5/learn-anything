@@ -423,6 +423,7 @@ class TurnLoop:
         self._committed = False
         self._later: asyncio.Task[None] | None = None
         self._retrieval: Retrieval | None = None
+        self._early_fronts: list[str] = []
         self._ended = 0
         self._decided = 0
         self._aside: tuple[Aside, AskState] | None = None
@@ -834,6 +835,8 @@ class TurnLoop:
         self._lesson.titles = {idea.id: idea.title for idea in self._view.ideas}
         logger.info("commit.adopted start=%s route_minutes=%.1f", start, route_minutes(route))
         self._retrieval = Retrieval(self._view, self._clock())
+        for idea in self._early_fronts:
+            self._retrieval.front(idea)
         self._adopt(LessonPlan(profile=commit.profile, scenes=[commit.scene]))
         self._later = asyncio.create_task(self._write_later(), name="lesson-later")
         self._later.add_done_callback(self._later_done)
@@ -1389,8 +1392,11 @@ class TurnLoop:
                 entry.status = scored.status
             sure = all(result.confidence == "sure" for result in scored.results)
             wrong = scored.status == "wrong" and sure
-            if kind in ("predict", "sure") and wrong and self._retrieval is not None:
-                self._retrieval.front(state.ideas[0])
+            if kind in ("predict", "sure") and wrong:
+                if self._retrieval is None:
+                    self._early_fronts.append(state.ideas[0])
+                else:
+                    self._retrieval.front(state.ideas[0])
             logger.info(
                 "answer.scored idea=%s kind=%s status=%s agreed=%s runs=%d ms=%d",
                 state.ideas[0],
