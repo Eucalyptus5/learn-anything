@@ -2664,20 +2664,30 @@ class TurnLoop:
             return "".join(item for item in items if isinstance(item, str))
 
         stream = self._reasoning.start_turn(prompt)
-        chunks = aiter(stream)
+        chunks, read, retried = aiter(stream), False, False
         try:
-            async for chunk in chunks:
-                if chunk.kind != "spoken":
-                    continue
-                clauses, buffer = split_clauses(
-                    buffer + text_of(tags.feed(chunk.text)), ORIENT_WORDS
-                )
-                for clause in clauses:
-                    await hand(clause)
+            while True:
+                async for chunk in chunks:
+                    if chunk.kind != "spoken":
+                        continue
+                    read = read or bool(chunk.text)
+                    clauses, buffer = split_clauses(
+                        buffer + text_of(tags.feed(chunk.text)), ORIENT_WORDS
+                    )
+                    for clause in clauses:
+                        await hand(clause)
+                        if cut:
+                            break
                     if cut:
                         break
-                if cut:
+                # Once something is ready, a second stream would be cut at its first clause.
+                if cut or read or retried or ready():
                     break
+                retried = True
+                await chunks.aclose()
+                logger.info("reply.retried turn_id=%s why=empty", turn_id)
+                stream = self._reasoning.start_turn(prompt)
+                chunks = aiter(stream)
         except BaseException:
             await chunks.aclose()
             raise

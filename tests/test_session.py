@@ -10958,6 +10958,54 @@ async def test_a_finished_orientation_drops_its_last_sentence_without_a_cancel(
     assert s.reasoning.streams[3].cancels == 0
 
 
+async def test_an_empty_orientation_is_not_retried_once_an_ask_is_ready(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    release = asyncio.Event()
+    voice_gate = asyncio.Event()
+    setup = fast_to_the_top(
+        scored=[score_call("covered")] * 3 + [score_call("missing")] * 3,
+        gates=[asyncio.Event()] * 3 + [release] * 3,
+    )
+    replies = typing.cast(list[list[str]], setup["replies"])[:3]
+    longest = max(len(reply) for reply in replies)
+    setup["replies"] = [*replies, [""] * (longest + 1)]
+    p = await probing(
+        lead,
+        tmp_path,
+        quick(FIRST_ANSWER),
+        told(SECOND_ANSWER),
+        voice_gate=voice_gate,
+        holds_at=longest,
+        **setup,
+    )
+    s = p.s
+    await p.turn(0)
+    await p.turn(1)
+    await pull_past(s.source, p.gates[2])
+    turn = turn_task("turn-4")
+    while len(s.reasoning.streams) < 4:
+        s.reasoning.started.clear()
+        await asyncio.wait_for(s.reasoning.started.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(s.reasoning.streams[3].held.wait(), HANG_GUARD_S)
+    release.set()
+    await s.lines.until("probe.scored idea=ppo")
+    voice_gate.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    await p.close()
+
+    assert [prompt.system for prompt in s.voice()] == [
+        LEAD_PROMPT,
+        PROBE_PROMPT,
+        PROBE_PROMPT,
+        ORIENT_PROMPT,
+    ]
+    assert not s.lines.starting("reply.retried")
+    assert s.lines.starting("lead.orientation") == ["lead.orientation outcome=ended"]
+    assert s.speaker.utterances[3] == [*REACTION_CLAUSES, *clauses(asked_text("clip"))]
+    assert "probe.asked idea=clip kind=first_step n=3" in s.lines.lines
+
+
 async def test_hotwords_reach_both_transcribers(lead: MakeLead, tmp_path: Path) -> None:
     await keep_small(tmp_path)
     stop = asyncio.Event()
@@ -11597,7 +11645,11 @@ async def test_a_prediction_cut_before_it_plays_is_asked_again(
 
 
 async def waiting(
-    lead: MakeLead, state_dir: Path, **update: object
+    lead: MakeLead,
+    state_dir: Path,
+    *,
+    orientations: Sequence[list[str]] = (ORIENT_DELTAS,),
+    **update: object,
 ) -> tuple[Probing, asyncio.Event]:
     route_gate = asyncio.Event()
     p = await committing(
@@ -11607,7 +11659,7 @@ async def waiting(
         told(LATER_WORDS),
         routes=[route_reply()] * 2,
         route_gates=[route_gate, asyncio.Event()],
-        replies=[PREDICTION_DELTAS, ORIENT_DELTAS, LEAD_DELTAS],
+        replies=[PREDICTION_DELTAS, *orientations, LEAD_DELTAS],
         **update,
     )
     await trust_turn(p)
@@ -11655,6 +11707,44 @@ async def test_the_honest_wait_covers_scene_one(lead: MakeLead, tmp_path: Path) 
 
     assert "picture" not in [payload["wait"] for payload in pushes(s)]
     assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
+
+
+async def test_an_empty_orientation_is_asked_once_more(lead: MakeLead, tmp_path: Path) -> None:
+    p, _ = await waiting(lead, tmp_path, orientations=[[], ORIENT_DELTAS])
+    await p.close()
+
+    s = p.s
+    voice = s.voice()
+    assert [prompt.system for prompt in voice][6:] == [
+        LIVE_PROMPT,
+        ORIENT_PROMPT,
+        ORIENT_PROMPT,
+        LEAD_PROMPT,
+    ]
+    assert voice[8] == voice[7]
+    assert s.lines.starting("reply.retried") == ["reply.retried turn_id=turn-8 why=empty"]
+    assert s.lines.starting("lead.orientation") == ["lead.orientation outcome=ended"]
+    retried = s.lines.lines.index("reply.retried turn_id=turn-8 why=empty")
+    assert retried < s.lines.lines.index("lead.orientation outcome=ended")
+    assert s.speaker.utterances[7] == [*PREDICTION_CLAUSES, *ORIENT_SENTENCES]
+
+
+async def test_an_orientation_empty_twice_ends_as_today(lead: MakeLead, tmp_path: Path) -> None:
+    p, _ = await waiting(lead, tmp_path, orientations=[[], []])
+    await p.close()
+
+    s = p.s
+    assert [prompt.system for prompt in s.voice()][6:] == [
+        LIVE_PROMPT,
+        ORIENT_PROMPT,
+        ORIENT_PROMPT,
+        LEAD_PROMPT,
+    ]
+    assert s.lines.starting("reply.retried") == ["reply.retried turn_id=turn-8 why=empty"]
+    assert s.lines.starting("lead.orientation") == ["lead.orientation outcome=ended"]
+    assert s.speaker.utterances[7] == PREDICTION_CLAUSES
+    assert not [text for text in s.said() if ORIENT_SENTENCES[0] in text]
+    assert s.speaker.utterances[8] == [*LEAD_CLAUSES, *clauses(WAIT_LINES["start"])]
 
 
 async def teaching_from(
