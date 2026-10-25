@@ -1469,7 +1469,6 @@ class TurnLoop:
         self._lesson.mode = mode
 
     def _drop(self, idea: str) -> None:
-        self._set_mode("worked")
         record = self._record.ideas
         need = next(
             (
@@ -2130,8 +2129,7 @@ class TurnLoop:
             self._opened[self._ended] = following
             for due in hold_back(self._view, self._record, following, self._lesson.used):
                 self._fire(due)
-        if n >= 1 and self._drop_back is not None:
-            await self._place(queue)
+        if n >= 1 and self._drop_back is not None and await self._place(queue, self._drop_back):
             return False
         if n >= 1:
             await self._insert_due(queue)
@@ -2153,11 +2151,16 @@ class TurnLoop:
             return True
         return False
 
-    async def _place(self, queue: asyncio.Queue[Item | None]) -> None:
+    async def _place(
+        self, queue: asyncio.Queue[Item | None], drop: tuple[str, Scene | None]
+    ) -> bool:
         silence: Silence | None = None
         shown = False
         try:
-            while self._drop_back[1] is None:
+            while drop[1] is None:
+                if self._later is None or self._later.done():
+                    self._drop_back = None
+                    return False
                 if silence is None:
                     silence = Silence(asyncio.Event())
                     await queue.put(silence)
@@ -2167,17 +2170,19 @@ class TurnLoop:
                     self._holds += 1
                     self._publish()
                 await self._script_waits.wait()
+                drop = self._drop_back
         finally:
             if shown:
                 self._holds -= 1
                 self._publish()
-        need, scene = self._drop_back
+        need, scene = drop
         self._drop_back = None
         self._lesson.insert(need, scene, used=False)
         self._publish()
         self._wake()
         if self._later.done() and not self._closing:
             self._start_later()
+        return True
 
     async def _insert_due(self, queue: asyncio.Queue[Item | None]) -> None:
         for due in self._catch_ups_due:

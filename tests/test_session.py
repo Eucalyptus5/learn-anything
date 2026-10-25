@@ -13948,15 +13948,8 @@ async def test_the_scene_prompt_reads_the_pace_line(lead: MakeLead, tmp_path: Pa
 async def dropping(
     lead: MakeLead, state_dir: Path, *answers: tuple[str, str], **update: object
 ) -> tuple[Probing, SetClock]:
-    update = {"following": (PPO_SCENE, LONG_RATIO), **update}
-    return await retrieving(
-        lead,
-        state_dir,
-        *answers,
-        route=DROP_ROUTE,
-        scripted=(LONG_RATIO, PPO_SCENE),
-        **update,
-    )
+    update = {"following": (PPO_SCENE, LONG_RATIO), "scripted": (LONG_RATIO, PPO_SCENE), **update}
+    return await retrieving(lead, state_dir, *answers, route=DROP_ROUTE, **update)
 
 
 def ratio_opened(s: Lead) -> bool:
@@ -14067,6 +14060,40 @@ async def test_three_not_yet_drop_back_to_a_skipped_need(lead: MakeLead, tmp_pat
     assert [ask_text("trust", 1) in utterance for utterance in s.speaker.utterances].count(
         True
     ) == 1
+
+
+class WriterDied(BaseException):
+    pass
+
+
+async def test_a_drop_back_whose_writer_dies_opens_the_next_scene(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p, _ = await dropping(
+        lead,
+        tmp_path,
+        NOT_YET,
+        NOT_YET,
+        NOT_YET,
+        RIGHT,
+        scores=CLIP_DROP_SCORES,
+        following=(PPO_SCENE,),
+        scripted=(PPO_SCENE,),
+    )
+    s = p.s
+    await s.lines.until("later.result idea=ppo")
+    s.reasoning._side[SCENE_TOOL].append(WriterDied())
+    await not_yet_thrice(p)
+    await s.lines.until("later.task_failed")
+    await answer(p, 3)
+    await p.close()
+
+    assert s.lines.starting(DROPPED) == [DROPPED]
+    assert s.lines.starting("later.task_failed") == ["later.task_failed error=WriterDied"]
+    assert s.loop._drop_back is None
+    assert s.loop._holds == 0
+    assert plan_ids(s) == ["clip", "trust", "ppo"]
+    assert s.speaker.utterances[-1][-2:] == [teach_text("clip", 5), ask_text("trust", 1)]
 
 
 async def test_six_not_yet_in_one_scene_place_one_drop_back(lead: MakeLead, tmp_path: Path) -> None:
