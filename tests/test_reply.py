@@ -211,6 +211,15 @@ def test_single_lines(kind: str, line: str) -> None:
     assert not [each for each in lines if each.startswith("If the")]
 
 
+def test_the_predict_line_counts_every_try() -> None:
+    assert " ".join(PREDICT_LINE.split()) == (
+        "It is a prediction: any try at the question is a prediction, even one that picks none of "
+        "the options offered or is phrased as a question. Note what they predict without judging "
+        "it, then ask: Sure, or a guess? Only if they make no try at all, say that is fine and ask "
+        "nothing."
+    )
+
+
 def test_nothing_pending() -> None:
     text = live_text(SUBJECT, "none", "worked", None, HISTORY, "one")
 

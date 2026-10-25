@@ -12149,7 +12149,7 @@ def voiced(label: str) -> list[str]:
 async def checking(
     lead: MakeLead,
     state_dir: Path,
-    *answers: tuple[str, str],
+    *answers: tuple[str, str | list[str]],
     scores: Sequence[list[TurnChunk]] = (),
     score_gates: Sequence[asyncio.Event | None] = (),
     **update: object,
@@ -12166,7 +12166,11 @@ async def checking(
         route_gates=[None, asyncio.Event()],
         scenes=[scene_reply(RATIO_SCENE)],
         scripts=[scene_script(CHECK_SCENE), scene_script(RATIO_SCENE)],
-        replies=[WRONG_PREDICTION, SURE_DELTAS, *(voiced(label) for _, label in answers)],
+        replies=[
+            WRONG_PREDICTION,
+            SURE_DELTAS,
+            *(voiced(label) if isinstance(label, str) else label for _, label in answers),
+        ],
         fires=True,
         **update,
     )
@@ -12273,7 +12277,7 @@ async def test_a_prediction_is_noted_then_sure_is_asked(lead: MakeLead, tmp_path
     await p.close()
 
     assert asked == ("ratio", 2)
-    assert noted[0] == NUDGE
+    assert noted[0] == [*NUDGE, "Sure, or a guess?"]
     assert PREDICT_LINE in noted[1].splitlines()
     assert noted[2] == {"clip", "ratio"}
     assert s.speaker.utterances[-1][:3] == [*NUDGE, teach_text("ratio", 2)]
@@ -12313,6 +12317,97 @@ async def test_the_commit_prediction_asks_sure(lead: MakeLead, tmp_path: Path) -
     assert [(i["question"], i["answer"], i["confidence_reply"]) for i in items] == [
         (PREDICT, SECOND_ANSWER, SURE_WORDS)
     ]
+
+
+PREDICT_ASK = ("ratio", 2)
+TRIED = "Maybe it depends on how common the thing is to begin with?"
+
+
+async def predicting(lead: MakeLead, state_dir: Path, reply: list[str]) -> Lead:
+    p = await checking(
+        lead,
+        state_dir,
+        ("it grows", "answered_right"),
+        ("it grows by one each step", "answered_right"),
+        (TRIED, reply),
+    )
+    await answer(p, 0)
+    await answer(p, 1)
+    await answer(p, 2)
+    await p.close()
+    return p.s
+
+
+async def test_a_tried_prediction_whose_reaction_skips_the_sure_question_gets_it(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    reaction = "That is fine, you have not picked one yet."
+    s = await predicting(lead, tmp_path, ["answered_wrong\n", reaction])
+
+    assert s.speaker.utterances[-1] == [reaction, "Sure, or a guess?"]
+    assert s.loop._asks[PREDICT_ASK].kind == "sure"
+    assert s.lines.starting("reply.sure_added") == ["reply.sure_added turn_id=turn-13"]
+
+
+async def test_a_prediction_whose_reaction_asks_the_sure_question_gets_no_second(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    s = await predicting(lead, tmp_path, WRONG_PREDICTION)
+
+    assert s.speaker.utterances[-1] == ["Interesting.", "Sure, or a guess?"]
+    assert s.said()[-1].count("Sure, or a guess?") == 1
+    assert s.loop._asks[PREDICT_ASK].kind == "sure"
+    assert s.lines.starting("reply.sure_added") == []
+
+
+async def test_a_prediction_with_no_reaction_gets_the_sure_question_alone(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    s = await predicting(lead, tmp_path, ["answered_right\n"])
+
+    assert s.speaker.utterances[-1] == ["Sure, or a guess?"]
+    assert s.loop._asks[PREDICT_ASK].kind == "sure"
+    assert s.lines.starting("reply.sure_added") == ["reply.sure_added turn_id=turn-13"]
+
+
+async def test_a_prediction_labelled_other_gets_no_sure_question(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    s = await predicting(lead, tmp_path, ["other\n", "That is fine."])
+
+    assert s.speaker.utterances[-1] == ["That is fine."]
+    assert s.loop._asks[PREDICT_ASK].kind == "predict"
+    assert s.loop._lesson.asking() == PREDICT_ASK
+    assert "answer.labelled key=ratio:2 kind=predict label=other fast=False" in s.lines.lines
+    assert s.lines.starting("reply.sure_added") == []
+
+
+async def test_a_commit_prediction_whose_reaction_skips_the_sure_question_gets_it(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    reaction = "That is fine, we can set that thought aside for now."
+    p = await committing(
+        lead,
+        tmp_path,
+        told(TRIED),
+        routes=[check_route()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scripts=[scene_script(CHECK_SCENE)],
+        replies=[["answered_wrong\n", reaction]],
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    with line_seen("script.written scene_id=clip", "tutor.script") as written:
+        await trust_turn(p)
+        await asyncio.wait_for(written.wait(), HANG_GUARD_S)
+    await p.turn(6)
+    await p.close()
+
+    assert PREDICT_LINE in s.voice()[-1].user_text.splitlines()
+    assert s.speaker.utterances[-1] == [reaction, "Sure, or a guess?"]
+    assert s.loop._phase == "predicting"
+    assert s.loop._asks[("clip", 1)].kind == "sure"
+    assert s.lines.starting("reply.sure_added") == ["reply.sure_added turn_id=turn-8"]
 
 
 async def test_lesson_answers_are_scored_three_times(lead: MakeLead, tmp_path: Path) -> None:

@@ -48,9 +48,12 @@ REVEAL_WORKED = (
     "give the answer in at most two sentences, then ask them to complete one sentence that "
     "states it."
 )
+SURE_ASK = "Sure, or a guess?"
+SURE_ASKED = re.compile(r"sure,? or (just )?a guess", re.IGNORECASE)
 PREDICT_LINE = (
-    "It is a prediction: note what they predict without judging it, then ask: Sure, or a guess? "
-    "If they make no prediction, say that is fine and ask nothing."
+    "It is a prediction: any try at the question is a prediction, even one that picks none of the "
+    "options offered or is phrased as a question. Note what they predict without judging it, then "
+    f"ask: {SURE_ASK} Only if they make no try at all, say that is fine and ask nothing."
 )
 SURE_PENDING_LINE = (
     "They were asked whether they are sure or guessing; any reply settles it. Reply in at most "

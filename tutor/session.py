@@ -91,6 +91,8 @@ from tutor.reply import (
     SAY_BACK,
     SILENCE_PUMP,
     STRIP,
+    SURE_ASK,
+    SURE_ASKED,
     End,
     Missing,
     Move,
@@ -1993,7 +1995,7 @@ class TurnLoop:
             resolved = None
             if asking is not None and self._asks[asking].resolved:
                 resolved, asking = asking, None
-            label, said = "open", False
+            label, said = "open", ""
             if user_text not in LEADS:
                 label, said = await self._live(turn_id, user_text, at, asking, aside, queue)
             if label == "disputes":
@@ -2041,6 +2043,9 @@ class TurnLoop:
                     if turn.outcome == "say_back":
                         self._asks[asking].said_back = True
                         await queue.put(f" {SAY_BACK}" if said else SAY_BACK)
+                    elif turn.outcome == "ask_sure" and not SURE_ASKED.search(said):
+                        await queue.put(f" {SURE_ASK}" if said else SURE_ASK)
+                        logger.info("reply.sure_added turn_id=%s", turn_id)
             if resolved is not None and chosen != "open":
                 inside = at.scene >= 1 and self._lesson.current().id == resolved[0]
                 pending = pending if inside else None
@@ -2347,7 +2352,7 @@ class TurnLoop:
         asking: tuple[str, int] | None,
         aside: tuple[Aside, AskState] | None,
         queue: asyncio.Queue[Item | None],
-    ) -> tuple[str, bool]:
+    ) -> tuple[str, str]:
         title = "none"
         if at.scene >= 1:
             scene = self._lesson.current()
@@ -2383,7 +2388,8 @@ class TurnLoop:
         )
         bridged = () if pending is not None and "go_on" in pending.rungs else BRIDGED
         tags = TagSplitter()
-        content, heard, said = "", 0, False
+        content, heard = "", 0
+        said: list[str] = []
         status, label, end = "wait", None, 0
         start = self._clock()
 
@@ -2397,7 +2403,7 @@ class TurnLoop:
                 logger.info("reply.unlabelled turn_id=%s ms=%d", turn_id, ms)
 
         async def speak(ended: bool) -> None:
-            nonlocal heard, said
+            nonlocal heard
             if status == "label":
                 # A colon after the label can arrive in a later delta than the label itself.
                 found = RELAXED.match(content)
@@ -2416,7 +2422,7 @@ class TurnLoop:
                     )
                 elif item:
                     await queue.put(item)
-                    said = True
+                    said.append(item)
 
         stream = self._reasoning.start_turn(prompt)
         chunks, retried = aiter(stream), False
@@ -2450,7 +2456,7 @@ class TurnLoop:
         except BaseException:
             await chunks.aclose()
             raise
-        return label or "other", said
+        return label or "other", "".join(said)
 
     async def _lead(self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]) -> None:
         try:
@@ -2609,13 +2615,17 @@ class TurnLoop:
         text = prediction_text(
             self._cfg.subject, state.question, history, user_text, sure=state.kind == "sure"
         )
-        label, _ = await self._reply(turn_id, TurnPrompt(system=LIVE_PROMPT, user_text=text), queue)
+        prompt = TurnPrompt(system=LIVE_PROMPT, user_text=text)
+        label, said = await self._reply(turn_id, prompt, queue)
         if label == "disputes":
             self._dispute(user_text, self._start)
         kind = state.kind
         turn = self._take(turn_id, f"{key[0]}:{key[1]}", state, label, user_text)
         if kind == "predict" and turn.outcome != "hold":
             self._lesson.predicted.add(self._start)
+        if turn.outcome == "ask_sure" and not SURE_ASKED.search(said):
+            await queue.put(f" {SURE_ASK}" if said else SURE_ASK)
+            logger.info("reply.sure_added turn_id=%s", turn_id)
         if turn.outcome != "resolve":
             return
         self._enter("waiting")
@@ -2704,9 +2714,10 @@ class TurnLoop:
         prompt: TurnPrompt,
         queue: asyncio.Queue[Item | None],
         on_label: Callable[[str], str] | None = None,
-    ) -> tuple[str, bool]:
+    ) -> tuple[str, str]:
         tags = TagSplitter()
-        content, spoken, said = "", 0, False
+        content, spoken = "", 0
+        said: list[str] = []
         status, label, end = "wait", None, 0
         overruled = False
 
@@ -2718,7 +2729,7 @@ class TurnLoop:
                 overruled = label != read
 
         async def speak(ended: bool) -> None:
-            nonlocal spoken, said
+            nonlocal spoken
             if status == "label":
                 # A colon after the label can arrive in a later delta than the label itself.
                 found = RELAXED.match(content)
@@ -2737,7 +2748,7 @@ class TurnLoop:
                     )
                 elif item:
                     await queue.put(item)
-                    said = True
+                    said.append(item)
 
         stream = self._reasoning.start_turn(prompt)
         chunks, retried = aiter(stream), False
@@ -2772,7 +2783,7 @@ class TurnLoop:
             if overruled:
                 await stream.cancel()
             raise
-        return label or "other", said
+        return label or "other", "".join(said)
 
     async def _script_for(
         self, n: int, queue: asyncio.Queue[Item | None]
