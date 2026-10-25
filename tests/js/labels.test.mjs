@@ -536,46 +536,112 @@ function leaderOf(label, subject) {
   return [start, nearest(start, label.box)];
 }
 
-function pierces(segment, box) {
-  const slack = 1e-6;
-  const [[ax, ay], [bx, by]] = segment;
-  if (ax === bx && ay === by) return false;
-  return sampled(segment).some(
-    ([px, py]) =>
-      px > box.x + slack &&
-      px < box.x + box.w - slack &&
-      py > box.y + slack &&
-      py < box.y + box.h - slack,
+function pointGap([x, y], box) {
+  return Math.hypot(
+    Math.max(0, box.x - x, x - (box.x + box.w)),
+    Math.max(0, box.y - y, y - (box.y + box.h)),
   );
 }
 
-test("no leader passes through a label's text, its own or another's", () => {
-  const point = { x: 895, y: 282, w: 20, h: 20 };
-  const tangent = { x: 860, y: 170, w: 91, h: 243 };
-  const subjects = { p0: point, t: tangent };
-  const board = { x: 64, y: 64, w: 976, h: 772 };
+// A point's distance to a box is convex along a segment, so a ternary search finds its least.
+function clearance([a, b], box) {
+  const at = (t) => pointGap([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], box);
+  let [low, high] = [0, 1];
+  for (let n = 0; n < 200; n += 1) {
+    const [p, q] = [low + (high - low) / 3, high - (high - low) / 3];
+    if (at(p) <= at(q)) high = q;
+    else low = p;
+  }
+  return at((low + high) / 2);
+}
+
+test("a leader keeps the label gap from its owner's caption", () => {
+  const line = { x: 400, y: 100, w: 600, h: 40 };
   const solver = createLabelSolver({ theme: THEME });
-  const labels = solver.solve(
-    [
-      item("p0", point, 199.02, 29.88, "right", board),
-      item("t", tangent, 90.12, 26.64, "above", board),
-      item("t", tangent, 215.13, 27, "above", board),
-    ],
-    [{ name: "p0", box: point }],
-    [
-      { name: "f", points: [[852, 423], [872, 376], [896, 317], [916, 262], [940, 194]] },
-      { name: "t", points: [[860, 413], [951, 170]] },
-    ],
+  const [caption, pushed] = solver.solve(
+    [item("ax", line, 300, 30, "below"), item("ax", line, 200, 30, "below")],
+    [{ name: "ax", box: line }],
+    [],
   );
-  const led = labels.filter((label) => label.leader);
-  assert.ok(led.length > 0);
-  for (const label of led) {
-    const segment = leaderOf(label, subjects[label.owner]);
-    for (const other of labels) {
-      const where = `${JSON.stringify(segment)} through ${JSON.stringify(other.box)}`;
-      assert.ok(!pierces(segment, other.box), where);
+  assert.equal(caption.moved, 0);
+  assert.equal(pushed.leader, true);
+  const leader = leaderOf(pushed, line);
+  const where = `${JSON.stringify(leader)} by ${JSON.stringify(caption.box)}`;
+  assert.ok(clearance(leader, caption.box) >= CLEAR, where);
+  for (const other of [caption.box, line]) {
+    assert.ok(!overlaps(pushed.box, other), JSON.stringify([pushed.box, other]));
+  }
+});
+
+test("a leader that grazes a caption's corner is not free", () => {
+  const point = { x: 400, y: 400, w: 20, h: 20 };
+  const bound = { x: 460, y: 464, w: 600, h: 300 };
+  const grazing = { x: 460, y: 464, w: 60, h: 20 };
+  const solver = createLabelSolver({ theme: THEME });
+  const [caption, label] = solver.solve(
+    [
+      item("q", { x: 342, y: 431, w: 20, h: 20 }, 60, 20, "right"),
+      item("p", point, 60, 20, "right", bound),
+    ],
+    [],
+    [],
+  );
+  assert.deepEqual(caption.box, { x: 370, y: 431, w: 60, h: 20 });
+  assert.deepEqual(leaderOf({ box: grazing }, point), [
+    [420, 420],
+    [460, 464],
+  ]);
+  assert.deepEqual([caption.box.x + caption.box.w, caption.box.y], [420 + 40 / 4, 420 + 44 / 4]);
+  assert.notDeepEqual(label.box, grazing);
+  assert.equal(label.leader, true);
+  assert.ok(clearance(leaderOf(label, point), caption.box) >= CLEAR, JSON.stringify(label.box));
+  assert.ok(inside(label.box, bound), JSON.stringify(label.box));
+});
+
+test("no earlier leader touches a later label", () => {
+  const anchor = { x: 100, y: 100, w: 20, h: 20 };
+  const subject = { x: 200, y: 84, w: 20, h: 20 };
+  const solver = createLabelSolver({ theme: THEME });
+  const [first, second] = solver.solve(
+    [
+      item("a", anchor, 60, 30, "right", { x: 300, y: 64, w: 400, h: 300 }),
+      item("b", subject, 40, 16, "below"),
+    ],
+    [],
+    [],
+  );
+  assert.equal(first.leader, true);
+  const leader = leaderOf(first, anchor);
+  assert.deepEqual(leader, [
+    [120, 110],
+    [304, 110],
+  ]);
+  assert.ok(clearance(leader, second.box) >= CLEAR, JSON.stringify(second.box));
+  assert.ok(!overlaps(second.box, first.box));
+});
+
+test("no leader comes within the label gap of another label", () => {
+  let led = 0;
+  for (const name of readdirSync(SCENES).filter((each) => each.endsWith(".json"))) {
+    const { scene } = JSON.parse(readFileSync(new URL(name, SCENES), "utf8"));
+    const { runtime } = mount();
+    load(runtime, scene, name);
+    for (let n = 0; n <= scene.steps.length; n += 1) {
+      const report = runtime.show(n).report;
+      const subjects = boxes(report);
+      for (const label of report.labels.filter((each) => each.leader)) {
+        const others = report.labels.filter((each) => each !== label);
+        if (others.some((other) => overlaps(label.box, other.box))) continue;
+        led += 1;
+        const leader = leaderOf(label, subjects[label.owner]);
+        for (const other of others) {
+          const where = `${name} step ${n}: ${label.owner} by ${other.owner}`;
+          assert.ok(clearance(leader, other.box) >= CLEAR - 2e-3, where);
+        }
+      }
     }
   }
+  assert.ok(led > 0);
 });
 
 test("with no free spot a label is clamped into its region and keeps the overlap", () => {

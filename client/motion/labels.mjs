@@ -256,7 +256,7 @@ function separation(a, b) {
   return Math.hypot(dx, dy);
 }
 
-export function crosses([a, b], box) {
+function clip([a, b], box) {
   const d = [b[0] - a[0], b[1] - a[1]];
   let [low, high] = [0, 1];
   const sides = [
@@ -266,14 +266,25 @@ export function crosses([a, b], box) {
     [d[1], box.y + box.h - a[1]],
   ];
   for (const [p, q] of sides) {
-    if (p === 0 && q < 0) return false;
+    if (p === 0 && q < 0) return null;
     if (p < 0) low = Math.max(low, q / p);
     if (p > 0) high = Math.min(high, q / p);
   }
-  if (low > high) return false;
+  return low > high ? null : [low, high];
+}
+
+function touches(segment, box) {
+  return clip(segment, box) !== null;
+}
+
+export function crosses(segment, box) {
+  const span = clip(segment, box);
+  if (span === null) return false;
+  const [a, b] = segment;
+  const d = [b[0] - a[0], b[1] - a[1]];
   // A chord through a convex box's interior has its midpoint inside, so a segment that only
   // grazes an edge or a corner is told apart from one that passes through.
-  const t = (low + high) / 2;
+  const t = (span[0] + span[1]) / 2;
   const [x, y] = [a[0] + t * d[0], a[1] + t * d[1]];
   return x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h;
 }
@@ -328,6 +339,15 @@ export function createLabelSolver({ theme }) {
   // gap holds up to rounding.
   const clear = (box, { box: other, keep }) =>
     keep === "text" ? spaced(box, other) : apart(box, other, gap - 1e-6);
+  const around = (box, by) => ({
+    x: box.x - by,
+    y: box.y - by,
+    w: box.w + 2 * by,
+    h: box.h + 2 * by,
+  });
+  // A leader keeps the label gap from every label but its own, edges and corners included. A spot
+  // sits exactly that gap off its subject, where leaders start, so the gap holds up to rounding.
+  const kept = (box) => around(box, gap - 1e-6);
 
   function solve(items, obstacles, lines) {
     count += 1;
@@ -360,15 +380,16 @@ export function createLabelSolver({ theme }) {
         return off > reach || (Math.hypot(box.x - start.x, box.y - start.y) > reach && off >= word);
       };
       const free = (box) => {
-        const grown = { x: box.x - gap, y: box.y - gap, w: box.w + 2 * gap, h: box.h + 2 * gap };
+        const grown = around(box, gap);
+        const near = kept(box);
         const own = led(box) ? leaderLine(item.anchor, box) : null;
         return (
           texts.every((other) => stacked(text(box), other)) &&
           blocks.every((other) => clear(box, other)) &&
           !segments.some(({ ends }) => crosses(ends, grown)) &&
-          !leaders.some((leader) => crosses(leader, box)) &&
+          !leaders.some((leader) => touches(leader, near)) &&
           (own === null ||
-            (!placed.some((label) => crosses(own, label.box)) &&
+            (!placed.some((label) => touches(own, kept(label.box))) &&
               !crossing.some((ends) => meets(own, ends))))
         );
       };
