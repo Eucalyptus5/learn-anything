@@ -85,6 +85,33 @@ def test_chrome_gets_the_marker(tmp_path: Path) -> None:
     assert "--remote-debugging-port=0" in args
 
 
+def test_chrome_is_muted_unless_sound_is_asked(tmp_path: Path) -> None:
+    profile, wav = tmp_path / "profile", tmp_path / "silent.wav"
+    muted = live_session._chrome_args("chrome", profile, wav)
+    loud = live_session._chrome_args("chrome", profile, wav, muted=False)
+    assert "--mute-audio" in muted
+    assert "--mute-audio" not in loud
+    assert [arg for arg in muted if arg != "--mute-audio"] == loud
+
+
+def test_the_parser_takes_a_port_and_sound() -> None:
+    parser = live_session.build_parser()
+    session = ["--subject", "s", "--starting", "t", "--out", "o"]
+    args = parser.parse_args([*session, "--port", "8082", "--sound"])
+    assert args.port == 8082
+    assert args.sound is True
+    defaults = parser.parse_args(session)
+    assert defaults.port is None
+    assert defaults.sound is False
+
+
+def test_the_tutor_gets_the_lessons_port() -> None:
+    base = {"PATH": "/bin", "SIGNALING_PORT": "8080"}
+    env = live_session._tutor_env(8082, base)
+    assert env == {"PATH": "/bin", "SIGNALING_PORT": "8082"}
+    assert base == {"PATH": "/bin", "SIGNALING_PORT": "8080"}
+
+
 LV1_R1 = [
     "2026-10-16 " + line
     for line in [
@@ -413,3 +440,8 @@ def test_the_snapshot_reads_the_layout() -> None:
     for name in names:
         assert name in live_session.SNAP, name
     assert re.search(r"Math\.min\([^)]*1600[^)]*900[^)]*\)", live_session.SNAP)
+
+
+def test_the_snapshot_reads_the_tutor_audio_element() -> None:
+    for name in ['getElementById("tutor")', "paused", "muted", "volume", "currentTime", "audio"]:
+        assert name in live_session.SNAP, name

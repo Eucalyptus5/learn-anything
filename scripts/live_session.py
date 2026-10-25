@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 import wave
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -92,7 +92,10 @@ SNAP = r"""
     band: band && box(band.x, band.y, band.width, band.height),
     title: title && box(title.x, title.y, title.width, title.height),
   };
-  return JSON.stringify({live, frames, layout, msgs: window.__live.splice(0)});
+  const tutor = document.getElementById("tutor");
+  const audio = tutor &&
+    {paused: tutor.paused, muted: tutor.muted, volume: tutor.volume, time: tutor.currentTime};
+  return JSON.stringify({live, frames, layout, audio, msgs: window.__live.splice(0)});
 })()
 """
 
@@ -336,6 +339,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--window", type=window_size, default=(1440, 900))
     parser.add_argument("--scale", type=float, default=1.0)
     parser.add_argument("--scheme", choices=("light", "dark"))
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--sound", action="store_true")
     return parser
 
 
@@ -375,7 +380,7 @@ def silent_wav(path: Path, seconds: float) -> None:
         wav.writeframes(bytes(2 * frames))
 
 
-def _chrome_args(chrome: str, profile: Path, wav: Path) -> list[str]:
+def _chrome_args(chrome: str, profile: Path, wav: Path, *, muted: bool = True) -> list[str]:
     return [
         chrome,
         "--headless=new",
@@ -388,9 +393,14 @@ def _chrome_args(chrome: str, profile: Path, wav: Path) -> list[str]:
         "--autoplay-policy=no-user-gesture-required",
         "--no-first-run",
         "--no-default-browser-check",
+        *(["--mute-audio"] if muted else []),
         MARKER,
         "about:blank",
     ]
+
+
+def _tutor_env(port: int, base: Mapping[str, str]) -> dict[str, str]:
+    return {**base, "SIGNALING_PORT": str(port)}
 
 
 def append(path: Path, record: dict[str, Any]) -> None:
@@ -548,8 +558,9 @@ async def main() -> int:
     except ValidationError:
         print("refused: the settings in .env do not validate", file=sys.stderr)
         return 2
-    if listening(cfg.signaling_port):
-        print(f"refused: port {cfg.signaling_port} is already listening", file=sys.stderr)
+    lesson_port = cfg.signaling_port if args.port is None else args.port
+    if listening(lesson_port):
+        print(f"refused: port {lesson_port} is already listening", file=sys.stderr)
         return 2
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
     out: Path = args.out
@@ -563,6 +574,7 @@ async def main() -> int:
             "run",
             "tutor",
             cwd=ROOT,
+            env=_tutor_env(lesson_port, os.environ),
             stdin=asyncio.subprocess.DEVNULL,
             stdout=sink,
             stderr=asyncio.subprocess.STDOUT,
@@ -574,9 +586,11 @@ async def main() -> int:
         if not await ready(log, tutor):
             print(f"tutor not ready in {READY_S:g} s, see {log}", file=sys.stderr)
             return 1
+        chrome_args = _chrome_args(cfg.look_chrome, profile, wav, muted=not args.sound)
+        (out / "chrome.json").write_text(json.dumps(chrome_args) + "\n")
         with (out / "chrome.stderr").open("wb") as sink:
             chrome = await asyncio.create_subprocess_exec(
-                *_chrome_args(cfg.look_chrome, profile, wav),
+                *chrome_args,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=sink,
@@ -594,7 +608,7 @@ async def main() -> int:
                 cdp = Cdp(ws, out)
                 pump = asyncio.create_task(cdp.pump())
                 try:
-                    return await drive(args, cdp, f"http://127.0.0.1:{cfg.signaling_port}/")
+                    return await drive(args, cdp, f"http://127.0.0.1:{lesson_port}/")
                 finally:
                     pump.cancel()
                     await asyncio.gather(pump, return_exceptions=True)
