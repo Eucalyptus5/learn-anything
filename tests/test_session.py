@@ -34,6 +34,7 @@ from tutor.input_path import (
     PartialTranscript,
     SpeechStarted,
 )
+from tutor.ladder import WEAK
 from tutor.lead_in import lead_in_sentence, lead_in_stages
 from tutor.lesson import (
     GO_ON_TEXT,
@@ -72,11 +73,12 @@ from tutor.opening import (
     WAIT_LINES,
     greeting,
 )
-from tutor.planner import ROUTE_TOOL, SCENE_TOOL, route_fault
+from tutor.planner import ROUTE_TOOL, SCENE_PROMPT, SCENE_TOOL, route_fault
 from tutor.probe import Ask
 from tutor.prompt import SEARCH_CODE_TOOL, Message, TurnPrompt
 from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.reply import (
+    DIRECTIONS,
     LIVE_PROMPT,
     PREDICT_LINE,
     RUNG_TEXT,
@@ -12642,8 +12644,10 @@ async def unpumped(wait: float) -> None:
     await asyncio.Event().wait()
 
 
-def retrieval_route(scene: Scene = CHECK_SCENE) -> list[TurnChunk]:
-    entries = [entry.model_dump() for entry in RETRIEVAL_ROUTE]
+def retrieval_route(
+    scene: Scene = CHECK_SCENE, route: list[RouteEntry] = RETRIEVAL_ROUTE
+) -> list[TurnChunk]:
+    entries = [entry.model_dump() for entry in route]
     return tool_reply(ROUTE_TOOL, {"profile": PROFILE, "route": entries, "scene": drafted(scene)})
 
 
@@ -12657,6 +12661,12 @@ async def retrieving(
     spent: Collection[str] = ("clip", "trust"),
     clip: Scene = CHECK_SCENE,
     trust: Scene = TRUST_SCENE,
+    route: list[RouteEntry] = RETRIEVAL_ROUTE,
+    following: Sequence[Scene] = (BRIEF_PPO,),
+    scripted: Sequence[Scene] = (BRIEF_PPO,),
+    scene_gates: Sequence[asyncio.Event | None] = (),
+    heard: Callable[[str], list[InputEvent]] = told,
+    trust_reply: list[TurnChunk] | None = None,
     **update: object,
 ) -> tuple[Probing, SetClock]:
     clock = SetClock()
@@ -12665,13 +12675,14 @@ async def retrieving(
         state_dir,
         told(SECOND_ANSWER),
         told(SURE_WORDS),
-        *(each if isinstance(each, list) else told(each[0]) for each in answers),
+        *(each if isinstance(each, list) else heard(each[0]) for each in answers),
         scores=[*SCORES, GUESSED, *scores],
         score_gates=[*[None] * (len(SCORES) + 1), *score_gates],
-        routes=[retrieval_route(clip)] * 2,
+        routes=[retrieval_route(clip, route)] * 2,
         route_gates=[None, asyncio.Event()],
-        scenes=[scene_reply(trust), scene_reply(BRIEF_PPO)],
-        scripts=[scene_script(clip), scene_script(trust), scene_script(BRIEF_PPO)],
+        scenes=[trust_reply or scene_reply(trust), *(scene_reply(scene) for scene in following)],
+        scene_gates=scene_gates,
+        scripts=[scene_script(clip), scene_script(trust), *map(scene_script, scripted)],
         replies=[
             WRONG_PREDICTION,
             SURE_DELTAS,
@@ -13100,17 +13111,19 @@ async def catching_up(
     probed: Sequence[list[TurnChunk]] = CLIP_WRONG,
     scores: Sequence[list[TurnChunk]] = (),
     clip: Scene = SCENE_ONE,
+    scripted: Sequence[Scene] = (),
+    heard: Callable[[str], list[InputEvent]] = told,
     **update: object,
 ) -> Probing:
     p = await committing(
         lead,
         state_dir,
         told(SECOND_ANSWER),
-        *(each if isinstance(each, list) else told(each[0]) for each in answers),
+        *(each if isinstance(each, list) else heard(each[0]) for each in answers),
         scores=[*probed, *[COVERED] * 3, COVERED, *scores],
         routes=[route_reply(scene=clip)] * 2,
         route_gates=[None, asyncio.Event()],
-        scripts=[scene_script(clip)],
+        scripts=[scene_script(clip), *map(scene_script, scripted)],
         replies=[
             PREDICTION_DELTAS,
             *(voiced(each[1]) for each in answers if isinstance(each, tuple)),
@@ -13660,7 +13673,7 @@ async def test_one_catch_up_per_idea(lead: MakeLead, tmp_path: Path) -> None:
             *[COVERED] * 3,
             *[misconceived_return] * 3,
             *[GUESSED] * 3,
-            *[COVERED_BOTH] * 3,
+            COVERED_BOTH,
             *TRUST_SOLID,
         ],
     )
@@ -13756,3 +13769,497 @@ async def test_an_unscripted_hold_true_catch_up_plays_from_its_steps(
     assert played == ["catch_up.played idea=trust built=False scripted=False why=hold_back"]
     assert scene_cue(3, "trust-catch-up") in [cue["tag"] for cue in sent(s.log, "lesson.cue")]
     assert s.speaker.utterances[-1] == [*NUDGE, ask_text("ppo", 1)]
+
+
+DROP_ROUTE = [
+    *(RouteEntry(idea=idea, depth="skip") for idea in ("policy", "advantage", "baseline")),
+    RouteEntry(idea="clip", depth="full"),
+    RouteEntry(idea="trust", depth="brief"),
+    RouteEntry(idea="ppo", depth="full"),
+    *(RouteEntry(idea=idea, depth="skip") for idea in ("returns", "ratio")),
+]
+NOT_YET = ("no idea", "not_yet")
+
+WRONG = ("it shrinks", "answered_wrong")
+RIGHT = ("it grows", "answered_right")
+RATIO_CHECK = lead_scene("ratio", {1: "predict", 2: "check", 3: "explain_back"}, 3)
+PPO_CHECK = lead_scene("ppo", {1: "predict", 2: "check", 3: "explain_back"}, 3)
+RATIO_FIRST = [
+    *DROP_ROUTE[:3],
+    RouteEntry(idea="ratio", depth="full"),
+    *(entry for entry in DROP_ROUTE[3:] if entry.idea != "ratio"),
+]
+
+
+def scene_inputs(s: Lead) -> list[list[str]]:
+    return [prompt.user_text.splitlines() for prompt in s.reasoning.side_prompts[SCENE_TOOL]]
+
+
+def scene_tags(s: Lead) -> list[dict[str, object]]:
+    return [cue["tag"] for cue in sent(s.log, "lesson.cue") if cue["tag"]["kind"] == "scene"]
+
+
+def plan_ids(s: Lead) -> list[str]:
+    return [scene.id for scene in s.loop._lesson.plan.scenes]
+
+
+async def weakened(
+    lead: MakeLead, state_dir: Path, *later: tuple[str, str], **update: object
+) -> tuple[Probing, asyncio.Event, str | None]:
+    trust = asyncio.Event()
+    p, _ = await retrieving(
+        lead,
+        state_dir,
+        WRONG,
+        NOT_YET,
+        *later,
+        scores=[*[MISSING] * 6, *[COVERED] * 3],
+        scene_gates=[trust],
+        **update,
+    )
+    s = p.s
+    await answer(p, 0)
+    await s.lines.until("answer.scored idea=clip kind=check")
+    before = s.loop._lesson.mode
+    await answer(p, 1)
+    return p, trust, before
+
+
+async def test_two_weak_answers_make_the_next_call_worked(lead: MakeLead, tmp_path: Path) -> None:
+    scored = asyncio.Event()
+    p, trust, before = await weakened(lead, tmp_path, RIGHT, score_gates=[None] * 3 + [scored] * 3)
+    s = p.s
+    labelled = (s.loop._lesson.mode, len(s.lines.starting("answer.scored idea=clip kind=check")))
+    trust.set()
+    await asyncio.wait_for(s.reasoning.sided(SCENE_TOOL, 2), HANG_GUARD_S)
+    await answer(p, 2)
+    voices = [prompt.user_text.splitlines() for prompt in s.voice()[-2:]]
+    scored.set()
+    await s.lines.until("answer.scored idea=clip kind=check", 3)
+    await p.close()
+
+    started, held = scene_inputs(s)
+    assert before == "open"
+    assert labelled == ("worked", 1)
+    assert s.loop._lesson.mode == "worked"
+    assert s.lines.starting("table.mode") == ["table.mode from=open to=worked"]
+    assert "Mode: open" in voices[0]
+    assert "Mode: worked" in voices[1]
+    assert "Mode: open" in started
+    assert "Mode: worked" in held
+
+
+async def test_a_returned_mode_is_adopted(lead: MakeLead, tmp_path: Path) -> None:
+    returned = tool_reply(SCENE_TOOL, {"scene": drafted(TRUST_SCENE), "mode": "open"})
+    p, trust, _ = await weakened(lead, tmp_path, trust_reply=returned)
+    s = p.s
+    await s.lines.until("answer.scored idea=clip kind=check", 2)
+    worked = s.loop._lesson.mode
+    trust.set()
+    await asyncio.wait_for(s.reasoning.sided(SCENE_TOOL, 2), HANG_GUARD_S)
+    await p.close()
+
+    assert worked == "worked"
+    assert s.loop._lesson.mode == "open"
+    assert "Mode: open" in scene_inputs(s)[1]
+    assert s.lines.starting("table.mode") == ["table.mode from=open to=worked"]
+
+
+async def fast_solid(
+    lead: MakeLead, state_dir: Path, *later: tuple[str, str], **update: object
+) -> tuple[Probing, asyncio.Event, list[Mode | None]]:
+    third = asyncio.Event()
+    p = await catching_up(
+        lead,
+        state_dir,
+        RETURNED,
+        RIGHT,
+        ("it grows by one", "answered_right"),
+        *later,
+        scores=[*[COVERED] * 9, GUESSED],
+        score_gates=[*[None] * 22, third, third, third],
+        clip=CHECK_SCENE,
+        scripted=(BASELINE_SCENE,),
+        heard=quick,
+        **update,
+    )
+    s = p.s
+    s.loop._lesson.used.add("clip")
+    s.loop._lesson.mode = "worked"
+    await s.lines.until("turn.spoken turn_id=turn-9")
+    modes = []
+    await turn_after(s.source, p.gates[7], "turn-10")
+    await s.lines.until("answer.scored idea=ratio kind=return")
+    modes.append(s.loop._lesson.mode)
+    await turn_after(s.source, p.gates[8], "turn-11")
+    await s.lines.until("answer.scored idea=clip kind=check")
+    modes.append(s.loop._lesson.mode)
+    await pull_past(s.source, p.gates[9])
+    await s.lines.until("answer.labelled key=clip:5")
+    modes.append(s.loop._lesson.mode)
+    return p, third, modes
+
+
+async def test_three_fast_solid_answers_make_it_open(lead: MakeLead, tmp_path: Path) -> None:
+    p, third, modes = await fast_solid(
+        lead,
+        tmp_path,
+        NOT_YET,
+        scenes=[scene_reply(BASELINE_SCENE), scene_reply(TRUST_SCENE), scene_reply(PPO_SCENE)],
+    )
+    s = p.s
+    third.set()
+    await s.lines.until("answer.scored idea=clip kind=explain_back")
+    landed = s.loop._lesson.mode
+    await asyncio.wait_for(asyncio.wait([turn_task("turn-12")]), HANG_GUARD_S)
+    await turn_after(s.source, p.gates[10], "turn-13")
+    await p.close()
+
+    assert s.lines.starting("answer.labelled key=clip:5")[0].endswith(" fast=True")
+    assert modes == ["worked"] * 3
+    assert landed == "open"
+    assert s.lines.starting("table.mode") == ["table.mode from=worked to=open"]
+    assert "Mode: open" in s.voice()[-1].user_text.splitlines()
+
+
+async def test_the_scene_prompt_reads_the_pace_line(lead: MakeLead, tmp_path: Path) -> None:
+    baseline = asyncio.Event()
+    p, third, _ = await fast_solid(
+        lead,
+        tmp_path,
+        scenes=[scene_reply(BASELINE_SCENE), scene_reply(TRUST_SCENE)],
+        scene_gates=[baseline],
+    )
+    s = p.s
+    third.set()
+    await s.lines.until("answer.scored idea=clip kind=explain_back")
+    baseline.set()
+    await asyncio.wait_for(s.reasoning.sided(SCENE_TOOL, 2), HANG_GUARD_S)
+    await asyncio.wait_for(asyncio.wait([turn_task("turn-12")]), HANG_GUARD_S)
+    await p.close()
+
+    assert "solid and fast" in SCENE_PROMPT
+    assert "brief or skip" in SCENE_PROMPT
+    held = scene_inputs(s)[1]
+    assert "Last answers, oldest first: solid fast, solid fast, solid fast" in held
+    assert "Mode: open" in held
+
+
+async def dropping(
+    lead: MakeLead, state_dir: Path, *answers: tuple[str, str], **update: object
+) -> tuple[Probing, SetClock]:
+    update = {"following": (PPO_SCENE, LONG_RATIO), **update}
+    return await retrieving(
+        lead,
+        state_dir,
+        *answers,
+        route=DROP_ROUTE,
+        scripted=(LONG_RATIO, PPO_SCENE),
+        **update,
+    )
+
+
+def ratio_opened(s: Lead) -> bool:
+    return s.speaker.utterances[-1][-2:] == [
+        teach_text("clip", 5),
+        ask_text("ratio", 1),
+    ] and plan_ids(s)[:3] == ["clip", "ratio", "trust"]
+
+
+async def not_yet_thrice(p: Probing, first: int = 0) -> None:
+    for k in range(first, first + 3):
+        await answer(p, k)
+
+
+DROPPED = "table.drop_back idea=clip need=ratio action=full"
+CLIP_DROP_SCORES = [*[MISSING] * 7, *[COVERED] * 3]
+
+
+async def test_three_not_yet_drop_back_to_a_skipped_need(lead: MakeLead, tmp_path: Path) -> None:
+    p, _ = await dropping(
+        lead, tmp_path / "written", NOT_YET, NOT_YET, NOT_YET, RIGHT, scores=CLIP_DROP_SCORES
+    )
+    s = p.s
+    await s.lines.until("later.result idea=ppo")
+    await asyncio.wait_for(asyncio.wait([s.loop._later]), HANG_GUARD_S)
+    await not_yet_thrice(p)
+    await s.lines.until("later.result idea=ratio")
+    route, stored, ids = list(s.loop._lesson.route), s.loop._drop_back, plan_ids(s)
+    await answer(p, 3)
+    await p.close()
+
+    assert s.lines.starting("table.drop_back") == [DROPPED]
+    assert route == RATIO_FIRST
+    assert ids == ["clip", "trust", "ppo"]
+    assert stored is not None and stored[0] == "ratio" and stored[1].id == "ratio"
+    assert "Mode: worked" in scene_inputs(s)[2]
+    assert s.lines.starting("later.started") == [
+        "later.started idea=trust",
+        "later.started idea=ppo",
+        "later.started idea=ratio",
+    ]
+    assert ratio_opened(s)
+    assert "ratio" not in s.loop._lesson.used
+    assert s.loop._drop_back is None
+
+    trust = asyncio.Event()
+    p, _ = await dropping(
+        lead,
+        tmp_path / "writing",
+        NOT_YET,
+        NOT_YET,
+        NOT_YET,
+        RIGHT,
+        scores=CLIP_DROP_SCORES,
+        scene_gates=[trust],
+        trust_reply=scene_reply(TRUST_SCENE, DROP_ROUTE),
+        following=(LONG_RATIO, PPO_SCENE),
+    )
+    s = p.s
+    await not_yet_thrice(p)
+    fired = s.lines.starting("table.drop_back")
+    trust.set()
+    await s.lines.until("later.result idea=ratio")
+    route = list(s.loop._lesson.route)
+    await answer(p, 3)
+    await p.close()
+
+    assert fired == [DROPPED]
+    assert route == RATIO_FIRST
+    assert s.lines.starting("later.started")[:2] == [
+        "later.started idea=trust",
+        "later.started idea=ratio",
+    ]
+    assert ratio_opened(s)
+
+    ratio = asyncio.Event()
+    p, _ = await dropping(
+        lead,
+        tmp_path / "late",
+        NOT_YET,
+        NOT_YET,
+        NOT_YET,
+        RIGHT,
+        NOT_YET,
+        ("it reweights each sample", "answered_right"),
+        scores=[*CLIP_DROP_SCORES, COVERED, *[COVERED] * 3],
+        scene_gates=[None, None, ratio],
+    )
+    s = p.s
+    await s.lines.until("later.result idea=ppo")
+    await not_yet_thrice(p)
+    await pull_past(s.source, p.gates[11])
+    turn = turn_task("turn-14")
+    await s.page.state_where(lambda payload: payload["wait"] == "picture")
+    waiting, tags = turn.done(), scene_tags(s)
+    ratio.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    placed = plan_ids(s)
+    await answer(p, 4)
+    await answer(p, 5)
+    await p.close()
+
+    assert not waiting
+    assert not [tag for tag in tags if tag["scene_id"] != "clip"]
+    assert placed == ["clip", "ratio", "trust", "ppo"]
+    assert [tag["scene_id"] for tag in scene_tags(s)] == ["clip", "ratio"]
+    assert s.speaker.utterances[-1][-1] == ask_text("trust", 1)
+    assert [ask_text("trust", 1) in utterance for utterance in s.speaker.utterances].count(
+        True
+    ) == 1
+
+
+async def test_six_not_yet_in_one_scene_place_one_drop_back(lead: MakeLead, tmp_path: Path) -> None:
+    p, _ = await dropping(lead, tmp_path, *[NOT_YET] * 6, scores=[MISSING] * 14)
+    s = p.s
+    await not_yet_thrice(p)
+    await s.lines.until("later.result idea=ratio")
+    await not_yet_thrice(p, 3)
+    await p.close()
+
+    assert s.lines.starting("table.drop_back") == [
+        DROPPED,
+        "table.drop_back idea=clip need=ratio action=none",
+    ]
+    assert s.lines.starting("later.started idea=ratio") == ["later.started idea=ratio"]
+    assert s.speaker.utterances[-1][-1] == ask_text("ratio", 1)
+    assert plan_ids(s) == ["clip", "ratio", "trust", "ppo"]
+
+
+async def test_a_held_need_drops_back_to_nothing(lead: MakeLead, tmp_path: Path) -> None:
+    p = await catching_up(
+        lead,
+        tmp_path,
+        RETURNED,
+        NOT_YET,
+        NOT_YET,
+        NOT_YET,
+        RIGHT,
+        scores=[*[COVERED] * 3, *[MISSING] * 7, *[COVERED] * 3],
+        clip=CHECK_SCENE,
+        scripted=(BASELINE_SCENE,),
+        scenes=[scene_reply(BASELINE_SCENE), scene_reply(TRUST_SCENE), scene_reply(PPO_SCENE)],
+    )
+    s = p.s
+    s.loop._lesson.used.add("clip")
+    await s.lines.until("turn.spoken turn_id=turn-9")
+    for k in range(5):
+        await turn_after(s.source, p.gates[7 + k], f"turn-{10 + k}")
+    await p.close()
+
+    assert s.loop._report.held == ["ratio"]
+    assert s.loop._record.ideas["ratio"].taught_scene == 0
+    assert s.lines.starting("table.drop_back") == [
+        "table.drop_back idea=clip need=ratio action=none"
+    ]
+    assert s.loop._lesson.mode == "worked"
+    assert s.loop._drop_back is None
+    assert s.lines.starting("later.started idea=ratio") == []
+    assert s.speaker.utterances[-1][-2:] == [teach_text("clip", 5), ask_text("baseline", 1)]
+
+
+async def test_three_not_yet_drop_back_to_a_taught_need(lead: MakeLead, tmp_path: Path) -> None:
+    clip_partly = ("it grows a little", "answered_right")
+    p, _ = await retrieving(
+        lead,
+        tmp_path,
+        clip_partly,
+        clip_partly,
+        *TRUST_ANSWERS,
+        NOT_YET,
+        NOT_YET,
+        NOT_YET,
+        NOT_YET,
+        RIGHT,
+        scores=[*[PARTIAL] * 6, COVERED, *[COVERED] * 6, COVERED, *[MISSING] * 7, *[COVERED] * 3],
+        following=(PPO_CHECK,),
+        scripted=(PPO_CHECK,),
+    )
+    s = p.s
+    for k in range(5):
+        await answer(p, k)
+    await s.lines.until("answer.scored idea=trust kind=explain_back")
+    clip = s.loop._record.ideas["clip"]
+    taught = (clip.status, clip.taught_scene)
+    s.loop._lesson.used.discard("clip")
+    for k in range(5, 9):
+        await answer(p, k)
+    due = list(s.loop._catch_ups_due)
+    await scripted_scene(s, "clip-catch-up")
+    await answer(p, 9)
+    await p.close()
+
+    assert taught == ("partial", 1)
+    assert s.lines.starting("table.drop_back") == [
+        "table.drop_back idea=ppo need=clip action=catch_up"
+    ]
+    assert due == [Due("clip", False, "drop_back")]
+    assert s.lines.starting("catch_up.fired")[0] == (
+        "catch_up.fired idea=clip why=drop_back hold=False"
+    )
+    (played,) = s.lines.starting("catch_up.played")
+    assert played.startswith("catch_up.played idea=clip ")
+    assert s.loop._drop_back is None
+
+
+def directions(prompt: TurnPrompt) -> dict[str, str]:
+    lines = prompt.user_text.splitlines()
+    return {
+        label: line.removeprefix(opening)
+        for label, opening in DIRECTIONS
+        for line in lines
+        if line.startswith(opening)
+    }
+
+
+async def refuted(
+    lead: MakeLead, state_dir: Path, spent: Collection[str]
+) -> tuple[Lead, dict[str, str], str]:
+    p, _ = await retrieving(
+        lead,
+        state_dir,
+        *WRONG_TWICE,
+        scores=[*[MISCONCEIVED] * 3, *[MISSING] * 3],
+        spent=spent,
+    )
+    s = p.s
+    await answer(p, 0)
+    await s.lines.until("answer.scored idea=clip kind=check")
+    await answer(p, 1)
+    lines = directions(s.voice()[-1])
+    await s.lines.until("answer.scored idea=clip kind=check", 2)
+    kind = s.loop._asks[CHECK_ASK].kind
+    await p.close()
+    return s, lines, kind
+
+
+async def test_a_refuted_reask_reveals_when_its_catch_up_is_spent(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    used, revealed, kind = await refuted(lead, tmp_path / "used", ("clip", "trust"))
+
+    assert revealed == {label: RUNG_TEXT["reveal"] for label in WEAK}
+    assert used.lines.starting("ladder.rung key=clip:3") == [
+        "ladder.rung key=clip:3 rung=hint attempts=1",
+        "ladder.rung key=clip:3 rung=reveal attempts=2",
+    ]
+    assert kind == "after_reveal"
+    assert used.lines.starting("catch_up.fired") == []
+    assert used.loop._catch_ups_due == []
+
+    unused, prompted, kind = await refuted(lead, tmp_path / "unused", ())
+
+    assert prompted["answered_wrong"] == RUNG_TEXT["prompt"]
+    assert unused.lines.starting("ladder.rung key=clip:3")[-1] == (
+        "ladder.rung key=clip:3 rung=prompt attempts=2"
+    )
+    assert kind == "check"
+    assert unused.loop._catch_ups_due == [Due("clip", False, "misconception")]
+
+
+async def test_a_partial_non_threshold_idea_is_repaired_and_retested(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        NOT_YET,
+        ("it scales the step", "answered_partly"),
+        ("it reweights each sample", "answered_right"),
+        ("it reweights each sample by the ratio", "answered_right"),
+        NOT_YET,
+        RIGHT,
+        scores=[*CHECKED, COVERED, *[PARTIAL] * 9, COVERED, *[COVERED] * 3],
+        route=LEAD_ROUTE,
+        trust=RATIO_CHECK,
+        following=(BASELINE_SCENE,),
+        scripted=(BASELINE_SCENE,),
+    )
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    pumped = list(s.speaker.utterances[-1])
+    await s.lines.until("answer.scored idea=ratio kind=check")
+    queued_at = list(s.lines.starting("catch_up.queued idea=ratio"))
+    await answer(p, 4)
+    went_on = list(s.speaker.utterances[-1])
+    await answer(p, 5)
+    await answer(p, 6)
+    clock.now = 400.0
+    await answer(p, 7)
+    await p.close()
+
+    assert s.lines.starting("ladder.rung key=ratio:2") == [
+        "ladder.rung key=ratio:2 rung=pump attempts=1"
+    ]
+    assert pumped == NUDGE
+    assert went_on == [*NUDGE, teach_text("ratio", 2), ask_text("ratio", 3), THINK_LINE]
+    assert queued_at == ["catch_up.queued idea=ratio"]
+    assert not VIEW.idea("ratio").threshold
+    assert s.loop._record.ideas["ratio"].status == "partial"
+    assert picked(s) == [
+        "retrieval.picked ended=1 idea=none kind=none",
+        "retrieval.picked ended=2 idea=none kind=none",
+        "retrieval.picked ended=3 idea=ratio kind=recall",
+    ]

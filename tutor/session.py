@@ -12,7 +12,7 @@ from typing import Any, Literal, NamedTuple, Self
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
-from tutor.adapt import Due, fired, hold_back, threshold_weak
+from tutor.adapt import Due, drop_back, fired, hold_back, not_yet_streak, table_mode, threshold_weak
 from tutor.chunker import Scrubber, clause_chunks, split_clauses, spoken_text
 from tutor.endpointer import LONG_WINDOW_MS, SILENCE_WINDOW_MS
 from tutor.input_path import EndOfTurn, InputPath, PartialTranscript, SpeechStarted
@@ -37,6 +37,7 @@ from tutor.lesson import (
     Cursor,
     LessonPlan,
     LessonState,
+    Mode,
     RouteEntry,
     Scene,
     ScriptChunk,
@@ -81,7 +82,7 @@ from tutor.prompt import (
     TurnPrompt,
 )
 from tutor.reasoning import ReasoningClient, ToolFailure, TurnChunk
-from tutor.record import Answered, LearnerRecord
+from tutor.record import Answered, LearnerRecord, seen
 from tutor.reply import (
     BRIDGED,
     LIVE_PROMPT,
@@ -114,6 +115,7 @@ from tutor.subject_map import (
     main_chain,
     map_prompt_text,
     map_view,
+    prerequisites,
     write_map_core,
     write_map_rest,
 )
@@ -446,6 +448,7 @@ class TurnLoop:
         self._caught: set[str] = set()
         self._returned: dict[str, AskState] = {}
         self._retests: dict[str, bool] = {}
+        self._drop_back: tuple[str, Scene | None] | None = None
         transport.on_json(self._on_json)
 
     def _on_json(self, payload: dict[str, object]) -> None:
@@ -886,17 +889,26 @@ class TurnLoop:
         for idea in self._early_fronts:
             self._retrieval.front(idea)
         self._adopt(LessonPlan(profile=commit.profile, scenes=[commit.scene]))
+        self._start_later()
+        self._go()
+
+    def _start_later(self) -> None:
         self._later = asyncio.create_task(self._write_later(), name="lesson-later")
         self._later.add_done_callback(self._later_done)
-        self._go()
 
     def _later_done(self, task: asyncio.Task[None]) -> None:
         if not task.cancelled() and task.exception() is not None:
             logger.error("later.task_failed error=%s", type(task.exception()).__name__)
         self._release_script_waits()
 
+    def _later_idea(self) -> str | None:
+        if self._drop_back is None:
+            return self._lesson.next_idea()
+        need, scene = self._drop_back
+        return need if scene is None else None
+
     async def _write_later(self) -> None:
-        while (idea := self._lesson.next_idea()) is not None:
+        while (idea := self._later_idea()) is not None:
             logger.info("later.started idea=%s", idea)
             began = self._clock()
             event = f"later.attempt_failed idea={idea}"
@@ -923,9 +935,14 @@ class TurnLoop:
             )
             if update.route is not None:
                 self._lesson.route = self._held_skipped(update.route)
+                if self._drop_back is not None:
+                    self._lesson.route = self._moved(self._lesson.route, self._drop_back[0])
             if update.mode is not None:
                 self._lesson.mode = update.mode
-            self._lesson.append(update.scene)
+            if self._drop_back == (idea, None):
+                self._drop_back = (idea, update.scene)
+            else:
+                self._lesson.append(update.scene)
             self._publish()
             self._wake()
             self._release_script_waits()
@@ -1429,6 +1446,9 @@ class TurnLoop:
             if kind not in ("predict", "sure"):
                 entry = Answered(list(state.ideas), kind, label in ("not_yet", "tell_me"), fast)
                 self._record.answers.append(entry)
+                self._set_mode(table_mode(self._record.answers, self._lesson.mode))
+                if self._lesson.route is not None and not_yet_streak(self._record.answers):
+                    self._drop(entry.ideas[0])
         if turn.rung is not None:
             logger.info(
                 "ladder.rung key=%s rung=%s attempts=%d",
@@ -1441,6 +1461,52 @@ class TurnLoop:
         if turn.scored and self._core is not None:
             self._score_answer(state, kind, entry, text if kind == "sure" else None)
         return turn
+
+    def _set_mode(self, mode: Mode | None) -> None:
+        if mode == self._lesson.mode:
+            return
+        logger.info("table.mode from=%s to=%s", self._lesson.mode, mode)
+        self._lesson.mode = mode
+
+    def _drop(self, idea: str) -> None:
+        self._set_mode("worked")
+        record = self._record.ideas
+        need = next(
+            (
+                n
+                for n in self._view.idea(idea).needs
+                if n not in record or record[n].status != "secure"
+            ),
+            None,
+        )
+        found = None
+        if self._drop_back is None:
+            found = drop_back(self._view, self._record, self._lesson.route, idea)
+        action = "none" if found is None else found[1]
+        if action == "catch_up" and need in self._lesson.used:
+            action = "none"
+        if action == "catch_up":
+            self._fire(Due(need, False, "drop_back"))
+        logger.info("table.drop_back idea=%s need=%s action=%s", idea, need, action)
+        if action != "full":
+            return
+        self._lesson.route = self._moved(self._lesson.route, need)
+        self._drop_back = (need, None)
+        self._publish()
+        if self._later.done() and not self._closing:
+            self._start_later()
+
+    def _moved(self, route: list[RouteEntry], need: str) -> list[RouteEntry]:
+        rest = [entry for entry in route if entry.idea != need]
+        at = next(
+            (
+                k
+                for k, entry in enumerate(rest)
+                if entry.depth != "skip" and need in prerequisites(self._view, entry.idea)
+            ),
+            len(rest),
+        )
+        return [*rest[:at], RouteEntry(idea=need, depth="full"), *rest[at:]]
 
     def _score_answer(
         self, state: AskState, kind: PendingKind, entry: Answered | None, confidence: str | None
@@ -1457,6 +1523,10 @@ class TurnLoop:
                 )
             if entry is not None:
                 entry.status = scored.status
+                self._set_mode(table_mode(self._record.answers, self._lesson.mode))
+            misconceived = seen(scored, [result.misconception for result in scored.results])
+            if misconceived and not state.resolved and state.ideas[0] in self._lesson.used:
+                state.ladder.reveal_next()
             if self._committed and scored.status in ("partial", "wrong"):
                 for idea in state.ideas:
                     self._catch_up(idea)
@@ -2060,6 +2130,9 @@ class TurnLoop:
             self._opened[self._ended] = following
             for due in hold_back(self._view, self._record, following, self._lesson.used):
                 self._fire(due)
+        if n >= 1 and self._drop_back is not None:
+            await self._place(queue)
+            return False
         if n >= 1:
             await self._insert_due(queue)
             return False
@@ -2079,6 +2152,32 @@ class TurnLoop:
             await self._play_held(idea, 0, queue)
             return True
         return False
+
+    async def _place(self, queue: asyncio.Queue[Item | None]) -> None:
+        silence: Silence | None = None
+        shown = False
+        try:
+            while self._drop_back[1] is None:
+                if silence is None:
+                    silence = Silence(asyncio.Event())
+                    await queue.put(silence)
+                    continue
+                if silence.fell.is_set() and not shown:
+                    shown = True
+                    self._holds += 1
+                    self._publish()
+                await self._script_waits.wait()
+        finally:
+            if shown:
+                self._holds -= 1
+                self._publish()
+        need, scene = self._drop_back
+        self._drop_back = None
+        self._lesson.insert(need, scene, used=False)
+        self._publish()
+        self._wake()
+        if self._later.done() and not self._closing:
+            self._start_later()
 
     async def _insert_due(self, queue: asyncio.Queue[Item | None]) -> None:
         for due in self._catch_ups_due:
