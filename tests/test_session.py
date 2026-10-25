@@ -507,11 +507,16 @@ class TrippingRegistry(FakeRegistry):
 
 class FakeSpeaker:
     def __init__(
-        self, log: list[tuple[str, object]], gate: asyncio.Event | None = None, hold_at: int = 2
+        self,
+        log: list[tuple[str, object]],
+        gate: asyncio.Event | None = None,
+        hold_at: int = 2,
+        timings: Sequence[tuple[int, int]] = (),
     ) -> None:
         self._log = log
         self._gate = gate
         self._hold_at = hold_at
+        self._timings = timings
         self.utterances: list[list[str]] = []
         self.chunks: list[Chunk] = []
         self.openers: list[str] = []
@@ -530,8 +535,10 @@ class FakeSpeaker:
             async for chunk in chunks:
                 spoken.append(chunk.text)
                 self._log.append(("speak", chunk.text))
+                index = len(self.chunks)
                 self.chunks.append(chunk)
-                await on_play(chunk, 0, 0)
+                lead_ms, audio_ms = self._timings[index] if index < len(self._timings) else (0, 0)
+                await on_play(chunk, lead_ms, audio_ms)
                 self.received.set()
                 if self._gate is not None and len(spoken) >= self._hold_at:
                     self.held.set()
@@ -950,6 +957,43 @@ async def test_the_reasoning_call_starts_with_no_search_ahead_of_it(
     assert any(SPOKEN_SPAN.match(message) for message in messages)
     assert all(USER_TEXT not in message for message in messages)
     await loop.aclose()
+
+
+async def test_every_played_chunk_logs_its_timing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log, timings=[(0, 2400), (1200, 1800)])
+    reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
+    source = ScriptedSource([EndOfTurn(text=USER_TEXT), speaker.finished])
+    loop = TurnLoop(
+        config(tmp_path),
+        source,
+        FakeSearch(log, found()),
+        speaker,
+        LoggingTransport(log),
+        reasoning,
+        FakeRegistry(log),
+        FakeClock(),
+    )
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+    await loop.aclose()
+
+    assert speaker.utterances == [SPOKEN_CLAUSES]
+    first, second = (chunk.id for chunk in speaker.chunks)
+    lines = [
+        line
+        for line in session_messages(caplog)
+        if line.startswith(("chunk.played ", "turn.spoken "))
+    ]
+    assert lines[:2] == [
+        f"chunk.played turn_id=turn-1 chunk_id={first} lead_ms=0 audio_ms=2400",
+        f"chunk.played turn_id=turn-1 chunk_id={second} lead_ms=1200 audio_ms=1800",
+    ]
+    assert len(lines) == 3
+    assert lines[2].startswith("turn.spoken turn_id=turn-1 ")
 
 
 async def test_frames_keep_arriving_while_a_turn_is_in_flight(tmp_path: Path) -> None:
@@ -12619,6 +12663,35 @@ async def test_the_pump_after_nine_silent_seconds(caplog: pytest.LogCaptureFixtu
         if PUMP_TEXT in prompt.user_text or any(m.content == PUMP_TEXT for m in prompt.history)
     ]
     assert speaker.utterances[2] == ["Not quite."]
+
+
+async def test_a_pump_turn_logs_its_chunk(caplog: pytest.LogCaptureFixture) -> None:
+    timeline = Timeline()
+    stop = asyncio.Event()
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    reasoning = FakeReasoning(log, [], speaker.received)
+    source = ScriptedSource([stop])
+    loop = split_loop(
+        log, source, speaker, reasoning, page, clock=timeline, pump_pace=timeline.pace
+    )
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await opening_done(page)
+        await timeline.sleeping(SILENCE_PUMP_S)
+        await fire_pump(loop, timeline, "turn-2")
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert speaker.utterances[1] == [SILENCE_PUMP]
+    pumped = speaker.chunks[-1]
+    assert pumped.text == SILENCE_PUMP
+    assert [
+        line for line in session_messages(caplog) if line.startswith("chunk.played turn_id=turn-2 ")
+    ] == [f"chunk.played turn_id=turn-2 chunk_id={pumped.id} lead_ms=0 audio_ms=0"]
 
 
 async def test_the_pump_holds_the_commit_prediction(lead: MakeLead, tmp_path: Path) -> None:

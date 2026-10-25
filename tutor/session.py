@@ -1286,6 +1286,13 @@ class TurnLoop:
 
     def _caption(self, turn_id: str, timed: bool) -> OnPlay:
         async def on_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
+            logger.info(
+                "chunk.played turn_id=%s chunk_id=%d lead_ms=%d audio_ms=%d",
+                turn_id,
+                chunk.id,
+                lead_ms,
+                audio_ms,
+            )
             await self._visuals.push(Caption(turn_id=turn_id, text=chunk.text, lead_ms=lead_ms))
             played = Played(chunk, lead_ms, audio_ms, self._clock())
             self._played[turn_id] = played
