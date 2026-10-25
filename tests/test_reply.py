@@ -24,6 +24,7 @@ from tutor.reply import (
     PREDICT_LINE,
     REVEAL_WORKED,
     RUNG_TEXT,
+    SILENCE_PUMP,
     STRIP,
     SURE_PENDING_LINE,
     THINK_LINE,
@@ -105,7 +106,7 @@ def test_unlabelled_text_loses_its_label_words_but_keeps_the_word_other() -> Non
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "f701e7c58e6d6cf9dd4ee26c20d54095fc0560f1a351be116c67f87ecbae5e06"
+    assert digest == "b246c1134fa446ec37b6d107969a75e5467c3e4b8bfa7ea8d5389620521bfc16"
 
 
 DIRECTIONS = (
@@ -180,6 +181,11 @@ def test_a_go_on_that_would_reveal_gets_its_own_direction() -> None:
 
 def test_the_live_prompt_lets_a_directed_go_on_speak() -> None:
     assert "unless there is a direction line for going on" in LIVE_PROMPT
+    assert "every label but one" not in " ".join(LIVE_PROMPT.split())
+
+
+def test_the_silence_pump_asks_for_a_first_thought() -> None:
+    assert SILENCE_PUMP == "What's your first thought?"
 
 
 @pytest.mark.parametrize(

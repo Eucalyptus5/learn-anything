@@ -30,7 +30,7 @@ STRIP = re.compile(
     re.IGNORECASE,
 )
 THINK_LINE = "Take a few seconds."
-SILENCE_PUMP = "Take your time and start with any part of it you can."
+SILENCE_PUMP = "What's your first thought?"
 RUNG_TEXT: dict[Rung, str] = {
     "pump": "ask them to say more about it, with no hint.",
     "hint": "give one clue toward the part that is missing, then ask again.",
@@ -77,8 +77,9 @@ Move = Literal["open", "answered", "go_on", "hold"]
 
 LIVE_PROMPT = f"""
 You are the live voice of a spoken lesson, taught aloud to one learner beside a picture. The
-learner has just spoken. You label what they said, and for every label but one you write the
-tutor's short reaction.
+learner has just spoken. You label what they said, and for every label but go_on you write the
+tutor's short reaction; on go_on you write one only when a direction line for going on asks for
+it.
 
 The first word of your reply is exactly one of the labels below, written as it is here, with
 nothing before it.
