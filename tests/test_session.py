@@ -9418,6 +9418,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
         build_holds: dict[str, asyncio.Event] | None = None,
         catch_up_gates: dict[str, asyncio.Event] | None = None,
         fires: bool = False,
+        fallback: list[str] = LEAD_DELTAS,
         **update: object,
     ) -> Lead:
         log: list[tuple[str, object]] = []
@@ -9428,7 +9429,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
         page = FakePage(log, fires=fires)
         reasoning = FakeReasoning(
             log,
-            spoken_chunks(LEAD_DELTAS),
+            spoken_chunks(fallback),
             speaker.received,
             gate=voice_gate,
             holds_at=holds_at,
@@ -11899,6 +11900,8 @@ def check_route() -> list[TurnChunk]:
 
 
 def voiced(label: str) -> list[str]:
+    if not label:
+        return []
     return [label] if label.startswith("go_on") else [f"{label}\n", " ".join(NUDGE)]
 
 
@@ -11908,6 +11911,7 @@ async def checking(
     *answers: tuple[str, str],
     scores: Sequence[list[TurnChunk]] = (),
     score_gates: Sequence[asyncio.Event | None] = (),
+    **update: object,
 ) -> Probing:
     p = await committing(
         lead,
@@ -11923,6 +11927,7 @@ async def checking(
         scripts=[scene_script(CHECK_SCENE), scene_script(RATIO_SCENE)],
         replies=[WRONG_PREDICTION, SURE_DELTAS, *(voiced(label) for _, label in answers)],
         fires=True,
+        **update,
     )
     s = p.s
     await s.lines.until("commit.result start=clip")
@@ -12607,6 +12612,48 @@ async def test_the_pump_runs_in_the_probe(lead: MakeLead, tmp_path: Path) -> Non
     assert p.s.speaker.utterances[2] == [SILENCE_PUMP]
     assert "turn.pump key=advantage:first_step" in p.s.lines.lines
     assert p.s.loop._pending == pending and p.s.loop._phase == "probing"
+
+
+async def test_a_silent_turn_arms_no_pump(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    p = await checking(
+        lead, tmp_path, ("hmm", ""), clock=timeline, pump_pace=timeline.pace, fallback=[]
+    )
+    s = p.s
+    await answer(p, 0)
+    armed = (s.loop._pump_timer, timeline.due())
+    dispatched = s.loop._dispatched
+    timeline.advance(timeline.now + SILENCE_PUMP_S)
+    await p.close()
+
+    assert s.speaker.utterances[-1] == []
+    assert armed == (None, [])
+    assert s.loop._dispatched == dispatched
+    assert not [line for line in s.lines.lines if line.startswith("turn.pump")]
+
+
+async def test_a_silent_turn_after_a_spoken_one_arms_none(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    p = await checking(
+        lead, tmp_path, ("hmm", ""), clock=timeline, pump_pace=timeline.pace, fallback=[]
+    )
+    s = p.s
+    asked_end = s.loop._played_end
+    assert asked_end is not None
+    await timeline.sleeping(asked_end + SILENCE_PUMP_S)
+    timer = s.loop._pump_timer
+    assert timer is not None
+    timeline.advance(asked_end + SILENCE_PUMP_S - 1.0)
+    await answer(p, 0)
+    armed = (s.loop._pump_timer, timeline.due())
+    dispatched = s.loop._dispatched
+    timeline.advance(timeline.now + SILENCE_PUMP_S)
+    await p.close()
+
+    assert timer.cancelled()
+    assert armed == (None, [])
+    assert s.loop._dispatched == dispatched
+    assert not [line for line in s.lines.lines if line.startswith("turn.pump")]
 
 
 RETRIEVAL_ROUTE = [

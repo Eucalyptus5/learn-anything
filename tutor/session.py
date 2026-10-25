@@ -1654,6 +1654,15 @@ class TurnLoop:
         grounded = await self._claim(turn_id, user_text)
         self._visuals.set_grounding(self._registry, turn_id)
         await self._visuals.push(self._state("thinking"))
+        caption = self._caption(turn_id, user_text != PUMP_TEXT)
+        # _played is popped by _stop_turn before the pump is armed, so the turn keeps its own flag
+        played = False
+
+        async def on_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
+            nonlocal played
+            played = True
+            await caption(chunk, lead_ms, audio_ms)
+
         try:
             feed: asyncio.Queue[Item | None] | Fill
             if user_text == PUMP_TEXT:
@@ -1674,9 +1683,7 @@ class TurnLoop:
                 # A cancelled turn must not cancel the future the speculation is about to
                 # resolve, or set_result() raises inside the speculation.
                 _, feed = await asyncio.shield(grounded)
-            await self._speaker.speak(
-                self._utterance(turn_id, feed), self._caption(turn_id, user_text != PUMP_TEXT)
-            )
+            await self._speaker.speak(self._utterance(turn_id, feed), on_play)
             await self._await_drain(turn_id)
         except asyncio.CancelledError:
             # The drain has to stop before the id is cleared, or a late record() finds no turn.
@@ -1699,7 +1706,7 @@ class TurnLoop:
         await self._visuals.push(self._state("listening"))
         waiting = self._waiting()
         self._set_window(waiting)
-        if user_text != PUMP_TEXT and not self._closing and waiting is not None:
+        if played and user_text != PUMP_TEXT and not self._closing and waiting is not None:
             self._pump_timer = asyncio.create_task(self._silence_pump(), name="silence-pump")
 
     def _waiting(self) -> Waiting | None:
