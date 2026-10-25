@@ -120,8 +120,8 @@ class LessonPlan(BaseModel):
     )
     scenes: list[Scene] = Field(
         min_length=1,
-        max_length=12,
-        description="The lesson in teaching order, one to twelve scenes.",
+        max_length=24,
+        description="The lesson in teaching order, route scenes and catch-ups, one to 24 scenes.",
     )
 
     @model_validator(mode="after")
@@ -211,6 +211,23 @@ class LessonState:
             return False
         self.queued.append(scene)
         return True
+
+    def insert(self, idea: str, scene: Scene, *, used: bool = True) -> int:
+        if any(s.id == scene.id for s in self.plan.scenes):
+            raise ValueError(f"scene {scene.id} is already in the plan")
+        at = self.position().scene
+        scenes = self.plan.scenes
+        self.plan = self.plan.model_copy(update={"scenes": [*scenes[:at], scene, *scenes[at:]]})
+        self.queued = [s for s in self.queued if s.id != scene.id]
+        if used:
+            self.used.add(idea)
+        return at + 1
+
+    def route_scenes(self) -> list[Scene]:
+        if self.route is None:
+            return list(self.plan.scenes)
+        ideas = {e.idea for e in self.route}
+        return [s for s in self.plan.scenes if s.id in ideas]
 
     def next_idea(self) -> str | None:
         if self.route is None:

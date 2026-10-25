@@ -25,6 +25,7 @@ const STEP_CAP = 120;
 const SAY_MIN = 3;
 const STEP_MAX = 5;
 const SCENES_MAX = 12;
+const CUE_SCENES_MAX = 24;
 const FADE_MS = 450;
 const listeners = new Map();
 const history = [];
@@ -91,7 +92,7 @@ function cueTag(tag) {
     return Number.isInteger(tag.n) && tag.n >= 1 && tag.n <= STEP_MAX;
   }
   if (exactKeys(tag, ["kind", "n", "scene_id"]) && tag.kind === "scene") {
-    return Number.isInteger(tag.n) && tag.n >= 1 && tag.n <= SCENES_MAX && sceneId(tag.scene_id);
+    return Number.isInteger(tag.n) && tag.n >= 1 && tag.n <= CUE_SCENES_MAX && sceneId(tag.scene_id);
   }
   return false;
 }

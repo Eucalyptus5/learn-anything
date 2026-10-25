@@ -12,6 +12,7 @@ from typing import Any, Literal, NamedTuple, Self
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from tutor.adapt import Due, fired, hold_back, threshold_weak
 from tutor.chunker import Scrubber, clause_chunks, split_clauses, spoken_text
 from tutor.endpointer import LONG_WINDOW_MS, SILENCE_WINDOW_MS
 from tutor.input_path import EndOfTurn, InputPath, PartialTranscript, SpeechStarted
@@ -97,7 +98,7 @@ from tutor.reply import (
     read_label,
 )
 from tutor.reply import Pending as VoicePending
-from tutor.retrieval import Aside, Retrieval, aside_text
+from tutor.retrieval import CATCH_UP_LEAD, Aside, Retrieval, aside_text, return_aside
 from tutor.scorer import Background, Scored, read_background, score, score_input
 from tutor.script import write_script
 from tutor.speech import Chunk, OnPlay, Speaker
@@ -174,7 +175,12 @@ class Waiting(NamedTuple):
     long: bool
 
 
-Item = str | RawTag | Marker | Question | Aside | ProbeAsk | Handed | Flush | Silence
+class Held(NamedTuple):
+    idea: str
+    k: int
+
+
+Item = str | RawTag | Marker | Question | Aside | ProbeAsk | Held | Handed | Flush | Silence
 Fill = Callable[[asyncio.Queue[Item | None]], Coroutine[Any, Any, None]]
 Grounded = tuple[TurnPrompt, asyncio.Queue[Item | None]]
 Phase = Literal["opening", "mapping", "probing", "settling", "predicting", "waiting", "teaching"]
@@ -264,7 +270,7 @@ async def _queued(queue: asyncio.Queue[Item | None]) -> AsyncIterator[Item]:
 
 class Clause(NamedTuple):
     text: str
-    markers: list[Marker | Question | Aside | ProbeAsk]
+    markers: list[Marker | Question | Aside | ProbeAsk | Held]
     silence: Silence | None = None
 
 
@@ -365,7 +371,7 @@ class TurnLoop:
         self._pumps: dict[str, asyncio.Task[None]] = {}
         self._stagers: dict[str, asyncio.Task[None]] = {}
         self._staging: dict[str, tuple[asyncio.Queue[Clause | None], asyncio.Event]] = {}
-        self._due: dict[str, dict[int, list[Marker | Question | Aside | ProbeAsk]]] = {}
+        self._due: dict[str, dict[int, list[Marker | Question | Aside | ProbeAsk | Held]]] = {}
         self._played: dict[str, Played] = {}
         self._barriers: dict[str, int] = {}
         self._speculations: dict[str, Speculation] = {}
@@ -430,6 +436,16 @@ class TurnLoop:
         self._decided = 0
         self._aside: tuple[Aside, AskState] | None = None
         self._aside_at = 0.0
+        self._held: tuple[str, int] | None = None
+        # heard times of the held catch-up's progress; None marks its return aside heard
+        self._held_marks: list[tuple[float, tuple[str, int] | None]] = []
+        self._catch_ups_due: list[Due] = []
+        # route boundaries whose step (4) has run, and the idea each one opened
+        self._stepped = 0
+        self._opened: dict[int, str | None] = {}
+        self._caught: set[str] = set()
+        self._returned: dict[str, AskState] = {}
+        self._retests: dict[str, bool] = {}
         transport.on_json(self._on_json)
 
     def _on_json(self, payload: dict[str, object]) -> None:
@@ -509,7 +525,13 @@ class TurnLoop:
         if message.epoch != self._epoch:
             logger.info("lesson.checkpoint_ignored epoch=%d", message.epoch)
             return
+        before = self._lesson.position()
         self._lesson.retain(message)
+        at = self._lesson.acked
+        if self._lesson.checkpoint is message and (at.scene, at.step) < (before.scene, before.step):
+            # a restored page replays from an earlier step, so its questions are asked afresh
+            for state in self._asks.values():
+                state.resolved = False
         self._wake()
         self._release_waits()
         self._resync("restore")
@@ -701,7 +723,13 @@ class TurnLoop:
 
     def _scripted_one(self) -> bool:
         scene = self._lesson.scene_at(1)
-        return scene is not None and scene.id in self._lesson.scripts
+        if scene is None:
+            return False
+        held = self._next_held()
+        return (scene.id if held is None else held + CATCH_UP_SUFFIX) in self._lesson.scripts
+
+    def _next_held(self) -> str | None:
+        return next((idea for idea in self._report.held if idea not in self._lesson.used), None)
 
     def _first(self) -> Ask:
         return self._probe.first(None if self._reading is None else self._reading.built)
@@ -1081,11 +1109,18 @@ class TurnLoop:
         if self._asking:
             now = self._clock()
             self._lesson.asked.difference_update(
-                key for key, end in self._asking.items() if end > now
+                key
+                for key, end in self._asking.items()
+                if end > now and not self._asks[key].resolved
             )
             self._asking.clear()
         if self._aside is not None and self._aside_at > self._clock():
             self._aside = None
+        if self._held_marks:
+            now = self._clock()
+            self._held = next(held for at, held in reversed(self._held_marks) if at <= now)
+            if self._held is None:
+                self._held_marks = []
         if self._pending is not None and self._pending.at > self._clock():
             self._probe.unasked(self._pending.index)
             self._pending = None
@@ -1243,7 +1278,7 @@ class TurnLoop:
     async def _trailing(
         self,
         turn_id: str,
-        markers: list[Marker | Question | Aside | ProbeAsk],
+        markers: list[Marker | Question | Aside | ProbeAsk | Held],
         silence: Silence | None,
     ) -> None:
         played = self._played.get(turn_id)
@@ -1276,7 +1311,7 @@ class TurnLoop:
     async def _send_cues(
         self,
         turn_id: str,
-        markers: list[Marker | Question | Aside | ProbeAsk],
+        markers: list[Marker | Question | Aside | ProbeAsk | Held],
         chunk_id: int,
         lead_ms: int,
         audio_ms: int,
@@ -1302,7 +1337,14 @@ class TurnLoop:
                     ideas = list(self._view.pairs[marker.pair].ideas)
                 state = AskState(marker.kind, ideas, marker.question, Ladder(), [], None, {})
                 self._aside, self._aside_at = (marker, state), heard_at
+                if self._held is not None and marker == return_aside(self._view, self._held[0]):
+                    self._held = None
+                    self._held_marks.append((heard_at, None))
                 self._set_window(self._waiting())
+                continue
+            if isinstance(marker, Held):
+                self._held = (marker.idea, marker.k)
+                self._held_marks.append((heard_at, self._held))
                 continue
             if isinstance(marker, ProbeAsk):
                 self._asked(marker.ask, heard_at)
@@ -1367,6 +1409,8 @@ class TurnLoop:
                 label = "tell_me"
         kind = state.kind
         turn = turn_policy(kind, label, state.ladder)
+        if turn.outcome == "resolve":
+            state.resolved = True
         if label == "unclear" and state.held is None:
             state.held = text
         entry = None
@@ -1396,6 +1440,7 @@ class TurnLoop:
         self, state: AskState, kind: PendingKind, entry: Answered | None, confidence: str | None
     ) -> None:
         at, index, scene = self._clock(), len(state.attempts) - 1, self._ended
+        stepped = self._stepped
         runs = 1 if kind in SINGLE_RUN_KINDS else ANSWER_RUNS
 
         def landed(scored: Scored) -> None:
@@ -1425,9 +1470,77 @@ class TurnLoop:
                 runs,
                 _elapsed_ms(at, self._clock()),
             )
+            if self._retrieval is not None:
+                self._adapt(state, index, scored, runs, stepped)
 
         answer = state.answer_text()
         self._score(state.ideas[0], state.question, answer, runs, landed, confidence=confidence)
+
+    def _adapt(self, state: AskState, index: int, scored: Scored, runs: int, stepped: int) -> None:
+        idea = state.ideas[0]
+        last = state.resolved and index == len(state.attempts) - 1
+        if last and self._returned.get(idea) is state:
+            self._retest(idea, state)
+        if runs == 1:
+            return
+        if index == 0 or index - 1 in state.scores:
+            self._fire(fired(idea, state.scores.get(index - 1), scored))
+        if index + 1 in state.scores:
+            self._fire(fired(idea, scored, state.scores[index + 1]))
+        late = self._stepped > stepped
+        if last and self._closes_scene(state) and threshold_weak(scored, False):
+            self._threshold(idea, late)
+        if not late:
+            return
+        following = self._opened.get(stepped + 1)
+        for due in hold_back(self._view, self._record, following, self._lesson.used):
+            if due.idea in state.ideas:
+                self._fire(due, late=True)
+
+    def _fire(self, due: Due | None, *, late: bool = False) -> None:
+        if due is None or due.idea in self._lesson.used:
+            return
+        at = next((k for k, d in enumerate(self._catch_ups_due) if d.idea == due.idea), None)
+        if at is not None and (self._catch_ups_due[at].hold or not due.hold):
+            return
+        if at is None:
+            self._catch_ups_due.append(due)
+        else:
+            self._catch_ups_due[at] = due
+        logger.info("catch_up.fired idea=%s why=%s hold=%s", due.idea, due.why, due.hold)
+        if late:
+            logger.info("catch_up.late idea=%s why=%s", due.idea, due.why)
+        self._catch_up(due.idea)
+
+    def _closes_scene(self, state: AskState) -> bool:
+        key = next((key for key, each in self._asks.items() if each is state), None)
+        if key is None or key[0] != state.ideas[0] or not self._view.idea(key[0]).threshold:
+            return False
+        steps = self._scene(key[0]).steps
+        return steps[key[1] - 1].kind == "explain_back" and not any(s.ask for s in steps[key[1] :])
+
+    def _threshold(self, idea: str, late: bool) -> None:
+        self._retrieval.front(idea)
+        self._fire(Due(idea, True, "threshold"), late=late)
+
+    def _resolved(self, state: AskState) -> None:
+        if self._retrieval is None or not self._closes_scene(state):
+            return
+        last = state.scores.get(len(state.attempts) - 1)
+        revealed = state.ladder.rung == "reveal"
+        if (revealed or last is not None) and threshold_weak(last, revealed):
+            self._threshold(state.ideas[0], False)
+
+    def _routed(self, scene_id: str) -> bool:
+        return any(scene.id == scene_id for scene in self._lesson.route_scenes())
+
+    def _retest(self, idea: str, state: AskState) -> None:
+        last = state.scores.get(len(state.attempts) - 1)
+        if not self._retests.get(idea) or last is None:
+            return
+        if not (last.agreed and last.status == "solid"):
+            self._record.ideas[idea].missing = True
+            logger.info("record.missing idea=%s", idea)
 
     def _asked(self, ask: Ask, heard_at: float) -> None:
         index = self._probe.asked(ask, heard_at)
@@ -1525,7 +1638,7 @@ class TurnLoop:
         if not predicting and self._leads and self._phase != "teaching":
             return None
         key = (self._start, 1) if predicting else self._lesson.asking()
-        if key not in self._lesson.asked:
+        if key not in self._lesson.asked or self._asks[key].resolved:
             return None
         kind = self._asks[key].kind
         worked = not predicting and self._lesson.mode == "worked"
@@ -1658,7 +1771,7 @@ class TurnLoop:
     ) -> None:
         scrubber = Scrubber()
         items = clause_chunks(spoken_text(_queued(queue), scrubber))
-        markers: list[Marker | Question | Aside | ProbeAsk] = []
+        markers: list[Marker | Question | Aside | ProbeAsk | Held] = []
         withheld = False
         # A clause is pulled only once the speaker has asked for one, so a stalled speaker still
         # backs the model stream up at SPOKEN_DEPTH deltas rather than at the chunker's buffer.
@@ -1782,26 +1895,35 @@ class TurnLoop:
         try:
             at, asking, aside = self._lesson.position(), self._lesson.asking(), self._aside
             pending = None if asking is None else asking[1]
+            resolved = None
+            if asking is not None and self._asks[asking].resolved:
+                resolved, asking = asking, None
             label, said = "open", False
             if user_text not in LEADS:
                 label, said = await self._live(turn_id, user_text, at, asking, aside, queue)
             if label == "disputes":
                 self._dispute(user_text, self._in_play())
             chosen: Move
-            if label == "open" or (at.scene == 0 and asking is None):
+            if label == "open" or (at.scene == 0 and asking is None and resolved is None):
                 chosen = "open"
             elif aside is not None:
                 if self._decided < self._ended:
                     self._retrieval.asked(aside[0], self._clock())
                     self._decided = self._ended
+                if aside[0].kind == "return":
+                    self._returned.setdefault(aside[0].idea, aside[1])
                 key = f"{aside[0].idea}:{aside[0].kind}"
                 turn = self._take(turn_id, key, aside[1], label, user_text)
                 chosen = "go_on" if turn.outcome == "resolve" else "hold"
                 if turn.outcome == "resolve":
-                    self._aside = None
+                    self._aside, self._held_marks = None, []
+                    if aside[0].kind == "return":
+                        self._retest(aside[0].idea, aside[1])
                 elif turn.outcome == "reask":
                     text = aside_text(aside[0])
                     await queue.put(f" {text}" if said else text)
+            elif resolved is not None:
+                chosen = "answered" if label in (*ANSWER_LABELS, "go_on") else "hold"
             elif asking is None:
                 chosen = "go_on" if label in (*ANSWER_LABELS, "go_on") else "hold"
             else:
@@ -1812,11 +1934,15 @@ class TurnLoop:
                 if kind == "predict" and turn.outcome != "hold":
                     self._lesson.predicted.add(asking[0])
                 if turn.outcome == "resolve":
+                    self._resolved(self._asks[asking])
                     chosen = "answered"
                 elif turn.outcome == "reask":
                     chosen = "go_on"
                 else:
                     chosen = "hold"
+            if resolved is not None and chosen != "open":
+                inside = at.scene >= 1 and self._lesson.current().id == resolved[0]
+                pending = pending if inside else None
             move = chosen
             if user_text == OPENING_TEXT and await self._boundary(turn_id, 0, queue):
                 move = "hold"
@@ -1831,7 +1957,10 @@ class TurnLoop:
                     if piece.cue is not None:
                         if piece.cue.kind == "scene":
                             scene_id = plan.scenes[piece.cue.n - 1].id
-                            held = await self._hold(turn_id, scene_id, piece.cue.n, queue)
+                            # a catch-up never holds: unbuilt, the page shows the sketchbook
+                            held = self._routed(scene_id) and await self._hold(
+                                turn_id, scene_id, piece.cue.n, queue
+                            )
                             if held or await self._left_behind(turn_id, piece.cue.n):
                                 stopped = piece.cue.n
                                 break
@@ -1841,12 +1970,16 @@ class TurnLoop:
                     if piece.question is not None:
                         await queue.put(piece.question)
                 queued = len(pieces)
-                if stopped is None and isinstance(ended, End) and move != "open":
+                # a catch-up asks nothing, so opening it reaches its end
+                opened = isinstance(ended, End) and move == "open"
+                caught = opened and not self._routed(plan.scenes[ended.n - 1].id)
+                if stopped is None and isinstance(ended, End) and (not opened or caught):
                     if await self._boundary(turn_id, ended.n, queue):
                         break
-                    # the next scene's step-1 question has not been spoken in this turn
+                    # a later scene's step-1 question is unspoken; scene one's is the commit ask
                     steps = len(plan.scenes[ended.n - 1].steps) if ended.n else 0
-                    at, move, pending, queued = Cursor(scene=ended.n, step=steps), "open", None, 0
+                    pending = None if ended.n else self._lesson.pending()
+                    at, move, queued = Cursor(scene=ended.n, step=steps), "open", 0
                     continue
                 if stopped is None and isinstance(ended, Missing) and ended.n > len(plan.scenes):
                     await queue.put(Flush())
@@ -1884,11 +2017,24 @@ class TurnLoop:
         if self._retrieval is None:
             return False
         now = self._clock()
-        if n > self._ended:
+        scene_id = self._lesson.plan.scenes[n - 1].id if n else ""
+        route = [scene.id for scene in self._lesson.route_scenes()]
+        caught = None if n == 0 or scene_id in route else scene_id.removesuffix(CATCH_UP_SUFFIX)
+        if caught is None and n and route.index(scene_id) >= self._ended:
             self._ended += 1
-            idea = self._lesson.plan.scenes[n - 1].id
-            self._record.taught(idea, now, self._ended)
-            logger.info("scene.ended n=%d idea=%s", n, idea)
+            self._record.taught(scene_id, now, self._ended)
+            logger.info("scene.ended n=%d idea=%s", n, scene_id)
+        if caught is not None and caught not in self._caught:
+            self._caught.add(caught)
+            self._record.taught(caught, now, self._ended)
+        if caught is not None and caught not in self._returned:
+            aside = return_aside(self._view, caught)
+            await queue.put(f" {aside_text(aside)}")
+            await queue.put(aside)
+            return True
+        if n == 0 and self._held is not None:
+            await self._play_held(*self._held, queue)
+            return True
         if n >= 1 and self._decided < self._ended:
             aside = self._retrieval.pick(self._record, self._ended, now)
             logger.info(
@@ -1902,7 +2048,93 @@ class TurnLoop:
                 await queue.put(aside)
                 return True
             self._decided = self._ended
+        if n >= 1 and self._stepped < self._ended:
+            self._stepped = self._ended
+            following = route[self._ended] if len(route) > self._ended else self._lesson.next_idea()
+            self._opened[self._ended] = following
+            for due in hold_back(self._view, self._record, following, self._lesson.used):
+                self._fire(due)
+        if n >= 1:
+            await self._insert_due(queue)
+            return False
+        if n == 0 and (idea := self._next_held()) is not None:
+            if not await self._held_script(idea, queue):
+                return True
+            self._record.taught(idea, self._clock(), 0)
+            self._lesson.used.add(idea)
+            self._retests[idea] = True
+            logger.info(
+                "catch_up.played idea=%s built=%s scripted=True why=held",
+                idea,
+                idea + CATCH_UP_SUFFIX in self._lesson.built,
+            )
+            await queue.put(f" {CATCH_UP_LEAD}")
+            await self._play_held(idea, 0, queue)
+            return True
         return False
+
+    async def _insert_due(self, queue: asyncio.Queue[Item | None]) -> None:
+        for due in self._catch_ups_due:
+            scene_id = due.idea + CATCH_UP_SUFFIX
+            scripted = scene_id in self._lesson.scripts
+            if scripted or due.hold:
+                break
+        else:
+            return
+        self._catch_ups_due.remove(due)
+        scene = catch_up_scene(self._view, due.idea)
+        if not scripted:
+            self._lesson.scripts[scene_id] = [
+                ScriptChunk(step=k, question=False, text=step.teach)
+                for k, step in enumerate(scene.steps, start=1)
+            ]
+        self._lesson.insert(due.idea, scene)
+        self._retests[due.idea] = due.hold
+        self._wake()
+        logger.info(
+            "catch_up.played idea=%s built=%s scripted=%s why=%s",
+            due.idea,
+            scene_id in self._lesson.built,
+            scripted,
+            due.why,
+        )
+        self._publish()
+        await queue.put(f" {CATCH_UP_LEAD}")
+
+    async def _held_script(self, idea: str, queue: asyncio.Queue[Item | None]) -> bool:
+        scene_id = idea + CATCH_UP_SUFFIX
+        silence: Silence | None = None
+        shown = False
+        try:
+            while scene_id not in self._lesson.scripts:
+                if self._scripter is None or self._scripter.done():
+                    return False
+                if silence is None:
+                    silence = Silence(asyncio.Event())
+                    await queue.put(silence)
+                    continue
+                if silence.fell.is_set() and not shown:
+                    shown = True
+                    self._holds += 1
+                    self._publish()
+                await self._script_waits.wait()
+        finally:
+            if shown:
+                self._holds -= 1
+                self._publish()
+        return True
+
+    async def _play_held(self, idea: str, k: int, queue: asyncio.Queue[Item | None]) -> None:
+        self._held = (idea, k)
+        self._held_marks = [(self._clock(), self._held)]
+        script = self._lesson.scripts[idea + CATCH_UP_SUFFIX]
+        chunks = [chunk.text for chunk in script if not chunk.question]
+        for n, text in enumerate(chunks[k:], start=k + 1):
+            await queue.put(f" {text}")
+            await queue.put(Held(idea, n))
+        aside = return_aside(self._view, idea)
+        await queue.put(f" {aside_text(aside)}")
+        await queue.put(aside)
 
     async def _left_behind(self, turn_id: str, n: int) -> bool:
         if self._barriers[turn_id] == self._barrier:
@@ -2480,7 +2712,8 @@ class TurnLoop:
         )
         if isinstance(script, str):
             return False
-        self._lesson.scripts[plan.scenes[n - 1].id] = script
+        # a catch-up already playing from its steps keeps them
+        self._lesson.scripts.setdefault(plan.scenes[n - 1].id, script)
         return True
 
     async def _build_loop(self) -> None:
@@ -2526,7 +2759,7 @@ class TurnLoop:
     async def _attempt(self, scene: Scene, error: str) -> tuple[str, str] | None:
         plan = self._lesson.plan
         ids = [each.id for each in plan.scenes]
-        position = ids.index(scene.id) if scene.id in ids else 0
+        position = ids.index(scene.id) if self._routed(scene.id) else 0
         previous = self._lesson.built.get(ids[position - 1]) if position else None
         built = await self._build_scene(
             self._reasoning,
@@ -2559,7 +2792,7 @@ class TurnLoop:
         logged = False
         while True:
             ids = [each.id for each in self._lesson.plan.scenes]
-            if scene.id not in ids:
+            if not self._routed(scene.id):
                 return
             position = ids.index(scene.id) + 1
             before = ids[position - 2] if position > 1 else None

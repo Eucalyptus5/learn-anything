@@ -132,7 +132,7 @@ class SceneCue(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["scene"] = "scene"
-    n: int = Field(ge=1, le=12)
+    n: int = Field(ge=1, le=24)
     scene_id: SceneId
 
 

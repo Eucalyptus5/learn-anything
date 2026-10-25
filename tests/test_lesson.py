@@ -83,7 +83,7 @@ def test_a_plan_validates_with_the_bounds() -> None:
     "body",
     [
         {"profile": "p", "scenes": []},
-        {"profile": "p", "scenes": [scene(n) for n in range(1, 14)]},
+        {"profile": "p", "scenes": [scene(n) for n in range(1, 26)]},
         {"profile": "p" * 801, "scenes": [scene()]},
         {"profile": "p", "scenes": [scene()], "settled": True},
         {"profile": "p", "scenes": [scene(), scene()]},
@@ -740,3 +740,51 @@ def test_catch_ups_wait_behind_the_window() -> None:
     assert state.next_to_build().id == "trust-catch-up"
     state.committed.add("trust-catch-up")
     assert state.next_to_build() is None
+
+
+def test_insert_after_the_cursor() -> None:
+    state = routed("clip", "ppo")
+    state.queue("ratio", catch_up_scene(VIEW, "ratio"))
+    state.acked = Cursor(scene=1, step=3)
+
+    assert state.insert("ratio", catch_up_scene(VIEW, "ratio")) == 2
+
+    assert [s.id for s in state.plan.scenes] == ["clip", "ratio-catch-up", "ppo"]
+    assert state.used == {"ratio"} and state.queued == []
+    with pytest.raises(ValueError):
+        state.insert("ratio", catch_up_scene(VIEW, "ratio"))
+    assert [s.id for s in state.plan.scenes] == ["clip", "ratio-catch-up", "ppo"]
+
+
+def test_insert_before_scene_one_and_unused() -> None:
+    state = routed("clip", "ppo")
+
+    assert state.insert("ratio", idea_scene("ratio"), used=False) == 1
+
+    assert [s.id for s in state.plan.scenes] == ["ratio", "clip", "ppo"]
+    assert state.used == set()
+
+
+def test_route_scenes_skip_catch_ups() -> None:
+    state = routed("clip", "ppo")
+    state.acked = Cursor(scene=1, step=3)
+    state.insert("ratio", catch_up_scene(VIEW, "ratio"))
+    state.route = [RouteEntry(idea="clip", depth="full"), RouteEntry(idea="ppo", depth="full")]
+
+    assert [s.id for s in state.route_scenes()] == ["clip", "ppo"]
+    state.route = None
+    assert [s.id for s in state.route_scenes()] == ["clip", "ratio-catch-up", "ppo"]
+
+
+def test_a_plan_holds_24_scenes() -> None:
+    assert len(LessonPlan.model_validate(plan(24)).scenes) == 24
+    with pytest.raises(ValidationError):
+        LessonPlan.model_validate(plan(25))
+    state = LessonState()
+    state.adopt(LessonPlan.model_validate(plan(12)))
+    state.acked = Cursor(scene=4, step=3)
+
+    assert state.insert("ratio", catch_up_scene(VIEW, "ratio")) == 5
+
+    stored = LessonPlan.model_validate_json(state.plan.model_dump_json())
+    assert len(stored.scenes) == 13 and stored.scenes[4].id == "ratio-catch-up"

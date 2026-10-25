@@ -1270,6 +1270,31 @@ report({ frames: names(), second: frames()[2] === second });
     assert out == {"frames": ["diagram", "stage", "app"], "second": True}
 
 
+def test_a_cue_may_name_scene_24() -> None:
+    out = run_staged("""
+const reasons = [];
+console.warn = (line) => reasons.push(line.replace("visual payload rejected: ", ""));
+const cue = (n) => ({
+  type: "lesson.cue", seq: 1, epoch: 1, barrier: 0, cue_id: 1, chunk_id: 0, scene_id: null,
+  revision: 0, lead_ms: 0, audio_ms: 900, tag: { kind: "scene", n, scene_id: "ratio-catch-up" },
+});
+const rows = (count) => ({
+  type: "lesson.state", seq: 1, current: "ratio", wait: null,
+  scenes: Array(count).fill({ id: "ratio", title: "The ratio", status: "built" }),
+});
+report({
+  cues: [validate(cue(24)), validate(cue(25))],
+  rows: [validate(rows(12)), validate(rows(13))],
+  reasons,
+});
+""")
+    assert out == {
+        "cues": [True, False],
+        "rows": [True, False],
+        "reasons": ["bad tag", "bad scenes"],
+    }
+
+
 def test_lesson_state_takes_only_a_known_wait_or_none() -> None:
     out = run_staged("""
 const got = [];
@@ -1764,7 +1789,7 @@ def test_the_check_page_probes_the_lesson_payloads() -> None:
         '"lesson.cue extra key"',
         '"lesson.cue tag kind set"',
         '"lesson.cue step n 6"',
-        '"lesson.cue scene n 13"',
+        '"lesson.cue scene n 25"',
         '"lesson.cue scene_id Bad"',
         '"lesson.cue barrier -1"',
         '"lesson.cue epoch 0"',

@@ -747,7 +747,7 @@ def test_every_ack_reason_is_accepted_on_a_dropped_ack() -> None:
         (LessonCue, {**LESSON_CUE, "tag": {"kind": "step", "n": 6}}),
         (LessonCue, {**LESSON_CUE, "tag": {"kind": "step", "n": 2, "at": 1}}),
         (LessonCue, {**LESSON_CUE, "tag": {"kind": "scene", "n": 0, "scene_id": "scene-1"}}),
-        (LessonCue, {**LESSON_CUE, "tag": {"kind": "scene", "n": 13, "scene_id": "scene-1"}}),
+        (LessonCue, {**LESSON_CUE, "tag": {"kind": "scene", "n": 25, "scene_id": "scene-1"}}),
         (LessonCue, {**LESSON_CUE, "tag": {"kind": "scene", "n": 1, "scene_id": "Bad"}}),
         (LessonCue, {**LESSON_CUE, "tag": {"kind": "scene", "n": 1}}),
         (LessonCue, {**LESSON_CUE, "tag": {"kind": "set", "n": 1}}),
@@ -790,6 +790,12 @@ def test_every_ack_reason_is_accepted_on_a_dropped_ack() -> None:
 def test_a_lesson_model_rejects_each_bad_field(model: type, body: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         model.model_validate(body)
+
+
+def test_a_cue_may_name_scene_24() -> None:
+    assert SceneCue(n=24, scene_id="ratio-catch-up").n == 24
+    with pytest.raises(ValidationError):
+        SceneCue(n=25, scene_id="ratio-catch-up")
 
 
 OPENING_CUE = LessonCue(
