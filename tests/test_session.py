@@ -82,6 +82,7 @@ from tutor.reply import (
     LIVE_PROMPT,
     PREDICT_LINE,
     RUNG_TEXT,
+    SAY_BACK,
     SILENCE_PUMP,
     SURE_PENDING_LINE,
     THINK_LINE,
@@ -12302,17 +12303,51 @@ async def test_a_settle_behind_the_cursor_keeps_answers_resolved(
     assert s.loop._asks[("clip", 1)].kind == "sure"
 
 
-async def test_a_third_go_on_after_a_reveal_resolves(lead: MakeLead, tmp_path: Path) -> None:
-    turns = [*[("it shrinks", "answered_wrong")] * 3, *[("go on", "go_on")] * 3]
-    p = await checking(lead, tmp_path, *turns)
+async def test_go_on_after_a_reveal_asks_for_a_say_back_then_moves_on(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    turns = [*[("it shrinks", "answered_wrong")] * 3, *[("go on", "go_on")] * 2]
+    p = await checking(lead, tmp_path, *turns, scores=[MISSING] * 9)
     s = p.s
-    for k in range(6):
+    state = s.loop._asks[CHECK_ASK]
+    for k in range(4):
         await answer(p, k)
+    held = (state.kind, state.said_back, state.resolved, s.loop._lesson.asking())
+    await scored_to(s, 9)
+    await answer(p, 4)
     await p.close()
 
-    asked = [ask_text("clip", 3)]
-    assert s.speaker.utterances[-3:-1] == [asked, asked]
+    assert s.speaker.utterances[-2] == [SAY_BACK]
+    assert [ask_text("clip", 3)] not in s.speaker.utterances[-2:]
+    assert held == ("after_reveal", True, False, CHECK_ASK)
+    assert s.lines.starting("reply.reveal_after_reasks") == []
+    assert state.resolved
     assert s.speaker.utterances[-1][0] == teach_text("clip", 3)
+    assert len(scored_items(s)) == len(SCORES) + 1 + 9
+
+
+async def test_a_say_back_answer_is_scored_as_an_explain_back(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    turns = [*[("it shrinks", "answered_wrong")] * 3, ("go on", "go_on")]
+    p = await checking(
+        lead,
+        tmp_path,
+        *turns,
+        ("it caps the ratio", "answered_partly"),
+        scores=[MISSING] * 9 + [score_call("covered")],
+    )
+    s = p.s
+    for k in range(5):
+        await answer(p, k)
+    await s.lines.until("answer.scored idea=clip kind=after_reveal")
+    items = await scored_to(s, 10)
+    await p.close()
+
+    assert s.speaker.utterances[-2] == [SAY_BACK]
+    assert s.loop._asks[CHECK_ASK].resolved
+    assert items[-1]["answer"].endswith("Attempt 4: it caps the ratio")
+    assert s.speaker.utterances[-1][:3] == [*NUDGE, teach_text("clip", 3)]
 
 
 async def test_the_history_takes_not_yet_at_once(lead: MakeLead, tmp_path: Path) -> None:
@@ -13107,6 +13142,38 @@ async def test_an_aside_runs_the_ladder(lead: MakeLead, tmp_path: Path) -> None:
     assert f"If the answer is wrong: {RUNG_TEXT['hint']}" in asked
     assert s.speaker.utterances[-1] == NUDGE
     assert not [text for text in s.said() if ask_text("ppo", 1) in text]
+
+
+async def test_an_aside_after_its_reveal_asks_for_a_say_back(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        *[("between zero and one", "answered_wrong")] * 3,
+        *[("go on", "go_on")] * 2,
+        scores=[*CLIP_TRUST_SCORES, *[MISSING] * 9],
+    )
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    clock.now = 400.0
+    for k in range(4, 9):
+        await answer(p, k)
+    state = s.loop._aside[1] if s.loop._aside is not None else None
+    said_back = s.speaker.utterances[-1]
+    await answer(p, 9)
+    await p.close()
+
+    assert state is not None
+    assert (state.kind, state.ladder.rung, state.said_back) == ("after_reveal", "reveal", True)
+    assert said_back == [SAY_BACK]
+    assert clauses(CLIP_ASIDE) not in s.speaker.utterances[-2:]
+    assert s.loop._aside is None
+    assert state.resolved
+    assert s.speaker.utterances[-1] == [ask_text("ppo", 1)]
 
 
 async def test_an_aside_cut_off_is_picked_again(lead: MakeLead, tmp_path: Path) -> None:

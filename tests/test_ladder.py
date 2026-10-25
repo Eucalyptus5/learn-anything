@@ -104,6 +104,19 @@ def test_turn_policy_rows():
         "resolve", None, None, True
     )
     assert turn_policy("recall", "go_on", Ladder()) == Turn("reask", None, "recall", False)
+    assert turn_policy("check", "go_on", Ladder()) == Turn("reask", None, "check", False)
+    assert turn_policy("after_reveal", "go_on", Ladder()) == Turn(
+        "say_back", None, "after_reveal", False
+    )
+    assert turn_policy("after_reveal", "go_on", Ladder(), said_back=True) == Turn(
+        "resolve", None, None, False
+    )
+    assert turn_policy("after_reveal", "answered_wrong", Ladder(), said_back=True) == Turn(
+        "resolve", None, None, True
+    )
+    assert turn_policy("after_reveal", "side_question", Ladder()) == Turn(
+        "hold", None, "after_reveal", False
+    )
     assert turn_policy("check", "unclear", Ladder()) == Turn("hold", None, "check", False)
     pair = Ladder()
     assert turn_policy("pair", "disputes", pair) == Turn("hold", None, "pair", False)

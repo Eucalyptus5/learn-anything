@@ -24,6 +24,7 @@ from tutor.reply import (
     PREDICT_LINE,
     REVEAL_WORKED,
     RUNG_TEXT,
+    SAY_BACK,
     SILENCE_PUMP,
     STRIP,
     SURE_PENDING_LINE,
@@ -186,6 +187,11 @@ def test_the_live_prompt_lets_a_directed_go_on_speak() -> None:
 
 def test_the_silence_pump_asks_for_a_first_thought() -> None:
     assert SILENCE_PUMP == "What's your first thought?"
+
+
+def test_say_back_is_one_ascii_sentence() -> None:
+    assert SAY_BACK == "Could you say that back to me in your own words?"
+    assert SAY_BACK.isascii()
 
 
 @pytest.mark.parametrize(

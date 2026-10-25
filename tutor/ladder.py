@@ -8,7 +8,7 @@ Rung = Literal["pump", "hint", "prompt", "reveal"]
 PendingKind = Literal[
     "predict", "sure", "check", "explain_back", "recall", "pair", "return", "after_reveal"
 ]
-Outcome = Literal["resolve", "hold", "ask_sure", "reask"]
+Outcome = Literal["resolve", "hold", "ask_sure", "reask", "say_back"]
 
 RUNGS: tuple[Rung, ...] = ("pump", "hint", "prompt", "reveal")
 LADDERED: tuple[PendingKind, ...] = ("check", "explain_back", "recall", "pair", "return")
@@ -56,7 +56,7 @@ class Turn(NamedTuple):
     scored: bool
 
 
-def turn_policy(kind: PendingKind, label: str, ladder: Ladder) -> Turn:
+def turn_policy(kind: PendingKind, label: str, ladder: Ladder, *, said_back: bool = False) -> Turn:
     if kind == "predict":
         if label in ("answered_right", "answered_partly", "answered_wrong"):
             return Turn("ask_sure", None, "sure", False)
@@ -72,8 +72,12 @@ def turn_policy(kind: PendingKind, label: str, ladder: Ladder) -> Turn:
         if label in WEAK:
             rung = ladder.take(label)
             return Turn("hold", rung, "after_reveal" if rung == "reveal" else kind, True)
-    if (kind in LADDERED or kind == "after_reveal") and label == "go_on":
+    if kind in LADDERED and label == "go_on":
         return Turn("reask", None, kind, False)
+    if kind == "after_reveal" and label == "go_on":
+        if said_back:
+            return Turn("resolve", None, None, False)
+        return Turn("say_back", None, "after_reveal", False)
     if kind == "after_reveal" and label in ANSWER_LABELS:
         return Turn("resolve", None, None, True)
     return Turn("hold", None, kind, False)
@@ -90,6 +94,7 @@ class AskState:
     scores: dict[int, Scored]
     reasks: int = 0
     resolved: bool = False
+    said_back: bool = False
 
     def answer_text(self) -> str:
         if len(self.attempts) == 1:

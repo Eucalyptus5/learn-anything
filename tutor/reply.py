@@ -31,6 +31,7 @@ STRIP = re.compile(
 )
 THINK_LINE = "Take a few seconds."
 SILENCE_PUMP = "What's your first thought?"
+SAY_BACK = "Could you say that back to me in your own words?"
 RUNG_TEXT: dict[Rung, str] = {
     "pump": "ask them to say more about it, with no hint.",
     "hint": "give one clue toward the part that is missing, then ask again.",

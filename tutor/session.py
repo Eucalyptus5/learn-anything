@@ -88,6 +88,7 @@ from tutor.reply import (
     LIVE_PROMPT,
     REASKS,
     RELAXED,
+    SAY_BACK,
     SILENCE_PUMP,
     STRIP,
     End,
@@ -1423,7 +1424,7 @@ class TurnLoop:
         fast = self._lag is not None and self._lag <= FAST_S
         self._lag = None
         logger.info("answer.labelled key=%s kind=%s label=%s fast=%s", key, state.kind, label, fast)
-        if label == "go_on" and state.kind in (*LADDERED, "after_reveal"):
+        if label == "go_on" and state.kind in LADDERED:
             if state.reasks < REASKS:
                 state.reasks += 1
             else:
@@ -1431,7 +1432,7 @@ class TurnLoop:
                 state.ladder.reveal_next()
                 label = "tell_me"
         kind = state.kind
-        turn = turn_policy(kind, label, state.ladder)
+        turn = turn_policy(kind, label, state.ladder, said_back=state.said_back)
         if turn.outcome == "resolve":
             state.resolved = True
         if label == "unclear" and state.held is None:
@@ -2004,6 +2005,9 @@ class TurnLoop:
                 elif turn.outcome == "reask":
                     text = aside_text(aside[0])
                     await queue.put(f" {text}" if said else text)
+                elif turn.outcome == "say_back":
+                    aside[1].said_back = True
+                    await queue.put(f" {SAY_BACK}" if said else SAY_BACK)
             elif resolved is not None:
                 chosen = "answered" if label in (*ANSWER_LABELS, "go_on") else "hold"
             elif asking is None:
@@ -2022,6 +2026,9 @@ class TurnLoop:
                     chosen = "go_on"
                 else:
                     chosen = "hold"
+                    if turn.outcome == "say_back":
+                        self._asks[asking].said_back = True
+                        await queue.put(f" {SAY_BACK}" if said else SAY_BACK)
             if resolved is not None and chosen != "open":
                 inside = at.scene >= 1 and self._lesson.current().id == resolved[0]
                 pending = pending if inside else None
