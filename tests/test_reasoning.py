@@ -768,6 +768,118 @@ async def test_tool_call_only_turn_drains_with_spoke_false(
     assert stream.spoke is False
 
 
+def _usage_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [m for m in caplog.messages if m.startswith("model.usage ")]
+
+
+PRICED_USAGE_FRAME = _frame(
+    {
+        "id": "c",
+        "object": "chat.completion.chunk",
+        "created": 0,
+        "model": "m",
+        "choices": [],
+        "usage": {
+            "prompt_tokens": 1000,
+            "completion_tokens": 500,
+            "total_tokens": 1500,
+            "prompt_tokens_details": {"cached_tokens": 200},
+        },
+    }
+)
+
+
+async def test_a_finished_stream_logs_its_usage_and_price(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.reasoning")
+    cfg = _settings()
+    body = "".join(_delta_frame(delta) for delta in TWO_THEN_THREE) + PRICED_USAGE_FRAME + DONE
+    client = ReasoningClient(cfg, http_client=_raw_client(body, []))
+
+    assert len([chunk async for chunk in client.start_turn(PROMPT)]) == 5
+    await client.aclose()
+
+    priced = "prompt_tokens=1000 completion_tokens=500 cached_tokens=200 usd=0.000180"
+    assert _usage_lines(caplog) == [f"model.usage model={cfg.reasoning_model} {priced}"]
+
+
+async def test_a_stream_without_usage_logs_none(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.reasoning")
+    body = "".join(_delta_frame(delta) for delta in TWO_THEN_THREE) + DONE
+    client = ReasoningClient(_settings(), http_client=_raw_client(body, []))
+
+    assert len([chunk async for chunk in client.start_turn(PROMPT, model="draw-1")]) == 5
+    await client.aclose()
+
+    assert _usage_lines(caplog) == ["model.usage model=draw-1 usage=none"]
+
+
+async def test_a_cancelled_stream_logs_usage_none_once(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.reasoning")
+    cfg = _settings()
+    release = asyncio.Event()
+    body = _ParkedBody([FIRST], release, [SECOND, PRICED_USAGE_FRAME, DONE])
+    client = ReasoningClient(cfg, http_client=_parked_client(body, []))
+    stream = client.start_turn(PROMPT)
+    got_first = asyncio.Event()
+    consumer = asyncio.create_task(_collect(stream, got_first))
+
+    await got_first.wait()
+    await stream.cancel()
+    release.set()
+    assert [chunk.text for chunk in await consumer] == ["the pool"]
+    await stream.cancel()
+    await client.aclose()
+
+    assert _usage_lines(caplog) == [f"model.usage model={cfg.reasoning_model} usage=none"]
+
+
+class _FailingBody(httpx2.AsyncByteStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield FIRST.encode()
+        raise httpx2.ReadError("connection reset")
+
+
+async def test_a_failing_stream_logs_usage_none(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.reasoning")
+    cfg = _settings()
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200, headers={"content-type": "text/event-stream"}, stream=_FailingBody()
+        )
+
+    client = ReasoningClient(
+        cfg, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
+    )
+    seen: list[TurnChunk] = []
+    with pytest.raises(httpx2.ReadError):
+        async for chunk in client.start_turn(PROMPT):
+            seen.append(chunk)
+    await client.aclose()
+
+    assert [chunk.text for chunk in seen] == ["the pool"]
+    assert _usage_lines(caplog) == [f"model.usage model={cfg.reasoning_model} usage=none"]
+
+
+async def test_the_usage_line_holds_no_prompt_text(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG, logger="tutor.reasoning")
+    prompt = TurnPrompt(
+        system="zanzibar quokka", history=[], tool_context=[], user_text="marzipan heliotrope"
+    )
+    body = _sse_body(TWO_THEN_THREE)
+    client = ReasoningClient(_settings(), http_client=_raw_client(body, []))
+
+    assert len([chunk async for chunk in client.start_turn(prompt)]) == 5
+    await client.aclose()
+
+    (line,) = _usage_lines(caplog)
+    for word in ("zanzibar", "quokka", "marzipan", "heliotrope", FAKE_KEY, "Bearer"):
+        assert word not in line
+    assert "prompt_tokens=5 completion_tokens=3" in line
+
+
 CALL = {"model": "muse", "effort": "high", "max_tokens": 900, "timeout_s": 30.0}
 MAP_CORE_TOOLS = [
     {"type": "function", "function": {"name": "write_map_core", "parameters": {"type": "object"}}}

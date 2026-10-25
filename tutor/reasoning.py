@@ -13,7 +13,7 @@ from openai.types.chat import ChatCompletionChunk
 from pydantic import BaseModel
 
 from tutor.config import Settings
-from tutor.cost import TurnUsage
+from tutor.cost import TurnUsage, turn_cost_usd
 from tutor.prompt import TurnPrompt
 
 logger = logging.getLogger(__name__)
@@ -186,6 +186,20 @@ class TurnStream:
             if not self._cancelled:
                 raise
         finally:
+            model = self._request["model"]
+            if raw_usage is None:
+                logger.info("model.usage model=%s usage=none", model)
+            else:
+                usage = _turn_usage(raw_usage, reasoning_chars)
+                logger.info(
+                    "model.usage model=%s prompt_tokens=%d completion_tokens=%d cached_tokens=%d"
+                    " usd=%.6f",
+                    model,
+                    usage.prompt_tokens,
+                    usage.completion_tokens,
+                    usage.cached_tokens,
+                    turn_cost_usd(usage),
+                )
             await stream.close()
 
     def __aiter__(self) -> AsyncIterator[TurnChunk]:
