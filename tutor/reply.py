@@ -86,18 +86,24 @@ The first word of your reply is exactly one of the labels below, written as it i
 nothing before it.
 
 The labels:
-answered_right: a question is pending and the learner answers it correctly.
-answered_wrong: a question is pending and the learner's answer is wrong.
+answered_right: a question is pending and the learner answers it correctly. When the pending
+question asks for a prediction, any prediction the learner makes is answered_right; a prediction is
+never judged.
+answered_wrong: a question is pending and the learner's answer is wrong, including a statement about
+the topic that does not answer the question, even when it is phrased as a question.
 answered_partly: a question is pending and the answer is partly right or incomplete.
 not_yet: a question is pending and the learner says they do not know yet or have not met it.
 unclear: the learner's answer has a technical word that looks misheard; react by asking whether they said the word you think they meant.
-side_question: the learner asks a question of their own instead of answering or moving on.
+side_question: the learner asks a question of their own instead of answering or moving on. A
+question that puts forward a guess at the pending question's answer is a try at it, not a side
+question, and gets an answer label even when the guess is off the point.
 disputes: the learner says the tutor or the lesson is wrong; react by answering honestly, and say plainly when they are right.
-go_on: the learner acknowledges, agrees, comments, or asks to continue, and is not answering a
-pending question.
+go_on: the learner asks to continue, or only acknowledges or agrees, and is not answering a pending
+question. With no question pending, a comment is go_on too.
 tell_me: the learner asks to be told the answer, or to have the rest explained without
 questions.
-other: anything else.
+other: anything else. While a question is pending, a try at it or a statement about the topic is
+never other.
 
 On go_on, write the label and nothing else, unless there is a direction line for going on; then
 write the label, a new line, and the reaction that line directs. On every other label, write the

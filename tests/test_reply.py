@@ -107,7 +107,7 @@ def test_unlabelled_text_loses_its_label_words_but_keeps_the_word_other() -> Non
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "b246c1134fa446ec37b6d107969a75e5467c3e4b8bfa7ea8d5389620521bfc16"
+    assert digest == "a1b5b14f85932a5cd739fdcb128af12fb9b25d701f0b0f98714a2d07b3249086"
 
 
 DIRECTIONS = (
@@ -247,8 +247,46 @@ def test_the_live_prompt_holds_the_policy() -> None:
 
     assert all(label in LIVE_PROMPT for label in LABELS)
     assert [phrase for phrase in held if " ".join(phrase.split()) not in flat] == []
-    for gone in ("saying it is not quite right", "prepared already", "plays straight after"):
+    for gone in (
+        "saying it is not quite right",
+        "prepared already",
+        "plays straight after",
+        "acknowledges, agrees, comments",
+    ):
         assert gone not in flat
+
+
+FITTED_LABEL_LINES = (
+    (
+        "answered_right: a question is pending and the learner answers it correctly. When the "
+        "pending question asks for a prediction, any prediction the learner makes is "
+        "answered_right; a prediction is never judged."
+    ),
+    (
+        "answered_wrong: a question is pending and the learner's answer is wrong, including a "
+        "statement about the topic that does not answer the question, even when it is phrased as "
+        "a question."
+    ),
+    (
+        "side_question: the learner asks a question of their own instead of answering or moving "
+        "on. A question that puts forward a guess at the pending question's answer is a try at "
+        "it, not a side question, and gets an answer label even when the guess is off the point."
+    ),
+    (
+        "go_on: the learner asks to continue, or only acknowledges or agrees, and is not "
+        "answering a pending question. With no question pending, a comment is go_on too."
+    ),
+    (
+        "other: anything else. While a question is pending, a try at it or a statement about the "
+        "topic is never other."
+    ),
+)
+
+
+def test_the_label_lines_cover_predictions_and_attempts() -> None:
+    flat = " ".join(LIVE_PROMPT.split())
+
+    assert [line for line in FITTED_LABEL_LINES if " ".join(line.split()) not in flat] == []
 
 
 def test_lead_texts_stay_out_of_the_live_history() -> None:
