@@ -14144,45 +14144,52 @@ async def test_a_built_catch_up_waits_for_its_own_scene(lead: MakeLead, tmp_path
     assert "trust-catch-up" in queued(s)
 
 
+RECALLED_PARTLY = ("between zero and one", "answered_partly")
+
+
 async def due_then_built(
     lead: MakeLead, state_dir: Path, trust: list[list[TurnChunk]], baseline: list[TurnChunk]
 ) -> tuple[Probing, list[str], list[str]]:
-    gate = asyncio.Event()
-    p = await built_lesson(
+    p, clock = await retrieving(
         lead,
         state_dir,
         *CLIP_ANSWERS,
         *TRUST_ANSWERS,
+        RECALLED_PARTLY,
+        RECALLED,
         CLIP_RETURN,
         *BASELINE_ANSWERS,
         probed=TRUST_PROBED,
         scores=[
-            *[COVERED] * 3,
-            *[PARTIAL] * 3,
+            *CHECKED,
             COVERED,
             *trust,
+            *[MISSING] * 6,
             *[COVERED_BOTH] * 3,
             baseline,
         ],
-        score_gates=[*[None] * 3, gate, gate, gate],
-        clip=explained_twice(CHECK_SCENE),
+        route=BUILT_ROUTE,
+        following=(BASELINE_SCENE,),
+        scripted=(BASELINE_SCENE,),
+        spent=(),
     )
     s = p.s
     await answer(p, 0)
     await s.lines.until("answer.scored idea=clip kind=check")
-    await answer(p, 1)
-    gate.set()
-    await s.lines.until("catch_up.late")
-    await scripted_scene(s, "clip-catch-up")
-    for k in range(2, 4):
+    for k in range(1, 4):
         await answer(p, k)
     await s.lines.until("answer.scored idea=trust kind=check")
     await built_and_scripted(s, "trust-catch-up")
+    clock.now = 400.0
     await answer(p, 4)
+    await answer(p, 5)
+    await s.lines.until("answer.scored idea=clip kind=recall")
+    await built_and_scripted(s, "clip-catch-up")
+    await answer(p, 6)
     boundary = list(s.speaker.utterances[-1])
     early = s.lines.starting("catch_up.fired idea=trust")
-    await answer(p, 5)
-    await answer(p, 6)
+    await answer(p, 7)
+    await answer(p, 8)
     await s.lines.until("answer.scored idea=baseline kind=predict")
     return p, boundary, early
 
@@ -14190,11 +14197,18 @@ async def due_then_built(
 async def test_a_due_catch_up_plays_before_a_built_one(lead: MakeLead, tmp_path: Path) -> None:
     p, boundary, early = await due_then_built(lead, tmp_path, [MISSING] * 6, COVERED)
     s = p.s
-    await answer(p, 7)
+    await answer(p, 9)
     await p.close()
 
-    assert s.lines.starting("catch_up.late") == ["catch_up.late idea=clip why=threshold"]
-    assert boundary == [*NUDGE, teach_text("trust", 3), *caught_up("clip")]
+    assert picked(s)[-2:] == [
+        "retrieval.picked ended=2 idea=clip kind=recall",
+        "retrieval.picked ended=3 idea=none kind=none",
+    ]
+    assert s.lines.starting("catch_up.fired idea=clip") == [
+        "catch_up.fired idea=clip why=hold_back hold=True"
+    ]
+    assert s.lines.starting("catch_up.late") == []
+    assert boundary == [*NUDGE, *caught_up("clip")]
     assert early == []
     assert s.lines.starting("catch_up.fired idea=trust") == [
         "catch_up.fired idea=trust why=built hold=False"
@@ -14233,7 +14247,7 @@ async def test_a_built_catch_up_for_a_solid_idea_is_dropped(lead: MakeLead, tmp_
     p, _, early = await due_then_built(lead, tmp_path, [COVERED] * 6, MISSING)
     s = p.s
     await built_and_scripted(s, "baseline-catch-up")
-    await answer(p, 7)
+    await answer(p, 9)
     await p.close()
 
     assert early == []
@@ -14261,6 +14275,9 @@ async def test_a_built_catch_up_for_a_solid_idea_is_dropped(lead: MakeLead, tmp_
 async def test_no_built_catch_up_plays_before_scene_one(lead: MakeLead, tmp_path: Path) -> None:
     p = await catching_up(lead, tmp_path, RETURNED, probed=TRUST_PARTIAL)
     s = p.s
+    # the probe leaves trust unsettled, so no adopted route may skip it; skipped, only the
+    # scene-one rule keeps its built catch-up from playing
+    s.loop._lesson.route = depth_of(s.loop._lesson.route, "trust", "skip")
     await s.lines.until("turn.spoken turn_id=turn-9")
     await built_and_scripted(s, "trust-catch-up")
     await turn_after(s.source, p.gates[7], "turn-10")
