@@ -885,7 +885,12 @@ class TurnLoop:
             self._probe_catch_up(result.idea)
         self._lesson.mode = mode_for(self._probe.chain, start)
         self._lesson.titles = {idea.id: idea.title for idea in self._view.ideas}
-        logger.info("commit.adopted start=%s route_minutes=%.1f", start, route_minutes(route))
+        logger.info(
+            "commit.adopted start=%s route_minutes=%.1f mode=%s",
+            start,
+            route_minutes(route),
+            self._lesson.mode,
+        )
         self._retrieval = Retrieval(self._view, self._clock())
         for idea in self._early_fronts:
             self._retrieval.front(idea)

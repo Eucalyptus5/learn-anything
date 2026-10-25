@@ -11473,9 +11473,33 @@ async def test_held_ideas_are_skipped_on_adoption(lead: MakeLead, tmp_path: Path
     assert s.loop._lesson.route == depth_of(LEAD_ROUTE, "ratio", "skip")
     assert s.loop._lesson.mode == "open"
     (adopted,) = s.lines.starting("commit.adopted")
-    assert adopted == "commit.adopted start=clip route_minutes=13.0"
+    assert adopted == "commit.adopted start=clip route_minutes=13.0 mode=open"
     shown = [row[0] for row in rows(pushes(s)[-1])]
     assert shown == ["clip", "baseline", "trust", "ppo"]
+
+
+async def test_a_start_among_the_first_two_ideas_logs_worked(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    order = ["policy", "returns", "advantage", "ratio", "baseline", "trust", "clip", "ppo"]
+    route = [RouteEntry(idea=idea, depth="brief") for idea in order]
+    policy = route_reply(
+        route, lead_scene("policy", {1: "predict", 2: "check", 3: "explain_back"}, 3)
+    )
+    p = await no_match(
+        lead,
+        tmp_path,
+        routes=[route_reply(), route_reply(), policy],
+        route_gates=[asyncio.Event(), asyncio.Event(), None],
+    )
+    s = p.s
+    await s.lines.until("commit.adopted")
+    await p.close()
+
+    assert s.loop._probe.chain[:2] == ["policy", "returns"]
+    assert s.loop._lesson.mode == "worked"
+    (adopted,) = s.lines.starting("commit.adopted")
+    assert adopted == "commit.adopted start=policy route_minutes=20.0 mode=worked"
 
 
 async def test_the_prediction_is_asked_at_commit(lead: MakeLead, tmp_path: Path) -> None:
@@ -11633,7 +11657,7 @@ async def test_an_adopted_scene_one_waits_for_teaching(lead: MakeLead, tmp_path:
     s = p.s
     await p.close()
 
-    adopted = s.lines.lines.index("commit.adopted start=clip route_minutes=15.5")
+    adopted = s.lines.lines.index("commit.adopted start=clip route_minutes=15.5 mode=open")
     assert adopted < s.lines.lines.index(next(iter(s.lines.starting("turn.spoken turn_id=turn-7"))))
     assert [prompt.system for prompt in s.voice()] == [
         LEAD_PROMPT,
