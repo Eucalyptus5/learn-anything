@@ -15111,6 +15111,19 @@ async def test_a_refuted_reask_reveals_when_its_catch_up_is_spent(
     assert unused.loop._catch_ups_due == [Due("clip", False, "misconception")]
 
 
+async def test_a_misconception_reveal_logs_its_key(lead: MakeLead, tmp_path: Path) -> None:
+    used, _, _ = await refuted(lead, tmp_path / "used", ("clip", "trust"))
+
+    logged = used.lines.lines
+    revealed = "ladder.revealed key=clip:3 why=misconception"
+    assert used.lines.starting("ladder.revealed") == [revealed]
+    assert logged.index(revealed) < logged.index("ladder.rung key=clip:3 rung=reveal attempts=2")
+
+    unused, _, _ = await refuted(lead, tmp_path / "unused", ())
+
+    assert unused.lines.starting("ladder.revealed") == []
+
+
 async def test_a_partial_non_threshold_idea_is_repaired_and_retested(
     lead: MakeLead, tmp_path: Path
 ) -> None:

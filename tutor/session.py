@@ -1474,7 +1474,7 @@ class TurnLoop:
         if turn.kind is not None:
             state.kind = turn.kind
         if turn.scored and self._core is not None:
-            self._score_answer(state, kind, entry, text if kind == "sure" else None)
+            self._score_answer(key, state, kind, entry, text if kind == "sure" else None)
         return turn
 
     def _set_mode(self, mode: Mode | None) -> None:
@@ -1523,7 +1523,12 @@ class TurnLoop:
         return [*rest[:at], RouteEntry(idea=need, depth="full"), *rest[at:]]
 
     def _score_answer(
-        self, state: AskState, kind: PendingKind, entry: Answered | None, confidence: str | None
+        self,
+        key: str,
+        state: AskState,
+        kind: PendingKind,
+        entry: Answered | None,
+        confidence: str | None,
     ) -> None:
         at, index, scene = self._clock(), len(state.attempts) - 1, self._ended
         stepped = self._stepped
@@ -1540,6 +1545,7 @@ class TurnLoop:
                 self._set_mode(table_mode(self._record.answers, self._lesson.mode))
             misconceived = seen(scored, [result.misconception for result in scored.results])
             if misconceived and not state.resolved and state.ideas[0] in self._lesson.used:
+                logger.info("ladder.revealed key=%s why=misconception", key)
                 state.ladder.reveal_next()
             if self._committed and scored.status in ("partial", "wrong"):
                 for idea in state.ideas:
