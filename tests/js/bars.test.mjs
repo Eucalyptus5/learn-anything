@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { BLOCKS } from "../../client/motion/blocks.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
-import { fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import { fixedTypeset, manualClock, recordingSurface, shownTexts } from "./doubles.mjs";
 import { classic } from "./vendor.mjs";
 
 function read(path) {
@@ -155,4 +155,12 @@ test("names too wide for their bars are drawn at a regular stride from the first
     named,
     Array.from({ length: Math.ceil(32 / stride) }, (_, n) => n * stride),
   );
+});
+
+test("each bar name and scale end reaches the labels as text, around its own ink", () => {
+  const read = shownTexts({ scene: BARS.scene, name: "scores", theme: THEME });
+  assert.equal(read.boxes.length, 4);
+  assert.ok(read.glyphs > 0);
+  assert.equal(read.stray, 0);
+  for (const off of read.off) assert.ok(off <= 1e-6, `${off}`);
 });

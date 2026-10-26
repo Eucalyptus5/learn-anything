@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
-import { manualClock, recordingSurface } from "./doubles.mjs";
+import { manualClock, recordingSurface, shownTexts } from "./doubles.mjs";
 import { classic, mathjax } from "./vendor.mjs";
 
 function read(path) {
@@ -160,4 +160,12 @@ test("array labels keep two gaps from each other and a step from what they do no
       }
     }
   }
+});
+
+test("each cell's text reaches the labels as text, around its own ink", () => {
+  const read = shownTexts({ scene: ARRAY.scene, name: "xs", theme: THEME });
+  assert.equal(read.boxes.length, 7);
+  assert.ok(read.glyphs > 0);
+  assert.equal(read.stray, 0);
+  for (const off of read.off) assert.ok(off <= 1e-6, `${off}`);
 });

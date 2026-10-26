@@ -1,5 +1,6 @@
 import { glyphRecords } from "./glyphs.mjs";
 import { radius } from "./primitives.mjs";
+import { inkBox, textMarks } from "./structures.mjs";
 
 const EM = 1000;
 const ASPECT = 16 / 10;
@@ -107,12 +108,14 @@ function ruler(name, plot, base, at, ends, size, gap) {
     },
   ];
   const em = size / EM;
+  const texts = [];
   const glyphs = ends.flatMap(([part, value, result]) => {
     const x = plot.x - gap - result.width * em;
     const y = at(value) - ((result.height + result.depth) * em) / 2;
+    texts.push(inkBox(result, { x, y, size }));
     return lettering(result, `${name}:${part}`, x, y, size, "muted");
   });
-  return { lines, glyphs };
+  return { lines, glyphs, texts };
 }
 
 const bars = {
@@ -149,6 +152,7 @@ const bars = {
     const fills = [];
     const rises = [];
     const glyphs = [];
+    const inked = [];
     const parts = [];
     pairs.forEach(({ bar, height }, i) => {
       const middle = plot.x + slot * (i + 0.5);
@@ -158,6 +162,7 @@ const bars = {
       if (i % every === 0) {
         const x = middle - (names[i].width * em) / 2;
         glyphs.push(...lettering(names[i], `${name}:name:${i}`, x, bottom + gap, size, "primary"));
+        inked.push(inkBox(names[i], { x, y: bottom + gap, size }));
       }
       parts.push({ name: `${name}.${bar}`, kind: "bar", box: drawn.box });
     });
@@ -169,7 +174,7 @@ const bars = {
     glyphs.push(...ruled.glyphs);
     return {
       records: [...fills, ...rises, ...ruled.lines, ...glyphs],
-      positions: {},
+      positions: { marks: textMarks(name, [...inked, ...ruled.texts]) },
       labels: [],
       dials: {},
       parts,
@@ -226,9 +231,14 @@ const histogram = {
       ...lettering(toText, `${name}:to`, right, base + gap, size, "primary"),
       ...ruled.glyphs,
     ];
+    const inked = [
+      inkBox(fromText, { x: plot.x, y: base + gap, size }),
+      inkBox(toText, { x: right, y: base + gap, size }),
+      ...ruled.texts,
+    ];
     return {
       records: [...fills, ...rises, ...ruled.lines, ...glyphs],
-      positions: {},
+      positions: { marks: textMarks(name, inked) },
       labels: [],
       dials: {},
       parts,
@@ -461,15 +471,13 @@ const pictogram = {
       let x = box.x;
       for (const n of line) {
         const role = n < heading.groups.length ? GROUPS[n] : "muted";
-        const { width, height, depth } = results[n];
         records.push(...lettering(results[n], `${name}:caption:${n}`, x, y, size, role));
-        legend.push({ x, y, w: width * em, h: (height + depth) * em });
-        x += width * em + space;
+        legend.push(inkBox(results[n], { x, y, size }));
+        x += results[n].width * em + space;
       }
       y += tall + gap;
     }
-    // A leader is kept off the legend's words as off an axes' numbers.
-    const positions = { marks: { [name]: { lines: [], numerals: legend } } };
+    const positions = { marks: textMarks(name, legend) };
     return { records, positions, labels: [], dials: {}, parts };
   },
 };
@@ -534,10 +542,13 @@ const gauge = {
       const tick = stroke(points, end ? "regular" : "thin", end ? "primary" : "muted");
       records.push({ id: `${name}:tick:${k}`, record: { ...tick, progress: faced } });
     }
-    const glyphs = texts.flatMap((result, n) => {
+    const ends = texts.map((result, n) => {
       const [x, y] = aim(centre, r, n === 0 ? -SWEEP : SWEEP);
+      return inkBox(result, { x: x - (result.width * em) / 2, y: y + inset + gap, size });
+    });
+    const glyphs = texts.flatMap((result, n) => {
       const prefix = `${name}:${n === 0 ? "low" : "high"}`;
-      return lettering(result, prefix, x - (result.width * em) / 2, y + inset + gap, size, "muted");
+      return lettering(result, prefix, ends[n].x, ends[n].y, size, "muted");
     });
     const written = Math.max(WRITTEN, (glyphs.length - 1) / glyphs.length);
     const shown = Math.ceil(between(drawn, FACED, written) * glyphs.length - 1e-9);
@@ -552,7 +563,7 @@ const gauge = {
       { id: `${name}:needle`, record: { ...needle, progress: swung } },
       { id: `${name}:hub`, record: fill(circle(centre, HUB * r), "accent", swung) },
     );
-    return { records, positions: {}, labels: [], dials: {} };
+    return { records, positions: { marks: textMarks(name, ends) }, labels: [], dials: {} };
   },
 };
 

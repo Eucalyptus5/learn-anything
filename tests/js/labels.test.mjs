@@ -19,6 +19,7 @@ import {
   drawnScene,
   fixedMeasure,
   fixedTypeset,
+  inkedBox,
   manualClock,
   recordingSurface,
   standInBlocks,
@@ -1035,23 +1036,6 @@ test("a caption follows its region's zoom only as far as the region's padded wid
   assert.ok(Math.abs(title.box.w - room) <= 2e-3, JSON.stringify(title.box));
   assert.ok(title.box.x >= STAGE.x && title.box.x + title.box.w <= STAGE.x + STAGE.w);
 });
-
-function inkedBox(records) {
-  const points = [];
-  for (const { x, y, scale, d } of records) {
-    let at = [0, 0];
-    for (const [, command, args] of d.matchAll(/([MLHV])([^MLHVZ]*)/g)) {
-      const [a, b] = args.trim().split(/[\s,]+/).map(Number);
-      if (command === "H") at = [a, at[1]];
-      else if (command === "V") at = [at[0], a];
-      else at = [a, b];
-      points.push([x + scale * at[0], y + scale * at[1]]);
-    }
-  }
-  const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
-  const [left, top] = [Math.min(...xs), Math.min(...ys)];
-  return { x: left, y: top, w: Math.max(...xs) - left, h: Math.max(...ys) - top };
-}
 
 // The axes under the line are measured taller than 2:1, which narrows the stack's one width and so
 // the line's box.

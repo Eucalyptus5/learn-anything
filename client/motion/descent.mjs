@@ -2,7 +2,7 @@ import { DATA } from "./data.mjs";
 import { glyphRecords } from "./glyphs.mjs";
 import { chain, crosses, leaderLine, PREFERRED_SIDE, rendered, TITLES } from "./labels.mjs";
 import { radius } from "./primitives.mjs";
-import { rounded, STRUCTURES } from "./structures.mjs";
+import { inkBox, rounded, STRUCTURES, textMarks } from "./structures.mjs";
 import { SYSTEMS } from "./systems.mjs";
 
 const EM = 1000;
@@ -364,13 +364,16 @@ const plane = {
       records.push({ id: `${name}:ygrid:${n}`, record });
     }
     const [ax, ay] = stage(frame, [x0, y0]);
+    const texts = [];
     for (const { part, axis, value, result, w, h } of numbers) {
       let at = { x: ax - tick - w, y: ay + tick };
       if (axis === "x") at = { x: stage(frame, [value, y0])[0] - w / 2, y: ay + tick };
       if (axis === "y") at = { x: ax - tick - w, y: stage(frame, [x0, value])[1] - h / 2 };
       records.push(...lettering(result, `${name}:${part}`, at, size, "muted"));
+      texts.push(inkBox(result, { ...at, size }));
     }
-    return empty({ records, positions: { axes: { [name]: frame } } });
+    const positions = { axes: { [name]: frame }, marks: textMarks(name, texts) };
+    return empty({ records, positions });
   },
 };
 
@@ -1213,10 +1216,12 @@ const callout = {
     const [pad] = ctx.theme.spacing;
     const color = role(object, "primary");
     const frame = rounded(note.x, note.y, note.w, note.h, pad);
+    const at = { x: note.x + pad, y: note.y + pad };
     const records = [
       { id: `${object.name}:frame`, record: { ...stroke(frame, "thin", color), closed: true } },
-      ...lettering(result, `${object.name}:g`, { x: note.x + pad, y: note.y + pad }, size, color),
+      ...lettering(result, `${object.name}:g`, at, size, color),
     ];
+    const marks = textMarks(object.name, [inkBox(result, { ...at, size })]);
     if (object.settings.x !== undefined) {
       const y = anchor.y + anchor.h / 2;
       const span = [
@@ -1229,13 +1234,15 @@ const callout = {
     const target = ctx.objects.get(object.settings.on.name);
     const tip = cleared(leaderLine(anchor, note)[0], object, target, ctx);
     const [, tail] = leaderLine({ x: tip[0], y: tip[1], w: 0, h: 0 }, note);
-    if (Math.hypot(tip[0] - tail[0], tip[1] - tail[1]) === 0) return empty({ records, parts });
+    if (Math.hypot(tip[0] - tail[0], tip[1] - tail[1]) === 0) {
+      return empty({ records, parts, positions: { marks } });
+    }
     const drawn = ctx.values[`${object.name}.drawn`] ?? 1;
     records.push(...arrow(`${object.name}:arrow`, tail, tip, drawn, color, ctx.theme));
     // A line under the callout's own name would make labels treat its box as no obstacle, so the
     // arrow goes under a part name.
     const segments = { [`${object.name}.arrow`]: [tail, tip] };
-    return empty({ records, parts, positions: { segments } });
+    return empty({ records, parts, positions: { segments, marks } });
   },
 };
 
@@ -1372,7 +1379,8 @@ const box = {
       records.push({ id, record: { ...record, opacity: n < shown ? 1 : 0 } });
     }
     const parts = [{ name: `${object.name}.caption`, kind: "caption", box: caption }];
-    return empty({ records, parts, positions });
+    const marks = textMarks(object.name, [inkBox(spot.result, { ...caption, size: spot.size })]);
+    return empty({ records, parts, positions: { ...positions, marks } });
   },
 };
 

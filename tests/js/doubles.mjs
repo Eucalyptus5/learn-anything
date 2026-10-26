@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 
 import { manualClock } from "../../client/motion/clock.mjs";
+import { createLabelSolver } from "../../client/motion/labels.mjs";
+import { createRuntime } from "../../client/motion/runtime.mjs";
 
 export { manualClock };
 
@@ -172,4 +174,89 @@ export function creepingClock() {
     },
   };
   return clock;
+}
+
+export function inkedBox(records) {
+  const points = [];
+  for (const { x, y, scale, d } of records) {
+    let at = [0, 0];
+    for (const [, command, args] of d.matchAll(/([MLHV])([^MLHVZ]*)/g)) {
+      const [a, b] = args.trim().split(/[\s,]+/).map(Number);
+      if (command === "H") at = [a, at[1]];
+      else if (command === "V") at = [at[0], a];
+      else at = [a, b];
+      points.push([x + scale * at[0], y + scale * at[1]]);
+    }
+  }
+  const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  return { x: left, y: top, w: Math.max(...xs) - left, h: Math.max(...ys) - top };
+}
+
+// A label solver that keeps the text boxes each object published to its last solve.
+export function textReader(theme) {
+  const solver = createLabelSolver({ theme });
+  let texts = [];
+  return {
+    labels: {
+      calls: solver.calls,
+      solve(items, obstacles, lines) {
+        texts = obstacles.filter(({ keep }) => keep === "text");
+        return solver.solve(items, obstacles, lines);
+      },
+    },
+    texts: (name) => texts.filter((each) => each.name === `${name}.numeral`).map(({ box }) => box),
+  };
+}
+
+// The glyphs an object draws itself, not its caption's or a ghost's, read against the text boxes
+// it published: how many lie in no box, and how far each box is from the ink of the glyphs in it.
+export function textInk(name, records, boxes, slack = 1e-6) {
+  const glyphs = [...records]
+    .filter(([id, record]) => id.startsWith(`${name}:`) && record.kind === "glyph")
+    .filter(([id]) => !id.startsWith(`${name}:label`) && !id.includes(":ghost:"))
+    .map(([, record]) => inkedBox([record]));
+  const holds = (box, ink) =>
+    ink.x >= box.x - slack &&
+    ink.y >= box.y - slack &&
+    ink.x + ink.w <= box.x + box.w + slack &&
+    ink.y + ink.h <= box.y + box.h + slack;
+  const off = boxes.map((box) => {
+    const own = glyphs.filter((ink) => holds(box, ink));
+    if (own.length === 0) return Infinity;
+    const left = Math.min(...own.map(({ x }) => x));
+    const top = Math.min(...own.map(({ y }) => y));
+    const right = Math.max(...own.map(({ x, w }) => x + w));
+    const bottom = Math.max(...own.map(({ y, h }) => y + h));
+    return Math.max(
+      Math.abs(left - box.x),
+      Math.abs(top - box.y),
+      Math.abs(right - (box.x + box.w)),
+      Math.abs(bottom - (box.y + box.h)),
+    );
+  });
+  const stray = glyphs.filter((ink) => !boxes.some((box) => holds(box, ink))).length;
+  return { glyphs: glyphs.length, stray, off };
+}
+
+// A scene shown at its last step with the real blocks, read for the text boxes one object published
+// to the labels against the glyphs it drew.
+export function shownTexts({ scene, name, theme, libs = {}, frame = 50 }) {
+  const reader = textReader(theme);
+  const surface = recordingSurface();
+  const clock = manualClock(frame);
+  const runtime = createRuntime({
+    surface,
+    clock,
+    typeset: fixedTypeset(),
+    theme,
+    labels: reader.labels,
+    libs,
+  });
+  const loaded = runtime.load({ scene_id: name, version: 1, data: scene });
+  if (loaded.outcome !== "fired") return { error: loaded };
+  runtime.show(scene.steps.length);
+  clock.advance(frame);
+  const boxes = reader.texts(name);
+  return { boxes, ...textInk(name, surface.records, boxes) };
 }

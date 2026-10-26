@@ -7,7 +7,7 @@ import { createGlyphCache } from "../../client/motion/glyphs.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
-import { manualClock, recordingSurface } from "./doubles.mjs";
+import { manualClock, recordingSurface, shownTexts } from "./doubles.mjs";
 import { classic, mathjax } from "./vendor.mjs";
 
 function read(path) {
@@ -545,8 +545,9 @@ function reach([px, py], box) {
 
 test("an edge weight is written at its edge and clears every node", () => {
   const { drawn, records } = drawnAlone(WEIGHTED);
-  const boxes = drawn.positions.marks.g.numerals;
-  assert.equal(boxes.length, 2);
+  const { numerals } = drawn.positions.marks.g;
+  assert.equal(numerals.length, 2 + WEIGHTED.nodes.items.length);
+  const boxes = numerals.slice(0, 2);
   const rings = drawn.parts.map(({ box }) => ({
     centre: [box.x + box.w / 2, box.y + box.h / 2],
     r: box.w / 2,
@@ -892,5 +893,19 @@ test("an array cell's text is not scaled twice", () => {
   assert.ok(glyphs.length > 0);
   for (const scale of glyphs) {
     assert.ok(Math.abs(scale - (THEME.text.body * zoom) / 1000) < 1e-5, `${scale} ${zoom}`);
+  }
+});
+
+test("each node name and queue item reaches the labels as text, around its own ink", () => {
+  const libs = { dagre: DAGRE, d3: D3 };
+  for (const [scene, name, count] of [
+    [TOWN.scene, "g", 5],
+    [BFS.scene, "s_q", 2],
+  ]) {
+    const read = shownTexts({ scene, name, theme: THEME, libs });
+    assert.equal(read.boxes.length, count, name);
+    assert.ok(read.glyphs > 0, name);
+    assert.equal(read.stray, 0, name);
+    for (const off of read.off) assert.ok(off <= 1e-6, `${name}: ${off}`);
   }
 });

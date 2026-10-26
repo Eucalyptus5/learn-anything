@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
-import { fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import { fixedTypeset, manualClock, recordingSurface, shownTexts } from "./doubles.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -148,4 +148,12 @@ test("without a range the scale runs from 0 to the tallest bin", () => {
   const tallest = unranged[3];
   assert.ok(tallest.h > ranged[3].h);
   for (const box of unranged) assert.ok(box.y >= tallest.y - TOLERANCE);
+});
+
+test("each range and scale end reaches the labels as text, around its own ink", () => {
+  const read = shownTexts({ scene: FIXTURE.scene, name: "means", theme: THEME });
+  assert.equal(read.boxes.length, 4);
+  assert.ok(read.glyphs > 0);
+  assert.equal(read.stray, 0);
+  for (const off of read.off) assert.ok(off <= 1e-6, `${off}`);
 });

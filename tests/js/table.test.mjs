@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
-import { manualClock, recordingSurface } from "./doubles.mjs";
+import { manualClock, recordingSurface, shownTexts } from "./doubles.mjs";
 import { classic, mathjax } from "./vendor.mjs";
 
 function read(path) {
@@ -100,4 +100,12 @@ test("a table stacks its rows top to bottom, one height, edge to edge across its
     const last = stack[count - 1].box;
     assert.ok(last.y + last.h <= owner.box.y + owner.box.h + TOLERANCE, `${name} bottom`);
   }
+});
+
+test("each cell's text reaches the labels as text, around its own ink", () => {
+  const read = shownTexts({ scene: TABLE.scene, name: "pages", theme: THEME });
+  assert.equal(read.boxes.length, 10);
+  assert.ok(read.glyphs > 0);
+  assert.equal(read.stray, 0);
+  for (const off of read.off) assert.ok(off <= 1e-6, `${off}`);
 });

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { DATA } from "../../client/motion/data.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
-import { fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import { fixedTypeset, manualClock, recordingSurface, shownTexts } from "./doubles.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -315,4 +315,12 @@ test("a fixed reading on either end puts the needle on that end", () => {
     assert.ok(Math.abs(bearing(records.get("g:needle").points) - end) <= 1e-9);
     assert.equal(records.get("g:hub").kind, "fill");
   }
+});
+
+test("each end number reaches the labels as text, around its own ink", () => {
+  const read = shownTexts({ scene: FIXTURE.scene, name: "clock", theme: THEME });
+  assert.equal(read.boxes.length, 2);
+  assert.ok(read.glyphs > 0);
+  assert.equal(read.stray, 0);
+  for (const off of read.off) assert.ok(off <= 1e-6, `${off}`);
 });

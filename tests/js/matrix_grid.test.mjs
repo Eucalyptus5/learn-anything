@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
-import { fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import { fixedTypeset, manualClock, recordingSurface, shownTexts } from "./doubles.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -170,4 +170,12 @@ test("under a range a cell is shaded from clear at the low end to full at the hi
   );
   const plain = [...shownAt(STEPS).surface.records.keys()];
   assert.deepEqual(plain.filter((id) => id.includes(":shade:")), []);
+});
+
+test("each entry reaches the labels as text, around its own ink", () => {
+  const read = shownTexts({ scene: FIXTURE.scene, name: "P", theme: THEME });
+  assert.equal(read.boxes.length, 4);
+  assert.ok(read.glyphs > 0);
+  assert.equal(read.stray, 0);
+  for (const off of read.off) assert.ok(off <= 1e-6, `${off}`);
 });

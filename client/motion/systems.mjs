@@ -1,6 +1,6 @@
 import { rendered } from "./labels.mjs";
 import { flowEnds } from "./layout.mjs";
-import { lettering, moment, rounded } from "./structures.mjs";
+import { inkBox, lettering, moment, rounded, textMarks } from "./structures.mjs";
 
 const DIGITS = 3;
 const EM = 1000;
@@ -208,6 +208,7 @@ const pipeline = {
     const visited = new Set(now);
     const records = [];
     const glyphs = [];
+    const texts = [];
     const points = {};
     const parts = [];
     laid.stages.forEach((stage, n) => {
@@ -245,10 +246,12 @@ const pipeline = {
         opacity: 1,
       };
       glyphs.push(...lettering(stage.text, `${name}:text`, glyphs.length, placed));
+      texts.push(inkBox(stage.text, placed));
       points[`${name}.${stage.name}`] = [at.x + at.w / 2, at.y + h / 2];
       parts.push({ name: `${name}.${stage.name}`, kind: "node", box: at });
     });
-    return empty({ records: [...records, ...glyphs], positions: { points }, parts });
+    const marks = textMarks(name, texts);
+    return empty({ records: [...records, ...glyphs], positions: { points, marks }, parts });
   },
 };
 

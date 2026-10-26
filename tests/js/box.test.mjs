@@ -6,7 +6,7 @@ import { DESCENT } from "../../client/motion/descent.mjs";
 import { createGlyphCache } from "../../client/motion/glyphs.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
-import { fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import { fixedTypeset, manualClock, recordingSurface, shownTexts } from "./doubles.mjs";
 import { classic } from "./vendor.mjs";
 
 function read(path) {
@@ -359,4 +359,15 @@ test("a box strokes in its colour role, and highlight thickens and brightens it"
   assert.equal(lit.width, "regular");
   assert.equal(lit.role, "highlight");
   assert.deepEqual(lit.points, frame.points);
+});
+
+test("a box's caption reaches the labels as text, around its own ink", () => {
+  const scene = structuredClone(FIXTURE.scene);
+  // A caption on the graph gives the labels something to solve, so the box's caption is read.
+  scene.objects.find((object) => object.name === "g").settings.label = { kind: "text", text: "g" };
+  const read = shownTexts({ scene: scene, name: "s_side", theme: THEME, libs: { dagre: DAGRE, d3: D3 } });
+  assert.equal(read.boxes.length, 1);
+  assert.ok(read.glyphs > 0);
+  assert.equal(read.stray, 0);
+  for (const off of read.off) assert.ok(off <= 1e-6, `${off}`);
 });

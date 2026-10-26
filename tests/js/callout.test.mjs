@@ -7,7 +7,7 @@ import { createGlyphCache } from "../../client/motion/glyphs.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { STRUCTURES } from "../../client/motion/structures.mjs";
-import { fixedTypeset, manualClock, recordingSurface } from "./doubles.mjs";
+import { fixedTypeset, manualClock, recordingSurface, shownTexts } from "./doubles.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -330,4 +330,12 @@ test("at on a pipeline stage aims the arrow at that stage's box", () => {
     const [tip] = report.surface.records.get(`${NAME}:arrow:head`).points;
     onEdge(tip, boxOf(report, `link.${stage}`), stage);
   }
+});
+
+test("a note's text reaches the labels as text, around its own ink", () => {
+  const read = shownTexts({ scene: FIXTURE.scene, name: "hash", theme: THEME });
+  assert.equal(read.boxes.length, 1);
+  assert.ok(read.glyphs > 0);
+  assert.equal(read.stray, 0);
+  for (const off of read.off) assert.ok(off <= 1e-6, `${off}`);
 });

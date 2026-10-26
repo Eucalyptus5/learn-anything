@@ -38,6 +38,17 @@ export function moment(name, ctx) {
   };
 }
 
+// A text's box is the one its glyphs fill, from the top-left corner it is lettered at.
+export function inkBox(result, { x, y, size }) {
+  return { x, y, w: (result.width * size) / EM, h: ((result.height + result.depth) * size) / EM };
+}
+
+// Text a block draws is published as an axes' numbers are, so a label's text and leader keep clear
+// of it.
+export function textMarks(name, texts) {
+  return { [name]: { lines: [], numerals: texts } };
+}
+
 export function lettering(result, prefix, from, { x, y, size, opacity }) {
   return glyphRecords(result, { x, y, size, role: "primary", opacity, reveal: 1 }).map(
     ({ record }, n) => ({ id: `${prefix}:${from + n}`, record }),
@@ -234,6 +245,7 @@ const graph = {
     const { now, next, fraction } = moment(`${name}.visited`, ctx);
     const visited = new Set(now);
     const glyphs = [];
+    const names = [];
     const points = {};
     const parts = [];
     for (const node of laid.nodes) {
@@ -260,6 +272,7 @@ const graph = {
         opacity: 1,
       };
       glyphs.push(...lettering(node.text, `${name}:text`, glyphs.length, placed));
+      names.push(inkBox(node.text, placed));
       points[`${name}.${node.name}`] = centre;
       parts.push({
         name: `${name}.${node.name}`,
@@ -267,8 +280,8 @@ const graph = {
         box: { x: centre[0] - r, y: centre[1] - r, w: 2 * r, h: 2 * r },
       });
     }
-    const marks = laid.weighted ? { marks: { [name]: { lines: [], numerals } } } : {};
-    return empty({ records: [...records, ...glyphs], positions: { points, ...marks }, parts });
+    const marks = textMarks(name, [...numerals, ...names]);
+    return empty({ records: [...records, ...glyphs], positions: { points, marks }, parts });
   },
 };
 
@@ -363,6 +376,7 @@ const queue = {
     const size = theme.text.body * scale;
     const records = [];
     const glyphs = [];
+    const texts = [];
     const parts = [];
     shown.forEach(({ item, x, opacity }, n) => {
       const at = { x: box.x + x * scale, y: box.y, w: laid.w * scale, h: box.h };
@@ -377,9 +391,11 @@ const queue = {
         opacity,
       };
       glyphs.push(...lettering(text, `${name}:text`, glyphs.length, placed));
+      texts.push(inkBox(text, placed));
       parts.push({ name: `${name}.${item}`, kind: "item", box: at });
     });
-    return empty({ records: [...records, ...glyphs], parts });
+    const positions = { marks: textMarks(name, texts) };
+    return empty({ records: [...records, ...glyphs], positions, parts });
   },
 };
 
@@ -480,6 +496,7 @@ const array = {
     const path = cellPath(box.x, box.y, cell, h, count);
     const records = [{ id: `${name}:cells`, record: stroke(path, "primary", 1, false) }];
     const glyphs = [];
+    const texts = [];
     const parts = [];
     laid.texts.forEach((text, i) => {
       const at = { x: box.x + i * cell, y: box.y, w: cell, h };
@@ -490,9 +507,11 @@ const array = {
         opacity: 1,
       };
       glyphs.push(...lettering(text, `${name}:text`, glyphs.length, placed));
+      texts.push(inkBox(text, placed));
       parts.push({ name: `${name}.${i}`, kind: "cell", box: at });
     });
-    return empty({ records: [...records, ...glyphs], parts });
+    const positions = { marks: textMarks(name, texts) };
+    return empty({ records: [...records, ...glyphs], positions, parts });
   },
 };
 
@@ -568,6 +587,7 @@ const table = {
       records.push({ id: `${name}:column:${c}`, record: line });
     }
     const glyphs = [];
+    const inked = [];
     const parts = [];
     laid.rows.forEach((texts, r) => {
       const y = top + r * row;
@@ -579,10 +599,12 @@ const table = {
           opacity: 1,
         };
         glyphs.push(...lettering(text, `${name}:text`, glyphs.length, placed));
+        inked.push(inkBox(text, placed));
       });
       parts.push({ name: `${name}.${r}`, kind: "row", box: { x: left, y, w, h: row } });
     });
-    return empty({ records: [...records, ...glyphs], parts });
+    const positions = { marks: textMarks(name, inked) };
+    return empty({ records: [...records, ...glyphs], positions, parts });
   },
 };
 
@@ -617,6 +639,7 @@ const matrix_grid = {
     const span = Object.hasOwn(object.settings, "range") ? object.settings.range : null;
     const records = [];
     const glyphs = [];
+    const inked = [];
     const parts = [];
     laid.rows.forEach((texts, r) => {
       const y = top + r * row;
@@ -643,6 +666,7 @@ const matrix_grid = {
           opacity: 1,
         };
         glyphs.push(...lettering(text, `${name}:text`, glyphs.length, placed));
+        inked.push(inkBox(text, placed));
         parts.push({ name: `${name}.${r}.${c}`, kind: "cell", box: at });
       });
     });
@@ -658,7 +682,8 @@ const matrix_grid = {
     for (const [n, points] of brackets.entries()) {
       records.push({ id: `${name}:bracket:${n}`, record: stroke(points, "primary", 1, false) });
     }
-    return empty({ records: [...records, ...glyphs], parts });
+    const positions = { marks: textMarks(name, inked) };
+    return empty({ records: [...records, ...glyphs], positions, parts });
   },
 };
 

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
-import { manualClock, recordingSurface } from "./doubles.mjs";
+import { manualClock, recordingSurface, shownTexts } from "./doubles.mjs";
 import { classic, mathjax } from "./vendor.mjs";
 
 function read(path) {
@@ -108,4 +108,12 @@ test("each stage restores its point, first to last along the row", () => {
       names.map(() => "node"),
     );
   }
+});
+
+test("each stage name reaches the labels as text, around its own ink", () => {
+  const read = shownTexts({ scene: PIPELINE.scene, name: "link", theme: THEME });
+  assert.equal(read.boxes.length, 3);
+  assert.ok(read.glyphs > 0);
+  assert.equal(read.stray, 0);
+  for (const off of read.off) assert.ok(off <= 1e-6, `${off}`);
 });
