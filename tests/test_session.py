@@ -10880,6 +10880,58 @@ async def test_the_settling_tail_is_the_orientation_then_the_start_line(
     assert len(s.lines.starting("lead.orientation")) == 1
 
 
+async def held_orientation(s: Lead) -> None:
+    while ORIENT_PROMPT not in [prompt.system for prompt in s.reasoning.prompts]:
+        s.reasoning.started.clear()
+        await asyncio.wait_for(s.reasoning.started.wait(), HANG_GUARD_S)
+    (stream,) = [
+        stream
+        for stream, prompt in zip(s.reasoning.streams, s.reasoning.prompts)
+        if prompt.system == ORIENT_PROMPT
+    ]
+    await asyncio.wait_for(stream.held.wait(), HANG_GUARD_S)
+
+
+async def handed(s: Lead, n: int, expected: list[str]) -> None:
+    while s.speaker.utterances[n : n + 1] != [expected]:
+        s.speaker.received.clear()
+        await asyncio.wait_for(s.speaker.received.wait(), HANG_GUARD_S)
+
+
+async def test_a_probe_reply_before_an_orientation_is_spoken_while_it_runs(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    voice_gate = asyncio.Event()
+    setup = fast_to_the_top(scored=[], gates=[])
+    replies = typing.cast(list[list[str]], setup["replies"])
+    assert not replies[2][-1].endswith(" ")
+    longest = max(len(reply) for reply in replies[:3])
+    setup["replies"] = [*replies[:3], [""] * longest + ORIENT_DELTAS, *replies[4:]]
+    p = await probing(
+        lead,
+        tmp_path,
+        quick(FIRST_ANSWER),
+        told(SECOND_ANSWER),
+        voice_gate=voice_gate,
+        holds_at=longest,
+        **setup,
+    )
+    s = p.s
+    await p.turn(0)
+    await p.turn(1)
+    await pull_past(s.source, p.gates[2])
+    turn = turn_task("turn-4")
+    await held_orientation(s)
+    await handed(s, 3, REACTION_CLAUSES)
+    assert not s.lines.starting("lead.orientation")
+    voice_gate.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    await p.close()
+
+    assert s.speaker.utterances[3] == [*REACTION_CLAUSES, *ORIENT_SENTENCES]
+    assert s.lines.starting("lead.orientation") == ["lead.orientation outcome=ended"]
+
+
 async def cut_orientation(
     lead: MakeLead, state_dir: Path, orientation: list[str], held_on: str
 ) -> Lead:
@@ -11745,6 +11797,39 @@ async def test_an_orientation_empty_twice_ends_as_today(lead: MakeLead, tmp_path
     assert s.speaker.utterances[7] == PREDICTION_CLAUSES
     assert not [text for text in s.said() if ORIENT_SENTENCES[0] in text]
     assert s.speaker.utterances[8] == [*LEAD_CLAUSES, *clauses(WAIT_LINES["start"])]
+
+
+async def test_a_reply_before_an_orientation_is_spoken_while_it_runs(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    assert not PREDICTION_DELTAS[-1].endswith(" ")
+    voice_gate = asyncio.Event()
+    longest = max(len(reply) for reply in [*probe_replies(), PREDICTION_DELTAS])
+    p = await committing(
+        lead,
+        tmp_path,
+        told(SECOND_ANSWER),
+        told(LATER_WORDS),
+        routes=[route_reply()] * 2,
+        route_gates=[asyncio.Event(), asyncio.Event()],
+        replies=[PREDICTION_DELTAS, [""] * longest + ORIENT_DELTAS, LEAD_DELTAS],
+        voice_gate=voice_gate,
+        holds_at=longest,
+    )
+    s = p.s
+    await trust_turn(p)
+    await pull_past(s.source, p.gates[6])
+    turn = turn_task("turn-8")
+    await held_orientation(s)
+    await handed(s, 7, PREDICTION_CLAUSES)
+    assert not s.lines.starting("lead.orientation")
+    voice_gate.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    await p.turn(7)
+    await p.close()
+
+    assert s.speaker.utterances[7] == [*PREDICTION_CLAUSES, *ORIENT_SENTENCES]
+    assert s.lines.starting("lead.orientation") == ["lead.orientation outcome=ended"]
 
 
 async def teaching_from(

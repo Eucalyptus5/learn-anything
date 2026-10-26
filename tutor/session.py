@@ -2679,6 +2679,7 @@ class TurnLoop:
                     )
             return "".join(item for item in items if isinstance(item, str))
 
+        await queue.put(Flush())
         stream = self._reasoning.start_turn(prompt)
         chunks, read, retried = aiter(stream), False, False
         try:
