@@ -19,7 +19,7 @@ const STEPS = FIXTURE.scene.steps.length;
 const { icons: ICONS } = FIXTURE.expected;
 const ROLES = ["accent", "primary", "warning", "muted"];
 
-function mount(scene = FIXTURE.scene) {
+function mount(scene = FIXTURE.scene, labels = createLabelSolver({ theme: THEME })) {
   const clock = manualClock(FRAME);
   const surface = recordingSurface();
   const runtime = createRuntime({
@@ -27,7 +27,7 @@ function mount(scene = FIXTURE.scene) {
     clock,
     typeset: fixedTypeset(),
     theme: THEME,
-    labels: createLabelSolver({ theme: THEME }),
+    labels,
     libs: {},
   });
   const loaded = runtime.load({ scene_id: "pictogram", version: 1, data: scene });
@@ -206,4 +206,49 @@ test("draw brings the icons in one by one in reading order", () => {
   assert.ok(shown.every((size, n) => n === 0 || size >= shown[n - 1]), shown.join());
   assert.ok(new Set(shown).size > 2, shown.join());
   assert.equal(shown.at(-1), 100);
+});
+
+function inkedBox(records) {
+  const points = [];
+  for (const { x, y, scale, d } of records) {
+    let at = [0, 0];
+    for (const [, command, args] of d.matchAll(/([MLHV])([^MLHVZ]*)/g)) {
+      const [a, b] = args.trim().split(/[\s,]+/).map(Number);
+      if (command === "H") at = [a, at[1]];
+      else if (command === "V") at = [at[0], a];
+      else at = [a, b];
+      points.push([x + scale * at[0], y + scale * at[1]]);
+    }
+  }
+  const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  return { x: left, y: top, w: Math.max(...xs) - left, h: Math.max(...ys) - top };
+}
+
+test("each legend entry reaches the labels as text, around its own words", () => {
+  const solver = createLabelSolver({ theme: THEME });
+  let texts = null;
+  const labels = {
+    calls: solver.calls,
+    solve(items, obstacles, lines) {
+      texts = obstacles.filter(({ name }) => name.startsWith("crowd."));
+      return solver.solve(items, obstacles, lines);
+    },
+  };
+  const { clock, runtime, surface } = mount(FIXTURE.scene, labels);
+  runtime.show(STEPS);
+  clock.advance(FRAME);
+  const words = new Map();
+  for (const [id, record] of surface.records) {
+    const found = id.match(/^crowd:caption:(\d+):/);
+    if (found !== null) words.set(found[1], [...(words.get(found[1]) ?? []), record]);
+  }
+  assert.equal(words.size, 3);
+  assert.equal(texts.length, words.size);
+  [...words.values()].forEach((records, n) => {
+    const ink = inkedBox(records);
+    const { box, keep } = texts[n];
+    assert.equal(keep, "text");
+    within(box, ink, `entry ${n}`);
+  });
 });

@@ -23,6 +23,7 @@ import {
   recordingSurface,
   standInBlocks,
 } from "./doubles.mjs";
+import { classic } from "./vendor.mjs";
 
 function read(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -37,6 +38,7 @@ const SETTLE = 8000;
 const GAP = THEME.spacing[0];
 const CLEAR = THEME.geometry.label_gap;
 const STAGE = { x: 64, y: 64, w: 1472, h: 772 };
+const LIBS = { d3: classic("d3.min.js", "d3"), dagre: classic("dagre.min.js", "dagre") };
 
 // The stand-ins cover the first slice; a kind grown since stands in as a measured block that
 // draws nothing, attached as its own block is, so every fixture scene still loads.
@@ -620,28 +622,141 @@ test("no earlier leader touches a later label", () => {
   assert.ok(!overlaps(second.box, first.box));
 });
 
-test("no leader comes within the label gap of another label", () => {
+// A legend sits at the foot of its figure's box, one entry a group, as "snowy 10 chilly 10 mild 80"
+// does under a grid of days.
+function legendUnder(figure) {
+  const tall = 24;
+  const top = figure.y + figure.h - tall;
+  return [
+    { x: figure.x, y: top, w: 115.2, h: tall },
+    { x: figure.x + 131.2, y: top, w: 129.6, h: tall },
+    { x: figure.x + 276.8, y: top, w: 100.8, h: tall },
+  ];
+}
+
+test("a leader keeps the label gap from a legend's text", () => {
+  const days = { x: 400, y: 100, w: 440, h: 520 };
+  const legend = legendUnder(days);
+  const obstacles = [
+    { name: "days", box: days },
+    ...legend.map((box) => ({ name: "days.numeral", box, keep: "text" })),
+  ];
+  const before = leaderOf({ box: { x: 408, y: 676, w: 216, h: 30 } }, days);
+  assert.ok(Math.min(...legend.map((box) => clearance(before, box))) < CLEAR);
+  const solver = createLabelSolver({ theme: THEME });
+  const [caption, same] = solver.solve(
+    [item("days", days, 192, 30, "below"), item("days", days, 216, 30, "below")],
+    obstacles,
+    [],
+  );
+  assert.equal(caption.moved, 0);
+  assert.equal(same.leader, true);
+  const leader = leaderOf(same, days);
+  for (const box of legend) {
+    assert.ok(clearance(leader, box) >= CLEAR, `${JSON.stringify(leader)} by ${JSON.stringify(box)}`);
+  }
+  for (const other of [caption.box, ...obstacles.map(({ box }) => box)]) {
+    assert.ok(!overlaps(same.box, other), JSON.stringify([same.box, other]));
+  }
+});
+
+test("a leader may start inside its own subject's text", () => {
+  const text = { x: 400, y: 300, w: 200, h: 30 };
+  const bound = { x: 300, y: 300, w: 500, h: 200 };
+  const own = createLabelSolver({ theme: THEME });
+  const [, pushed] = own.solve(
+    [item("eq", text, 180, 30, "below", bound), item("eq", text, 160, 30, "below", bound)],
+    [
+      { name: "eq", box: text },
+      { name: "eq.numeral", box: text, keep: "text" },
+    ],
+    [],
+  );
+  assert.deepEqual(pushed.box, { x: 316, y: 386, w: 160, h: 30 });
+  assert.equal(pushed.leader, true);
+  assert.equal(clearance(leaderOf(pushed, text), text), 0);
+
+  const numeral = { x: 600, y: 300, w: 40, h: 24 };
+  const point = { x: 640, y: 312, w: 0, h: 0 };
+  const touching = createLabelSolver({ theme: THEME });
+  const [, beside] = touching.solve(
+    [item("q", point, 60, 30, "right"), item("p", point, 60, 30, "right")],
+    [{ name: "ax.numeral", box: numeral, keep: "text" }],
+    [],
+  );
+  assert.deepEqual(beside.box, { x: 648, y: 241, w: 60, h: 30 });
+  assert.equal(beside.leader, true);
+  assert.equal(clearance(leaderOf(beside, point), numeral), 0);
+});
+
+function meets(a, b) {
+  return a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
+}
+
+// A leader starts on its subject, so text the subject lies in or meets from outside is where it
+// may start; text drawn inside a larger subject, such as a legend in its figure's box, is not.
+function startsIn(anchor, text) {
+  return meets(anchor, text) && (inside(anchor, text) || !inside(text, anchor));
+}
+
+// Every solve a runtime makes, with the items and obstacles it was handed.
+function recordedSolver() {
+  const solver = createLabelSolver({ theme: THEME });
+  const solves = [];
+  const labels = {
+    calls: solver.calls,
+    solve(items, obstacles, lines) {
+      const placed = solver.solve(items, obstacles, lines);
+      solves.push({ items, obstacles, placed });
+      return placed;
+    },
+  };
+  return { labels, solves };
+}
+
+test("no leader comes within the label gap of another label or a block's text", () => {
   let led = 0;
-  for (const name of readdirSync(SCENES).filter((each) => each.endsWith(".json"))) {
-    const { scene } = JSON.parse(readFileSync(new URL(name, SCENES), "utf8"));
-    const { runtime } = mount();
-    load(runtime, scene, name);
-    for (let n = 0; n <= scene.steps.length; n += 1) {
-      const report = runtime.show(n).report;
-      const subjects = boxes(report);
-      for (const label of report.labels.filter((each) => each.leader)) {
-        const others = report.labels.filter((each) => each !== label);
-        if (others.some((other) => overlaps(label.box, other.box))) continue;
-        led += 1;
-        const leader = leaderOf(label, subjects[label.owner]);
-        for (const other of others) {
-          const where = `${name} step ${n}: ${label.owner} by ${other.owner}`;
-          assert.ok(clearance(leader, other.box) >= CLEAR - 2e-3, where);
-        }
+  let read = 0;
+  for (const blocks of [standIns(fixedMeasure()), BLOCKS]) {
+    for (const name of readdirSync(SCENES).filter((each) => each.endsWith(".json"))) {
+      const { scene } = JSON.parse(readFileSync(new URL(name, SCENES), "utf8"));
+      const { labels, solves } = recordedSolver();
+      const runtime = createRuntime({
+        surface: recordingSurface(),
+        clock: manualClock(FRAME),
+        typeset: fixedTypeset(),
+        theme: THEME,
+        blocks,
+        libs: LIBS,
+        labels,
+      });
+      load(runtime, scene, name);
+      for (let n = 0; n <= scene.steps.length; n += 1) runtime.show(n);
+      for (const { items, obstacles, placed } of solves) {
+        placed.forEach((label, i) => {
+          if (!label.leader) return;
+          const { anchor, through } = items[i];
+          const others = placed.filter((each) => each !== label).map(({ box }) => box);
+          const blocking = obstacles.filter((each) => !through.includes(each.name));
+          if ([...others, ...blocking.map(({ box }) => box)].some((box) => overlaps(label.box, box))) {
+            return;
+          }
+          led += 1;
+          const texts = obstacles
+            .filter(({ box, keep }) => keep === "text" && !startsIn(anchor, box))
+            .map(({ box }) => box);
+          read += texts.length;
+          const leader = leaderOf(label, anchor);
+          for (const box of [...others, ...texts]) {
+            const where = `${name}: ${label.owner} by ${JSON.stringify(box)}`;
+            assert.ok(clearance(leader, box) >= CLEAR - 2e-3, where);
+          }
+        });
       }
     }
   }
   assert.ok(led > 0);
+  assert.ok(read > 0);
 });
 
 test("with no free spot a label is clamped into its region and keeps the overlap", () => {

@@ -455,17 +455,22 @@ const pictogram = {
       parts.push({ name: `${name}.${now.groups[g]}`, kind: "group", box: extent });
       first += count;
     });
+    const legend = [];
     let y = box.y + box.h - caption;
     for (const line of lines) {
       let x = box.x;
       for (const n of line) {
         const role = n < heading.groups.length ? GROUPS[n] : "muted";
+        const { width, height, depth } = results[n];
         records.push(...lettering(results[n], `${name}:caption:${n}`, x, y, size, role));
-        x += results[n].width * em + space;
+        legend.push({ x, y, w: width * em, h: (height + depth) * em });
+        x += width * em + space;
       }
       y += tall + gap;
     }
-    return { records, positions: {}, labels: [], dials: {}, parts };
+    // A leader is kept off the legend's words as off an axes' numbers.
+    const positions = { marks: { [name]: { lines: [], numerals: legend } } };
+    return { records, positions, labels: [], dials: {}, parts };
   },
 };
 

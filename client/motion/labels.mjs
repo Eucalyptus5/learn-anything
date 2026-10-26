@@ -297,6 +297,19 @@ function meets([a, b], [c, d]) {
   return turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
 }
 
+function joined(a, b) {
+  return a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h;
+}
+
+function inside(box, area) {
+  return (
+    box.x >= area.x &&
+    box.y >= area.y &&
+    box.x + box.w <= area.x + area.w &&
+    box.y + box.h <= area.y + area.h
+  );
+}
+
 function steps(from, low, high, step) {
   const first = Math.ceil((low - from) / step);
   const last = Math.floor((high - from) / step);
@@ -348,6 +361,10 @@ export function createLabelSolver({ theme }) {
   // A leader keeps the label gap from every label but its own, edges and corners included. A spot
   // sits exactly that gap off its subject, where leaders start, so the gap holds up to rounding.
   const kept = (box) => around(box, gap - 1e-6);
+  // A leader starts on its subject, so it may leave text its subject lies in or meets from outside;
+  // text drawn inside a larger subject, such as a legend at the foot of its figure, it keeps clear.
+  const starts = (anchor, text) =>
+    joined(anchor, text) && (inside(anchor, text) || !inside(text, anchor));
 
   function solve(items, obstacles, lines) {
     count += 1;
@@ -367,6 +384,9 @@ export function createLabelSolver({ theme }) {
       const crossing = segments
         .filter(({ owner }) => owner !== item.owner && !item.through.includes(owner))
         .map(({ ends }) => ends);
+      const written = obstacles
+        .filter(({ box, keep }) => keep === "text" && !starts(item.anchor, box))
+        .map(({ box }) => kept(box));
       const [ux, uy] = AWAY[item.side];
       const across = steps(start.x, bound.x, bound.x + bound.w - item.w, step);
       const down = steps(start.y, bound.y, bound.y + bound.h - item.h, step);
@@ -390,6 +410,7 @@ export function createLabelSolver({ theme }) {
           !leaders.some((leader) => touches(leader, near)) &&
           (own === null ||
             (!placed.some((label) => touches(own, kept(label.box))) &&
+              !written.some((text) => touches(own, text)) &&
               !crossing.some((ends) => meets(own, ends))))
         );
       };
