@@ -1347,7 +1347,7 @@ async def test_connect_times_the_hold_line_and_the_map(
     )
     inner = ScriptedReasoning([ScriptedStream([landed])])
     heard = HeardSynth()
-    models = Models(partial=None, final=None, synth=bench_turn.TaggedSynth(heard))
+    models = Models(recognizer=None, synth=bench_turn.TaggedSynth(heard))
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         sample, _ = await bench_turn.connect_sample(CFG, models, inner, REQUEST, HANG_GUARD_S)
@@ -1607,7 +1607,7 @@ STUB_SETTINGS = builder_settings(CFG)
 
 def _models() -> Models:
     synth = bench_turn.TaggedSynth(bench_turn.SilentSynth())
-    return Models(partial=None, final=None, synth=synth)
+    return Models(recognizer=None, synth=synth)
 
 
 def _script_stream(chunks: list[ScriptChunk]) -> ScriptedStream:

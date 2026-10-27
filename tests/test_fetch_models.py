@@ -20,7 +20,7 @@ def write_payload(url: str, path: Path) -> None:
 def test_every_entry_sits_under_models_with_a_64_hex_sha256() -> None:
     paths = [entry.path for entry in fetch_models.ENTRIES]
 
-    assert len(set(paths)) == len(paths) == 4
+    assert len(set(paths)) == len(paths) == 12
     for entry in fetch_models.ENTRIES:
         assert entry.path.is_relative_to(fetch_models.MODELS)
         assert re.fullmatch(r"[0-9a-f]{64}", entry.sha256)
@@ -32,6 +32,20 @@ def test_every_entry_sits_under_models_with_a_64_hex_sha256() -> None:
         "tokenizer.json",
     ]
     assert all(fetch_models.POCKET_REVISION in entry.url for entry in pocket)
+    moonshine = [entry for entry in fetch_models.ENTRIES if entry.path.parent.name == "moonshine"]
+    assert sorted(entry.path.name for entry in moonshine) == [
+        "adapter.ort",
+        "cross_kv.ort",
+        "decoder_kv.ort",
+        "encoder.ort",
+        "frontend.model.ort",
+        "frontend.weights.ort",
+        "streaming_config.json",
+        "tokenizer.bin",
+    ]
+    assert all(
+        entry.url == f"{fetch_models.MOONSHINE_URL}/{entry.path.name}" for entry in moonshine
+    )
 
 
 def test_a_wrong_hash_raises_and_leaves_nothing_in_place(

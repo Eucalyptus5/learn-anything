@@ -157,7 +157,7 @@ class Bench:
         request = SessionRequest(subject=subject, folder=root)
         loaded = await asyncio.to_thread(load_models)
         synth = BusySynth(loaded.synth)
-        models = Models(partial=loaded.partial, final=loaded.final, synth=synth)
+        models = Models(recognizer=loaded.recognizer, synth=synth)
         reasoning = MeteredReasoning(ReasoningClient(cfg))
         transport = FlushTransport(synth)
         source = ScriptedSource()

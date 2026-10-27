@@ -114,7 +114,6 @@ from tutor.subject_map import (
     SubjectMap,
     catch_up_scene,
     check_map,
-    hotwords,
     main_chain,
     map_prompt_text,
     map_view,
@@ -616,7 +615,7 @@ class TurnLoop:
     def _landed(self, core: MapCore) -> None:
         self._core = core
         self._probe = ProbeState(core)
-        self._source.set_hotwords(hotwords(core))
+        self._source.set_keyterms(list(core.terms))
 
     def _map_limits(self) -> dict[str, Any]:
         return {

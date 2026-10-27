@@ -18,7 +18,7 @@ from tutor.reasoning import ReasoningClient
 from tutor.session import BuildFn, TurnLoop, TurnLoopConfig
 from tutor.signaling import SessionRequest
 from tutor.speech import Speaker
-from tutor.stt import FINAL_CPU_THREADS, PARTIAL_CPU_THREADS, Transcriber, load_whisper
+from tutor.stt import Recognizer
 from tutor.tools.provenance import TurnRegistry
 from tutor.tools.search import search
 from tutor.transport import Connection
@@ -29,22 +29,20 @@ logger = logging.getLogger(__name__)
 
 MODELS_ROOT = Path(__file__).resolve().parent.parent / "models"
 VAD_MODEL = MODELS_ROOT / "silero" / "silero_vad.onnx"
-WHISPER_DIR = MODELS_ROOT / "whisper"
 POCKET_DIR = MODELS_ROOT / "pocket"
+MOONSHINE_DIR = MODELS_ROOT / "moonshine"
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 
 
 @dataclass
 class Models:
-    partial: Transcriber
-    final: Transcriber
+    recognizer: Recognizer
     synth: PocketSynthesizer
 
 
 def load_models() -> Models:
     return Models(
-        partial=Transcriber(load_whisper(WHISPER_DIR, PARTIAL_CPU_THREADS)),
-        final=Transcriber(load_whisper(WHISPER_DIR, FINAL_CPU_THREADS)),
+        recognizer=Recognizer(MOONSHINE_DIR),
         synth=PocketSynthesizer(POCKET_DIR),
     )
 
@@ -120,7 +118,7 @@ class Sessions:
 
     async def _session(self, connection: Connection, request: SessionRequest) -> None:
         vad = await asyncio.to_thread(SileroVad, VAD_MODEL)
-        source = InputPath(connection, vad, self._models.partial, self._models.final)
+        source = InputPath(connection, vad, self._models.recognizer)
         try:
             loop = build_loop(
                 self._cfg,
@@ -168,6 +166,9 @@ async def _serve(cfg: Settings) -> None:
         await runner.cleanup()
         await reasoning.aclose()
         await asyncio.gather(lag, return_exceptions=True)
+        recognizer = models.recognizer
+        await loop.run_in_executor(recognizer.worker, recognizer.close)
+        recognizer.worker.shutdown(wait=False)
         # ru_maxrss is in bytes on macOS
         peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20
         logger.info("tutor.peak_rss mb=%d", peak_mb)

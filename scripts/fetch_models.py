@@ -1,9 +1,8 @@
 """Fetches the pinned model files into models/ and checks each against its sha256: the Silero VAD
-ONNX weights into models/silero/, and the Pocket TTS weights, tokenizer and alba voice state
-(kyutai/pocket-tts-without-voice-cloning) flat into models/pocket/. A file already present with
-the right hash is skipped. Whisper weights are not fetched here: tutor.stt.load_whisper passes
-its model_dir as download_root and faster-whisper pulls Systran/faster-whisper-base.en into it on
-first construction; the callers point it at models/whisper.
+ONNX weights into models/silero/, the Pocket TTS weights, tokenizer and alba voice state
+(kyutai/pocket-tts-without-voice-cloning) flat into models/pocket/, and the Moonshine Small
+streaming English files flat into models/moonshine/. A file already present with the right hash
+is skipped.
 """
 
 import hashlib
@@ -21,6 +20,18 @@ POCKET_URL = (
     "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/"
     f"{POCKET_REVISION}/languages/english"
 )
+# the CDN has no revisions; the dated directory and the sha256 below are the pin
+MOONSHINE_URL = "https://download.moonshine.ai/model/small-streaming-en/quantized_26_08_21"
+MOONSHINE_FILES = {
+    "adapter.ort": "c665f742364febad597cc9ac1e0b341ffbee0e24a1466e2f3bde95e6e4771762",
+    "cross_kv.ort": "e2d3417144e9514055ebfefe8dcc4c0a55a55adcb8530435844c75c53e352bf6",
+    "decoder_kv.ort": "1a05465b1dd955858dfcbee039c0020fb5dd982b0f5094c34e61735d518d771b",
+    "encoder.ort": "2d4d973e91e8aca08c51e7e7efa28a46ab265b63d809d5294d18b86bcd85b993",
+    "frontend.model.ort": "09b1210ae30dc5f0f3e45f0ebab914c254741323114f53fbbe5ae62cca35058f",
+    "frontend.weights.ort": "7ef97521bd4bad3928f5bb6808586f4fcc6e92bd5990394112eed7d4052ec338",
+    "streaming_config.json": "26f02b6afb22d60871a5efd85c3d38e569cc0ddb6c5eb6e93d3260152ae8a47a",
+    "tokenizer.bin": "6884b35fd6377d4c4d32336a0bc152f36b64d1e45b6503683cdc238250a8472d",
+}
 
 
 class Entry(NamedTuple):
@@ -51,6 +62,10 @@ ENTRIES = [
         MODELS / "pocket" / "alba.safetensors",
         "5850f417028fb2bf6de31e5e395e56ee7a21ac0e52ef31aebd4a6a2847d72e9c",
     ),
+    *(
+        Entry(f"{MOONSHINE_URL}/{name}", MODELS / "moonshine" / name, sha256)
+        for name, sha256 in MOONSHINE_FILES.items()
+    ),
 ]
 
 
@@ -63,7 +78,9 @@ def sha256_of(path: Path) -> str:
 
 
 def download(url: str, path: Path) -> None:
-    with urllib.request.urlopen(url) as response, path.open("wb") as f:
+    # download.moonshine.ai answers 403 to urllib's default Python-urllib agent
+    request = urllib.request.Request(url, headers={"User-Agent": "fetch_models"})
+    with urllib.request.urlopen(request) as response, path.open("wb") as f:
         while block := response.read(1 << 20):
             f.write(block)
 

@@ -2,7 +2,8 @@ import asyncio
 import logging
 import re
 import threading
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -19,22 +20,26 @@ from tutor.input_path import (
     SpeechStarted,
 )
 
+HANG_GUARD_S = 20.0
 SPEECH_FRAMES = 40
 SILENCE_FRAMES = 20
 CANONICAL = [0.9] * SPEECH_FRAMES + [0.0] * SILENCE_FRAMES
-FIRST_PARTIAL_FRAMES = 32
-END_SPAN = re.compile(r"^end_of_turn samples=\d+ silence_ms=(\d+) final_wait_ms=\d+$")
-SECOND_PARTIAL_FRAMES = 64
+# a 500 ms window closes on the 16th silent frame, so the turn is frames 0 to 55
+END_FRAME = SPEECH_FRAMES + 15
+FINAL_TEXT = "the prior is a belief"
+END_SPAN = re.compile(r"^end_of_turn samples=(\d+) silence_ms=(\d+) final_wait_ms=\d+$")
 
 
 class FakeConnection:
     def __init__(self, audio: list[np.ndarray]) -> None:
         self._audio = audio
+        self.handed = 0
         self.closed = False
 
     async def frames(self) -> AsyncIterator[np.ndarray]:
         try:
             for frame in self._audio:
+                self.handed += 1
                 yield frame
         finally:
             self.closed = True
@@ -81,59 +86,128 @@ class HeldVad(FakeVad):
         super().reset()
 
 
-class FakeTranscriber:
-    def __init__(self, name: str) -> None:
-        self._name = name
-        self.handed: list[np.ndarray] = []
-        self.threads: list[int] = []
-        self.hotwords: list[str | None] = []
+class FakeRecognizerStream:
+    def __init__(self, owner: "FakeRecognizer", on_partial: Callable[[str], None]) -> None:
+        self._owner = owner
+        self.on_partial = on_partial
+        self.fed: list[np.ndarray] = []
+        self.finished = False
+        self.closed = False
 
-    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
-        self.handed.append(audio)
-        self.hotwords.append(hotwords)
-        self.threads.append(threading.get_ident())
-        return f"{self._name} {audio.size}"
+    def feed(self, frame: np.ndarray) -> None:
+        self._owner.record("feed")
+        self.fed.append(frame)
+        self._owner.gate("feed", len(self.fed))
+        for text in self._owner.partials.get(len(self.fed), []):
+            self.on_partial(text)
+
+    def finish(self) -> str:
+        self._owner.record("finish")
+        self._owner.gate("finish", 1)
+        for text in self._owner.late_partials:
+            self.on_partial(text)
+        self.finished = True
+        return self._owner.final()
+
+    def close(self) -> None:
+        self._owner.record("close")
+        self.closed = True
 
 
-class GatedTranscriber(FakeTranscriber):
-    def __init__(self, name: str, release: threading.Event) -> None:
-        super().__init__(name)
-        self._release = release
-
-    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
-        text = super().transcribe(audio, hotwords)
-        self._release.wait()
-        return text
-
-
-class HeldTranscriber(FakeTranscriber):
+class FakeRecognizer:
     def __init__(
         self,
-        name: str,
-        release: threading.Event,
-        started: asyncio.Event,
-        loop: asyncio.AbstractEventLoop,
+        text: str = FINAL_TEXT,
+        partials: dict[int, list[str]] | None = None,
+        late_partials: list[str] | None = None,
     ) -> None:
-        super().__init__(name)
+        self.worker = ThreadPoolExecutor(max_workers=1)
+        self.text = text
+        self.partials = partials or {}
+        self.late_partials = late_partials or []
+        self.streams: list[FakeRecognizerStream] = []
+        self.calls: list[tuple[str, int]] = []
+        self.keyterms: list[list[str]] = []
+
+    def record(self, name: str) -> None:
+        self.calls.append((name, threading.get_ident()))
+
+    def gate(self, call: str, count: int) -> None:
+        return None
+
+    def final(self) -> str:
+        return self.text
+
+    def stream(self, on_partial: Callable[[str], None]) -> FakeRecognizerStream:
+        self.streams.append(FakeRecognizerStream(self, on_partial))
+        return self.streams[-1]
+
+    def set_keyterms(self, terms: list[str]) -> None:
+        self.record("set_keyterms")
+        self.keyterms.append(terms)
+
+    def drain(self) -> None:
+        self.worker.submit(lambda: None).result()
+
+    def worker_thread(self) -> int:
+        return self.worker.submit(threading.get_ident).result()
+
+
+class HeldRecognizer(FakeRecognizer):
+    def __init__(
+        self,
+        hold: str,
+        release: threading.Event,
+        on_enter: Callable[[], None] = lambda: None,
+        text: str = FINAL_TEXT,
+    ) -> None:
+        super().__init__(text)
+        self._hold = hold
         self._release = release
-        self._started = started
-        self._loop = loop
+        self._on_enter = on_enter
 
-    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
-        text = super().transcribe(audio, hotwords)
-        self._loop.call_soon_threadsafe(self._started.set)
-        self._release.wait()
-        return text
+    def gate(self, call: str, count: int) -> None:
+        if call == self._hold and count == 1:
+            self._on_enter()
+            self._release.wait()
 
 
-class ReleasingTranscriber(FakeTranscriber):
-    def __init__(self, name: str, release: threading.Event) -> None:
-        super().__init__(name)
+class FailingRecognizer(FakeRecognizer):
+    def final(self) -> str:
+        raise RuntimeError("native")
+
+
+class DrainingVad(FakeVad):
+    def __init__(self, probabilities: list[float], recognizer: FakeRecognizer) -> None:
+        super().__init__(probabilities)
+        self._recognizer = recognizer
+
+    def __call__(self, frame: np.ndarray) -> float:
+        self._recognizer.drain()
+        return super().__call__(frame)
+
+
+class ReleasingVad(FakeVad):
+    def __init__(
+        self,
+        probabilities: list[float],
+        release: threading.Event,
+        release_at: int,
+        drain: Callable[[], None] | None = None,
+    ) -> None:
+        super().__init__(probabilities)
         self._release = release
+        self._release_at = release_at
+        self._drain = drain
+        self.released: list[bool] = []
 
-    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
-        self._release.set()
-        return super().transcribe(audio, hotwords)
+    def __call__(self, frame: np.ndarray) -> float:
+        self.released.append(self._release.is_set())
+        if len(self.threads) == self._release_at:
+            self._release.set()
+            if self._drain is not None:
+                self._drain()
+        return super().__call__(frame)
 
 
 @pytest.fixture
@@ -148,79 +222,100 @@ def scripted_frames(count: int) -> list[np.ndarray]:
 
 
 def build(
-    probabilities: list[float],
-    partial: FakeTranscriber | None = None,
-    final: FakeTranscriber | None = None,
-) -> tuple[InputPath, FakeVad, FakeTranscriber, FakeTranscriber]:
+    probabilities: list[float], recognizer: FakeRecognizer | None = None
+) -> tuple[InputPath, FakeVad, FakeRecognizer]:
     vad = FakeVad(probabilities)
-    partial = partial or FakeTranscriber("partial")
-    final = final or FakeTranscriber("final")
+    recognizer = recognizer or FakeRecognizer()
     connection = FakeConnection(scripted_frames(len(probabilities)))
-    return InputPath(connection, vad, partial, final), vad, partial, final
+    return InputPath(connection, vad, recognizer), vad, recognizer
 
 
-def without_partials(events: list[InputEvent]) -> list[InputEvent]:
-    return [event for event in events if not isinstance(event, PartialTranscript)]
+def fed_values(stream: FakeRecognizerStream) -> list[int]:
+    return [int(frame[0]) for frame in stream.fed]
+
+
+async def timed_events(
+    path: InputPath, vad: FakeVad, released: threading.Event | None = None
+) -> list[tuple[InputEvent, int, bool]]:
+    async def consume() -> list[tuple[InputEvent, int, bool]]:
+        return [
+            (event, len(vad.threads), released is not None and released.is_set())
+            async for event in path.events()
+        ]
+
+    return await asyncio.wait_for(consume(), HANG_GUARD_S)
 
 
 async def test_speech_started_then_end_of_turn_in_order() -> None:
-    path, _, _, _ = build(CANONICAL)
+    path, _, _ = build(CANONICAL)
 
     events = [event async for event in path.events()]
 
-    assert without_partials(events) == [
-        SpeechStarted(),
-        EndOfTurn(text=f"final {(SPEECH_FRAMES + 1) * FRAME_SAMPLES}"),
-    ]
+    assert events == [SpeechStarted(), EndOfTurn(text=FINAL_TEXT)]
 
 
-async def test_end_of_turn_carries_the_final_transcript() -> None:
-    path, _, _, final = build(CANONICAL)
+async def test_end_of_turn_carries_the_streams_final() -> None:
+    path, _, recognizer = build(CANONICAL, FakeRecognizer(text="a fixed final"))
 
     events = [event async for event in path.events()]
 
-    assert events[-1] == EndOfTurn(text=f"final {(SPEECH_FRAMES + 1) * FRAME_SAMPLES}")
-    assert len(final.handed) == 1
-    audio = final.handed[0]
-    assert audio.dtype == np.int16
-    assert audio.size == (SPEECH_FRAMES + 1) * FRAME_SAMPLES
-
-
-async def test_final_job_starts_at_silence_start() -> None:
-    path, _, _, final = build(CANONICAL)
-
-    events = [event async for event in path.events()]
-
-    assert len(final.handed) == 1
-    audio = final.handed[0]
-    assert audio.size == (SPEECH_FRAMES + 1) * FRAME_SAMPLES
-    assert int(audio[-1]) == SPEECH_FRAMES + 1
-    assert events[-1] == EndOfTurn(text=f"final {audio.size}")
+    assert events[-1] == EndOfTurn(text="a fixed final")
+    (stream,) = recognizer.streams
+    assert stream.finished
+    assert [name for name, _ in recognizer.calls].count("finish") == 1
 
 
 async def test_silent_stream_emits_nothing() -> None:
-    path, _, partial, final = build([0.0] * 60)
+    path, _, recognizer = build([0.0] * 60)
 
     events = [event async for event in path.events()]
 
     assert events == []
-    assert partial.handed == []
-    assert final.handed == []
+    assert recognizer.streams == []
 
 
-async def test_the_buffer_keeps_the_frames_before_speech_start() -> None:
+async def test_a_stream_opens_at_speech_start_with_the_pre_roll() -> None:
     lead = START_FRAMES + PRE_ROLL_FRAMES
-    path, _, _, final = build([0.0] * lead + CANONICAL)
+    recognizer = FakeRecognizer()
+    vad = FakeVad([0.0] * lead + CANONICAL)
+    connection = FakeConnection(scripted_frames(lead + len(CANONICAL)))
+    path = InputPath(connection, vad, recognizer)
+    opened_at: list[int] = []
+
+    async for event in path.events():
+        if isinstance(event, SpeechStarted):
+            opened_at.append(connection.handed)
+            assert len(recognizer.streams) == 1
+
+    assert opened_at == [lead + START_FRAMES]
+    (stream,) = recognizer.streams
+    assert fed_values(stream)[0] - 1 == lead - PRE_ROLL_FRAMES
+
+
+async def test_every_utterance_frame_is_fed_including_the_silence() -> None:
+    path, _, recognizer = build(CANONICAL)
+
+    [event async for event in path.events()]
+
+    recognizer.drain()
+    (stream,) = recognizer.streams
+    assert fed_values(stream) == list(range(1, END_FRAME + 2))
+    assert all(frame.dtype == np.int16 and frame.shape == (FRAME_SAMPLES,) for frame in stream.fed)
+
+
+async def test_resumed_speech_keeps_one_stream() -> None:
+    resumed = [0.9] * SPEECH_FRAMES + [0.0] * 8 + [0.9] * SPEECH_FRAMES + [0.0] * SILENCE_FRAMES
+    path, _, recognizer = build(resumed)
 
     events = [event async for event in path.events()]
 
-    assert len(without_partials(events)) == 2
-    first = int(final.handed[0][0]) - 1
-    assert first == lead - PRE_ROLL_FRAMES
+    assert events == [SpeechStarted(), EndOfTurn(text=FINAL_TEXT)]
+    (stream,) = recognizer.streams
+    assert fed_values(stream)[: 2 * SPEECH_FRAMES + 8] == list(range(1, 2 * SPEECH_FRAMES + 9))
 
 
 async def test_partial_transcript_is_empty_before_speech() -> None:
-    path, _, _, _ = build(CANONICAL)
+    path, _, _ = build(CANONICAL)
     assert path.partial_transcript == ""
 
     async for event in path.events():
@@ -232,7 +327,9 @@ async def test_partial_transcript_is_empty_before_speech() -> None:
 
 
 async def test_partial_transcript_updates_while_speaking() -> None:
-    path, _, partial, final = build([0.9] * 90)
+    recognizer = FakeRecognizer(partials={10: ["the"], 20: ["the prior"]})
+    vad = DrainingVad(CANONICAL, recognizer)
+    path = InputPath(FakeConnection(scripted_frames(len(CANONICAL))), vad, recognizer)
 
     events = []
     async for event in path.events():
@@ -240,109 +337,134 @@ async def test_partial_transcript_updates_while_speaking() -> None:
         if isinstance(event, PartialTranscript):
             assert path.partial_transcript == event.text
 
-    assert [audio.size for audio in partial.handed] == [
-        FIRST_PARTIAL_FRAMES * FRAME_SAMPLES,
-        SECOND_PARTIAL_FRAMES * FRAME_SAMPLES,
-    ]
     assert events == [
         SpeechStarted(),
-        PartialTranscript(text=f"partial {FIRST_PARTIAL_FRAMES * FRAME_SAMPLES}"),
-        PartialTranscript(text=f"partial {SECOND_PARTIAL_FRAMES * FRAME_SAMPLES}"),
+        PartialTranscript(text="the"),
+        PartialTranscript(text="the prior"),
+        EndOfTurn(text=FINAL_TEXT),
     ]
-    assert final.handed == []
+    assert path.partial_transcript == ""
 
 
-async def test_no_partial_below_the_buffer_floor() -> None:
-    speech = FIRST_PARTIAL_FRAMES - 2
-    path, _, partial, _ = build([0.9] * speech + [0.0] * SILENCE_FRAMES)
-
-    events = [event async for event in path.events()]
-
-    assert partial.handed == []
-    assert events == [SpeechStarted(), EndOfTurn(text=f"final {(speech + 1) * FRAME_SAMPLES}")]
-
-
-async def test_late_partial_is_discarded(release: threading.Event) -> None:
-    path, _, partial, _ = build(
-        CANONICAL,
-        partial=GatedTranscriber("partial", release),
-        final=ReleasingTranscriber("final", release),
+async def test_only_the_latest_partial_is_yielded_and_never_after_its_turn() -> None:
+    recognizer = FakeRecognizer(
+        partials={10: ["the", "the prior"], 20: ["the prior"], 30: ["the prior is"]},
+        late_partials=["the prior is a belief"],
     )
+    probabilities = CANONICAL + [0.0] * 10
+    vad = DrainingVad(probabilities, recognizer)
+    path = InputPath(FakeConnection(scripted_frames(len(probabilities))), vad, recognizer)
 
     events = [event async for event in path.events()]
 
-    assert [audio.size for audio in partial.handed] == [FIRST_PARTIAL_FRAMES * FRAME_SAMPLES]
     assert events == [
         SpeechStarted(),
-        EndOfTurn(text=f"final {(SPEECH_FRAMES + 1) * FRAME_SAMPLES}"),
+        PartialTranscript(text="the prior"),
+        PartialTranscript(text="the prior is"),
+        EndOfTurn(text=FINAL_TEXT),
     ]
+    assert path.partial_transcript == ""
 
 
-async def test_no_second_partial_while_one_is_in_flight(release: threading.Event) -> None:
-    path, _, partial, _ = build([0.9] * 90, partial=GatedTranscriber("partial", release))
+async def test_a_held_feed_never_stalls_the_frame_loop(release: threading.Event) -> None:
+    recognizer = HeldRecognizer("feed", release)
+    vad = ReleasingVad(CANONICAL, release, release_at=len(CANONICAL) - 1)
+    path = InputPath(FakeConnection(scripted_frames(len(CANONICAL))), vad, recognizer)
 
-    events = [event async for event in path.events()]
+    events = await timed_events(path, vad)
 
-    assert [audio.size for audio in partial.handed] == [FIRST_PARTIAL_FRAMES * FRAME_SAMPLES]
+    assert vad.released == [False] * len(CANONICAL)
+    assert [event for event, _, _ in events] == [SpeechStarted(), EndOfTurn(text=FINAL_TEXT)]
+    assert events[0][1] == START_FRAMES
+    (stream,) = recognizer.streams
+    assert fed_values(stream) == list(range(1, END_FRAME + 2))
+
+
+async def test_frames_keep_flowing_while_the_final_is_pending(release: threading.Event) -> None:
+    after = 20
+    probabilities = [0.9] * SPEECH_FRAMES + [0.0] * (16 + after + 4)
+    recognizer = HeldRecognizer("finish", release)
+    released_at = END_FRAME + after + 1
+    vad = ReleasingVad(probabilities, release, released_at, drain=recognizer.drain)
+    path = InputPath(FakeConnection(scripted_frames(len(probabilities))), vad, recognizer)
+
+    events = await timed_events(path, vad)
+
+    assert vad.released[END_FRAME + 1 : END_FRAME + 1 + after] == [False] * after
+    assert [event for event, _, _ in events] == [SpeechStarted(), EndOfTurn(text=FINAL_TEXT)]
+    assert events[1][1] == released_at + 1
+
+
+async def test_new_speech_waits_for_the_pending_final(release: threading.Event) -> None:
+    gap = 4
+    probabilities = [0.9] * SPEECH_FRAMES + [0.0] * (16 + gap) + [0.9] * 10 + [0.0] * SILENCE_FRAMES
+    restart = END_FRAME + gap + START_FRAMES
+    recognizer = HeldRecognizer("finish", release)
+    vad = ReleasingVad(probabilities, release, release_at=restart)
+    path = InputPath(FakeConnection(scripted_frames(len(probabilities))), vad, recognizer)
+
+    events = await timed_events(path, vad, release)
+
+    assert [event for event, _, _ in events] == [
+        SpeechStarted(),
+        EndOfTurn(text=FINAL_TEXT),
+        SpeechStarted(),
+        EndOfTurn(text=FINAL_TEXT),
+    ]
+    assert events[1][1:] == (restart + 1, True)
+    assert events[2][1:] == (restart + 1, True)
+    assert len(recognizer.streams) == 2
+
+
+async def test_a_failing_final_reaches_the_consumer() -> None:
+    path, _, _ = build(CANONICAL, FailingRecognizer())
+
+    events: list[InputEvent] = []
+    with pytest.raises(RuntimeError):
+        async for event in path.events():
+            events.append(event)
+
     assert events == [SpeechStarted()]
-
-
-async def test_resume_discards_the_pending_final_and_rearms() -> None:
-    gap = 5
-    resumed = [0.9] * SPEECH_FRAMES + [0.0] * gap + [0.9] * SPEECH_FRAMES + [0.0] * SILENCE_FRAMES
-    path, _, _, final = build(resumed)
-
-    events = [event async for event in path.events()]
-
-    last = final.handed[-1]
-    assert last.size == (2 * SPEECH_FRAMES + gap + 1) * FRAME_SAMPLES
-    assert without_partials(events) == [SpeechStarted(), EndOfTurn(text=f"final {last.size}")]
 
 
 async def test_vad_does_not_run_on_the_event_loop() -> None:
     loop_thread = threading.get_ident()
-    path, vad, _, _ = build(CANONICAL)
+    path, vad, _ = build(CANONICAL)
 
     events = [event async for event in path.events()]
 
-    assert len(without_partials(events)) == 2
+    assert len(events) == 2
     assert len(vad.threads) == len(CANONICAL)
     assert all(ident != loop_thread for ident in vad.threads)
 
 
-async def test_transcription_does_not_run_on_the_event_loop() -> None:
+async def test_recognizer_calls_never_run_on_the_event_loop() -> None:
     loop_thread = threading.get_ident()
-    path, _, partial, final = build(CANONICAL)
+    path, _, recognizer = build(CANONICAL)
+    path.set_keyterms(["Bayes"])
 
-    events = [event async for event in path.events()]
+    [event async for event in path.events()]
 
-    assert len(without_partials(events)) == 2
-    assert len(final.threads) == 1
-    assert final.threads[0] != loop_thread
-    assert partial.threads[0] != loop_thread
-    assert partial.threads[0] != final.threads[0]
+    worker = recognizer.worker_thread()
+    assert {name for name, _ in recognizer.calls} == {"set_keyterms", "feed", "finish"}
+    assert worker != loop_thread
+    assert {ident for _, ident in recognizer.calls} == {worker}
 
 
-async def test_hotwords_reach_both_transcribers() -> None:
-    path, _, partial, final = build(CANONICAL)
-    path.set_hotwords("policy, PPO")
+async def test_key_terms_reach_the_recognizer_on_its_worker() -> None:
+    path, _, recognizer = build([])
 
-    events = [event async for event in path.events()]
+    path.set_keyterms(["Bayes", "prior"])
+    path.set_keyterms([])
 
-    assert len(without_partials(events)) == 2
-    assert partial.hotwords and set(partial.hotwords) == {"policy, PPO"}
-    assert final.hotwords == ["policy, PPO"]
-
-    unset, _, partial, final = build(CANONICAL)
-    [event async for event in unset.events()]
-    assert set(partial.hotwords) == {None} and final.hotwords == [None]
+    worker = recognizer.worker_thread()
+    assert recognizer.keyterms == [["Bayes", "prior"], []]
+    assert {ident for _, ident in recognizer.calls} == {worker}
 
 
 async def test_aclose_closes_the_frame_generator_after_the_consumer_stops() -> None:
     connection = FakeConnection(scripted_frames(len(CANONICAL)))
-    path = InputPath(
-        connection, FakeVad(CANONICAL), FakeTranscriber("partial"), FakeTranscriber("final")
-    )
+    path = InputPath(connection, FakeVad(CANONICAL), FakeRecognizer())
 
     async for event in path.events():
         assert event == SpeechStarted()
@@ -355,7 +477,7 @@ async def test_aclose_closes_the_frame_generator_after_the_consumer_stops() -> N
 
 
 async def test_cancelling_the_consumer_reraises_cancelled_error() -> None:
-    path, vad, partial, final = build([0.9] * 90)
+    path, vad, recognizer = build([0.9] * 90)
     speaking = asyncio.Event()
 
     async def consume() -> list[InputEvent]:
@@ -372,27 +494,29 @@ async def test_cancelling_the_consumer_reraises_cancelled_error() -> None:
     with pytest.raises(asyncio.CancelledError):
         await consumer
 
+    recognizer.drain()
     assert vad.resets == 1
     assert path.partial_transcript == ""
-    assert partial.handed == []
-    assert final.handed == []
+    (stream,) = recognizer.streams
+    assert stream.closed and not stream.finished
 
     rest = [event async for event in path.events()]
 
-    assert without_partials(rest) == [SpeechStarted()]
+    assert rest == [SpeechStarted()]
 
 
 async def test_aclose_is_idempotent(release: threading.Event) -> None:
     started = asyncio.Event()
-    partial = HeldTranscriber("partial", release, started, asyncio.get_running_loop())
+    loop = asyncio.get_running_loop()
+    recognizer = HeldRecognizer("feed", release, lambda: loop.call_soon_threadsafe(started.set))
     connection = FakeConnection(scripted_frames(90))
-    path = InputPath(connection, FakeVad([0.9] * 90), partial, FakeTranscriber("final"))
+    path = InputPath(connection, FakeVad([0.9] * 90), recognizer)
 
     async def consume() -> list[InputEvent]:
         return [event async for event in path.events()]
 
     consumer = asyncio.create_task(consume())
-    await started.wait()
+    await asyncio.wait_for(started.wait(), HANG_GUARD_S)
     consumer.cancel()
     with pytest.raises(asyncio.CancelledError):
         await consumer
@@ -402,18 +526,22 @@ async def test_aclose_is_idempotent(release: threading.Event) -> None:
 
     assert connection.closed
     assert not release.is_set()
-    assert len(partial.handed) == 1
+    (stream,) = recognizer.streams
+    assert len(stream.fed) == 1
 
 
-async def test_transport_iterator_exhaustion_ends_the_event_stream() -> None:
+async def test_ending_mid_utterance_closes_the_stream_without_a_final() -> None:
     connection = FakeConnection(scripted_frames(SPEECH_FRAMES))
-    final = FakeTranscriber("final")
-    path = InputPath(connection, FakeVad([0.9] * SPEECH_FRAMES), FakeTranscriber("partial"), final)
+    recognizer = FakeRecognizer()
+    path = InputPath(connection, FakeVad([0.9] * SPEECH_FRAMES), recognizer)
 
     events = [event async for event in path.events()]
 
-    assert without_partials(events) == [SpeechStarted()]
-    assert final.handed == []
+    recognizer.drain()
+    assert events == [SpeechStarted()]
+    (stream,) = recognizer.streams
+    assert stream.closed and not stream.finished
+    assert len(stream.fed) == SPEECH_FRAMES
     assert connection.closed
     await path.aclose()
 
@@ -423,7 +551,7 @@ async def test_vad_reset_lands_after_the_in_flight_hop(release: threading.Event)
     loop = asyncio.get_running_loop()
     vad = HeldVad([0.9] * 90, release, started, loop)
     connection = FakeConnection(scripted_frames(90))
-    path = InputPath(connection, vad, FakeTranscriber("partial"), FakeTranscriber("final"))
+    path = InputPath(connection, vad, FakeRecognizer())
 
     async def consume() -> list[InputEvent]:
         return [event async for event in path.events()]
@@ -444,21 +572,18 @@ async def test_the_input_path_passes_the_window_on() -> None:
     two_seconds = 2 * SAMPLE_RATE // FRAME_SAMPLES
     long_frames = -(-(LONG_WINDOW_MS * SAMPLE_RATE // 1000) // FRAME_SAMPLES)
 
-    short, _, _, _ = build([0.9] * SPEECH_FRAMES + [0.0] * two_seconds)
+    short, _, _ = build([0.9] * SPEECH_FRAMES + [0.0] * two_seconds)
     short.set_end_window(LONG_WINDOW_MS)
     cut = [event async for event in short.events()]
 
-    path, _, _, final = build([0.9] * SPEECH_FRAMES + [0.0] * long_frames)
+    path, _, recognizer = build([0.9] * SPEECH_FRAMES + [0.0] * long_frames)
     path.set_end_window(LONG_WINDOW_MS)
     events = [event async for event in path.events()]
 
-    assert without_partials(cut) == [SpeechStarted()]
-    assert without_partials(events) == [
-        SpeechStarted(),
-        EndOfTurn(text=f"final {(SPEECH_FRAMES + 1) * FRAME_SAMPLES}"),
-    ]
-    assert len(final.threads) == 1
-    assert final.threads[0] != loop_thread
+    assert cut == [SpeechStarted()]
+    assert events == [SpeechStarted(), EndOfTurn(text=FINAL_TEXT)]
+    (finish,) = [ident for name, ident in recognizer.calls if name == "finish"]
+    assert finish != loop_thread
 
 
 def end_of_turn_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -468,7 +593,7 @@ def end_of_turn_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
 async def test_end_of_turn_logs_its_silence_and_final_wait(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    path, _, _, final = build([0.9] * SPEECH_FRAMES + [0.0] * 16)
+    path, _, _ = build([0.9] * SPEECH_FRAMES + [0.0] * 16)
 
     with caplog.at_level(logging.INFO, logger="tutor.input_path"):
         events = [event async for event in path.events()]
@@ -476,15 +601,15 @@ async def test_end_of_turn_logs_its_silence_and_final_wait(
     (line,) = end_of_turn_lines(caplog)
     match = END_SPAN.match(line)
     assert match is not None
-    assert match.group(1) == "512"
+    assert match.group(1) == str((END_FRAME + 1) * FRAME_SAMPLES)
+    assert match.group(2) == "512"
     assert events[-1].text not in line
-    assert len(final.handed) == 1
 
 
 async def test_silence_counts_from_the_last_silence_start(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    path, _, _, _ = build([0.9] * SPEECH_FRAMES + [0.0] * 8 + [0.9] * 4 + [0.0] * 16)
+    path, _, _ = build([0.9] * SPEECH_FRAMES + [0.0] * 8 + [0.9] * 4 + [0.0] * 16)
 
     with caplog.at_level(logging.INFO, logger="tutor.input_path"):
         [event async for event in path.events()]
@@ -492,4 +617,4 @@ async def test_silence_counts_from_the_last_silence_start(
     (line,) = end_of_turn_lines(caplog)
     match = END_SPAN.match(line)
     assert match is not None
-    assert match.group(1) == "512"
+    assert match.group(2) == "512"

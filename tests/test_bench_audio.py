@@ -3,13 +3,13 @@ import json
 import threading
 import wave
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pytest
 
 from tests.fakes import FakeSynthesizer, fake_chunk_lengths
-from tutor.constants import FRAME_SAMPLES, SAMPLE_RATE
+from tests.test_input_path import FakeRecognizer
+from tutor.constants import FRAME_MS, FRAME_SAMPLES, SAMPLE_RATE
 from tutor.endpointer import SILENCE_WINDOW_MS
 from tutor.speech import Chunk
 
@@ -19,36 +19,28 @@ bench_audio = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(bench_audio)
 
 
-class FakeWhisperModel:
-    def __init__(self) -> None:
-        self.calls = 0
+def test_timed_utterance_times_every_feed_and_the_finish() -> None:
+    recognizer = FakeRecognizer("a final", partials={2: ["a"], 3: ["a fin"]})
+    frames = [np.full(FRAME_SAMPLES, i, dtype=np.int16) for i in range(4)]
 
-    def transcribe(self, audio: np.ndarray, **options: Any) -> tuple[Any, None]:
-        self.calls += 1
-        return iter(()), None
+    feeds, final, text, partials = bench_audio.timed_utterance(recognizer, frames)
 
-
-def test_unconverted_audio_never_reaches_the_model() -> None:
-    model = FakeWhisperModel()
-
-    with pytest.raises(ValueError):
-        bench_audio.whisper_transcribe(model, np.zeros(SAMPLE_RATE, dtype=np.int16))
-
-    assert model.calls == 0
+    (stream,) = recognizer.streams
+    assert len(feeds) == len(stream.fed) == 4
+    assert final >= 0.0
+    assert (text, partials) == ("a final", 2)
+    assert stream.finished
 
 
-def test_to_float32_rejects_audio_that_is_already_converted() -> None:
-    with pytest.raises(ValueError):
-        bench_audio.to_float32(np.zeros(16, dtype=np.float32))
+def test_the_timed_recognizer_records_one_span_per_final() -> None:
+    timed = bench_audio.TimedRecognizer(FakeRecognizer("a final"))
+    stream = timed.stream(lambda text: None)
+    stream.feed(np.zeros(FRAME_SAMPLES, dtype=np.int16))
 
-
-def test_to_float32_maps_int16_extremes_into_the_unit_range() -> None:
-    scaled = bench_audio.to_float32(np.array([-32768, 0, 32767], dtype=np.int16))
-
-    assert scaled.dtype == np.float32
-    assert scaled[0] == -1.0
-    assert scaled[1] == 0.0
-    assert scaled[2] == 32767 / 32768
+    assert stream.finish() == "a final"
+    assert len(timed.spans) == 1
+    started, ended = timed.spans[0]
+    assert started <= ended
 
 
 def test_report_us_reports_microseconds(capsys: pytest.CaptureFixture[str]) -> None:
@@ -232,6 +224,8 @@ async def test_the_holds_block_runs_each_clip_under_both_windows(tmp_path: Path)
         ("short", "um", 500, 1040, False),
         ("short", "um", 2500, 1040, False),
     ]
+    # 20 loud frames, then the 16th silent frame closes a 500 ms window: frame 36 of the clip
+    assert rows[0].first_end_ms == 36 * FRAME_MS
 
 
 def test_the_timed_synthesizer_records_one_span_per_clause_and_shares_the_worker() -> None:

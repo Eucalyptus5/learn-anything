@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 import tomllib
 from importlib.metadata import version
 from pathlib import Path
@@ -6,8 +9,34 @@ from packaging.requirements import Requirement
 
 import tutor
 
-PYPROJECT = Path(__file__).resolve().parent.parent / "pyproject.toml"
-DECLARED_FLOORS = {"openai": "3.8", "pydantic-settings": "2.6", "httpx2": "2.12"}
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PYPROJECT = REPO_ROOT / "pyproject.toml"
+DECLARED_FLOORS = {
+    "openai": "3.8",
+    "pydantic-settings": "2.6",
+    "httpx2": "2.12",
+    "moonshine-voice": "0.1.5",
+}
+
+RECORD_HF_IMPORTS = """
+import os
+import sys
+
+
+class Recorder:
+    seen = []
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "huggingface_hub":
+            self.seen.append(os.environ.get("HF_HUB_OFFLINE"))
+        return None
+
+
+recorder = Recorder()
+sys.meta_path.insert(0, recorder)
+import tutor.tts
+print(recorder.seen)
+"""
 
 
 def _pyproject() -> dict:
@@ -50,3 +79,18 @@ def test_openai_and_httpx2_are_in_no_dependency_group() -> None:
 def test_installed_versions_satisfy_the_declared_floors() -> None:
     for name, requirement in _runtime_requirements().items():
         assert requirement.specifier.contains(version(name)), name
+
+
+def test_huggingface_hub_is_first_imported_offline() -> None:
+    env = {key: value for key, value in os.environ.items() if key != "HF_HUB_OFFLINE"}
+
+    result = subprocess.run(
+        [sys.executable, "-c", RECORD_HF_IMPORTS],
+        cwd=REPO_ROOT,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.stdout.strip() == "['1']"

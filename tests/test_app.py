@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from tests.fakes import FakeSynthesizer, FakeTransport, fake_chunk_lengths
-from tests.test_input_path import CANONICAL, FakeVad, scripted_frames
+from tests.test_input_path import CANONICAL, FakeRecognizer, FakeVad, scripted_frames
 from tests.test_session import (
     SPOKEN_DELTAS,
     STARTING_FROM,
@@ -39,9 +39,9 @@ READY_PREFIX = "tutor_ready "
 READY_LINE = re.compile(r"^tutor_ready host=127\.0\.0\.1 port=\d+$")
 
 
-class FakeTranscriber:
-    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
-        return USER_TEXT
+class ClosingRecognizer(FakeRecognizer):
+    def close(self) -> None:
+        self.record("close")
 
 
 class RecordingVad(FakeVad):
@@ -163,15 +163,14 @@ def chunk_lengths(calls: list[str]) -> list[int]:
 
 
 def fake_models() -> Models:
-    return Models(
-        partial=FakeTranscriber(),
-        final=FakeTranscriber(),
-        synth=FakeSynthesizer(),
-    )
+    return Models(recognizer=ClosingRecognizer(USER_TEXT), synth=FakeSynthesizer())
 
 
 def serve_until_sigint(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    models: Models | None = None,
 ) -> tuple[Settings, list[FakeReasoningClient]]:
     caplog.set_level(logging.INFO, logger="tutor.app")
     cfg = settings_for(tmp_path, SIGNALING_PORT="0", LOG_LEVEL="DEBUG")
@@ -181,7 +180,7 @@ def serve_until_sigint(
         clients.append(FakeReasoningClient(cfg))
         return clients[-1]
 
-    monkeypatch.setattr(app, "load_models", fake_models)
+    monkeypatch.setattr(app, "load_models", fake_models if models is None else lambda: models)
     monkeypatch.setattr(app, "ReasoningClient", recording_client)
     interrupter = Interrupter()
     ready = ReadyFilter(interrupter.ready)
@@ -244,6 +243,20 @@ def test_shutdown_cancels_the_lag_monitor(
     serve_until_sigint(tmp_path, monkeypatch, caplog)
 
     assert watched == ["started", "cancelled"]
+
+
+def test_shutdown_closes_the_recognizer_on_its_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    models = fake_models()
+    recognizer = models.recognizer
+    worker = recognizer.worker_thread()
+
+    serve_until_sigint(tmp_path, monkeypatch, caplog, models)
+
+    assert recognizer.calls == [("close", worker)]
+    with pytest.raises(RuntimeError):
+        recognizer.worker.submit(threading.get_ident)
 
 
 async def test_build_loop_runs_a_concept_turn_from_the_session_request(tmp_path: Path) -> None:
@@ -381,11 +394,11 @@ async def test_a_failing_session_is_logged_by_type_only(
     connection = FakeConnection(scripted_frames(len(CANONICAL)))
     models = fake_models()
 
-    class Exploding:
-        def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
+    class Exploding(FakeRecognizer):
+        def final(self) -> str:
             raise RuntimeError(FAKE_KEY)
 
-    models.final = Exploding()
+    models.recognizer = Exploding()
     sessions = Sessions(cfg, models, FakeReasoningClient(cfg), planned=False)
 
     task = sessions.start(connection, REQUEST)

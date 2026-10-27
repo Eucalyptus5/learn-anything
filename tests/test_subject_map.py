@@ -36,7 +36,6 @@ from tutor.subject_map import (
     branches,
     catch_up_scene,
     check_map,
-    hotwords,
     join_map,
     main_chain,
     map_fault,
@@ -337,10 +336,6 @@ def test_an_idea_id_leaves_room_for_the_suffix() -> None:
     assert re.match(SCENE_ID, longest + CATCH_UP_SUFFIX)
 
 
-def test_hotwords_join_the_terms() -> None:
-    assert hotwords(view) == ", ".join(view.terms)
-
-
 def review_fault(category: str) -> dict[str, str]:
     return {
         "category": category,
@@ -500,7 +495,7 @@ async def test_a_fault_is_fed_back() -> None:
 
 def test_the_core_serves_the_probe() -> None:
     assert main_chain(core()) == ["policy", "returns", "advantage", "clip", "ppo"]
-    assert hotwords(core()) == ", ".join(small().terms)
+    assert core().terms == small().terms
 
 
 def test_join_needs_every_core_id() -> None:

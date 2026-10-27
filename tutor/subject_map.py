@@ -349,10 +349,6 @@ def catch_up_scene(view: MapView, idea_id: str) -> Scene:
     return _scene(view.idea(idea_id))
 
 
-def hotwords(view: MapCore) -> str:
-    return ", ".join(view.terms)
-
-
 class ReviewFault(BaseModel):
     category: Literal["wrong_point", "gives_away", "repeats_core", "other"] = Field(
         description=(

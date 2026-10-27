@@ -18,9 +18,9 @@ them yet.
 - an aiohttp signaling server on `127.0.0.1:8080` serving the page and answering WebRTC offers;
 - aiortc carrying microphone audio in and synthesized speech out, with a data channel for
   captions, the state chip, the transcript and visual payloads;
-- Silero VAD over raw onnxruntime on 32 ms frames, with a trailing-silence endpointer and a
-  speculative transcription that starts inside the silence window;
-- faster-whisper `base.en` int8 for recognition;
+- Silero VAD over raw onnxruntime on 32 ms frames, with a trailing-silence endpointer;
+- Moonshine Small streaming for recognition, one stream per utterance fed every frame from one
+  worker thread, so partial transcripts arrive while the learner is still speaking;
 - Pocket TTS for synthesis, each clause streamed in 80 ms chunks from one worker thread into the
   playout as it is generated, so the event loop never blocks on a native call;
 - ripgrep as the grounding tool when a folder is given;
@@ -154,9 +154,9 @@ with the machine deep in swap. The sample count is stated with each figure.
   the greeting at 66.7 s; the probe stopped at its cap after 5 questions; the start decided at
   301.8 s and the route adopted 51.6 s after that; scene one's first cue fired at 444.9 s. One
   session, not a typical figure.
-- Silero per 512-sample frame: median 98 us, n=269. Whisper on 2.9 s of speech: median 405 ms,
-  n=30. Kokoro, the synthesizer before Pocket TTS, ran at RTF 0.75 to 0.91 here; Pocket TTS is not
-  yet measured.
+- Silero per 512-sample frame: median 98 us, n=269. Whisper, the recognizer before Moonshine,
+  took a median 405 ms on 2.9 s of speech, n=30; Moonshine is not yet measured here. Kokoro, the
+  synthesizer before Pocket TTS, ran at RTF 0.75 to 0.91 here; Pocket TTS is not yet measured.
 - Thirty-minute soak, 95 turns: first sound did not degrade between the first and last five
   minutes. Thermal pressure was Heavy for 43 percent of 180 powermetrics samples.
 
@@ -189,10 +189,9 @@ Model weights live under `models/` and are not committed:
 uv run python scripts/fetch_models.py
 ```
 
-fetches the Silero VAD graph into `models/silero/` and the Pocket TTS weights, tokenizer and alba
-voice into `models/pocket/`, each against a pinned sha256. Whisper pulls
-`Systran/faster-whisper-base.en` into `models/whisper/` on first load and never contacts the
-network again.
+fetches the Silero VAD graph into `models/silero/`, the Pocket TTS weights, tokenizer and alba
+voice into `models/pocket/`, and the Moonshine Small streaming English files into
+`models/moonshine/`, each against a pinned sha256.
 
 The browser libraries are vendored the same way:
 

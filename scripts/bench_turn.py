@@ -409,11 +409,11 @@ class Sampler:
 class ScriptedSource:
     def __init__(self) -> None:
         self._queue: asyncio.Queue[InputEvent | None] = asyncio.Queue()
-        self.hotwords: str | None = None
+        self.keyterms: list[str] | None = None
         self.window: int | None = None
 
-    def set_hotwords(self, text: str | None) -> None:
-        self.hotwords = text
+    def set_keyterms(self, terms: list[str]) -> None:
+        self.keyterms = terms
 
     def set_end_window(self, ms: int) -> None:
         self.window = ms
@@ -1853,7 +1853,7 @@ async def main() -> int:
         prepare_out(args.out)
     loaded = await asyncio.to_thread(load_models)
     synth = TaggedSynth(SilentSynth() if args.silent_synth else loaded.synth)
-    models = Models(partial=loaded.partial, final=loaded.final, synth=synth)
+    models = Models(recognizer=loaded.recognizer, synth=synth)
     inner = ReasoningClient(cfg)
     try:
         if args.soak is not None:

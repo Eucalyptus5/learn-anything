@@ -1,4 +1,4 @@
-"""Latency and memory for the local audio path: Silero VAD, Faster-Whisper, Pocket TTS, the
+"""Latency and memory for the local audio path: Silero VAD, Moonshine streaming, Pocket TTS, the
 assembled input path driven in real time, the output path from the clause chunker through a
 barge-in, and where the end of turn falls on think-aloud clips under each silence window.
 
@@ -19,7 +19,8 @@ import sys
 import threading
 import time
 import wave
-from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator
+from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -33,10 +34,8 @@ sys.path.insert(0, str(REPO))
 from tutor.constants import FRAME_MS, FRAME_SAMPLES, SAMPLE_RATE, TTS_SAMPLE_RATE
 
 if TYPE_CHECKING:
-    from faster_whisper import WhisperModel
-
     from tutor.speech import Chunk
-    from tutor.stt import Transcriber
+    from tutor.stt import Recognizer, RecognizerStream
     from tutor.tts import PocketSynthesizer
     from tutor.vad import SileroVad
 
@@ -47,13 +46,6 @@ INPUT_PATH_TAIL_FRAMES = 20  # 640 ms of silence, enough to close a turn on a 50
 # past the 2500 ms window, so every clip reaches a first end of turn under both settings
 HOLDS_TAIL_MS = 3000
 THINK_ALOUD_KINDS = ("bare", "um")
-
-FRAGMENT_MS = [256, 384, 512, 640, 768, 1024, 2000, 4000, 8000]
-FRAGMENT_OFFSETS = 5
-FRAGMENT_RUNS = 5
-# end-of-turn budget: 690 ms median, 1230 ms p95, from speech stopping to the final transcript
-PARTIAL_FLOOR_MEDIAN_MS = 690
-PARTIAL_FLOOR_MAX_MS = 1230
 
 FIXTURE_TEXT = (
     "The connection pool acquires a semaphore before it hands out a socket, and the worker "
@@ -83,8 +75,7 @@ POCKET_WARM_UPS = 3
 
 BLOCKS = (
     "silero",
-    "whisper",
-    "whisper-fragments",
+    "moonshine",
     "input-path",
     "pocket",
     "chunked",
@@ -190,12 +181,6 @@ def ensure_fixture() -> np.ndarray:
     return np.frombuffer(raw, dtype=np.int16)
 
 
-def to_float32(audio: np.ndarray) -> np.ndarray:
-    if audio.dtype != np.int16:
-        raise ValueError(f"expected int16 audio, got {audio.dtype}")
-    return audio.astype(np.float32) / 32768.0
-
-
 def bench_silero(audio: np.ndarray) -> None:
     from tutor.vad import SileroVad
 
@@ -222,105 +207,72 @@ def bench_silero(audio: np.ndarray) -> None:
     end(b)
 
 
-def whisper_transcribe(model: "WhisperModel", audio: np.ndarray) -> str:
-    if audio.dtype != np.float32:
-        raise ValueError(f"expected float32 audio, got {audio.dtype}")
-    if np.max(np.abs(audio)) > 1.0:
-        raise ValueError("expected audio in [-1, 1]")
-    segments, _ = model.transcribe(audio, language="en", beam_size=5)
-    return " ".join(s.text for s in segments).strip()
+def frames_of(audio: np.ndarray) -> list[np.ndarray]:
+    whole = len(audio) - len(audio) % FRAME_SAMPLES
+    return [audio[i : i + FRAME_SAMPLES] for i in range(0, whole, FRAME_SAMPLES)]
 
 
-def select_partial_floor_ms(curve: dict[int, list[float]]) -> int | None:
-    for length_ms in sorted(curve):
-        timings = curve[length_ms]
-        if (
-            statistics.median(timings) * 1000 < PARTIAL_FLOOR_MEDIAN_MS
-            and max(timings) * 1000 < PARTIAL_FLOOR_MAX_MS
-        ):
-            return length_ms
-    return None
+def timed_utterance(
+    recognizer: "Recognizer", frames: list[np.ndarray]
+) -> tuple[list[float], float, str, int]:
+    partials: list[str] = []
+    stream = recognizer.stream(partials.append)
+    feeds: list[float] = []
+    for frame in frames:
+        t = time.perf_counter()
+        stream.feed(frame)
+        feeds.append(time.perf_counter() - t)
+    t = time.perf_counter()
+    text = stream.finish()
+    return feeds, time.perf_counter() - t, text, len(partials)
 
 
-def bench_whisper(audio: np.ndarray, samples: int) -> None:
-    from faster_whisper import WhisperModel
+def load_recognizer() -> "Recognizer":
+    from tutor.stt import Recognizer
 
-    audio = to_float32(audio)
-    b = begin("faster-whisper base.en (ctranslate2, int8, cpu)")
     load = time.perf_counter()
-    model = WhisperModel(
-        "base.en",
-        device="cpu",
-        compute_type="int8",
-        download_root=str(MODELS / "whisper"),
-    )
-    print(f"  model load {int((time.perf_counter() - load) * 1000)}ms")
-    duration = len(audio) / SAMPLE_RATE
-    print(f"  utterance {duration:.2f}s of speech")
+    recognizer = Recognizer(MODELS / "moonshine")
+    print(f"  moonshine load {int((time.perf_counter() - load) * 1000)}ms")
+    return recognizer
 
-    timings: list[float] = []
+
+def close_recognizer(recognizer: "Recognizer") -> None:
+    recognizer.worker.submit(recognizer.close).result()
+    recognizer.worker.shutdown()
+
+
+def bench_moonshine(audio: np.ndarray, samples: int) -> None:
+    from tutor.stt import MOONSHINE_ARCH, UPDATE_INTERVAL_S
+
+    b = begin(f"moonshine {MOONSHINE_ARCH.name.lower()} (bundled onnxruntime, one worker)")
+    recognizer = load_recognizer()
+    frames = frames_of(audio)
+    duration = len(frames) * FRAME_MS / 1000
+    print(
+        f"  utterance {duration:.2f}s of speech in {len(frames)} frames, "
+        f"update interval {UPDATE_INTERVAL_S}s, fed back to back on the worker"
+    )
+
+    feeds: list[float] = []
+    finals: list[float] = []
+    partials: list[int] = []
     text = ""
     for index in range(samples + 1):
-        t = time.perf_counter()
-        text = whisper_transcribe(model, audio)
-        elapsed = time.perf_counter() - t
+        timed, final, text, count = recognizer.worker.submit(
+            timed_utterance, recognizer, frames
+        ).result()
         if index >= 1:
-            timings.append(elapsed)
+            feeds.extend(timed)
+            finals.append(final)
+            partials.append(count)
         print(f"  {index + 1}/{samples + 1}", end="\r", file=sys.stderr)
     print(" " * 20, end="\r", file=sys.stderr)
+    close_recognizer(recognizer)
 
-    report("full utterance transcription", timings)
-    rtf = statistics.median(timings) / duration
-    print(f"  real-time factor {rtf:.3f} ({1 / rtf:.1f}x faster than real time)")
+    report_us("per-feed call", feeds)
+    report("finish to final text", finals)
+    print(f"  partials per utterance median {statistics.median(partials):.1f} max {max(partials)}")
     print(f"  transcript: {text[:110]}")
-    end(b)
-
-
-def bench_whisper_fragments(audio: np.ndarray) -> None:
-    from faster_whisper import WhisperModel
-
-    audio = to_float32(audio)
-    b = begin("faster-whisper base.en fragment cost curve")
-    load = time.perf_counter()
-    model = WhisperModel(
-        "base.en",
-        device="cpu",
-        compute_type="int8",
-        download_root=str(MODELS / "whisper"),
-    )
-    print(f"  model load {int((time.perf_counter() - load) * 1000)}ms")
-    print(f"  fixture {len(audio) / SAMPLE_RATE:.4f}s ({len(audio)} samples at {SAMPLE_RATE} Hz)")
-    print(f"  {FRAGMENT_OFFSETS} offsets x {FRAGMENT_RUNS} timed runs per length")
-    whisper_transcribe(model, audio)
-    assert max(FRAGMENT_MS) * SAMPLE_RATE // 1000 <= len(audio)
-
-    total = len(FRAGMENT_MS) * FRAGMENT_OFFSETS * FRAGMENT_RUNS
-    done = 0
-    curve: dict[int, list[float]] = {}
-    for length_ms in FRAGMENT_MS:
-        width = length_ms * SAMPLE_RATE // 1000
-        slack = len(audio) - width
-        timings: list[float] = []
-        for step in range(FRAGMENT_OFFSETS):
-            start = round(step * slack / (FRAGMENT_OFFSETS - 1))
-            fragment = audio[start : start + width]
-            for _ in range(FRAGMENT_RUNS):
-                t = time.perf_counter()
-                whisper_transcribe(model, fragment)
-                timings.append(time.perf_counter() - t)
-                done += 1
-                print(f"  {done}/{total}", end="\r", file=sys.stderr)
-        print(" " * 20, end="\r", file=sys.stderr)
-        curve[length_ms] = timings
-        print(f"  [{length_ms} ms] offsets spread over {slack} samples of slack")
-        report(f"{length_ms} ms ({width} samples)", timings)
-
-    print(f"  thresholds median<{PARTIAL_FLOOR_MEDIAN_MS}ms max<{PARTIAL_FLOOR_MAX_MS}ms")
-    floor = select_partial_floor_ms(curve)
-    if floor is None:
-        print("  no fragment length is under both thresholds")
-    else:
-        print(f"  PARTIAL_FLOOR_MS {floor}")
     end(b)
 
 
@@ -415,16 +367,32 @@ class TimedVad:
         self._vad.reset()
 
 
-class TimedTranscriber:
-    def __init__(self, transcriber: "Transcriber") -> None:
-        self._transcriber = transcriber
+class TimedStream:
+    def __init__(self, stream: "RecognizerStream", spans: list[tuple[float, float]]) -> None:
+        self._stream = stream
+        self._spans = spans
+
+    def feed(self, frame: np.ndarray) -> None:
+        self._stream.feed(frame)
+
+    def finish(self) -> str:
+        started = time.perf_counter()
+        text = self._stream.finish()
+        self._spans.append((started, time.perf_counter()))
+        return text
+
+    def close(self) -> None:
+        self._stream.close()
+
+
+class TimedRecognizer:
+    def __init__(self, recognizer: "Recognizer") -> None:
+        self._recognizer = recognizer
+        self.worker = recognizer.worker
         self.spans: list[tuple[float, float]] = []
 
-    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
-        started = time.perf_counter()
-        text = self._transcriber.transcribe(audio, hotwords)
-        self.spans.append((started, time.perf_counter()))
-        return text
+    def stream(self, on_partial: Callable[[str], None]) -> TimedStream:
+        return TimedStream(self._recognizer.stream(on_partial), self.spans)
 
 
 @dataclass
@@ -462,26 +430,14 @@ def replay_turns(
 async def bench_input_path(audio: np.ndarray, samples: int) -> None:
     from tutor.endpointer import SILENCE_WINDOW_MS
     from tutor.input_path import EndOfTurn, InputPath, PartialTranscript
-    from tutor.stt import FINAL_CPU_THREADS, PARTIAL_CPU_THREADS, Transcriber, load_whisper
     from tutor.vad import SileroVad
 
-    b = begin("input path (silero + two whisper workers, real time)")
+    b = begin("input path (silero + one moonshine stream per utterance, real time)")
     load = time.perf_counter()
     vad = SileroVad(MODELS / "silero" / "silero_vad.onnx")
     print(f"  vad load {int((time.perf_counter() - load) * 1000)}ms")
-    load = time.perf_counter()
-    partial_model = load_whisper(MODELS / "whisper", cpu_threads=PARTIAL_CPU_THREADS)
-    print(
-        f"  partial whisper load {int((time.perf_counter() - load) * 1000)}ms "
-        f"({PARTIAL_CPU_THREADS} cpu thread)"
-    )
-    load = time.perf_counter()
-    final_model = load_whisper(MODELS / "whisper", cpu_threads=FINAL_CPU_THREADS)
-    print(
-        f"  final whisper load {int((time.perf_counter() - load) * 1000)}ms "
-        f"({FINAL_CPU_THREADS} cpu threads)"
-    )
-    print(f"  rss with the vad and both whisper models loaded {rss_mb():.0f} MB")
+    recognizer = load_recognizer()
+    print(f"  rss with the vad and moonshine loaded {rss_mb():.0f} MB")
 
     whole = len(audio) - len(audio) % FRAME_SAMPLES
     tail = np.zeros(INPUT_PATH_TAIL_FRAMES * FRAME_SAMPLES, dtype=np.int16)
@@ -495,10 +451,9 @@ async def bench_input_path(audio: np.ndarray, samples: int) -> None:
     )
 
     timed_vad = TimedVad(vad)
-    partial = TimedTranscriber(Transcriber(partial_model))
-    final = TimedTranscriber(Transcriber(final_model))
+    timed = TimedRecognizer(recognizer)
     source = PacedSource(frames)
-    path = InputPath(source, timed_vad, partial, final)
+    path = InputPath(source, timed_vad, timed)
     producer = asyncio.create_task(source.produce())
 
     end_stamps: list[float] = []
@@ -517,6 +472,7 @@ async def bench_input_path(audio: np.ndarray, samples: int) -> None:
     print(" " * 20, end="\r", file=sys.stderr)
     await producer
     await path.aclose()
+    close_recognizer(recognizer)
 
     turns = replay_turns(timed_vad.probabilities, end_stamps)[1:]
     at_end_of_turn = set(end_frames)
@@ -527,20 +483,18 @@ async def bench_input_path(audio: np.ndarray, samples: int) -> None:
     ]
     starts = [t.silence_starts for t in turns]
     counts = partials[1:]
-    decodes = [end - start for start, end in final.spans if start > end_stamps[0]]
+    finals = [end - start for start, end in timed.spans if start > end_stamps[0]]
     overruns = sum(1 for t in turns if t.wait * 1000 > SILENCE_WINDOW_MS)
-    in_flight = sum(1 for t in turns if any(s <= t.silence_at <= e for s, e in partial.spans))
 
     report_us("hand-off to next request (loop)", hops)
     report("silence start to final transcript", [t.wait for t in turns])
     print(f"  {overruns} of {len(turns)} turns wait past the {SILENCE_WINDOW_MS} ms silence window")
-    report("final transcriber run", decodes)
-    print(f"  {len(decodes)} final decodes ran across {len(turns)} timed turns")
+    report("finish on the worker", finals)
+    print(f"  {len(finals)} finals ran across {len(turns)} timed turns")
     print(
         f"  silence starts per utterance median {statistics.median(starts):.1f} max {max(starts)}"
     )
     print(f"  partials per utterance median {statistics.median(counts):.1f} max {max(counts)}")
-    print(f"  {in_flight} of {len(turns)} timed turns had a partial in flight at the silence start")
     print(f"  dropped frames {source.dropped_frames}")
     end(b)
 
@@ -552,9 +506,32 @@ class Clip(BaseModel):
     holds: list[tuple[int, int]]
 
 
-class SilentTranscriber:
-    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
+class InlineWorker:
+    def submit(self, fn: Callable[..., object], /, *args: object) -> Future:
+        future: Future = Future()
+        future.set_result(fn(*args))
+        return future
+
+
+class SilentStream:
+    def feed(self, frame: np.ndarray) -> None:
+        return None
+
+    def finish(self) -> str:
         return ""
+
+    def close(self) -> None:
+        return None
+
+
+# runs inline, so each empty final is ready on the frame that ends its turn and first_end_ms
+# lands on the endpointer's own frame
+class SilentRecognizer:
+    def __init__(self) -> None:
+        self.worker = InlineWorker()
+
+    def stream(self, on_partial: Callable[[str], None]) -> SilentStream:
+        return SilentStream()
 
 
 class ClipSource:
@@ -604,7 +581,7 @@ async def run_holds(clips_path: Path, vad: "SileroVad") -> list[HoldRow]:
         hold_end_ms = max(end for _, end in clip.holds)
         for window_ms in (SILENCE_WINDOW_MS, LONG_WINDOW_MS):
             source = ClipSource(audio)
-            path = InputPath(source, vad, SilentTranscriber(), SilentTranscriber())
+            path = InputPath(source, vad, SilentRecognizer())
             path.set_end_window(window_ms)
             first_end_ms: int | None = None
             async for event in path.events():
@@ -880,16 +857,13 @@ async def bench_cancel(samples: int) -> None:
 
 
 def bench_combined(audio: np.ndarray) -> None:
-    from tutor.stt import FINAL_CPU_THREADS, PARTIAL_CPU_THREADS, Transcriber, load_whisper
     from tutor.vad import SileroVad
 
     b = begin("every model resident in one process")
     vad = SileroVad(MODELS / "silero" / "silero_vad.onnx")
     print(f"  rss with the vad {rss_mb():.0f} MB")
-    partial_model = load_whisper(MODELS / "whisper", cpu_threads=PARTIAL_CPU_THREADS)
-    print(f"  rss with the partial whisper {rss_mb():.0f} MB")
-    final_model = load_whisper(MODELS / "whisper", cpu_threads=FINAL_CPU_THREADS)
-    print(f"  rss with the final whisper {rss_mb():.0f} MB")
+    recognizer = load_recognizer()
+    print(f"  rss with moonshine {rss_mb():.0f} MB")
     synth = load_pocket()
     print(f"  rss with pocket {rss_mb():.0f} MB")
 
@@ -901,12 +875,9 @@ def bench_combined(audio: np.ndarray) -> None:
     for frame in frames:
         vad(frame)
     print(f"  n=1 vad over {len(frames)} frames {int((time.perf_counter() - t) * 1000)}ms")
-    t = time.perf_counter()
-    Transcriber(partial_model).transcribe(audio)
-    print(f"  n=1 partial transcribe {int((time.perf_counter() - t) * 1000)}ms")
-    t = time.perf_counter()
-    Transcriber(final_model).transcribe(audio)
-    print(f"  n=1 final transcribe {int((time.perf_counter() - t) * 1000)}ms")
+    feeds, final, _, _ = recognizer.worker.submit(timed_utterance, recognizer, frames).result()
+    print(f"  n=1 moonshine feeds over {len(frames)} frames {int(sum(feeds) * 1000)}ms")
+    print(f"  n=1 moonshine finish {int(final * 1000)}ms")
     t = time.perf_counter()
     synth.worker.submit(timed_stream, synth, ABANDONED_TEXT).result()
     print(
@@ -918,12 +889,13 @@ def bench_combined(audio: np.ndarray) -> None:
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024 / 1024
     print(f"  kernel peak rss {peak:.0f} MB")
     print(f"  swap used {swap_used_mb():.0f} MB")
+    close_recognizer(recognizer)
     end(b)
 
 
 async def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--blocks", default="silero,whisper,pocket")
+    parser.add_argument("--blocks", default="silero,moonshine,pocket")
     parser.add_argument("--samples", type=int, default=30)
     parser.add_argument("--clips", type=Path)
     args = parser.parse_args()
@@ -943,10 +915,8 @@ async def main() -> int:
     audio = ensure_fixture()
     if "silero" in blocks:
         bench_silero(audio)
-    if "whisper" in blocks:
-        bench_whisper(audio, args.samples)
-    if "whisper-fragments" in blocks:
-        bench_whisper_fragments(audio)
+    if "moonshine" in blocks:
+        bench_moonshine(audio, args.samples)
     if "input-path" in blocks:
         await bench_input_path(audio, args.samples)
     if "pocket" in blocks:

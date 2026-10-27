@@ -3,6 +3,7 @@ import contextlib
 import json
 import logging
 import re
+import threading
 import time
 import traceback
 import typing
@@ -21,6 +22,7 @@ from pydantic import ValidationError
 from tests.fakes import FakeStream as WriterStream
 from tests.fakes import FakeWriter, core, local_peer, numbered_frames, rest, small, strict
 from tests.motion_fakes import CARDS, DESCENT, descent_data
+from tests.test_input_path import HeldRecognizer
 from tests.test_transport import FakeChannel
 from tutor.adapt import Due
 from tutor.chunker import split_clauses
@@ -116,7 +118,6 @@ from tutor.subject_map import (
     QuestionKind,
     ReviewFault,
     catch_up_scene,
-    hotwords,
     map_prompt_text,
     map_view,
     rest_text,
@@ -370,11 +371,11 @@ class ScriptedSource:
     def __init__(self, script: list[InputEvent | asyncio.Event]) -> None:
         self._script = script
         self.blocked = asyncio.Event()
-        self.hotwords: list[str | None] = []
+        self.keyterms: list[list[str]] = []
         self.windows: list[int] = []
 
-    def set_hotwords(self, text: str | None) -> None:
-        self.hotwords.append(text)
+    def set_keyterms(self, terms: list[str]) -> None:
+        self.keyterms.append(terms)
 
     def set_end_window(self, ms: int) -> None:
         self.windows.append(ms)
@@ -855,11 +856,6 @@ class FakeReasoning:
         return stream
 
 
-class FakeTranscriber:
-    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
-        return USER_TEXT
-
-
 class PacingVad:
     def __init__(
         self,
@@ -1068,8 +1064,15 @@ async def test_frames_keep_arriving_while_a_turn_is_in_flight(tmp_path: Path) ->
     drained = asyncio.Event()
     pace = asyncio.Event()
     emitted = asyncio.Event()
-    vad = PacingVad(PACED_PROBABILITIES, consumed, drained, asyncio.get_running_loop())
-    path = InputPath(connection, vad, FakeTranscriber(), FakeTranscriber())
+    finishing = asyncio.Event()
+    running_loop = asyncio.get_running_loop()
+    vad = PacingVad(PACED_PROBABILITIES, consumed, drained, running_loop)
+    unheld = threading.Event()
+    unheld.set()
+    recognizer = HeldRecognizer(
+        "finish", unheld, lambda: running_loop.call_soon_threadsafe(finishing.set), USER_TEXT
+    )
+    path = InputPath(connection, vad, recognizer)
     source = RecordingSource(path)
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
@@ -1094,9 +1097,15 @@ async def test_frames_keep_arriving_while_a_turn_is_in_flight(tmp_path: Path) ->
         consumed.clear()
         pace.set()
         await asyncio.wait_for(consumed.wait(), HANG_GUARD_S)
+    # EndOfTurn waits for a frame after finish() completes, so one burst frame carries it
+    await asyncio.wait_for(finishing.wait(), HANG_GUARD_S)
+    await asyncio.to_thread(recognizer.drain)
+    consumed.clear()
+    pace.set()
+    await asyncio.wait_for(consumed.wait(), HANG_GUARD_S)
     await asyncio.wait_for(search.entered.wait(), HANG_GUARD_S)
 
-    for _ in range(BURST_FRAMES):
+    for _ in range(BURST_FRAMES - 1):
         emitted.clear()
         pace.set()
         await asyncio.wait_for(emitted.wait(), HANG_GUARD_S)
@@ -11218,7 +11227,7 @@ async def test_an_empty_orientation_is_not_retried_once_an_ask_is_ready(
     assert "probe.asked idea=clip kind=first_step n=3" in s.lines.lines
 
 
-async def test_hotwords_reach_both_transcribers(lead: MakeLead, tmp_path: Path) -> None:
+async def test_a_landed_map_passes_its_terms(lead: MakeLead, tmp_path: Path) -> None:
     await keep_small(tmp_path)
     stop = asyncio.Event()
     cached = lead([stop])
@@ -11226,7 +11235,7 @@ async def test_hotwords_reach_both_transcribers(lead: MakeLead, tmp_path: Path) 
     await cached.lines.until("turn.spoken turn_id=turn-1")
     await cached.close(stop, running)
 
-    assert cached.source.hotwords == [hotwords(map_view(small()))]
+    assert cached.source.keyterms == [list(map_view(small()).terms)]
 
     fresh_stop = asyncio.Event()
     fresh = lead([fresh_stop], side={MAP_CORE_TOOL: [core_call()]}, state_dir=tmp_path / "fresh")
@@ -11234,7 +11243,7 @@ async def test_hotwords_reach_both_transcribers(lead: MakeLead, tmp_path: Path) 
     await fresh.lines.until("map.result")
     await fresh.close(fresh_stop, running)
 
-    assert fresh.source.hotwords == [hotwords(core())]
+    assert fresh.source.keyterms == [list(core().terms)]
 
 
 PREDICT = VIEW.idea("clip").predict.text
