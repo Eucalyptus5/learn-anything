@@ -189,15 +189,16 @@ def write_clip(path: Path, hold_ms: int) -> list[int]:
 
 def test_a_holds_clip_is_whole_frames_with_the_full_tail(tmp_path: Path) -> None:
     path = tmp_path / "clip.wav"
-    write_clip(path, 1000)
+    write_clip(path, 1010)
     with wave.open(str(path)) as w:
         clip = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
-    assert len(clip) % FRAME_SAMPLES
+    tail = bench_audio.HOLDS_TAIL_MS * SAMPLE_RATE // 1000
+    assert (len(clip) + tail) % FRAME_SAMPLES
 
     audio = bench_audio.read_clip(path)
 
     assert len(audio) % FRAME_SAMPLES == 0
-    assert len(audio) >= len(clip) + bench_audio.HOLDS_TAIL_MS * SAMPLE_RATE // 1000
+    assert len(audio) >= len(clip) + tail
     assert np.array_equal(audio[: len(clip)], clip)
     assert not np.any(audio[len(clip) :])
 
