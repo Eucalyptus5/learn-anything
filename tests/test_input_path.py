@@ -3,7 +3,7 @@ import logging
 import re
 import threading
 from collections.abc import AsyncIterator, Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -210,6 +210,28 @@ class ReleasingVad(FakeVad):
         return super().__call__(frame)
 
 
+class AwaitedFuture(Future):
+    def __init__(self, on_await: Callable[[], None]) -> None:
+        super().__init__()
+        self._on_await = on_await
+
+    def add_done_callback(self, fn: Callable[[Future], object]) -> None:
+        self._on_await()
+        super().add_done_callback(fn)
+
+
+class AwaitWatchingWorker(ThreadPoolExecutor):
+    # asyncio.wrap_future registers a done callback, so a callback is the loop parking on the future
+    def __init__(self, on_await: Callable[[], None]) -> None:
+        super().__init__(max_workers=1)
+        self._on_await = on_await
+
+    def submit(self, fn: Callable[..., object], /, *args: object) -> AwaitedFuture:
+        future = AwaitedFuture(self._on_await)
+        super().submit(fn, *args).add_done_callback(lambda done: future.set_result(done.result()))
+        return future
+
+
 @pytest.fixture
 def release() -> Iterator[threading.Event]:
     event = threading.Event()
@@ -234,14 +256,9 @@ def fed_values(stream: FakeRecognizerStream) -> list[int]:
     return [int(frame[0]) for frame in stream.fed]
 
 
-async def timed_events(
-    path: InputPath, vad: FakeVad, released: threading.Event | None = None
-) -> list[tuple[InputEvent, int, bool]]:
-    async def consume() -> list[tuple[InputEvent, int, bool]]:
-        return [
-            (event, len(vad.threads), released is not None and released.is_set())
-            async for event in path.events()
-        ]
+async def timed_events(path: InputPath, vad: FakeVad) -> list[tuple[InputEvent, int]]:
+    async def consume() -> list[tuple[InputEvent, int]]:
+        return [(event, len(vad.threads)) async for event in path.events()]
 
     return await asyncio.wait_for(consume(), HANG_GUARD_S)
 
@@ -374,7 +391,7 @@ async def test_a_held_feed_never_stalls_the_frame_loop(release: threading.Event)
     events = await timed_events(path, vad)
 
     assert vad.released == [False] * len(CANONICAL)
-    assert [event for event, _, _ in events] == [SpeechStarted(), EndOfTurn(text=FINAL_TEXT)]
+    assert [event for event, _ in events] == [SpeechStarted(), EndOfTurn(text=FINAL_TEXT)]
     assert events[0][1] == START_FRAMES
     (stream,) = recognizer.streams
     assert fed_values(stream) == list(range(1, END_FRAME + 2))
@@ -391,7 +408,7 @@ async def test_frames_keep_flowing_while_the_final_is_pending(release: threading
     events = await timed_events(path, vad)
 
     assert vad.released[END_FRAME + 1 : END_FRAME + 1 + after] == [False] * after
-    assert [event for event, _, _ in events] == [SpeechStarted(), EndOfTurn(text=FINAL_TEXT)]
+    assert [event for event, _ in events] == [SpeechStarted(), EndOfTurn(text=FINAL_TEXT)]
     assert events[1][1] == released_at + 1
 
 
@@ -399,20 +416,35 @@ async def test_new_speech_waits_for_the_pending_final(release: threading.Event) 
     gap = 4
     probabilities = [0.9] * SPEECH_FRAMES + [0.0] * (16 + gap) + [0.9] * 10 + [0.0] * SILENCE_FRAMES
     restart = END_FRAME + gap + START_FRAMES
+    loop = asyncio.get_running_loop()
+    awaited = asyncio.Event()
     recognizer = HeldRecognizer("finish", release)
-    vad = ReleasingVad(probabilities, release, release_at=restart)
+    recognizer.worker = AwaitWatchingWorker(lambda: loop.call_soon_threadsafe(awaited.set))
+    vad = FakeVad(probabilities)
     path = InputPath(FakeConnection(scripted_frames(len(probabilities))), vad, recognizer)
+    events: list[tuple[InputEvent, int]] = []
 
-    events = await timed_events(path, vad, release)
+    async def consume() -> None:
+        async for event in path.events():
+            events.append((event, len(vad.threads)))
 
-    assert [event for event, _, _ in events] == [
+    consumer = asyncio.create_task(consume())
+    await asyncio.wait_for(awaited.wait(), HANG_GUARD_S)
+
+    assert events == [(SpeechStarted(), START_FRAMES)]
+    assert len(vad.threads) == restart + 1
+    assert len(recognizer.streams) == 1
+
+    release.set()
+    await asyncio.wait_for(consumer, HANG_GUARD_S)
+
+    assert [event for event, _ in events] == [
         SpeechStarted(),
         EndOfTurn(text=FINAL_TEXT),
         SpeechStarted(),
         EndOfTurn(text=FINAL_TEXT),
     ]
-    assert events[1][1:] == (restart + 1, True)
-    assert events[2][1:] == (restart + 1, True)
+    assert events[1][1] == events[2][1] == restart + 1
     assert len(recognizer.streams) == 2
 
 
