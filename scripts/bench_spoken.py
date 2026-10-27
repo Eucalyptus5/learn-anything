@@ -1,6 +1,6 @@
 """What markup reaches the speech synthesizer. Classifies every model-authored chunk in the
 captured corpus by the markup it carries, separates glued sentences from dotted names with a
-tool-call control, and with --synth measures whether Kokoro voices each marker or drops it.
+tool-call control, and with --synth measures whether Pocket TTS voices each marker or drops it.
 """
 
 import argparse
@@ -9,6 +9,7 @@ import json
 import re
 import statistics
 import sys
+import threading
 from collections import Counter
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -20,7 +21,7 @@ sys.path.insert(0, str(REPO))
 
 from tutor.chunker import Scrubber, clause_chunks, spoken_text
 from tutor.constants import TTS_SAMPLE_RATE
-from tutor.tts import KokoroSynthesizer
+from tutor.tts import PocketSynthesizer
 
 CLASSES = ("fence", "json", "tag", "backtick", "bold", "glued")
 UNION = ("fence", "json", "tag", "backtick", "bold")
@@ -30,8 +31,7 @@ JSON_OPEN = re.compile(r'\{\s*"')
 TAG = re.compile(r"</?[a-z]+>")
 BOLD = "**"
 GLUED = re.compile(r"[a-z][.?!][A-Z]")
-WEIGHTS = REPO / "models" / "kokoro" / "kokoro-v1.0.fp16.onnx"
-VOICES = REPO / "models" / "kokoro" / "voices-v1.0.bin"
+POCKET_DIR = REPO / "models" / "pocket"
 SYNTH_RUNS = 3
 DELTA_WIDTH = 4
 
@@ -141,8 +141,15 @@ def report_replay(turns: list[dict]) -> None:
         print(f"remaining class={name} chunks={remaining[name]}")
 
 
-def _synth_median(synthesizer: KokoroSynthesizer, text: str) -> int:
-    runs = [synthesizer.synthesize(text) for _ in range(SYNTH_RUNS)]
+def _clause_audio(synthesizer: PocketSynthesizer, text: str) -> np.ndarray:
+    return np.concatenate(list(synthesizer.stream(text, threading.Event())))
+
+
+def _synth_median(synthesizer: PocketSynthesizer, text: str) -> int:
+    runs = [
+        synthesizer.worker.submit(_clause_audio, synthesizer, text).result()
+        for _ in range(SYNTH_RUNS)
+    ]
     lengths = [len(audio) * 1000 // TTS_SAMPLE_RATE for audio in runs]
     median = int(statistics.median(lengths))
     identical = all(np.array_equal(runs[0], audio) for audio in runs[1:])
@@ -151,8 +158,8 @@ def _synth_median(synthesizer: KokoroSynthesizer, text: str) -> int:
 
 
 def report_synth() -> None:
-    synthesizer = KokoroSynthesizer(WEIGHTS, VOICES)
-    print(f"synth weights={WEIGHTS} runs={SYNTH_RUNS} sample_rate={TTS_SAMPLE_RATE}")
+    synthesizer = PocketSynthesizer(POCKET_DIR)
+    print(f"synth weights={POCKET_DIR} runs={SYNTH_RUNS} sample_rate={TTS_SAMPLE_RATE}")
     for clean, marked in PAIRS:
         clean_ms = _synth_median(synthesizer, clean)
         marked_ms = _synth_median(synthesizer, marked)

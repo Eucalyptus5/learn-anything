@@ -22,7 +22,7 @@ from tutor.stt import FINAL_CPU_THREADS, PARTIAL_CPU_THREADS, Transcriber, load_
 from tutor.tools.provenance import TurnRegistry
 from tutor.tools.search import search
 from tutor.transport import Connection
-from tutor.tts import KokoroSynthesizer
+from tutor.tts import PocketSynthesizer
 from tutor.vad import SileroVad
 
 logger = logging.getLogger(__name__)
@@ -30,8 +30,7 @@ logger = logging.getLogger(__name__)
 MODELS_ROOT = Path(__file__).resolve().parent.parent / "models"
 VAD_MODEL = MODELS_ROOT / "silero" / "silero_vad.onnx"
 WHISPER_DIR = MODELS_ROOT / "whisper"
-KOKORO_WEIGHTS = MODELS_ROOT / "kokoro" / "kokoro-v1.0.fp16.onnx"
-KOKORO_VOICES = MODELS_ROOT / "kokoro" / "voices-v1.0.bin"
+POCKET_DIR = MODELS_ROOT / "pocket"
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 
 
@@ -39,14 +38,14 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 class Models:
     partial: Transcriber
     final: Transcriber
-    synth: KokoroSynthesizer
+    synth: PocketSynthesizer
 
 
 def load_models() -> Models:
     return Models(
         partial=Transcriber(load_whisper(WHISPER_DIR, PARTIAL_CPU_THREADS)),
         final=Transcriber(load_whisper(WHISPER_DIR, FINAL_CPU_THREADS)),
-        synth=KokoroSynthesizer(KOKORO_WEIGHTS, KOKORO_VOICES),
+        synth=PocketSynthesizer(POCKET_DIR),
     )
 
 

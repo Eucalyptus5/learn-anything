@@ -2,7 +2,8 @@ import asyncio
 import fractions
 import threading
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import av
@@ -73,15 +74,27 @@ def match_record(path: str, number: int, text: str, submatches: list[dict]) -> d
     }
 
 
+FAKE_CHUNK_SAMPLES = 240
+FAKE_GAP_SAMPLES = 6000
+
+
+def fake_chunk_lengths(text: str) -> list[int]:
+    return [FAKE_CHUNK_SAMPLES] * len(text.split()) + [FAKE_GAP_SAMPLES]
+
+
 class FakeSynthesizer:
     def __init__(self) -> None:
         self.calls: list[str] = []
+        self.stops: list[threading.Event] = []
         self.threads: list[int] = []
+        self.worker = ThreadPoolExecutor(max_workers=1)
 
-    def synthesize(self, text: str) -> np.ndarray:
+    def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
         self.calls.append(text)
-        self.threads.append(threading.get_ident())
-        return np.zeros(len(text), dtype=np.int16)
+        self.stops.append(stop)
+        for length in fake_chunk_lengths(text):
+            self.threads.append(threading.get_ident())
+            yield np.zeros(length, dtype=np.int16)
 
 
 class FakeTransport:

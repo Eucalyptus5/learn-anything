@@ -105,7 +105,7 @@ from tutor.session import (
     TurnLoop,
     TurnLoopConfig,
 )
-from tutor.speech import Chunk, OnPlay
+from tutor.speech import Chunk, OnPlay, OnSpoken
 from tutor.subject_map import (
     CATCH_UP_SUFFIX,
     MAP_CHECK_FORMAT,
@@ -528,7 +528,9 @@ class FakeSpeaker:
         self.openers.append(key)
         self._log.append(("speak_opener", key))
 
-    async def speak(self, chunks: AsyncIterator[Chunk], on_play: OnPlay) -> None:
+    async def speak(
+        self, chunks: AsyncIterator[Chunk], on_play: OnPlay, on_spoken: OnSpoken
+    ) -> None:
         spoken: list[str] = []
         self.utterances.append(spoken)
         try:
@@ -538,7 +540,8 @@ class FakeSpeaker:
                 index = len(self.chunks)
                 self.chunks.append(chunk)
                 lead_ms, audio_ms = self._timings[index] if index < len(self._timings) else (0, 0)
-                await on_play(chunk, lead_ms, audio_ms)
+                await on_play(chunk, lead_ms)
+                await on_spoken(chunk, lead_ms, audio_ms)
                 self.received.set()
                 if self._gate is not None and len(spoken) >= self._hold_at:
                     self.held.set()
@@ -4032,12 +4035,14 @@ class ExclusiveSpeaker(FakeSpeaker):
         super().__init__(log, gate=gate, hold_at=1)
         self.in_flight = False
 
-    async def speak(self, chunks: AsyncIterator[Chunk], on_play: OnPlay) -> None:
+    async def speak(
+        self, chunks: AsyncIterator[Chunk], on_play: OnPlay, on_spoken: OnSpoken
+    ) -> None:
         if self.in_flight:
             raise RuntimeError("an utterance is already in flight")
         self.in_flight = True
         try:
-            await super().speak(chunks, on_play)
+            await super().speak(chunks, on_play, on_spoken)
         finally:
             self.in_flight = False
 
@@ -4608,11 +4613,16 @@ def spoken_texts(speaker: FakeSpeaker) -> list[str]:
 
 
 class TimedSpeaker(FakeSpeaker):
-    async def speak(self, chunks: AsyncIterator[Chunk], on_play: OnPlay) -> None:
-        async def timed(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
-            await on_play(chunk, 300, 900)
+    async def speak(
+        self, chunks: AsyncIterator[Chunk], on_play: OnPlay, on_spoken: OnSpoken
+    ) -> None:
+        async def timed_play(chunk: Chunk, lead_ms: int) -> None:
+            await on_play(chunk, 300)
 
-        await super().speak(chunks, timed)
+        async def timed(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
+            await on_spoken(chunk, 300, 900)
+
+        await super().speak(chunks, timed_play, timed)
 
 
 class HeldCuePage(FakePage):
@@ -5249,6 +5259,88 @@ async def test_a_trailing_cue_takes_the_last_chunks_timing_and_no_chunk_discards
     assert (opening["lead_ms"], opening["audio_ms"]) == (300, 900)
     assert "tag.discarded turn_id=turn-2 count=3 reason=no_chunk" in session_messages(caplog)
     assert [entry.cue_id for entry in loop._lesson.sent] == [1, 2, 3]
+
+
+class SplitTimedSpeaker(FakeSpeaker):
+    async def speak(
+        self, chunks: AsyncIterator[Chunk], on_play: OnPlay, on_spoken: OnSpoken
+    ) -> None:
+        async def starts(chunk: Chunk, lead_ms: int) -> None:
+            await on_play(chunk, 120)
+
+        async def ends(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
+            await on_spoken(chunk, 300, 900)
+
+        await super().speak(chunks, starts, ends)
+
+
+async def test_a_clause_caption_goes_at_on_play_and_its_cues_at_on_spoken(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = SplitTimedSpeaker(log)
+    page = FakePage(log)
+    turns = [spoken_chunks(["go_on"]), spoken_chunks(["go_on"])]
+    reasoning = FakeReasoning(log, [], speaker.received, turns=turns)
+    loop = TurnLoop(
+        concept_cfg(),
+        SerialSource([CONCEPT_TEXT, "go on"]),
+        FakeSearch(log, found()),
+        speaker,
+        page,
+        reasoning,
+        TurnRegistry(),
+        FakeClock(),
+    )
+    adopt_built(loop, WATCHED)
+    unheard = [ScriptChunk(step=n, question=False, text=UNGROUNDED) for n in (1, 2, 3)]
+    loop._lesson.scripts = {**with_chunk("ratio", 3, False, UNGROUNDED), "clip": unheard}
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    opening, _, trailing = sent(log, "lesson.cue")
+    (carrier,) = [chunk for chunk in speaker.chunks if chunk.id == opening["chunk_id"]]
+    (caption,) = [c for c in sent(log, "caption") if c["text"] == carrier.text]
+    assert caption["lead_ms"] == 120
+    assert (opening["lead_ms"], opening["audio_ms"]) == (300, 900)
+    assert (trailing["lead_ms"], trailing["audio_ms"]) == (950, 0)
+    assert log.index(("send_json", caption)) < log.index(("send_json", opening))
+    messages = session_messages(caplog)
+    started = [
+        m for m in messages if m.startswith(f"chunk.started turn_id=turn-1 chunk_id={carrier.id} ")
+    ]
+    played = [
+        m for m in messages if m.startswith(f"chunk.played turn_id=turn-1 chunk_id={carrier.id} ")
+    ]
+    assert started == [f"chunk.started turn_id=turn-1 chunk_id={carrier.id} lead_ms=120"]
+    assert played == [f"chunk.played turn_id=turn-1 chunk_id={carrier.id} lead_ms=300 audio_ms=900"]
+
+
+async def test_the_played_end_comes_from_on_spoken(tmp_path: Path) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = SplitTimedSpeaker(log)
+    reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
+    source = ScriptedSource([EndOfTurn(text=USER_TEXT), speaker.finished])
+    clock = SetClock()
+    clock.now = 5.0
+    loop = TurnLoop(
+        config(tmp_path),
+        source,
+        FakeSearch(log, found()),
+        speaker,
+        LoggingTransport(log),
+        reasoning,
+        FakeRegistry(log),
+        clock,
+    )
+
+    await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+    await loop.aclose()
+
+    assert speaker.utterances == [SPOKEN_CLAUSES]
+    assert loop._played_end == pytest.approx(5.0 + (300 + 900) / 1000)
 
 
 CUE_WATCH = "lesson-cue-watch"
@@ -7376,11 +7468,16 @@ class SetClock:
 
 
 class BackloggedSpeaker(FakeSpeaker):
-    async def speak(self, chunks: AsyncIterator[Chunk], on_play: OnPlay) -> None:
-        async def late(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
-            await on_play(chunk, 9000, 3000)
+    async def speak(
+        self, chunks: AsyncIterator[Chunk], on_play: OnPlay, on_spoken: OnSpoken
+    ) -> None:
+        async def late_play(chunk: Chunk, lead_ms: int) -> None:
+            await on_play(chunk, 9000)
 
-        await super().speak(chunks, late)
+        async def late(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
+            await on_spoken(chunk, 9000, 3000)
+
+        await super().speak(chunks, late_play, late)
 
 
 async def test_the_opening_plays_prepared_chunks_with_no_voice_call() -> None:
@@ -10284,14 +10381,16 @@ class HeldOnSpeaker(FakeSpeaker):
         self._text = text
         self.release = asyncio.Event()
 
-    async def speak(self, chunks: AsyncIterator[Chunk], on_play: OnPlay) -> None:
+    async def speak(
+        self, chunks: AsyncIterator[Chunk], on_play: OnPlay, on_spoken: OnSpoken
+    ) -> None:
         async def held(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
-            await on_play(chunk, lead_ms, audio_ms)
+            await on_spoken(chunk, lead_ms, audio_ms)
             if chunk.text == self._text:
                 self.held.set()
                 await self.release.wait()
 
-        await super().speak(chunks, held)
+        await super().speak(chunks, on_play, held)
 
 
 class Probing(typing.NamedTuple):
@@ -11350,9 +11449,11 @@ class StuckSpeaker(FakeSpeaker):
         self.cut = asyncio.Event()
         self.let_go = asyncio.Event()
 
-    async def speak(self, chunks: AsyncIterator[Chunk], on_play: OnPlay) -> None:
+    async def speak(
+        self, chunks: AsyncIterator[Chunk], on_play: OnPlay, on_spoken: OnSpoken
+    ) -> None:
         async def stuck(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
-            await on_play(chunk, lead_ms, audio_ms)
+            await on_spoken(chunk, lead_ms, audio_ms)
             if chunk.text.strip() == PREDICT_LEAD.split(". ")[0] + ".":
                 self.held.set()
                 try:
@@ -11362,7 +11463,7 @@ class StuckSpeaker(FakeSpeaker):
                     await self.let_go.wait()
                     raise
 
-        await super().speak(chunks, stuck)
+        await super().speak(chunks, on_play, stuck)
 
 
 async def test_a_route_landing_at_close_starts_no_later_call(

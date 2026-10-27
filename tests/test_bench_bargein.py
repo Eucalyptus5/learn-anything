@@ -1,4 +1,7 @@
 import importlib.util
+import threading
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -75,26 +78,28 @@ class FakeSynth:
         self._probe = probe
         self._fail = fail
         self.wrapper: bench_bargein.BusySynth | None = None
+        self.worker = ThreadPoolExecutor(max_workers=1)
 
-    def synthesize(self, text: str) -> np.ndarray:
+    def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
         self._probe.append(self.wrapper.busy)
         if self._fail:
-            raise RuntimeError("phonemizer")
-        return np.zeros(4, dtype=np.int16)
+            raise RuntimeError("generation")
+        yield np.zeros(4, dtype=np.int16)
 
 
-def test_busy_synth_is_busy_only_inside_the_call_and_records_the_interval() -> None:
+def test_busy_synth_is_busy_only_inside_the_stream_and_records_the_interval() -> None:
     probe: list[bool] = []
     fake = FakeSynth(probe)
     synth = bench_bargein.BusySynth(fake)
     fake.wrapper = synth
 
     assert not synth.busy
-    audio = synth.synthesize("hello there")
+    (audio,) = synth.stream("hello there", threading.Event())
 
     assert probe == [True]
     assert not synth.busy
     assert len(audio) == 4
+    assert synth.worker is fake.worker
     assert synth.last == "hello there"
     assert synth.errors == []
     [(start, end, text)] = synth.intervals
@@ -109,7 +114,7 @@ def test_busy_synth_records_and_reraises_an_exception() -> None:
     fake.wrapper = synth
 
     with pytest.raises(RuntimeError):
-        synth.synthesize("hello")
+        list(synth.stream("hello", threading.Event()))
 
     assert not synth.busy
     assert synth.errors == ["RuntimeError"]

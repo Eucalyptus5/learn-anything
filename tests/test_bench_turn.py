@@ -6,8 +6,9 @@ import inspect
 import json
 import logging
 import re
+import threading
 from collections import Counter
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -161,10 +162,10 @@ def test_concept_mode_uses_the_ppo_utterances() -> None:
     assert bench_turn.utterances_for(Path("x")) is bench_turn.UTTERANCES
 
 
-def test_silent_synth_returns_one_frame_of_int16_zeros() -> None:
+def test_silent_synth_streams_one_frame_of_int16_zeros() -> None:
     synth = bench_turn.SilentSynth()
 
-    frame = synth.synthesize("PPO clips.")
+    (frame,) = synth.stream("PPO clips.", threading.Event())
 
     assert isinstance(frame, np.ndarray)
     assert frame.dtype == np.int16
@@ -172,9 +173,21 @@ def test_silent_synth_returns_one_frame_of_int16_zeros() -> None:
     assert len(frame) == bench_turn.SILENT_FRAME_SAMPLES
     assert not frame.any()
 
-    other = synth.synthesize("PPO clips.")
+    (other,) = synth.stream("PPO clips.", threading.Event())
     frame[0] = 1
     assert other[0] == 0
+    assert synth.worker._max_workers == 1
+
+
+def test_the_tagged_synth_shares_the_inner_worker_and_tags_the_clause() -> None:
+    inner = bench_turn.SilentSynth()
+    synth = bench_turn.TaggedSynth(inner)
+
+    frames = list(synth.stream("PPO clips.", threading.Event()))
+
+    assert synth.worker is inner.worker
+    assert synth.last == "PPO clips."
+    assert len(frames) == 1
 
 
 class ScriptedStream:
@@ -333,7 +346,7 @@ def test_a_silent_run_reports_the_audio_lines_as_not_measured(capsys) -> None:
     assert any(line.startswith("silent turns") for line in lines)
 
 
-def test_a_kokoro_run_leaves_the_model_line_alone(capsys) -> None:
+def test_a_real_synth_run_leaves_the_model_line_alone(capsys) -> None:
     cfg = Settings(_env_file=None, reasoning_api_base="http://x", reasoning_api_key="k")
     args = bench_turn.build_parser().parse_args([])
     sample = bench_turn.Sample(
@@ -1274,11 +1287,12 @@ async def test_the_page_records_each_lesson_scene_and_answers_none() -> None:
 
 class HeardSynth(bench_turn.SilentSynth):
     def __init__(self) -> None:
+        super().__init__()
         self.texts: list[str] = []
 
-    def synthesize(self, text: str) -> np.ndarray:
+    def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
         self.texts.append(text)
-        return super().synthesize(text)
+        yield from super().stream(text, stop)
 
 
 async def test_connect_times_the_hold_line_and_the_map(

@@ -23,9 +23,11 @@ import os
 import statistics
 import sys
 import tempfile
+import threading
 import time
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Literal, NamedTuple, Self
 
@@ -69,7 +71,7 @@ from tutor.signaling import SessionRequest
 from tutor.subject_map import MAP_CORE_TOOL
 from tutor.tags import TAG_NAMES, TagSplitter, parse_marker, tag_name
 from tutor.transport import Connection
-from tutor.tts import KokoroSynthesizer
+from tutor.tts import PocketSynthesizer
 
 WARMUP = 3
 SAMPLES = 30
@@ -575,18 +577,22 @@ class MeteredReasoning:
 
 
 class SilentSynth:
-    def synthesize(self, text: str) -> np.ndarray:
-        return np.zeros(SILENT_FRAME_SAMPLES, dtype=np.int16)
+    def __init__(self) -> None:
+        self.worker = ThreadPoolExecutor(max_workers=1)
+
+    def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
+        yield np.zeros(SILENT_FRAME_SAMPLES, dtype=np.int16)
 
 
 class TaggedSynth:
-    def __init__(self, inner: KokoroSynthesizer | SilentSynth) -> None:
+    def __init__(self, inner: PocketSynthesizer | SilentSynth) -> None:
         self._inner = inner
+        self.worker = inner.worker
         self.last: str | None = None
 
-    def synthesize(self, text: str) -> np.ndarray:
+    def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
         self.last = text
-        return self._inner.synthesize(text)
+        yield from self._inner.stream(text, stop)
 
 
 class BenchTransport(Connection):
@@ -1310,7 +1316,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     ]
     if args.soak is not None and mixed:
         parser.error(
-            f"--soak runs the unplanned loop on Kokoro and takes none of {', '.join(mixed)}"
+            f"--soak runs the unplanned loop on Pocket TTS and takes none of {', '.join(mixed)}"
         )
     if args.connect and synthetic:
         parser.error(f"--connect times the real path and takes none of {', '.join(synthetic)}")
@@ -1482,7 +1488,7 @@ def connect_series(label: str, values: list[int | None]) -> str:
 def report_connect(cfg: Settings, samples: list[ConnectSample], bound_s: float) -> None:
     print(
         "connect: each sample is a fresh loop on an empty map store, the real map call, the voice "
-        "and Kokoro, with t0 taken immediately before the loop's task is created. First audio is "
+        "and Pocket TTS, with t0 taken immediately before the loop's task is created. First audio is "
         "the first non-silent frame leaving the outbound track, the hold line on a fresh map; map "
         "is the map.result line, the map core landing. Excluded: model loading before t0, browser "
         "output and the rest of the map, the probe and the lesson after it; a simulated page "
@@ -1544,7 +1550,7 @@ def report_soak(
 ) -> None:
     print(
         f"soak: {args.soak} min of scripted turns through the assembled loop with no plan, on "
-        "Kokoro, every turn kept "
+        "Pocket TTS, every turn kept "
         f"with its offset from the first turn; powermetrics sampled every {SOAK_SAMPLE_S} s "
         "alongside this process's rss and system swap."
     )

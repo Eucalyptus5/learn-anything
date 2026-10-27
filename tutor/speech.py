@@ -1,13 +1,16 @@
 import asyncio
 import contextlib
 import logging
+import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import NamedTuple
 
+import numpy as np
+
 from tutor.constants import TTS_SAMPLE_RATE
 from tutor.transport import Connection
-from tutor.tts import KokoroSynthesizer
+from tutor.tts import PocketSynthesizer
 
 logger = logging.getLogger(__name__)
 
@@ -17,46 +20,104 @@ class Chunk(NamedTuple):
     text: str
 
 
-OnPlay = Callable[[Chunk, int, int], Awaitable[None]]
+OnPlay = Callable[[Chunk, int], Awaitable[None]]
+OnSpoken = Callable[[Chunk, int, int], Awaitable[None]]
+Item = np.ndarray | Exception | None
 
 
-def _elapsed_ms(start: float) -> int:
-    return int((time.perf_counter() - start) * 1000)
+def _ms(start: float, end: float) -> int:
+    return int((end - start) * 1000)
 
 
 class Speaker:
-    def __init__(self, synth: KokoroSynthesizer, transport: Connection) -> None:
+    def __init__(
+        self,
+        synth: PocketSynthesizer,
+        transport: Connection,
+        clock: Callable[[], float] = time.perf_counter,
+    ) -> None:
         self._synth = synth
         self._transport = transport
+        self._clock = clock
         self._utterance: asyncio.Task[None] | None = None
 
-    async def _drain(self, chunks: AsyncIterator[Chunk], on_play: OnPlay) -> None:
-        start = time.perf_counter()
-        first = True
-        async for chunk in chunks:
-            chunk_start = time.perf_counter()
-            audio = await asyncio.to_thread(self._synth.synthesize, chunk.text)
-            audio_ms = len(audio) * 1000 // TTS_SAMPLE_RATE
-            words = len(chunk.text.split())
-            synth_ms = _elapsed_ms(chunk_start)
-            logger.info(
-                "tts.synthesize words=%d audio_ms=%d first_ms=%d ms=%d",
-                words,
-                audio_ms,
-                synth_ms,
-                synth_ms,
-            )
-            backlog = self._transport.playout_backlog_s()
-            await self._transport.play(audio)
-            if first:
-                logger.info("tts.first_audio words=%d ms=%d", words, _elapsed_ms(start))
-                first = False
-            await on_play(chunk, int(backlog * 1000), audio_ms)
+    def _produce(self, text: str, stop: threading.Event, post: Callable[[Item], None]) -> None:
+        with contextlib.closing(self._synth.stream(text, stop)) as chunks:
+            try:
+                while not stop.is_set():
+                    pcm = next(chunks, None)
+                    post(pcm)
+                    if pcm is None:
+                        return
+            except Exception as error:
+                post(error)
+                raise
 
-    async def speak(self, chunks: AsyncIterator[Chunk], on_play: OnPlay) -> None:
+    async def _clause(self, chunk: Chunk, on_play: OnPlay, on_spoken: OnSpoken) -> None:
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[Item] = asyncio.Queue()
+        stop = threading.Event()
+
+        def post(item: Item) -> None:
+            loop.call_soon_threadsafe(queue.put_nowait, item)
+
+        start = self._clock()
+        producer = loop.run_in_executor(self._synth.worker, self._produce, chunk.text, stop, post)
+        samples = 0
+        first_at = last_at = start
+        try:
+            while (pcm := await queue.get()) is not None:
+                if isinstance(pcm, Exception):
+                    await producer
+                last_at = self._clock()
+                if samples:
+                    await self._transport.play(pcm)
+                    samples += len(pcm)
+                    continue
+                first_at = last_at
+                backlog = self._transport.playout_backlog_s()
+                await self._transport.play(pcm)
+                samples += len(pcm)
+                await on_play(chunk, int(backlog * 1000))
+            end = int(self._transport.playout_backlog_s() * 1000)
+        except BaseException:
+            stop.set()
+            raise
+        total = samples * 1000 // TTS_SAMPLE_RATE
+        audio_ms = min(total, end)
+        logger.info(
+            "tts.synthesize words=%d audio_ms=%d first_ms=%d ms=%d late_ms=%d",
+            len(chunk.text.split()),
+            total,
+            _ms(start, first_at),
+            _ms(start, last_at),
+            total - audio_ms,
+        )
+        await on_spoken(chunk, end - audio_ms, audio_ms)
+
+    async def _drain(
+        self, chunks: AsyncIterator[Chunk], on_play: OnPlay, on_spoken: OnSpoken
+    ) -> None:
+        start = self._clock()
+        first = True
+
+        async def on_first_play(chunk: Chunk, lead_ms: int) -> None:
+            nonlocal first
+            if first:
+                first = False
+                words = len(chunk.text.split())
+                logger.info("tts.first_audio words=%d ms=%d", words, _ms(start, self._clock()))
+            await on_play(chunk, lead_ms)
+
+        async for chunk in chunks:
+            await self._clause(chunk, on_first_play, on_spoken)
+
+    async def speak(
+        self, chunks: AsyncIterator[Chunk], on_play: OnPlay, on_spoken: OnSpoken
+    ) -> None:
         if self._utterance is not None and not self._utterance.done():
             raise RuntimeError("an utterance is already in flight")
-        utterance = asyncio.create_task(self._drain(chunks, on_play))
+        utterance = asyncio.create_task(self._drain(chunks, on_play, on_spoken))
         self._utterance = utterance
         try:
             await utterance

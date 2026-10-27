@@ -9,8 +9,9 @@ import asyncio
 import contextlib
 import logging
 import sys
+import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -42,7 +43,7 @@ from tutor.input_path import EndOfTurn, SpeechStarted
 from tutor.reasoning import ReasoningClient
 from tutor.session import TurnLoop
 from tutor.signaling import SessionRequest
-from tutor.tts import KokoroSynthesizer
+from tutor.tts import PocketSynthesizer
 
 Interval = tuple[float, float, str]
 
@@ -79,7 +80,7 @@ class Sample(BaseModel):
 
 
 class BusySynth(TaggedSynth):
-    def __init__(self, inner: KokoroSynthesizer) -> None:
+    def __init__(self, inner: PocketSynthesizer) -> None:
         super().__init__(inner)
         self._starts: list[float] = []
         self.intervals: list[Interval] = []
@@ -89,11 +90,11 @@ class BusySynth(TaggedSynth):
     def busy(self) -> bool:
         return len(self._starts) > len(self.intervals)
 
-    def synthesize(self, text: str) -> np.ndarray:
+    def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
         start = time.perf_counter()
         self._starts.append(start)
         try:
-            return super().synthesize(text)
+            yield from super().stream(text, stop)
         except Exception as error:
             self.errors.append(type(error).__name__)
             raise
@@ -267,7 +268,7 @@ def report(cfg: Settings, args: argparse.Namespace, samples: list[Sample], bench
     print(
         "t_c: perf_counter read just before SpeechStarted is injected while the interrupted turn "
         "is mid-answer: a buffer synthesized from a model-authored clause is already enqueued, "
-        "the synthesizer is inside a synthesize call, and no turn.spoken has been logged."
+        "the synthesizer is inside a clause's generation, and no turn.spoken has been logged."
     )
     print(
         "flush latency: t_c to the loop's flush_playout call. last audio frame: t_c to the last "
@@ -279,9 +280,9 @@ def report(cfg: Settings, args: argparse.Namespace, samples: list[Sample], bench
         "first sound: t_c to the first real frame after the flush."
     )
     print(
-        "synth overlap: how long the cancelled clause's native synthesis kept running after the "
-        "next turn's first synthesize call started. first synth after barge-in: that call's "
-        "duration."
+        "synth overlap: how long the cancelled clause's native generation kept running after the "
+        "next turn's first clause generation started. first synth after barge-in: that "
+        "generation's duration."
     )
     print(
         f"model={cfg.reasoning_model}  samples={len(samples)} (plus {WARMUP} discarded warm-ups)  "

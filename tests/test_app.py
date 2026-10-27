@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from tests.fakes import FakeSynthesizer, FakeTransport
+from tests.fakes import FakeSynthesizer, FakeTransport, fake_chunk_lengths
 from tests.test_input_path import CANONICAL, FakeVad, scripted_frames
 from tests.test_session import (
     SPOKEN_DELTAS,
@@ -158,6 +158,10 @@ def settings_for(tmp_path: Path, **extra: str) -> Settings:
     return Settings(_env_file=path)
 
 
+def chunk_lengths(calls: list[str]) -> list[int]:
+    return [n for text in calls for n in fake_chunk_lengths(text)]
+
+
 def fake_models() -> Models:
     return Models(
         partial=FakeTranscriber(),
@@ -262,8 +266,8 @@ async def test_build_loop_runs_a_concept_turn_from_the_session_request(tmp_path:
     assert "Subject: PPO" in prompt.system
     assert prompt.tool_context == []
     assert prompt.user_text == USER_TEXT
-    assert len(transport.played) == len(models.synth.calls) > 0
-    assert [len(pcm) for pcm in transport.played] == [len(text) for text in models.synth.calls]
+    assert len(models.synth.calls) > 0
+    assert [len(pcm) for pcm in transport.played] == chunk_lengths(models.synth.calls)
     assert transport.sent[0] == {"type": "lesson.attach", "epoch": 1, "seq": 1}
     assert transport.sent[1] == {
         "type": "transcript",
@@ -288,7 +292,7 @@ async def test_session_ends_on_its_own_when_the_frames_end(
 
     assert task.result() is None
     assert connection.closed
-    assert [len(pcm) for pcm in connection.played] == [len(text) for text in models.synth.calls]
+    assert [len(pcm) for pcm in connection.played] == chunk_lengths(models.synth.calls)
     assert len(connection.played) > 0
     assert ("stream_closed", len(SPOKEN_DELTAS)) in log
     (vad,) = vads

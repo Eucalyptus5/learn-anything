@@ -1,4 +1,5 @@
 import importlib.util
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -69,17 +70,24 @@ async def test_the_source_holds_a_clause_until_the_backlog_is_under_its_length()
     assert len(pulled) == 2
 
 
-def test_the_fake_synthesizer_cycles_the_clause_lengths_without_waiting() -> None:
-    synth = bench_caption.LengthsSynth((1200, 800), 0.0)
+def test_the_fake_synthesizer_cycles_the_clause_lengths_in_80_ms_chunks() -> None:
+    synth = bench_caption.LengthsSynth((200, 160), 0.0)
 
-    lengths = [len(synth.synthesize("x")) for _ in range(3)]
+    clauses = [list(synth.stream("x", threading.Event())) for _ in range(3)]
 
-    assert lengths == [
-        1200 * TTS_SAMPLE_RATE // 1000,
-        800 * TTS_SAMPLE_RATE // 1000,
-        1200 * TTS_SAMPLE_RATE // 1000,
+    assert [[len(pcm) for pcm in clause] for clause in clauses] == [
+        [1920, 1920, 960],
+        [1920, 1920],
+        [1920, 1920, 960],
     ]
-    assert synth.synthesize("x").dtype == np.int16
+    assert all(pcm.dtype == np.int16 for clause in clauses for pcm in clause)
+    assert synth.worker._max_workers == 1
+
+
+def test_clause_spans_take_the_first_chunk_time_and_the_summed_length() -> None:
+    enqueued = [(1.0, 1920), (1.1, 1920), (1.2, 960), (2.0, 1920), (2.1, 480)]
+
+    assert bench_caption.clause_spans(enqueued, [0, 3]) == [(1.0, 4800), (2.0, 2400)]
 
 
 def test_the_report_prints_both_figures(capsys) -> None:

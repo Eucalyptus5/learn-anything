@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import threading
 import wave
 from pathlib import Path
 from typing import Any
@@ -7,6 +8,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from tests.fakes import FakeSynthesizer, fake_chunk_lengths
 from tutor.constants import FRAME_SAMPLES, SAMPLE_RATE
 from tutor.endpointer import SILENCE_WINDOW_MS
 from tutor.speech import Chunk
@@ -230,3 +232,25 @@ async def test_the_holds_block_runs_each_clip_under_both_windows(tmp_path: Path)
         ("short", "um", 500, 1040, False),
         ("short", "um", 2500, 1040, False),
     ]
+
+
+def test_the_timed_synthesizer_records_one_span_per_clause_and_shares_the_worker() -> None:
+    inner = FakeSynthesizer()
+    synth = bench_audio.TimedSynthesizer(inner)
+
+    out = list(synth.stream("one two", threading.Event()))
+
+    assert synth.worker is inner.worker
+    assert [len(pcm) for pcm in out] == fake_chunk_lengths("one two")
+    (span,) = synth.spans
+    assert (span.words, span.samples) == (2, sum(fake_chunk_lengths("one two")))
+    assert span.started <= span.ended
+    assert synth.issued == 1
+
+
+def test_timed_stream_counts_the_chunks_and_samples_of_one_clause() -> None:
+    first_at, elapsed, samples, chunks = bench_audio.timed_stream(FakeSynthesizer(), "one two")
+
+    assert chunks == len(fake_chunk_lengths("one two"))
+    assert samples == sum(fake_chunk_lengths("one two"))
+    assert 0 <= first_at <= elapsed

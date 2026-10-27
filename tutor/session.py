@@ -105,7 +105,7 @@ from tutor.reply import Pending as VoicePending
 from tutor.retrieval import CATCH_UP_LEAD, Aside, Retrieval, aside_text, return_aside
 from tutor.scorer import Background, Scored, read_background, score, score_input
 from tutor.script import write_script
-from tutor.speech import Chunk, OnPlay, Speaker
+from tutor.speech import Chunk, OnPlay, OnSpoken, Speaker
 from tutor.subject_map import (
     CATCH_UP_SUFFIX,
     MapCore,
@@ -1286,11 +1286,17 @@ class TurnLoop:
     ) -> TurnState:
         return TurnState(state=state, interrupted=interrupted)
 
-    def _caption(self, turn_id: str, timed: bool) -> OnPlay:
-        async def on_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
+    def _caption(self, turn_id: str) -> OnPlay:
+        async def on_play(chunk: Chunk, lead_ms: int) -> None:
             logger.info(
                 "chunk.started turn_id=%s chunk_id=%d lead_ms=%d", turn_id, chunk.id, lead_ms
             )
+            await self._visuals.push(Caption(turn_id=turn_id, text=chunk.text, lead_ms=lead_ms))
+
+        return on_play
+
+    def _spoken(self, turn_id: str, timed: bool) -> OnSpoken:
+        async def on_spoken(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
             logger.info(
                 "chunk.played turn_id=%s chunk_id=%d lead_ms=%d audio_ms=%d",
                 turn_id,
@@ -1298,7 +1304,6 @@ class TurnLoop:
                 lead_ms,
                 audio_ms,
             )
-            await self._visuals.push(Caption(turn_id=turn_id, text=chunk.text, lead_ms=lead_ms))
             played = Played(chunk, lead_ms, audio_ms, self._clock())
             self._played[turn_id] = played
             # a pump turn leaves the clock on the question, so the answer after it is never fast
@@ -1314,7 +1319,7 @@ class TurnLoop:
                 played.at + lead_ms / 1000,
             )
 
-        return on_play
+        return on_spoken
 
     async def _trailing(
         self,
@@ -1678,14 +1683,14 @@ class TurnLoop:
         grounded = await self._claim(turn_id, user_text)
         self._visuals.set_grounding(self._registry, turn_id)
         await self._visuals.push(self._state("thinking"))
-        caption = self._caption(turn_id, user_text != PUMP_TEXT)
+        spoken = self._spoken(turn_id, user_text != PUMP_TEXT)
         # _played is popped by _stop_turn before the pump is armed, so the turn keeps its own flag
         played = False
 
-        async def on_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
+        async def on_spoken(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
             nonlocal played
             played = True
-            await caption(chunk, lead_ms, audio_ms)
+            await spoken(chunk, lead_ms, audio_ms)
 
         try:
             feed: asyncio.Queue[Item | None] | Fill
@@ -1707,7 +1712,9 @@ class TurnLoop:
                 # A cancelled turn must not cancel the future the speculation is about to
                 # resolve, or set_result() raises inside the speculation.
                 _, feed = await asyncio.shield(grounded)
-            await self._speaker.speak(self._utterance(turn_id, feed), on_play)
+            await self._speaker.speak(
+                self._utterance(turn_id, feed), self._caption(turn_id), on_spoken
+            )
             await self._await_drain(turn_id)
         except asyncio.CancelledError:
             # The drain has to stop before the id is cleared, or a late record() finds no turn.

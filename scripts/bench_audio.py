@@ -1,11 +1,11 @@
-"""Latency and memory for the local audio path: Silero VAD, Faster-Whisper, Kokoro, the
+"""Latency and memory for the local audio path: Silero VAD, Faster-Whisper, Pocket TTS, the
 assembled input path driven in real time, the output path from the clause chunker through a
 barge-in, and where the end of turn falls on think-aloud clips under each silence window.
 
-Every block discards one warm-up and reports n, median, and p95 in whole milliseconds, or
-whole microseconds for the per-frame figures, with process RSS and system swap sampled before
-and after. No microphone is opened; the speech fixture is synthesized once with the macOS `say`
-command.
+Every block discards one warm-up (the Pocket TTS block three) and reports n, median, and p95 in
+whole milliseconds, or whole microseconds for the per-frame figures, with process RSS and system
+swap sampled before and after. No microphone is opened; the speech fixture is synthesized once
+with the macOS `say` command.
 """
 
 import argparse
@@ -16,9 +16,10 @@ import resource
 import statistics
 import subprocess
 import sys
+import threading
 import time
 import wave
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -36,7 +37,7 @@ if TYPE_CHECKING:
 
     from tutor.speech import Chunk
     from tutor.stt import Transcriber
-    from tutor.tts import KokoroSynthesizer
+    from tutor.tts import PocketSynthesizer
     from tutor.vad import SileroVad
 
 MODELS = REPO / "models"
@@ -78,13 +79,14 @@ TURN_TEXT = (
 ABANDONED_TEXT = dict(TTS_TEXTS)["full turn"]
 REPLACEMENT_TEXT = "Checking the acquire path."
 CANCEL_AFTER_S = 0.05
+POCKET_WARM_UPS = 3
 
 BLOCKS = (
     "silero",
     "whisper",
     "whisper-fragments",
     "input-path",
-    "kokoro",
+    "pocket",
     "chunked",
     "cancel",
     "combined",
@@ -322,44 +324,42 @@ def bench_whisper_fragments(audio: np.ndarray) -> None:
     end(b)
 
 
-async def bench_kokoro(samples: int, weights: str) -> None:
-    from kokoro_onnx import Kokoro
+def timed_stream(synth: "PocketSynthesizer", text: str) -> tuple[float, float, int, int]:
+    t = time.perf_counter()
+    first_at = 0.0
+    total_samples = 0
+    chunks = 0
+    for pcm in synth.stream(text, threading.Event()):
+        if chunks == 0:
+            first_at = time.perf_counter() - t
+        total_samples += len(pcm)
+        chunks += 1
+    return first_at, time.perf_counter() - t, total_samples, chunks
 
-    b = begin(f"kokoro-82m (onnxruntime, {weights}, cpu)")
-    load = time.perf_counter()
-    kokoro = Kokoro(
-        str(MODELS / "kokoro" / f"kokoro-v1.0.{weights}.onnx"),
-        str(MODELS / "kokoro" / "voices-v1.0.bin"),
-    )
-    print(f"  model load {int((time.perf_counter() - load) * 1000)}ms")
+
+async def bench_pocket(samples: int) -> None:
+    b = begin("pocket tts (torch, cpu, one thread, streamed)")
+    synth = load_pocket()
 
     for label, text in TTS_TEXTS:
         first: list[float] = []
         full: list[float] = []
         spoken = 0.0
         chunks = 0
-        for index in range(samples + 1):
-            t = time.perf_counter()
-            first_at = None
-            total_samples = 0
-            chunks = 0
-            rate = TTS_SAMPLE_RATE
-            async for chunk, rate in kokoro.create_stream(text, voice="af_heart", lang="en-us"):
-                if first_at is None:
-                    first_at = time.perf_counter() - t
-                total_samples += len(chunk)
-                chunks += 1
-            elapsed = time.perf_counter() - t
-            spoken = total_samples / rate
-            if index >= 1:
+        for index in range(samples + POCKET_WARM_UPS):
+            first_at, elapsed, total_samples, chunks = synth.worker.submit(
+                timed_stream, synth, text
+            ).result()
+            spoken = total_samples / TTS_SAMPLE_RATE
+            if index >= POCKET_WARM_UPS:
                 first.append(first_at)
                 full.append(elapsed)
-            print(f"  {label} {index + 1}/{samples + 1}", end="\r", file=sys.stderr)
+            print(f"  {label} {index + 1}/{samples + POCKET_WARM_UPS}", end="\r", file=sys.stderr)
         print(" " * 40, end="\r", file=sys.stderr)
 
         words = len(text.split())
         print(f"  [{label}] {words} words -> {spoken:.2f}s of audio in {chunks} chunk(s)")
-        report(f"[{label}] time to first audio", first)
+        report(f"[{label}] time to first chunk", first)
         report(f"[{label}] full synthesis", full)
         rtf = statistics.median(full) / spoken
         print(f"  [{label}] real-time factor {rtf:.3f} ({1 / rtf:.1f}x faster than real time)")
@@ -673,23 +673,32 @@ class StampingTransport:
         self.lengths.clear()
 
 
-async def no_play(chunk: "Chunk", lead_ms: int, audio_ms: int) -> None:
+async def no_play(chunk: "Chunk", lead_ms: int) -> None:
     return None
 
 
-# called from pool threads, so the bookkeeping stays list appends and one counter
+async def no_spoken(chunk: "Chunk", lead_ms: int, audio_ms: int) -> None:
+    return None
+
+
+# called from the synth worker, so the bookkeeping stays list appends and one counter
 class TimedSynthesizer:
-    def __init__(self, synth: "KokoroSynthesizer") -> None:
+    def __init__(self, synth: "PocketSynthesizer") -> None:
         self._synth = synth
+        self.worker = synth.worker
         self.spans: list[SynthSpan] = []
         self.issued = 0
 
-    def synthesize(self, text: str) -> np.ndarray:
+    def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
         self.issued += 1
         started = time.perf_counter()
-        audio = self._synth.synthesize(text)
-        self.spans.append(SynthSpan(started, time.perf_counter(), len(text.split()), len(audio)))
-        return audio
+        samples = 0
+        try:
+            for pcm in self._synth.stream(text, stop):
+                samples += len(pcm)
+                yield pcm
+        finally:
+            self.spans.append(SynthSpan(started, time.perf_counter(), len(text.split()), samples))
 
     async def settle(self) -> None:
         while len(self.spans) < self.issued:
@@ -730,14 +739,12 @@ def in_flight_at(abandoned: SynthSpan | None, replacement: SynthSpan) -> bool:
     return abandoned is None or abandoned.ended > replacement.ended
 
 
-def load_kokoro() -> "KokoroSynthesizer":
-    from tutor.tts import KokoroSynthesizer
+def load_pocket() -> "PocketSynthesizer":
+    from tutor.tts import PocketSynthesizer
 
     load = time.perf_counter()
-    synth = KokoroSynthesizer(
-        MODELS / "kokoro" / "kokoro-v1.0.fp16.onnx", MODELS / "kokoro" / "voices-v1.0.bin"
-    )
-    print(f"  kokoro load {int((time.perf_counter() - load) * 1000)}ms")
+    synth = PocketSynthesizer(MODELS / "pocket")
+    print(f"  pocket load and warm-up {int((time.perf_counter() - load) * 1000)}ms")
     return synth
 
 
@@ -745,8 +752,8 @@ async def bench_chunked(samples: int) -> None:
     from tutor.chunker import clause_chunks
     from tutor.speech import Speaker
 
-    b = begin("output path (kokoro fp16 through the clause chunker)")
-    synth = TimedSynthesizer(load_kokoro())
+    b = begin("output path (pocket tts through the clause chunker)")
+    synth = TimedSynthesizer(load_pocket())
     transport = StampingTransport()
     speaker = Speaker(synth, transport)
 
@@ -762,10 +769,11 @@ async def bench_chunked(samples: int) -> None:
         transport.reset()
         mark = len(synth.spans)
         t = time.perf_counter()
-        await speaker.speak(numbered(clause_chunks(words(TURN_TEXT))), no_play)
+        await speaker.speak(numbered(clause_chunks(words(TURN_TEXT))), no_play, no_spoken)
         elapsed = time.perf_counter() - t
         spans = synth.spans[mark:]
         durations = [s.audio for s in spans]
+        chunk_durations = [n / TTS_SAMPLE_RATE for n in transport.lengths]
         if index == 0:
             print(f"  chunk word counts {[s.words for s in spans]}")
         else:
@@ -777,7 +785,7 @@ async def bench_chunked(samples: int) -> None:
                 previous_playout.append(durations[position - 1])
                 if span.elapsed > durations[position - 1]:
                     behind += 1
-            gaps = playout_gaps(transport.stamps, durations)
+            gaps = playout_gaps(transport.stamps, chunk_durations)
             if gaps:
                 gapped += 1
                 widest = max(widest, max(gaps))
@@ -788,7 +796,7 @@ async def bench_chunked(samples: int) -> None:
     for index in range(samples + 1):
         transport.reset()
         t = time.perf_counter()
-        await speaker.speak(numbered(whole(TURN_TEXT)), no_play)
+        await speaker.speak(numbered(whole(TURN_TEXT)), no_play, no_spoken)
         if index >= 1:
             whole_first.append(transport.stamps[0] - t)
         print(f"  whole turn {index + 1}/{samples + 1}", end="\r", file=sys.stderr)
@@ -809,7 +817,7 @@ async def bench_cancel(samples: int) -> None:
     from tutor.speech import Speaker
 
     b = begin("barge-in (cancel a full turn, replace it with a clause)")
-    synth = TimedSynthesizer(load_kokoro())
+    synth = TimedSynthesizer(load_pocket())
     transport = StampingTransport()
     speaker = Speaker(synth, transport)
     replacement_words = len(REPLACEMENT_TEXT.split())
@@ -824,12 +832,14 @@ async def bench_cancel(samples: int) -> None:
         transport.reset()
         mark = len(synth.spans)
         speak_at = time.perf_counter()
-        task = asyncio.create_task(speaker.speak(numbered(whole(ABANDONED_TEXT)), no_play))
+        task = asyncio.create_task(
+            speaker.speak(numbered(whole(ABANDONED_TEXT)), no_play, no_spoken)
+        )
         await asyncio.sleep(CANCEL_AFTER_S)
         cancel_at = time.perf_counter()
         await speaker.cancel()
         returned = time.perf_counter() - cancel_at
-        await speaker.speak(numbered(whole(REPLACEMENT_TEXT)), no_play)
+        await speaker.speak(numbered(whole(REPLACEMENT_TEXT)), no_play, no_spoken)
         spans = list(synth.spans[mark:])
         replacement = next(s for s in spans if s.words == replacement_words)
         still_running = in_flight_at(
@@ -853,7 +863,7 @@ async def bench_cancel(samples: int) -> None:
     for index in range(samples + 1):
         transport.reset()
         mark = len(synth.spans)
-        await speaker.speak(numbered(whole(REPLACEMENT_TEXT)), no_play)
+        await speaker.speak(numbered(whole(REPLACEMENT_TEXT)), no_play, no_spoken)
         if index >= 1:
             alone.append(synth.spans[mark].elapsed)
         print(f"  baseline {index + 1}/{samples + 1}", end="\r", file=sys.stderr)
@@ -880,8 +890,8 @@ def bench_combined(audio: np.ndarray) -> None:
     print(f"  rss with the partial whisper {rss_mb():.0f} MB")
     final_model = load_whisper(MODELS / "whisper", cpu_threads=FINAL_CPU_THREADS)
     print(f"  rss with the final whisper {rss_mb():.0f} MB")
-    synth = load_kokoro()
-    print(f"  rss with kokoro {rss_mb():.0f} MB")
+    synth = load_pocket()
+    print(f"  rss with pocket {rss_mb():.0f} MB")
 
     frames = [
         audio[i : i + FRAME_SAMPLES]
@@ -898,7 +908,7 @@ def bench_combined(audio: np.ndarray) -> None:
     Transcriber(final_model).transcribe(audio)
     print(f"  n=1 final transcribe {int((time.perf_counter() - t) * 1000)}ms")
     t = time.perf_counter()
-    synth.synthesize(ABANDONED_TEXT)
+    synth.worker.submit(timed_stream, synth, ABANDONED_TEXT).result()
     print(
         f"  n=1 synthesize {len(ABANDONED_TEXT.split())} words "
         f"{int((time.perf_counter() - t) * 1000)}ms"
@@ -913,9 +923,8 @@ def bench_combined(audio: np.ndarray) -> None:
 
 async def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--blocks", default="silero,whisper,kokoro")
+    parser.add_argument("--blocks", default="silero,whisper,pocket")
     parser.add_argument("--samples", type=int, default=30)
-    parser.add_argument("--kokoro-weights", default="fp16", choices=["fp16", "int8"])
     parser.add_argument("--clips", type=Path)
     args = parser.parse_args()
 
@@ -940,8 +949,8 @@ async def main() -> int:
         bench_whisper_fragments(audio)
     if "input-path" in blocks:
         await bench_input_path(audio, args.samples)
-    if "kokoro" in blocks:
-        await bench_kokoro(args.samples, args.kokoro_weights)
+    if "pocket" in blocks:
+        await bench_pocket(args.samples)
     if "chunked" in blocks:
         await bench_chunked(args.samples)
     if "cancel" in blocks:

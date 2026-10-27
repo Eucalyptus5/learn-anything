@@ -10,7 +10,8 @@ from aiortc.mediastreams import MediaStreamTrack
 from tutor.constants import TTS_SAMPLE_RATE, WEBRTC_FRAME_SAMPLES, WEBRTC_SAMPLE_RATE
 from tutor.resample import OutboundResampler
 
-PLAYOUT_QUEUE_CHUNKS = 32
+# entries, not samples: 128 Pocket chunks of 80 ms hold 10.24 s
+PLAYOUT_QUEUE_CHUNKS = 128
 
 
 class PlayoutTrack(MediaStreamTrack):

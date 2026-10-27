@@ -1,7 +1,7 @@
 """Caption lead against the playout: a fake synthesizer of known audio lengths drives the real
 Speaker into a real PlayoutTrack pulled at wall-clock pace, and for every clause the harness
-records when the clause left the source, when its audio was enqueued, the lead_ms the speaker
-reported, and the time of the frame that first carried its samples. Two figures come out: the
+records when the clause left the source, when its first chunk was enqueued, the lead_ms the
+speaker reported to on_play, and the time of the frame that first carried its samples. Two figures come out: the
 pull-to-first-sound lead, which is how far a caption pushed at handoff runs ahead of the sound
 when the source keeps one clause ahead of the playout, as a model streaming at speech pace does,
 and the error between lead_ms and the measured enqueue-to-first-sound wait, which is how far a
@@ -11,8 +11,10 @@ caption held for lead_ms lands from the sound. No model, no browser, no network.
 import argparse
 import asyncio
 import sys
+import threading
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +31,7 @@ from tutor.speech import Chunk, Speaker
 SAMPLES = 30
 CLAUSE_MS = (1200, 800, 1600, 2400, 900)
 SYNTH_RTF = 0.25
+CHUNK_MS = 80
 FRAME_S = WEBRTC_FRAME_SAMPLES / WEBRTC_SAMPLE_RATE
 
 
@@ -60,12 +63,15 @@ class LengthsSynth:
         self._lengths = lengths_ms
         self._rtf = rtf
         self.calls = 0
+        self.worker = ThreadPoolExecutor(max_workers=1)
 
-    def synthesize(self, text: str) -> np.ndarray:
+    def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
         length_ms = self._lengths[self.calls % len(self._lengths)]
         self.calls += 1
-        time.sleep(length_ms / 1000 * self._rtf)
-        return np.zeros(length_ms * TTS_SAMPLE_RATE // 1000, dtype=np.int16)
+        for start_ms in range(0, length_ms, CHUNK_MS):
+            chunk_ms = min(CHUNK_MS, length_ms - start_ms)
+            time.sleep(chunk_ms / 1000 * self._rtf)
+            yield np.zeros(chunk_ms * TTS_SAMPLE_RATE // 1000, dtype=np.int16)
 
 
 class TrackTransport:
@@ -106,6 +112,14 @@ async def clauses(
         yield Chunk(k + 1, f"clause {k}")
 
 
+def clause_spans(enqueued: list[tuple[float, int]], starts: list[int]) -> list[tuple[float, int]]:
+    ends = [*starts[1:], len(enqueued)]
+    return [
+        (enqueued[a][0], sum(length for _, length in enqueued[a:b]))
+        for a, b in zip(starts, ends, strict=True)
+    ]
+
+
 def attribute(
     t0: float,
     pulled: list[float],
@@ -134,22 +148,28 @@ async def run(n: int) -> list[ClauseSample]:
     speaker = Speaker(LengthsSynth(CLAUSE_MS, SYNTH_RTF), transport)
     pulled: list[float] = []
     leads: list[int] = []
+    starts: list[int] = []
     frames: list[float] = []
 
-    async def on_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
+    async def on_play(chunk: Chunk, lead_ms: int) -> None:
         leads.append(lead_ms)
+        starts.append(len(transport.enqueued) - 1)
+
+    async def on_spoken(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
+        return None
 
     puller = asyncio.create_task(pull(track, transport.first, frames))
     t0 = time.perf_counter()
     try:
-        await speaker.speak(clauses(n, pulled, track.backlog_s), on_play)
-        before_last = sum(length for _, length in transport.enqueued[:-1])
+        await speaker.speak(clauses(n, pulled, track.backlog_s), on_play, on_spoken)
+        spans = clause_spans(transport.enqueued, starts)
+        before_last = sum(length for _, length in spans[:-1])
         while len(frames) <= frame_index(before_last):
             await asyncio.sleep(FRAME_S)
     finally:
         puller.cancel()
         await asyncio.gather(puller, return_exceptions=True)
-    return attribute(t0, pulled, transport.enqueued, leads, frames)
+    return attribute(t0, pulled, spans, leads, frames)
 
 
 def report(samples: list[ClauseSample]) -> None:
@@ -162,7 +182,7 @@ def report(samples: list[ClauseSample]) -> None:
     )
     print(
         "lead error: the absolute difference between the lead_ms the speaker reported when the "
-        "clause was enqueued and the measured wait from that enqueue to the same frame; a caption "
+        "clause's first chunk was enqueued and the measured wait from that enqueue to the same frame; a caption "
         "held for lead_ms lands this far from the sound, before the browser's jitter buffer."
     )
     print(

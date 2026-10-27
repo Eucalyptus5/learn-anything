@@ -21,8 +21,8 @@ them yet.
 - Silero VAD over raw onnxruntime on 32 ms frames, with a trailing-silence endpointer and a
   speculative transcription that starts inside the silence window;
 - faster-whisper `base.en` int8 for recognition;
-- Kokoro-82M ONNX for synthesis, driven clause by clause through a worker thread so the event
-  loop never blocks on a native call;
+- Pocket TTS for synthesis, each clause streamed in 80 ms chunks from one worker thread into the
+  playout as it is generated, so the event loop never blocks on a native call;
 - ripgrep as the grounding tool when a folder is given;
 - an OpenAI-compatible reasoning endpoint, Meta's `muse-spark-1.3-contributor` by default,
   configured from `.env`.
@@ -132,8 +132,9 @@ with the machine deep in swap. The sample count is stated with each figure.
 - Barge-in, injected while a clause is being synthesized: from the injection to the last frame of
   the interrupted turn, 0 ms in every sample; to the next turn's first frame on the wire, median
   19 ms, p95 28 ms, n=29. Measured on an earlier shape of the turn loop that led each turn with a
-  cached opener; the flush path is unchanged since. The abandoned Kokoro call keeps running on
-  its thread and overlaps the next turn's first synthesis by a median of 1.4 s.
+  cached opener; the flush path is unchanged since. On Kokoro, the synthesizer before Pocket TTS,
+  the abandoned call kept running on its thread and overlapped the next turn's first synthesis
+  by a median of 1.4 s; Pocket TTS stops a cancelled clause's generation and is not yet measured.
 - Concept turn, end of speech to first synthesized sound: median 4.4 s and 4.5 s, n=30 each.
   Folder turn with a search round, first model-authored sound: median 8.4 s, n=30. Both were
   measured on the voice call, which a turn takes only after the last scene.
@@ -153,7 +154,8 @@ with the machine deep in swap. The sample count is stated with each figure.
   301.8 s and the route adopted 51.6 s after that; scene one's first cue fired at 444.9 s. One
   session, not a typical figure.
 - Silero per 512-sample frame: median 98 us, n=269. Whisper on 2.9 s of speech: median 405 ms,
-  n=30. Kokoro runs at RTF 0.75 to 0.91 here and is the local bottleneck.
+  n=30. Kokoro, the synthesizer before Pocket TTS, ran at RTF 0.75 to 0.91 here; Pocket TTS is not
+  yet measured.
 - Thirty-minute soak, 95 turns: first sound did not degrade between the first and last five
   minutes. Thermal pressure was Heavy for 43 percent of 180 powermetrics samples.
 
@@ -186,10 +188,10 @@ Model weights live under `models/` and are not committed:
 uv run python scripts/fetch_models.py
 ```
 
-fetches the Silero VAD graph against a pinned sha256. Whisper pulls `Systran/faster-whisper-base.en`
-into `models/whisper/` on first load and never contacts the network again. Kokoro is not fetched
-by a script: put `kokoro-v1.0.fp16.onnx` and `voices-v1.0.bin` from the kokoro-onnx
-`model-files-v1.1` release under `models/kokoro/`.
+fetches the Silero VAD graph into `models/silero/` and the Pocket TTS weights, tokenizer and alba
+voice into `models/pocket/`, each against a pinned sha256. Whisper pulls
+`Systran/faster-whisper-base.en` into `models/whisper/` on first load and never contacts the
+network again.
 
 The browser libraries are vendored the same way:
 
@@ -227,3 +229,7 @@ and each prints its sample count.
 `tutor/` is the package and `tests/` mirrors it. `client/` holds the page, the diagram frame, the
 motion runtime and the vendored libraries. `scripts/` holds the fetchers and the benchmark
 harnesses. `models/`, `captures/` and `.env` stay local.
+
+## Credits
+
+Speech synthesis uses Pocket TTS by Kyutai (Manu Orsini, Simon Rouard, Gabriel De Marmiesse, Vaclav Volhejn, Neil Zeghidour, Alexandre Defossez): code under the MIT licence, https://github.com/kyutai-labs/pocket-tts; weights and the alba voice embedding from https://huggingface.co/kyutai/pocket-tts-without-voice-cloning, licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), used unmodified and provided as is, without warranties. The alba voice is derived from recordings by Alba MacKenna (https://huggingface.co/kyutai/tts-voices), CC BY 4.0.

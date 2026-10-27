@@ -7,16 +7,65 @@ from collections.abc import AsyncIterator, Iterator
 import numpy as np
 import pytest
 
-from tests.fakes import FakeSynthesizer, FakeTransport
-from tutor.constants import TTS_SAMPLE_RATE
+from tests.fakes import (
+    FAKE_CHUNK_SAMPLES,
+    FAKE_GAP_SAMPLES,
+    FakeSynthesizer,
+    FakeTransport,
+    fake_chunk_lengths,
+)
 from tutor.speech import Chunk, Speaker
 
 CHUNKS = ["one", "a longer clause", "two words"]
 TIMING_CHUNKS = ["quorum", "the acquire path", "zebra crossing"]
 SPAN_PATTERN = re.compile(
-    r"^tts\.(synthesize words=\d+ audio_ms=\d+ first_ms=\d+ ms=\d+|first_audio words=\d+ ms=\d+)$"
+    r"^tts\.(synthesize words=\d+ audio_ms=\d+ first_ms=\d+ ms=\d+ late_ms=\d+"
+    r"|first_audio words=\d+ ms=\d+)$"
 )
-SYNTHESIZE_TIMES = re.compile(r" first_ms=(\d+) ms=(\d+)$")
+SYNTHESIZE_TIMES = re.compile(r" first_ms=(\d+) ms=(\d+) late_ms=(\d+)$")
+PLENTY = 1000
+
+
+def lengths(chunks: list[str]) -> list[int]:
+    return [n for text in chunks for n in fake_chunk_lengths(text)]
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class GatedSynthesizer(FakeSynthesizer):
+    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        super().__init__()
+        self._loop = loop
+        self._permits = threading.Semaphore(0)
+        self.asked: asyncio.Queue[int] = asyncio.Queue()
+        self.closed: asyncio.Queue[str] = asyncio.Queue()
+        self.log: list[tuple[str, object]] = []
+
+    def release(self, n: int = 1) -> None:
+        for _ in range(n):
+            self._permits.release()
+
+    def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
+        try:
+            for pcm in super().stream(text, stop):
+                self._loop.call_soon_threadsafe(self.asked.put_nowait, len(pcm))
+                self._permits.acquire()
+                self.log.append(("produced", len(pcm)))
+                yield pcm
+        finally:
+            self._loop.call_soon_threadsafe(self.closed.put_nowait, text)
+
+
+class FailingSynthesizer(FakeSynthesizer):
+    def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
+        yield np.zeros(FAKE_CHUNK_SAMPLES, dtype=np.int16)
+        raise RuntimeError("generation failed")
 
 
 class LoggingSynthesizer(FakeSynthesizer):
@@ -24,89 +73,27 @@ class LoggingSynthesizer(FakeSynthesizer):
         super().__init__()
         self._log = log
 
-    def synthesize(self, text: str) -> np.ndarray:
-        self._log.append(("synthesize", text))
-        return super().synthesize(text)
+    def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
+        self._log.append(("stream", text))
+        yield from super().stream(text, stop)
 
 
 class LoggingTransport(FakeTransport):
     def __init__(self, log: list[tuple[str, object]]) -> None:
         super().__init__()
         self._log = log
+        self.plays: asyncio.Queue[int] = asyncio.Queue()
 
     async def play(self, pcm: np.ndarray) -> None:
         self._log.append(("play", len(pcm)))
         await super().play(pcm)
+        self.plays.put_nowait(len(pcm))
 
 
-class HeldSynthesizer(FakeSynthesizer):
-    def __init__(
-        self,
-        release: threading.Event,
-        started: asyncio.Event,
-        loop: asyncio.AbstractEventLoop,
-    ) -> None:
-        super().__init__()
-        self._release = release
-        self._started = started
-        self._loop = loop
-        self.log: list[str] = []
-
-    def synthesize(self, text: str) -> np.ndarray:
-        self.log.append("call")
-        self._loop.call_soon_threadsafe(self._started.set)
-        self._release.wait()
-        audio = super().synthesize(text)
-        self.log.append("done")
-        return audio
-
-
-class SignallingSynthesizer(HeldSynthesizer):
-    def __init__(
-        self,
-        release: threading.Event,
-        started: asyncio.Event,
-        finished: asyncio.Event,
-        loop: asyncio.AbstractEventLoop,
-    ) -> None:
-        super().__init__(release, started, loop)
-        self._finished = finished
-
-    def synthesize(self, text: str) -> np.ndarray:
-        audio = super().synthesize(text)
-        self._loop.call_soon_threadsafe(self._finished.set)
-        return audio
-
-
-class OverlappingSynthesizer(FakeSynthesizer):
-    def __init__(
-        self,
-        release: threading.Event,
-        started: asyncio.Event,
-        finished: asyncio.Event,
-        loop: asyncio.AbstractEventLoop,
-    ) -> None:
-        super().__init__()
-        self._release = release
-        self._started = started
-        self._finished = finished
-        self._loop = loop
-        self._entered = threading.Event()
-        self._first_done = threading.Event()
-        self.first_done_at_replacement: bool | None = None
-
-    def synthesize(self, text: str) -> np.ndarray:
-        if self._entered.is_set():
-            self.first_done_at_replacement = self._first_done.is_set()
-            self._release.set()
-            return super().synthesize(text)
-        self._entered.set()
-        audio = super().synthesize(text)
-        self._loop.call_soon_threadsafe(self._started.set)
-        self._release.wait()
-        self._first_done.set()
-        self._loop.call_soon_threadsafe(self._finished.set)
-        return audio
+class BackloggedTransport(LoggingTransport):
+    async def play(self, pcm: np.ndarray) -> None:
+        await super().play(pcm)
+        self.backlog_s += 0.5
 
 
 class FlushLoggingTransport(FakeTransport):
@@ -119,32 +106,33 @@ class FlushLoggingTransport(FakeTransport):
         super().flush_playout()
 
 
-class BackloggedTransport(FakeTransport):
-    def __init__(self, log: list[tuple[str, object]]) -> None:
-        super().__init__()
-        self._log = log
+class Recorder:
+    def __init__(self, log: list[tuple[str, object]] | None = None) -> None:
+        self.log = log if log is not None else []
 
-    async def play(self, pcm: np.ndarray) -> None:
-        self._log.append(("play", len(pcm)))
-        await super().play(pcm)
-        self.backlog_s += 0.5
+    async def on_play(self, chunk: Chunk, lead_ms: int) -> None:
+        self.log.append(("on_play", (chunk, lead_ms)))
 
+    async def on_spoken(self, chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
+        self.log.append(("on_spoken", (chunk, lead_ms, audio_ms)))
 
-class SizedSynthesizer(FakeSynthesizer):
-    def synthesize(self, text: str) -> np.ndarray:
-        super().synthesize(text)
-        return np.zeros(len(text.split()) * TTS_SAMPLE_RATE // 4, dtype=np.int16)
+    def calls(self, name: str) -> list[object]:
+        return [args for kind, args in self.log if kind == name]
 
 
-async def no_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
+async def no_play(chunk: Chunk, lead_ms: int) -> None:
+    return None
+
+
+async def no_spoken(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
     return None
 
 
 @pytest.fixture
-def release() -> Iterator[threading.Event]:
-    event = threading.Event()
-    yield event
-    event.set()
+async def gated() -> AsyncIterator[GatedSynthesizer]:
+    synth = GatedSynthesizer(asyncio.get_running_loop())
+    yield synth
+    synth.release(PLENTY)
 
 
 async def source(chunks: list[str]) -> AsyncIterator[Chunk]:
@@ -152,129 +140,248 @@ async def source(chunks: list[str]) -> AsyncIterator[Chunk]:
         yield Chunk(n, text)
 
 
-async def test_one_array_per_chunk_in_source_order() -> None:
+async def test_each_clause_streams_its_chunks_in_source_order() -> None:
     synth = FakeSynthesizer()
     transport = FakeTransport()
     speaker = Speaker(synth, transport)
 
-    await speaker.speak(source(CHUNKS), no_play)
+    await speaker.speak(source(CHUNKS), no_play, no_spoken)
 
     assert synth.calls == CHUNKS
-    assert [len(pcm) for pcm in transport.played] == [len(chunk) for chunk in CHUNKS]
+    assert [len(pcm) for pcm in transport.played] == lengths(CHUNKS)
     assert all(pcm.dtype == np.int16 for pcm in transport.played)
 
 
-async def test_a_chunk_is_synthesized_only_after_the_previous_one_is_enqueued() -> None:
+async def test_chunks_reach_playout_as_they_are_generated(gated: GatedSynthesizer) -> None:
+    transport = LoggingTransport(gated.log)
+    speaker = Speaker(gated, transport)
+
+    utterance = asyncio.create_task(speaker.speak(source(["one two"]), no_play, no_spoken))
+    assert await gated.asked.get() == FAKE_CHUNK_SAMPLES
+    gated.release()
+    assert await transport.plays.get() == FAKE_CHUNK_SAMPLES
+    assert await gated.asked.get() == FAKE_CHUNK_SAMPLES
+
+    assert gated.log == [("produced", FAKE_CHUNK_SAMPLES), ("play", FAKE_CHUNK_SAMPLES)]
+
+    gated.release(PLENTY)
+    await utterance
+
+    assert [len(pcm) for pcm in transport.played] == lengths(["one two"])
+
+
+async def test_a_clause_is_generated_only_after_the_previous_one_is_enqueued() -> None:
     log: list[tuple[str, object]] = []
     speaker = Speaker(LoggingSynthesizer(log), LoggingTransport(log))
 
-    await speaker.speak(source(CHUNKS), no_play)
+    await speaker.speak(source(CHUNKS), no_play, no_spoken)
 
-    assert log == [
-        ("synthesize", CHUNKS[0]),
-        ("play", len(CHUNKS[0])),
-        ("synthesize", CHUNKS[1]),
-        ("play", len(CHUNKS[1])),
-        ("synthesize", CHUNKS[2]),
-        ("play", len(CHUNKS[2])),
-    ]
+    expected: list[tuple[str, object]] = []
+    for text in CHUNKS:
+        expected.append(("stream", text))
+        expected.extend(("play", n) for n in fake_chunk_lengths(text))
+    assert log == expected
 
 
-async def test_on_play_follows_the_enqueue_with_the_backlog_measured_before_it() -> None:
+async def test_on_play_fires_at_the_first_chunk_with_the_backlog_before_it() -> None:
     log: list[tuple[str, object]] = []
     speaker = Speaker(FakeSynthesizer(), BackloggedTransport(log))
 
-    async def on_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
-        log.append(("on_play", (chunk, lead_ms)))
+    await speaker.speak(source(CHUNKS), Recorder(log).on_play, no_spoken)
 
-    await speaker.speak(source(CHUNKS), on_play)
-
-    assert log == [
-        ("play", len(CHUNKS[0])),
-        ("on_play", (Chunk(1, CHUNKS[0]), 0)),
-        ("play", len(CHUNKS[1])),
-        ("on_play", (Chunk(2, CHUNKS[1]), 500)),
-        ("play", len(CHUNKS[2])),
-        ("on_play", (Chunk(3, CHUNKS[2]), 1000)),
-    ]
+    expected: list[tuple[str, object]] = []
+    plays = 0
+    for n, text in enumerate(CHUNKS, start=1):
+        first, *rest = fake_chunk_lengths(text)
+        expected.append(("play", first))
+        expected.append(("on_play", (Chunk(n, text), plays * 500)))
+        expected.extend(("play", length) for length in rest)
+        plays += 1 + len(rest)
+    assert log == expected
 
 
-async def test_on_play_gets_the_chunk_its_lead_and_its_audio_length() -> None:
+@pytest.mark.parametrize(
+    ("backlog_s", "spoken", "late_ms"), [(0.78, (500, 280), 0), (0.25, (0, 250), 30)]
+)
+async def test_on_spoken_reads_the_backlog_after_the_last_chunk(
+    backlog_s: float,
+    spoken: tuple[int, int],
+    late_ms: int,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     log: list[tuple[str, object]] = []
-    speaker = Speaker(SizedSynthesizer(), BackloggedTransport(log))
-    plays: list[tuple[Chunk, int, int]] = []
+    transport = LoggingTransport(log)
+    transport.backlog_s = backlog_s
+    recorder = Recorder(log)
+    speaker = Speaker(FakeSynthesizer(), transport)
 
-    async def on_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
-        plays.append((chunk, lead_ms, audio_ms))
+    with caplog.at_level(logging.INFO, logger="tutor.speech"):
+        await speaker.speak(source(["one two three"]), recorder.on_play, recorder.on_spoken)
 
-    await speaker.speak(source(CHUNKS), on_play)
-
-    assert plays == [
-        (Chunk(1, "one"), 0, 250),
-        (Chunk(2, "a longer clause"), 500, 750),
-        (Chunk(3, "two words"), 1000, 500),
+    clause = Chunk(1, "one two three")
+    assert log[-1] == ("on_spoken", (clause, *spoken))
+    assert log[-2] == ("play", FAKE_GAP_SAMPLES)
+    assert recorder.calls("on_spoken") == [(clause, *spoken)]
+    (synthesize,) = [
+        r.getMessage() for r in caplog.records if r.getMessage().startswith("tts.synthesize ")
     ]
+    assert " audio_ms=280 " in synthesize
+    assert synthesize.endswith(f" late_ms={late_ms}")
+
+
+async def test_a_generation_error_reaches_the_speak_caller() -> None:
+    transport = FakeTransport()
+    recorder = Recorder()
+    speaker = Speaker(FailingSynthesizer(), transport)
+
+    with pytest.raises(RuntimeError, match="generation failed"):
+        await speaker.speak(source(CHUNKS), recorder.on_play, recorder.on_spoken)
+
+    assert [len(pcm) for pcm in transport.played] == [FAKE_CHUNK_SAMPLES]
+    assert recorder.calls("on_spoken") == []
+    assert speaker._utterance is None
+
+
+async def test_cancel_mid_clause_sets_stop_and_enqueues_nothing_after(
+    gated: GatedSynthesizer,
+) -> None:
+    transport = LoggingTransport([])
+    recorder = Recorder()
+    speaker = Speaker(gated, transport)
+
+    utterance = asyncio.create_task(
+        speaker.speak(source(["one two three"]), recorder.on_play, recorder.on_spoken)
+    )
+    await gated.asked.get()
+    gated.release()
+    await transport.plays.get()
+    await gated.asked.get()
+    utterance.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await utterance
+
+    (stop,) = gated.stops
+    assert stop.is_set()
+    gated.release()
+    assert await gated.closed.get() == "one two three"
+
+    replacement = asyncio.create_task(
+        speaker.speak(source(["after"]), recorder.on_play, recorder.on_spoken)
+    )
+    assert await gated.asked.get() == FAKE_CHUNK_SAMPLES
+    gated.release(PLENTY)
+    await replacement
+
+    assert [len(pcm) for pcm in transport.played] == [
+        FAKE_CHUNK_SAMPLES,
+        *fake_chunk_lengths("after"),
+    ]
+    assert recorder.calls("on_play") == [(Chunk(1, "one two three"), 0), (Chunk(1, "after"), 0)]
+    assert recorder.calls("on_spoken") == [(Chunk(1, "after"), 0, 0)]
+    assert gated.calls == ["one two three", "after"]
+    assert not gated.stops[1].is_set()
+
+
+async def test_generation_never_runs_on_the_event_loop(gated: GatedSynthesizer) -> None:
+    loop_thread = threading.get_ident()
+    transport = FakeTransport()
+    speaker = Speaker(gated, transport)
+
+    utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play, no_spoken))
+    await gated.asked.get()
+    pending = list(transport.played)
+    gated.release(PLENTY)
+    await utterance
+
+    worker_thread = gated.worker.submit(threading.get_ident).result()
+    assert pending == []
+    assert worker_thread != loop_thread
+    assert len(gated.threads) == len(lengths(CHUNKS))
+    assert set(gated.threads) == {worker_thread}
+
+
+async def test_each_clause_logs_first_ms_at_or_below_ms(
+    gated: GatedSynthesizer, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock = FakeClock()
+    transport = LoggingTransport([])
+    speaker = Speaker(gated, transport, clock)
+
+    with caplog.at_level(logging.INFO, logger="tutor.speech"):
+        utterance = asyncio.create_task(
+            speaker.speak(source(["quorum", "zebra"]), no_play, no_spoken)
+        )
+        await gated.asked.get()
+        clock.now = 0.1
+        gated.release()
+        await transport.plays.get()
+        await gated.asked.get()
+        clock.now = 0.3
+        gated.release()
+        await transport.plays.get()
+        gated.release(PLENTY)
+        await utterance
+
+    times = [
+        SYNTHESIZE_TIMES.search(r.getMessage())
+        for r in caplog.records
+        if r.getMessage().startswith("tts.synthesize ")
+    ]
+    assert [(m.group(1), m.group(2)) for m in times if m] == [("100", "300"), ("0", "0")]
 
 
 async def test_the_speaker_synthesizes_the_text_and_never_renumbers_a_chunk() -> None:
     synth = FakeSynthesizer()
-    ids: list[int] = []
+    recorder = Recorder()
 
     async def numbered() -> AsyncIterator[Chunk]:
         yield Chunk(7, "seven")
         yield Chunk(9, "nine")
 
-    async def on_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
-        ids.append(chunk.id)
+    await Speaker(synth, FakeTransport()).speak(numbered(), recorder.on_play, recorder.on_spoken)
 
-    await Speaker(synth, FakeTransport()).speak(numbered(), on_play)
+    assert synth.calls == ["seven", "nine"]
+    assert [chunk.id for chunk, _ in recorder.calls("on_play")] == [7, 9]
+    assert [chunk.id for chunk, _, _ in recorder.calls("on_spoken")] == [7, 9]
 
-    assert synth.calls == ["seven", "nine"] and ids == [7, 9]
 
-
-async def test_a_cancelled_utterance_calls_on_play_for_nothing_after_the_cancel(
-    release: threading.Event,
+async def test_a_cancelled_utterance_calls_back_for_nothing_after_the_cancel(
+    gated: GatedSynthesizer,
 ) -> None:
-    loop = asyncio.get_running_loop()
-    started = asyncio.Event()
-    finished = asyncio.Event()
-    synth = SignallingSynthesizer(release, started, finished, loop)
-    speaker = Speaker(synth, FakeTransport())
-    plays: list[tuple[Chunk, int]] = []
+    speaker = Speaker(gated, FakeTransport())
+    recorder = Recorder()
 
-    async def on_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
-        plays.append((chunk, lead_ms))
-
-    utterance = asyncio.create_task(speaker.speak(source(CHUNKS), on_play))
-    await started.wait()
+    utterance = asyncio.create_task(
+        speaker.speak(source(CHUNKS), recorder.on_play, recorder.on_spoken)
+    )
+    await gated.asked.get()
     await speaker.cancel()
-    release.set()
-    await finished.wait()
+    gated.release(PLENTY)
+    await gated.closed.get()
 
     with pytest.raises(asyncio.CancelledError):
         await utterance
 
-    assert synth.calls == [CHUNKS[0]]
-    assert plays == []
+    assert gated.calls == [CHUNKS[0]]
+    assert recorder.log == []
 
 
-async def test_on_play_stops_with_the_utterance_when_the_cancel_comes_between_chunks() -> None:
+async def test_callbacks_stop_with_the_utterance_when_the_cancel_comes_between_clauses() -> None:
     waiting = asyncio.Event()
     gate = asyncio.Event()
 
-    async def gated() -> AsyncIterator[Chunk]:
+    async def gated_source() -> AsyncIterator[Chunk]:
         yield Chunk(1, CHUNKS[0])
         waiting.set()
         await gate.wait()
         yield Chunk(2, CHUNKS[1])
 
-    plays: list[tuple[Chunk, int]] = []
-
-    async def on_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
-        plays.append((chunk, lead_ms))
-
+    recorder = Recorder()
     speaker = Speaker(FakeSynthesizer(), FakeTransport())
-    utterance = asyncio.create_task(speaker.speak(gated(), on_play))
+    utterance = asyncio.create_task(
+        speaker.speak(gated_source(), recorder.on_play, recorder.on_spoken)
+    )
     await waiting.wait()
     await speaker.cancel()
 
@@ -282,16 +389,18 @@ async def test_on_play_stops_with_the_utterance_when_the_cancel_comes_between_ch
         await utterance
 
     gate.set()
-    assert plays == [(Chunk(1, CHUNKS[0]), 0)]
+    clause = Chunk(1, CHUNKS[0])
+    assert recorder.calls("on_play") == [(clause, 0)]
+    assert recorder.calls("on_spoken") == [(clause, 0, 0)]
 
 
 async def test_speak_returns_when_the_source_is_exhausted() -> None:
     transport = FakeTransport()
     speaker = Speaker(FakeSynthesizer(), transport)
 
-    await speaker.speak(source(CHUNKS), no_play)
+    await speaker.speak(source(CHUNKS), no_play, no_spoken)
 
-    assert len(transport.played) == len(CHUNKS)
+    assert len(transport.played) == len(lengths(CHUNKS))
     assert speaker._utterance is None
 
 
@@ -300,88 +409,53 @@ async def test_an_empty_source_enqueues_nothing() -> None:
     transport = FakeTransport()
     speaker = Speaker(synth, transport)
 
-    await speaker.speak(source([]), no_play)
+    await speaker.speak(source([]), no_play, no_spoken)
 
     assert synth.calls == []
     assert transport.played == []
     assert speaker._utterance is None
 
 
-async def test_synthesis_does_not_run_on_the_event_loop(release: threading.Event) -> None:
-    loop = asyncio.get_running_loop()
-    loop_thread = threading.get_ident()
-    started = asyncio.Event()
-    synth = HeldSynthesizer(release, started, loop)
+async def test_a_second_speak_while_one_is_in_flight_is_refused(gated: GatedSynthesizer) -> None:
     transport = FakeTransport()
-    speaker = Speaker(synth, transport)
+    speaker = Speaker(gated, transport)
 
-    utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play))
-    await started.wait()
-    in_flight = list(synth.log)
-    pending = list(transport.played)
-    release.set()
-    await utterance
-
-    assert in_flight == ["call"]
-    assert pending == []
-    assert len(synth.threads) == len(CHUNKS)
-    assert all(ident != loop_thread for ident in synth.threads)
-    assert len(transport.played) == len(CHUNKS)
-
-
-async def test_a_second_speak_while_one_is_in_flight_is_refused(
-    release: threading.Event,
-) -> None:
-    loop = asyncio.get_running_loop()
-    started = asyncio.Event()
-    synth = HeldSynthesizer(release, started, loop)
-    transport = FakeTransport()
-    speaker = Speaker(synth, transport)
-
-    utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play))
-    await started.wait()
+    utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play, no_spoken))
+    await gated.asked.get()
 
     with pytest.raises(RuntimeError):
-        await speaker.speak(source(["rejected"]), no_play)
+        await speaker.speak(source(["rejected"]), no_play, no_spoken)
 
-    assert "rejected" not in synth.calls
+    assert "rejected" not in gated.calls
 
-    release.set()
+    gated.release(PLENTY)
     await utterance
 
-    assert synth.calls == CHUNKS
-    assert len(transport.played) == len(CHUNKS)
+    assert gated.calls == CHUNKS
+    assert [len(pcm) for pcm in transport.played] == lengths(CHUNKS)
 
-    await speaker.speak(source(["after"]), no_play)
+    await speaker.speak(source(["after"]), no_play, no_spoken)
 
-    assert synth.calls == [*CHUNKS, "after"]
-    assert [len(pcm) for pcm in transport.played] == [
-        *(len(chunk) for chunk in CHUNKS),
-        len("after"),
-    ]
+    assert gated.calls == [*CHUNKS, "after"]
+    assert [len(pcm) for pcm in transport.played] == lengths([*CHUNKS, "after"])
 
 
-async def test_cancel_drops_playout_once_before_speak_unwinds(
-    release: threading.Event,
-) -> None:
-    loop = asyncio.get_running_loop()
-    started = asyncio.Event()
-    synth = HeldSynthesizer(release, started, loop)
+async def test_cancel_drops_playout_once_before_speak_unwinds(gated: GatedSynthesizer) -> None:
     log: list[str] = []
     transport = FlushLoggingTransport(log)
-    speaker = Speaker(synth, transport)
+    speaker = Speaker(gated, transport)
 
     async def unwinding() -> None:
         try:
-            await speaker.speak(source(CHUNKS), no_play)
+            await speaker.speak(source(CHUNKS), no_play, no_spoken)
         except asyncio.CancelledError:
             log.append("unwound")
             raise
 
     utterance = asyncio.create_task(unwinding())
-    await started.wait()
+    await gated.asked.get()
     await speaker.cancel()
-    release.set()
+    gated.release(PLENTY)
 
     with pytest.raises(asyncio.CancelledError):
         await utterance
@@ -390,18 +464,13 @@ async def test_cancel_drops_playout_once_before_speak_unwinds(
     assert log == ["flush", "unwound"]
 
 
-async def test_the_caller_awaiting_speak_sees_cancelled_error(
-    release: threading.Event,
-) -> None:
-    loop = asyncio.get_running_loop()
-    started = asyncio.Event()
-    synth = HeldSynthesizer(release, started, loop)
-    speaker = Speaker(synth, FakeTransport())
+async def test_the_caller_awaiting_speak_sees_cancelled_error(gated: GatedSynthesizer) -> None:
+    speaker = Speaker(gated, FakeTransport())
 
-    utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play))
-    await started.wait()
+    utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play, no_spoken))
+    await gated.asked.get()
     await speaker.cancel()
-    release.set()
+    gated.release(PLENTY)
 
     with pytest.raises(asyncio.CancelledError):
         await utterance
@@ -414,7 +483,7 @@ async def test_cancel_while_suspended_on_the_source_stops_the_utterance() -> Non
     waiting = asyncio.Event()
     gate = asyncio.Event()
 
-    async def gated() -> AsyncIterator[Chunk]:
+    async def gated_source() -> AsyncIterator[Chunk]:
         yield Chunk(1, CHUNKS[0])
         waiting.set()
         await gate.wait()
@@ -424,7 +493,7 @@ async def test_cancel_while_suspended_on_the_source_stops_the_utterance() -> Non
     transport = FakeTransport()
     speaker = Speaker(synth, transport)
 
-    utterance = asyncio.create_task(speaker.speak(gated(), no_play))
+    utterance = asyncio.create_task(speaker.speak(gated_source(), no_play, no_spoken))
     await waiting.wait()
     await speaker.cancel()
 
@@ -434,17 +503,14 @@ async def test_cancel_while_suspended_on_the_source_stops_the_utterance() -> Non
     gate.set()
 
     assert synth.calls == [CHUNKS[0]]
-    assert [len(pcm) for pcm in transport.played] == [len(CHUNKS[0])]
+    assert [len(pcm) for pcm in transport.played] == lengths([CHUNKS[0]])
     assert transport.flushes == 1
 
 
 async def test_cancel_returns_normally_to_a_task_that_was_not_cancelled(
-    release: threading.Event,
+    gated: GatedSynthesizer,
 ) -> None:
-    loop = asyncio.get_running_loop()
-    started = asyncio.Event()
-    synth = HeldSynthesizer(release, started, loop)
-    speaker = Speaker(synth, FakeTransport())
+    speaker = Speaker(gated, FakeTransport())
     log: list[str] = []
     cancelling: list[int] = []
 
@@ -453,11 +519,11 @@ async def test_cancel_returns_normally_to_a_task_that_was_not_cancelled(
         log.append("continued")
         cancelling.append(asyncio.current_task().cancelling())
 
-    utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play))
-    await started.wait()
+    utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play, no_spoken))
+    await gated.asked.get()
     caller = asyncio.create_task(canceller())
     await caller
-    release.set()
+    gated.release(PLENTY)
 
     with pytest.raises(asyncio.CancelledError):
         await utterance
@@ -469,49 +535,42 @@ async def test_cancel_returns_normally_to_a_task_that_was_not_cancelled(
 
 
 async def test_audio_already_in_the_worker_thread_is_never_enqueued(
-    release: threading.Event,
+    gated: GatedSynthesizer,
 ) -> None:
-    loop = asyncio.get_running_loop()
-    started = asyncio.Event()
-    finished = asyncio.Event()
-    synth = SignallingSynthesizer(release, started, finished, loop)
     transport = FakeTransport()
-    speaker = Speaker(synth, transport)
+    speaker = Speaker(gated, transport)
 
-    utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play))
-    await started.wait()
+    utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play, no_spoken))
+    await gated.asked.get()
     await speaker.cancel()
-    release.set()
-    await finished.wait()
+    gated.release(PLENTY)
+    await gated.closed.get()
 
     with pytest.raises(asyncio.CancelledError):
         await utterance
 
-    assert synth.calls == [CHUNKS[0]]
+    assert gated.calls == [CHUNKS[0]]
+    assert gated.stops[0].is_set()
     assert transport.played == []
 
 
-async def test_speak_accepts_a_new_utterance_after_cancel(release: threading.Event) -> None:
-    loop = asyncio.get_running_loop()
-    started = asyncio.Event()
-    finished = asyncio.Event()
-    synth = SignallingSynthesizer(release, started, finished, loop)
+async def test_speak_accepts_a_new_utterance_after_cancel(gated: GatedSynthesizer) -> None:
     transport = FakeTransport()
-    speaker = Speaker(synth, transport)
+    speaker = Speaker(gated, transport)
 
-    utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play))
-    await started.wait()
+    utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play, no_spoken))
+    await gated.asked.get()
     await speaker.cancel()
-    release.set()
-    await finished.wait()
+    gated.release(PLENTY)
+    await gated.closed.get()
 
     with pytest.raises(asyncio.CancelledError):
         await utterance
 
-    await speaker.speak(source(["after"]), no_play)
+    await speaker.speak(source(["after"]), no_play, no_spoken)
 
-    assert synth.calls[-1] == "after"
-    assert [len(pcm) for pcm in transport.played] == [len("after")]
+    assert gated.calls[-1] == "after"
+    assert [len(pcm) for pcm in transport.played] == lengths(["after"])
     assert speaker._utterance is None
 
 
@@ -523,37 +582,11 @@ async def test_cancel_on_an_idle_speaker_is_a_no_op() -> None:
 
     assert transport.flushes == 0
 
-    await speaker.speak(source(CHUNKS), no_play)
+    await speaker.speak(source(CHUNKS), no_play, no_spoken)
     await speaker.cancel()
 
     assert transport.flushes == 0
     assert speaker._utterance is None
-
-
-async def test_the_replacement_utterance_runs_while_the_abandoned_call_is_in_flight(
-    release: threading.Event,
-) -> None:
-    loop = asyncio.get_running_loop()
-    started = asyncio.Event()
-    finished = asyncio.Event()
-    synth = OverlappingSynthesizer(release, started, finished, loop)
-    transport = FakeTransport()
-    speaker = Speaker(synth, transport)
-
-    utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play))
-    await started.wait()
-    await speaker.cancel()
-
-    with pytest.raises(asyncio.CancelledError):
-        await utterance
-
-    await speaker.speak(source(["after"]), no_play)
-    await finished.wait()
-
-    assert synth.first_done_at_replacement is False
-    assert synth.calls == [CHUNKS[0], "after"]
-    assert [len(pcm) for pcm in transport.played] == [len("after")]
-    assert transport.flushes == 1
 
 
 async def test_a_cut_utterance_unwinding_late_leaves_the_replacement_in_place() -> None:
@@ -574,10 +607,10 @@ async def test_a_cut_utterance_unwinding_late_leaves_the_replacement_in_place() 
 
     speaker = Speaker(FakeSynthesizer(), FakeTransport())
 
-    first = asyncio.create_task(speaker.speak(parking(), no_play))
+    first = asyncio.create_task(speaker.speak(parking(), no_play, no_spoken))
     await parked.wait()
     first.cancel()
-    second = asyncio.create_task(speaker.speak(replacement(), no_play))
+    second = asyncio.create_task(speaker.speak(replacement(), no_play, no_spoken))
 
     with pytest.raises(asyncio.CancelledError):
         await first
@@ -598,13 +631,13 @@ def tutor_speech_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRe
     return [record for record in caplog.records if record.name == "tutor.speech"]
 
 
-async def test_one_utterance_logs_a_first_audio_span_and_one_synthesize_span_per_chunk(
+async def test_one_utterance_logs_a_first_audio_span_and_one_synthesize_span_per_clause(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     speaker = Speaker(FakeSynthesizer(), FakeTransport())
 
     with caplog.at_level(logging.DEBUG, logger="tutor.speech"):
-        await speaker.speak(source(TIMING_CHUNKS), no_play)
+        await speaker.speak(source(TIMING_CHUNKS), no_play, no_spoken)
 
     records = tutor_speech_records(caplog)
     messages = [record.getMessage() for record in records]
@@ -618,39 +651,19 @@ async def test_one_utterance_logs_a_first_audio_span_and_one_synthesize_span_per
     assert len(synthesize) == len(TIMING_CHUNKS)
     for message, chunk in zip(synthesize, TIMING_CHUNKS, strict=True):
         assert f"words={len(chunk.split())}" in message
+        audio_ms = sum(fake_chunk_lengths(chunk)) * 1000 // 24000
+        assert f" audio_ms={audio_ms} " in message
 
     for record in records:
         assert record.levelno == logging.INFO
         assert SPAN_PATTERN.match(record.getMessage())
 
 
-async def test_each_clause_logs_one_synthesize_span_at_info(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    speaker = Speaker(FakeSynthesizer(), FakeTransport())
-
-    with caplog.at_level(logging.INFO, logger="tutor.speech"):
-        await speaker.speak(source(TIMING_CHUNKS[:2]), no_play)
-
-    synthesize = [
-        record
-        for record in tutor_speech_records(caplog)
-        if record.getMessage().startswith("tts.synthesize ")
-    ]
-    assert len(synthesize) == 2
-    for record in synthesize:
-        assert record.levelno == logging.INFO
-        assert SPAN_PATTERN.match(record.getMessage())
-        times = SYNTHESIZE_TIMES.search(record.getMessage())
-        assert times is not None
-        assert times.group(1) == times.group(2)
-
-
 async def test_no_span_carries_the_spoken_text(caplog: pytest.LogCaptureFixture) -> None:
     speaker = Speaker(FakeSynthesizer(), FakeTransport())
 
     with caplog.at_level(logging.DEBUG, logger="tutor.speech"):
-        await speaker.speak(source(TIMING_CHUNKS), no_play)
+        await speaker.speak(source(TIMING_CHUNKS), no_play, no_spoken)
 
     messages = [record.getMessage() for record in tutor_speech_records(caplog)]
 
@@ -662,24 +675,21 @@ async def test_an_empty_source_logs_no_spans(caplog: pytest.LogCaptureFixture) -
     speaker = Speaker(FakeSynthesizer(), FakeTransport())
 
     with caplog.at_level(logging.DEBUG, logger="tutor.speech"):
-        await speaker.speak(source([]), no_play)
+        await speaker.speak(source([]), no_play, no_spoken)
 
     assert tutor_speech_records(caplog) == []
 
 
 async def test_cancel_before_first_audio_logs_no_first_audio_span(
-    release: threading.Event, caplog: pytest.LogCaptureFixture
+    gated: GatedSynthesizer, caplog: pytest.LogCaptureFixture
 ) -> None:
-    loop = asyncio.get_running_loop()
-    started = asyncio.Event()
-    synth = HeldSynthesizer(release, started, loop)
-    speaker = Speaker(synth, FakeTransport())
+    speaker = Speaker(gated, FakeTransport())
 
     with caplog.at_level(logging.DEBUG, logger="tutor.speech"):
-        utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play))
-        await started.wait()
+        utterance = asyncio.create_task(speaker.speak(source(CHUNKS), no_play, no_spoken))
+        await gated.asked.get()
         await speaker.cancel()
-        release.set()
+        gated.release(PLENTY)
 
         with pytest.raises(asyncio.CancelledError):
             await utterance
