@@ -190,6 +190,28 @@ def test_the_tagged_synth_shares_the_inner_worker_and_tags_the_clause() -> None:
     assert len(frames) == 1
 
 
+class ChunkedSynth(bench_turn.SilentSynth):
+    def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
+        for _ in text.split():
+            yield from super().stream(text, stop)
+
+
+async def test_stages_count_the_clauses_before_substance_not_their_chunks() -> None:
+    synth = bench_turn.TaggedSynth(ChunkedSynth())
+    page = bench_turn.BenchTransport(synth)
+    try:
+        for text in ("Good question.", "Good question.", "Here is the clip."):
+            for pcm in synth.stream(text, threading.Event()):
+                await page.play(pcm)
+    finally:
+        await page.close()
+
+    assert len(page.ledger) == 8
+    assert bench_turn.stage_clauses(page.ledger[:4]) == 1
+    assert bench_turn.stage_clauses(page.ledger[:2]) == 0
+    assert bench_turn.stage_clauses([]) == 0
+
+
 class ScriptedStream:
     def __init__(
         self,

@@ -216,7 +216,12 @@ class Sample(BaseModel):
 class Enqueued(NamedTuple):
     at: float
     text: str | None
+    clause: int
     samples: int
+
+
+def stage_clauses(before: Sequence[Enqueued]) -> int:
+    return max(len({entry.clause for entry in before if entry.text is not None}) - 1, 0)
 
 
 class PowerSample(BaseModel):
@@ -589,9 +594,11 @@ class TaggedSynth:
         self._inner = inner
         self.worker = inner.worker
         self.last: str | None = None
+        self.clauses = 0
 
     def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
         self.last = text
+        self.clauses += 1
         yield from self._inner.stream(text, stop)
 
 
@@ -619,7 +626,7 @@ class BenchTransport(Connection):
 
     async def play(self, pcm: np.ndarray) -> None:
         at = time.perf_counter()
-        self.ledger.append(Enqueued(at, self._synth.last, len(pcm)))
+        self.ledger.append(Enqueued(at, self._synth.last, self._synth.clauses, len(pcm)))
         await super().play(floored(pcm))
 
     async def send_json(self, payload: dict[str, object]) -> None:
@@ -919,7 +926,7 @@ class Bench:
             first_sound_ms=None if first_sound is None else int((first_sound - t0) * 1000),
             substance_ms=None if substance is None else int((substance - t0) * 1000),
             first_content_delta_ms=record.first_spoken_ms,
-            stages=max(sum(1 for entry in before if entry.text is not None) - 1, 0),
+            stages=stage_clauses(before),
             silent=m is None,
             audio_ms=sum(entry.samples for entry in played) * 1000 // TTS_SAMPLE_RATE,
             voice_usd=None if voice is None else turn_cost_usd(voice),
