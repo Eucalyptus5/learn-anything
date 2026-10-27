@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import resource
 import signal
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,6 +11,7 @@ from tutor import signaling
 from tutor.config import Settings, settings
 from tutor.input_path import InputPath
 from tutor.lesson import LessonPlan
+from tutor.loop_lag import watch_loop_lag
 from tutor.motion.builder import build_scene, builder_settings
 from tutor.prompt import LESSON_PROMPT
 from tutor.reasoning import ReasoningClient
@@ -136,6 +138,7 @@ class Sessions:
                 await loop.aclose()
         finally:
             await source.aclose()
+            logger.info("session.audio dropped_frames=%d", connection.dropped_frames)
 
     async def aclose(self) -> None:
         tasks = list(self._tasks)
@@ -154,15 +157,21 @@ async def _serve(cfg: Settings) -> None:
     reasoning = ReasoningClient(cfg)
     sessions = Sessions(cfg, models, reasoning)
     runner = web.AppRunner(signaling.create_app(on_connection=sessions.start))
+    lag = asyncio.create_task(watch_loop_lag(), name="loop-lag")
     try:
         await runner.setup()
         await web.TCPSite(runner, signaling.HOST, cfg.signaling_port).start()
         logger.info("tutor_ready host=%s port=%d", signaling.HOST, runner.addresses[0][1])
         await stop.wait()
     finally:
+        lag.cancel()
         await sessions.aclose()
         await runner.cleanup()
         await reasoning.aclose()
+        await asyncio.gather(lag, return_exceptions=True)
+        # ru_maxrss is in bytes on macOS
+        peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20
+        logger.info("tutor.peak_rss mb=%d", peak_mb)
 
 
 def main(cfg: Settings | None = None) -> None:

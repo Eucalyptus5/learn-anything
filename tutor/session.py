@@ -1289,6 +1289,9 @@ class TurnLoop:
     def _caption(self, turn_id: str, timed: bool) -> OnPlay:
         async def on_play(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
             logger.info(
+                "chunk.started turn_id=%s chunk_id=%d lead_ms=%d", turn_id, chunk.id, lead_ms
+            )
+            logger.info(
                 "chunk.played turn_id=%s chunk_id=%d lead_ms=%d audio_ms=%d",
                 turn_id,
                 chunk.id,
@@ -1825,6 +1828,7 @@ class TurnLoop:
             if first:
                 await self._visuals.push(self._state("speaking"))
                 first = False
+                logger.info("speak.first_clause turn_id=%s", turn_id)
             self._chunk_id += 1
             chunk = Chunk(self._chunk_id, clause.text)
             if clause.markers:

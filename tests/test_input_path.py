@@ -1,4 +1,6 @@
 import asyncio
+import logging
+import re
 import threading
 from collections.abc import AsyncIterator, Iterator
 
@@ -21,6 +23,7 @@ SPEECH_FRAMES = 40
 SILENCE_FRAMES = 20
 CANONICAL = [0.9] * SPEECH_FRAMES + [0.0] * SILENCE_FRAMES
 FIRST_PARTIAL_FRAMES = 32
+END_SPAN = re.compile(r"^end_of_turn samples=\d+ silence_ms=(\d+) final_wait_ms=\d+$")
 SECOND_PARTIAL_FRAMES = 64
 
 
@@ -456,3 +459,37 @@ async def test_the_input_path_passes_the_window_on() -> None:
     ]
     assert len(final.threads) == 1
     assert final.threads[0] != loop_thread
+
+
+def end_of_turn_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [m for m in caplog.messages if m.startswith("end_of_turn ")]
+
+
+async def test_end_of_turn_logs_its_silence_and_final_wait(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    path, _, _, final = build([0.9] * SPEECH_FRAMES + [0.0] * 16)
+
+    with caplog.at_level(logging.INFO, logger="tutor.input_path"):
+        events = [event async for event in path.events()]
+
+    (line,) = end_of_turn_lines(caplog)
+    match = END_SPAN.match(line)
+    assert match is not None
+    assert match.group(1) == "512"
+    assert events[-1].text not in line
+    assert len(final.handed) == 1
+
+
+async def test_silence_counts_from_the_last_silence_start(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    path, _, _, _ = build([0.9] * SPEECH_FRAMES + [0.0] * 8 + [0.9] * 4 + [0.0] * 16)
+
+    with caplog.at_level(logging.INFO, logger="tutor.input_path"):
+        [event async for event in path.events()]
+
+    (line,) = end_of_turn_lines(caplog)
+    match = END_SPAN.match(line)
+    assert match is not None
+    assert match.group(1) == "512"

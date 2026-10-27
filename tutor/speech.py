@@ -38,11 +38,13 @@ class Speaker:
             audio = await asyncio.to_thread(self._synth.synthesize, chunk.text)
             audio_ms = len(audio) * 1000 // TTS_SAMPLE_RATE
             words = len(chunk.text.split())
-            logger.debug(
-                "tts.synthesize words=%d audio_ms=%d ms=%d",
+            synth_ms = _elapsed_ms(chunk_start)
+            logger.info(
+                "tts.synthesize words=%d audio_ms=%d first_ms=%d ms=%d",
                 words,
                 audio_ms,
-                _elapsed_ms(chunk_start),
+                synth_ms,
+                synth_ms,
             )
             backlog = self._transport.playout_backlog_s()
             await self._transport.play(audio)

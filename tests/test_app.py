@@ -6,6 +6,7 @@ import signal
 import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -54,11 +55,14 @@ class RecordingVad(FakeVad):
 
 
 class FakeConnection(FakeTransport):
-    def __init__(self, audio: list[np.ndarray], hold: asyncio.Event | None = None) -> None:
+    def __init__(
+        self, audio: list[np.ndarray], hold: asyncio.Event | None = None, dropped_frames: int = 0
+    ) -> None:
         super().__init__()
         self._audio = audio
         self._hold = hold
         self.closed = False
+        self.dropped_frames = dropped_frames
 
     async def frames(self) -> AsyncIterator[np.ndarray]:
         try:
@@ -162,10 +166,10 @@ def fake_models() -> Models:
     )
 
 
-def test_main_boots_from_injected_settings_and_shuts_down_on_sigint(
+def serve_until_sigint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.DEBUG)
+) -> tuple[Settings, list[FakeReasoningClient]]:
+    caplog.set_level(logging.INFO, logger="tutor.app")
     cfg = settings_for(tmp_path, SIGNALING_PORT="0", LOG_LEVEL="DEBUG")
     clients: list[FakeReasoningClient] = []
 
@@ -185,6 +189,14 @@ def test_main_boots_from_injected_settings_and_shuts_down_on_sigint(
         interrupter.disarm()
         logging.getLogger("tutor.app").removeFilter(ready)
         interrupter.join(HANG_GUARD_S)
+    return cfg, clients
+
+
+def test_main_boots_from_injected_settings_and_shuts_down_on_sigint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    cfg, clients = serve_until_sigint(tmp_path, monkeypatch, caplog)
 
     (client,) = clients
     assert client.cfg is cfg
@@ -193,6 +205,41 @@ def test_main_boots_from_injected_settings_and_shuts_down_on_sigint(
     (ready_line,) = [m for m in caplog.messages if m.startswith(READY_PREFIX)]
     assert READY_LINE.match(ready_line)
     assert not ready_line.endswith("port=0")
+
+
+def test_shutdown_logs_the_peak_rss_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(
+        app.resource, "getrusage", lambda who: SimpleNamespace(ru_maxrss=3 * 2**20 + 1)
+    )
+
+    serve_until_sigint(tmp_path, monkeypatch, caplog)
+
+    assert [m for m in caplog.messages if m.startswith("tutor.peak_rss ")] == [
+        "tutor.peak_rss mb=3"
+    ]
+
+
+def test_shutdown_cancels_the_lag_monitor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    watched: list[str] = []
+
+    async def watch() -> None:
+        watched.append("started")
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            watched.append("cancelled")
+            raise
+
+    monkeypatch.setattr(app, "watch_loop_lag", watch)
+
+    serve_until_sigint(tmp_path, monkeypatch, caplog)
+
+    assert watched == ["started", "cancelled"]
 
 
 async def test_build_loop_runs_a_concept_turn_from_the_session_request(tmp_path: Path) -> None:
@@ -248,6 +295,24 @@ async def test_session_ends_on_its_own_when_the_frames_end(
     assert vad.resets == 1
     assert sessions.live == 0
     assert closes == ["loop", "input_path"]
+
+
+async def test_a_session_logs_its_dropped_frames_when_it_ends(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, vads: list[RecordingVad]
+) -> None:
+    caplog.set_level(logging.INFO)
+    cfg = settings_for(tmp_path)
+    log: list[tuple[str, object]] = []
+    connection = FakeConnection(scripted_frames(len(CANONICAL)), dropped_frames=3)
+    reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), asyncio.Event())
+    sessions = Sessions(cfg, fake_models(), reasoning, planned=False)
+
+    task = sessions.start(connection, REQUEST)
+    await asyncio.wait_for(task, HANG_GUARD_S)
+
+    assert [m for m in caplog.messages if m.startswith("session.audio ")] == [
+        "session.audio dropped_frames=3"
+    ]
 
 
 async def test_concurrent_sessions_each_get_their_own_vad(

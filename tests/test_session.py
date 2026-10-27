@@ -996,6 +996,67 @@ async def test_every_played_chunk_logs_its_timing(
     assert lines[2].startswith("turn.spoken turn_id=turn-1 ")
 
 
+async def played_once(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> FakeSpeaker:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log, timings=[(0, 2400), (1200, 1800)])
+    reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
+    source = ScriptedSource([EndOfTurn(text=USER_TEXT), speaker.finished])
+    loop = TurnLoop(
+        config(tmp_path),
+        source,
+        FakeSearch(log, found()),
+        speaker,
+        LoggingTransport(log),
+        reasoning,
+        FakeRegistry(log),
+        FakeClock(),
+    )
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+    await loop.aclose()
+    return speaker
+
+
+async def test_each_clause_logs_chunk_started_just_before_chunk_played(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    speaker = await played_once(tmp_path, caplog)
+
+    assert speaker.utterances == [SPOKEN_CLAUSES]
+    first, second = (chunk.id for chunk in speaker.chunks)
+    lines = [
+        line
+        for line in session_messages(caplog)
+        if line.startswith(("chunk.started ", "chunk.played "))
+    ]
+    assert lines == [
+        f"chunk.started turn_id=turn-1 chunk_id={first} lead_ms=0",
+        f"chunk.played turn_id=turn-1 chunk_id={first} lead_ms=0 audio_ms=2400",
+        f"chunk.started turn_id=turn-1 chunk_id={second} lead_ms=1200",
+        f"chunk.played turn_id=turn-1 chunk_id={second} lead_ms=1200 audio_ms=1800",
+    ]
+    messages = session_messages(caplog)
+    for n, line in enumerate(messages):
+        if line.startswith("chunk.started "):
+            assert messages[n + 1].startswith("chunk.played ")
+
+
+async def test_a_reply_logs_its_first_clause_once_before_its_first_chunk_started(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    speaker = await played_once(tmp_path, caplog)
+
+    assert speaker.utterances == [SPOKEN_CLAUSES]
+    lines = [
+        line
+        for line in session_messages(caplog)
+        if line.startswith(("speak.first_clause ", "chunk.started "))
+    ]
+    assert lines[0] == "speak.first_clause turn_id=turn-1"
+    assert [line for line in lines if line.startswith("speak.first_clause ")] == [lines[0]]
+    assert len(lines) == 1 + len(SPOKEN_CLAUSES)
+
+
 async def test_frames_keep_arriving_while_a_turn_is_in_flight(tmp_path: Path) -> None:
     assert BURST_FRAMES > INBOUND_CAPACITY
     pc = local_peer()

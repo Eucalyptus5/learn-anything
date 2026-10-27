@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from collections import deque
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
@@ -7,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from pydantic import BaseModel
 
-from tutor.constants import FRAME_SAMPLES, SAMPLE_RATE
+from tutor.constants import FRAME_MS, FRAME_SAMPLES, SAMPLE_RATE
 from tutor.endpointer import Endpointer, EndpointEvent
 from tutor.stt import Transcriber
 from tutor.transport import Connection
@@ -63,6 +64,7 @@ class InputPath:
         self._partial_samples = 0
         self._partial_text = ""
         self._hotwords: str | None = None
+        self._since_silence = 0
 
     def set_hotwords(self, text: str | None) -> None:
         self._hotwords = text
@@ -93,12 +95,14 @@ class InputPath:
                     yield PartialTranscript(text=self._partial_text)
 
                 event = self._endpointer.push(probability)
+                self._since_silence += 1
 
                 if event is EndpointEvent.SPEECH_START:
                     self._utterance.extend(self._pre_roll)
                     self._pre_roll.clear()
                     yield SpeechStarted()
                 elif event is EndpointEvent.SILENCE_START:
+                    self._since_silence = 1
                     if self._partial is not None:
                         self._partial.cancel()
                         self._partial = None
@@ -110,13 +114,19 @@ class InputPath:
                         self._hotwords,
                     )
                 elif event is EndpointEvent.END_OF_TURN:
+                    decided = time.perf_counter()
                     text = await self._final
                     self._final = None
                     samples = len(self._utterance) * FRAME_SAMPLES
                     self._utterance.clear()
                     self._partial_samples = 0
                     self._partial_text = ""
-                    logger.info("end_of_turn samples=%d", samples)
+                    logger.info(
+                        "end_of_turn samples=%d silence_ms=%d final_wait_ms=%d",
+                        samples,
+                        self._since_silence * FRAME_MS,
+                        int((time.perf_counter() - decided) * 1000),
+                    )
                     yield EndOfTurn(text=text)
                 elif self._final is not None and probability > START_THRESHOLD:
                     self._final.cancel()

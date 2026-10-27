@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import wave
 from pathlib import Path
 from typing import Any
@@ -157,3 +158,57 @@ async def test_the_whole_source_yields_the_text_once() -> None:
 async def test_numbered_wraps_each_text_in_a_chunk_counting_from_one() -> None:
     items = [item async for item in bench_audio.numbered(bench_audio.words("The pool takes"))]
     assert items == [Chunk(1, "The "), Chunk(2, "pool "), Chunk(3, "takes ")]
+
+
+def test_a_first_end_of_turn_before_the_hold_ends_is_a_cut() -> None:
+    assert bench_audio.HoldRow("clip", "bare", SILENCE_WINDOW_MS, 2200, 1800).cut
+    assert not bench_audio.HoldRow("clip", "bare", SILENCE_WINDOW_MS, 2200, 2500).cut
+
+
+class LoudnessVad:
+    def __call__(self, frame: np.ndarray) -> float:
+        return 0.9 if np.any(frame) else 0.0
+
+    def reset(self) -> None:
+        pass
+
+
+def write_clip(path: Path, hold_ms: int) -> list[int]:
+    part = np.full(20 * FRAME_SAMPLES, 1000, dtype=np.int16)
+    hold = np.zeros(hold_ms * SAMPLE_RATE // 1000, dtype=np.int16)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SAMPLE_RATE)
+        w.writeframes(np.concatenate([part, hold, part]).tobytes())
+    start_ms = len(part) * 1000 // SAMPLE_RATE
+    return [start_ms, start_ms + hold_ms]
+
+
+async def test_the_holds_block_runs_each_clip_under_both_windows(tmp_path: Path) -> None:
+    clips = [
+        {
+            "id": "long",
+            "kind": "bare",
+            "path": "long.wav",
+            "holds": [write_clip(tmp_path / "long.wav", 1000)],
+        },
+        {
+            "id": "short",
+            "kind": "um",
+            "path": "short.wav",
+            "holds": [write_clip(tmp_path / "short.wav", 400)],
+        },
+        {"id": "owner", "kind": "owner", "path": "missing.wav", "holds": []},
+    ]
+    clips_path = tmp_path / "clips.json"
+    clips_path.write_text(json.dumps(clips))
+
+    rows = await bench_audio.run_holds(clips_path, LoudnessVad())
+
+    assert [(row.id, row.kind, row.window_ms, row.hold_end_ms, row.cut) for row in rows] == [
+        ("long", "bare", 500, 1640, True),
+        ("long", "bare", 2500, 1640, False),
+        ("short", "um", 500, 1040, False),
+        ("short", "um", 2500, 1040, False),
+    ]

@@ -13,7 +13,10 @@ from tutor.speech import Chunk, Speaker
 
 CHUNKS = ["one", "a longer clause", "two words"]
 TIMING_CHUNKS = ["quorum", "the acquire path", "zebra crossing"]
-SPAN_PATTERN = re.compile(r"^tts\.(synthesize|first_audio)( [a-z_]+=\d+)+$")
+SPAN_PATTERN = re.compile(
+    r"^tts\.(synthesize words=\d+ audio_ms=\d+ first_ms=\d+ ms=\d+|first_audio words=\d+ ms=\d+)$"
+)
+SYNTHESIZE_TIMES = re.compile(r" first_ms=(\d+) ms=(\d+)$")
 
 
 class LoggingSynthesizer(FakeSynthesizer):
@@ -617,10 +620,30 @@ async def test_one_utterance_logs_a_first_audio_span_and_one_synthesize_span_per
         assert f"words={len(chunk.split())}" in message
 
     for record in records:
-        assert record.levelno == (
-            logging.INFO if record.getMessage().startswith("tts.first_audio ") else logging.DEBUG
-        )
+        assert record.levelno == logging.INFO
         assert SPAN_PATTERN.match(record.getMessage())
+
+
+async def test_each_clause_logs_one_synthesize_span_at_info(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    speaker = Speaker(FakeSynthesizer(), FakeTransport())
+
+    with caplog.at_level(logging.INFO, logger="tutor.speech"):
+        await speaker.speak(source(TIMING_CHUNKS[:2]), no_play)
+
+    synthesize = [
+        record
+        for record in tutor_speech_records(caplog)
+        if record.getMessage().startswith("tts.synthesize ")
+    ]
+    assert len(synthesize) == 2
+    for record in synthesize:
+        assert record.levelno == logging.INFO
+        assert SPAN_PATTERN.match(record.getMessage())
+        times = SYNTHESIZE_TIMES.search(record.getMessage())
+        assert times is not None
+        assert times.group(1) == times.group(2)
 
 
 async def test_no_span_carries_the_spoken_text(caplog: pytest.LogCaptureFixture) -> None:

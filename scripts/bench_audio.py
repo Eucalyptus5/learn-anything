@@ -1,6 +1,6 @@
 """Latency and memory for the local audio path: Silero VAD, Faster-Whisper, Kokoro, the
-assembled input path driven in real time, and the output path from the clause chunker through a
-barge-in.
+assembled input path driven in real time, the output path from the clause chunker through a
+barge-in, and where the end of turn falls on think-aloud clips under each silence window.
 
 Every block discards one warm-up and reports n, median, and p95 in whole milliseconds, or
 whole microseconds for the per-frame figures, with process RSS and system swap sampled before
@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
+from pydantic import BaseModel, TypeAdapter
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
@@ -42,6 +43,9 @@ MODELS = REPO / "models"
 FIXTURE = MODELS / "bench" / "utterance.wav"
 
 INPUT_PATH_TAIL_FRAMES = 20  # 640 ms of silence, enough to close a turn on a 500 ms window
+# past the 2500 ms window, so every clip reaches a first end of turn under both settings
+HOLDS_TAIL_MS = 3000
+THINK_ALOUD_KINDS = ("bare", "um")
 
 FRAGMENT_MS = [256, 384, 512, 640, 768, 1024, 2000, 4000, 8000]
 FRAGMENT_OFFSETS = 5
@@ -84,6 +88,7 @@ BLOCKS = (
     "chunked",
     "cancel",
     "combined",
+    "holds",
 )
 
 
@@ -540,6 +545,97 @@ async def bench_input_path(audio: np.ndarray, samples: int) -> None:
     end(b)
 
 
+class Clip(BaseModel):
+    id: str
+    kind: str
+    path: Path
+    holds: list[tuple[int, int]]
+
+
+class SilentTranscriber:
+    def transcribe(self, audio: np.ndarray, hotwords: str | None = None) -> str:
+        return ""
+
+
+class ClipSource:
+    def __init__(self, audio: np.ndarray) -> None:
+        self._audio = audio
+        self.handed = 0
+
+    async def frames(self) -> AsyncGenerator[np.ndarray, None]:
+        for start in range(0, len(self._audio), FRAME_SAMPLES):
+            self.handed += 1
+            yield self._audio[start : start + FRAME_SAMPLES]
+
+
+@dataclass
+class HoldRow:
+    id: str
+    kind: str
+    window_ms: int
+    hold_end_ms: int
+    first_end_ms: int
+
+    @property
+    def cut(self) -> bool:
+        return self.first_end_ms < self.hold_end_ms
+
+
+def read_clip(path: Path) -> np.ndarray:
+    with wave.open(str(path)) as w:
+        if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (SAMPLE_RATE, 1, 2):
+            raise ValueError(f"{path} is not 16 kHz mono 16-bit")
+        audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+    whole = -(-len(audio) // FRAME_SAMPLES) * FRAME_SAMPLES
+    tail = HOLDS_TAIL_MS * SAMPLE_RATE // 1000
+    return np.pad(audio, (0, whole - len(audio) + tail))
+
+
+async def run_holds(clips_path: Path, vad: "SileroVad") -> list[HoldRow]:
+    from tutor.endpointer import LONG_WINDOW_MS, SILENCE_WINDOW_MS
+    from tutor.input_path import EndOfTurn, InputPath
+
+    clips = TypeAdapter(list[Clip]).validate_json(clips_path.read_text())
+    rows: list[HoldRow] = []
+    for clip in clips:
+        if clip.kind not in THINK_ALOUD_KINDS:
+            continue
+        audio = read_clip(clips_path.parent / clip.path)
+        hold_end_ms = max(end for _, end in clip.holds)
+        for window_ms in (SILENCE_WINDOW_MS, LONG_WINDOW_MS):
+            source = ClipSource(audio)
+            path = InputPath(source, vad, SilentTranscriber(), SilentTranscriber())
+            path.set_end_window(window_ms)
+            first_end_ms: int | None = None
+            async for event in path.events():
+                if isinstance(event, EndOfTurn) and first_end_ms is None:
+                    first_end_ms = source.handed * FRAME_MS
+            await path.aclose()
+            if first_end_ms is None:
+                raise ValueError(f"clip {clip.id} reached no end of turn at {window_ms} ms")
+            rows.append(HoldRow(clip.id, clip.kind, window_ms, hold_end_ms, first_end_ms))
+    return rows
+
+
+async def bench_holds(clips_path: Path) -> None:
+    from tutor.vad import SileroVad
+
+    b = begin("think-aloud holds (silero + empty transcripts, unpaced)")
+    vad = SileroVad(MODELS / "silero" / "silero_vad.onnx")
+    rows = await run_holds(clips_path, vad)
+    for row in rows:
+        print(
+            f"  {row.id:16s} {row.kind:4s} window={row.window_ms:4d}ms "
+            f"hold_end={row.hold_end_ms:5d}ms first_end={row.first_end_ms:5d}ms"
+            f"{' cut' if row.cut else ''}"
+        )
+    for window_ms in sorted({row.window_ms for row in rows}):
+        under = [row for row in rows if row.window_ms == window_ms]
+        cuts = sum(row.cut for row in under)
+        print(f"  {cuts} of {len(under)} holds cut under the {window_ms} ms window")
+    end(b)
+
+
 @dataclass
 class SynthSpan:
     started: float
@@ -820,12 +916,15 @@ async def main() -> int:
     parser.add_argument("--blocks", default="silero,whisper,kokoro")
     parser.add_argument("--samples", type=int, default=30)
     parser.add_argument("--kokoro-weights", default="fp16", choices=["fp16", "int8"])
+    parser.add_argument("--clips", type=Path)
     args = parser.parse_args()
 
     blocks = [x.strip() for x in args.blocks.split(",")]
     unknown = [name for name in blocks if name not in BLOCKS]
     if unknown:
         parser.error(f"unknown block {', '.join(unknown)}; known blocks are {', '.join(BLOCKS)}")
+    if "holds" in blocks and args.clips is None:
+        parser.error("the holds block needs --clips")
 
     print(f"machine swap used {swap_used_mb():.0f} MB at start")
     print("heaviest processes at start:")
@@ -849,6 +948,8 @@ async def main() -> int:
         await bench_cancel(args.samples)
     if "combined" in blocks:
         bench_combined(audio)
+    if "holds" in blocks:
+        await bench_holds(args.clips)
 
     print(f"\ncombined process rss {rss_mb():.0f} MB")
     print(f"machine swap used {swap_used_mb():.0f} MB at end")
