@@ -224,6 +224,14 @@ def stage_clauses(before: Sequence[Enqueued]) -> int:
     return max(len({entry.clause for entry in before if entry.text is not None}) - 1, 0)
 
 
+def spoken_clauses(played: Sequence[Enqueued]) -> list[str]:
+    spoken: dict[int, str] = {}
+    for entry in played:
+        if entry.text is not None:
+            spoken.setdefault(entry.clause, entry.text)
+    return list(spoken.values())
+
+
 class PowerSample(BaseModel):
     cpu_power_mw: int
     combined_power_mw: int
@@ -932,7 +940,7 @@ class Bench:
             voice_usd=None if voice is None else turn_cost_usd(voice),
             utterance=utterance,
         )
-        spoken = [entry.text for entry in played if entry.text is not None]
+        spoken = spoken_clauses(played)
         label = self.watch.labels.get(turn_id)
         return Measured(measured, reply, spoken, label, transport.wire[wire_since:])
 

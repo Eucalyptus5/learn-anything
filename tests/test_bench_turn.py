@@ -212,6 +212,25 @@ async def test_stages_count_the_clauses_before_substance_not_their_chunks() -> N
     assert bench_turn.stage_clauses([]) == 0
 
 
+async def test_each_spoken_clause_is_listed_once_however_many_chunks_carry_it() -> None:
+    synth = bench_turn.TaggedSynth(ChunkedSynth())
+    page = bench_turn.BenchTransport(synth)
+    try:
+        for text in ("Good question.", "Good question.", "Here is the clip."):
+            for pcm in synth.stream(text, threading.Event()):
+                await page.play(pcm)
+    finally:
+        await page.close()
+
+    assert bench_turn.spoken_clauses(page.ledger) == [
+        "Good question.",
+        "Good question.",
+        "Here is the clip.",
+    ]
+    assert bench_turn.spoken_clauses(page.ledger[3:]) == ["Good question.", "Here is the clip."]
+    assert bench_turn.spoken_clauses([]) == []
+
+
 class ScriptedStream:
     def __init__(
         self,
