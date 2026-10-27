@@ -200,23 +200,55 @@ async def test_on_play_fires_at_the_first_chunk_with_the_backlog_before_it() -> 
     assert log == expected
 
 
+class EndGatedSynthesizer(GatedSynthesizer):
+    def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
+        yield from super().stream(text, stop)
+        self._permits.acquire()
+
+
+class SteppedTransport(LoggingTransport):
+    def __init__(self, log: list[tuple[str, object]], steps: list[float]) -> None:
+        super().__init__(log)
+        self._steps = steps
+
+    async def play(self, pcm: np.ndarray) -> None:
+        await super().play(pcm)
+        self.backlog_s = self._steps.pop(0)
+
+
+@pytest.fixture
+async def end_gated() -> AsyncIterator[EndGatedSynthesizer]:
+    synth = EndGatedSynthesizer(asyncio.get_running_loop())
+    yield synth
+    synth.release(PLENTY)
+
+
 @pytest.mark.parametrize(
     ("backlog_s", "spoken", "late_ms"), [(0.78, (500, 280), 0), (0.25, (0, 250), 30)]
 )
-async def test_on_spoken_reads_the_backlog_after_the_last_chunk(
+async def test_on_spoken_reads_the_backlog_right_after_the_last_chunk_is_enqueued(
     backlog_s: float,
     spoken: tuple[int, int],
     late_ms: int,
+    end_gated: EndGatedSynthesizer,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     log: list[tuple[str, object]] = []
-    transport = LoggingTransport(log)
-    transport.backlog_s = backlog_s
+    played = fake_chunk_lengths("one two three")
+    transport = SteppedTransport(log, [4.0, 5.0, 6.0, backlog_s])
     recorder = Recorder(log)
-    speaker = Speaker(FakeSynthesizer(), transport)
+    speaker = Speaker(end_gated, transport)
 
     with caplog.at_level(logging.INFO, logger="tutor.speech"):
-        await speaker.speak(source(["one two three"]), recorder.on_play, recorder.on_spoken)
+        utterance = asyncio.create_task(
+            speaker.speak(source(["one two three"]), recorder.on_play, recorder.on_spoken)
+        )
+        end_gated.release(len(played))
+        for _ in played:
+            await transport.plays.get()
+        transport.backlog_s = 9.0
+        end_gated.release()
+        await utterance
 
     clause = Chunk(1, "one two three")
     assert log[-1] == ("on_spoken", (clause, *spoken))

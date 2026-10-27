@@ -63,7 +63,7 @@ class Speaker:
 
         start = self._clock()
         producer = loop.run_in_executor(self._synth.worker, self._produce, chunk.text, stop, post)
-        samples = 0
+        samples = end = 0
         first_at = last_at = start
         try:
             while (pcm := await queue.get()) is not None:
@@ -72,14 +72,15 @@ class Speaker:
                 last_at = self._clock()
                 if samples:
                     await self._transport.play(pcm)
+                    end = int(self._transport.playout_backlog_s() * 1000)
                     samples += len(pcm)
                     continue
                 first_at = last_at
                 backlog = self._transport.playout_backlog_s()
                 await self._transport.play(pcm)
+                end = int(self._transport.playout_backlog_s() * 1000)
                 samples += len(pcm)
                 await on_play(chunk, int(backlog * 1000))
-            end = int(self._transport.playout_backlog_s() * 1000)
         except BaseException:
             stop.set()
             raise
