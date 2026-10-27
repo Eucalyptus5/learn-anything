@@ -44,6 +44,8 @@ class PocketSynthesizer:
             raise ValueError(
                 f"expected sample rate {TTS_SAMPLE_RATE}, got {self._model.sample_rate}"
             )
+        # one 80 ms frame (1920 samples) per chunk; by default the decoder batches every frame
+        # queued since its last pass, so chunks grow to multiples of 1920 under load
         self._model.max_decoder_frames_per_call = 1
         self._gap = np.zeros(int(SENTENCE_GAP_S * TTS_SAMPLE_RATE), dtype=np.int16)
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pocket")

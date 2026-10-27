@@ -137,7 +137,8 @@ with the machine deep in swap. The sample count is stated with each figure.
   by a median of 1.4 s; Pocket TTS stops a cancelled clause's generation and is not yet measured.
 - Concept turn, end of speech to first synthesized sound: median 4.4 s and 4.5 s, n=30 each.
   Folder turn with a search round, first model-authored sound: median 8.4 s, n=30. Both were
-  measured on the voice call, which a turn takes only after the last scene.
+  measured on Kokoro, the synthesizer before Pocket TTS, and on the voice call, which a turn
+  takes only after the last scene; Pocket TTS is not yet measured on either.
 - Plan following on the split reply: a 30-case scenario test through the real turn loop on one
   fixed plan, scenes stubbed, run three times. On the cues the page receives 30, 30 and 30 of 30
   passed; on the strict tag check 30, 30 and 30; read by hand 30, 30 and 28, median 30. No
@@ -232,4 +233,10 @@ harnesses. `models/`, `captures/` and `.env` stay local.
 
 ## Credits
 
-Speech synthesis uses Pocket TTS by Kyutai (Manu Orsini, Simon Rouard, Gabriel De Marmiesse, Vaclav Volhejn, Neil Zeghidour, Alexandre Defossez): code under the MIT licence, https://github.com/kyutai-labs/pocket-tts; weights and the alba voice embedding from https://huggingface.co/kyutai/pocket-tts-without-voice-cloning, licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), used unmodified and provided as is, without warranties. The alba voice is derived from recordings by Alba MacKenna (https://huggingface.co/kyutai/tts-voices), CC BY 4.0.
+Speech synthesis uses Pocket TTS by Kyutai (Manu Orsini, Simon Rouard, Gabriel De Marmiesse, Vaclav
+Volhejn, Neil Zeghidour, Alexandre Defossez): code under the MIT licence,
+https://github.com/kyutai-labs/pocket-tts; weights and the alba voice embedding from
+https://huggingface.co/kyutai/pocket-tts-without-voice-cloning, licensed CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/), used unmodified and provided as is, without
+warranties. The alba voice is derived from recordings by Alba MacKenna
+(https://huggingface.co/kyutai/tts-voices), CC BY 4.0.

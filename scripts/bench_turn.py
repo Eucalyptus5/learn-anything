@@ -1503,11 +1503,11 @@ def connect_series(label: str, values: list[int | None]) -> str:
 def report_connect(cfg: Settings, samples: list[ConnectSample], bound_s: float) -> None:
     print(
         "connect: each sample is a fresh loop on an empty map store, the real map call, the voice "
-        "and Pocket TTS, with t0 taken immediately before the loop's task is created. First audio is "
-        "the first non-silent frame leaving the outbound track, the hold line on a fresh map; map "
-        "is the map.result line, the map core landing. Excluded: model loading before t0, browser "
-        "output and the rest of the map, the probe and the lesson after it; a simulated page "
-        "answers the lesson messages. A sample that reaches the bound is kept with its nulls."
+        "and Pocket TTS, with t0 taken immediately before the loop's task is created. First audio "
+        "is the first non-silent frame leaving the outbound track, the hold line on a fresh map; "
+        "map is the map.result line, the map core landing. Excluded: model loading before t0, "
+        "browser output and the rest of the map, the probe and the lesson after it; a simulated "
+        "page answers the lesson messages. A sample that reaches the bound is kept with its nulls."
     )
     print(
         f"planner_model={cfg.planner_model or cfg.reasoning_model}  "

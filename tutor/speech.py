@@ -63,38 +63,37 @@ class Speaker:
 
         start = self._clock()
         producer = loop.run_in_executor(self._synth.worker, self._produce, chunk.text, stop, post)
-        samples = end = 0
+        samples = end = lead_ms = 0
+        first = True
         first_at = last_at = start
         try:
             while (pcm := await queue.get()) is not None:
                 if isinstance(pcm, Exception):
                     await producer
                 last_at = self._clock()
-                if samples:
-                    await self._transport.play(pcm)
-                    end = int(self._transport.playout_backlog_s() * 1000)
-                    samples += len(pcm)
-                    continue
-                first_at = last_at
-                backlog = self._transport.playout_backlog_s()
+                if first:
+                    first_at = last_at
+                    lead_ms = int(self._transport.playout_backlog_s() * 1000)
                 await self._transport.play(pcm)
                 end = int(self._transport.playout_backlog_s() * 1000)
                 samples += len(pcm)
-                await on_play(chunk, int(backlog * 1000))
+                if first:
+                    first = False
+                    await on_play(chunk, lead_ms)
         except BaseException:
             stop.set()
             raise
-        total = samples * 1000 // TTS_SAMPLE_RATE
-        audio_ms = min(total, end)
+        audio_ms = samples * 1000 // TTS_SAMPLE_RATE
+        queued_ms = min(audio_ms, end)
         logger.info(
             "tts.synthesize words=%d audio_ms=%d first_ms=%d ms=%d late_ms=%d",
             len(chunk.text.split()),
-            total,
+            audio_ms,
             _ms(start, first_at),
             _ms(start, last_at),
-            total - audio_ms,
+            audio_ms - queued_ms,
         )
-        await on_spoken(chunk, end - audio_ms, audio_ms)
+        await on_spoken(chunk, end - queued_ms, queued_ms)
 
     async def _drain(
         self, chunks: AsyncIterator[Chunk], on_play: OnPlay, on_spoken: OnSpoken

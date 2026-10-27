@@ -1,11 +1,12 @@
 """Caption lead against the playout: a fake synthesizer of known audio lengths drives the real
 Speaker into a real PlayoutTrack pulled at wall-clock pace, and for every clause the harness
 records when the clause left the source, when its first chunk was enqueued, the lead_ms the
-speaker reported to on_play, and the time of the frame that first carried its samples. Two figures come out: the
-pull-to-first-sound lead, which is how far a caption pushed at handoff runs ahead of the sound
-when the source keeps one clause ahead of the playout, as a model streaming at speech pace does,
-and the error between lead_ms and the measured enqueue-to-first-sound wait, which is how far a
-caption held for lead_ms lands from the sound. No model, no browser, no network.
+speaker reported to on_play, and the time of the frame that first carried its samples. Two
+figures come out: the pull-to-first-sound lead, which is how far a caption pushed at handoff runs
+ahead of the sound when the source keeps one clause ahead of the playout, as a model streaming at
+speech pace does, and the error between lead_ms and the measured enqueue-to-first-sound wait,
+which is how far a caption held for lead_ms lands from the sound. No model, no browser, no
+network.
 """
 
 import argparse
@@ -182,8 +183,9 @@ def report(samples: list[ClauseSample]) -> None:
     )
     print(
         "lead error: the absolute difference between the lead_ms the speaker reported when the "
-        "clause's first chunk was enqueued and the measured wait from that enqueue to the same frame; a caption "
-        "held for lead_ms lands this far from the sound, before the browser's jitter buffer."
+        "clause's first chunk was enqueued and the measured wait from that enqueue to the same "
+        "frame; a caption held for lead_ms lands this far from the sound, before the browser's "
+        "jitter buffer."
     )
     print(
         "attribution is by cumulative sample count, the resampler's output being time-aligned "

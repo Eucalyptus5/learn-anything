@@ -14,6 +14,7 @@ from tests.fakes import (
     FakeTransport,
     fake_chunk_lengths,
 )
+from tutor.constants import TTS_SAMPLE_RATE
 from tutor.speech import Chunk, Speaker
 
 CHUNKS = ["one", "a longer clause", "two words"]
@@ -683,7 +684,7 @@ async def test_one_utterance_logs_a_first_audio_span_and_one_synthesize_span_per
     assert len(synthesize) == len(TIMING_CHUNKS)
     for message, chunk in zip(synthesize, TIMING_CHUNKS, strict=True):
         assert f"words={len(chunk.split())}" in message
-        audio_ms = sum(fake_chunk_lengths(chunk)) * 1000 // 24000
+        audio_ms = sum(fake_chunk_lengths(chunk)) * 1000 // TTS_SAMPLE_RATE
         assert f" audio_ms={audio_ms} " in message
 
     for record in records:
