@@ -586,9 +586,9 @@ def read_clip(path: Path) -> np.ndarray:
         if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (SAMPLE_RATE, 1, 2):
             raise ValueError(f"{path} is not 16 kHz mono 16-bit")
         audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
-    whole = -(-len(audio) // FRAME_SAMPLES) * FRAME_SAMPLES
-    tail = HOLDS_TAIL_MS * SAMPLE_RATE // 1000
-    return np.pad(audio, (0, whole - len(audio) + tail))
+    padded = len(audio) + HOLDS_TAIL_MS * SAMPLE_RATE // 1000
+    whole = -(-padded // FRAME_SAMPLES) * FRAME_SAMPLES
+    return np.pad(audio, (0, whole - len(audio)))
 
 
 async def run_holds(clips_path: Path, vad: "SileroVad") -> list[HoldRow]:

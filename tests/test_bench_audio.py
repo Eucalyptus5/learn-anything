@@ -167,6 +167,8 @@ def test_a_first_end_of_turn_before_the_hold_ends_is_a_cut() -> None:
 
 class LoudnessVad:
     def __call__(self, frame: np.ndarray) -> float:
+        if frame.shape != (FRAME_SAMPLES,):
+            raise ValueError(f"expected {FRAME_SAMPLES} samples, got {frame.shape}")
         return 0.9 if np.any(frame) else 0.0
 
     def reset(self) -> None:
@@ -183,6 +185,21 @@ def write_clip(path: Path, hold_ms: int) -> list[int]:
         w.writeframes(np.concatenate([part, hold, part]).tobytes())
     start_ms = len(part) * 1000 // SAMPLE_RATE
     return [start_ms, start_ms + hold_ms]
+
+
+def test_a_holds_clip_is_whole_frames_with_the_full_tail(tmp_path: Path) -> None:
+    path = tmp_path / "clip.wav"
+    write_clip(path, 1000)
+    with wave.open(str(path)) as w:
+        clip = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+    assert len(clip) % FRAME_SAMPLES
+
+    audio = bench_audio.read_clip(path)
+
+    assert len(audio) % FRAME_SAMPLES == 0
+    assert len(audio) >= len(clip) + bench_audio.HOLDS_TAIL_MS * SAMPLE_RATE // 1000
+    assert np.array_equal(audio[: len(clip)], clip)
+    assert not np.any(audio[len(clip) :])
 
 
 async def test_the_holds_block_runs_each_clip_under_both_windows(tmp_path: Path) -> None:
