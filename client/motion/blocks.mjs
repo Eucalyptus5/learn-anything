@@ -17,13 +17,15 @@ function heavier(width, theme) {
   return order[Math.min(order.indexOf(width) + 1, order.length - 1)];
 }
 
-function dressed(name, records, values, theme) {
+// A paced block shows its own glyphs against the drawn dial, so none is held back here.
+function dressed(name, records, values, theme, paced = false) {
   const drawn = values[`${name}.drawn`] ?? 1;
   const opacity = values[`${name}.opacity`] ?? 1;
   const highlight = values[`${name}.highlight`] ?? 0;
   if (drawn <= 0 || opacity <= 0) return [];
   const glyphs = records.filter(({ record }) => record.kind === "glyph").length;
-  let shown = Math.min(glyphs, Math.max(0, Math.ceil(drawn * glyphs - 1e-9)));
+  const budget = paced ? glyphs : Math.ceil(drawn * glyphs - 1e-9);
+  let shown = Math.min(glyphs, Math.max(0, budget));
   const kept = [];
   for (const { id, record } of records) {
     if (record.kind === "glyph") {
@@ -145,7 +147,7 @@ export function drawObjects({
         })),
       );
     }
-    records.push(...dressed(object.name, drawn.records, values, kit.theme));
+    records.push(...dressed(object.name, drawn.records, values, kit.theme, block.paced === true));
     const reached = block.attach === null ? null : extent(drawn.records, kit.theme);
     if (reached !== null) placed.set(object.name, reached);
   }

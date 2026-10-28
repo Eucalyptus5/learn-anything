@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { createLabelSolver } from "../../client/motion/labels.mjs";
+import { partial } from "../../client/motion/primitives.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { phraseLines, STRUCTURES } from "../../client/motion/structures.mjs";
 import { fixedTypeset, manualClock, recordingSurface, shownTexts } from "./doubles.mjs";
@@ -269,7 +270,7 @@ test("the date is written over its phrase, and a long phrase breaks at its middl
   );
 });
 
-// Sampled through the runtime, where dressed() also drops glyphs past ceil(drawn * glyphs).
+// Sampled through the runtime, whose dressed() would hold back glyphs past ceil(drawn * glyphs).
 test("draw strokes the line from the first date and brings each event in when reached", () => {
   const scene = structuredClone(FIXTURE.scene);
   scene.steps = scene.steps.slice(0, 1);
@@ -289,19 +290,20 @@ test("draw strokes the line from the first date and brings each event in when re
     if (drawnNow <= 0 || drawnNow >= 1) continue;
     partway += 1;
     const line = surface.records.get("history:line");
-    const [[left, y]] = line.points;
-    const reached = left + line.progress * (line.points[1][0] - left);
+    const y = line.points[0][1];
+    const tip = Math.max(...partial(line.points, line.progress).map(([x]) => x));
     for (let i = 0; i < count; i += 1) {
       const mark = surface.records.get(`history:mark:${i}`);
       const glyphs = [...surface.records].filter(
         ([id, record]) => id.startsWith(`history:event:${i}:`) && record.opacity > 0,
       );
+      assert.equal(mark.at[1], y);
       if (mark.opacity === 0) {
         assert.equal(glyphs.length, 0, `event ${i} writes before its mark at ${drawnNow}`);
+        assert.ok(mark.at[0] >= tip - 1e-6, `the line runs past event ${i} to ${tip}`);
         continue;
       }
-      assert.equal(mark.at[1], y);
-      assert.ok(mark.at[0] <= reached + 1e-6, `event ${i} shows before the line reaches it`);
+      assert.ok(mark.at[0] <= tip + 1e-6, `event ${i} shows before the line reaches it`);
       const stem = surface.records.get(`history:stem:${i}`);
       assert.ok(Math.abs(stem.progress - 1) <= 1e-9, `event ${i}'s stem is whole`);
       const total = [...surface.records.keys()].filter((id) =>
@@ -312,22 +314,21 @@ test("draw strokes the line from the first date and brings each event in when re
     }
   }
   assert.ok(partway > 0);
-  const seen = seenAt.filter((each) => each !== null);
-  assert.ok(seen.length >= count - 1, `only ${seen.length} events came in partway`);
-  seen.slice(1).forEach((at, i) => assert.ok(at >= seen[i], "events come in by date"));
+  assert.ok(seenAt.every((at) => at !== null), `events came in at ${seenAt}`);
+  seenAt.slice(1).forEach((at, i) => assert.ok(at >= seenAt[i], "events come in by date"));
   for (let i = 0; i < count; i += 1) {
     assert.equal(surface.records.get(`history:mark:${i}`).opacity, 1);
   }
 });
 
 test("each caption line reaches the labels as text, around its own ink", () => {
-  const read = shownTexts({ scene: FIXTURE.scene, name: "history", theme: THEME });
+  const ink = shownTexts({ scene: FIXTURE.scene, name: "history", theme: THEME });
   const lines = FIXTURE.scene.objects[0].settings.items.items.reduce(
     (sum, { items: [, what] }) => sum + 1 + phraseLines(what.text).length,
     0,
   );
-  assert.equal(read.boxes.length, lines);
-  assert.ok(read.glyphs > 0);
-  assert.equal(read.stray, 0);
-  for (const off of read.off) assert.ok(off <= 1e-6, `${off}`);
+  assert.equal(ink.boxes.length, lines);
+  assert.ok(ink.glyphs > 0);
+  assert.equal(ink.stray, 0);
+  for (const off of ink.off) assert.ok(off <= 1e-6, `${off}`);
 });

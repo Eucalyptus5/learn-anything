@@ -10,7 +10,6 @@ const SIGNIFICANT = 6;
 const WEIGHTS = new Set(["number", "text"]);
 const WRAP = 16;
 const LEADING = 0.25;
-const DATE_DIGITS = 6;
 const MARK = "regular";
 const HEAD = 0.6;
 const layouts = new WeakMap();
@@ -704,11 +703,13 @@ export function phraseLines(text) {
   return best < 0 ? [text] : [text.slice(0, best), text.slice(best + 1)];
 }
 
+// A date keeps the six significant digits of general() but no exponent, so 66 million years ago is
+// written -66000000 where general() and the checker's messages write -6.6e+07.
 function captions(object, ctx, size) {
   const em = size / EM;
   const events = object.settings.items.items.map(({ items: [date, what] }) => ({
     date: date.value,
-    lines: [String(Number(date.value.toPrecision(DATE_DIGITS))), ...phraseLines(what.text)],
+    lines: [String(Number(date.value.toPrecision(SIGNIFICANT))), ...phraseLines(what.text)],
   }));
   const typeset = events.map(({ lines }) => lines.map((line) => ctx.glyphs.get({ label: line })));
   if (typeset.flat().some((result) => Object.hasOwn(result, "error"))) return null;
@@ -739,15 +740,15 @@ function rowFit(row, width, apart) {
   return (width - apart * (row.length - 1)) / row.reduce((sum, { w }) => sum + w, 0);
 }
 
-// The line sits at the middle of the box with the even events captioned above it and the odd ones
-// below, a stem from each mark to its caption. Marks stand as far apart as their dates, so stems
-// lean wherever spread() slid a caption aside; both ends of every stem run in date order, so no
-// two stems cross. A row too wide for the box writes every caption smaller until it fits.
-// dressed() scales stroke progress by the drawn dial and keeps only the first ceil(drawn * glyphs)
-// glyphs, so an event comes in whole once the line has reached its mark and dressed() would keep
-// all of its glyphs.
+// Marks stand as far apart as their dates, so stems lean wherever spread() slid a caption aside;
+// both ends of every stem run in date order, so no two stems cross. dressed() scales stroke
+// progress by the drawn dial, so the line's tip reaches a mark once drawn passes the mark's share
+// of the line's path, and the whole event shows there, its stem's progress divided by drawn. The
+// block is paced, since dressed() would otherwise keep only the first ceil(drawn * glyphs) glyphs
+// and write the captions behind the line.
 const timeline = {
   attach: null,
+  paced: true,
   measure(object, ctx) {
     const { theme } = ctx;
     const laid = captions(object, ctx, theme.text.small);
@@ -785,7 +786,9 @@ const timeline = {
       [right, y],
       [right - head, y + HEAD * head],
     ];
-    const length = right - left + 2 * Math.hypot(head, HEAD * head);
+    const length = line
+      .slice(1)
+      .reduce((sum, [x, y], k) => sum + Math.hypot(x - line[k][0], y - line[k][1]), 0);
     const records = [{ id: `${name}:line`, record: stroke(line, "muted", 1, false) }];
     const placed = new Array(laid.length);
     for (const side of [0, 1]) {
@@ -797,14 +800,10 @@ const timeline = {
         placed[i] = { x, y: top };
       });
     }
-    const total = laid.reduce((sum, { results }) => sum + glyphCount(results), 0);
     const drawn = ctx.values[`${name}.drawn`] ?? 1;
     const texts = [];
-    let seen = 0;
     laid.forEach(({ results, tall, w, h }, i) => {
-      seen += glyphCount(results);
-      const due = Math.max((marks[i] - left) / length, (seen - 0.5) / total);
-      const shown = drawn >= due;
+      const shown = drawn >= (marks[i] - left) / length;
       const { x, y: top } = placed[i];
       const above = i % 2 === 0;
       const inset = Math.min(gap, w / 2);
@@ -838,9 +837,5 @@ const timeline = {
     return empty({ records, positions });
   },
 };
-
-function glyphCount(results) {
-  return results.reduce((sum, result) => sum + result.glyphs.length, 0);
-}
 
 export const STRUCTURES = { graph, queue, array, table, matrix_grid, timeline };
