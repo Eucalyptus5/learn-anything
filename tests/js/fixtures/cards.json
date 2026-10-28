@@ -81,6 +81,9 @@
   "pictogram": {
    "attach": null
   },
+  "pie": {
+   "attach": null
+  },
   "pipeline": {
    "attach": null
   },
@@ -161,7 +164,8 @@
     "timeline",
     "funnel",
     "cycle",
-    "neural_network"
+    "neural_network",
+    "pie"
    ],
    "extra": "none"
   },
@@ -217,7 +221,8 @@
     "timeline",
     "funnel",
     "cycle",
-    "neural_network"
+    "neural_network",
+    "pie"
    ],
    "extra": "none"
   },

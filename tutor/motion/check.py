@@ -153,6 +153,7 @@ _COUNT = SettingSpec(key="count", type="expr")
 _PARTED = {"pipeline": "stages", "graph": "nodes"}
 _MEMBERS = 4
 _BOX_PARTS = 8
+_SLICES = 8
 _IN_ROW = ("pipeline", "bars", "array")
 _WEIGHT_CHARS = 12
 _EDGE = "an edge is a pair of nodes (a, b) or a pair and its weight (a, b, 5)"
@@ -830,6 +831,45 @@ def _funnel(
             return [_problem("funnel_items", *place, message, example)]
         counts[word] = count
     return []
+
+
+def _pie(declaration: Declaration, checked: dict[str, CheckedValue], example: str) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    items = checked["items"].items
+    if not items:
+        message = f"{name} holds no slices; items lists each slice as a name and its value"
+        return [_problem("pie_items", *place, message, example)]
+    if len(items) > _SLICES:
+        message = f"{name} holds {len(items)} slices; a pie holds at most {_SLICES}"
+        return [_problem("over_cap", *place, message, example)]
+    values: dict[str, float] = {}
+    twice: list[str] = []
+    for item in items:
+        pair = item.items if isinstance(item, Seq) and item.kind == "tuple" else []
+        word = _word(pair[0]) if len(pair) == 2 else None
+        if word is None or not isinstance(pair[1], Number):
+            message = f"{name}'s items are pairs of a name and a number, such as (rent, 900)"
+            return [_problem("pie_items", *place, message, example)]
+        if word in values and word not in twice:
+            twice.append(word)
+        values.setdefault(word, pair[1].value)
+    if twice:
+        return [
+            _problem(
+                "pie_items", *place, f"{name} names two slices {word}; name each once", example
+            )
+            for word in twice
+        ]
+    return [
+        _problem(
+            "outside",
+            *place,
+            f"{name}'s slice {word} is {value:g}; every slice needs a value above 0",
+            example,
+        )
+        for word, value in values.items()
+        if value <= 0
+    ]
 
 
 def _histogram(
@@ -1813,6 +1853,8 @@ def _placement(
         return _funnel(declaration, checked, card.example)
     if declaration.kind == "gauge":
         return _gauge(declaration, checked, known, card.example)
+    if declaration.kind == "pie":
+        return _pie(declaration, checked, card.example)
     if declaration.kind == "scatter":
         return _scatter(declaration, checked, known, card.example)
     if declaration.kind == "parametric_curve":

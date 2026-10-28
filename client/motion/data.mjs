@@ -23,6 +23,9 @@ const HUB = 0.06;
 const FACED = 0.5;
 const WRITTEN = 0.7;
 const ENDS = 6;
+const SHADE = 0.5;
+const FIT = 40;
+const SLANT = 2;
 
 function failed(object) {
   return { error: `${object.name} could not be drawn` };
@@ -668,4 +671,126 @@ const gauge = {
   },
 };
 
-export const DATA = { bars, funnel, gauge, histogram, pictogram, scatter };
+function clamp(value) {
+  return Math.min(Math.max(value, -1), 1);
+}
+
+// Each name sits beside its slice's middle just outside the rim: a name at the side of the circle
+// starts or ends there, one at the top or the bottom is centred on it, and one between slides
+// smoothly from the one to the other, so no name reaches back over the circle.
+function named(r, gap, slices) {
+  return slices.map(({ middle, w, h }) => {
+    const [dx, dy] = [Math.sin(middle), -Math.cos(middle)];
+    return {
+      x: (r + gap) * dx + (w * (clamp(SLANT * dx) - 1)) / 2,
+      y: (r + gap) * dy + (h * (clamp(SLANT * dy) - 1)) / 2,
+      w,
+      h,
+    };
+  });
+}
+
+function reach(r, inset, boxes) {
+  const xs = [-r - inset, r + inset, ...boxes.flatMap(({ x, w }) => [x, x + w])];
+  const ys = [-r - inset, r + inset, ...boxes.flatMap(({ y, h }) => [y, y + h])];
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  return { x: left, y: top, w: Math.max(...xs) - left, h: Math.max(...ys) - top };
+}
+
+// A slice is shaded in the next colour along; with one slice past a multiple of the colours the
+// last would wear the first's colour beside it, so it takes the second's instead.
+function shade(i, count) {
+  if (count > 1 && i === count - 1 && i % GROUPS.length === 0) return GROUPS[1];
+  return GROUPS[i % GROUPS.length];
+}
+
+// Turns run clockwise from straight up. dressed() scales each stroke's progress and each fill's
+// opacity by the drawn dial, so the rim, drawn whole, sweeps round with it; each slice's shading
+// and the line that opens it are cut to the swept turn and divided by drawn, and a name waits
+// until the sweep passes the middle of its slice.
+const pie = {
+  attach: null,
+  measure: (object, ctx) => ({ w: 0, h: 0, texts: [ctx.theme.text.small], aspect: 3 / 2 }),
+  draw(object, ctx) {
+    const { box, theme } = ctx;
+    const name = object.name;
+    const pairs = object.settings.items.items.map(({ items: [slice, value] }) => ({
+      slice: slice.name,
+      value: value.value,
+    }));
+    const total = pairs.reduce((sum, { value }) => sum + value, 0);
+    if (!(total > 0) || pairs.some(({ value }) => !(value > 0))) return failed(object);
+    const texts = pairs.map(({ slice }) => ctx.glyphs.get({ label: slice }));
+    if (texts.some((result) => Object.hasOwn(result, "error"))) return failed(object);
+    const size = theme.text.small * ctx.zoom;
+    const em = size / EM;
+    const gap = theme.spacing[0];
+    const inset = theme.widths.regular / 2;
+    let before = 0;
+    const slices = pairs.map(({ value }, i) => {
+      const from = (2 * Math.PI * before) / total;
+      before += value;
+      const to = (2 * Math.PI * before) / total;
+      const result = texts[i];
+      const h = (result.height + result.depth) * em;
+      return { from, to, middle: (from + to) / 2, w: result.width * em, h };
+    });
+    const fits = (r) => {
+      const whole = reach(r, inset, named(r, gap, slices));
+      return whole.w <= box.w && whole.h <= box.h;
+    };
+    let [low, high] = [0, Math.min(box.w, box.h) / 2];
+    for (let n = 0; n < FIT; n += 1) {
+      const mid = (low + high) / 2;
+      if (fits(mid)) low = mid;
+      else high = mid;
+    }
+    const r = low;
+    if (!(r > gap)) return failed(object);
+    const boxes = named(r, gap, slices);
+    const whole = reach(r, inset, boxes);
+    const centre = [
+      box.x + (box.w - whole.w) / 2 - whole.x,
+      box.y + (box.h - whole.h) / 2 - whole.y,
+    ];
+    const drawn = ctx.values[`${name}.drawn`] ?? 1;
+    const share = drawn > 0 ? 1 / drawn : 0;
+    const swept = 2 * Math.PI * drawn;
+    const round = ROUND * 4;
+    const records = [];
+    slices.forEach(({ from, to }, i) => {
+      const end = Math.min(to, swept);
+      if (end <= from) return;
+      const n = Math.max(2, Math.ceil((round * (end - from)) / (2 * Math.PI)) + 1);
+      const curve = Array.from({ length: n }, (_, k) =>
+        aim(centre, r, from + ((end - from) * k) / (n - 1)),
+      );
+      const shaded = fill([centre, ...curve], shade(i, slices.length), SHADE * share);
+      records.push({ id: `${name}:slice:${i}`, record: shaded });
+    });
+    const rim = Array.from({ length: round + 1 }, (_, k) =>
+      aim(centre, r, (2 * Math.PI * k) / round),
+    );
+    records.push({ id: `${name}:rim`, record: stroke(rim, "regular", "primary") });
+    if (slices.length > 1) {
+      slices.forEach(({ from }, i) => {
+        const edge = stroke([centre, aim(centre, r, from)], "regular", "primary");
+        const opened = swept >= from ? share : 0;
+        records.push({ id: `${name}:edge:${i}`, record: { ...edge, progress: opened } });
+      });
+    }
+    const inked = [];
+    slices.forEach(({ middle }, i) => {
+      const x = centre[0] + boxes[i].x;
+      const y = centre[1] + boxes[i].y;
+      inked.push(inkBox(texts[i], { x, y, size }));
+      const shown = swept >= middle - 1e-9 ? 1 : 0;
+      lettering(texts[i], `${name}:name:${i}`, x, y, size, "primary").forEach(({ id, record }) => {
+        records.push({ id, record: { ...record, opacity: record.opacity * shown } });
+      });
+    });
+    return { records, positions: { marks: textMarks(name, inked) }, labels: [], dials: {} };
+  },
+};
+
+export const DATA = { bars, funnel, gauge, histogram, pictogram, pie, scatter };

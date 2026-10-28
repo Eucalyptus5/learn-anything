@@ -2892,3 +2892,27 @@ def test_a_neural_network_too_close_to_100_to_prove_is_refused() -> None:
 @pytest.mark.parametrize("text", GROWN["neural_network"].examples)
 def test_every_grown_neural_network_example_passes_with_its_drafted_card(text: str) -> None:
     assert drafted(text) == []
+
+
+def test_a_pie_holds_one_to_eight_named_slices_above_zero() -> None:
+    def pie(items: str) -> str:
+        return f"p = pie items [{items}]\nstep 1: draw p"
+
+    assert drafted(pie("(all, 1)")) == []
+    assert drafted(pie(", ".join(f"(s{n}, 0.5)" for n in range(8)))) == []
+    nine = ", ".join(f"(s{n}, 1)" for n in range(9))
+    assert drafted(pie(nine)) == [("over_cap", "p holds 9 slices; a pie holds at most 8")]
+    assert drafted(pie("")) == [
+        ("pie_items", "p holds no slices; items lists each slice as a name and its value")
+    ]
+    pairs = ("pie_items", "p's items are pairs of a name and a number, such as (rent, 900)")
+    assert drafted(pie("rent, food")) == [pairs]
+    assert drafted(pie("(rent, 1, 2)")) == [pairs]
+    assert drafted(pie("(a, 1), (b, 2), (a, 3), (b, 4)")) == [
+        ("pie_items", "p names two slices a; name each once"),
+        ("pie_items", "p names two slices b; name each once"),
+    ]
+    assert drafted(pie("(a, 0), (b, -2), (c, 0.001)")) == [
+        ("outside", "p's slice a is 0; every slice needs a value above 0"),
+        ("outside", "p's slice b is -2; every slice needs a value above 0"),
+    ]

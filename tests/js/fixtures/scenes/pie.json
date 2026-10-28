@@ -1,0 +1,349 @@
+{
+ "expected": {
+  "labels": {
+   "budget": "a monthly budget of 1800"
+  },
+  "shares": {
+   "budget": [
+    0.5,
+    0.25,
+    0.16666666666666666,
+    0.08333333333333333
+   ]
+  }
+ },
+ "scene": {
+  "board": "side",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "budget.drawn",
+    "owner": "budget",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "budget.opacity",
+    "owner": "budget",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "budget.highlight",
+    "owner": "budget",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "half.drawn",
+    "owner": "half",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "half.opacity",
+    "owner": "half",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "half.highlight",
+    "owner": "half",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "pie",
+    "line": 2,
+    "major": true,
+    "name": "budget",
+    "pattern": null,
+    "props": [
+     "budget.drawn",
+     "budget.opacity",
+     "budget.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "stage"
+     },
+     "items": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "rent"
+         },
+         {
+          "kind": "number",
+          "value": 900.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "food"
+         },
+         {
+          "kind": "number",
+          "value": 450.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "savings"
+         },
+         {
+          "kind": "number",
+          "value": 300.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "transport"
+         },
+         {
+          "kind": "number",
+          "value": 150.0
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 87,
+      "kind": "text",
+      "line": 2,
+      "text": "a monthly budget of 1800"
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 3,
+    "major": true,
+    "name": "half",
+    "pattern": null,
+    "props": [
+     "half.drawn",
+     "half.opacity",
+     "half.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "side"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "den": {
+          "items": [
+           {
+            "kind": "atom",
+            "role": "number",
+            "text": "1800"
+           }
+          ],
+          "kind": "row"
+         },
+         "kind": "frac",
+         "num": {
+          "items": [
+           {
+            "kind": "atom",
+            "role": "number",
+            "text": "900"
+           }
+          ],
+          "kind": "row"
+         }
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "den": {
+          "items": [
+           {
+            "kind": "atom",
+            "role": "number",
+            "text": "2"
+           }
+          ],
+          "kind": "row"
+         },
+         "kind": "frac",
+         "num": {
+          "items": [
+           {
+            "kind": "atom",
+            "role": "number",
+            "text": "1"
+           }
+          ],
+          "kind": "row"
+         }
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage",
+   "side"
+  ],
+  "snapshots": [
+   {
+    "budget.drawn": 0.0,
+    "budget.highlight": 0.0,
+    "budget.opacity": 1.0,
+    "half.drawn": 0.0,
+    "half.highlight": 0.0,
+    "half.opacity": 1.0
+   },
+   {
+    "budget.drawn": 1.0,
+    "budget.highlight": 0.0,
+    "budget.opacity": 1.0,
+    "half.drawn": 0.0,
+    "half.highlight": 0.0,
+    "half.opacity": 1.0
+   },
+   {
+    "budget.drawn": 1.0,
+    "budget.highlight": 1.0,
+    "budget.opacity": 1.0,
+    "half.drawn": 1.0,
+    "half.highlight": 0.0,
+    "half.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "budget.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "budget"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "budget.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "budget"
+       ],
+       "verb": "highlight"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "half.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "half"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

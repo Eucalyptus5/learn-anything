@@ -2416,6 +2416,65 @@
       "card": "neural_network: a small feed-forward neural network drawn as columns of nodes, input on the left and output on the right, every node joined to each node of the next column, such as two inputs feeding three hidden nodes and one output. Each node shows its value, and each edge shows its weight by its thickness and colour, teal above zero and orange below, the thickest the largest weight.\n\nSettings:\n- nodes (list, required): the node count of each layer, input first, such as [2, 3, 1]; 2 to 5 layers of 1 to 5 nodes.\n- x (list, required): the input values, one per input node, such as [1, 0.5]; each a number or a number dial.\n- edges (list, required): the weights, one list for each layer after the input, holding one list per node of that layer of the weights into it from each node of the layer before, in order. For nodes [2, 3, 1] that is [[[0.8, -0.4], [0.3, 0.9], [-0.6, 0.5]], [[1.2, w, -0.7]]]. Each weight is a number or a number dial, and the edge follows when the dial turns; a network reads at most 3 dials.\n- count (number): how many layers after the input have their values, 0 to the number of layers after the input, or a number dial with its range inside that; without it every value shows.\n- label (text): a caption below it; {w} shows the value a dial named w ends the step at, so a caption never reads a dial its own step turns.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nA node after the input holds the sum of each node before it times the weight between them; a hidden node writes 0 in place of a sum below 0 (relu), and the output writes its plain sum. Every node value stays under 100 in size for every setting of the dials it reads.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes it in with its input values, highlight brightens it. Walk a count dial, such as k = dial 0 range 0..2 by 1, to carry the values forward one layer at a time, a signal riding each edge into the next layer; turn a weight's dial and every value after it follows.",
       "example": "net = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]] label \"one neuron\"",
       "approved": true
+    },
+    "pie": {
+      "kind": "pie",
+      "family": "data",
+      "summary": "a pie chart of named values, each slice taking its value's share of the whole circle",
+      "value": null,
+      "settings": [
+        {
+          "key": "items",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "pie: a pie chart, one slice per named value, each slice taking its value's share of the whole circle, such as how a budget splits into rent, food and savings, the votes each answer won or the hours of a week.\n\nSettings:\n- items (list, required): the slices clockwise from the top, each a pair of a name and its value, such as [(rent, 900), (food, 450)]; 1 to 8 slices, each name once, each value a fixed number above 0. The values need not add up to anything: each slice takes its value's share of their total.\n- label (text): a caption for the chart.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nEach slice is shaded in its own colour and its name is written just outside the circle beside it; a name is a name, so a two-word slice is written with an underscore.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw sweeps the slices in clockwise from the top, highlight brightens it.",
+      "example": "budget = pie items [(rent, 900), (food, 450), (savings, 300)] label \"a monthly budget\"",
+      "approved": true
     }
   },
   "motions": {
@@ -2455,7 +2514,8 @@
         "timeline",
         "funnel",
         "cycle",
-        "neural_network"
+        "neural_network",
+        "pie"
       ],
       "settings": [],
       "moves": [
@@ -2467,7 +2527,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle and neural_network.",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network and pie.",
       "example": "step 1: draw ax; draw f",
       "approved": true
     },
@@ -2556,7 +2616,8 @@
         "timeline",
         "funnel",
         "cycle",
-        "neural_network"
+        "neural_network",
+        "pie"
       ],
       "settings": [],
       "moves": [
@@ -2568,7 +2629,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle and neural_network.",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network and pie.",
       "example": "step 2: highlight f",
       "approved": true
     },

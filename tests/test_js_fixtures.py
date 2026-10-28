@@ -254,6 +254,7 @@ step 3: write m then pulse m
     "funnel": 'signup = funnel items [(visitors, 1000), (signups, 400), (paying, 200)] label "signup flow"\nshare = math "\\frac{200}{1000} = 0.4 \\times 0.5 = 0.2" below signup\nstep 1: draw signup\nstep 2: highlight signup then write share',
     "cycle": 'board side\nwater = cycle nodes [evaporation, condensation, precipitation, collection] label "the water cycle" in stage\ndrive = prose "the sun drives each turn" in side\nstep 1: draw water\nstep 2: write drive\nstep 3: highlight water',
     "neural_network": 'k = dial 0 range 0..2 by 1\nw = dial 0.4 range -1..1 by 0.2\nnet = neural_network nodes [2, 3, 1] x [1, 0.5] edges [[[0.8, -0.4], [0.3, 0.9], [-0.6, 0.5]], [[1.2, w, -0.7]]] count k label "w: middle node to output"\nstep 1: draw net\nstep 2: walk k\nstep 3: turn w to -1',
+    "pie": 'board side\nbudget = pie items [(rent, 900), (food, 450), (savings, 300), (transport, 150)] label "a monthly budget of 1800" in stage\nhalf = math "\\frac{900}{1800} = \\frac{1}{2}" in side\nstep 1: draw budget\nstep 2: highlight budget; write half',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -432,6 +433,10 @@ EXPECTED: dict[str, dict[str, object]] = {
             ]
         },
         "labels": {"net": "w: middle node to output"},
+    },
+    "pie": {
+        "shares": {"budget": [900 / 1800, 450 / 1800, 300 / 1800, 150 / 1800]},
+        "labels": {"budget": "a monthly budget of 1800"},
     },
 }
 

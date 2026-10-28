@@ -56,6 +56,7 @@ APPROVED: frozenset[str] = frozenset(
         "funnel",
         "cycle",
         "neural_network",
+        "pie",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -3461,6 +3462,89 @@ GROWN: dict[str, Grown] = {
             (
                 'n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]] label "see forward_pass()"\nstep 1: draw n',
                 "reads like a source name or path",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
+    "pie": Grown(
+        role="block",
+        examples=(
+            'board side\nbudget = pie items [(rent, 900), (food, 450), (savings, 300), (transport, 150)] label "a monthly budget of 1800" in stage\nhalf = math "\\frac{900}{1800} = \\frac{1}{2}" in side\nstep 1: draw budget\nstep 2: highlight budget; write half',
+            'whole = pie items [(everyone, 30)] label "the whole class"\nstep 1: draw whole',
+            'week = pie items [(sleep, 56), (work, 40), (school, 20), (meals, 14), (travel, 10), (sport, 6), (screens, 14), (other, 8)] label "hours in a week"\nstep 1: draw week then highlight week',
+            'coin = pie items [(heads, 0.5), (tails, 0.5)] label "a fair coin"\nstep 1: draw coin',
+            'before = pie items [(cats, 12), (dogs, 8)] label "pets last year"\nafter = pie items [(cats, 12), (dogs, 8), (fish, 5)] label "pets this year" beside before\nnote = label "a new slice shrinks the rest" on after\nstep 1: draw before\nstep 2: draw after then write note',
+        ),
+        broken=(
+            ("budget = pie items []\nstep 1: draw budget", "budget holds no slices"),
+            (
+                "budget = pie items [(a, 1), (b, 1), (c, 1), (d, 1), (e, 1), (f, 1), (g, 1), (h, 1), (k, 1)]\nstep 1: draw budget",
+                "budget holds 9 slices; a pie holds at most 8",
+            ),
+            (
+                "budget = pie items [rent, food]\nstep 1: draw budget",
+                "budget's items are pairs of a name and a number",
+            ),
+            (
+                "budget = pie items [(rent, 900, 1), (food, 450)]\nstep 1: draw budget",
+                "budget's items are pairs of a name and a number",
+            ),
+            (
+                "r = dial 900 range 0..1000\nbudget = pie items [(rent, r), (food, 450)]\nstep 1: draw budget",
+                "budget's items are pairs of a name and a number",
+            ),
+            (
+                "budget = pie items [(rent, 900), (rent, 450)]\nstep 1: draw budget",
+                "budget names two slices rent; name each once",
+            ),
+            (
+                "budget = pie items [(rent, 900), (food, 0)]\nstep 1: draw budget",
+                "budget's slice food is 0; every slice needs a value above 0",
+            ),
+            (
+                "budget = pie items [(rent, 900), (food, -50)]\nstep 1: draw budget",
+                "budget's slice food is -50; every slice needs a value above 0",
+            ),
+            (
+                'budget = pie label "a monthly budget"\nstep 1: draw budget',
+                "pie needs the setting items",
+            ),
+            (
+                "budget = pie items [(rent, 900), (food, 450)] range 0..1000\nstep 1: draw budget",
+                "range is not a setting of pie",
+            ),
+            (
+                "ax = axes x 0..1 y 0..1\nbudget = pie items [(rent, 900), (food, 450)] on ax\nstep 1: draw ax; draw budget",
+                "on is not a setting of pie",
+            ),
+            (
+                "budget = pie items [(rent, 900), (food, 450)]\nstep 1: draw budget; pop budget",
+                "pop applies to point, body; budget is of kind pie",
+            ),
+            (
+                "budget = pie items [(rent, 900), (food, 450)]\nstep 1: draw budget then write budget",
+                "write applies to math, label, prose; budget is of kind pie",
+            ),
+            (
+                "budget = pie items [(rent, 900), (food, 450)]\nstep 1: draw budget then turn budget to 0",
+                "turn applies to dial; budget is of kind pie",
+            ),
+            (
+                "budget = pie items [(rent, 900), (food, 450)]\nstep 1: draw budget; pulse budget",
+                "pulse applies to point, label, math, prose, callout, box; budget is of kind pie",
+            ),
+            (
+                'budget = pie items [(rent, 900), (food, 450)] below half\nhalf = math "\\frac{1}{2}"\nstep 1: draw budget',
+                "half is not declared; declare it before this line",
+            ),
+            (
+                "budget = pie items [(rent, 900), (food, 450)]\nstep 1: draw chart",
+                "chart is not declared; declare it before the steps",
+            ),
+            (
+                'budget = pie items [(rent, 900), (food, 450)] label "total {total}"\nstep 1: draw budget',
+                "in braces write a free dial's name",
             ),
         ),
         extends=None,
