@@ -166,6 +166,21 @@ test("a single slice is the whole circle and draws no edge", () => {
   assert.equal([...surface.records.keys()].filter((id) => id.includes(":edge:")).length, 0);
 });
 
+test("a fifth slice beside the first takes the second's colour, so no neighbours match", () => {
+  const data = structuredClone(PIE.scene);
+  const budget = data.objects.find((object) => object.name === "budget");
+  const fifth = structuredClone(budget.settings.items.items[0]);
+  fifth.items[0].name = "leisure";
+  budget.settings.items.items.push(fifth);
+  const { runtime, surface, clock } = loaded(data);
+  assert.equal(fired(runtime.show(1)).report.failed, null);
+  clock.advance(FRAME);
+  const roles = slices(surface).map(({ role }) => role);
+  assert.equal(roles.length, 5);
+  assert.equal(roles[4], roles[1]);
+  roles.forEach((role, i) => assert.notEqual(role, roles[(i + 1) % roles.length], `slice ${i}`));
+});
+
 test("each slice name reaches the labels as text, around its own ink, outside the circle", () => {
   const texts = shownTexts({ scene: PIE.scene, name: "budget", theme: THEME });
   assert.equal(texts.boxes.length, SHARES.length);
