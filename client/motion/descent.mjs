@@ -1299,8 +1299,9 @@ function ringed(object, ctx) {
 }
 
 // The caption takes the first side, in the callout's order, where it stays inside its region and
-// sits on nothing taken. With none clear it keeps above.
-function captioned(object, ctx, frame, taken) {
+// sits on nothing taken. With none clear it keeps above. A nested frame's caption keeps outside
+// the frames around it, from its own frame's corner, so it sits on none of their lines.
+function captioned(object, ctx, frame, taken, reach = frame) {
   const { label } = object.settings;
   if (label === undefined) return { caption: null };
   const result = ctx.glyphs.get({ label: rendered(label, {}, ctx.ends ?? ctx.values) });
@@ -1310,10 +1311,10 @@ function captioned(object, ctx, frame, taken) {
   const [w, h] = [(result.width * size) / EM, ((result.height + result.depth) * size) / EM];
   const gap = ctx.theme.spacing[0] * zoom;
   const spots = {
-    above: { x: frame.x, y: frame.y - gap - h, w, h },
-    below: { x: frame.x, y: frame.y + frame.h + gap, w, h },
-    right: { x: frame.x + frame.w + gap, y: frame.y, w, h },
-    left: { x: frame.x - gap - w, y: frame.y, w, h },
+    above: { x: frame.x, y: reach.y - gap - h, w, h },
+    below: { x: frame.x, y: reach.y + reach.h + gap, w, h },
+    right: { x: reach.x + reach.w + gap, y: frame.y, w, h },
+    left: { x: reach.x - gap - w, y: frame.y, w, h },
   };
   const bound = ctx.areas.get(object.region);
   const clear = (spot) =>
@@ -1326,21 +1327,58 @@ function captioned(object, ctx, frame, taken) {
   return { caption: spots[side], result, size };
 }
 
+// Boxes ringed alike share lines: a run of cells inside a box around its array keeps that box's
+// top and bottom, and two runs ending on one cell keep its wall, so the later frame strokes over
+// the earlier one. Each side a frame shares with a frame that encloses it steps inward a step per
+// such frame, the step cut so the deepest share stays inside spacing[2]. A ring's reach is its
+// frame with every frame enclosing it, which its caption keeps outside.
+function stepped(boxes, rings, ctx) {
+  const { tolerance } = ctx.theme.geometry;
+  const near = (a, b) => Math.abs(a - b) <= tolerance;
+  const edges = ({ x, y, w, h }) => [y, x + w, y + h, x];
+  const frames = rings.map(({ frame }) => edges(frame));
+  const outward = [-1, 1, 1, -1];
+  const encloses = (k, n) => {
+    const [outer, inner] = [frames[k], frames[n]];
+    const around = outer.every((edge, side) => (edge - inner[side]) * outward[side] >= -tolerance);
+    return around && (k < n || !outer.every((edge, side) => near(edge, inner[side])));
+  };
+  const shares = frames.map((own, n) =>
+    own.map((edge, side) =>
+      frames.filter((other, k) => k !== n && encloses(k, n) && near(other[side], edge)).length,
+    ),
+  );
+  const deepest = Math.max(0, ...shares.flat());
+  const moved = rings.map((ring, n) => {
+    const zoom = ctx.zooms.get(boxes[n].name) ?? 1;
+    const step = Math.min(ctx.theme.spacing[0], ctx.theme.spacing[2] / (deepest + 1)) * zoom;
+    const [top, right, bottom, left] = shares[n].map((count) => count * step);
+    const { x, y, w, h } = ring.frame;
+    const frame = { x: x + left, y: y + top, w: w - left - right, h: h - top - bottom };
+    return { ...ring, frame };
+  });
+  return moved.map((ring, n) => {
+    const around = moved.filter((_, k) => k !== n && encloses(k, n)).map(({ frame }) => frame);
+    return { ...ring, reach: union([ring.frame, ...around]) };
+  });
+}
+
 // Every box of a region is ringed first, so a caption keeps clear of each other frame, and a
 // caption is placed after the captions of the boxes declared before it and the region's notes.
 function placedBoxes(ctx, region) {
   const boxes = [...ctx.objects.values()].filter(
     (each) => each.kind === "box" && each.region === region,
   );
-  const rings = boxes.map((each) => ringed(each, ctx));
-  if (rings.includes(null)) return null;
+  const ringing = boxes.map((each) => ringed(each, ctx));
+  if (ringing.includes(null)) return null;
+  const rings = stepped(boxes, ringing, ctx);
   const notes = earlierNotes(ctx, region);
   const placed = new Map();
   const captions = [];
   for (const [n, each] of boxes.entries()) {
     const frames = rings.filter((_, k) => k !== n).map(({ frame }) => frame);
     const taken = [...rings[n].taken, ...notes, ...frames, ...captions];
-    const spot = captioned(each, ctx, rings[n].frame, taken);
+    const spot = captioned(each, ctx, rings[n].frame, taken, rings[n].reach);
     if (spot === null) return null;
     placed.set(each.name, { frame: rings[n].frame, ...spot });
     if (spot.caption !== null) captions.push(spot.caption);

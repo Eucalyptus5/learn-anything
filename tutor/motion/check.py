@@ -81,6 +81,7 @@ from tutor.motion.schema import (
     TexText,
     TexValue,
     Tuple,
+    Use,
     Value,
 )
 from tutor.motion.tex import parse_tex
@@ -2001,6 +2002,48 @@ def _second_axes(known: _Known) -> list[Problem]:
     return problems
 
 
+def _searched(use: Use, known: _Known) -> list[Problem]:
+    def refused(message: str) -> list[Problem]:
+        return [_problem("search_window", use.line, use.column, message, example)]
+
+    example = known.catalogue.patterns[use.pattern].example
+    array = known.objects[known.objects[f"{use.name}_window"].settings["of"].items[0].name]
+    if array.kind != "array":
+        message = f"cells of {use.name} is {array.name}, of kind {array.kind}; binary search "
+        return refused(message + "runs over an array")
+    values = [
+        item.value if isinstance(item, Number) else _word(item)
+        for item in array.settings["items"].items
+    ]
+    numbers = all(isinstance(value, float) for value in values)
+    if not (numbers or all(isinstance(value, str) for value in values)) or values != sorted(values):
+        message = f"{array.name} is not in increasing order; binary search needs a sorted array, "
+        return refused(message + "such as [3, 8, 15, 21, 30]")
+    before, cells = "the array", list(range(len(values)))
+    for slot, box in (("half", "halved"), ("quarter", "quartered")):
+        at = known.objects[f"{use.name}_{box}"].settings["at"].items
+        run = sorted(int(item.text) for item in at)
+        if not set(run) <= set(cells) or cells[0] not in run and cells[-1] not in run:
+            message = f"{slot} of {use.name} is not at one end of {before}; a comparison keeps "
+            return refused(message + "the cells on one side of the middle cell")
+        if 2 * len(run) > len(cells):
+            message = f"{slot} of {use.name} keeps {len(run)} of the {len(cells)} cells of "
+            return refused(message + f"{before}; a comparison keeps at most half")
+        before, cells = slot, run
+    found = [int(item.text) for item in known.objects[f"{use.name}_hit"].settings["at"].items]
+    if len(found) != 1:
+        message = f"found of {use.name} names {len(found)} cells; it names the target's one cell"
+        return refused(message + ', such as ["6"]')
+    if found[0] not in cells:
+        message = f"found of {use.name} is cell {found[0]}, outside quarter; the target's cell "
+        return refused(message + "lies in the last window")
+    return []
+
+
+def _searches(uses: list[Use], known: _Known) -> list[Problem]:
+    return [p for use in uses if use.pattern == "binary_search" for p in _searched(use, known)]
+
+
 # Wholeness and the by multiple are judged only at a dial's ends, since its middle may fall between
 # whole steps; between them the page draws the whole icons a count holds.
 def _crowd(
@@ -2683,6 +2726,7 @@ def compile_draft(
         known.dials.update((dial.name, dial) for dial in dials)
     if not problems:
         problems += _bounds(known) + _arrows(known) + _second_axes(known)
+        problems += _searches(script.uses, known)
     steps, snapshots, missteps = _steps(expanded.steps, known)
     problems += missteps
     keep = script.keep.names if script.keep else []

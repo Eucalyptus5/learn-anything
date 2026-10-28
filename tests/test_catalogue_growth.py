@@ -51,6 +51,7 @@ APPROVED: frozenset[str] = frozenset(
         "vector_field",
         "derivation",
         "graph",
+        "binary_search",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -2823,6 +2824,140 @@ GROWN: dict[str, Grown] = {
             (
                 "g = graph nodes [a, b] edges [(a, b, 5)]\nstep 1: visit g, c",
                 "c is not a node of g; its nodes are a, b",
+            ),
+        ),
+        extends=None,
+        applies=(),
+    ),
+    "binary_search": Grown(
+        role="pattern",
+        examples=(
+            'board side\nxs = array items [3, 8, 15, 21, 30, 42, 57, 66] in stage\ngoal = math "\\text{target} = 57" in side\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; write goal then arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s then pulse s_hit\n',
+            'xs = array items [ant, bee, cat, dog, eel, fox, gnu] label "names in order"\nuse pattern binary_search as s with cells xs, half ["0", "1", "2"], quarter ["0"], found ["0"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s; land s\n',
+            'xs = array items [1, 2, 3, 4]\nuse pattern binary_search as s with cells xs, half ["2", "3"], quarter ["3"], found ["3"]\nstep 1: draw xs; arrive s\nstep 2: halve s then narrow s\nstep 3: land s\n',
+            'xs = array items [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32]\nuse pattern binary_search as s with cells xs, half ["8", "9", "10", "11", "12", "13", "14", "15"], quarter ["12", "13", "14", "15"], found ["13"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s then highlight s_hit\n',
+            'board side\nxs = array items [5, 9, 14, 20, 27, 33, 41, 48] label "sorted ids" in stage\ncost = math "\\log_2 8 = 3" in side\nuse pattern binary_search as s with cells xs, half ["0", "1", "2"], quarter ["2"], found ["2"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s; land s\nstep 4: write cost\n',
+        ),
+        broken=(
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, quarter ["6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "pattern binary_search needs the slot half",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "pattern binary_search needs the slot quarter",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "pattern binary_search needs the slot found",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "pattern binary_search needs the slot cells",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"], target 57\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "target is not a slot of binary_search; its slots are cells, half, quarter, found",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells "xs", half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "the slot cells takes a name",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half 4, quarter ["6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "the slot half takes a list such as [a, b]",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ("6", "7"), found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "the slot quarter takes a list such as [a, b]",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found "6"\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "the slot found takes a list such as [a, b]",
+            ),
+            (
+                'xs = array items [3, 80, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "xs is not in increasing order; binary search needs a sorted array",
+            ),
+            (
+                'xs = array items [ann, 3, cy, dee, eve]\nuse pattern binary_search as s with cells xs, half ["3", "4"], quarter ["3"], found ["3"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "xs is not in increasing order",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["2", "3", "4", "5"], quarter ["4", "5"], found ["4"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "half of s is not at one end of the array; a comparison keeps the cells on one side",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["3", "4", "5", "6", "7"], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "half of s keeps 5 of the 8 cells of the array; a comparison keeps at most half",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["2", "3"], found ["2"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "quarter of s is not at one end of half",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["5", "6"], found ["5"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "quarter of s is not at one end of half",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["5", "6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "quarter of s keeps 3 of the 4 cells of half; a comparison keeps at most half",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6", "7"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "found of s names 2 cells; it names the target's one cell",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found ["5"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "found of s is cell 5, outside quarter",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7", "8"], quarter ["7", "8"], found ["7"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "at names 8; xs has the cells 0 to 7, counted from 0",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "6", "7"], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "at names 4 and 7 of xs but not 5",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half [], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "at holds 0 items; a box surrounds 1 to 8 parts",
+            ),
+            (
+                'xs = array items [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]\nuse pattern binary_search as s with cells xs, half ["9", "10", "11", "12", "13", "14", "15", "16", "17"], quarter ["14", "15", "16", "17"], found ["15"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "at holds 9 items; a box surrounds at most 8 parts",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half [4, 5, 6, 7], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                'at holds names or cells in quotes, such as [s, a] or ["2", "3"]',
+            ),
+            (
+                'xs = math "x = 57"\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"]\nstep 1: write xs; arrive s\n',
+                "xs is of kind math, so leave at out",
+            ),
+            (
+                'use pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"]\nxs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "xs is not declared; declare it before this line",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_serch as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "there is no pattern binary_serch; the nearest is binary_search",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\ns_hit = math "57"\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n',
+                "s_hit, which use pattern binary_search as s creates, is already a name",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s then highlight xs\n',
+                "keep 1 highlighted or accent object at a time",
+            ),
+            (
+                'xs = array items [3, 8, 15, 21, 30, 42, 57, 66]\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; arrive s\nstep 2: split s\n',
+                "there is no motion split",
+            ),
+            (
+                "g = graph nodes [a, b, c, d] edges [(a, b), (b, c), (c, d)]\nuse pattern binary_search as s with cells g, half [c, d], quarter [d], found [d]\nstep 1: draw g; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s\n",
+                "cells of s is g, of kind graph; binary search runs over an array",
             ),
         ),
         extends=None,

@@ -249,6 +249,7 @@ step 3: write m then pulse m
     "vector_field": 'ax = axes x -2..2 y -2..2 label "distance in cm"\nq = point on ax at "(0, 0)" label "+q"\nef = vector_field "(x/(x^2 + y^2)^1.5, y/(x^2 + y^2)^1.5)" on ax by 1 label "E"\nstep 1: draw ax; pop q\nstep 2: draw ef then highlight ef',
     "derivation": 'board side\nax = axes x 0..2 y 0..2 in stage\nf = plot "x" on ax color primary\nuse pattern derivation as d with place side, first "F(x) = \\frac{x^2}{2}", second "F(2) - F(0) = 2 - 0 = 2", third "\\int_0^2 x \\, dx = F(2) - F(0) = 2", caption "area from 0 to 2"\nstep 1: draw ax; draw f\nstep 2: begin d\nstep 3: advance d\nstep 4: conclude d\n',
     "graph": 'g = graph nodes [north, east, south, west] edges [(north, east), (north, south), (north, west), (east, south), (east, west), (south, west)] label "direct roads"\nstep 1: draw g\nstep 2: visit g, north',
+    "binary_search": 'board side\nxs = array items [3, 8, 15, 21, 30, 42, 57, 66] in stage\ngoal = math "\\text{target} = 57" in side\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; write goal then arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s then pulse s_hit\n',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -391,6 +392,21 @@ EXPECTED: dict[str, dict[str, object]] = {
         "tags": {"d_result": [None, None, None, "area from 0 to 2"]},
     },
     "graph": {},
+    "binary_search": {
+        "windows": {
+            "s_window": ["xs"],
+            "s_halved": ["xs.4", "xs.5", "xs.6", "xs.7"],
+            "s_quartered": ["xs.6", "xs.7"],
+            "s_hit": ["xs.6"],
+        },
+        "entered": [
+            ["s_window"],
+            ["s_window", "s_halved"],
+            ["s_window", "s_halved", "s_quartered"],
+            ["s_window", "s_halved", "s_quartered", "s_hit"],
+        ],
+        "captions": {"s_window": "search window", "s_hit": "found"},
+    },
 }
 
 

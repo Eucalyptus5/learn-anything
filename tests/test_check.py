@@ -2584,3 +2584,89 @@ def test_a_vector_field_on_reversed_axes_fits_no_arrow() -> None:
     assert drafted(fielded("(1, 0)", axes="x 3..-3 y 0..4")) == [
         ("too_few", "w's by 1 is longer than ax's x range 3..-3, so no arrow fits")
     ]
+
+
+def searched(slots: str, items: str = "3, 8, 15, 21, 30, 42, 57, 66") -> str:
+    return (
+        f"xs = array items [{items}]\nuse pattern binary_search as s with cells xs, {slots}\n"
+        "step 1: draw xs; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s"
+    )
+
+
+def test_binary_search_needs_its_array_in_increasing_order() -> None:
+    slots = 'half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"]'
+    assert drafted(searched(slots)) == []
+    assert drafted(searched(slots, "1, 1, 2, 3, 5, 8, 13, 21")) == []
+    assert drafted(searched(slots, "ann, bo, cy, dee, eve, flo, gus, hal")) == []
+    unsorted = "xs is not in increasing order; binary search needs a sorted array, such as "
+    for items in ("3, 80, 15, 21, 30, 42, 57, 66", "ann, 3, cy, dee, eve, flo, gus, hal"):
+        assert drafted(searched(slots, items)) == [
+            ("search_window", unsorted + "[3, 8, 15, 21, 30]")
+        ]
+
+
+def test_each_search_window_keeps_one_end_of_at_most_half_the_one_before() -> None:
+    for slots in (
+        'half ["0", "1", "2"], quarter ["0"], found ["0"]',
+        'half ["0", "1", "2", "3"], quarter ["2", "3"], found ["2"]',
+        'half ["4", "5", "6", "7"], quarter ["4", "5"], found ["5"]',
+    ):
+        assert drafted(searched(slots)) == []
+    side = "a comparison keeps the cells on one side of the middle cell"
+    cases = [
+        ('half ["2", "3", "4", "5"], quarter ["4", "5"], found ["4"]', "half", "the array"),
+        ('half ["4", "5", "6", "7"], quarter ["5", "6"], found ["5"]', "quarter", "half"),
+        ('half ["4", "5", "6", "7"], quarter ["1", "2"], found ["1"]', "quarter", "half"),
+    ]
+    for slots, slot, before in cases:
+        message = f"{slot} of s is not at one end of {before}; {side}"
+        assert drafted(searched(slots)) == [("search_window", message)]
+    wide = 'half ["3", "4", "5", "6", "7"], quarter ["6", "7"], found ["6"]'
+    assert drafted(searched(wide)) == [
+        (
+            "search_window",
+            "half of s keeps 5 of the 8 cells of the array; a comparison keeps at most half",
+        )
+    ]
+    wide = 'half ["4", "5", "6", "7"], quarter ["5", "6", "7"], found ["6"]'
+    assert drafted(searched(wide)) == [
+        (
+            "search_window",
+            "quarter of s keeps 3 of the 4 cells of half; a comparison keeps at most half",
+        )
+    ]
+
+
+def test_binary_search_finds_one_cell_inside_the_last_window() -> None:
+    two = 'half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6", "7"]'
+    assert drafted(searched(two)) == [
+        (
+            "search_window",
+            'found of s names 2 cells; it names the target\'s one cell, such as ["6"]',
+        )
+    ]
+    outside = 'half ["4", "5", "6", "7"], quarter ["6", "7"], found ["5"]'
+    message = "found of s is cell 5, outside quarter; the target's cell lies in the last window"
+    assert drafted(searched(outside)) == [("search_window", message)]
+
+
+def test_binary_search_runs_over_an_array_only() -> None:
+    text = (
+        "g = graph nodes [a, b, c, d] edges [(a, b), (b, c), (c, d)]\n"
+        "use pattern binary_search as s with cells g, half [c, d], quarter [d], found [d]\n"
+        "step 1: draw g; arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s"
+    )
+    message = "cells of s is g, of kind graph; binary search runs over an array"
+    assert drafted(text) == [("search_window", message)]
+
+
+def test_a_binary_search_window_past_the_array_is_the_box_refusal() -> None:
+    past = 'half ["4", "5", "6", "7", "8"], quarter ["6", "7"], found ["6"]'
+    assert drafted(searched(past)) == [
+        ("unknown_part", "at names 8; xs has the cells 0 to 7, counted from 0")
+    ]
+
+
+@pytest.mark.parametrize("text", GROWN["binary_search"].examples)
+def test_every_grown_binary_search_example_passes_under_the_shipped_catalogue(text: str) -> None:
+    assert drafted(text, CATALOGUE) == []
