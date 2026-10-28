@@ -52,6 +52,7 @@ APPROVED: frozenset[str] = frozenset(
         "derivation",
         "graph",
         "binary_search",
+        "timeline",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -2962,6 +2963,121 @@ GROWN: dict[str, Grown] = {
         ),
         extends=None,
         applies=(),
+    ),
+    "timeline": Grown(
+        role="block",
+        examples=(
+            'history = timeline items [(1947, "the transistor"), (1948, "first stored program runs"), (1958, "the integrated circuit"), (1971, "the microprocessor")] label "computing hardware"\nstep 1: draw history over clause\nstep 2: highlight history',
+            'moon = timeline items [(1969, "first Moon landing"), (1972, "last Moon walk")] label "Apollo"\nstep 1: draw moon',
+            'war = timeline items [(1871, "German Empire proclaimed"), (1882, "Triple Alliance formed"), (1894, "France and Russia ally"), (1904, "Entente Cordiale signed"), (1907, "Triple Entente complete"), (1908, "Austria annexes Bosnia"), (1912, "First Balkan War"), (1914, "Archduke is shot in Sarajevo")] label "the road to war"\nstep 1: draw war then highlight war',
+            'board side\nclaim = prose "writing is about five thousand years old" in stage\nold = timeline items [(-3200, "writing in Sumer"), (-776, "first Olympic Games"), (1440, "printing press")] label "years" in side align left\nnote = label "before 0 is BCE" on old\nstep 1: write claim\nstep 2: draw old\nstep 3: write note',
+            'launch = timeline items [(0, "liftoff"), (2.5, "boosters drop away"), (8.5, "main engine cut off")] label "minutes after liftoff"\ns = prose "about eight minutes to orbit" below launch\nstep 1: draw launch\nstep 2: write s',
+            'a = timeline items [(1903, "first powered flight"), (1969, "Moon landing")] label "flight"\nb = timeline items [(1876, "telephone"), (1973, "mobile phone call")] label "talk" beside a\nstep 1: draw a\nstep 2: draw b then highlight b',
+        ),
+        broken=(
+            (
+                't = timeline items [(1947, "the transistor")]\nstep 1: draw t',
+                "t holds 1 event; a timeline holds 2 to 8",
+            ),
+            (
+                't = timeline items [(1, "a"), (2, "b"), (3, "c"), (4, "d"), (5, "e"), (6, "f"), (7, "g"), (8, "h"), (9, "i")]\nstep 1: draw t',
+                "t holds 9 events; a timeline holds 2 to 8",
+            ),
+            (
+                "t = timeline items []\nstep 1: draw t",
+                "t holds 0 events; a timeline holds 2 to 8",
+            ),
+            (
+                't = timeline items [(1947, "the transistor"), (1958, "the first chip of silicon made")]\nstep 1: draw t',
+                "an event's text holds at most 28 characters; 'the first chip of silicon made' holds 30",
+            ),
+            (
+                't = timeline items [(1947, "the transistor"), (1958, "the first integrated circuits")]\nstep 1: draw t',
+                "an event's text holds at most 28 characters; 'the first integrated circuits' holds 29",
+            ),
+            (
+                't = timeline items [(1947, "the transistor"), (1947, "the chip")]\nstep 1: draw t',
+                "t has two events at 1947; give each event its own date",
+            ),
+            (
+                't = timeline items [(1958, "the chip"), (1947, "the transistor")]\nstep 1: draw t',
+                "t's events run earliest first; 1947 comes after 1958",
+            ),
+            (
+                't = timeline items [(1947, "the transistor"), (1958, "")]\nstep 1: draw t',
+                "t's event at 1958 says nothing; its text says what happened",
+            ),
+            (
+                "t = timeline items [(1947, transistor), (1958, chip)]\nstep 1: draw t",
+                "t's items are pairs of a date and quoted text",
+            ),
+            (
+                't = timeline items [("the transistor", 1947), ("the chip", 1958)]\nstep 1: draw t',
+                "t's items are pairs of a date and quoted text",
+            ),
+            (
+                't = timeline items [(1947, "the transistor", 1), (1958, "the chip")]\nstep 1: draw t',
+                "t's items are pairs of a date and quoted text",
+            ),
+            (
+                "t = timeline items [1947, 1958]\nstep 1: draw t",
+                "t's items are pairs of a date and quoted text",
+            ),
+            (
+                't = timeline items [(1947, "the transistor"), (1958, "see run_loop()")]\nstep 1: draw t',
+                "reads like a source name or path",
+            ),
+            (
+                't = timeline label "computing"\nstep 1: draw t',
+                "timeline needs the setting items",
+            ),
+            (
+                "t = timeline items 1947..1958\nstep 1: draw t",
+                "items takes a list",
+            ),
+            (
+                'nl = number_line x 1940..1960\nt = timeline items [(1947, "the transistor"), (1958, "the chip")] on nl\nstep 1: draw nl; draw t',
+                "on is not a setting of timeline",
+            ),
+            (
+                't = timeline items [(1947, "the transistor"), (1958, "the chip")] range 1940..1960\nstep 1: draw t',
+                "range is not a setting of timeline",
+            ),
+            (
+                't = timeline items [(1947, "the transistor"), (1958, "the chip")]\nstep 1: draw era',
+                "era is not declared; declare it before the steps",
+            ),
+            (
+                't = timeline items [(1947, "the transistor"), (1958, "the chip")] below face\nstep 1: draw t',
+                "face is not declared; declare it before this line",
+            ),
+            (
+                'step 1: draw t\nt = timeline items [(1947, "the transistor"), (1958, "the chip")]',
+                "declarations and uses come before the first step",
+            ),
+            (
+                't = timeline items [(1947, "the transistor"), (1958, "the chip")]\nstep 1: draw t then write t',
+                "write applies to math, label, prose; t is of kind timeline",
+            ),
+            (
+                't = timeline items [(1947, "the transistor"), (1958, "the chip")]\nstep 1: draw t; pulse t',
+                "pulse applies to point, label, math, prose, callout",
+            ),
+            (
+                't = timeline items [(1947, "the transistor"), (1958, "the chip")]\nstep 1: draw t then turn t to 0',
+                "turn applies to dial; t is of kind timeline",
+            ),
+            (
+                't = timeline items [(1947, "the transistor"), (1958, "the chip")]\np = point on t at 1950\nstep 1: draw t; pop p',
+                "t is of kind timeline",
+            ),
+            (
+                't = timeline items [(1947, "the transistor"), (1958, "the chip")] label "{year}"\nstep 1: draw t',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
     ),
 }
 

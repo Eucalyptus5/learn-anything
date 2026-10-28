@@ -2165,6 +2165,65 @@
       "card": "vector_field: arrows of a field over a pair of axes, one in each square of an even grid, each pointing the way the field points there, as a weather map draws the wind or a chart draws a current. It sits in the axes' own coordinates, so a point or a vector on the same axes stays on the place it marks.\n\nValue (expr, required): the field's pair (u, v) at each (x, y), in double quotes, such as \"(-y, x)\" or \"(1, 0)\". It may read dials by name, as in \"(-k*y, k*x)\", and its arrows redraw when they turn.\n\nSettings:\n- on (ref to axes, required): the axes it is drawn on.\n- by (number, required): the grid step in the axes' units. Each range holds as many whole steps as fit, at most 12 a side, centred in it, and each square's arrow sits at its middle: x 0..4 by 1 puts arrows at x = 0.5, 1.5, 2.5 and 3.5. by is above 0 and at most the shorter range.\n- label (text): a name written once beside the field.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n\nThe arrows share one scale: the strongest is 0.9 of a step long and the rest in proportion, so none reaches its neighbour, and a dial turned later lengthens or shortens them on that same scale. A length shows strength beside the strongest arrow, never a distance on the axes. Where the field is zero or undefined, as at a point charge, that square has no arrow.\nA point or a vector on the same axes sits over it.\nMotions: draw grows every arrow out from its tail, highlight brightens it.",
       "example": "swirl = vector_field \"(-y, x)\" on ax by 1 label \"stirred tea\"",
       "approved": true
+    },
+    "timeline": {
+      "kind": "timeline",
+      "family": "structures",
+      "summary": "dated events in order along one line, each captioned with its date and what happened",
+      "value": null,
+      "settings": [
+        {
+          "key": "items",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "timeline: dated events in order along one line, each marked at its date's place and captioned with the date and a short phrase saying what happened, such as the transistor, the first stored program and the microprocessor in the history of computing, or the alliances signed in the years before a war.\n\nSettings:\n- items (list, required): the events from earliest to latest, each a pair of its date and quoted text saying what happened, such as [(1947, \"the transistor\"), (1971, \"the microprocessor\")]; 2 to 8 events, each date later than the one before, and each text at most 28 characters. A date before the common era is negative, such as -776.\n- label (text): a caption for the timeline.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nThe dates are spaced as far apart along the line as the time between them, so a crowded decade looks crowded. Captions take turns above and below the line, each joined to its mark by a short stem that leans aside when two captions would touch; a text over 16 characters is written on two lines.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes the line in from the earliest date and brings each event in as the line reaches it, highlight brightens it.",
+      "example": "history = timeline items [(1947, \"the transistor\"), (1971, \"the microprocessor\")] label \"chips\"",
+      "approved": true
     }
   },
   "motions": {
@@ -2200,7 +2259,8 @@
         "pictogram",
         "box",
         "gauge",
-        "vector_field"
+        "vector_field",
+        "timeline"
       ],
       "settings": [],
       "moves": [
@@ -2212,7 +2272,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge and vector_field.",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field and timeline.",
       "example": "step 1: draw ax; draw f",
       "approved": true
     },
@@ -2297,7 +2357,8 @@
         "box",
         "body",
         "gauge",
-        "vector_field"
+        "vector_field",
+        "timeline"
       ],
       "settings": [],
       "moves": [
@@ -2309,7 +2370,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge and vector_field.",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field and timeline.",
       "example": "step 2: highlight f",
       "approved": true
     },

@@ -2670,3 +2670,41 @@ def test_a_binary_search_window_past_the_array_is_the_box_refusal() -> None:
 @pytest.mark.parametrize("text", GROWN["binary_search"].examples)
 def test_every_grown_binary_search_example_passes_under_the_shipped_catalogue(text: str) -> None:
     assert drafted(text, CATALOGUE) == []
+
+
+def test_a_timeline_holds_two_to_eight_events_each_later_than_the_last() -> None:
+    def timeline(*events: str) -> str:
+        return f"t = timeline items [{', '.join(events)}]\nstep 1: draw t"
+
+    def held(n: int) -> list[str]:
+        return [f'({1900 + k}, "event {k}")' for k in range(n)]
+
+    assert drafted(timeline(*held(2))) == []
+    assert drafted(timeline(*held(8))) == []
+    assert drafted(timeline('(-776, "first games")', '(-0.5, "a")', '(2.25, "b")')) == []
+    for n, code in ((0, "too_few"), (1, "too_few"), (9, "over_cap")):
+        noun = "event" if n == 1 else "events"
+        message = f"t holds {n} {noun}; a timeline holds 2 to 8"
+        assert drafted(timeline(*held(n))) == [(code, message)]
+    order = "t's events run earliest first; 1947 comes after 1958"
+    assert drafted(timeline('(1958, "chip")', '(1947, "transistor")')) == [("event_order", order)]
+    same = "t has two events at 1947; give each event its own date"
+    assert drafted(timeline('(1947, "a")', '(1947, "b")')) == [("event_order", same)]
+    late = timeline('(1, "a")', '(2, "b")', '(3, "c")', '(2.5, "d")')
+    assert drafted(late) == [("event_order", "t's events run earliest first; 2.5 comes after 3")]
+
+
+def test_a_timeline_event_says_what_happened_in_at_most_28_characters() -> None:
+    def timeline(text: str) -> str:
+        return f't = timeline items [(1947, "transistor"), (1958, "{text}")]\nstep 1: draw t'
+
+    assert drafted(timeline("x" * 28)) == []
+    long = "an event's text holds at most 28 characters; 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxx' holds 29"
+    assert drafted(timeline("x" * 29)) == [("over_cap", long)]
+    empty = "t's event at 1958 says nothing; its text says what happened"
+    assert drafted(timeline("")) == [("setting_type", empty)]
+    assert drafted(timeline("   ")) == [("setting_type", empty)]
+    assert [code for code, _ in drafted(timeline("see run_loop()"))] == ["source_shape"]
+    pairs = 't\'s items are pairs of a date and quoted text, such as (1947, "the transistor")'
+    for items in ("[(1947, a), (1958, b)]", '[("a", 1947), ("b", 1958)]', "[1947, 1958]"):
+        assert drafted(f"t = timeline items {items}\nstep 1: draw t") == [("setting_type", pairs)]

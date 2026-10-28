@@ -61,7 +61,7 @@ REVIEW_FORMAT_SHA = "e09d68fdc886fa4122e055a976be36299556e6c05f170c7cc6b420db638
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
 CORE_PROMPT_SHA = "a22814c0136a987242766de80ae4e548d9787b94d3bcb5fdbd28c15b32a63c3e"
-REST_PROMPT_SHA = "e3dd07d94018082bdd089854559d4375f0fbd9c923c073d92f4447f83da39d3e"
+REST_PROMPT_SHA = "11a2a8a4393dd9a2caf3ab27a03c8a522e1296e87a226b4ddd96dc5616f3c49e"
 CORE_TOOL_SHA = "037d375b9e7a396b5a81bfc2190d0318d83d2b72a753bd5c11d5be3f211b8f11"
 REST_FORMAT_SHA = "d3c022ed324b768de137228f84c59ac718e74a97f63bdb35987ebdf65211445a"
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)

@@ -250,6 +250,7 @@ step 3: write m then pulse m
     "derivation": 'board side\nax = axes x 0..2 y 0..2 in stage\nf = plot "x" on ax color primary\nuse pattern derivation as d with place side, first "F(x) = \\frac{x^2}{2}", second "F(2) - F(0) = 2 - 0 = 2", third "\\int_0^2 x \\, dx = F(2) - F(0) = 2", caption "area from 0 to 2"\nstep 1: draw ax; draw f\nstep 2: begin d\nstep 3: advance d\nstep 4: conclude d\n',
     "graph": 'g = graph nodes [north, east, south, west] edges [(north, east), (north, south), (north, west), (east, south), (east, west), (south, west)] label "direct roads"\nstep 1: draw g\nstep 2: visit g, north',
     "binary_search": 'board side\nxs = array items [3, 8, 15, 21, 30, 42, 57, 66] in stage\ngoal = math "\\text{target} = 57" in side\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; write goal then arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s then pulse s_hit\n',
+    "timeline": 'history = timeline items [(1947, "the transistor"), (1948, "first stored program runs"), (1958, "the integrated circuit"), (1971, "the microprocessor")] label "computing hardware"\nstep 1: draw history over clause\nstep 2: highlight history',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -406,6 +407,10 @@ EXPECTED: dict[str, dict[str, object]] = {
             ["s_window", "s_halved", "s_quartered", "s_hit"],
         ],
         "captions": {"s_window": "search window", "s_hit": "found"},
+    },
+    "timeline": {
+        "dates": {"history": [1947, 1948, 1958, 1971]},
+        "labels": {"history": "computing hardware"},
     },
 }
 

@@ -102,6 +102,9 @@
   "tangent": {
    "attach": "of"
   },
+  "timeline": {
+   "attach": null
+  },
   "vector": {
    "attach": "on"
   },
@@ -145,7 +148,8 @@
     "pictogram",
     "box",
     "gauge",
-    "vector_field"
+    "vector_field",
+    "timeline"
    ],
    "extra": "none"
   },
@@ -197,7 +201,8 @@
     "box",
     "body",
     "gauge",
-    "vector_field"
+    "vector_field",
+    "timeline"
    ],
    "extra": "none"
   },

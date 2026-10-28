@@ -1,0 +1,213 @@
+{
+ "expected": {
+  "dates": {
+   "history": [
+    1947,
+    1948,
+    1958,
+    1971
+   ]
+  },
+  "labels": {
+   "history": "computing hardware"
+  }
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "history.drawn",
+    "owner": "history",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "history.opacity",
+    "owner": "history",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "history.highlight",
+    "owner": "history",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "timeline",
+    "line": 1,
+    "major": true,
+    "name": "history",
+    "pattern": null,
+    "props": [
+     "history.drawn",
+     "history.opacity",
+     "history.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "items": {
+      "items": [
+       {
+        "items": [
+         {
+          "kind": "number",
+          "value": 1947.0
+         },
+         {
+          "column": 34,
+          "kind": "text",
+          "line": 1,
+          "text": "the transistor"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "kind": "number",
+          "value": 1948.0
+         },
+         {
+          "column": 60,
+          "kind": "text",
+          "line": 1,
+          "text": "first stored program runs"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "kind": "number",
+          "value": 1958.0
+         },
+         {
+          "column": 97,
+          "kind": "text",
+          "line": 1,
+          "text": "the integrated circuit"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "kind": "number",
+          "value": 1971.0
+         },
+         {
+          "column": 131,
+          "kind": "text",
+          "line": 1,
+          "text": "the microprocessor"
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 160,
+      "kind": "text",
+      "line": 1,
+      "text": "computing hardware"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "history.drawn": 0.0,
+    "history.highlight": 0.0,
+    "history.opacity": 1.0
+   },
+   {
+    "history.drawn": 1.0,
+    "history.highlight": 0.0,
+    "history.opacity": 1.0
+   },
+   {
+    "history.drawn": 1.0,
+    "history.highlight": 1.0,
+    "history.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "clause",
+       "flourish": false,
+       "line": 2,
+       "moves": [
+        {
+         "dial": "history.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "history"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "history.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "history"
+       ],
+       "verb": "highlight"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

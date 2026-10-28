@@ -4,6 +4,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from difflib import get_close_matches
+from itertools import pairwise
 from typing import Protocol
 
 from pydantic import BaseModel, ValidationError
@@ -129,6 +130,8 @@ _GRID_COLUMNS = 8
 _GRID_CHARS = 6
 _CELL_CHARS = 12
 _STAGES = (2, 6)
+_EVENTS = (2, 8)
+_EVENT_CHARS = 28
 _LEVELS = (1, 6)
 _STACK = 6
 _GROUPS = 4
@@ -1163,6 +1166,55 @@ def _table(
     return []
 
 
+# Dates must strictly increase: the line is read left to right as time passing, and two events on
+# one date would put two marks and two captions on one place.
+def _timeline(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    items = checked["items"].items
+    low, high = _EVENTS
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    if not low <= len(items) <= high:
+        code = "too_few" if len(items) < low else "over_cap"
+        held = f"{len(items)} event" + ("" if len(items) == 1 else "s")
+        return refused(code, f"{name} holds {held}; a timeline holds {low} to {high}")
+    pairs = [
+        item.items
+        for item in items
+        if isinstance(item, Seq) and item.kind == "tuple" and len(item.items) == 2
+    ]
+    if len(pairs) < len(items) or not all(
+        isinstance(date, Number) and isinstance(what, Text) for date, what in pairs
+    ):
+        message = (
+            f'{name}\'s items are pairs of a date and quoted text, such as (1947, "the transistor")'
+        )
+        return refused("setting_type", message)
+    for date, what in pairs:
+        if not what.text.strip():
+            message = f"{name}'s event at {date.value:g} says nothing; its text says what happened"
+            return refused("setting_type", message)
+        if len(what.text) > _EVENT_CHARS:
+            message = f"an event's text holds at most {_EVENT_CHARS} characters; "
+            message += f"{what.text[:_SHOWN_MAX]!r} holds {len(what.text)}"
+            return [_problem("over_cap", what.line, what.column, message, example)]
+        if problems := source_problems(what.text, what.line, what.column):
+            return problems
+    for (before, _), (after, _) in pairwise(pairs):
+        if after.value == before.value:
+            message = f"{name} has two events at {after.value:g}; give each event its own date"
+            return refused("event_order", message)
+        if after.value < before.value:
+            message = f"{name}'s events run earliest first; {after.value:g} comes after "
+            message += f"{before.value:g}"
+            return refused("event_order", message)
+    return []
+
+
 def _pipeline(
     declaration: Declaration, checked: dict[str, CheckedValue], example: str
 ) -> list[Problem]:
@@ -1540,6 +1592,8 @@ def _placement(
         return _matrix_grid(declaration, checked, card.example)
     if declaration.kind == "pipeline":
         return _pipeline(declaration, checked, card.example)
+    if declaration.kind == "timeline":
+        return _timeline(declaration, checked, card.example)
     if declaration.kind == "graph":
         return _graph(declaration, checked, card.example)
     if declaration.kind in ("number_line", "plane"):

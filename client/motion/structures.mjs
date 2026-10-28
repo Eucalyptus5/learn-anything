@@ -8,6 +8,11 @@ const RESTING = 0.15;
 const VISITED = 0.35;
 const SIGNIFICANT = 6;
 const WEIGHTS = new Set(["number", "text"]);
+const WRAP = 16;
+const LEADING = 0.25;
+const DATE_DIGITS = 6;
+const MARK = "regular";
+const HEAD = 0.6;
 const layouts = new WeakMap();
 
 function empty(extra = {}) {
@@ -687,4 +692,155 @@ const matrix_grid = {
   },
 };
 
-export const STRUCTURES = { graph, queue, array, table, matrix_grid };
+// A phrase over WRAP characters breaks at the space nearest its middle, so a caption is about half
+// as wide as its text and four fit in a row across the stage.
+export function phraseLines(text) {
+  if (text.length <= WRAP) return [text];
+  const middle = (text.length - 1) / 2;
+  let best = -1;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === " " && (best < 0 || Math.abs(i - middle) < Math.abs(best - middle))) best = i;
+  }
+  return best < 0 ? [text] : [text.slice(0, best), text.slice(best + 1)];
+}
+
+function captions(object, ctx, size) {
+  const em = size / EM;
+  const events = object.settings.items.items.map(({ items: [date, what] }) => ({
+    date: date.value,
+    lines: [String(Number(date.value.toPrecision(DATE_DIGITS))), ...phraseLines(what.text)],
+  }));
+  const typeset = events.map(({ lines }) => lines.map((line) => ctx.glyphs.get({ label: line })));
+  if (typeset.flat().some((result) => Object.hasOwn(result, "error"))) return null;
+  return events.map(({ date }, i) => {
+    const results = typeset[i];
+    const tall = results.map((result) => (result.height + result.depth) * em);
+    const h = tall.reduce((sum, each) => sum + each, 0) + LEADING * size * (tall.length - 1);
+    return { date, results, tall, w: Math.max(...results.map((result) => result.width * em)), h };
+  });
+}
+
+// Captions in one row keep their order: each sits centred over its mark when it can, a forward
+// pass pushes it right of the one before and a backward pass pulls it left of the one after.
+function spread(row, low, high, apart) {
+  const lefts = [];
+  row.forEach(({ at, w }, k) => {
+    const floor = k === 0 ? low : lefts[k - 1] + row[k - 1].w + apart;
+    lefts.push(Math.max(at - w / 2, floor));
+  });
+  for (let k = row.length - 1; k >= 0; k -= 1) {
+    const ceiling = k === row.length - 1 ? high : lefts[k + 1] - apart;
+    lefts[k] = Math.min(lefts[k], ceiling - row[k].w);
+  }
+  return lefts;
+}
+
+function rowFit(row, width, apart) {
+  return (width - apart * (row.length - 1)) / row.reduce((sum, { w }) => sum + w, 0);
+}
+
+// The line sits at the middle of the box with the even events captioned above it and the odd ones
+// below, a stem from each mark to its caption. Marks stand as far apart as their dates, so stems
+// lean wherever spread() slid a caption aside; both ends of every stem run in date order, so no
+// two stems cross. A row too wide for the box writes every caption smaller until it fits.
+// dressed() scales stroke progress by the drawn dial and keeps only the first ceil(drawn * glyphs)
+// glyphs, so an event comes in whole once the line has reached its mark and dressed() would keep
+// all of its glyphs.
+const timeline = {
+  attach: null,
+  measure(object, ctx) {
+    const { theme } = ctx;
+    const laid = captions(object, ctx, theme.text.small);
+    const deepest = laid === null ? 0 : Math.max(...laid.map(({ h }) => h));
+    return { w: 0, h: 0, texts: [theme.text.small], tall: 2 * (theme.spacing[3] + deepest) };
+  },
+  draw(object, ctx) {
+    const { box, theme } = ctx;
+    const name = object.name;
+    const apart = theme.spacing[2] * ctx.zoom;
+    const natural = captions(object, ctx, theme.text.small * ctx.zoom);
+    if (natural === null) return failed(object);
+    const rows = [0, 1].map((side) => natural.filter((_, i) => i % 2 === side));
+    const fit = Math.min(1, ...rows.map((row) => rowFit(row, box.w, apart)));
+    const size = theme.text.small * ctx.zoom * fit;
+    const laid = fit === 1 ? natural : captions(object, ctx, size);
+    const em = size / EM;
+    const gap = theme.spacing[0] * ctx.zoom;
+    const head = theme.spacing[1] * ctx.zoom;
+    const deepest = Math.max(...laid.map(({ h }) => h));
+    const y = box.y + box.h / 2;
+    const reach = Math.max(2 * gap, box.h / 2 - deepest);
+    const [left, right] = [box.x, box.x + box.w];
+    const ends = [
+      Math.max(theme.spacing[3] * ctx.zoom, laid[0].w / 2),
+      Math.max(theme.spacing[3] * ctx.zoom + head, laid.at(-1).w / 2),
+    ];
+    const [first, last] = [laid[0].date, laid.at(-1).date];
+    const span = right - ends[1] - (left + ends[0]);
+    const marks = laid.map(({ date }) => left + ends[0] + (span * (date - first)) / (last - first));
+    const line = [
+      [left, y],
+      [right, y],
+      [right - head, y - HEAD * head],
+      [right, y],
+      [right - head, y + HEAD * head],
+    ];
+    const length = right - left + 2 * Math.hypot(head, HEAD * head);
+    const records = [{ id: `${name}:line`, record: stroke(line, "muted", 1, false) }];
+    const placed = new Array(laid.length);
+    for (const side of [0, 1]) {
+      const order = laid.map((_, i) => i).filter((i) => i % 2 === side);
+      const row = order.map((i) => ({ at: marks[i], w: laid[i].w }));
+      spread(row, left, right, apart).forEach((x, k) => {
+        const i = order[k];
+        const top = side === 0 ? y - reach - laid[i].h : y + reach;
+        placed[i] = { x, y: top };
+      });
+    }
+    const total = laid.reduce((sum, { results }) => sum + glyphCount(results), 0);
+    const drawn = ctx.values[`${name}.drawn`] ?? 1;
+    const texts = [];
+    let seen = 0;
+    laid.forEach(({ results, tall, w, h }, i) => {
+      seen += glyphCount(results);
+      const due = Math.max((marks[i] - left) / length, (seen - 0.5) / total);
+      const shown = drawn >= due;
+      const { x, y: top } = placed[i];
+      const above = i % 2 === 0;
+      const inset = Math.min(gap, w / 2);
+      const foot = Math.min(Math.max(marks[i], x + inset), x + w - inset);
+      const stem = [
+        [marks[i], y],
+        [foot, above ? top + h + gap : top - gap],
+      ];
+      const leaned = { ...stroke(stem, "muted", 1, false), width: "thin" };
+      const opacity = shown ? 1 : 0;
+      const progress = shown ? 1 / drawn : 0;
+      const dot = { kind: "dot", at: [marks[i], y], size: MARK, role: "accent", opacity };
+      records.push(
+        { id: `${name}:stem:${i}`, record: { ...leaned, progress } },
+        { id: `${name}:mark:${i}`, record: dot },
+      );
+      let level = top;
+      results.forEach((result, n) => {
+        const at = { x: x + (w - result.width * em) / 2, y: level, size };
+        const role = n === 0 ? "accent" : "primary";
+        glyphRecords(result, { ...at, role, opacity, reveal: 1 }).forEach(({ record }, k) => {
+          records.push({ id: `${name}:event:${i}:${n}:${k}`, record });
+        });
+        texts.push(inkBox(result, at));
+        level += tall[n] + LEADING * size;
+      });
+    });
+    const width = theme.widths.regular;
+    const ruled = { x: left, y: y - width / 2, w: right - left, h: width };
+    const positions = { marks: { [name]: { lines: [ruled], numerals: texts } } };
+    return empty({ records, positions });
+  },
+};
+
+function glyphCount(results) {
+  return results.reduce((sum, result) => sum + result.glyphs.length, 0);
+}
+
+export const STRUCTURES = { graph, queue, array, table, matrix_grid, timeline };
