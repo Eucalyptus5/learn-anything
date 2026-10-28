@@ -53,6 +53,7 @@ APPROVED: frozenset[str] = frozenset(
         "graph",
         "binary_search",
         "timeline",
+        "funnel",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -3073,6 +3074,91 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 't = timeline items [(1947, "the transistor"), (1958, "the chip")] label "{year}"\nstep 1: draw t',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
+    "funnel": Grown(
+        role="block",
+        examples=(
+            'signup = funnel items [(visitors, 1000), (signups, 400), (paying, 200)] label "signup flow"\nshare = math "\\frac{200}{1000} = 0.4 \\times 0.5 = 0.2" below signup\nstep 1: draw signup\nstep 2: highlight signup then write share',
+            'hire = funnel items [(applied, 120), (hired, 6)] label "hiring"\nstep 1: draw hire',
+            'shop = funnel items [(seen, 1000), (clicked, 640), (browsed, 410), (carted, 230), (checkout, 150), (paid, 120), (kept, 90), (renewed, 54)] label "one month of shoppers"\nstep 1: draw shop then highlight shop',
+            'board side\ntrial = funnel items [(started, 400), (active, 400), (converted, 90)] label "free trial" in side align left\nnote = prose "nobody drops out before the trial ends" in stage\nstep 1: draw trial\nstep 2: write note',
+        ),
+        broken=(
+            (
+                "signup = funnel items []\nstep 1: draw signup",
+                "a funnel has 2 to 8 stages; signup has 0",
+            ),
+            (
+                "signup = funnel items [(visitors, 1000)]\nstep 1: draw signup",
+                "a funnel has 2 to 8 stages; signup has 1",
+            ),
+            (
+                "signup = funnel items [(s1, 900), (s2, 800), (s3, 700), (s4, 600), (s5, 500), (s6, 400), (s7, 300), (s8, 200), (s9, 100)]\nstep 1: draw signup",
+                "a funnel has 2 to 8 stages; signup has 9",
+            ),
+            (
+                "signup = funnel items [1000, 200]\nstep 1: draw signup",
+                "pairs of a name and a count",
+            ),
+            (
+                "signup = funnel items [(visitors, 1000), (visitors, 200)]\nstep 1: draw signup",
+                "names two stages visitors",
+            ),
+            (
+                "signup = funnel items [(visitors, 1000), (signups, 0)]\nstep 1: draw signup",
+                "signup's stage signups counts 0; a count is above 0",
+            ),
+            (
+                "signup = funnel items [(visitors, -5), (signups, -10)]\nstep 1: draw signup",
+                "signup's stage visitors counts -5; a count is above 0",
+            ),
+            (
+                "signup = funnel items [(visitors, 200), (signups, 1000)]\nstep 1: draw signup",
+                "more than visitors at 200 before it; a funnel only narrows",
+            ),
+            (
+                'signup = funnel label "signup flow"\nstep 1: draw signup',
+                "funnel needs the setting items",
+            ),
+            (
+                "ax = axes x 0..3 y 0..2\nsignup = funnel items [(visitors, 1000), (signups, 200)] on ax\nstep 1: draw ax; draw signup",
+                "on is not a setting of funnel",
+            ),
+            (
+                "ax = axes x 0..3 y 0..2\nsignup = funnel items [(visitors, 1000), (signups, 200)] of ax\nstep 1: draw ax; draw signup",
+                "of is not a setting of funnel",
+            ),
+            (
+                'signup = funnel items [(visitors, 1000), (signups, 200)]\nbest = callout "5 percent" on signup at signups\nstep 1: draw signup; draw best',
+                "on takes a bars or pipeline or graph or containers or number_line or math or point or table or array or queue or pictogram; signup is of kind funnel",
+            ),
+            (
+                "signup = funnel items [(visitors, 1000), (signups, 200)]\nstep 1: pop signup",
+                "pop applies to point",
+            ),
+            (
+                "signup = funnel items [(visitors, 1000), (signups, 200)]\nstep 1: draw signup then visit signup, signups",
+                "visit applies to graph, pipeline; signup is of kind funnel",
+            ),
+            (
+                "signup = funnel items [(visitors, 1000), (signups, 200)]\nstep 1: write signup",
+                "write applies to math, label, prose; signup is of kind funnel",
+            ),
+            (
+                'signup = funnel items [(visitors, 1000), (signups, 200)] below w\nw = math "w = 0.2"\nstep 1: draw signup',
+                "w is not declared; declare it before this line",
+            ),
+            (
+                "signup = funnel items [(visitors, 1000), (signups, 200)]\nstep 1: draw chart",
+                "chart is not declared; declare it before the steps",
+            ),
+            (
+                'signup = funnel items [(visitors, 1000), (signups, 200)] label "rate {r}"\nstep 1: draw signup',
                 "in braces write a free dial's name",
             ),
         ),

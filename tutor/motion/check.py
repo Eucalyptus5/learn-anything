@@ -132,6 +132,7 @@ _CELL_CHARS = 12
 _STAGES = (2, 6)
 _EVENTS = (2, 8)
 _EVENT_CHARS = 28
+_FUNNEL = (2, 8)
 _LEVELS = (1, 6)
 _STACK = 6
 _GROUPS = 4
@@ -787,6 +788,40 @@ def _bars(
         for word, h in heights.items()
         if not span.low <= h <= span.high
     ]
+
+
+def _funnel(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    items = checked["items"].items
+    low, high = _FUNNEL
+    if not low <= len(items) <= high:
+        message = f"a funnel has {low} to {high} stages; {name} has {len(items)}"
+        return [_problem("funnel_items", *place, message, example)]
+    counts: dict[str, float] = {}
+    for item in items:
+        pair = item.items if isinstance(item, Seq) and item.kind == "tuple" else []
+        word = _word(pair[0]) if len(pair) == 2 else None
+        if word is None or not isinstance(pair[1], Number):
+            message = f"{name}'s items are pairs of a name and a count, such as (visitors, 1000)"
+            return [_problem("funnel_items", *place, message, example)]
+        if word in counts:
+            message = f"{name} names two stages {word}; name each once"
+            return [_problem("funnel_items", *place, message, example)]
+        count = pair[1].value
+        if count <= 0:
+            message = f"{name}'s stage {word} counts {count:g}; a count is above 0"
+            return [_problem("funnel_items", *place, message, example)]
+        before = next(reversed(counts.items()), None)
+        if before is not None and count > before[1]:
+            message = (
+                f"{name}'s stage {word} counts {count:g}, more than {before[0]} at {before[1]:g} "
+                "before it; a funnel only narrows"
+            )
+            return [_problem("funnel_items", *place, message, example)]
+        counts[word] = count
+    return []
 
 
 def _histogram(
@@ -1566,6 +1601,8 @@ def _placement(
         return _bars(declaration, checked, card.example)
     if declaration.kind == "histogram":
         return _histogram(declaration, checked, card.example)
+    if declaration.kind == "funnel":
+        return _funnel(declaration, checked, card.example)
     if declaration.kind == "gauge":
         return _gauge(declaration, checked, known, card.example)
     if declaration.kind == "scatter":

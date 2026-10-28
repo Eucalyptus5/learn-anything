@@ -1,0 +1,331 @@
+{
+ "expected": {
+  "parts": [
+   "signup.visitors",
+   "signup.signups",
+   "signup.paying"
+  ],
+  "widths": [
+   1,
+   0.4,
+   0.2
+  ]
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "signup.drawn",
+    "owner": "signup",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "signup.opacity",
+    "owner": "signup",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "signup.highlight",
+    "owner": "signup",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "share.drawn",
+    "owner": "share",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "share.opacity",
+    "owner": "share",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "share.highlight",
+    "owner": "share",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "funnel",
+    "line": 1,
+    "major": true,
+    "name": "signup",
+    "pattern": null,
+    "props": [
+     "signup.drawn",
+     "signup.opacity",
+     "signup.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "items": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "visitors"
+         },
+         {
+          "kind": "number",
+          "value": 1000.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "signups"
+         },
+         {
+          "kind": "number",
+          "value": 400.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "paying"
+         },
+         {
+          "kind": "number",
+          "value": 200.0
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 79,
+      "kind": "text",
+      "line": 1,
+      "text": "signup flow"
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 2,
+    "major": true,
+    "name": "share",
+    "pattern": null,
+    "props": [
+     "share.drawn",
+     "share.opacity",
+     "share.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "signup"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "den": {
+          "items": [
+           {
+            "kind": "atom",
+            "role": "number",
+            "text": "1000"
+           }
+          ],
+          "kind": "row"
+         },
+         "kind": "frac",
+         "num": {
+          "items": [
+           {
+            "kind": "atom",
+            "role": "number",
+            "text": "200"
+           }
+          ],
+          "kind": "row"
+         }
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "0.4"
+        },
+        {
+         "kind": "symbol",
+         "name": "times"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "0.5"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "0.2"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "share.drawn": 0.0,
+    "share.highlight": 0.0,
+    "share.opacity": 1.0,
+    "signup.drawn": 0.0,
+    "signup.highlight": 0.0,
+    "signup.opacity": 1.0
+   },
+   {
+    "share.drawn": 0.0,
+    "share.highlight": 0.0,
+    "share.opacity": 1.0,
+    "signup.drawn": 1.0,
+    "signup.highlight": 0.0,
+    "signup.opacity": 1.0
+   },
+   {
+    "share.drawn": 1.0,
+    "share.highlight": 0.0,
+    "share.opacity": 1.0,
+    "signup.drawn": 1.0,
+    "signup.highlight": 1.0,
+    "signup.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "signup.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "signup"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "signup.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "signup"
+       ],
+       "verb": "highlight"
+      }
+     ],
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "share.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "share"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

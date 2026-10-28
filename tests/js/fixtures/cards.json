@@ -42,6 +42,9 @@
   "flow": {
    "attach": null
   },
+  "funnel": {
+   "attach": null
+  },
   "gauge": {
    "attach": null
   },
@@ -149,7 +152,8 @@
     "box",
     "gauge",
     "vector_field",
-    "timeline"
+    "timeline",
+    "funnel"
    ],
    "extra": "none"
   },
@@ -202,7 +206,8 @@
     "body",
     "gauge",
     "vector_field",
-    "timeline"
+    "timeline",
+    "funnel"
    ],
    "extra": "none"
   },

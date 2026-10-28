@@ -482,6 +482,107 @@ const pictogram = {
   },
 };
 
+// Each band's top edge is as wide as its share of the first count and its lower edge meets the
+// band below, so the bands taper into one funnel; the last band keeps its width as a spout. The
+// silhouette is two strokes from the middle of the rim down to the middle of the spout's foot, and
+// each inner divider two strokes spreading out from the axis. A stage's name and count sit centred
+// inside its band when the band is wide enough across the rows the words fill; a band too narrow
+// has them just past its slanted right edge, and the funnel narrows until those stay in the box.
+// The box's foot is left empty so the caption below stays clear of the spout.
+const funnel = {
+  attach: null,
+  measure: (object, ctx) => ({ w: 0, h: 0, texts: [ctx.theme.text.small], aspect: ASPECT }),
+  draw(object, ctx) {
+    const { box, theme } = ctx;
+    const name = object.name;
+    const stages = object.settings.items.items.map(({ items: [stage, count] }) => ({
+      stage: stage.name,
+      count: count.value,
+    }));
+    const texts = stages.map(({ stage, count }) =>
+      ctx.glyphs.get({ label: `${stage} ${countText(count)}` }),
+    );
+    if (texts.some((result) => Object.hasOwn(result, "error"))) return failed(object);
+    const size = theme.text.small * ctx.zoom;
+    const em = size / EM;
+    const space = theme.spacing[1] * ctx.zoom;
+    const band = (box.h - theme.spacing[2] * ctx.zoom) / stages.length;
+    if (band <= 0) return failed(object);
+    const first = stages[0].count;
+    const shares = stages.map(({ count }) => count / first);
+    const reach = stages.map((_, i) => [shares[i], shares[Math.min(i + 1, stages.length - 1)]]);
+    const lettered = texts.map((result, i) => {
+      const w = result.width * em;
+      const h = (result.height + result.depth) * em;
+      const [upper, lower] = reach[i];
+      const at = (along) => upper + (lower - upper) * Math.min(1, Math.max(0, along));
+      return { result, w, h, top: at((band - h) / 2 / band), narrow: at((band + h) / 2 / band) };
+    });
+    let wide = box.w;
+    let beside = [];
+    for (let round = 0; round <= stages.length; round += 1) {
+      const outside = lettered.filter(({ w, narrow }) => wide * narrow < w + 2 * space);
+      if (outside.length === beside.length) break;
+      beside = outside;
+      wide = Math.min(box.w, ...beside.map(({ w, top }) => (2 * (box.w - space - w)) / (1 + top)));
+    }
+    if (wide <= 0) return failed(object);
+    const axis = box.x + wide / 2;
+    const tops = stages.map((_, i) => box.y + i * band);
+    const foot = box.y + stages.length * band;
+    const fills = [];
+    const dividers = [];
+    const glyphs = [];
+    const inked = [];
+    const parts = [];
+    stages.forEach(({ stage }, i) => {
+      const [upper, lower] = reach[i].map((share) => (wide * share) / 2);
+      const top = tops[i];
+      const bottom = top + band;
+      const corners = [
+        [axis - upper, top],
+        [axis + upper, top],
+        [axis + lower, bottom],
+        [axis - lower, bottom],
+      ];
+      fills.push({ id: `${name}:fill:${i}`, record: fill(corners, "accent", FILL) });
+      if (i > 0) {
+        [-1, 1].forEach((side, n) => {
+          const points = [
+            [axis, top],
+            [axis + side * upper, top],
+          ];
+          const record = stroke(points, "thin", "primary");
+          dividers.push({ id: `${name}:divide:${i}:${n}`, record });
+        });
+      }
+      const label = lettered[i];
+      const { result, w, h } = label;
+      const x = beside.includes(label) ? axis + (wide * label.top) / 2 + space : axis - w / 2;
+      const y = (top + bottom) / 2 - h / 2;
+      glyphs.push(...lettering(result, `${name}:stage:${i}`, x, y, size, "primary"));
+      inked.push(inkBox(result, { x, y, size }));
+      const extent = { x: axis - upper, y: top, w: 2 * upper, h: band };
+      parts.push({ name: `${name}.${stage}`, kind: "stage", box: extent });
+    });
+    const outlines = [-1, 1].map((side, n) => {
+      const edge = stages.flatMap((_, i) => [
+        [axis + (side * wide * reach[i][0]) / 2, tops[i]],
+        ...(i + 1 < stages.length ? [] : [[axis + (side * wide * reach[i][1]) / 2, foot]]),
+      ]);
+      const points = [[axis, box.y], ...edge, [axis, foot]];
+      return { id: `${name}:outline:${n}`, record: stroke(points, "regular", "primary") };
+    });
+    return {
+      records: [...fills, ...dividers, ...outlines, ...glyphs],
+      positions: { marks: textMarks(name, inked) },
+      labels: [],
+      dials: {},
+      parts,
+    };
+  },
+};
+
 function aim([x, y], r, turn) {
   return [x + r * Math.sin(turn), y - r * Math.cos(turn)];
 }
@@ -567,4 +668,4 @@ const gauge = {
   },
 };
 
-export const DATA = { bars, gauge, histogram, pictogram, scatter };
+export const DATA = { bars, funnel, gauge, histogram, pictogram, scatter };

@@ -251,6 +251,7 @@ step 3: write m then pulse m
     "graph": 'g = graph nodes [north, east, south, west] edges [(north, east), (north, south), (north, west), (east, south), (east, west), (south, west)] label "direct roads"\nstep 1: draw g\nstep 2: visit g, north',
     "binary_search": 'board side\nxs = array items [3, 8, 15, 21, 30, 42, 57, 66] in stage\ngoal = math "\\text{target} = 57" in side\nuse pattern binary_search as s with cells xs, half ["4", "5", "6", "7"], quarter ["6", "7"], found ["6"]\nstep 1: draw xs; write goal then arrive s\nstep 2: halve s\nstep 3: narrow s\nstep 4: land s then pulse s_hit\n',
     "timeline": 'history = timeline items [(1947, "the transistor"), (1948, "first stored program runs"), (1958, "the integrated circuit"), (1971, "the microprocessor")] label "computing hardware"\nstep 1: draw history over clause\nstep 2: highlight history',
+    "funnel": 'signup = funnel items [(visitors, 1000), (signups, 400), (paying, 200)] label "signup flow"\nshare = math "\\frac{200}{1000} = 0.4 \\times 0.5 = 0.2" below signup\nstep 1: draw signup\nstep 2: highlight signup then write share',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -411,6 +412,10 @@ EXPECTED: dict[str, dict[str, object]] = {
     "timeline": {
         "dates": {"history": [1947, 1948, 1958, 1971]},
         "labels": {"history": "computing hardware"},
+    },
+    "funnel": {
+        "parts": ["signup.visitors", "signup.signups", "signup.paying"],
+        "widths": [1, 0.4, 0.2],
     },
 }
 

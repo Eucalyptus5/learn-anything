@@ -2586,6 +2586,24 @@ def test_a_vector_field_on_reversed_axes_fits_no_arrow() -> None:
     ]
 
 
+def test_a_funnel_holds_two_to_eight_stages_that_only_narrow() -> None:
+    def funnel(counts: list[float]) -> str:
+        pairs = ", ".join(f"(s{n}, {count:g})" for n, count in enumerate(counts))
+        return f"f = funnel items [{pairs}]\nstep 1: draw f"
+
+    assert drafted(funnel([1000, 200])) == []
+    assert drafted(funnel([8, 7, 6, 5, 4, 3, 2, 1])) == []
+    assert drafted(funnel([40, 40, 0.5])) == []
+    for counts in ([1000], [9, 8, 7, 6, 5, 4, 3, 2, 1]):
+        message = f"a funnel has 2 to 8 stages; f has {len(counts)}"
+        assert drafted(funnel(counts)) == [("funnel_items", message)]
+    assert drafted(funnel([10, 0])) == [
+        ("funnel_items", "f's stage s1 counts 0; a count is above 0")
+    ]
+    wider = "f's stage s2 counts 150, more than s1 at 100 before it; a funnel only narrows"
+    assert drafted(funnel([200, 100, 150])) == [("funnel_items", wider)]
+
+
 def searched(slots: str, items: str = "3, 8, 15, 21, 30, 42, 57, 66") -> str:
     return (
         f"xs = array items [{items}]\nuse pattern binary_search as s with cells xs, {slots}\n"
