@@ -2859,6 +2859,36 @@ def test_every_neural_network_value_stays_under_100_over_its_dials_whole_ranges(
     assert drafted(hidden) == []
 
 
+def test_a_neural_network_value_peaking_inside_a_dials_range_is_found() -> None:
+    def network(dial: str, out: str, after: str = "") -> str:
+        hidden = "[[90, 0], [90, -5.625], [90, -11.25]]"
+        line = f"n = neural_network nodes [2, 3, 1] x [a, 1] edges [{hidden}, [{out}]]"
+        return f"a = dial {dial} range 0..1\n{line}\nstep 1: draw n{after}"
+
+    peak = "n's node values reach 101.25 at a = 0.0625; keep every value under 100 in size so it "
+    peak += "fits its node"
+    assert drafted(network("0", "[18, -36, 18]", "\nstep 2: turn a to 0.0625")) == [
+        ("outside", peak)
+    ]
+    assert drafted(network("0.0625", "[18, -36, 18]")) == [("outside", peak)]
+    far = "n's node values reach 562500 at a = 0.0625; keep every value under 100 in size so it "
+    far += "fits its node"
+    assert drafted(network("0", "[1e5, -2e5, 1e5]")) == [("outside", far)]
+    assert drafted(network("0", "[17, -34, 17]")) == []
+
+
+def test_a_neural_network_too_close_to_100_to_prove_is_refused() -> None:
+    def network(top: str) -> str:
+        dials = f"a = dial 0 range 0..{top}\nb = dial 0 range 0..{top}\n"
+        edges = "[[[2, 0], [1, 0], [0, 2], [0, 1]], [[1, -1, 1, -1]]]"
+        return f"{dials}n = neural_network nodes [2, 4, 1] x [a, b] edges {edges}\nstep 1: draw n"
+
+    assert drafted(network("49.9999999999")) == []
+    close = "n's node values may reach 100 near a = 50, b = 50; keep every value under 100 in size "
+    close += "so it fits its node"
+    assert drafted(network("49.99999999999999")) == [("outside", close)]
+
+
 @pytest.mark.parametrize("text", GROWN["neural_network"].examples)
 def test_every_grown_neural_network_example_passes_with_its_drafted_card(text: str) -> None:
     assert drafted(text) == []

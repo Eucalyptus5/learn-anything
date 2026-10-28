@@ -1,3 +1,4 @@
+import heapq
 import math
 import re
 from collections import Counter
@@ -138,6 +139,7 @@ _LAYERS = (2, 5)
 _LAYER_NODES = (1, 5)
 _NETWORK_DIALS = 3
 _NETWORK_PROBES = 9
+_NETWORK_BOXES = 2000
 _NODE_VALUE = 100
 _LEVELS = (1, 6)
 _STACK = 6
@@ -1256,19 +1258,30 @@ def _timeline(
     return []
 
 
-def _network_layers(
-    counts: list[int], x: list[float], edges: list[list[list[float]]]
-) -> list[list[float]]:
-    layers = [x]
-    for k, layer in enumerate(edges):
-        sums = [sum(w * v for w, v in zip(into, layers[k], strict=True)) for into in layer]
-        layers.append(sums if k + 2 == len(counts) else [max(each, 0.0) for each in sums])
-    return layers
+def _network_spans(
+    counts: list[int], x: list[tuple[float, float]], edges: list[list[list[tuple[float, float]]]]
+) -> list[tuple[float, float]]:
+    layer, spans = x, list(x)
+    for k, rows in enumerate(edges):
+        sums = []
+        for into in rows:
+            low = high = 0.0
+            for (wl, wh), (vl, vh) in zip(into, layer, strict=True):
+                corners = (wl * vl, wl * vh, wh * vl, wh * vh)
+                low, high = low + min(corners), high + max(corners)
+            sums.append((low, high))
+        last = k + 2 == len(counts)
+        layer = sums if last else [(max(low, 0.0), max(high, 0.0)) for low, high in sums]
+        spans += layer
+    return spans
 
 
-# Node values are probed with every dial the network reads at evenly spaced settings across its
-# whole range, since turn, walk and the learner can leave it anywhere there; a value past
-# _NODE_VALUE would not fit the node it is written in.
+# Turn, walk and the learner can leave a dial anywhere in its range, and relu lets a node value
+# peak between any fixed settings. Evenly spaced settings are tried first so a refusal names a
+# round one; then interval arithmetic bounds every node over the whole box of ranges, and the box
+# with the worst bound is halved until each bound falls under _NODE_VALUE or a setting inside one
+# is found past it. A box a value could still cross after _NETWORK_BOXES halvings is refused,
+# since it cannot be shown to fit its node.
 def _neural_network(
     declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
 ) -> list[Problem]:
@@ -1378,30 +1391,70 @@ def _neural_network(
         message = f"{name}'s count reads {word}, which runs {shown}; a count runs 0 to {last}, "
         message += f"so give {word} a range inside 0..{last}"
         return refused("outside", message)
+    names = list(read)
+    ranges = [
+        (dial.low, dial.high) if dial.low is not None else (dial.value, dial.value)
+        for dial in read.values()
+    ]
+
+    def spans(box: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        at = dict(zip(names, box, strict=True))
+
+        def span(each: float | str) -> tuple[float, float]:
+            return at[each] if isinstance(each, str) else (each, each)
+
+        edges = [[[span(w) for w in row] for row in rows] for rows in weights]
+        return _network_spans(whole, [span(each) for each in x], edges)
+
+    def where(setting: list[float], word: str = "at") -> str:
+        turned = ", ".join(
+            f"{dial} = {level:g}" for dial, level in zip(names, setting, strict=True)
+        )
+        return f" {word} {turned}" if turned else ""
+
+    def overflow(setting: list[float]) -> list[Problem]:
+        biggest = max((low for low, _ in spans([(each, each) for each in setting])), key=abs)
+        if abs(biggest) < _NODE_VALUE:
+            return []
+        message = f"{name}'s node values reach {biggest:g}{where(setting)}; keep every value "
+        message += f"under {_NODE_VALUE} in size so it fits its node"
+        return refused("outside", message)
+
+    def bound(box: list[tuple[float, float]]) -> float:
+        return max(max(-low, high) for low, high in spans(box))
+
     probes = [
-        [
-            each.low + (each.high - each.low) * n / (_NETWORK_PROBES - 1)
-            for n in range(_NETWORK_PROBES)
-        ]
-        if each.low is not None and each.high is not None
-        else [each.value]
-        for each in read.values()
+        [low + (high - low) * n / (_NETWORK_PROBES - 1) for n in range(_NETWORK_PROBES)]
+        if high > low
+        else [low]
+        for low, high in ranges
     ]
     for setting in product(*probes):
-        at = dict(zip(read, setting, strict=True))
-
-        def number(each: float | str, at: dict[str, float] = at) -> float:
-            return at[each] if isinstance(each, str) else each
-
-        sums = [[[number(w) for w in row] for row in rows] for rows in weights]
-        found = _network_layers(whole, [number(each) for each in x], sums)
-        biggest = max((each for layer in found for each in layer), key=abs)
-        if abs(biggest) >= _NODE_VALUE:
-            turned = ", ".join(f"{dial} = {level:g}" for dial, level in at.items())
-            where = f" at {turned}" if turned else ""
-            message = f"{name}'s node values reach {biggest:g}{where}; keep every value under "
+        found = overflow(list(setting))
+        if found:
+            return found
+    boxes, halved = [(-bound(ranges), 0, ranges)], 0
+    while -boxes[0][0] >= _NODE_VALUE:
+        worst, _, box = boxes[0]
+        middle = [(low + high) / 2 for low, high in box]
+        found = overflow(middle)
+        if found:
+            return found
+        if halved == _NETWORK_BOXES:
+            near = where(middle, "near")
+            message = f"{name}'s node values may reach {-worst:g}{near}; keep every value under "
             message += f"{_NODE_VALUE} in size so it fits its node"
             return refused("outside", message)
+        heapq.heappop(boxes)
+        halved += 1
+        widths = [
+            (high - low) / (top - bottom) if top > bottom else 0.0
+            for (low, high), (bottom, top) in zip(box, ranges, strict=True)
+        ]
+        split = widths.index(max(widths))
+        for half in ((box[split][0], middle[split]), (middle[split], box[split][1])):
+            part = [half if i == split else each for i, each in enumerate(box)]
+            heapq.heappush(boxes, (-bound(part), halved, part))
     return []
 
 
