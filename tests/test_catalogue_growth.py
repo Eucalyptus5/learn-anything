@@ -55,6 +55,7 @@ APPROVED: frozenset[str] = frozenset(
         "timeline",
         "funnel",
         "cycle",
+        "neural_network",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -3275,6 +3276,191 @@ GROWN: dict[str, Grown] = {
             (
                 "c = cycle nodes [seed, seedling, flower] live\nstep 1: draw c",
                 "a cycle is never live",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
+    "neural_network": Grown(
+        role="block",
+        examples=(
+            'k = dial 0 range 0..2 by 1\nw = dial 0.4 range -1..1 by 0.2\nnet = neural_network nodes [2, 3, 1] x [1, 0.5] edges [[[0.8, -0.4], [0.3, 0.9], [-0.6, 0.5]], [[1.2, w, -0.7]]] count k label "w: middle node to output"\nstep 1: draw net\nstep 2: walk k\nstep 3: turn w to -1',
+            'one = neural_network nodes [1, 1] x [2] edges [[[0.5]]] label "one weight"\nstep 1: draw one',
+            'k = dial 0 range 0..4 by 1\nwide = neural_network nodes [5, 5, 5, 5, 5] x [1, 0.5, -0.5, 0.2, 0.8] edges [[[0.4, -0.2, 0.3, -0.1, 0.2], [-0.2, 0.3, -0.1, 0.2, 0.4], [0.3, -0.1, 0.2, 0.4, -0.2], [-0.1, 0.2, 0.4, -0.2, 0.3], [0.2, 0.4, -0.2, 0.3, -0.1]], [[-0.2, 0.3, -0.1, 0.2, 0.4], [0.3, -0.1, 0.2, 0.4, -0.2], [-0.1, 0.2, 0.4, -0.2, 0.3], [0.2, 0.4, -0.2, 0.3, -0.1], [0.4, -0.2, 0.3, -0.1, 0.2]], [[0.3, -0.1, 0.2, 0.4, -0.2], [-0.1, 0.2, 0.4, -0.2, 0.3], [0.2, 0.4, -0.2, 0.3, -0.1], [0.4, -0.2, 0.3, -0.1, 0.2], [-0.2, 0.3, -0.1, 0.2, 0.4]], [[-0.1, 0.2, 0.4, -0.2, 0.3], [0.2, 0.4, -0.2, 0.3, -0.1], [0.4, -0.2, 0.3, -0.1, 0.2], [-0.2, 0.3, -0.1, 0.2, 0.4], [0.3, -0.1, 0.2, 0.4, -0.2]]] count k label "four layers of five"\nstep 1: draw wide\nstep 2: walk k',
+            'board side\nwhy = prose "each layer mixes the one before it" in side\nk = dial 0 range 0..3 by 1\ndeep = neural_network nodes [3, 4, 4, 2] x [0.5, 1, -1] edges [[[1, 0.5, 0.2], [-0.5, 1, 0.4], [0.8, -0.3, -0.6], [0.2, 0.7, 1]], [[0.6, -0.4, 0.5, 0.3], [-0.2, 0.9, 0.1, -0.5], [0.4, 0.4, -0.8, 0.6], [1, -0.6, 0.3, 0.2]], [[0.7, -0.3, 0.5, 0.4], [-0.6, 0.8, 0.2, -0.4]]] count k in stage label "two outputs"\nstep 1: write why; draw deep\nstep 2: walk k',
+            'a = dial 1 range 0..2 by 0.5\ngate = neural_network nodes [2, 1] x [a, 1] edges [[[1, -1]]] label "a is the top input"\nstep 1: draw gate\nstep 2: turn a to 2 then highlight gate',
+            'half = neural_network nodes [2, 2, 1] x [1, 1] edges [[[0.5, 0.5], [1, -1]], [[1, 1]]] count 1 label "halfway"\nstep 1: draw half',
+            'a = dial 1 range 0..2\nb = dial 0.5 range -1..1\nw = dial 1 range -2..2\ntrio = neural_network nodes [2, 2, 1] x [a, b] edges [[[w, 1], [1, -1]], [[1, 0.5]]] label "three dials"\nnote = label "turn any one" on trio\nstep 1: draw trio; write note\nstep 2: turn w to -2 over clause',
+            'x0 = neural_network nodes [2, 1] x [1, 1] edges [[[1, 1]]] label "and"\nx1 = neural_network nodes [2, 1] x [1, 0] edges [[[1, 1]]] label "or" beside x0\nstep 1: draw x0\nstep 2: draw x1 then highlight x1',
+        ),
+        broken=(
+            (
+                "n = neural_network nodes [3] x [1, 0.5, 2] edges []\nstep 1: draw n",
+                "n has 1 layer; a network has 2 to 5",
+            ),
+            (
+                "n = neural_network nodes [1, 1, 1, 1, 1, 1] x [1] edges [[[1]], [[1]], [[1]], [[1]], [[1]]]\nstep 1: draw n",
+                "n has 6 layers; a network has 2 to 5",
+            ),
+            (
+                "n = neural_network nodes [2, 0] x [1, 0.5] edges [[]]\nstep 1: draw n",
+                "layer 2 of n holds 0 nodes; a layer holds 1 to 5",
+            ),
+            (
+                "n = neural_network nodes [2, 6] x [1, 0.5] edges [[[1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1]]]\nstep 1: draw n",
+                "layer 2 of n holds 6 nodes; a layer holds 1 to 5",
+            ),
+            (
+                "n = neural_network nodes [6, 1] x [1, 1, 1, 1, 1, 1] edges [[[1, 1, 1, 1, 1, 1]]]\nstep 1: draw n",
+                "layer 1 of n holds 6 nodes; a layer holds 1 to 5",
+            ),
+            (
+                "n = neural_network nodes [2, 1.5] x [1, 0.5] edges [[[0.8, -0.4]]]\nstep 1: draw n",
+                "n's nodes lists each layer's node count, input first, such as [2, 3, 1]",
+            ),
+            (
+                "n = neural_network nodes [a, b] x [1, 0.5] edges [[[0.8, -0.4]]]\nstep 1: draw n",
+                "n's nodes lists each layer's node count, input first",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [1, 0.5, 2] edges [[[0.8, -0.4]]]\nstep 1: draw n",
+                "n's x holds 3 values; its input layer has 2 nodes",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [1] edges [[[0.8, -0.4]]]\nstep 1: draw n",
+                "n's x holds 1 values; its input layer has 2 nodes",
+            ),
+            (
+                'n = neural_network nodes [2, 1] x [1, "half"] edges [[[0.8, -0.4]]]\nstep 1: draw n',
+                "n's weights and inputs are numbers or number dials, such as 0.5 or w",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [1, q] edges [[[0.8, -0.4]]]\nstep 1: draw n",
+                "q is not declared; declare it before this line",
+            ),
+            (
+                'p = prose "inputs"\nn = neural_network nodes [2, 1] x [1, p] edges [[[0.8, -0.4]]]\nstep 1: write p; draw n',
+                "p is of kind prose; a weight or an input is a number or a number dial",
+            ),
+            (
+                "order = dial [a, b]\nn = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, order]]]\nstep 1: draw n",
+                "order is of kind dial; a weight or an input is a number or a number dial",
+            ),
+            (
+                "n = neural_network nodes [2, 2, 1] x [1, 0.5] edges [[[0.8, -0.4], [0.3, 0.9]]]\nstep 1: draw n",
+                "n's edges hold 1 list; it needs one for each of its 2 layers after the input",
+            ),
+            (
+                "n = neural_network nodes [2, 3, 1] x [1, 0.5] edges [[[0.8, -0.4], [0.3, 0.9]], [[1, 1, 1]]]\nstep 1: draw n",
+                "n's edges into layer 2 hold 2 lists; give one list of weights for each of its 3 nodes",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4, 0.2]]]\nstep 1: draw n",
+                "node 1 of layer 2 in n takes 2 weights, one from each node of layer 1; it has 3",
+            ),
+            (
+                'n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, "big"]]]\nstep 1: draw n',
+                "n's weights and inputs are numbers or number dials",
+            ),
+            (
+                "a = dial 1 range 0..1\nb = dial 1 range 0..1\nc = dial 1 range 0..1\nd = dial 1 range 0..1\nn = neural_network nodes [2, 2, 1] x [a, b] edges [[[c, 1], [1, d]], [[1, 1]]]\nstep 1: draw n",
+                "n reads 4 dials; a network reads at most 3",
+            ),
+            (
+                "n = neural_network nodes [2, 2, 1] x [1, 0.5] edges [[[0.8, -0.4], [0.3, 0.9]], [[1, 1]]] count 3\nstep 1: draw n",
+                "n's count is 3; it is a whole number from 0 to 2",
+            ),
+            (
+                "n = neural_network nodes [2, 2, 1] x [1, 0.5] edges [[[0.8, -0.4], [0.3, 0.9]], [[1, 1]]] count -1\nstep 1: draw n",
+                "n's count is -1; it is a whole number from 0 to 2",
+            ),
+            (
+                "n = neural_network nodes [2, 2, 1] x [1, 0.5] edges [[[0.8, -0.4], [0.3, 0.9]], [[1, 1]]] count 1.5\nstep 1: draw n",
+                "n's count is 1.5; it is a whole number from 0 to 2",
+            ),
+            (
+                "k = dial 0 range 0..3 by 1\nn = neural_network nodes [2, 2, 1] x [1, 0.5] edges [[[0.8, -0.4], [0.3, 0.9]], [[1, 1]]] count k\nstep 1: draw n\nstep 2: walk k",
+                "n's count reads k, which runs 0..3; a count runs 0 to 2",
+            ),
+            (
+                "k = dial [a, b]\nn = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]] count k\nstep 1: draw n",
+                "count takes a number or a number dial; k is of kind dial",
+            ),
+            (
+                "w = dial 1 range 0..20\nn = neural_network nodes [2, 2, 1] x [10, 5] edges [[[w, 1], [1, 1]], [[1, 1]]]\nstep 1: draw n",
+                "n's node values reach 120 at w = 10; keep every value under 100 in size",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [60, 50] edges [[[1, 1]]]\nstep 1: draw n",
+                "n's node values reach 110; keep every value under 100 in size",
+            ),
+            (
+                "n = neural_network x [1, 0.5] edges [[[0.8, -0.4]]]\nstep 1: draw n",
+                "neural_network needs the setting nodes",
+            ),
+            (
+                "n = neural_network nodes [2, 1] edges [[[0.8, -0.4]]]\nstep 1: draw n",
+                "neural_network needs the setting x",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [1, 0.5]\nstep 1: draw n",
+                "neural_network needs the setting edges",
+            ),
+            (
+                "n = neural_network nodes 2..1 x [1, 0.5] edges [[[0.8, -0.4]]]\nstep 1: draw n",
+                "nodes takes a list",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]] range 0..1\nstep 1: draw n",
+                "range is not a setting of neural_network",
+            ),
+            (
+                "g = graph nodes [a, b] edges [(a, b)]\nn = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]] on g\nstep 1: draw g\nstep 2: draw n",
+                "on is not a setting of neural_network",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]]\nstep 1: draw net",
+                "net is not declared; declare it before the steps",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]] below face\nstep 1: draw n",
+                "face is not declared; declare it before this line",
+            ),
+            (
+                "step 1: draw n\nn = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]]",
+                "declarations and uses come before the first step",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]]\nstep 1: draw n then write n",
+                "write applies to math, label, prose; n is of kind neural_network",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]]\nstep 1: draw n; pulse n",
+                "pulse applies to point, label, math, prose, callout",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]]\nstep 1: draw n then turn n to 1",
+                "turn applies to dial; n is of kind neural_network",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]]\nstep 1: draw n then walk n",
+                "walk applies to dial; n is of kind neural_network",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]]\nstep 1: draw n then visit n, a",
+                "visit applies to graph, pipeline; n is of kind neural_network",
+            ),
+            (
+                "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]]\np = point on n at 1\nstep 1: draw n; pop p",
+                "n is of kind neural_network",
+            ),
+            (
+                'n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]] label "{w}"\nstep 1: draw n',
+                "in braces write a free dial's name",
+            ),
+            (
+                'n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]] label "see forward_pass()"\nstep 1: draw n',
+                "reads like a source name or path",
             ),
         ),
         extends=None,

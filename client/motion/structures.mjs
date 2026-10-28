@@ -838,4 +838,177 @@ const timeline = {
   },
 };
 
-export const STRUCTURES = { graph, queue, array, table, matrix_grid, timeline };
+function reading(item, values) {
+  return item.kind === "ref" ? values[item.name] : item.value;
+}
+
+// The widest a value is ever written: the checker keeps every value under 100 in size, and
+// shownValue() writes two decimals below 10 and one from there.
+const WIDEST = ["-8.88", "-88.8"];
+
+export function shownValue(value) {
+  const places = Math.abs(value) < 10 ? 2 : Math.abs(value) < 100 ? 1 : 0;
+  const fixed = value.toFixed(places);
+  const text = places === 0 ? fixed : fixed.replace(/\.?0+$/, "");
+  return text === "-0" ? "0" : text;
+}
+
+// Hidden layers pass their weighted sums through relu; the output layer shows its plain sum, so a
+// negative answer can still be read off the last node.
+export function forwardPass(object, values) {
+  const { nodes, x, edges } = object.settings;
+  const layers = [x.items.map((item) => reading(item, values))];
+  const last = nodes.items.length - 1;
+  edges.items.forEach((layer, k) => {
+    const before = layers[k];
+    const sums = layer.items.map((into) =>
+      into.items.reduce((sum, weight, i) => sum + reading(weight, values) * before[i], 0),
+    );
+    layers.push(k + 1 === last ? sums : sums.map((sum) => Math.max(sum, 0)));
+  });
+  return layers;
+}
+
+function laidNetwork(object, ctx) {
+  const { theme } = ctx;
+  const size = theme.text.body * ctx.zoom;
+  const results = WIDEST.map((label) => ctx.glyphs.get({ label }));
+  if (results.some((result) => Object.hasOwn(result, "error"))) return null;
+  const widest = Math.max(...results.map((result) => result.width)) * (size / EM);
+  const tallest = Math.max(...results.map((result) => result.height + result.depth));
+  const d = Math.max(widest + 2 * theme.spacing[1] * ctx.zoom, (tallest * size) / EM);
+  const counts = object.settings.nodes.items.map((item) => item.value);
+  const across = 2.5 * d;
+  const down = theme.spacing[2] * ctx.zoom;
+  const most = Math.max(...counts);
+  // The heaviest width leaves room for half of a highlight's heavier stroke round each ring.
+  const pad = Math.max(...Object.values(theme.widths)) / 2;
+  return {
+    pad,
+    d,
+    size,
+    counts,
+    across,
+    down,
+    w: counts.length * d + (counts.length - 1) * across,
+    h: most * d + (most - 1) * down,
+  };
+}
+
+function edgeWidth(weight, largest) {
+  const share = largest === 0 ? 0 : Math.abs(weight) / largest;
+  return share < 1 / 3 ? "thin" : share < 2 / 3 ? "regular" : "bold";
+}
+
+function edgeRole(weight) {
+  return weight > 0 ? "accent" : weight < 0 ? "warning" : "muted";
+}
+
+// The widest edge is the largest weight the network can ever hold, a dial's whole range included,
+// so turning one weight thickens its edge against the same scale the fixed ones are drawn on.
+function largestWeight(object, ctx) {
+  const sizes = object.settings.edges.items.flatMap((layer) =>
+    layer.items.flatMap((into) =>
+      into.items.map((weight) => {
+        if (weight.kind !== "ref") return Math.abs(weight.value);
+        const { low, high } = ctx.dials[weight.name];
+        return Math.max(Math.abs(low), Math.abs(high));
+      }),
+    ),
+  );
+  return Math.max(...sizes);
+}
+
+// count is how many layers past the input have their values; between two whole counts a signal
+// rides each edge into the next layer, as far along it as the count has come.
+const neural_network = {
+  attach: null,
+  measure(object, ctx) {
+    const laid = laidNetwork(object, { ...ctx, zoom: 1 });
+    const texts = [ctx.theme.text.body];
+    if (laid === null) return { w: 0, h: 0, texts };
+    return { w: laid.w + 2 * laid.pad, h: laid.h + 2 * laid.pad, texts };
+  },
+  draw(object, ctx) {
+    const natural = laidNetwork(object, { ...ctx, zoom: 1 });
+    if (natural === null) return failed(object);
+    const { box, theme } = ctx;
+    const name = object.name;
+    const pad = natural.pad;
+    const scale = Math.min((box.w - 2 * pad) / natural.w, (box.h - 2 * pad) / natural.h);
+    const laid = laidNetwork(object, { ...ctx, zoom: scale });
+    const left = box.x + (box.w - laid.w) / 2;
+    const top = box.y + (box.h - laid.h) / 2;
+    const r = laid.d / 2;
+    const centres = laid.counts.map((count, l) => {
+      const column = left + r + l * (laid.d + laid.across);
+      const tall = count * laid.d + (count - 1) * laid.down;
+      const first = top + (laid.h - tall) / 2 + r;
+      return Array.from({ length: count }, (_, j) => [column, first + j * (laid.d + laid.down)]);
+    });
+    const layers = forwardPass(object, ctx.values);
+    if (!layers.flat().every(Number.isFinite)) return failed(object);
+    const { count } = object.settings;
+    const reached = count === undefined ? laid.counts.length - 1 : reading(count, ctx.values);
+    const largest = largestWeight(object, ctx);
+    const records = [];
+    const signals = [];
+    object.settings.edges.items.forEach((layer, k) => {
+      const riding = reached - k;
+      layer.items.forEach((into, j) => {
+        into.items.forEach((item, i) => {
+          const weight = reading(item, ctx.values);
+          const [from, to] = [centres[k][i], centres[k + 1][j]];
+          const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+          const [ux, uy] = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+          const start = [from[0] + ux * r, from[1] + uy * r];
+          const end = [to[0] - ux * r, to[1] - uy * r];
+          const edge = {
+            ...stroke([start, end], edgeRole(weight), 1, false),
+            width: edgeWidth(weight, largest),
+          };
+          records.push({ id: `${name}:edge:${k}:${j}:${i}`, record: edge });
+          if (riding <= 0 || riding >= 1) return;
+          const at = [mix(start[0], end[0], riding), mix(start[1], end[1], riding)];
+          const dot = { kind: "dot", at, size: "regular", role: "highlight", opacity: 1 };
+          signals.push({ id: `${name}:signal:${k}:${j}:${i}`, record: dot });
+        });
+      });
+    });
+    const glyphs = [];
+    const texts = [];
+    const parts = [];
+    centres.forEach((column, l) => {
+      column.forEach((centre, j) => {
+        const disc = ring(centre, r);
+        records.push(
+          {
+            id: `${name}:fill:${l}:${j}`,
+            record: { kind: "fill", points: disc, role: "muted", opacity: RESTING },
+          },
+          { id: `${name}:node:${l}:${j}`, record: stroke(disc, "primary", 1, true) },
+        );
+        parts.push({
+          name: `${name}.${l}.${j}`,
+          kind: "node",
+          box: { x: centre[0] - r, y: centre[1] - r, w: 2 * r, h: 2 * r },
+        });
+        if (l > reached) return;
+        const result = ctx.glyphs.get({ label: shownValue(layers[l][j]) });
+        if (Object.hasOwn(result, "error")) return;
+        const placed = {
+          x: centre[0] - (result.width * laid.size) / EM / 2,
+          y: centre[1] - ((result.height + result.depth) * laid.size) / EM / 2,
+          size: laid.size,
+          opacity: 1,
+        };
+        glyphs.push(...lettering(result, `${name}:value:${l}:${j}`, 0, placed));
+        texts.push(inkBox(result, placed));
+      });
+    });
+    const positions = { marks: textMarks(name, texts) };
+    return empty({ records: [...records, ...glyphs, ...signals], positions, parts });
+  },
+};
+
+export const STRUCTURES = { graph, queue, array, table, matrix_grid, timeline, neural_network };

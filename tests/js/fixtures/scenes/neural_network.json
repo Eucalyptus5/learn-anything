@@ -1,0 +1,344 @@
+{
+ "expected": {
+  "labels": {
+   "net": "w: middle node to output"
+  },
+  "values": {
+   "net": [
+    [
+     [
+      "1",
+      "0.5"
+     ],
+     [],
+     []
+    ],
+    [
+     [
+      "1",
+      "0.5"
+     ],
+     [
+      "0.6",
+      "0.75",
+      "0"
+     ],
+     [
+      "1.02"
+     ]
+    ],
+    [
+     [
+      "1",
+      "0.5"
+     ],
+     [
+      "0.6",
+      "0.75",
+      "0"
+     ],
+     [
+      "-0.03"
+     ]
+    ]
+   ]
+  }
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": 1.0,
+    "high": 2.0,
+    "live": false,
+    "low": 0.0,
+    "name": "k",
+    "owner": null,
+    "value": 0.0
+   },
+   {
+    "by": 0.2,
+    "high": 1.0,
+    "live": false,
+    "low": -1.0,
+    "name": "w",
+    "owner": null,
+    "value": 0.4
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "net.drawn",
+    "owner": "net",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "net.opacity",
+    "owner": "net",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "net.highlight",
+    "owner": "net",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "neural_network",
+    "line": 3,
+    "major": true,
+    "name": "net",
+    "pattern": null,
+    "props": [
+     "net.drawn",
+     "net.opacity",
+     "net.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "count": {
+      "index": null,
+      "kind": "ref",
+      "name": "k"
+     },
+     "edges": {
+      "items": [
+       {
+        "items": [
+         {
+          "items": [
+           {
+            "kind": "number",
+            "value": 0.8
+           },
+           {
+            "kind": "number",
+            "value": -0.4
+           }
+          ],
+          "kind": "list"
+         },
+         {
+          "items": [
+           {
+            "kind": "number",
+            "value": 0.3
+           },
+           {
+            "kind": "number",
+            "value": 0.9
+           }
+          ],
+          "kind": "list"
+         },
+         {
+          "items": [
+           {
+            "kind": "number",
+            "value": -0.6
+           },
+           {
+            "kind": "number",
+            "value": 0.5
+           }
+          ],
+          "kind": "list"
+         }
+        ],
+        "kind": "list"
+       },
+       {
+        "items": [
+         {
+          "items": [
+           {
+            "kind": "number",
+            "value": 1.2
+           },
+           {
+            "index": null,
+            "kind": "ref",
+            "name": "w"
+           },
+           {
+            "kind": "number",
+            "value": -0.7
+           }
+          ],
+          "kind": "list"
+         }
+        ],
+        "kind": "list"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 128,
+      "kind": "text",
+      "line": 3,
+      "text": "w: middle node to output"
+     },
+     "nodes": {
+      "items": [
+       {
+        "kind": "number",
+        "value": 2.0
+       },
+       {
+        "kind": "number",
+        "value": 3.0
+       },
+       {
+        "kind": "number",
+        "value": 1.0
+       }
+      ],
+      "kind": "list"
+     },
+     "x": {
+      "items": [
+       {
+        "kind": "number",
+        "value": 1.0
+       },
+       {
+        "kind": "number",
+        "value": 0.5
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "k": 0.0,
+    "net.drawn": 0.0,
+    "net.highlight": 0.0,
+    "net.opacity": 1.0,
+    "w": 0.4
+   },
+   {
+    "k": 0.0,
+    "net.drawn": 1.0,
+    "net.highlight": 0.0,
+    "net.opacity": 1.0,
+    "w": 0.4
+   },
+   {
+    "k": 2.0,
+    "net.drawn": 1.0,
+    "net.highlight": 0.0,
+    "net.opacity": 1.0,
+    "w": 0.4
+   },
+   {
+    "k": 2.0,
+    "net.drawn": 1.0,
+    "net.highlight": 0.0,
+    "net.opacity": 1.0,
+    "w": -1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "net.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "net"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 1.8,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "k",
+         "to": 2.0
+        }
+       ],
+       "steps": 2,
+       "targets": [
+        "k"
+       ],
+       "verb": "walk"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "w",
+         "to": -1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "w"
+       ],
+       "verb": "turn"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

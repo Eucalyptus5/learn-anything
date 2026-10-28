@@ -69,6 +69,9 @@
   "matrix_grid": {
    "attach": null
   },
+  "neural_network": {
+   "attach": null
+  },
   "number_line": {
    "attach": null
   },
@@ -157,7 +160,8 @@
     "vector_field",
     "timeline",
     "funnel",
-    "cycle"
+    "cycle",
+    "neural_network"
    ],
    "extra": "none"
   },
@@ -212,7 +216,8 @@
     "vector_field",
     "timeline",
     "funnel",
-    "cycle"
+    "cycle",
+    "neural_network"
    ],
    "extra": "none"
   },

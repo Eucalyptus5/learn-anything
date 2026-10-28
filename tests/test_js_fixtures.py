@@ -253,6 +253,7 @@ step 3: write m then pulse m
     "timeline": 'history = timeline items [(1947, "the transistor"), (1948, "first stored program runs"), (1958, "the integrated circuit"), (1971, "the microprocessor")] label "computing hardware"\nstep 1: draw history over clause\nstep 2: highlight history',
     "funnel": 'signup = funnel items [(visitors, 1000), (signups, 400), (paying, 200)] label "signup flow"\nshare = math "\\frac{200}{1000} = 0.4 \\times 0.5 = 0.2" below signup\nstep 1: draw signup\nstep 2: highlight signup then write share',
     "cycle": 'board side\nwater = cycle nodes [evaporation, condensation, precipitation, collection] label "the water cycle" in stage\ndrive = prose "the sun drives each turn" in side\nstep 1: draw water\nstep 2: write drive\nstep 3: highlight water',
+    "neural_network": 'k = dial 0 range 0..2 by 1\nw = dial 0.4 range -1..1 by 0.2\nnet = neural_network nodes [2, 3, 1] x [1, 0.5] edges [[[0.8, -0.4], [0.3, 0.9], [-0.6, 0.5]], [[1.2, w, -0.7]]] count k label "w: middle node to output"\nstep 1: draw net\nstep 2: walk k\nstep 3: turn w to -1',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -421,6 +422,16 @@ EXPECTED: dict[str, dict[str, object]] = {
     "cycle": {
         "stages": ["evaporation", "condensation", "precipitation", "collection"],
         "labels": {"water": "the water cycle"},
+    },
+    "neural_network": {
+        "values": {
+            "net": [
+                [["1", "0.5"], [], []],
+                [["1", "0.5"], ["0.6", "0.75", "0"], ["1.02"]],
+                [["1", "0.5"], ["0.6", "0.75", "0"], ["-0.03"]],
+            ]
+        },
+        "labels": {"net": "w: middle node to output"},
     },
 }
 

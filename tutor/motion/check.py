@@ -4,7 +4,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from difflib import get_close_matches
-from itertools import pairwise
+from itertools import pairwise, product
 from typing import Protocol
 
 from pydantic import BaseModel, ValidationError
@@ -134,6 +134,11 @@ _LOOP = (3, 6)
 _EVENTS = (2, 8)
 _EVENT_CHARS = 28
 _FUNNEL = (2, 8)
+_LAYERS = (2, 5)
+_LAYER_NODES = (1, 5)
+_NETWORK_DIALS = 3
+_NETWORK_PROBES = 9
+_NODE_VALUE = 100
 _LEVELS = (1, 6)
 _STACK = 6
 _GROUPS = 4
@@ -1251,6 +1256,155 @@ def _timeline(
     return []
 
 
+def _network_layers(
+    counts: list[int], x: list[float], edges: list[list[list[float]]]
+) -> list[list[float]]:
+    layers = [x]
+    for k, layer in enumerate(edges):
+        sums = [sum(w * v for w, v in zip(into, layers[k], strict=True)) for into in layer]
+        layers.append(sums if k + 2 == len(counts) else [max(each, 0.0) for each in sums])
+    return layers
+
+
+# Node values are probed with every dial the network reads at evenly spaced settings across its
+# whole range, since turn, walk and the learner can leave it anywhere there; a value past
+# _NODE_VALUE would not fit the node it is written in.
+def _neural_network(
+    declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    counted = checked["nodes"].items
+    whole = [
+        int(item.value)
+        for item in counted
+        if isinstance(item, Number) and item.value == int(item.value)
+    ]
+    if len(whole) < len(counted):
+        message = f"{name}'s nodes lists each layer's node count, input first, such as [2, 3, 1]"
+        return refused("setting_type", message)
+    low, high = _LAYERS
+    if not low <= len(whole) <= high:
+        held = f"{len(whole)} layer" + ("" if len(whole) == 1 else "s")
+        code = "too_few" if len(whole) < low else "over_cap"
+        return refused(code, f"{name} has {held}; a network has {low} to {high}")
+    fewest, most = _LAYER_NODES
+    for n, count in enumerate(whole, start=1):
+        if not fewest <= count <= most:
+            code = "too_few" if count < fewest else "over_cap"
+            message = f"layer {n} of {name} holds {count} nodes; a layer holds {fewest} to {most}"
+            return refused(code, message)
+    read: dict[str, Dial] = {}
+
+    def value(item: Value) -> float | str | Problem:
+        if isinstance(item, Number):
+            return item.value
+        word = _word(item)
+        if word is None:
+            message = f"{name}'s weights and inputs are numbers or number dials, such as 0.5 or w"
+            return _problem("setting_type", *place, message, example)
+        if word not in known.kinds:
+            message = f"{word} is not declared; declare it before this line"
+            return _problem("unknown_name", *place, message, example)
+        dial = known.dials.get(word)
+        if dial is None or not isinstance(dial.value, float):
+            message = f"{word} is of kind {known.kinds[word]}; a weight or an input is a number "
+            message += "or a number dial"
+            return _problem("wrong_kind", *place, message, example)
+        read[word] = dial
+        return word
+
+    def values(items: list[Value]) -> list[float | str] | list[Problem]:
+        found = [value(item) for item in items]
+        wrong = [each for each in found if isinstance(each, Problem)]
+        return wrong[:1] or [each for each in found if not isinstance(each, Problem)]
+
+    inputs = checked["x"].items
+    if len(inputs) != whole[0]:
+        message = f"{name}'s x holds {len(inputs)} values; its input layer has {whole[0]} nodes"
+        return refused("setting_type", message)
+    x = values(inputs)
+    if x and isinstance(x[0], Problem):
+        return x
+    layers = checked["edges"].items
+    if len(layers) != len(whole) - 1:
+        held = f"{len(layers)} list" + ("" if len(layers) == 1 else "s")
+        after = f"{len(whole) - 1} layer" + ("" if len(whole) == 2 else "s")
+        message = f"{name}'s edges hold {held}; it needs one for each of its {after} after the "
+        message += "input, each a list of node lists"
+        return refused("setting_type", message)
+    weights = []
+    for k, layer in enumerate(layers):
+        into = layer.items if isinstance(layer, Seq) and layer.kind == "list" else None
+        if into is None or len(into) != whole[k + 1]:
+            held = "are not a list" if into is None else f"hold {len(into)} list"
+            held += "" if into is None or len(into) == 1 else "s"
+            nodes = f"{whole[k + 1]} node" + ("" if whole[k + 1] == 1 else "s")
+            message = f"{name}'s edges into layer {k + 2} {held}; give one list of weights for "
+            message += f"each of its {nodes}"
+            return refused("setting_type", message)
+        rows = []
+        for j, node in enumerate(into):
+            items = node.items if isinstance(node, Seq) and node.kind == "list" else None
+            if items is None or len(items) != whole[k]:
+                has = "none" if items is None else str(len(items))
+                message = f"node {j + 1} of layer {k + 2} in {name} takes {whole[k]} weights, one "
+                message += f"from each node of layer {k + 1}; it has {has}"
+                return refused("setting_type", message)
+            row = values(items)
+            if row and isinstance(row[0], Problem):
+                return row
+            rows.append(row)
+        weights.append(rows)
+    if len(read) > _NETWORK_DIALS:
+        message = f"{name} reads {len(read)} dials; a network reads at most {_NETWORK_DIALS}, so "
+        message += "the learner can follow what turns"
+        return refused("over_cap", message)
+    count = checked.get("count")
+    last = len(whole) - 1
+    held = isinstance(count, Number) and count.value == int(count.value) and 0 <= count.value
+    if isinstance(count, Number) and not (held and count.value <= last):
+        message = f"{name}'s count is {count.value:g}; it is a whole number from 0 to {last}, the "
+        message += "layers after the input whose values have arrived"
+        return refused("outside", message)
+    word = _word(count) if count is not None else None
+    counter = known.dials.get(word) if word is not None else None
+    ranged = counter is not None and counter.low is not None and counter.high is not None
+    if ranged and not 0 <= counter.low <= counter.high <= last:
+        shown = f"{counter.low:g}..{counter.high:g}"
+        message = f"{name}'s count reads {word}, which runs {shown}; a count runs 0 to {last}, "
+        message += f"so give {word} a range inside 0..{last}"
+        return refused("outside", message)
+    probes = [
+        [
+            each.low + (each.high - each.low) * n / (_NETWORK_PROBES - 1)
+            for n in range(_NETWORK_PROBES)
+        ]
+        if each.low is not None and each.high is not None
+        else [each.value]
+        for each in read.values()
+    ]
+    for setting in product(*probes):
+        at = dict(zip(read, setting, strict=True))
+
+        def number(each: float | str, at: dict[str, float] = at) -> float:
+            return at[each] if isinstance(each, str) else each
+
+        sums = [[[number(w) for w in row] for row in rows] for rows in weights]
+        found = _network_layers(whole, [number(each) for each in x], sums)
+        biggest = max((each for layer in found for each in layer), key=abs)
+        if abs(biggest) >= _NODE_VALUE:
+            turned = ", ".join(f"{dial} = {level:g}" for dial, level in at.items())
+            where = f" at {turned}" if turned else ""
+            message = f"{name}'s node values reach {biggest:g}{where}; keep every value under "
+            message += f"{_NODE_VALUE} in size so it fits its node"
+            return refused("outside", message)
+    return []
+
+
 def _stages(
     declaration: Declaration, checked: dict[str, CheckedValue], example: str
 ) -> list[Problem]:
@@ -1632,6 +1786,8 @@ def _placement(
         return _stages(declaration, checked, card.example)
     if declaration.kind == "timeline":
         return _timeline(declaration, checked, card.example)
+    if declaration.kind == "neural_network":
+        return _neural_network(declaration, checked, known, card.example)
     if declaration.kind == "graph":
         return _graph(declaration, checked, card.example)
     if declaration.kind in ("number_line", "plane"):

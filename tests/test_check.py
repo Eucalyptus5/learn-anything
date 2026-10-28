@@ -2753,3 +2753,112 @@ def test_a_timeline_event_says_what_happened_in_at_most_28_characters() -> None:
     pairs = 't\'s items are pairs of a date and quoted text, such as (1947, "the transistor")'
     for items in ("[(1947, a), (1958, b)]", '[("a", 1947), ("b", 1958)]', "[1947, 1958]"):
         assert drafted(f"t = timeline items {items}\nstep 1: draw t") == [("setting_type", pairs)]
+
+
+def test_a_neural_network_holds_two_to_five_layers_of_one_to_five_nodes() -> None:
+    def network(counts: list[int]) -> str:
+        edges = ", ".join(
+            "[" + ", ".join("[" + ", ".join(["0.1"] * a) + "]" for _ in range(b)) + "]"
+            for a, b in pairwise(counts)
+        )
+        x = ", ".join(["1"] * counts[0])
+        return f"n = neural_network nodes {counts} x [{x}] edges [{edges}]\nstep 1: draw n"
+
+    for counts in ([1, 1], [5, 5, 5, 5, 5], [3, 1, 4]):
+        assert drafted(network(counts)) == []
+    assert drafted(network([2])) == [("too_few", "n has 1 layer; a network has 2 to 5")]
+    many = [("over_cap", "n has 6 layers; a network has 2 to 5")]
+    assert drafted(network([1] * 6)) == many
+    wide = [("over_cap", "layer 3 of n holds 6 nodes; a layer holds 1 to 5")]
+    assert drafted(network([2, 2, 6])) == wide
+    whole = "n's nodes lists each layer's node count, input first, such as [2, 3, 1]"
+    for nodes in ("[2, 1.5]", "[a, b]", '["2", "1"]'):
+        text = f"n = neural_network nodes {nodes} x [1, 1] edges [[[1, 1]]]\nstep 1: draw n"
+        assert drafted(text) == [("setting_type", whole)]
+
+
+def test_a_neural_network_takes_one_weight_from_each_node_before() -> None:
+    def network(x: str, edges: str, before: str = "") -> str:
+        line = f"n = neural_network nodes [2, 2, 1] x {x} edges {edges}"
+        return f"{before}{line}\nstep 1: draw n"
+
+    good = "[[[0.5, -1], [w, 0.2]], [[1, -1]]]"
+    assert drafted(network("[1, a]", good, "a = dial 1 range 0..2\nw = dial 1 range -1..1\n")) == []
+    assert drafted(network("[1]", good, "w = dial 1 range -1..1\n")) == [
+        ("setting_type", "n's x holds 1 values; its input layer has 2 nodes")
+    ]
+    short = "n's edges hold 1 list; it needs one for each of its 2 layers after the input, each "
+    short += "a list of node lists"
+    assert drafted(network("[1, 1]", "[[[0.5, -1], [1, 0.2]]]")) == [("setting_type", short)]
+    assert drafted(network("[1, 1]", "[[[0.5, -1]], [[1, -1]]]")) == [
+        (
+            "setting_type",
+            "n's edges into layer 2 hold 1 list; give one list of weights for each of its 2 nodes",
+        )
+    ]
+    assert drafted(network("[1, 1]", "[[[0.5, -1], [1]], [[1, -1]]]")) == [
+        (
+            "setting_type",
+            "node 2 of layer 2 in n takes 2 weights, one from each node of layer 1; it has 1",
+        )
+    ]
+    flat = "n's edges into layer 3 are not a list; give one list of weights for each of its 1 node"
+    assert drafted(network("[1, 1]", "[[[0.5, -1], [1, 1]], 1]")) == [("setting_type", flat)]
+    numbers = "n's weights and inputs are numbers or number dials, such as 0.5 or w"
+    assert drafted(network("[1, 1]", '[[[0.5, "a"], [1, 1]], [[1, -1]]]')) == [
+        ("setting_type", numbers)
+    ]
+    unknown = [("unknown_name", "q is not declared; declare it before this line")]
+    assert drafted(network("[1, q]", "[[[0.5, -1], [1, 1]], [[1, -1]]]")) == unknown
+    listed = "order is of kind dial; a weight or an input is a number or a number dial"
+    text = network("[1, 1]", "[[[0.5, order], [1, 1]], [[1, -1]]]", "order = dial [a, b]\n")
+    assert drafted(text) == [("wrong_kind", listed)]
+
+
+def test_a_neural_network_reads_at_most_three_dials_and_counts_inside_its_layers() -> None:
+    dials = "".join(f"{name} = dial 1 range 0..1\n" for name in "abcd")
+
+    def network(x: str, first: str, extra: str = "") -> str:
+        line = f"n = neural_network nodes [2, 2, 1] x {x} edges [[{first}, [1, 1]], [[1, 1]]]"
+        return f"{dials}{line}{extra}\nstep 1: draw n"
+
+    assert drafted(network("[a, b]", "[c, 1]")) == []
+    assert drafted(network("[a, a]", "[a, a]")) == []
+    four = "n reads 4 dials; a network reads at most 3, so the learner can follow what turns"
+    assert drafted(network("[a, b]", "[c, d]")) == [("over_cap", four)]
+    for count in ("0", "1", "2"):
+        assert drafted(network("[1, 1]", "[1, 1]", f" count {count}")) == []
+    for count in ("3", "-1", "0.5"):
+        message = f"n's count is {count}; it is a whole number from 0 to 2, the layers after the "
+        message += "input whose values have arrived"
+        assert drafted(network("[1, 1]", "[1, 1]", f" count {count}")) == [("outside", message)]
+    walked = "k = dial 0 range 0..2 by 1\n"
+    text = walked + network("[1, 1]", "[1, 1]", " count k")
+    assert drafted(text) == []
+    past = "n's count reads k, which runs 0..3; a count runs 0 to 2, so give k a range inside 0..2"
+    text = "k = dial 0 range 0..3 by 1\n" + network("[1, 1]", "[1, 1]", " count k")
+    assert drafted(text) == [("outside", past)]
+
+
+def test_every_neural_network_value_stays_under_100_over_its_dials_whole_ranges() -> None:
+    def network(x: str, weight: str, before: str = "") -> str:
+        line = f"n = neural_network nodes [2, 1] x {x} edges [[[{weight}, 1]]]"
+        return f"{before}{line}\nstep 1: draw n"
+
+    assert drafted(network("[49, 50]", "1")) == []
+    over = "n's node values reach 100; keep every value under 100 in size so it fits its node"
+    assert drafted(network("[50, 50]", "1")) == [("outside", over)]
+    under = "n's node values reach -101; keep every value under 100 in size so it fits its node"
+    assert drafted(network("[-51, -50]", "1")) == [("outside", under)]
+    turned = network("[10, 10]", "w", "w = dial 1 range -8..8\n")
+    assert drafted(turned) == []
+    turned = network("[10, 10]", "w", "w = dial 1 range -8..10\n")
+    reach = "n's node values reach 110 at w = 10; keep every value under 100 in size so it fits "
+    assert drafted(turned) == [("outside", reach + "its node")]
+    hidden = "n = neural_network nodes [1, 1, 1] x [50] edges [[[-3]], [[1]]]\nstep 1: draw n"
+    assert drafted(hidden) == []
+
+
+@pytest.mark.parametrize("text", GROWN["neural_network"].examples)
+def test_every_grown_neural_network_example_passes_with_its_drafted_card(text: str) -> None:
+    assert drafted(text) == []
