@@ -3484,6 +3484,35 @@ async def test_the_learner_text_reaches_the_channel_before_the_call() -> None:
     await loop.aclose()
 
 
+async def test_speech_on_the_end_of_turn_frame_keeps_the_learner_words() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    search = FakeSearch(log, found())
+    reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
+    source = ScriptedSource([EndOfTurn(text="one"), SpeechStarted(), EndOfTurn(text="two")])
+    loop = TurnLoop(
+        concept_cfg(),
+        source,
+        search,
+        speaker,
+        LoggingTransport(log),
+        reasoning,
+        FakeRegistry(log),
+    )
+
+    await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+
+    assert [without_seq(p) for p in sent(log, "transcript")] == [
+        {"type": "transcript", "turn_id": "turn-1", "text": "one"},
+        {"type": "transcript", "turn_id": "turn-2", "text": "two"},
+    ]
+    assert ("open_turn", "turn-1") not in log
+    assert [p["turn_id"] for p in sent(log, "caption")] == ["turn-2"] * len(SPOKEN_CLAUSES)
+    (prompt,) = reasoning.prompts
+    assert Message(role="user", content="one") in prompt.history
+    await loop.aclose()
+
+
 async def test_the_second_turn_carries_the_first_in_its_history() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)

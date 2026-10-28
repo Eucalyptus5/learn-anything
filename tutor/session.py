@@ -1060,6 +1060,9 @@ class TurnLoop:
         self._stop_pump()
         self._dispatched += 1
         turn_id = f"turn-{self._dispatched}"
+        self._transcript.learner(turn_id, text)
+        if text not in LEADS:
+            self._keep(self._visuals.push(LearnerText(turn_id=turn_id, text=text)), "learner-text")
         turn = asyncio.create_task(self._turn(turn_id, text), name=turn_id)
         self._turns.add(turn)
         turn.add_done_callback(self._turn_done)
@@ -1672,9 +1675,6 @@ class TurnLoop:
 
     async def _turn(self, turn_id: str, user_text: str) -> None:
         start = self._clock()
-        self._transcript.learner(turn_id, user_text)
-        if user_text not in LEADS:
-            await self._visuals.push(LearnerText(turn_id=turn_id, text=user_text))
         await self._settled.wait()
         lead = self._leads and self._phase != "teaching"
         self._barriers[turn_id] = self._barrier
