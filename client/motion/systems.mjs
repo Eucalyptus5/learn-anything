@@ -7,6 +7,8 @@ const EM = 1000;
 const LEVEL = 0.35;
 const RESTING = 0.15;
 const VISITED = 0.35;
+const ARC_STEPS = 24;
+const HALVINGS = 30;
 
 function empty(extra = {}) {
   return { records: [], positions: {}, labels: [], dials: {}, ...extra };
@@ -255,4 +257,199 @@ const pipeline = {
   },
 };
 
-export const SYSTEMS = { containers, flow, pipeline };
+function within([px, py], box, margin) {
+  const across = px > box.x - margin && px < box.x + box.w + margin;
+  return across && py > box.y - margin && py < box.y + box.h + margin;
+}
+
+function apart(a, b, gap) {
+  const across = a.x + a.w + gap <= b.x || b.x + b.w + gap <= a.x;
+  return across || a.y + a.h + gap <= b.y || b.y + b.h + gap <= a.y;
+}
+
+// The circle runs through each box's centre, so from its own angle it starts inside the box; the
+// halving finds the turn, one way or the other, at which it leaves the box and its margin.
+function leaving(radius, from, turn, box, margin) {
+  let [low, high] = [0, turn];
+  for (let k = 0; k < HALVINGS; k += 1) {
+    const middle = (low + high) / 2;
+    const angle = from + middle;
+    const inside = within([radius * Math.cos(angle), radius * Math.sin(angle)], box, margin);
+    [low, high] = inside ? [middle, high] : [low, middle];
+  }
+  return high;
+}
+
+// Stages sit round a circle centred at the origin, the first at the top and the rest clockwise
+// (y grows downward). Each arrow runs along the circle from where it leaves one stage's box to
+// where it meets the next one's, the last back into the first.
+function ringed(sizes, radius, theme) {
+  const count = sizes.length;
+  const step = (2 * Math.PI) / count;
+  const angles = sizes.map((_, n) => -Math.PI / 2 + n * step);
+  const boxes = sizes.map(({ w, h }, n) => {
+    const [cx, cy] = [radius * Math.cos(angles[n]), radius * Math.sin(angles[n])];
+    return { x: cx - w / 2, y: cy - h / 2, w, h };
+  });
+  const margin = theme.spacing[0];
+  const head = theme.spacing[1];
+  const arcs = boxes.map((box, n) => {
+    const next = (n + 1) % count;
+    const start = angles[n] + leaving(radius, angles[n], step, box, margin);
+    const end = angles[n] + step + leaving(radius, angles[n] + step, -step, boxes[next], margin);
+    return { start, end, length: radius * (end - start), shaft: end - head / radius };
+  });
+  return { boxes, arcs, head };
+}
+
+function onCircle(radius, angle, off = 0) {
+  return [(radius + off) * Math.cos(angle), (radius + off) * Math.sin(angle)];
+}
+
+function sweep(from, to) {
+  return Array.from({ length: ARC_STEPS + 1 }, (_, k) => from + ((to - from) * k) / ARC_STEPS);
+}
+
+// A ring clears when no two boxes come within spacing[1], every arrow is at least spacing[3]
+// long, and no arrow passes within half the margin of any box, its own two included.
+function clears(ring, radius, theme) {
+  const { boxes, arcs } = ring;
+  const gap = theme.spacing[1];
+  for (let a = 0; a < boxes.length; a += 1) {
+    for (let b = a + 1; b < boxes.length; b += 1) {
+      if (!apart(boxes[a], boxes[b], gap)) return false;
+    }
+  }
+  return arcs.every(({ start, end, length }) => {
+    if (length < theme.spacing[3]) return false;
+    const points = sweep(start, end).map((angle) => onCircle(radius, angle));
+    const near = (point) => boxes.some((box) => within(point, box, theme.spacing[0] / 2));
+    return !points.some(near);
+  });
+}
+
+function laidCycle(object, ctx) {
+  const { theme } = ctx;
+  const size = theme.text.body;
+  const names = object.settings.nodes.items.map((item) => item.name);
+  const texts = names.map((name) => ctx.glyphs.get({ label: name }));
+  if (texts.some((result) => Object.hasOwn(result, "error"))) return null;
+  const widest = (key) => Math.max(...texts.map((result) => result[key]));
+  const around = 2 * theme.spacing[1] + Math.max(...Object.values(theme.widths));
+  const h = ((widest("height") + widest("depth")) * size) / EM + around;
+  const sizes = texts.map((text) => ({ w: Math.max((text.width * size) / EM + around, h), h }));
+  let radius = Math.max(...sizes.map(({ w }) => w)) / 2;
+  let ring = ringed(sizes, radius, theme);
+  while (!clears(ring, radius, theme)) {
+    radius += theme.spacing[0];
+    ring = ringed(sizes, radius, theme);
+  }
+  const { boxes, arcs, head } = ring;
+  const reach = arcs.flatMap(({ start, end }) =>
+    sweep(start, end).flatMap((angle) => [-head, head].map((off) => onCircle(radius, angle, off))),
+  );
+  const corners = boxes.flatMap(({ x, y, w, h: high }) => [
+    [x, y],
+    [x + w, y + high],
+  ]);
+  const xs = [...reach, ...corners].map(([x]) => x);
+  const ys = [...reach, ...corners].map(([, y]) => y);
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  const moved = ([x, y]) => [x - left, y - top];
+  const stages = names.map((name, n) => {
+    const box = boxes[n];
+    return { name, x: box.x - left, y: box.y - top, w: box.w, h: box.h, text: texts[n] };
+  });
+  const arrows = arcs.map(({ start, shaft, end }) => {
+    const tip = onCircle(radius, end);
+    const [ux, uy] = [-Math.sin(end), Math.cos(end)];
+    const base = [tip[0] - ux * head, tip[1] - uy * head];
+    const [nx, ny] = [(uy * head) / 2, (-ux * head) / 2];
+    const wings = [
+      [base[0] + nx, base[1] + ny],
+      [base[0] - nx, base[1] - ny],
+    ];
+    return {
+      shaft: sweep(start, shaft).map((angle) => moved(onCircle(radius, angle))),
+      head: [tip, ...wings].map(moved),
+    };
+  });
+  return {
+    w: Math.max(...xs) - left,
+    h: Math.max(...ys) - top,
+    drop: ((widest("height") - widest("depth")) * size) / EM / 2,
+    stages,
+    arrows,
+  };
+}
+
+const cycle = {
+  attach: null,
+  measure(object, ctx) {
+    const laid = laidCycle(object, ctx);
+    const texts = [ctx.theme.text.body];
+    if (laid === null) return { w: 0, h: 0, texts };
+    return { w: laid.w, h: laid.h, texts };
+  },
+  draw(object, ctx) {
+    const laid = laidCycle(object, ctx);
+    if (laid === null) return failed(object);
+    const { box, theme } = ctx;
+    const name = object.name;
+    const scale = Math.min(box.w / laid.w, box.h / laid.h);
+    const left = box.x + (box.w - laid.w * scale) / 2;
+    const top = box.y + (box.h - laid.h * scale) / 2;
+    const placed = ([x, y]) => [left + x * scale, top + y * scale];
+    const size = theme.text.body * scale;
+    // As in a pipeline, each box's and arrow's share of the reveal is divided by the drawn dial,
+    // which dressed() multiplies back in; the arrow back into the first stage comes last.
+    const drawn = ctx.values[`${name}.drawn`] ?? 1;
+    const pieces = 2 * laid.stages.length;
+    const share = (n) => (drawn > 0 ? Math.min(Math.max(drawn * pieces - n, 0), 1) / drawn : 0);
+    const records = [];
+    const glyphs = [];
+    const texts = [];
+    const points = {};
+    laid.stages.forEach((stage, n) => {
+      const [x, y] = placed([stage.x, stage.y]);
+      const at = { x, y, w: stage.w * scale, h: stage.h * scale };
+      const corner = Math.min(theme.spacing[0] * scale, at.w / 2, at.h / 2);
+      const outline = rounded(at.x, at.y, at.w, at.h, corner);
+      const own = share(2 * n);
+      const onward = share(2 * n + 1);
+      const arrow = laid.arrows[n];
+      records.push(
+        {
+          id: `${name}:fill:${stage.name}`,
+          record: { kind: "fill", points: outline, role: "muted", opacity: RESTING * own },
+        },
+        {
+          id: `${name}:stage:${stage.name}`,
+          record: { ...stroke(outline, true), progress: own },
+        },
+        {
+          id: `${name}:arrow:${n}:shaft`,
+          record: { ...stroke(arrow.shaft.map(placed), false), role: "muted", progress: onward },
+        },
+        {
+          id: `${name}:arrow:${n}:head`,
+          record: { kind: "fill", points: arrow.head.map(placed), role: "muted", opacity: onward },
+        },
+      );
+      const { width, height } = stage.text;
+      const lettered = {
+        x: at.x + (at.w - (width * size) / EM) / 2,
+        y: at.y + at.h / 2 + laid.drop * scale - (height * size) / EM,
+        size,
+        opacity: 1,
+      };
+      glyphs.push(...lettering(stage.text, `${name}:text`, glyphs.length, lettered));
+      texts.push(inkBox(stage.text, lettered));
+      points[`${name}.${stage.name}`] = [at.x + at.w / 2, at.y + at.h / 2];
+    });
+    const marks = textMarks(name, texts);
+    return empty({ records: [...records, ...glyphs], positions: { points, marks } });
+  },
+};
+
+export const SYSTEMS = { containers, flow, pipeline, cycle };

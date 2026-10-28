@@ -2283,6 +2283,65 @@
       "card": "funnel: the stages of a process stacked from first to last, each a band that tapers into the one below it, its top edge as wide as its count, so the whole shape narrows like a funnel and the drop between stages shows how many are lost, such as visitors, signups and paying users in a signup flow, or applicants, interviews and offers in hiring.\n\nSettings:\n- items (list, required): the stages from first to last, each a pair of a name and its count, such as [(visitors, 1000), (signups, 200)]; 2 to 8 stages, each name once. A count is a number above 0 and no greater than the count before it. Each stage's name and count are written centred inside its own band; a band too narrow for them has them just beside its right edge.\n- label (text): a caption for the funnel.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nThe first stage's top is the full width and every other stage's top is that width times its share of the first count; the last stage keeps its width down to the foot. Heights against a scale are bars; separate things counted in groups are a pictogram.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw traces the outline down from the middle of the rim and spreads each line between stages out from the middle, highlight brightens it.",
       "example": "signup = funnel items [(visitors, 1000), (signups, 400), (paying, 200)] label \"signup flow\"",
       "approved": true
+    },
+    "cycle": {
+      "kind": "cycle",
+      "family": "systems",
+      "summary": "named stages round a closed loop, an arrow from each to the next and the last back to the first",
+      "value": null,
+      "settings": [
+        {
+          "key": "nodes",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "cycle: named stages round a closed loop, each a box, with an arrow from each stage to the next and one from the last stage back to the first, for a process that repeats, such as the water cycle, the phases of the Moon or the four strokes of an engine.\n\nSettings:\n- nodes (list, required): the stages in the order they come round, such as [evaporation, condensation, precipitation, collection]; 3 to 6 stages, each name once. A box shows its stage's name.\n- label (text): a caption for the cycle.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nThe first stage sits at the top and the rest follow clockwise, evenly spaced round a circle, each arrow curving along it to the next stage.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes its boxes and arrows in from the first stage round to the arrow back into it, highlight brightens it.",
+      "example": "water = cycle nodes [evaporation, condensation, precipitation, collection] label \"the water cycle\"",
+      "approved": true
     }
   },
   "motions": {
@@ -2320,7 +2379,8 @@
         "gauge",
         "vector_field",
         "timeline",
-        "funnel"
+        "funnel",
+        "cycle"
       ],
       "settings": [],
       "moves": [
@@ -2332,7 +2392,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline and funnel.",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel and cycle.",
       "example": "step 1: draw ax; draw f",
       "approved": true
     },
@@ -2419,7 +2479,8 @@
         "gauge",
         "vector_field",
         "timeline",
-        "funnel"
+        "funnel",
+        "cycle"
       ],
       "settings": [],
       "moves": [
@@ -2431,7 +2492,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline and funnel.",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel and cycle.",
       "example": "step 2: highlight f",
       "approved": true
     },

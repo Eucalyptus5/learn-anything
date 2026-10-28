@@ -36,6 +36,9 @@
   "custom": {
    "attach": null
   },
+  "cycle": {
+   "attach": null
+  },
   "dial": {
    "attach": null
   },
@@ -153,7 +156,8 @@
     "gauge",
     "vector_field",
     "timeline",
-    "funnel"
+    "funnel",
+    "cycle"
    ],
    "extra": "none"
   },
@@ -207,7 +211,8 @@
     "gauge",
     "vector_field",
     "timeline",
-    "funnel"
+    "funnel",
+    "cycle"
    ],
    "extra": "none"
   },

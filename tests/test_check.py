@@ -627,6 +627,33 @@ def test_a_pipeline_stage_shaped_like_source_is_refused() -> None:
     assert [(p.code, p.line) for p in problems] == [("source_shape", 1)]
 
 
+def test_a_cycle_joins_three_to_six_stages_each_named_once() -> None:
+    def cycle(count: int) -> str:
+        stages = ", ".join(f"s{n}" for n in range(count))
+        return f"c = cycle nodes [{stages}]\nstep 1: draw c"
+
+    assert drafted(cycle(3)) == []
+    assert drafted(cycle(6)) == []
+    for count in (0, 2, 7):
+        message = f"a cycle joins 3 to 6 stages; this one has {count}"
+        assert drafted(cycle(count)) == [("stage_count", message)]
+    assert [code for code, _ in drafted(cycle(THEME.caps.list_length + 1))] == ["over_cap"]
+    twice = "c = cycle nodes [seed, flower, seed]\nstep 1: draw c"
+    assert drafted(twice) == [("duplicate_stage", "seed is named twice; each stage is named once")]
+    pairs = "c = cycle nodes [(seed, 1), (plant, 2), (flower, 3)]\nstep 1: draw c"
+    assert drafted(pairs) == [("setting_type", "nodes holds names, such as [a, b]")]
+    source = "c = cycle nodes [request, parse_request, reply]\nstep 1: draw c"
+    assert [code for code, _ in drafted(source)] == ["source_shape"]
+
+
+def test_a_pipeline_still_joins_two_stages_beside_the_cycle_rule() -> None:
+    text = "link = pipeline nodes [sender, receiver]\nstep 1: draw link"
+    assert drafted(text) == []
+    message = "a cycle joins 3 to 6 stages; this one has 2"
+    loop = "c = cycle nodes [sender, receiver]\nstep 1: draw c"
+    assert drafted(loop, CATALOGUE) == [("stage_count", message)]
+
+
 def test_a_motion_moves_every_target_it_names() -> None:
     scene, problems = compiled(BASE + "step 1: draw ax, f")
     assert problems == []

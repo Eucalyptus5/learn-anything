@@ -1,0 +1,273 @@
+{
+ "expected": {
+  "labels": {
+   "water": "the water cycle"
+  },
+  "stages": [
+   "evaporation",
+   "condensation",
+   "precipitation",
+   "collection"
+  ]
+ },
+ "scene": {
+  "board": "side",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "water.drawn",
+    "owner": "water",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "water.opacity",
+    "owner": "water",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "water.highlight",
+    "owner": "water",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "drive.drawn",
+    "owner": "drive",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "drive.opacity",
+    "owner": "drive",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "drive.highlight",
+    "owner": "drive",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "cycle",
+    "line": 2,
+    "major": true,
+    "name": "water",
+    "pattern": null,
+    "props": [
+     "water.drawn",
+     "water.opacity",
+     "water.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "stage"
+     },
+     "label": {
+      "column": 82,
+      "kind": "text",
+      "line": 2,
+      "text": "the water cycle"
+     },
+     "nodes": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "evaporation"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "condensation"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "precipitation"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "collection"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   },
+   {
+    "kind": "prose",
+    "line": 3,
+    "major": false,
+    "name": "drive",
+    "pattern": null,
+    "props": [
+     "drive.drawn",
+     "drive.opacity",
+     "drive.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "side"
+     },
+     "value": {
+      "column": 15,
+      "kind": "text",
+      "line": 3,
+      "text": "the sun drives each turn"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage",
+   "side"
+  ],
+  "snapshots": [
+   {
+    "drive.drawn": 0.0,
+    "drive.highlight": 0.0,
+    "drive.opacity": 1.0,
+    "water.drawn": 0.0,
+    "water.highlight": 0.0,
+    "water.opacity": 1.0
+   },
+   {
+    "drive.drawn": 0.0,
+    "drive.highlight": 0.0,
+    "drive.opacity": 1.0,
+    "water.drawn": 1.0,
+    "water.highlight": 0.0,
+    "water.opacity": 1.0
+   },
+   {
+    "drive.drawn": 1.0,
+    "drive.highlight": 0.0,
+    "drive.opacity": 1.0,
+    "water.drawn": 1.0,
+    "water.highlight": 0.0,
+    "water.opacity": 1.0
+   },
+   {
+    "drive.drawn": 1.0,
+    "drive.highlight": 0.0,
+    "drive.opacity": 1.0,
+    "water.drawn": 1.0,
+    "water.highlight": 1.0,
+    "water.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "water.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "water"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "drive.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "drive"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "water.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "water"
+       ],
+       "verb": "highlight"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -54,6 +54,7 @@ APPROVED: frozenset[str] = frozenset(
         "binary_search",
         "timeline",
         "funnel",
+        "cycle",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -3160,6 +3161,120 @@ GROWN: dict[str, Grown] = {
             (
                 'signup = funnel items [(visitors, 1000), (signups, 200)] label "rate {r}"\nstep 1: draw signup',
                 "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
+    "cycle": Grown(
+        role="block",
+        examples=(
+            'board side\nwater = cycle nodes [evaporation, condensation, precipitation, collection] label "the water cycle" in stage\ndrive = prose "the sun drives each turn" in side\nstep 1: draw water\nstep 2: write drive\nstep 3: highlight water',
+            'life = cycle nodes [seed, seedling, flower] label "a flowering plant"\nstep 1: draw life',
+            'method = cycle nodes [observe, question, hypothesize, predict, experiment, analyze] label "the scientific method"\nstep 1: draw method\nstep 2: highlight method',
+            'board side\nclaim = prose "the Moon shows one face but changes its lit part" in stage\nmoon = cycle nodes [new, waxing, full, waning] label "about 29.5 days round" in side align left\nstep 1: write claim\nstep 2: draw moon then highlight moon',
+            'heart = cycle nodes [fill, squeeze, relax] label "one heartbeat"\nengine = cycle nodes [intake, compression, power, exhaust] label "four strokes" beside heart\nstep 1: draw heart\nstep 2: draw engine',
+        ),
+        broken=(
+            (
+                "c = cycle nodes [day, night]\nstep 1: draw c",
+                "a cycle joins 3 to 6 stages",
+            ),
+            (
+                "c = cycle nodes [a, b, c, d, f, g, h]\nstep 1: draw c",
+                "a cycle joins 3 to 6 stages",
+            ),
+            (
+                "c = cycle nodes []\nstep 1: draw c",
+                "a cycle joins 3 to 6 stages",
+            ),
+            (
+                "c = cycle nodes [seed, flower, seed]\nstep 1: draw c",
+                "each stage is named once",
+            ),
+            (
+                "c = cycle nodes [(seed, 1), (plant, 2), (flower, 3)]\nstep 1: draw c",
+                "nodes holds names, such as [a, b]",
+            ),
+            (
+                'c = cycle nodes "seed"\nstep 1: draw c',
+                "nodes takes a list such as [a, b]",
+            ),
+            (
+                'c = cycle label "the water cycle"\nstep 1: draw c',
+                "cycle needs the setting nodes",
+            ),
+            (
+                "c = cycle nodes [request, parse_request, reply]\nstep 1: draw c",
+                "reads like a source name or path",
+            ),
+            (
+                "ax = axes x 0..3 y 0..2\nwater = cycle nodes [evaporation, condensation, precipitation, collection] on ax\nstep 1: draw water",
+                "on is not a setting of cycle",
+            ),
+            (
+                "water = cycle nodes [evaporation, condensation, precipitation, collection] between (evaporation, collection)\nstep 1: draw water",
+                "between is not a setting of cycle",
+            ),
+            (
+                "water = cycle nodes [evaporation, condensation, precipitation, collection] range 1..4\nstep 1: draw water",
+                "range is not a setting of cycle",
+            ),
+            (
+                'water = cycle nodes [evaporation, condensation, precipitation, collection] below rule\nrule = math "x"\nstep 1: draw water',
+                "rule is not declared; declare it before this line",
+            ),
+            (
+                "water = cycle nodes [evaporation, condensation, precipitation, collection]\nstep 1: draw rain",
+                "rain is not declared; declare it before the steps",
+            ),
+            (
+                "step 1: draw c\nc = cycle nodes [seed, seedling, flower]",
+                "declarations and uses come before the first step",
+            ),
+            (
+                "water = cycle nodes [evaporation, condensation, precipitation, collection]\np = point on water at 1\nstep 1: draw water then pop p",
+                "on takes a plot or axes; water is of kind cycle",
+            ),
+            (
+                "water = cycle nodes [evaporation, condensation, precipitation, collection]\nstep 1: draw water; pop water",
+                "pop applies to point",
+            ),
+            (
+                "water = cycle nodes [evaporation, condensation, precipitation, collection]\nstep 1: draw water then write water",
+                "write applies to math, label, prose; water is of kind cycle",
+            ),
+            (
+                "water = cycle nodes [evaporation, condensation, precipitation, collection]\nstep 1: draw water then visit water, evaporation",
+                "visit applies to graph, pipeline; water is of kind cycle",
+            ),
+            (
+                "water = cycle nodes [evaporation, condensation, precipitation, collection]\nstep 1: draw water then zoom water",
+                "zoom applies to graph, containers; water is of kind cycle",
+            ),
+            (
+                "water = cycle nodes [evaporation, condensation, precipitation, collection]\nstep 1: draw water then enqueue water, rain",
+                "enqueue applies to queue; water is of kind cycle",
+            ),
+            (
+                "water = cycle nodes [evaporation, condensation, precipitation, collection]\nstep 1: draw water; pulse water",
+                "pulse applies to point, label, math, prose, callout",
+            ),
+            (
+                'water = cycle nodes [evaporation, condensation, precipitation, collection]\nnote = callout "rain" on water at precipitation\nstep 1: draw water',
+                "water is of kind cycle",
+            ),
+            (
+                'water = cycle nodes [evaporation, condensation, precipitation, collection] label "{turns} turns"\nstep 1: draw water',
+                "in braces write a free dial's name",
+            ),
+            (
+                "c = cycle 3 nodes [seed, seedling, flower]\nstep 1: draw c",
+                "a cycle takes no value before its settings",
+            ),
+            (
+                "c = cycle nodes [seed, seedling, flower] live\nstep 1: draw c",
+                "a cycle is never live",
             ),
         ),
         extends=None,

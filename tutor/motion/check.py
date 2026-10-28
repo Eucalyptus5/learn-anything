@@ -130,6 +130,7 @@ _GRID_COLUMNS = 8
 _GRID_CHARS = 6
 _CELL_CHARS = 12
 _STAGES = (2, 6)
+_LOOP = (3, 6)
 _EVENTS = (2, 8)
 _EVENT_CHARS = 28
 _FUNNEL = (2, 8)
@@ -1250,16 +1251,16 @@ def _timeline(
     return []
 
 
-def _pipeline(
+def _stages(
     declaration: Declaration, checked: dict[str, CheckedValue], example: str
 ) -> list[Problem]:
     place = (declaration.line, declaration.column)
     stages = [_word(item) for item in checked["nodes"].items]
-    low, high = _STAGES
+    low, high = _LOOP if declaration.kind == "cycle" else _STAGES
     if None in stages:
         return [_problem("setting_type", *place, "nodes holds names, such as [a, b]", example)]
     if not low <= len(stages) <= high:
-        message = f"a pipeline joins {low} to {high} stages; this one has {len(stages)}"
+        message = f"a {declaration.kind} joins {low} to {high} stages; this one has {len(stages)}"
         return [_problem("stage_count", *place, message, example)]
     twice = next((stage for n, stage in enumerate(stages) if stage in stages[:n]), None)
     if twice is not None:
@@ -1627,8 +1628,8 @@ def _placement(
         return _table(declaration, checked, card.example)
     if declaration.kind == "matrix_grid":
         return _matrix_grid(declaration, checked, card.example)
-    if declaration.kind == "pipeline":
-        return _pipeline(declaration, checked, card.example)
+    if declaration.kind in ("pipeline", "cycle"):
+        return _stages(declaration, checked, card.example)
     if declaration.kind == "timeline":
         return _timeline(declaration, checked, card.example)
     if declaration.kind == "graph":
