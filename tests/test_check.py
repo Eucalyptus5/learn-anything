@@ -2767,6 +2767,16 @@ def test_a_bell_curve_peak_reaches_over_half_its_axes_and_not_past_the_top() -> 
     assert drafted(wide) == [("bell_frame", message)]
 
 
+@pytest.mark.parametrize("sd", [0.045, 0.45, 1, 4.5, 4.74, 15])
+def test_a_bell_curve_y_hint_names_a_frame_the_check_accepts(sd: float) -> None:
+    slots = f'mean 50, sd {sd:g}, start "50", end "{50 + sd:g}"'
+    x = f"x {50 - 3 * sd:g}..{50 + 3 * sd:g}"
+    [(code, message)] = drafted(belled(slots, f"{x} y 0..1000"))
+    top = message.rpartition("run y from 0 to about ")[2]
+    assert code == "bell_frame"
+    assert drafted(belled(slots, f"{x} y 0..{top}")) == []
+
+
 def test_a_bell_curve_shades_between_start_and_end_read_against_its_mean_and_sd() -> None:
     scene, problems = compiled(
         belled('mean 1, sd 0.5, start "mean - sd", end "mean + 2 * sd"', "x -1..3 y 0..1"), DRAFTS

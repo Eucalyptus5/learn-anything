@@ -2491,7 +2491,8 @@ def _belled(use: Use, known: _Known) -> list[Problem]:
         peak = 1 / (sd * math.sqrt(2 * math.pi))
         if y.low <= 0 and peak <= y.high <= 2 * peak:
             return []
-        unit = 10 ** math.floor(math.log10(1.2 * peak))
+        # A unit no larger than 0.8 * peak keeps the rounded-up top inside peak..2 * peak.
+        unit = 10 ** math.floor(math.log10(0.8 * peak))
         top = math.ceil(1.2 * peak / unit) * unit
         if peak > y.high:
             fault = f"{use.name}'s peak, {peak:.3g} at x = {mean:g}, rises above"
