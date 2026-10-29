@@ -9,6 +9,9 @@
   "axes": {
    "attach": null
   },
+  "balance": {
+   "attach": null
+  },
   "bars": {
    "attach": null
   },
@@ -173,7 +176,8 @@
     "neural_network",
     "pie",
     "tree",
-    "venn"
+    "venn",
+    "balance"
    ],
    "extra": "none"
   },
@@ -232,7 +236,8 @@
     "neural_network",
     "pie",
     "tree",
-    "venn"
+    "venn",
+    "balance"
    ],
    "extra": "none"
   },

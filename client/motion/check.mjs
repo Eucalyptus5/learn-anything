@@ -1,4 +1,4 @@
-import { tally } from "./data.mjs";
+import { loads, tally } from "./data.mjs";
 import { tangentStep } from "./descent.mjs";
 import { Budget, iterate } from "./evaluate.mjs";
 
@@ -126,6 +126,10 @@ export function createCheck({ compiled, objects, theme, evaluate, layout, note =
     pictogram(object, env) {
       const counts = evaluate(object.settings.counts.tree, env, new Budget(caps.work));
       return tally(object, counts) === null ? "icons" : null;
+    },
+    balance(object, env) {
+      const read = (tree) => evaluate(tree, env, new Budget(caps.work));
+      return loads(object, read) === null ? "boxes" : null;
     },
   };
 

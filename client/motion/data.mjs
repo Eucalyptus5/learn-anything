@@ -963,4 +963,262 @@ const venn = {
   },
 };
 
-export const DATA = { bars, funnel, gauge, histogram, pictogram, pie, scatter, venn };
+const PANS = ["left", "right"];
+const PILE = 4;
+const PAN_BOXES = 12;
+const TILT = Math.PI / 12;
+const SWAY = 6;
+const SPACE = 0.12;
+const LIP = 0.25;
+const RIM = 0.35;
+const POST = 0.5;
+const REACH = 1;
+const STAND = 1.6;
+const FOOT = 0.9;
+const PLATE = 1.5;
+const PIVOT = 0.12;
+const LIFT = 0.8;
+const BOXED = 0.18;
+const STOOD = 0.3;
+const BEAMED = 0.45;
+const PANNED = 0.6;
+const STAND_SHADE = 0.3;
+const WHOLE = 1e-6;
+const MEASURED = 2.5;
+
+function listed(value, kinds) {
+  return kinds === 1 ? [value] : value;
+}
+
+// Each pan's counts, weights, boxes and total weight, or null when a count or a weight is not a
+// number from 0 or a pan holds more boxes than it may. A box part way off its pan still counts.
+export function loads(object, read) {
+  const pans = PANS.map((pan) => {
+    const kinds = object.settings[pan].items.length;
+    const counts = listed(read(object.settings[`${pan}_counts`].tree), kinds);
+    const weights = listed(read(object.settings[`${pan}_weights`].tree), kinds);
+    const numbers = (each) =>
+      Array.isArray(each) &&
+      each.length === kinds &&
+      each.every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0);
+    if (!numbers(counts) || !numbers(weights)) return null;
+    const boxes = counts.reduce((sum, count) => sum + Math.ceil(count - WHOLE), 0);
+    const weight = counts.reduce((sum, count, i) => sum + count * weights[i], 0);
+    return { counts, weights, boxes, weight };
+  });
+  return pans.some((pan) => pan === null || pan.boxes > PAN_BOXES) ? null : pans;
+}
+
+// The beam tips toward the heavier pan, further the larger the heavier one's share, up to TILT;
+// a positive turn puts the left pan down.
+export function tipped([left, right]) {
+  const total = left.weight + right.weight;
+  return total > 0 ? TILT * Math.tanh((SWAY * (left.weight - right.weight)) / total) : 0;
+}
+
+function weighing(object, ctx, env) {
+  return loads(object, (tree) => ctx.evaluate(tree, env, new ctx.Budget(ctx.theme.caps.work)));
+}
+
+// The most boxes each kind holds at the free dials' start values and at each one's ends, and now,
+// so the piles keep their places while a dial turns.
+function most(object, ctx) {
+  const free = Object.entries(ctx.dials ?? {}).filter(
+    ([name]) => !name.includes(".") && !Object.hasOwn(ctx.traces ?? {}, name),
+  );
+  const start = Object.fromEntries(free.map(([name, dial]) => [name, dial.value]));
+  const envs = [
+    { ...start, ...(ctx.env ?? {}) },
+    ...free.flatMap(([name, dial]) => [
+      { ...start, [name]: dial.low },
+      { ...start, [name]: dial.high },
+    ]),
+  ];
+  const tops = PANS.map((pan) => object.settings[pan].items.map(() => 0));
+  for (const env of envs) {
+    const pans = weighing(object, ctx, env);
+    if (pans === null) continue;
+    pans.forEach(({ counts }, p) => {
+      counts.forEach((count, i) => {
+        tops[p][i] = Math.max(tops[p][i], Math.ceil(count - WHOLE));
+      });
+    });
+  }
+  return tops;
+}
+
+function boxText(item) {
+  const [what] = item.items;
+  return what.kind === "number" ? String(what.value) : what.name;
+}
+
+// Lengths are in box heights u, measured from the pivot with y down. Each kind of box keeps
+// columns for the most it holds, filled bottom up, so a box lifted off the top of its pile moves
+// no other.
+function rigged(object, ctx, tops, u) {
+  const { theme } = ctx;
+  const size = theme.text.body * ctx.zoom;
+  const em = size / EM;
+  const pad = theme.spacing[0];
+  const g = SPACE * u;
+  const pans = PANS.map((pan, p) => {
+    const piles = object.settings[pan].items.map((item, i) => {
+      const result = ctx.glyphs.get({ label: boxText(item) });
+      const w = Math.max(u, result.width * em + 2 * pad);
+      const columns = Math.ceil(tops[p][i] / PILE);
+      return { result, w, columns, reach: columns * w + Math.max(0, columns - 1) * g };
+    });
+    const used = piles.filter(({ columns }) => columns > 0);
+    const inner = used.reduce((sum, { reach }) => sum + reach, 0) + 2 * g * (used.length - 1);
+    return { piles, inner: Math.max(0, inner) };
+  });
+  const width = Math.max(u, ...pans.map(({ inner }) => inner)) + 2 * RIM * u;
+  const rows = Math.min(PILE, Math.max(1, ...tops.flat()));
+  const arm = width / 2 + REACH * u;
+  const rise = arm * Math.sin(TILT) + POST * u + rows * (u + g) + theme.widths.regular;
+  const fall = Math.max(STAND * u, arm * Math.sin(TILT)) + theme.widths.regular;
+  const half = arm + width / 2 + theme.widths.regular;
+  const extent = { x: -half, y: -rise, w: 2 * half, h: rise + fall };
+  return { pans, width, arm, g, size, em, extent };
+}
+
+// dressed() scales each stroke's progress and each fill's opacity by the drawn dial, so each share
+// here is divided by it. As the venn is, the block is paced by the draw's time rather than the
+// eased dial: the stand, then the beam, then the pans, then the boxes one by one, left pan first,
+// each box's number or name written once its outline closes.
+const balance = {
+  attach: null,
+  paced: true,
+  measure(object, ctx) {
+    const tops = most(object, { ...ctx, env: {} });
+    const { extent } = rigged(object, { ...ctx, zoom: 1 }, tops, MEASURED * ctx.theme.text.body);
+    return { w: 0, h: 0, texts: [ctx.theme.text.body], aspect: extent.w / extent.h };
+  },
+  draw(object, ctx) {
+    const { box, theme } = ctx;
+    const name = object.name;
+    const now = weighing(object, ctx, ctx.env);
+    if (now === null) return failed(object);
+    const tops = most(object, ctx);
+    const labels = PANS.flatMap((pan) => object.settings[pan].items.map(boxText));
+    if (labels.some((label) => Object.hasOwn(ctx.glyphs.get({ label }), "error"))) {
+      return failed(object);
+    }
+    let [low, high] = [0, box.h];
+    for (let n = 0; n < FIT; n += 1) {
+      const mid = (low + high) / 2;
+      const { extent } = rigged(object, ctx, tops, mid);
+      if (extent.w <= box.w && extent.h <= box.h) low = mid;
+      else high = mid;
+    }
+    const u = low;
+    const rig = rigged(object, ctx, tops, u);
+    const pad = theme.spacing[0];
+    const tall = Math.max(
+      ...rig.pans.flatMap(({ piles }) => piles.map(({ result }) => result.height + result.depth)),
+    );
+    if (!(u >= tall * rig.em + 2 * pad)) return failed(object);
+    const { extent, arm, width, g, size, em } = rig;
+    const origin = [
+      box.x + (box.w - extent.w) / 2 - extent.x,
+      box.y + (box.h - extent.h) / 2 - extent.y,
+    ];
+    const at = ([x, y]) => [origin[0] + x, origin[1] + y];
+    const drawn = ctx.values[`${name}.drawn`] ?? 1;
+    const time = drawn >= 1 ? 1 : elapsed(theme, drawn);
+    const share = (from, to) => (drawn > 0 ? between(time, from, to) / drawn : 0);
+    const records = [];
+    const stand = [
+      [-FOOT * u, STAND * u],
+      [0, 0],
+      [FOOT * u, STAND * u],
+    ].map(at);
+    const stood = share(LEAD, STOOD);
+    records.push(
+      { id: `${name}:stand:shade`, record: fill(stand, "muted", STAND_SHADE * stood) },
+      { id: `${name}:stand`, record: { ...stroke(stand, "regular", "primary"), progress: stood } },
+    );
+    const plate = [at([-PLATE * u, STAND * u]), at([PLATE * u, STAND * u])];
+    records.push({
+      id: `${name}:plate`,
+      record: { ...stroke(plate, "regular", "primary"), progress: stood },
+    });
+    const turn = tipped(now);
+    const ends = [
+      [-arm * Math.cos(turn), arm * Math.sin(turn)],
+      [arm * Math.cos(turn), -arm * Math.sin(turn)],
+    ];
+    const beamed = share(STOOD, BEAMED);
+    const bar = { ...stroke(ends.map(at), "bold", "primary"), progress: beamed };
+    records.push(
+      { id: `${name}:beam`, record: bar },
+      { id: `${name}:pivot`, record: fill(circle(at([0, 0]), PIVOT * u), "primary", beamed) },
+    );
+    const panned = share(BEAMED, PANNED);
+    const floors = ends.map(([x, y]) => [x, y - POST * u]);
+    floors.forEach(([x, y], p) => {
+      const post = [at(ends[p]), at([x, y])];
+      const dish = [
+        [x - width / 2, y - LIP * u],
+        [x - width / 2 + LIP * u, y],
+        [x + width / 2 - LIP * u, y],
+        [x + width / 2, y - LIP * u],
+      ].map(at);
+      const shaft = { ...stroke(post, "regular", "primary"), progress: panned };
+      const tray = { ...stroke(dish, "regular", "primary"), progress: panned };
+      records.push(
+        { id: `${name}:post:${p}`, record: shaft },
+        { id: `${name}:pan:${p}`, record: tray },
+      );
+    });
+    const placed = [];
+    rig.pans.forEach(({ piles, inner }, p) => {
+      const [fx, fy] = floors[p];
+      let left = fx - inner / 2;
+      piles.forEach((pile, i) => {
+        const count = now[p].counts[i];
+        const whole = Math.floor(count + WHOLE);
+        const part = count - whole > WHOLE ? count - whole : 0;
+        const [what] = object.settings[PANS[p]].items[i].items;
+        const role = what.kind === "number" ? "primary" : "accent";
+        for (let j = 0; j < whole + (part > 0 ? 1 : 0); j += 1) {
+          const shown = j < whole ? 1 : part;
+          const x = left + Math.floor(j / PILE) * (pile.w + g);
+          const lifted = (1 - shown) * LIFT * u;
+          const bottom = fy - theme.widths.regular - (j % PILE) * (u + g) - lifted;
+          placed.push({ p, i, j, x, y: bottom - u, w: pile.w, shown, role, result: pile.result });
+        }
+        if (pile.columns > 0) left += pile.reach + 2 * g;
+      });
+    });
+    const span = (1 - PANNED) / Math.max(1, placed.length);
+    const inked = [];
+    placed.forEach(({ p, i, j, x, y, w, shown, role, result }, n) => {
+      const corners = [
+        [x, y],
+        [x + w, y],
+        [x + w, y + u],
+        [x, y + u],
+      ].map(at);
+      const set = between(time, PANNED + n * span, PANNED + (n + 1) * span);
+      const id = `${name}:box:${p}:${i}:${j}`;
+      const outline = { ...stroke(corners, "regular", role), closed: true, opacity: shown };
+      const filled = set >= 1 && drawn > 0 ? (BOXED * shown) / drawn : 0;
+      records.push(
+        { id: `${id}:fill`, record: fill(corners, role, filled) },
+        { id: `${id}:edge`, record: { ...outline, progress: drawn > 0 ? set / drawn : 0 } },
+      );
+      const tw = result.width * em;
+      const th = (result.height + result.depth) * em;
+      const [cx, cy] = at([x + w / 2, y + u / 2]);
+      const [tx, ty] = [cx - tw / 2, cy - th / 2];
+      inked.push(inkBox(result, { x: tx, y: ty, size }));
+      lettering(result, `${id}:text`, tx, ty, size, "primary").forEach(({ id: glyph, record }) => {
+        records.push({ id: glyph, record: { ...record, opacity: set >= 1 ? shown : 0 } });
+      });
+    });
+    return { records, positions: { marks: textMarks(name, inked) }, labels: [], dials: {} };
+  },
+};
+
+export const DATA = { balance, bars, funnel, gauge, histogram, pictogram, pie, scatter, venn };

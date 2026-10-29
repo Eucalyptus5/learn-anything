@@ -1,0 +1,538 @@
+{
+ "expected": {
+  "counts": [
+   [
+    [
+     1,
+     3
+    ],
+    [
+     7
+    ]
+   ],
+   [
+    [
+     1,
+     3
+    ],
+    [
+     7
+    ]
+   ],
+   [
+    [
+     1,
+     0
+    ],
+    [
+     4
+    ]
+   ]
+  ],
+  "labels": {
+   "s": "both sides weigh the same"
+  },
+  "texts": [
+   [
+    "x",
+    "1"
+   ],
+   [
+    "1"
+   ]
+  ]
+ },
+ "scene": {
+  "board": "side",
+  "custom": [],
+  "dials": [
+   {
+    "by": 1.0,
+    "high": 3.0,
+    "live": false,
+    "low": 0.0,
+    "name": "k",
+    "owner": null,
+    "value": 3.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "s.drawn",
+    "owner": "s",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "s.opacity",
+    "owner": "s",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "s.highlight",
+    "owner": "s",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "eq.drawn",
+    "owner": "eq",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "eq.opacity",
+    "owner": "eq",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "eq.highlight",
+    "owner": "eq",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "done.drawn",
+    "owner": "done",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "done.opacity",
+    "owner": "done",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "done.highlight",
+    "owner": "done",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "balance",
+    "line": 3,
+    "major": true,
+    "name": "s",
+    "pattern": null,
+    "props": [
+     "s.drawn",
+     "s.opacity",
+     "s.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "stage"
+     },
+     "label": {
+      "column": 65,
+      "kind": "text",
+      "line": 3,
+      "text": "both sides weigh the same"
+     },
+     "left": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "x"
+         },
+         {
+          "kind": "number",
+          "value": 1.0
+         },
+         {
+          "kind": "number",
+          "value": 4.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "kind": "number",
+          "value": 1.0
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "k"
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "left_counts": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "items": [
+        {
+         "kind": "num",
+         "value": 1.0
+        },
+        {
+         "id": "k",
+         "kind": "name"
+        }
+       ],
+       "kind": "tuple"
+      }
+     },
+     "left_weights": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "items": [
+        {
+         "kind": "num",
+         "value": 4.0
+        },
+        {
+         "kind": "num",
+         "value": 1.0
+        }
+       ],
+       "kind": "tuple"
+      }
+     },
+     "right": {
+      "items": [
+       {
+        "items": [
+         {
+          "kind": "number",
+          "value": 1.0
+         },
+         {
+          "column": 49,
+          "kind": "text",
+          "line": 3,
+          "text": "4 + k"
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "right_counts": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "binary",
+       "left": {
+        "kind": "num",
+        "value": 4.0
+       },
+       "op": "+",
+       "right": {
+        "id": "k",
+        "kind": "name"
+       }
+      }
+     },
+     "right_weights": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "num",
+       "value": 1.0
+      }
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 4,
+    "major": true,
+    "name": "eq",
+    "pattern": null,
+    "props": [
+     "eq.drawn",
+     "eq.opacity",
+     "eq.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "side"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "x"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "+"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "3"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "7"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 5,
+    "major": true,
+    "name": "done",
+    "pattern": null,
+    "props": [
+     "done.drawn",
+     "done.opacity",
+     "done.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "below": {
+      "index": null,
+      "kind": "ref",
+      "name": "eq"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "x"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "4"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage",
+   "side"
+  ],
+  "snapshots": [
+   {
+    "done.drawn": 0.0,
+    "done.highlight": 0.0,
+    "done.opacity": 1.0,
+    "eq.drawn": 0.0,
+    "eq.highlight": 0.0,
+    "eq.opacity": 1.0,
+    "k": 3.0,
+    "s.drawn": 0.0,
+    "s.highlight": 0.0,
+    "s.opacity": 1.0
+   },
+   {
+    "done.drawn": 0.0,
+    "done.highlight": 0.0,
+    "done.opacity": 1.0,
+    "eq.drawn": 0.0,
+    "eq.highlight": 0.0,
+    "eq.opacity": 1.0,
+    "k": 3.0,
+    "s.drawn": 1.0,
+    "s.highlight": 0.0,
+    "s.opacity": 1.0
+   },
+   {
+    "done.drawn": 0.0,
+    "done.highlight": 0.0,
+    "done.opacity": 1.0,
+    "eq.drawn": 1.0,
+    "eq.highlight": 0.0,
+    "eq.opacity": 1.0,
+    "k": 3.0,
+    "s.drawn": 1.0,
+    "s.highlight": 0.0,
+    "s.opacity": 1.0
+   },
+   {
+    "done.drawn": 1.0,
+    "done.highlight": 0.0,
+    "done.opacity": 1.0,
+    "eq.drawn": 1.0,
+    "eq.highlight": 0.0,
+    "eq.opacity": 1.0,
+    "k": 0.0,
+    "s.drawn": 1.0,
+    "s.highlight": 0.0,
+    "s.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "s.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "s"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "eq.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "eq"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 8,
+       "moves": [
+        {
+         "dial": "k",
+         "to": 0.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "k"
+       ],
+       "verb": "turn"
+      }
+     ],
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 8,
+       "moves": [
+        {
+         "dial": "done.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "done"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

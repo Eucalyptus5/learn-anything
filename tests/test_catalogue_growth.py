@@ -62,6 +62,7 @@ APPROVED: frozenset[str] = frozenset(
         "free_body",
         "venn",
         "unit_circle",
+        "balance",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -4260,6 +4261,146 @@ GROWN: dict[str, Grown] = {
         ),
         extends=None,
         applies=(),
+    ),
+    "balance": Grown(
+        role="block",
+        examples=(
+            'board side\nk = dial 3 range 0..3 by 1\ns = balance left [(x, 1, 4), (1, k)] right [(1, "4 + k")] label "both sides weigh the same" in stage\neq = math "x + 3 = 7" in side\ndone = math "x = 4" below eq\nstep 1: draw s\nstep 2: write eq\nstep 3: turn k to 0 then write done',
+            's = balance left [(5, 1)] right [(2, 2)] label "5 grams against 4"\nstep 1: draw s',
+            'w = dial 2 range 0..6\ns = balance left [(x, 2, w), (1, 1)] right [(1, 5), (2, 0)] label "2x + 1 against 5"\nstep 1: draw s\nstep 2: turn w to 0\nstep 3: turn w to 6',
+            's = balance left [(pear, 3, 150), (plum, 3, 50), (fig, 3, 40), (10, 3)] right [(500, 1), (100, 3), (20, 4), (5, 4)] label "fruit against weights"\nstep 1: draw s then highlight s',
+            's = balance left [(CH4, 1, 16), (O2, 2, 32)] right [(CO2, 1, 44), (H2O, 2, 18)] label "mass in equals mass out"\nstep 1: draw s',
+            'k = dial 0 range 0..4 by 1\ns = balance left [(x, 2, 3), (1, "4 - k")] right [(1, "10 - k")] label "take the same from both"\nstep 1: draw s\nstep 2: walk k',
+            's = balance left [(x, 1, 6)] right [(1, 4)]\nnote = label "x > 4" on s\nstep 1: draw s\nstep 2: write note',
+        ),
+        broken=(
+            (
+                "s = balance left [] right [(1, 2)]\nstep 1: draw s",
+                "s's left pan holds nothing; left lists 1 to 4 kinds of box",
+            ),
+            (
+                "s = balance left [(1, 2)] right [(1, 1), (2, 1), (3, 1), (4, 1), (5, 1)]\nstep 1: draw s",
+                "s's right pan holds 5 kinds of box; at most 4",
+            ),
+            (
+                "s = balance left [(1, 13)] right [(1, 2)]\nstep 1: draw s",
+                "s's left pan holds 13 boxes; at most 12",
+            ),
+            (
+                "k = dial 0 range 0..13 by 1\ns = balance left [(1, 1)] right [(1, k)]\nstep 1: draw s\nstep 2: walk k",
+                "s's right pan holds 13 boxes at k = 13; at most 12",
+            ),
+            (
+                "s = balance left [(1, -1)] right [(1, 2)]\nstep 1: draw s",
+                "a count is never below 0",
+            ),
+            (
+                'k = dial 0 range 0..5 by 1\ns = balance left [(1, "4 - k")] right [(1, 2)]\nstep 1: draw s\nstep 2: walk k',
+                "at k = 5; a count is never below 0",
+            ),
+            (
+                "s = balance left [(1, 2.5)] right [(1, 2)]\nstep 1: draw s",
+                "a count is a whole number",
+            ),
+            (
+                "s = balance left [(-3, 1)] right [(1, 2)]\nstep 1: draw s",
+                "s's box -3 weighs -3; a weight is never below 0",
+            ),
+            (
+                "s = balance left [(x, 1, -2)] right [(1, 2)]\nstep 1: draw s",
+                "s's box x weighs -2; a weight is never below 0",
+            ),
+            (
+                "w = dial 1 range -2..4\ns = balance left [(x, 1, w)] right [(1, 2)]\nstep 1: draw s",
+                "s's box x weighs -2 at w = -2; a weight is never below 0",
+            ),
+            (
+                "s = balance left [3, 4] right [(1, 2)]\nstep 1: draw s",
+                "s's left pan holds pairs of a number and how many",
+            ),
+            (
+                's = balance left [("x", 1, 4)] right [(1, 2)]\nstep 1: draw s',
+                "s's left pan holds pairs of a number and how many",
+            ),
+            (
+                "s = balance left [(1, 2)] right [(1, 2, 3, 4)]\nstep 1: draw s",
+                "s's right pan holds pairs of a number and how many",
+            ),
+            (
+                "s = balance left [(3, 1, 4)] right [(1, 2)]\nstep 1: draw s",
+                "a number box weighs its own number",
+            ),
+            (
+                "s = balance left [(x, 1)] right [(1, 2)]\nstep 1: draw s",
+                "s's box x needs its weight, as in (x, 1, 4)",
+            ),
+            (
+                "s = balance left [(x, 1, 4)] right [(x, 1, 5)]\nstep 1: draw s",
+                "s weighs x as 4 and as 5; a box weighs the same on both pans",
+            ),
+            (
+                "s = balance left [(apple, 1, 4)] right [(1, 2)]\nstep 1: draw s",
+                "s's box apple has 5 characters; a box holds at most 4",
+            ),
+            (
+                "s = balance left [(12345, 1)] right [(1, 2)]\nstep 1: draw s",
+                "s's box 12345 has 5 characters; a box holds at most 4",
+            ),
+            (
+                "s = balance left [(1, n)] right [(1, 2)]\nstep 1: draw s",
+                "n is not a number dial, an iterate or a constant",
+            ),
+            (
+                "s = balance left [(1, k)] right [(1, 2)]\nk = dial 0 range 0..3 by 1\nstep 1: draw s\nstep 2: walk k",
+                "k is not a number dial, an iterate or a constant; declare it before this line",
+            ),
+            (
+                "s = balance right [(1, 2)]\nstep 1: draw s",
+                "balance needs the setting left",
+            ),
+            (
+                "s = balance left [(1, 2)]\nstep 1: draw s",
+                "balance needs the setting right",
+            ),
+            (
+                "s = balance left [(1, 2)] right [(1, 2)] range 0..10\nstep 1: draw s",
+                "range is not a setting of balance",
+            ),
+            (
+                "ax = axes x 0..1 y 0..1\ns = balance left [(1, 2)] right [(1, 2)] on ax\nstep 1: draw ax; draw s",
+                "on is not a setting of balance",
+            ),
+            (
+                "s = balance left [(1, 2)] right [(1, 2)]\nstep 1: draw s; pop s",
+                "pop applies to point, body; s is of kind balance",
+            ),
+            (
+                "s = balance left [(1, 2)] right [(1, 2)]\nstep 1: draw s then write s",
+                "write applies to math, label, prose; s is of kind balance",
+            ),
+            (
+                "s = balance left [(1, 2)] right [(1, 2)]\nstep 1: draw s then turn s to 0",
+                "turn applies to dial; s is of kind balance",
+            ),
+            (
+                "s = balance left [(1, 2)] right [(1, 2)]\nstep 1: draw s; pulse s",
+                "pulse applies to point, label, math, prose, callout, box; s is of kind balance",
+            ),
+            (
+                's = balance left [(1, 2)] right [(1, 2)] below eq\neq = math "x + 3 = 7"\nstep 1: draw s',
+                "eq is not declared; declare it before this line",
+            ),
+            (
+                "s = balance left [(1, 2)] right [(1, 2)]\nstep 1: draw scale",
+                "scale is not declared; declare it before the steps",
+            ),
+            (
+                's = balance left [(x, 1, 4)] right [(1, 4)] label "x is {x}"\nstep 1: draw s',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
     ),
 }
 

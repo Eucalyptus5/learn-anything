@@ -3279,3 +3279,42 @@ def test_a_unit_circle_on_an_axis_is_the_vector_length_refusal() -> None:
 @pytest.mark.parametrize("text", GROWN["unit_circle"].examples)
 def test_every_grown_unit_circle_example_passes_under_the_shipped_catalogue(text: str) -> None:
     assert drafted(text, CATALOGUE) == []
+
+
+def test_a_balance_pan_holds_one_to_four_kinds_and_at_most_twelve_boxes() -> None:
+    def balance(left: str, right: str = "(1, 2)", dials: str = "") -> str:
+        return f"{dials}s = balance left [{left}] right [{right}]\nstep 1: draw s"
+
+    assert drafted(balance("(1, 3), (2, 3), (3, 3), (4, 3)", "(5, 12)")) == []
+    five = "(1, 1), (2, 1), (3, 1), (4, 1), (5, 1)"
+    assert drafted(balance(five)) == [("over_cap", "s's left pan holds 5 kinds of box; at most 4")]
+    assert drafted(balance("(1, 6), (2, 7)")) == [
+        ("over_cap", "s's left pan holds 13 boxes; at most 12")
+    ]
+    turning = "k = dial 0 range 0..2\n"
+    assert drafted(balance('(1, "10 + k")', dials=turning)) == []
+    assert drafted(balance('(1, "11 + k")', dials=turning)) == [
+        ("over_cap", "s's left pan holds 13 boxes at k = 2; at most 12")
+    ]
+    assert drafted(balance("(1, k)", dials="k = dial 0 range 0..2.5\n")) == [
+        ("setting_type", "s's left pan holds 2.5 of 1 at k = 2.5; a count is a whole number")
+    ]
+
+
+def test_a_balance_name_box_keeps_one_weight_on_both_pans() -> None:
+    def balance(left: str, right: str, dials: str = "") -> str:
+        return f"{dials}s = balance left [{left}] right [{right}]\nstep 1: draw s"
+
+    assert drafted(balance("(x, 1, 4), (1, 3)", "(x, 0, 4), (1, 7)")) == []
+    assert drafted(balance("(x, 1, w)", "(x, 1, w), (1, 2)", "w = dial 1 range 0..3\n")) == []
+    assert drafted(balance("(x, 1, 4)", "(x, 1, 4.5)")) == [
+        ("balance_weight", "s weighs x as 4 and as 4.5; a box weighs the same on both pans")
+    ]
+    assert drafted(balance("(x, 1, w)", "(x, 1, 2)", "w = dial 1 range 0..3\n")) == [
+        ("balance_weight", "s weighs x as w and as 2; a box weighs the same on both pans")
+    ]
+    assert drafted(balance("(0, 3)", "(0.25, 2)")) == []
+    assert drafted(balance("(H2O, 1, 18)", "(2, 9)")) == []
+    assert drafted(balance("(1, 1)", "(0.125, 1)")) == [
+        ("over_cap", "s's box 0.125 has 5 characters; a box holds at most 4")
+    ]

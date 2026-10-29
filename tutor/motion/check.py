@@ -29,6 +29,7 @@ from tutor.motion.expr import (
     EvalError,
     depth,
     evaluate,
+    expr_text,
     iterate,
     names,
     parse_expr,
@@ -155,6 +156,12 @@ _FIELD_SLACK = 1e-9
 _ON_CIRCLE = 0.01
 _ICON_KINDS = ("dot", "square", "person", "coin", "apple")
 _COUNT = SettingSpec(key="count", type="expr")
+_WEIGHT = SettingSpec(key="weight", type="expr")
+_PANS = ("left", "right")
+_PAN_KINDS = 4
+_PAN_BOXES = 12
+_BOX_CHARS = 4
+_LOADS = ("counts", "weights")
 _PARTED = {"pipeline": "stages", "graph": "nodes"}
 _MEMBERS = 4
 _BOX_PARTS = 8
@@ -1079,6 +1086,76 @@ def _pictogram(
             return result
         trees.append(result.tree)
     return ExprValue(tree=trees[0] if len(trees) == 1 else Tuple(items=trees), params=[])
+
+
+# Each pan's counts and weights become expressions the page evaluates, one entry per kind of box,
+# and a name keeps one weight on both pans, compared as written.
+def _balance(
+    declaration: Declaration,
+    scope: Scope | None,
+    checked: dict[str, CheckedValue],
+    known: _Known,
+    example: str,
+) -> dict[str, CheckedValue] | list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    def joined(trees: list[Expr]) -> ExprValue:
+        return ExprValue(tree=trees[0] if len(trees) == 1 else Tuple(items=trees), params=[])
+
+    weighs: dict[str, str] = {}
+    settled: dict[str, CheckedValue] = {}
+    for pan in _PANS:
+        items = checked[pan].items
+        if not items:
+            message = f"{name}'s {pan} pan holds nothing; {pan} lists 1 to {_PAN_KINDS} kinds of "
+            return refused("too_few", message + "box, such as [(1, 3)]")
+        if len(items) > _PAN_KINDS:
+            message = f"{name}'s {pan} pan holds {len(items)} kinds of box; at most {_PAN_KINDS}"
+            return refused("over_cap", message)
+        counts: list[Expr] = []
+        weights: list[Expr] = []
+        for item in items:
+            entry = item.items if isinstance(item, Seq) and item.kind == "tuple" else []
+            what = entry[0] if entry else None
+            word = _word(what)
+            if len(entry) not in (2, 3) or not (isinstance(what, Number) or word is not None):
+                message = f"{name}'s {pan} pan holds pairs of a number and how many, such as "
+                message += "(1, 3), or a name, how many and its weight, such as (x, 1, 4)"
+                return refused("setting_type", message)
+            if isinstance(what, Number):
+                if len(entry) == 3:
+                    message = f"a number box weighs its own number; ({_held(what.value)}, 2) is "
+                    message += f"two boxes of {_held(what.value)}, and a name takes a weight"
+                    return refused("setting_type", message)
+                shown = _held(what.value)
+                weight: ExprValue | list[Problem] = ExprValue(tree=Num(value=what.value), params=[])
+            else:
+                shown = word or ""
+                if len(entry) == 2:
+                    message = f"{name}'s box {shown} needs its weight, as in ({shown}, 1, 4)"
+                    return refused("setting_type", message)
+                weight = _expression(entry[2], _WEIGHT, *place, scope, known, example)
+                if isinstance(weight, list):
+                    return weight
+                written = expr_text(weight.tree)
+                if weighs.setdefault(shown, written) != written:
+                    message = f"{name} weighs {shown} as {weighs[shown]} and as {written}; a box "
+                    message += "weighs the same on both pans"
+                    return refused("balance_weight", message)
+            if len(shown) > _BOX_CHARS:
+                message = f"{name}'s box {shown} has {len(shown)} characters; a box holds at "
+                return refused("over_cap", message + f"most {_BOX_CHARS}")
+            count = _expression(entry[1], _COUNT, *place, scope, known, example)
+            if isinstance(count, list):
+                return count
+            counts.append(count.tree)
+            weights.append(weight.tree)
+        settled[f"{pan}_counts"] = joined(counts)
+        settled[f"{pan}_weights"] = joined(weights)
+    return settled
 
 
 def _scatter(
@@ -2198,6 +2275,11 @@ def _object(
         if isinstance(counts, list):
             return counts
         checked = {**checked, "counts": counts}
+    if declaration.kind == "balance":
+        loads = _balance(declaration, scope, checked, known, card.example)
+        if isinstance(loads, list):
+            return loads
+        checked = {**checked, **loads}
     placed = [checked[s.key] for s in card.settings if s.type == "region" and s.key in checked]
     near = checked["of"].items[:1] if declaration.kind == "box" else checked.values()
     nearby = [
@@ -2816,6 +2898,60 @@ def _crowd(
     return []
 
 
+# As a pictogram's counts are, a count is held whole only at a dial's ends; a box part way off its
+# pan still stands on it, so the cap counts it.
+def _pans(
+    balance: SceneObject,
+    known: _Known,
+    base: dict[str, DialValue],
+    read: set[str],
+    sequences: list[str],
+) -> list[Problem]:
+    name, settings = balance.name, balance.settings
+    place = known.places[name]
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, _example(known, balance.kind))]
+
+    def listed(tree: Expr, env: Env, budget: Budget, kinds: int) -> list[float | list[float]]:
+        value = evaluate(tree, env, budget)
+        return [value] if kinds == 1 else list(value) if isinstance(value, list) else [value]
+
+    for dial, level in _settings(read, known):
+        where = f" at {dial} = {level:g}" if dial else ""
+        ends = dial is None or level in (known.dials[dial].low, known.dials[dial].high)
+        env = _turned(base, dial, level)
+        budget = Budget(known.theme.caps.work)
+        for inner in sequences:
+            env[inner] = _sequence(known.objects[inner], env, budget)
+        for pan in _PANS:
+            items = settings[pan].items
+            counts = listed(settings[f"{pan}_counts"].tree, env, budget, len(items))
+            weights = listed(settings[f"{pan}_weights"].tree, env, budget, len(items))
+            boxes = 0
+            for item, count, weight in zip(items, counts, weights, strict=True):
+                what = item.items[0]
+                shown = _held(what.value) if isinstance(what, Number) else _written(what)
+                held = f"{name}'s {pan} pan holds"
+                if not isinstance(count, float) or not isinstance(weight, float):
+                    message = f"{held} a list of {shown}{where}; a count and a weight are numbers"
+                    return refused("setting_type", message)
+                if weight < 0:
+                    message = f"{name}'s box {shown} weighs {weight:g}{where}; a weight is never "
+                    return refused("setting_type", message + "below 0")
+                if count < 0:
+                    message = f"{held} {count:g} of {shown}{where}; a count is never below 0"
+                    return refused("setting_type", message)
+                if ends and not count.is_integer():
+                    message = f"{held} {count:g} of {shown}{where}; a count is a whole number"
+                    return refused("setting_type", message)
+                boxes += math.ceil(count - 1e-9)
+            if boxes > _PAN_BOXES:
+                message = f"{name}'s {pan} pan holds {boxes} boxes{where}; at most {_PAN_BOXES}"
+                return refused("over_cap", message)
+    return []
+
+
 def _bounds(known: _Known) -> list[Problem]:
     caps = known.theme.caps
     problems = []
@@ -2908,6 +3044,8 @@ def _bounds(known: _Known) -> list[Problem]:
                     if named is None:
                         continue
                     key = f"group {named}"
+            if scene_object.kind == "balance":
+                key = "{} pan's {}".format(*key.split("_"))
             where = f" at {dial} = {level:g}" if dial else ""
             line, column = known.places[scene_object.name]
             example = _example(known, scene_object.kind)
@@ -3100,6 +3238,14 @@ def _bounds(known: _Known) -> list[Problem]:
             continue
         read, needed = reach(scene_object.settings["counts"].tree)
         problems += _crowd(scene_object, known, base, read, [n for n in order if n in needed])
+    for scene_object in known.objects.values():
+        if scene_object.kind != "balance":
+            continue
+        loads = [scene_object.settings[f"{pan}_{part}"].tree for pan in _PANS for part in _LOADS]
+        reached = [reach(tree) for tree in loads]
+        read = set().union(*(each for each, _ in reached))
+        needed = set().union(*(each for _, each in reached))
+        problems += _pans(scene_object, known, base, read, [n for n in order if n in needed])
     return problems
 
 
