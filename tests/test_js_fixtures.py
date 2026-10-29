@@ -260,6 +260,7 @@ step 3: write m then pulse m
     "bell_curve": 'ax = axes x -3..3 y 0..0.5 label "standard normal"\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "mean - sd", end "mean + sd"\nstep 1: draw ax\nstep 2: arrive n\nstep 3: spread n\nstep 4: shade n\n',
     "free_body": 'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: draw c_force1\nstep 3: draw c_force2\nstep 4: draw c_force3 then highlight c_force3\n',
     "venn": 'board side\npets = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)] label "families with a pet" in stage\ntotal = math "17 + 14 - 5 = 26" in side\nstep 1: draw pets\nstep 2: write total',
+    "unit_circle": 'ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927\npyth = math "\\cos^2 \\theta + \\sin^2 \\theta = 1" beside ax\nstep 1: draw ax; arrive u\nstep 2: reach u\nstep 3: across u\nstep 4: rise u\nstep 5: write pyth\n',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -482,6 +483,23 @@ EXPECTED: dict[str, dict[str, object]] = {
         "texts": ["12", "5", "9"],
         "members": [[0], [0, 1], [1]],
         "labels": {"pets": "families with a pet"},
+    },
+    "unit_circle": {
+        "ends": {
+            "u_radius": [[0, 0], [0.6, 0.8]],
+            "u_cos_leg": [[0, 0], [0.6, 0]],
+            "u_sin_leg": [[0.6, 0], [0.6, 0.8]],
+        },
+        "curves": {
+            "u_circle": {"radius": 1, "start": [1, 0], "end": [1, 0]},
+            "u_arc": {"radius": 0.3, "start": [0.3, 0], "end": [0.18, 0.24]},
+        },
+        "labels": {
+            "u_circle": "unit circle",
+            "u_arc": "theta",
+            "u_cos_leg": "cos theta",
+            "u_sin_leg": "sin theta",
+        },
     },
 }
 

@@ -152,6 +152,7 @@ _ICONS = 100
 _BY = (1, 1000)
 _FIELD_SIDE = 12
 _FIELD_SLACK = 1e-9
+_ON_CIRCLE = 0.01
 _ICON_KINDS = ("dot", "square", "person", "coin", "apple")
 _COUNT = SettingSpec(key="count", type="expr")
 _PARTED = {"pipeline": "stages", "graph": "nodes"}
@@ -2656,6 +2657,34 @@ def _scales(uses: list[Use], known: _Known) -> list[Problem]:
     return [p for use in uses if use.pattern == "free_body" for p in _scaled(use, known)]
 
 
+def _circled(use: Use, known: _Known) -> list[Problem]:
+    def refused(message: str) -> list[Problem]:
+        return [_problem("unit_circle", use.line, use.column, message, example)]
+
+    example = known.catalogue.patterns[use.pattern].example
+    cosine, sine = _ends(known.objects[f"{use.name}_radius"])[1]
+    square = cosine * cosine + sine * sine
+    if abs(square - 1) > _ON_CIRCLE:
+        message = (
+            f"cosine {cosine:g} and sine {sine:g} of {use.name} are no point of the unit circle: "
+            f"cosine^2 + sine^2 is {square:.2f}, not 1; such as cosine 0.6, sine 0.8"
+        )
+        return refused(message)
+    span = known.objects[f"{use.name}_arc"].settings["range"]
+    theta = math.atan2(sine, cosine) % (2 * math.pi)
+    if span.low != 0 or abs(span.high - theta) > _ON_CIRCLE:
+        message = (
+            f"angle of {use.name} is {span.low:g}..{span.high:g}; the radius to "
+            f"({cosine:g}, {sine:g}) turns 0..{theta:.3f} from the positive x axis"
+        )
+        return refused(message)
+    return []
+
+
+def _circles(uses: list[Use], known: _Known) -> list[Problem]:
+    return [p for use in uses if use.pattern == "unit_circle" for p in _circled(use, known)]
+
+
 # Wholeness and the by multiple are judged only at a dial's ends, since its middle may fall between
 # whole steps; between them the page draws the whole icons a count holds.
 def _crowd(
@@ -3340,6 +3369,7 @@ def compile_draft(
         problems += _bounds(known) + _arrows(known) + _second_axes(known)
         problems += _searches(script.uses, known) + _bells(script.uses, known)
         problems += _scales(script.uses, known)
+        problems += _circles(script.uses, known)
     steps, snapshots, missteps = _steps(expanded.steps, known)
     problems += missteps
     keep = script.keep.names if script.keep else []

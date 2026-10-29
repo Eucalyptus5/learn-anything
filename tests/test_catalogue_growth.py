@@ -61,6 +61,7 @@ APPROVED: frozenset[str] = frozenset(
         "bell_curve",
         "free_body",
         "venn",
+        "unit_circle",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -4056,6 +4057,124 @@ GROWN: dict[str, Grown] = {
         ),
         extends=None,
         applies=("draw", "highlight"),
+    ),
+    "unit_circle": Grown(
+        role="pattern",
+        examples=(
+            'ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927\npyth = math "\\cos^2 \\theta + \\sin^2 \\theta = 1" beside ax\nstep 1: draw ax; arrive u\nstep 2: reach u\nstep 3: across u\nstep 4: rise u\nstep 5: write pyth\n',
+            "ax = axes x -1..1 y -1..1\nuse pattern unit_circle as u with space ax, cosine -0.8, sine -0.6, angle 0..3.785\nstep 1: draw ax; arrive u\nstep 2: reach u\nstep 3: across u; rise u\n",
+            "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.8, sine -0.6, angle 0..5.64\nstep 1: draw ax; arrive u\nstep 2: reach u\nstep 3: across u then rise u\n",
+            "ax = axes x -2..2 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine -0.5, sine 0.866, angle 0..2.094\nstep 1: draw ax; arrive u\nstep 2: reach u\nstep 3: across u; rise u then highlight u_sin_leg\n",
+            "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.995, sine 0.1, angle 0..0.1\nstep 1: draw ax; arrive u\nstep 2: reach u then across u then rise u\n",
+        ),
+        broken=(
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with cosine 0.6, sine 0.8, angle 0..0.927\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "pattern unit_circle needs the slot space",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, sine 0.8, angle 0..0.927\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "pattern unit_circle needs the slot cosine",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, angle 0..0.927\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "pattern unit_circle needs the slot sine",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "pattern unit_circle needs the slot angle",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927, radius 1\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "radius is not a slot of unit_circle; its slots are space, cosine, sine, angle",
+            ),
+            (
+                'ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space "ax", cosine 0.6, sine 0.8, angle 0..0.927\nstep 1: draw ax; arrive u\nstep 2: reach u\n',
+                "the slot space takes a name",
+            ),
+            (
+                'ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine "0.6", sine 0.8, angle 0..0.927\nstep 1: draw ax; arrive u\nstep 2: reach u\n',
+                "the slot cosine takes a number",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine (0.8, 0), angle 0..0.927\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "the slot sine takes a number",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0.927\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "the slot angle takes a range such as 0..1",
+            ),
+            (
+                'ax = axes x -1.5..1.5 y -1.5..1.5\nf = plot "x" on ax\nuse pattern unit_circle as u with space f, cosine 0.6, sine 0.8, angle 0..0.927\nstep 1: draw ax; arrive u\nstep 2: reach u\n',
+                "on takes a axes; f is of kind plot",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.6, angle 0..0.927\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "cosine 0.6 and sine 0.6 of u are no point of the unit circle: cosine^2 + sine^2 is 0.72, not 1",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 1.2, sine 0.8, angle 0..0.588\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "cosine 1.2 and sine 0.8 of u are no point of the unit circle: cosine^2 + sine^2 is 2.08, not 1",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.5\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "angle of u is 0..0.5; the radius to (0.6, 0.8) turns 0..0.927 from the positive x axis",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0.2..0.927\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "angle of u is 0.2..0.927; the radius to (0.6, 0.8) turns 0..0.927 from the positive x axis",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.8, sine -0.6, angle 0..0.6435\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "angle of u is 0..0.6435; the radius to (0.8, -0.6) turns 0..5.640 from the positive x axis",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.8, sine -0.6, angle -0.6435..0\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "angle of u is -0.6435..0; the radius to (0.8, -0.6) turns 0..5.640 from the positive x axis",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0.927..0\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "u_arc's range 0.927..0 needs its low below its high",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0, sine 1, angle 0..1.571\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "u_cos_leg has no length; its tip and tail are both (0, 0)",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 1, sine 0, angle 0..6.283\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "u_sin_leg has no length; its tip and tail are both (1, 0)",
+            ),
+            (
+                "ax = axes x -0.8..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "u_circle's curve leaves ax at t = 0.4, whose x runs -0.8..1.5 and y -1.5..1.5",
+            ),
+            (
+                "ax = axes x -1.5..0.9 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "u_circle's curve leaves ax at t = 0, whose x runs -1.5..0.9 and y -1.5..1.5",
+            ),
+            (
+                "use pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927\nax = axes x -1.5..1.5 y -1.5..1.5\nstep 1: draw ax; arrive u\nstep 2: reach u\n",
+                "ax is not declared; declare it before this line",
+            ),
+            (
+                'ax = axes x -1.5..1.5 y -1.5..1.5\nu_arc = math "x"\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927\nstep 1: draw ax; arrive u\nstep 2: reach u\n',
+                "u_arc, which use pattern unit_circle as u creates, is already a name",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927\nstep 1: draw ax; arrive u then reach u\n",
+                "step 1 brings in u_circle, u_arc; bring in at most 1 major object a step",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927\nstep 1: draw ax; arrive u\nstep 2: reach u then spin u\n",
+                "there is no motion spin",
+            ),
+            (
+                "ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927\nstep 1: draw ax; arrive u\nstep 2: reach u then pop u_radius\n",
+                "pop applies to point",
+            ),
+        ),
+        extends=None,
+        applies=(),
     ),
 }
 

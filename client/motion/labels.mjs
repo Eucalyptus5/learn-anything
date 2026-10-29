@@ -70,11 +70,13 @@ function bounds(points) {
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 
-// A contour plot's caption stands beside its first level, so that line's box is its subject, and
-// a vector field's beside the place it publishes, the grid its arrows fill.
+// A contour plot's caption stands beside its first level, so that line's box is its subject, a
+// parametric curve's beside its own curve, which may be a small mark well inside the axes' box it
+// is laid out in, and a vector field's beside the place it publishes, the grid its arrows fill.
 function subjectBox({ name, kind, box }, positions) {
-  const first = kind === "contour_plot" ? positions.curves[`${name}.0`] : undefined;
-  return first === undefined ? (positions.places?.[name] ?? box) : bounds(first);
+  const traced = { contour_plot: `${name}.0`, parametric_curve: name }[kind];
+  const curve = traced === undefined ? undefined : positions.curves[traced];
+  return curve === undefined ? (positions.places?.[name] ?? box) : bounds(curve);
 }
 
 // A contour plot's lines are its only curves named <name>.<n>; a height's leader leaves its own.

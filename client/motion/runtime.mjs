@@ -508,7 +508,14 @@ export function createRuntime({
       now.values,
       book.live(),
       base,
-      (placed) => mixLabels(start.labels, end.labels, now.weight, placed.objects),
+      // A label's offset is taken from its subject, which for a curve or a field is not its box.
+      (placed, positions) =>
+        mixLabels(
+          start.labels,
+          end.labels,
+          now.weight,
+          [...subjects(placed.objects, positions)].map(([name, box]) => ({ name, box })),
+        ),
       end.endpoint,
     );
     return mixed.reason === "runtime" ? broken(mixed.failed) : mixed;

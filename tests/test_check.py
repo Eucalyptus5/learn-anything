@@ -3151,3 +3151,57 @@ def test_a_venn_holds_two_or_three_sets_and_gives_each_region_once() -> None:
     assert drafted(venn("a, b", "(a, 1234567), ((a, b), 2), (b, 3)")) == []
     over = "a region's text in a venn of 3 sets holds at most 10 characters; '12345678901' holds 11"
     assert drafted(venn("a, b, c", three.replace('"all"', "12345678901"))) == [("over_cap", over)]
+
+
+def circled(slots: str, axes: str = "x -1.5..1.5 y -1.5..1.5") -> str:
+    return (
+        f"ax = axes {axes}\nuse pattern unit_circle as u with space ax, {slots}\n"
+        "step 1: draw ax; arrive u\nstep 2: reach u\nstep 3: across u\nstep 4: rise u"
+    )
+
+
+def test_a_unit_circle_radius_ends_on_the_circle() -> None:
+    for slots in (
+        "cosine 0.6, sine 0.8, angle 0..0.927",
+        "cosine 0.995, sine 0.1, angle 0..0.1",
+        "cosine -0.5, sine 0.866, angle 0..2.094",
+    ):
+        assert drafted(circled(slots)) == []
+    off = "cosine 0.6 and sine 0.6 of u are no point of the unit circle: cosine^2 + sine^2 is "
+    assert drafted(circled("cosine 0.6, sine 0.6, angle 0..0.785")) == [
+        ("unit_circle", off + "0.72, not 1; such as cosine 0.6, sine 0.8")
+    ]
+    past = "cosine 1.2 and sine 0.8 of u are no point of the unit circle: cosine^2 + sine^2 is "
+    assert drafted(circled("cosine 1.2, sine 0.8, angle 0..0.588")) == [
+        ("unit_circle", past + "2.08, not 1; such as cosine 0.6, sine 0.8")
+    ]
+
+
+def test_a_unit_circle_angle_turns_from_the_x_axis_to_the_radius() -> None:
+    for slots in (
+        "cosine -0.8, sine -0.6, angle 0..3.785",
+        "cosine 0.8, sine -0.6, angle 0..5.64",
+    ):
+        assert drafted(circled(slots)) == []
+    cases = [
+        ("cosine 0.6, sine 0.8, angle 0..0.5", "0..0.5", "(0.6, 0.8)", "0.927"),
+        ("cosine 0.6, sine 0.8, angle 0.2..0.927", "0.2..0.927", "(0.6, 0.8)", "0.927"),
+        ("cosine 0.8, sine -0.6, angle 0..0.6435", "0..0.6435", "(0.8, -0.6)", "5.640"),
+        ("cosine 0.8, sine -0.6, angle -0.6435..0", "-0.6435..0", "(0.8, -0.6)", "5.640"),
+    ]
+    for slots, span, tip, theta in cases:
+        message = (
+            f"angle of u is {span}; the radius to {tip} turns 0..{theta} from the positive x axis"
+        )
+        assert drafted(circled(slots)) == [("unit_circle", message)]
+
+
+def test_a_unit_circle_on_an_axis_is_the_vector_length_refusal() -> None:
+    assert drafted(circled("cosine 1, sine 0, angle 0..6.283")) == [
+        ("no_length", "u_sin_leg has no length; its tip and tail are both (1, 0)")
+    ]
+
+
+@pytest.mark.parametrize("text", GROWN["unit_circle"].examples)
+def test_every_grown_unit_circle_example_passes_under_the_shipped_catalogue(text: str) -> None:
+    assert drafted(text, CATALOGUE) == []

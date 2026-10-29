@@ -3346,6 +3346,51 @@
       "card": "free_body: a free-body diagram: one body with the forces acting on it drawn as arrows from its centre, each labelled, each as long as its force is large. The axes are the force scale: the body is held at their origin, and an arrow to (3, 0) is a force of 3 units to the right, so the arrows' lengths compare the forces and the ticks read them.\n\nSlots:\n- space (ref to axes, required): the axes the diagram is drawn on, declared and drawn by the scene, such as axes x -5..5 y -5..5 label \"force in newtons\". Their ranges hold the origin and every tip, and stay within 2:1 of each other, so a unit across is as long as a unit up.\n- f1, f2, f3 (tuple, required): the three forces, each two numbers in the axes' units, its part across and its part up, such as (0, -4) for 4 straight down; never (0, 0).\n- name1, name2, name3 (text, required): the labels of f1, f2 and f3 in double quotes, the force's name and size, such as \"weight 4 N\", each at most 28 characters.\nGive the largest force most of the axes' half range, so the shortest arrow still reaches well past the body. A fourth force is a vector of the scene's own on space from the origin, such as fr = vector on ax to (-2, 0) label \"friction 2 N\" color primary; the net force, when it is drawn, is another, with its sum worked in a math block of the scene's own.\n\nUsed as c, it creates c_mass (the body, a block at the origin) and c_force1, c_force2 and c_force3 (the arrows of f1, f2 and f3, primary, labelled name1, name2 and name3). Steps may name these, as in draw c_force1 to bring in one force at a time, or highlight c_force3.\n\nBeats: arrive c pops the body in; act c draws all three forces at once.",
       "example": "use pattern free_body as c with space ax, f1 (0, -4), name1 \"weight 4 N\", f2 (0, 4), name2 \"normal 4 N\", f3 (3, 0), name3 \"push 3 N\"",
       "approved": true
+    },
+    "unit_circle": {
+      "name": "unit_circle",
+      "summary": "a unit circle radius at an angle, its cosine and sine as legs",
+      "slots": [
+        {
+          "key": "space",
+          "type": "ref",
+          "kinds": [
+            "axes"
+          ],
+          "required": true
+        },
+        {
+          "key": "cosine",
+          "type": "number",
+          "required": true
+        },
+        {
+          "key": "sine",
+          "type": "number",
+          "required": true
+        },
+        {
+          "key": "angle",
+          "type": "span",
+          "required": true
+        }
+      ],
+      "lines": [
+        "circle = parametric_curve \"(cos(2*pi*t), sin(2*pi*t))\" on space label \"unit circle\" color muted",
+        "radius = vector on space to (cosine, sine) color primary",
+        "arc = parametric_curve \"(0.3*cos(t), 0.3*sin(t))\" on space range angle label \"theta\" color primary",
+        "cos_leg = vector on space to (cosine, 0) label \"cos theta\" color highlight",
+        "sin_leg = vector on space from (cosine, 0) to (cosine, sine) label \"sin theta\" color warning"
+      ],
+      "beats": {
+        "arrive": "draw circle",
+        "reach": "draw radius; draw arc",
+        "across": "draw cos_leg",
+        "rise": "draw sin_leg"
+      },
+      "card": "unit_circle: the circle of radius 1 about the origin, a radius turned up from the positive x axis by an angle theta, and the right triangle under it: the leg along the x axis is cos theta and the upright leg is sin theta, the coordinates of the radius's end.\n\nSlots:\n- space (ref to axes, required): the axes it sits on; their x and y ranges hold -1..1, best -1.5..1.5 for both.\n- cosine (number, required): cos theta, the x of the radius's end, such as 0.6.\n- sine (number, required): sin theta, its y, such as 0.8. cosine^2 + sine^2 is 1, and neither is 0.\n- angle (span, required): 0 to theta in radians, the turn from the positive x axis to the radius, such as 0..0.927 for (0.6, 0.8); theta runs up to 2*pi, so (-0.8, -0.6) takes 0..3.785.\n\nUsed as u, it creates u_circle (the circle, muted, labelled unit circle), u_radius (the radius, primary), u_arc (the angle mark at the origin, labelled theta), u_cos_leg (from the origin along the x axis, highlight, labelled cos theta) and u_sin_leg (from there up or down to the radius's end, warning, labelled sin theta). Steps may name these; an identity or a value goes in a math block of the scene's own.\n\nBeats: arrive u draws the circle; reach u draws the radius and marks its angle; across u draws the cosine leg; rise u draws the sine leg. arrive and reach each bring in a curve, so give them a step each.",
+      "example": "use pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927",
+      "approved": true
     }
   }
 }
