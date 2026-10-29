@@ -317,13 +317,18 @@ test("a caret in a curve label raises what follows as an exponent", () => {
 });
 
 test("a given colour is kept and the others skip it", () => {
-  const scene = structuredClone(FIXTURE.scene);
-  const f = scene.objects.find((object) => object.name === "f");
-  f.settings.color = { index: null, kind: "ref", name: "accent" };
-  const report = shownAt(STEPS, scene);
-  for (const [, record] of owned(report.surface, "f:curve:")) assert.equal(record.role, "accent");
-  for (const [, record] of owned(report.surface, "g:curve:")) {
-    assert.equal(record.role, "highlight");
+  for (const [given, expected] of [
+    ["accent", "highlight"],
+    ["highlight", "accent"],
+  ]) {
+    const scene = structuredClone(FIXTURE.scene);
+    const f = scene.objects.find((object) => object.name === "f");
+    f.settings.color = { index: null, kind: "ref", name: given };
+    const report = shownAt(STEPS, scene);
+    for (const [, record] of owned(report.surface, "f:curve:")) assert.equal(record.role, given);
+    const curves = owned(report.surface, "g:curve:");
+    assert.ok(curves.length > 0);
+    for (const [, record] of curves) assert.equal(record.role, expected, `f given ${given}`);
   }
 });
 
