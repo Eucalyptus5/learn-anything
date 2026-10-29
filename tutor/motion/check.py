@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from difflib import get_close_matches
-from itertools import pairwise, product
+from itertools import combinations, pairwise, product
 from typing import Protocol
 
 from pydantic import BaseModel, ValidationError
@@ -158,6 +158,8 @@ _PARTED = {"pipeline": "stages", "graph": "nodes"}
 _MEMBERS = 4
 _BOX_PARTS = 8
 _SLICES = 8
+_SETS = (2, 3)
+_REGION_CHARS = {2: 16, 3: 10}
 _IN_ROW = ("pipeline", "bars", "array")
 _WEIGHT_CHARS = 12
 _EDGE = "an edge is a pair of nodes (a, b) or a pair and its weight (a, b, 5)"
@@ -875,6 +877,92 @@ def _pie(declaration: Declaration, checked: dict[str, CheckedValue], example: st
         for word, value in values.items()
         if value <= 0
     ]
+
+
+# Written as JavaScript's String writes it, so the cap counts what the page shows.
+def _held(value: float) -> str:
+    whole = value.is_integer() and abs(value) < 1e21
+    return str(int(value)) if whole else repr(value)
+
+
+def _venn(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    sets = [_word(item) for item in checked["nodes"].items]
+    if None in sets:
+        return refused("setting_type", "nodes holds names, such as [cats, dogs]")
+    low, high = _SETS
+    if not low <= len(sets) <= high:
+        held = f"{len(sets)} set" + ("" if len(sets) == 1 else "s")
+        code = "too_few" if len(sets) < low else "over_cap"
+        return refused(code, f"{name} holds {held}; a venn holds {low} or {high}")
+    twice = next((each for n, each in enumerate(sets) if each in sets[:n]), None)
+    if twice is not None:
+        return refused("venn_sets", f"{name} names two sets {twice}; name each once")
+
+    def shown(region: frozenset[str]) -> str:
+        ordered = [each for each in sets if each in region]
+        return ordered[0] if len(ordered) == 1 else f"({', '.join(ordered)})"
+
+    pairs = (
+        f"{name}'s items are pairs of a region and what it holds, "
+        'such as (cats, 12) or ((cats, dogs), "both")'
+    )
+    given: dict[frozenset[str], Number | Text] = {}
+    for item in checked["items"].items:
+        pair = item.items if isinstance(item, Seq) and item.kind == "tuple" else []
+        if len(pair) != 2 or not isinstance(pair[1], Number | Text):
+            return refused("venn_items", pairs)
+        key, holds = pair
+        keyed = isinstance(key, Seq) and key.kind == "tuple"
+        words = [_word(each) for each in key.items] if keyed else [_word(key)]
+        if None in words:
+            return refused("venn_items", pairs)
+        stray = next((word for word in words if word not in sets), None)
+        if stray is not None:
+            message = f"{name}'s region {_written(key)} names {stray}, "
+            message += f"which is not one of its sets {', '.join(sets)}"
+            return refused("venn_region", message)
+        double = next((word for n, word in enumerate(words) if word in words[:n]), None)
+        if double is not None:
+            return refused("venn_region", f"{name}'s region {_written(key)} names {double} twice")
+        region = frozenset(words)
+        if region in given:
+            message = f"{name} gives the region {shown(region)} twice; give each region once"
+            return refused("venn_region", message)
+        given[region] = holds
+    every = [frozenset(group) for k in range(1, len(sets) + 1) for group in combinations(sets, k)]
+    missing = [region for region in every if region not in given]
+    if missing:
+        return [
+            _problem(
+                "venn_region",
+                *place,
+                f"{name} leaves out the region {shown(region)}; "
+                f"items gives each of its {len(every)} regions once",
+                example,
+            )
+            for region in missing
+        ]
+    cap = _REGION_CHARS[len(sets)]
+    for region, holds in given.items():
+        text = holds.text if isinstance(holds, Text) else _held(holds.value)
+        at = (holds.line, holds.column) if isinstance(holds, Text) else place
+        if not text.strip():
+            message = f"{name}'s region {shown(region)} says nothing; give it a number or text"
+            return [_problem("setting_type", *at, message, example)]
+        if len(text) > cap:
+            message = f"a region's text in a venn of {len(sets)} sets holds at most {cap} "
+            message += f"characters; {text[:_SHOWN_MAX]!r} holds {len(text)}"
+            return [_problem("over_cap", *at, message, example)]
+        if isinstance(holds, Text) and (problems := source_problems(text, *at)):
+            return problems
+    return []
 
 
 def _histogram(
@@ -1968,6 +2056,8 @@ def _placement(
         return _gauge(declaration, checked, known, card.example)
     if declaration.kind == "pie":
         return _pie(declaration, checked, card.example)
+    if declaration.kind == "venn":
+        return _venn(declaration, checked, card.example)
     if declaration.kind == "scatter":
         return _scatter(declaration, checked, known, card.example)
     if declaration.kind == "parametric_curve":

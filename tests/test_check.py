@@ -3118,3 +3118,36 @@ def test_a_tree_holds_at_most_five_levels_and_eight_leaves() -> None:
     assert drafted(fan(8)) == []
     wide = "t has 9 nodes with no children; a tree holds at most 8, so it fits across the board"
     assert drafted(fan(9)) == [("over_cap", wide)]
+
+
+def test_a_venn_holds_two_or_three_sets_and_gives_each_region_once() -> None:
+    def venn(nodes: str, items: str) -> str:
+        return f"v = venn nodes [{nodes}] items [{items}]\nstep 1: draw v"
+
+    two = "(a, 1), ((a, b), 2), (b, 3)"
+    three = '(a, 1), (b, 2), (c, 3), ((a, b), 4), ((b, c), 5), ((c, a), 6), ((a, b, c), "all")'
+    assert drafted(venn("a, b", two)) == []
+    assert drafted(venn("a, b", "(b, 3), ((b, a), 2), (a, 1)")) == []
+    assert drafted(venn("a, b, c", three)) == []
+    assert drafted(venn("a", "(a, 1)")) == [("too_few", "v holds 1 set; a venn holds 2 or 3")]
+    assert drafted(venn("a, b, c, d", two)) == [("over_cap", "v holds 4 sets; a venn holds 2 or 3")]
+    region = "venn_region"
+    assert drafted(venn("a, b, c", "(a, 1), (b, 2), ((a, b, c), 3)")) == [
+        (region, f"v leaves out the region {each}; items gives each of its 7 regions once")
+        for each in ("c", "(a, b)", "(a, c)", "(b, c)")
+    ]
+    assert drafted(venn("a, b", two + ", ((b, a), 4)")) == [
+        (region, "v gives the region (a, b) twice; give each region once")
+    ]
+    assert drafted(venn("a, b", "(a, 1), ((a, b, c), 2), (b, 3)")) == [
+        (region, "v's region (a, b, c) names c, which is not one of its sets a, b")
+    ]
+    long = '"0123456789"'
+    assert drafted(venn("a, b", f"(a, {long}), ((a, b), 2), (b, 3)")) == []
+    assert drafted(venn("a, b, c", three.replace('"all"', long))) == []
+    assert [
+        code for code, _ in drafted(venn("a, b, c", three.replace('"all"', '"0123456789x"')))
+    ] == ["over_cap"]
+    assert drafted(venn("a, b", "(a, 1234567), ((a, b), 2), (b, 3)")) == []
+    over = "a region's text in a venn of 3 sets holds at most 10 characters; '12345678901' holds 11"
+    assert drafted(venn("a, b, c", three.replace('"all"', "12345678901"))) == [("over_cap", over)]

@@ -60,6 +60,7 @@ APPROVED: frozenset[str] = frozenset(
         "tree",
         "bell_curve",
         "free_body",
+        "venn",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -3937,6 +3938,124 @@ GROWN: dict[str, Grown] = {
         ),
         extends=None,
         applies=(),
+    ),
+    "venn": Grown(
+        role="block",
+        examples=(
+            'board side\npets = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)] label "families with a pet" in stage\ntotal = math "17 + 14 - 5 = 26" in side\nstep 1: draw pets\nstep 2: write total',
+            'n = venn nodes [even, prime, square] items [(even, "6, 8, 10"), (prime, "3, 5, 7"), (square, "1, 9"), ((even, prime), 2), ((even, square), 4), ((prime, square), "none"), ((even, prime, square), "none")] label "the numbers 1 to 10"\nstep 1: draw n then highlight n',
+            'b = venn nodes [birds, flyers] items [(flyers, "bat, bee"), ((flyers, birds), "sparrow, eagle"), (birds, "penguin, ostrich")] label "animals"\nstep 1: draw b',
+            'clubs = venn nodes [chess, choir, drama] items [(chess, "Ana"), (choir, "Ben"), (drama, "Cy"), ((chess, choir), "Dee"), ((chess, drama), "Eli"), ((choir, drama), "Fay"), ((chess, choir, drama), "Maximilian")] label "who is in which club"\nnote = label "one student is in all three" on clubs\nstep 1: draw clubs\nstep 2: write note',
+            'chance = math "0.2 + 0.1 + 0.3 = 0.6"\np = venn nodes [rain, wind] items [(rain, 0.2), ((rain, wind), 0.1), (wind, 0.3)] label "chances on one day" beside chance\nstep 1: draw p\nstep 2: write chance',
+        ),
+        broken=(
+            (
+                "survey = venn nodes [cats] items [(cats, 12)]\nstep 1: draw survey",
+                "survey holds 1 set; a venn holds 2 or 3",
+            ),
+            (
+                "survey = venn nodes [a, b, c, d] items [(a, 1)]\nstep 1: draw survey",
+                "survey holds 4 sets; a venn holds 2 or 3",
+            ),
+            (
+                "survey = venn nodes [1, 2] items [(cats, 12)]\nstep 1: draw survey",
+                "nodes holds names, such as [cats, dogs]",
+            ),
+            (
+                "survey = venn nodes [cats, cats] items [(cats, 12)]\nstep 1: draw survey",
+                "survey names two sets cats; name each once",
+            ),
+            (
+                "survey = venn nodes [cats, dogs] items [(cats, 12), (dogs, 9)]\nstep 1: draw survey",
+                "survey leaves out the region (cats, dogs); items gives each of its 3 regions once",
+            ),
+            (
+                "survey = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9), ((dogs, cats), 1)]\nstep 1: draw survey",
+                "survey gives the region (cats, dogs) twice; give each region once",
+            ),
+            (
+                "survey = venn nodes [cats, dogs] items [(cats, 12), ((cats, fish), 5), (dogs, 9)]\nstep 1: draw survey",
+                "survey's region (cats, fish) names fish, which is not one of its sets cats, dogs",
+            ),
+            (
+                "survey = venn nodes [cats, dogs] items [(cats, 12), ((cats, cats), 5), (dogs, 9)]\nstep 1: draw survey",
+                "survey's region (cats, cats) names cats twice",
+            ),
+            (
+                "survey = venn nodes [cats, dogs] items [cats, dogs]\nstep 1: draw survey",
+                "survey's items are pairs of a region and what it holds",
+            ),
+            (
+                "survey = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5, 1), (dogs, 9)]\nstep 1: draw survey",
+                "survey's items are pairs of a region and what it holds",
+            ),
+            (
+                "k = dial 5 range 0..10\nsurvey = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), k), (dogs, 9)]\nstep 1: draw survey",
+                "survey's items are pairs of a region and what it holds",
+            ),
+            (
+                'survey = venn nodes [cats, dogs] items [(cats, ""), ((cats, dogs), 5), (dogs, 9)]\nstep 1: draw survey',
+                "survey's region cats says nothing; give it a number or text",
+            ),
+            (
+                'survey = venn nodes [birds, flyers] items [(birds, "penguin, ostrich!"), ((birds, flyers), "eagle"), (flyers, "bat")]\nstep 1: draw survey',
+                "a region's text in a venn of 2 sets holds at most 16 characters",
+            ),
+            (
+                'survey = venn nodes [chess, choir, drama] items [(chess, "Ana"), (choir, "Ben"), (drama, "Cy"), ((chess, choir), "Dee"), ((chess, drama), "Eli"), ((choir, drama), "Fay"), ((chess, choir, drama), "Maximiliana")]\nstep 1: draw survey',
+                "a region's text in a venn of 3 sets holds at most 10 characters",
+            ),
+            (
+                'survey = venn nodes [cats, dogs] items [(cats, "load_file.py"), ((cats, dogs), 5), (dogs, 9)]\nstep 1: draw survey',
+                "reads like a source name or path",
+            ),
+            (
+                "survey = venn items [(cats, 12), ((cats, dogs), 5), (dogs, 9)]\nstep 1: draw survey",
+                "venn needs the setting nodes",
+            ),
+            (
+                "survey = venn nodes [cats, dogs]\nstep 1: draw survey",
+                "venn needs the setting items",
+            ),
+            (
+                "survey = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)] range 0..10\nstep 1: draw survey",
+                "range is not a setting of venn",
+            ),
+            (
+                "ax = axes x 0..1 y 0..1\nsurvey = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)] on ax\nstep 1: draw ax; draw survey",
+                "on is not a setting of venn",
+            ),
+            (
+                "survey = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)]\nstep 1: draw survey; pop survey",
+                "pop applies to point, body; survey is of kind venn",
+            ),
+            (
+                "survey = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)]\nstep 1: draw survey then write survey",
+                "write applies to math, label, prose; survey is of kind venn",
+            ),
+            (
+                "survey = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)]\nstep 1: draw survey then turn survey to 0",
+                "turn applies to dial; survey is of kind venn",
+            ),
+            (
+                "survey = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)]\nstep 1: draw survey; pulse survey",
+                "pulse applies to point, label, math, prose, callout, box; survey is of kind venn",
+            ),
+            (
+                'survey = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)] below half\nhalf = math "\\frac{1}{2}"\nstep 1: draw survey',
+                "half is not declared; declare it before this line",
+            ),
+            (
+                "survey = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)]\nstep 1: draw chart",
+                "chart is not declared; declare it before the steps",
+            ),
+            (
+                'survey = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)] label "total {total}"\nstep 1: draw survey',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
     ),
 }
 

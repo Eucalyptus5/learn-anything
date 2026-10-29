@@ -1,0 +1,338 @@
+{
+ "expected": {
+  "labels": {
+   "pets": "families with a pet"
+  },
+  "members": [
+   [
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1
+   ]
+  ],
+  "sets": [
+   "cats",
+   "dogs"
+  ],
+  "texts": [
+   "12",
+   "5",
+   "9"
+  ]
+ },
+ "scene": {
+  "board": "side",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pets.drawn",
+    "owner": "pets",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pets.opacity",
+    "owner": "pets",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "pets.highlight",
+    "owner": "pets",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "total.drawn",
+    "owner": "total",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "total.opacity",
+    "owner": "total",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "total.highlight",
+    "owner": "total",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "venn",
+    "line": 2,
+    "major": true,
+    "name": "pets",
+    "pattern": null,
+    "props": [
+     "pets.drawn",
+     "pets.opacity",
+     "pets.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "stage"
+     },
+     "items": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "cats"
+         },
+         {
+          "kind": "number",
+          "value": 12.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "items": [
+           {
+            "index": null,
+            "kind": "ref",
+            "name": "cats"
+           },
+           {
+            "index": null,
+            "kind": "ref",
+            "name": "dogs"
+           }
+          ],
+          "kind": "tuple"
+         },
+         {
+          "kind": "number",
+          "value": 5.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "dogs"
+         },
+         {
+          "kind": "number",
+          "value": 9.0
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 87,
+      "kind": "text",
+      "line": 2,
+      "text": "families with a pet"
+     },
+     "nodes": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "cats"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "dogs"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 3,
+    "major": true,
+    "name": "total",
+    "pattern": null,
+    "props": [
+     "total.drawn",
+     "total.opacity",
+     "total.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "side"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "17"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "+"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "14"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "-"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "5"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "26"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage",
+   "side"
+  ],
+  "snapshots": [
+   {
+    "pets.drawn": 0.0,
+    "pets.highlight": 0.0,
+    "pets.opacity": 1.0,
+    "total.drawn": 0.0,
+    "total.highlight": 0.0,
+    "total.opacity": 1.0
+   },
+   {
+    "pets.drawn": 1.0,
+    "pets.highlight": 0.0,
+    "pets.opacity": 1.0,
+    "total.drawn": 0.0,
+    "total.highlight": 0.0,
+    "total.opacity": 1.0
+   },
+   {
+    "pets.drawn": 1.0,
+    "pets.highlight": 0.0,
+    "pets.opacity": 1.0,
+    "total.drawn": 1.0,
+    "total.highlight": 0.0,
+    "total.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "pets.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "pets"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "total.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "total"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

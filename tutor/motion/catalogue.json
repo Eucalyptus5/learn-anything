@@ -2547,6 +2547,70 @@
       "card": "tree: a rooted tree of named nodes, the root at the top and every parent above its children, an edge drawn from each parent down to each of its children, for any hierarchy such as a family tree, the parse of a sentence or the folders on a disk. Each level of the tree is one row, and a parent stands centred over its children. It keeps the list of visited nodes, so a walk through the tree can be shown node by node.\n\nSettings:\n- nodes (list, required): the node names, the root first, such as [Rose, Ann, Tom]; 2 to 15 nodes, each named once. A repeated word takes its own name, such as NP1 and NP2.\n- edges (list, required): pairs of a parent and one of its children, such as [(Rose, Ann), (Rose, Tom)]. Every node but the root has exactly one parent, and the root has none. A parent's children stand left to right in the order their edges are listed. At most 5 levels, the root's included, and at most 8 nodes with no children.\n- label (text): a title written over the tree.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing.\nMotions: draw strokes it in and writes the names from the root down, highlight brightens it, visit marks one node visited.",
       "example": "t = tree nodes [Rose, Ann, Tom, Lily] edges [(Rose, Ann), (Rose, Tom), (Ann, Lily)] label \"family\"",
       "approved": true
+    },
+    "venn": {
+      "kind": "venn",
+      "family": "data",
+      "summary": "overlapping circles, one per set, each region written with what it holds",
+      "value": null,
+      "settings": [
+        {
+          "key": "nodes",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "items",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "venn: a Venn diagram of two or three overlapping circles, one per set, with each region written with what it holds, such as the families who own a cat, a dog or both, the numbers that are even, prime or square, or the students in each of three clubs.\n\nSettings:\n- nodes (list, required): the sets, 2 or 3 names, each once, such as [cats, dogs]; each set is a circle with its name written beside it.\n- items (list, required): what each region holds, each a pair of the region and a number or quoted text, such as [(cats, 12), ((cats, dogs), 5), (dogs, 9)]. A region is a set's name for the part of its circle that no other circle covers, or a tuple of set names for the part that exactly those circles share, such as (cats, dogs). Give every region once, in any order: 3 regions for two sets, 7 for three. A region's text holds at most 16 characters with two sets and 10 with three; an empty region can say \"none\".\n- label (text): a caption for the diagram.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nTwo sets sit side by side; with three, two sit above and the third below between them. Each circle is shaded in its own colour, so a part two circles share shows darker; a name is a name, so a two-word set is written with an underscore.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes the circles in one after another, each with its name, then writes what each region holds in the order items lists them, highlight brightens it.",
+      "example": "pets = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)] label \"families with a pet\"",
+      "approved": true
     }
   },
   "motions": {
@@ -2588,7 +2652,8 @@
         "cycle",
         "neural_network",
         "pie",
-        "tree"
+        "tree",
+        "venn"
       ],
       "settings": [],
       "moves": [
@@ -2600,7 +2665,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network, pie and tree.",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree and venn.",
       "example": "step 1: draw ax; draw f",
       "approved": true
     },
@@ -2691,7 +2756,8 @@
         "cycle",
         "neural_network",
         "pie",
-        "tree"
+        "tree",
+        "venn"
       ],
       "settings": [],
       "moves": [
@@ -2703,7 +2769,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network, pie and tree.",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree and venn.",
       "example": "step 2: highlight f",
       "approved": true
     },

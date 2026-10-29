@@ -793,4 +793,174 @@ const pie = {
   },
 };
 
-export const DATA = { bars, funnel, gauge, histogram, pictogram, pie, scatter };
+// Circles of radius 1 with centres one radius apart, each name's bearing clockwise from straight
+// up, and the spot each region's text is centred on, keyed by the bits of the sets that cover it.
+// Three sets keep that spacing on a triangle, two above and one below. A part two of them share
+// is a slanted sliver, so its text sits where the sliver is widest across rather than at its
+// middle; the rest sit at the point farthest from every edge.
+const VENNS = {
+  2: {
+    centres: [
+      [-0.5, 0],
+      [0.5, 0],
+    ],
+    names: [-Math.PI / 4, Math.PI / 4],
+    spots: { 1: [-1, 0], 2: [1, 0], 3: [0, 0] },
+  },
+  3: {
+    centres: [
+      [-0.5, -0.5 / Math.sqrt(3)],
+      [0.5, -0.5 / Math.sqrt(3)],
+      [0, 1 / Math.sqrt(3)],
+    ],
+    names: [-Math.PI / 3, Math.PI / 3, Math.PI],
+    spots: {
+      1: [-0.955, -0.55],
+      2: [0.955, -0.55],
+      4: [0, 1.1],
+      3: [0, -0.6],
+      5: [-0.6, 0.5],
+      6: [0.6, 0.5],
+      7: [0, 0],
+    },
+  },
+};
+const HUES = ["accent", "warning", "primary"];
+const VEIL = 0.18;
+const LEAD = 0.06;
+const RINGED = 0.75;
+
+function held(value) {
+  return value.kind === "text" ? value.text : String(value.value);
+}
+
+// The share of the draw's time at which the drawn dial, rising on the enter ease, reads drawn.
+function elapsed(theme, drawn) {
+  const [x1, y1, x2, y2] = theme.easings.enter;
+  const bezier = (a, b, s) => 3 * (1 - s) ** 2 * s * a + 3 * (1 - s) * s * s * b + s ** 3;
+  let [low, high] = [0, 1];
+  for (let n = 0; n < FIT; n += 1) {
+    const mid = (low + high) / 2;
+    if (bezier(y1, y2, mid) < drawn) low = mid;
+    else high = mid;
+  }
+  return bezier(x1, x2, (low + high) / 2);
+}
+
+// dressed() scales each stroke's progress and each fill's opacity by the drawn dial, so each
+// circle's share is divided by it. The drawn dial rises on the enter ease, which covers about its
+// first fifth in the first twentieth of the draw's time, and a step's first painted frame lands
+// about that late, so the circles are paced by the draw's time rather than by the dial: none
+// starts before LEAD of it, then each strokes over an equal span of it until RINGED, its shade
+// deepening with the square of its stroke. Each name waits for its circle to close. The block is
+// paced: over the rest of the time it writes the region texts glyph by glyph in the order items
+// lists them, which dressed() would otherwise ration across the names and texts together.
+const venn = {
+  attach: null,
+  paced: true,
+  measure: (object, ctx) => ({
+    w: 0,
+    h: 0,
+    texts: [ctx.theme.text.small],
+    aspect: object.settings.nodes.items.length === 3 ? 6 / 5 : 7 / 4,
+  }),
+  draw(object, ctx) {
+    const { box, theme } = ctx;
+    const name = object.name;
+    const sets = object.settings.nodes.items.map((item) => item.name);
+    const layout = VENNS[sets.length];
+    if (layout === undefined) return failed(object);
+    const regions = object.settings.items.items.map(({ items: [key, value] }) => {
+      const members = key.kind === "tuple" ? key.items.map((item) => item.name) : [key.name];
+      const bits = members.reduce((sum, member) => sum | (1 << sets.indexOf(member)), 0);
+      return { spot: layout.spots[bits], text: held(value) };
+    });
+    if (regions.some(({ spot }) => spot === undefined)) return failed(object);
+    const titles = sets.map((set) => ctx.glyphs.get({ label: set }));
+    const texts = regions.map(({ text }) => ctx.glyphs.get({ label: text }));
+    if ([...titles, ...texts].some((result) => Object.hasOwn(result, "error"))) {
+      return failed(object);
+    }
+    const size = theme.text.small * ctx.zoom;
+    const em = size / EM;
+    const gap = theme.spacing[0];
+    const inset = theme.widths.regular / 2;
+    const extent = (result) => ({ w: result.width * em, h: (result.height + result.depth) * em });
+    const tags = (r) =>
+      titles.map((result, i) => {
+        const [cx, cy] = layout.centres[i];
+        const [{ x, y, w, h }] = named(r, gap, [{ middle: layout.names[i], ...extent(result) }]);
+        return { x: x + cx * r, y: y + cy * r, w, h };
+      });
+    const spread = (r) => {
+      const rings = layout.centres.map(([cx, cy]) => {
+        const reach = r + inset;
+        return { x: cx * r - reach, y: cy * r - reach, w: 2 * reach, h: 2 * reach };
+      });
+      const boxes = [...rings, ...tags(r)];
+      const left = Math.min(...boxes.map(({ x }) => x));
+      const top = Math.min(...boxes.map(({ y }) => y));
+      const right = Math.max(...boxes.map(({ x, w }) => x + w));
+      const bottom = Math.max(...boxes.map(({ y, h }) => y + h));
+      return { x: left, y: top, w: right - left, h: bottom - top };
+    };
+    let [low, high] = [0, Math.min(box.w, box.h) / 2];
+    for (let n = 0; n < FIT; n += 1) {
+      const mid = (low + high) / 2;
+      const whole = spread(mid);
+      if (whole.w <= box.w && whole.h <= box.h) low = mid;
+      else high = mid;
+    }
+    const r = low;
+    if (!(r > gap)) return failed(object);
+    const whole = spread(r);
+    const origin = [
+      box.x + (box.w - whole.w) / 2 - whole.x,
+      box.y + (box.h - whole.h) / 2 - whole.y,
+    ];
+    const drawn = ctx.values[`${name}.drawn`] ?? 1;
+    const time = elapsed(theme, drawn);
+    const span = (RINGED - LEAD) / sets.length;
+    const ringed = (i) => between(time, LEAD + i * span, LEAD + (i + 1) * span);
+    const share = (i) => (drawn > 0 ? ringed(i) / drawn : 0);
+    const shaded = (i) => (drawn > 0 ? ringed(i) ** 2 / drawn : 0);
+    const round = ROUND * 4;
+    const rings = layout.centres.map(([cx, cy]) => {
+      const at = [origin[0] + cx * r, origin[1] + cy * r];
+      return Array.from({ length: round + 1 }, (_, k) => aim(at, r, (2 * Math.PI * k) / round));
+    });
+    const records = rings.map((points, i) => ({
+      id: `${name}:shade:${i}`,
+      record: fill(points, HUES[i], VEIL * shaded(i)),
+    }));
+    rings.forEach((points, i) => {
+      const ring = stroke(points, "regular", HUES[i]);
+      records.push({ id: `${name}:ring:${i}`, record: { ...ring, progress: share(i) } });
+    });
+    const inked = [];
+    const write = (result, prefix, left, top, role, shown) => {
+      inked.push(inkBox(result, { x: left, y: top, size }));
+      lettering(result, prefix, left, top, size, role).forEach(({ id, record }) => {
+        records.push({ id, record: { ...record, opacity: record.opacity * shown } });
+      });
+    };
+    tags(r).forEach(({ x, y }, i) => {
+      const shown = ringed(i) >= 1 ? 1 : 0;
+      write(titles[i], `${name}:name:${i}`, origin[0] + x, origin[1] + y, HUES[i], shown);
+    });
+    const before = records.length;
+    regions.forEach(({ spot: [sx, sy] }, j) => {
+      const { w, h } = extent(texts[j]);
+      const [left, top] = [origin[0] + sx * r - w / 2, origin[1] + sy * r - h / 2];
+      write(texts[j], `${name}:text:${j}`, left, top, "primary", 1);
+    });
+    const writing = between(time, RINGED, 1);
+    const kept = before + Math.ceil(writing * (records.length - before) - 1e-9);
+    const paced = records.map(({ id, record }, n) =>
+      n < kept ? { id, record } : { id, record: { ...record, opacity: 0 } },
+    );
+    return { records: paced, positions: { marks: textMarks(name, inked) }, labels: [], dials: {} };
+  },
+};
+
+export const DATA = { bars, funnel, gauge, histogram, pictogram, pie, scatter, venn };

@@ -259,6 +259,7 @@ step 3: write m then pulse m
     "tree": 't = tree nodes [Rose, Ann, Tom, Lily, Sam, Kate] edges [(Rose, Ann), (Rose, Tom), (Ann, Lily), (Ann, Sam), (Tom, Kate)] label "three generations"\nstep 1: draw t\nstep 2: visit t, Ann',
     "bell_curve": 'ax = axes x -3..3 y 0..0.5 label "standard normal"\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "mean - sd", end "mean + sd"\nstep 1: draw ax\nstep 2: arrive n\nstep 3: spread n\nstep 4: shade n\n',
     "free_body": 'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: draw c_force1\nstep 3: draw c_force2\nstep 4: draw c_force3 then highlight c_force3\n',
+    "venn": 'board side\npets = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)] label "families with a pet" in stage\ntotal = math "17 + 14 - 5 = 26" in side\nstep 1: draw pets\nstep 2: write total',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -475,6 +476,12 @@ EXPECTED: dict[str, dict[str, object]] = {
             ["c_force1", "c_force2"],
             ["c_force1", "c_force2", "c_force3"],
         ],
+    },
+    "venn": {
+        "sets": ["cats", "dogs"],
+        "texts": ["12", "5", "9"],
+        "members": [[0], [0, 1], [1]],
+        "labels": {"pets": "families with a pet"},
     },
 }
 

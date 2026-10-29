@@ -125,6 +125,9 @@
   },
   "vector_field": {
    "attach": null
+  },
+  "venn": {
+   "attach": null
   }
  },
  "motions": {
@@ -169,7 +172,8 @@
     "cycle",
     "neural_network",
     "pie",
-    "tree"
+    "tree",
+    "venn"
    ],
    "extra": "none"
   },
@@ -227,7 +231,8 @@
     "cycle",
     "neural_network",
     "pie",
-    "tree"
+    "tree",
+    "venn"
    ],
    "extra": "none"
   },
