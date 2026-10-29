@@ -107,17 +107,66 @@ function onRing(names, d, theme) {
   };
 }
 
+function groupsOf(settings) {
+  if (Object.hasOwn(settings, "nodes")) return null;
+  return [settings.left, settings.right].map((group) => group.items.map((item) => item.name));
+}
+
+// Two groups stand as columns, each in a rounded outline under its name, the shorter column
+// centred against the longer. Rows keep spacing[2] apart, not the graph's spacing[3], so four
+// rows of six-letter names under group names and a caption still fit a full board's stage at body
+// size. The columns sit far enough apart that an arrow from the top of one to the bottom of the
+// other clears every node it passes by spacing[0].
+function inColumns(groups, d, heads, theme) {
+  const pad = theme.spacing[1];
+  const step = d + theme.spacing[2];
+  const rows = Math.max(...groups.map((group) => group.length));
+  const fall = (rows - 1) * step;
+  const near = d / 2 + theme.spacing[0];
+  const halves = groups.map((_, k) => Math.max(d / 2 + pad, heads === null ? 0 : heads[k].w / 2));
+  const across = Math.max(
+    halves[0] + halves[1] + 2 * d + theme.spacing[3],
+    (near * fall) / Math.sqrt(step * step - near * near),
+  );
+  const rise = heads === null ? 0 : Math.max(...heads.map((head) => head.rise));
+  const sink = heads === null ? 0 : Math.max(...heads.map((head) => head.h - head.rise));
+  const top = heads === null ? 0 : rise + sink + theme.spacing[2];
+  const tall = fall + d + 2 * pad;
+  const xs = [halves[0], halves[0] + across];
+  const centres = new Map();
+  groups.forEach((group, k) => {
+    const first = top + pad + d / 2 + ((rows - group.length) * step) / 2;
+    group.forEach((name, n) => centres.set(name, [xs[k], first + n * step]));
+  });
+  return {
+    width: xs[1] + halves[1],
+    height: top + tall,
+    centres,
+    outlines: xs.map((x, k) => ({ x: x - halves[k], y: top, w: 2 * halves[k], h: tall })),
+    heads:
+      heads === null
+        ? []
+        : heads.map((head, k) => ({ text: head.text, x: xs[k] - head.w / 2, y: rise - head.rise })),
+  };
+}
+
 function laidGraph(object, ctx) {
   const { theme, libs } = ctx;
-  const names = [...new Set(object.settings.nodes.items.map((item) => item.name))];
+  const groups = groupsOf(object.settings);
+  const listed =
+    groups === null ? object.settings.nodes.items.map((item) => item.name) : groups.flat();
+  const names = [...new Set(listed)];
   const ends = object.settings.edges.items.map((edge) => edge.items);
   const known = new Set(names);
+  const crosses = ([a, b, weight]) =>
+    groups === null || (groups[0].includes(a.name) && groups[1].includes(b.name) && !weight);
   const joined = ([a, b, weight, ...rest]) =>
     rest.length === 0 &&
     a.name !== b.name &&
     known.has(a.name) &&
     known.has(b.name) &&
-    (weight === undefined || WEIGHTS.has(weight.kind));
+    (weight === undefined || WEIGHTS.has(weight.kind)) &&
+    crosses([a, b, weight]);
   if (!ends.every(joined)) return null;
   const size = theme.text.body;
   const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: name })]));
@@ -136,6 +185,47 @@ function laidGraph(object, ctx) {
   const [rise, fall] = [widest("height"), widest("depth")];
   const across = (Math.hypot(widest("width"), rise + fall) * size) / EM;
   const d = Math.max(across + theme.spacing[0] + theme.spacing[1], 2 * size);
+  const meta = {
+    title: titled ? (title.width * size) / EM : 0,
+    band: titled ? ((title.height + title.depth) * size) / EM + theme.spacing[3] : 0,
+    r: d / 2,
+    drop: ((rise - fall) * size) / EM / 2,
+  };
+  if (groups !== null) {
+    const named = Object.hasOwn(object.settings, "names");
+    const heads = named
+      ? object.settings.names.items.map((item) => ctx.glyphs.get({ label: item.text }))
+      : null;
+    if (named && heads.some((result) => Object.hasOwn(result, "error"))) return null;
+    const sized =
+      heads &&
+      heads.map((text) => ({
+        text,
+        w: (text.width * size) / EM,
+        h: ((text.height + text.depth) * size) / EM,
+        rise: (text.height * size) / EM,
+      }));
+    const columns = inColumns(groups, d, sized, theme);
+    return {
+      ...meta,
+      width: columns.width,
+      height: columns.height,
+      nodes: names.map((name) => {
+        const [x, y] = columns.centres.get(name);
+        return { name, x, y, text: texts.get(name) };
+      }),
+      weighted: false,
+      outlines: columns.outlines,
+      heads: columns.heads,
+      edges: ends.map(([{ name: a }, { name: b }]) => ({
+        a,
+        b,
+        inner: [],
+        weight: null,
+        arrow: true,
+      })),
+    };
+  }
   const graph = new libs.dagre.graphlib.Graph();
   graph.setGraph({ rankdir: "TB", nodesep: theme.spacing[3], ranksep: theme.spacing[4] });
   graph.setDefaultEdgeLabel(() => ({}));
@@ -169,12 +259,11 @@ function laidGraph(object, ctx) {
         apart(centre(name), centre(a), centre(b)) > d / 2 + theme.spacing[0],
     );
   return {
+    ...meta,
     width,
     height,
-    title: titled ? (title.width * size) / EM : 0,
-    band: titled ? ((title.height + title.depth) * size) / EM + theme.spacing[3] : 0,
-    r: d / 2,
-    drop: ((rise - fall) * size) / EM / 2,
+    outlines: [],
+    heads: [],
     nodes: names.map((name) => {
       const [x, y] = centre(name);
       return { name, x, y, text: texts.get(name) };
@@ -184,10 +273,10 @@ function laidGraph(object, ctx) {
       const laid = graph.edge(a, b);
       const routed = laid.points.slice(1, -1).map(({ x, y }) => [x, y]);
       if (weights[n] === null) {
-        return { a, b, inner: ringed || clear(a, b) ? [] : routed, weight: null };
+        return { a, b, inner: ringed || clear(a, b) ? [] : routed, weight: null, arrow: false };
       }
       const box = { x: laid.x - laid.width / 2, y: laid.y - laid.height / 2 };
-      return { a, b, inner: routed, weight: { text: weights[n], ...box } };
+      return { a, b, inner: routed, weight: { text: weights[n], ...box }, arrow: false };
     }),
   };
 }
@@ -223,11 +312,23 @@ const graph = {
     const centres = new Map(
       laid.nodes.map((node) => [node.name, { at: at([node.x, node.y]), r: laid.r * scale }]),
     );
-    const records = [];
+    const records = laid.outlines.map((outline, k) => {
+      const [x, y] = at([outline.x, outline.y]);
+      const [w, h] = [outline.w * scale, outline.h * scale];
+      const points = rounded(x, y, w, h, Math.min(w, h) / 2);
+      return {
+        id: `${name}:group:${k}`,
+        record: { ...stroke(points, "muted", 1, true), width: "thin" },
+      };
+    });
     const numerals = [];
     let lettered = 0;
-    for (const [n, { a, b, inner, weight }] of laid.edges.entries()) {
+    for (const [n, { a, b, inner, weight, arrow }] of laid.edges.entries()) {
       const [from, to] = [centres.get(a), centres.get(b)];
+      if (arrow) {
+        records.push(...arrowed(`${name}:edge:${n}`, from, to, theme.spacing[1] * scale));
+        continue;
+      }
       const out = leave([from.at, ...inner.map(at), to.at], from.at, from.r);
       const cut = out === null ? null : leave(out.reverse(), to.at, to.r);
       if (cut === null) return failed(object);
@@ -284,10 +385,41 @@ const graph = {
         box: { x: centre[0] - r, y: centre[1] - r, w: 2 * r, h: 2 * r },
       });
     }
+    for (const [k, head] of laid.heads.entries()) {
+      const size = theme.text.body * scale;
+      const [x, y] = at([head.x, head.y]);
+      const placed = { x, y, size };
+      const written = glyphRecords(head.text, { ...placed, role: "muted", opacity: 1, reveal: 1 });
+      glyphs.push(...written.map(({ record }, n) => ({ id: `${name}:head:${k}:${n}`, record })));
+      names.push(inkBox(head.text, placed));
+    }
     const marks = textMarks(name, [...numerals, ...names]);
     return empty({ records: [...records, ...glyphs], positions: { points, marks }, parts });
   },
 };
+
+// An arrow between two groups runs straight from ring to ring, its head's tip on the far ring.
+function arrowed(id, from, to, head) {
+  const [dx, dy] = [to.at[0] - from.at[0], to.at[1] - from.at[1]];
+  const length = Math.hypot(dx, dy);
+  const [ux, uy] = [dx / length, dy / length];
+  const start = [from.at[0] + ux * from.r, from.at[1] + uy * from.r];
+  const tip = [to.at[0] - ux * to.r, to.at[1] - uy * to.r];
+  const base = [tip[0] - ux * head, tip[1] - uy * head];
+  const [nx, ny] = [(-uy * head) / 2, (ux * head) / 2];
+  return [
+    { id, record: stroke([start, base], "muted", 1, false) },
+    {
+      id: `${id}:head`,
+      record: {
+        kind: "fill",
+        points: [tip, [base[0] + nx, base[1] + ny], [base[0] - nx, base[1] - ny]],
+        role: "muted",
+        opacity: 1,
+      },
+    },
+  ];
+}
 
 export function rounded(x, y, w, h, r) {
   const corners = [

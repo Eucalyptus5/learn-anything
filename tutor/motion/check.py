@@ -163,6 +163,8 @@ _SETS = (2, 3)
 _REGION_CHARS = {2: 16, 3: 10}
 _IN_ROW = ("pipeline", "bars", "array")
 _WEIGHT_CHARS = 12
+_GROUP_NODES = (1, 6)
+_GROUP_NAME_CHARS = 16
 _EDGE = "an edge is a pair of nodes (a, b) or a pair and its weight (a, b, 5)"
 _BRANCH = "an edge is a pair of a parent and its child, such as (a, b)"
 _EVAL_CODES = {
@@ -1625,13 +1627,86 @@ def _written(value: Value) -> str:
     return f"@{value.id}"
 
 
+def _node_names(settings: Mapping[str, object]) -> list[str | None]:
+    keys = ("nodes",) if "nodes" in settings else ("left", "right")
+    seqs = [settings.get(key) for key in keys]
+    return [_word(item) for seq in seqs if isinstance(seq, Seq) for item in seq.items]
+
+
+def _groups(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> tuple[list[str], list[str]] | list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    grouped = [key for key in ("left", "right") if key in checked]
+    if "nodes" in checked and grouped:
+        return refused(
+            "setting_type", f"{name} takes nodes or the two groups left and right, never both"
+        )
+    if "nodes" in checked:
+        if "names" in checked:
+            message = f"{name}'s names title its two groups; give it left and right in place of "
+            message += "nodes, or leave names out"
+            return refused("setting_type", message)
+        nodes = [_word(item) for item in checked["nodes"].items]
+        if None in nodes:
+            return refused("setting_type", "nodes holds names, such as [a, b]")
+        return [node for node in nodes if node is not None], []
+    if len(grouped) < 2:
+        if not grouped:
+            message = "graph needs the setting nodes, or left and right for two groups side by side"
+            return refused("missing_setting", message)
+        other = "right" if grouped[0] == "left" else "left"
+        message = f"{name} has a {grouped[0]} group and needs a {other} group too, such as "
+        message += f"{other} [x, y]"
+        return refused("missing_setting", message)
+    groups: list[list[str]] = []
+    low, high = _GROUP_NODES
+    for key in ("left", "right"):
+        group = [_word(item) for item in checked[key].items]
+        if None in group:
+            return refused("setting_type", f"{key} holds names, such as [a, b]")
+        if not low <= len(group) <= high:
+            code = "too_few" if len(group) < low else "over_cap"
+            held = f"{len(group)} node" + ("" if len(group) == 1 else "s")
+            return refused(
+                code, f"{name}'s {key} group holds {held}; a group holds {low} to {high}"
+            )
+        groups.append([node for node in group if node is not None])
+    every = [*groups[0], *groups[1]]
+    twice = next((node for n, node in enumerate(every) if node in every[:n]), None)
+    if twice is not None:
+        message = f"{name} names {twice} twice; each node is named once, in one group"
+        return refused("duplicate_node", message)
+    names = checked.get("names")
+    if names is not None:
+        items = names.items
+        if len(items) != 2 or not all(isinstance(item, Text) for item in items):
+            message = f"{name}'s names are two quoted words, the left group's then the right "
+            message += 'group\'s, such as ("domain", "codomain")'
+            return refused("setting_type", message)
+        for key, item in zip(("left", "right"), items, strict=True):
+            if not item.text.strip():
+                return refused("setting_type", f"{name}'s {key} group name says nothing")
+            if len(item.text) > _GROUP_NAME_CHARS:
+                message = f"{name}'s {key} group name has {len(item.text)} characters; at most "
+                message += f"{_GROUP_NAME_CHARS}"
+                return refused("over_cap", message)
+    return groups[0], groups[1]
+
+
 def _graph(
     declaration: Declaration, checked: dict[str, CheckedValue], example: str
 ) -> list[Problem]:
     name, place = declaration.name, (declaration.line, declaration.column)
-    nodes = [_word(item) for item in checked["nodes"].items]
-    if None in nodes:
-        return [_problem("setting_type", *place, "nodes holds names, such as [a, b]", example)]
+    found = _groups(declaration, checked, example)
+    if isinstance(found, list):
+        return found
+    left, right = found
+    nodes = left + right
     joined: dict[frozenset[str], list[str]] = {}
     for edge in checked["edges"].items:
         shown = _written(edge)
@@ -1650,10 +1725,19 @@ def _graph(
                 f"{name}'s edge {shown} joins {a} to itself; an edge joins two different nodes"
             )
             return [_problem("edge_shape", *place, message, example)]
+        if right and (a not in left or b not in right):
+            message = f"{name}'s edge {shown} runs from {a} to {b}; an edge between two groups "
+            message += f"runs from a node of left to a node of right, such as ({left[0]}, "
+            message += f"{right[0]})"
+            return [_problem("edge_shape", *place, message, example)]
         if (first := joined.setdefault(frozenset(ends), ends)) is not ends:
             message = f"{name} joins {first[0]} and {first[1]} twice; join two nodes with one edge"
             return [_problem("edge_shape", *place, message, example)]
         weight = edge.items[2] if len(edge.items) == 3 else None
+        if right and weight is not None:
+            message = f"{name}'s edge {shown} carries a weight; an arrow between two groups "
+            message += "carries none, so tell the amount in the narration"
+            return [_problem("edge_weight", *place, message, example)]
         if weight is None or isinstance(weight, Number):
             continue
         if not isinstance(weight, Text):
@@ -1789,7 +1873,7 @@ def _parts(target: SceneObject) -> tuple[str, list[str]] | None:
         items = target.settings["items"].items
         return "bars", [item.items[0].name for item in items]
     if target.kind in _PARTED:
-        return _PARTED[target.kind], [_word(item) or "" for item in target.settings["nodes"].items]
+        return _PARTED[target.kind], [node or "" for node in _node_names(target.settings)]
     if target.kind == "array":
         return "cells", [str(n) for n in range(len(target.settings["items"].items))]
     if target.kind == "pictogram":
@@ -3176,8 +3260,7 @@ def _motion(
         return shared
     owner = known.objects.get(targets[0].name)
     if card.extra == "node" and owner is not None:
-        nodes = owner.settings.get("nodes")
-        listed = [_word(item) for item in nodes.items] if isinstance(nodes, Seq) else []
+        listed = _node_names(owner.settings)
         if targets[1].name not in listed:
             message = f"{targets[1].name} is not a node of {owner.name}; its nodes are "
             message += ", ".join(map(str, listed))

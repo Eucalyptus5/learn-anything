@@ -379,6 +379,80 @@ def test_graph_edges_stay_within_the_work_caps() -> None:
     assert past == [("over_cap", f"edges holds {cap + 1} items; at most {cap}")]
 
 
+GROUPED = [
+    (
+        "g = graph left [apple, cherry, lime, banana] right [red, green, yellow] edges [(apple, red),"
+        ' (cherry, red), (lime, green), (banana, yellow)] names ("fruit", "colour")'
+        ' label "colour of each fruit"\nstep 1: draw g\nstep 2: visit g, red'
+    ),
+    "g = graph left [key] right [bucket] edges [(key, bucket)]\nstep 1: draw g",
+    (
+        "g = graph left [cat, dog, owl, fox, elk, yak] right [b0, b1, b2, b3, b4, b5] edges [(cat, b2),"
+        ' (dog, b0), (owl, b2), (fox, b5), (elk, b1), (yak, b4)] names ("A", "the codomain set")'
+        '\nclash = callout "two keys" on g at b2\nstep 1: draw g\nstep 2: draw clash'
+    ),
+    (
+        "board side\ng = graph left [rain, frost] right [flood, ice, delay] edges [(rain, flood),"
+        ' (frost, ice), (rain, delay), (frost, delay)] in stage\nm = math "2 + 2 = 4" in side'
+        "\nstep 1: draw g\nstep 2: write m\nstep 3: zoom g"
+    ),
+]
+
+
+def test_a_graph_of_two_groups_passes() -> None:
+    for text in GROUPED:
+        found = quick_check(parsed(text), CATALOGUE, THEME)
+        assert [p.message for p in found if p.severity == "error"] == [], text
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("g = graph left [a, b] right [x, y] edges [(x, a)]", "runs from x to a"),
+        ("g = graph left [a, b] right [x, y] edges [(a, b)]", "runs from a to b"),
+        ("g = graph left [a, b] edges [(a, b)]", "needs a right group too"),
+        ("g = graph right [x, y] edges [(x, y)]", "needs a left group too"),
+        ("g = graph edges [(a, b)]", "graph needs the setting nodes, or left and right"),
+        ("g = graph nodes [a, b] left [a] right [b] edges [(a, b)]", "never both"),
+        ('g = graph nodes [a, b] edges [(a, b)] names ("x", "y")', "names title its two groups"),
+        ("g = graph left [a, b, c, d, e, f, h] right [x] edges [(a, x)]", "a group holds 1 to 6"),
+        ("g = graph left [a] right [r, s, t, u, v, w, x] edges [(a, x)]", "a group holds 1 to 6"),
+        ("g = graph left [] right [x] edges []", "left group holds 0 nodes"),
+        ("g = graph left [a, b] right [b, c] edges [(a, c)]", "names b twice"),
+        ("g = graph left [a, a] right [x] edges [(a, x)]", "names a twice"),
+        ("g = graph left [a] right [x] edges [(a, x, 5)]", "carries a weight"),
+        ("g = graph left [1, 2] right [x] edges [(a, x)]", "left holds names"),
+        ('g = graph left [a] right [x] edges [(a, x)] names ("p", "q", "r")', "two quoted words"),
+        ("g = graph left [a] right [x] edges [(a, x)] names (p, q)", "two quoted words"),
+        (
+            'g = graph left [a] right [x] edges [(a, x)] names ("p", "the codomain sets")',
+            "right group name has 17 characters; at most 16",
+        ),
+        ('g = graph left [a] right [x] edges [(a, x)] names (" ", "q")', "says nothing"),
+        ("g = graph left [a] right [x] edges [(a, z)]", "its nodes are a, x"),
+        ("g = graph left [a] right [x]", "graph needs the setting edges"),
+    ],
+)
+def test_a_broken_graph_of_two_groups_is_refused_with_its_reason(text: str, problem: str) -> None:
+    found = [p.message for p in compiled(f"{text}\nstep 1: draw g", CATALOGUE)[1]]
+    assert any(problem in message for message in found), found
+
+
+def test_a_visit_names_a_node_of_either_group() -> None:
+    graph = "g = graph left [a, b] right [x, y] edges [(a, x), (b, y)]\nstep 1: draw g\n"
+    assert compiled(graph + "step 2: visit g, a\nstep 3: visit g, y", CATALOGUE)[1] == []
+    [problem] = compiled(graph + "step 2: visit g, z", CATALOGUE)[1]
+    assert problem.message == "z is not a node of g; its nodes are a, b, x, y"
+
+
+def test_a_callout_points_at_a_node_of_either_group() -> None:
+    graph = "g = graph left [a, b] right [x, y] edges [(a, x), (b, y)]\n"
+    steps = "step 1: draw g\nstep 2: draw c"
+    assert compiled(graph + 'c = callout "here" on g at y\n' + steps, CATALOGUE)[1] == []
+    found = compiled(graph + 'c = callout "here" on g at z\n' + steps, CATALOGUE)[1]
+    assert [p.message for p in found] == ["at names z; g has the nodes a, b, x, y"]
+
+
 def test_visits_to_distinct_stages_pass() -> None:
     text = "p = pipeline nodes [a, b, c]\nstep 1: draw p\nstep 2: visit p, a\nstep 3: visit p, b"
     assert compiled(text, CATALOGUE)[1] == []

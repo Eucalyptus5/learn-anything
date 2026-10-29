@@ -2741,8 +2741,93 @@ GROWN: dict[str, Grown] = {
             'board full\ng = graph nodes [home, shop, park, school, gym] edges [(home, shop), (shop, park), (shop, school), (school, gym)] label "places in town"\nstep 1: draw g\nstep 2: highlight g',
             'g = graph nodes [S, A, B, T] edges [(S, A), (S, B), (A, B), (A, T), (B, T)] label "source to sink"\nstep 1: draw g\nstep 2: visit g, S',
             'g = graph nodes [S, A, B, T] edges [(S, A, 10), (S, B, 10), (A, B, 10), (A, T, 10), (B, T, 10)] label "capacity"\ncut = math "10 + 10 + 10 = 30" below g\nstep 1: draw g\nstep 2: write cut',
+            'g = graph left [apple, cherry, lime, banana] right [red, green, yellow] edges [(apple, red), (cherry, red), (lime, green), (banana, yellow)] names ("fruit", "colour") label "colour of each fruit"\nstep 1: draw g\nstep 2: visit g, red',
+            "g = graph left [key] right [bucket] edges [(key, bucket)]\nstep 1: draw g",
+            'g = graph left [cat, dog, owl, fox, elk, yak] right [b0, b1, b2, b3, b4, b5] edges [(cat, b2), (dog, b0), (owl, b2), (fox, b5), (elk, b1), (yak, b4)] names ("A", "the codomain set")\nclash = callout "two keys" on g at b2\nstep 1: draw g\nstep 2: draw clash',
+            'board side\ng = graph left [rain, frost] right [flood, ice, delay] edges [(rain, flood), (frost, ice), (rain, delay), (frost, delay)] in stage\nm = math "2 + 2 = 4" in side\nstep 1: draw g\nstep 2: write m\nstep 3: zoom g',
+            'g = graph left [dog, cat, bird] right [perro, gato, pajaro] edges [(dog, perro), (cat, gato), (bird, pajaro)] names ("English", "Spanish") label "a matching"\nstep 1: draw g then highlight g',
         ),
         broken=(
+            (
+                "g = graph left [a, b] right [x, y] edges [(x, a)]\nstep 1: draw g",
+                "runs from x to a",
+            ),
+            (
+                "g = graph left [a, b] right [x, y] edges [(a, b)]\nstep 1: draw g",
+                "runs from a to b",
+            ),
+            (
+                "g = graph left [a, b] edges [(a, b)]\nstep 1: draw g",
+                "needs a right group too",
+            ),
+            (
+                "g = graph right [x, y] edges [(x, y)]\nstep 1: draw g",
+                "needs a left group too",
+            ),
+            (
+                "g = graph edges [(a, b)]\nstep 1: draw g",
+                "graph needs the setting nodes, or left and right",
+            ),
+            (
+                "g = graph nodes [a, b] left [a] right [b] edges [(a, b)]\nstep 1: draw g",
+                "never both",
+            ),
+            (
+                'g = graph nodes [a, b] edges [(a, b)] names ("x", "y")\nstep 1: draw g',
+                "names title its two groups",
+            ),
+            (
+                "g = graph left [a, b, c, d, e, f, h] right [x] edges [(a, x)]\nstep 1: draw g",
+                "a group holds 1 to 6",
+            ),
+            (
+                "g = graph left [a] right [r, s, t, u, v, w, x] edges [(a, x)]\nstep 1: draw g",
+                "a group holds 1 to 6",
+            ),
+            (
+                "g = graph left [] right [x] edges []\nstep 1: draw g",
+                "left group holds 0 nodes",
+            ),
+            (
+                "g = graph left [a] right [] edges []\nstep 1: draw g",
+                "right group holds 0 nodes",
+            ),
+            (
+                "g = graph left [a, b] right [b, c] edges [(a, c)]\nstep 1: draw g",
+                "names b twice",
+            ),
+            (
+                "g = graph left [a] right [x] edges [(a, x, 5)]\nstep 1: draw g",
+                "carries a weight",
+            ),
+            (
+                "g = graph left [1, 2] right [x] edges [(a, x)]\nstep 1: draw g",
+                "left holds names",
+            ),
+            (
+                'g = graph left [a] right [x] edges [(a, x)] names ("p", "q", "r")\nstep 1: draw g',
+                "two quoted words",
+            ),
+            (
+                'g = graph left [a] right [x] edges [(a, x)] names ("p", "the codomain sets")\nstep 1: draw g',
+                "right group name has 17 characters; at most 16",
+            ),
+            (
+                'g = graph left [a] right [x] edges [(a, x)] names (" ", "q")\nstep 1: draw g',
+                "says nothing",
+            ),
+            (
+                "g = graph left [a] right [x] edges [(a, z)]\nstep 1: draw g",
+                "names z, which is not one of its nodes",
+            ),
+            (
+                'g = graph left [a] right [x] edges [(a, x)]\nc = callout "here" on g at z\nstep 1: draw g; draw c',
+                "at names z; g has the nodes a, x",
+            ),
+            (
+                "g = graph left [a] right [x] edges [(a, x)]\nstep 1: visit g, z",
+                "z is not a node of g; its nodes are a, x",
+            ),
             (
                 "g = graph nodes [a, b, c] edges [(a, d, 1)]\nstep 1: draw g",
                 "names d",
