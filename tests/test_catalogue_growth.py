@@ -64,6 +64,7 @@ APPROVED: frozenset[str] = frozenset(
         "unit_circle",
         "balance",
         "grid",
+        "layers",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -337,7 +338,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2\nstep 1: draw scores then visit scores, cat",
-                "visit applies to graph, pipeline, tree, grid; scores is of kind bars",
+                "visit applies to graph, pipeline, tree, grid, layers; scores is of kind bars",
             ),
             (
                 'scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2 below w\nw = math "w = 0.71"\nstep 1: draw scores',
@@ -458,7 +459,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'xs = array items [5, 2, 8] label "input"\nstep 1: draw xs then visit xs, cat',
-                "visit applies to graph, pipeline, tree, grid; xs is of kind array",
+                "visit applies to graph, pipeline, tree, grid, layers; xs is of kind array",
             ),
             (
                 'xs = array items [5, 2, 8] label "input"\nstep 1: draw xs then enqueue xs, cat',
@@ -653,7 +654,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'pages = table items [("page", "frame"), (0, 2)]\nstep 1: draw pages then visit pages, page',
-                "visit applies to graph, pipeline, tree, grid; pages is of kind table",
+                "visit applies to graph, pipeline, tree, grid, layers; pages is of kind table",
             ),
             (
                 'pages = table items [("page", "frame"), (0, 2)]\nstep 1: write pages',
@@ -896,7 +897,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2)]\nstep 1: draw ax\nstep 2: draw data then visit data, a",
-                "visit applies to graph, pipeline, tree, grid; data is of kind scatter",
+                "visit applies to graph, pipeline, tree, grid, layers; data is of kind scatter",
             ),
             (
                 'ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2)] label "mean {mean}"\nstep 1: draw ax\nstep 2: draw data',
@@ -1511,7 +1512,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'P = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nstep 1: draw P then visit P, b1',
-                "visit applies to graph, pipeline, tree, grid; P is of kind matrix_grid",
+                "visit applies to graph, pipeline, tree, grid, layers; P is of kind matrix_grid",
             ),
             (
                 'P = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nstep 1: draw P then enqueue P, b1',
@@ -3238,7 +3239,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "signup = funnel items [(visitors, 1000), (signups, 200)]\nstep 1: draw signup then visit signup, signups",
-                "visit applies to graph, pipeline, tree, grid; signup is of kind funnel",
+                "visit applies to graph, pipeline, tree, grid, layers; signup is of kind funnel",
             ),
             (
                 "signup = funnel items [(visitors, 1000), (signups, 200)]\nstep 1: write signup",
@@ -3340,7 +3341,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "water = cycle nodes [evaporation, condensation, precipitation, collection]\nstep 1: draw water then visit water, evaporation",
-                "visit applies to graph, pipeline, tree, grid; water is of kind cycle",
+                "visit applies to graph, pipeline, tree, grid, layers; water is of kind cycle",
             ),
             (
                 "water = cycle nodes [evaporation, condensation, precipitation, collection]\nstep 1: draw water then zoom water",
@@ -3541,7 +3542,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]]\nstep 1: draw n then visit n, a",
-                "visit applies to graph, pipeline, tree, grid; n is of kind neural_network",
+                "visit applies to graph, pipeline, tree, grid, layers; n is of kind neural_network",
             ),
             (
                 "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]]\np = point on n at 1\nstep 1: draw n; pop p",
@@ -4605,6 +4606,116 @@ GROWN: dict[str, Grown] = {
             (
                 'g = grid ["S..#", "...G"]\nstep 1: draw g',
                 "a grid takes no value before its settings",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight", "visit"),
+    ),
+    "layers": Grown(
+        role="block",
+        examples=(
+            'earth = layers rings items [(crust, 35, "thin solid rock"), (mantle, 2885, "hot slowly flowing rock"), (outer_core, 2270, "liquid iron and nickel"), (inner_core, 1216, "solid iron")] label "inside the Earth"\nstep 1: draw earth\nstep 2: visit earth, outer_core',
+            'sea = layers items [(sunlit, 200, "light reaches here"), (dark, 3800, "no sunlight")] label "the open ocean"\nstep 1: draw sea',
+            'cliff = layers items [(soil, 2), (sandstone, 30), (shale, 12), (limestone, 40), (coal, 3), (siltstone, 15), (mudstone, 8), (granite, 25)] label "rock strata in a cliff"\nstep 1: draw cliff then highlight cliff\nstep 2: visit cliff, coal',
+            'board side\nstack = layers items [application, transport, internet, link] label "internet protocol layers" in side align left\nnote = prose "each layer only talks to the layers next to it" in stage\nstep 1: draw stack\nstep 2: write note',
+            'sun = layers rings items [(corona, "outer atmosphere"), photosphere, (convective_zone, "hot gas rises"), (radiative_zone, "light seeps out"), core] label "inside the Sun"\nstep 1: draw sun\nstep 2: visit sun, core',
+        ),
+        broken=(
+            (
+                "sea = layers items []\nstep 1: draw sea",
+                "layers hold 2 to 8 layers; sea has 0",
+            ),
+            (
+                "sea = layers items [sunlit]\nstep 1: draw sea",
+                "layers hold 2 to 8 layers; sea has 1",
+            ),
+            (
+                "sea = layers items [a1, a2, a3, a4, a5, a6, a7, a8, a9]\nstep 1: draw sea",
+                "layers hold 2 to 8 layers; sea has 9",
+            ),
+            (
+                "sea = layers items [200, 3800]\nstep 1: draw sea",
+                "sea's items are layers, each a name",
+            ),
+            (
+                'sea = layers items [("sunlit", 200), ("dark", 3800)]\nstep 1: draw sea',
+                "sea's items are layers, each a name",
+            ),
+            (
+                'sea = layers items [(sunlit, "light", 200), (dark, "no light", 3800)]\nstep 1: draw sea',
+                "then its thickness, a quoted note or both",
+            ),
+            (
+                "sea = layers items [(sunlit, 200, 300), (dark, 3800)]\nstep 1: draw sea",
+                "then its thickness, a quoted note or both",
+            ),
+            (
+                "sea = layers items [sunlit, sunlit]\nstep 1: draw sea",
+                "sea names two layers sunlit; name each once",
+            ),
+            (
+                "sea = layers items [(sunlit, 0), (dark, 3800)]\nstep 1: draw sea",
+                "sea's layer sunlit is 0 thick; a thickness is above 0",
+            ),
+            (
+                "sea = layers items [(sunlit, -5), (dark, 3800)]\nstep 1: draw sea",
+                "sea's layer sunlit is -5 thick; a thickness is above 0",
+            ),
+            (
+                "sea = layers items [(sunlit, 200), dark]\nstep 1: draw sea",
+                "sea gives sunlit a thickness but not dark; give every layer one or none",
+            ),
+            (
+                'sea = layers items [(sunlit, "warm water where light reaches"), dark]\nstep 1: draw sea',
+                "a layer's note holds at most 24 characters",
+            ),
+            (
+                "sea = layers cones items [sunlit, dark]\nstep 1: draw sea",
+                "layers are drawn as bands or rings; write layers bands or layers rings, not layers cones",
+            ),
+            (
+                'sea = layers label "the open ocean"\nstep 1: draw sea',
+                "layers needs the setting items",
+            ),
+            (
+                "ax = axes x 0..3 y 0..2\nsea = layers items [sunlit, dark] on ax\nstep 1: draw ax; draw sea",
+                "on is not a setting of layers",
+            ),
+            (
+                "ax = axes x 0..3 y 0..2\nsea = layers items [sunlit, dark] of ax\nstep 1: draw ax; draw sea",
+                "of is not a setting of layers",
+            ),
+            (
+                'sea = layers items [sunlit, dark]\nbest = callout "warm" on sea at sunlit\nstep 1: draw sea; draw best',
+                "sea is of kind layers",
+            ),
+            (
+                "sea = layers items [sunlit, dark]\nstep 1: pop sea",
+                "pop applies to point, body; sea is of kind layers",
+            ),
+            (
+                "sea = layers items [sunlit, dark]\nstep 1: write sea",
+                "write applies to math, label, prose; sea is of kind layers",
+            ),
+            (
+                "sea = layers items [sunlit, dark]\nstep 1: draw sea then visit sea, shallow",
+                "shallow is not a layer of sea; its layers are sunlit, dark",
+            ),
+            (
+                "sea = layers items [sunlit, dark]\nstep 1: draw sea then visit sea, dark\nstep 2: visit sea, dark",
+                "dark is already marked in sea; visit marks a layer only once",
+            ),
+            (
+                'sea = layers items [sunlit, dark] below w\nw = math "w = 0.2"\nstep 1: draw sea',
+                "w is not declared; declare it before this line",
+            ),
+            (
+                "sea = layers items [sunlit, dark]\nstep 1: draw chart",
+                "chart is not declared; declare it before the steps",
+            ),
+            (
+                'sea = layers items [sunlit, dark] label "depth {d}"\nstep 1: draw sea',
+                "in braces write a free dial's name",
             ),
         ),
         extends=None,

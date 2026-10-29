@@ -69,6 +69,9 @@
   "label": {
    "attach": "on"
   },
+  "layers": {
+   "attach": null
+  },
   "math": {
    "attach": null
   },
@@ -181,7 +184,8 @@
     "tree",
     "venn",
     "balance",
-    "grid"
+    "grid",
+    "layers"
    ],
    "extra": "none"
   },
@@ -242,7 +246,8 @@
     "tree",
     "venn",
     "balance",
-    "grid"
+    "grid",
+    "layers"
    ],
    "extra": "none"
   },
@@ -275,7 +280,8 @@
     "graph",
     "pipeline",
     "tree",
-    "grid"
+    "grid",
+    "layers"
    ],
    "extra": "node"
   },

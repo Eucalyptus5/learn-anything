@@ -263,6 +263,7 @@ step 3: write m then pulse m
     "balance": 'board side\nk = dial 3 range 0..3 by 1\ns = balance left [(x, 1, 4), (1, k)] right [(1, "4 + k")] label "both sides weigh the same" in stage\neq = math "x + 3 = 7" in side\ndone = math "x = 4" below eq\nstep 1: draw s\nstep 2: write eq\nstep 3: turn k to 0 then write done',
     "grid": 'maze = grid items ["S.#...", "..#.#.", "#...#.", "###..G"] label "shortest path"\nstep 1: draw maze\nstep 2: visit maze, a1 then visit maze, b1 then visit maze, b2\nstep 3: visit maze, b3 then visit maze, c3 then visit maze, d3\nstep 4: visit maze, d4 then visit maze, e4 then visit maze, f4',
     "unit_circle": 'ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927\npyth = math "\\cos^2 \\theta + \\sin^2 \\theta = 1" beside ax\nstep 1: draw ax; arrive u\nstep 2: reach u\nstep 3: across u\nstep 4: rise u\nstep 5: write pyth\n',
+    "layers": 'earth = layers rings items [(crust, 35, "thin solid rock"), (mantle, 2885, "hot slowly flowing rock"), (outer_core, 2270, "liquid iron and nickel"), (inner_core, 1216, "solid iron")] label "inside the Earth"\nstep 1: draw earth\nstep 2: visit earth, outer_core',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -514,6 +515,18 @@ EXPECTED: dict[str, dict[str, object]] = {
             "u_cos_leg": "cos theta",
             "u_sin_leg": "sin theta",
         },
+    },
+    "layers": {
+        "parts": ["earth.crust", "earth.mantle", "earth.outer_core", "earth.inner_core"],
+        "thick": [35, 2885, 2270, 1216],
+        "names": ["crust", "mantle", "outer core", "inner core"],
+        "notes": [
+            "thin solid rock",
+            "hot slowly flowing rock",
+            "liquid iron and nickel",
+            "solid iron",
+        ],
+        "visited": "outer_core",
     },
 }
 

@@ -172,6 +172,9 @@ _BOX_PARTS = 8
 _SLICES = 8
 _SETS = (2, 3)
 _REGION_CHARS = {2: 16, 3: 10}
+_STRATA = (2, 8)
+_STRATUM_NOTE = 24
+_STRATA_SHAPES = ("bands", "rings")
 _IN_ROW = ("pipeline", "bars", "array")
 _WEIGHT_CHARS = 12
 _GROUP_NODES = (1, 6)
@@ -976,6 +979,71 @@ def _venn(
             return [_problem("over_cap", *at, message, example)]
         if isinstance(holds, Text) and (problems := source_problems(text, *at)):
             return problems
+    return []
+
+
+def _stratum_name(item: Value) -> str | None:
+    head = item.items[0] if isinstance(item, Seq) and item.kind == "tuple" else item
+    return _word(head)
+
+
+def _layers(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+
+    def refused(code: str, message: str, at: tuple[int, int] = place) -> list[Problem]:
+        return [_problem(code, *at, message, example)]
+
+    shape = checked.get("value")
+    if isinstance(shape, Text) and shape.text not in _STRATA_SHAPES:
+        message = "layers are drawn as bands or rings; write layers bands or layers rings, "
+        return refused("setting_type", message + f"not layers {shape.text}")
+    items = checked["items"].items
+    low, high = _STRATA
+    if not low <= len(items) <= high:
+        message = f"layers hold {low} to {high} layers; {name} has {len(items)}"
+        return refused("layers_items", message)
+    shaped = (
+        f"{name}'s items are layers, each a name or a tuple of the name, then its thickness, "
+        'a quoted note or both, such as crust, (mantle, 2900) or (core, 3500, "iron")'
+    )
+    seen: list[str] = []
+    thick: dict[str, float | None] = {}
+    for item in items:
+        word = _stratum_name(item)
+        rest = item.items[1:] if isinstance(item, Seq) and item.kind == "tuple" else []
+        numbers = [part for part in rest if isinstance(part, Number)]
+        notes = [part for part in rest if isinstance(part, Text)]
+        ordered = rest == [*numbers, *notes]
+        if (
+            word is None
+            or not ordered
+            or len(numbers) > 1
+            or len(notes) > 1
+            or (isinstance(item, Seq) and not rest)
+        ):
+            return refused("layers_items", shaped)
+        if word in seen:
+            return refused("layers_items", f"{name} names two layers {word}; name each once")
+        seen.append(word)
+        thick[word] = numbers[0].value if numbers else None
+        if numbers and numbers[0].value <= 0:
+            message = f"{name}'s layer {word} is {numbers[0].value:g} thick; a thickness is above 0"
+            return refused("layers_items", message)
+        for note in notes:
+            at = (note.line, note.column)
+            if len(note.text) > _STRATUM_NOTE:
+                message = f"a layer's note holds at most {_STRATUM_NOTE} characters; "
+                message += f"{note.text[:_SHOWN_MAX]!r} holds {len(note.text)}"
+                return refused("over_cap", message, at)
+            if problems := source_problems(note.text, *at):
+                return problems
+    given = [word for word, value in thick.items() if value is not None]
+    bare = [word for word, value in thick.items() if value is None]
+    if given and bare:
+        message = f"{name} gives {given[0]} a thickness but not {bare[0]}; give every layer one "
+        return refused("layers_items", message + "or none")
     return []
 
 
@@ -2354,6 +2422,8 @@ def _placement(
         return _pie(declaration, checked, card.example)
     if declaration.kind == "venn":
         return _venn(declaration, checked, card.example)
+    if declaration.kind == "layers":
+        return _layers(declaration, checked, card.example)
     if declaration.kind == "scatter":
         return _scatter(declaration, checked, known, card.example)
     if declaration.kind == "parametric_curve":
@@ -3556,13 +3626,25 @@ def _motion(
             message += "so a second visit draws nothing. Tell the return in the narration"
             return [_problem("wrong_target", line, column, message, example)]
     elif card.extra == "node" and owner is not None:
-        listed = _node_names(owner.settings)
+        stratified = owner.kind == "layers"
+        if stratified:
+            strata = owner.settings.get("items")
+            listed = (
+                [_stratum_name(item) for item in strata.items] if isinstance(strata, Seq) else []
+            )
+        else:
+            listed = _node_names(owner.settings)
+        noun = "layer" if stratified else "node"
         if targets[1].name not in listed:
-            message = f"{targets[1].name} is not a node of {owner.name}; its nodes are "
+            message = f"{targets[1].name} is not a {noun} of {owner.name}; its {noun}s are "
             message += ", ".join(map(str, listed))
             return [_problem("unknown_name", line, column, message, example)]
         if (owner.name, targets[1].name) in visited:
             node = targets[1].name
+            if stratified:
+                message = f"{node} is already marked in {owner.name}; visit marks a layer only "
+                message += "once, so a second visit draws nothing. Say it again in the narration"
+                return [_problem("wrong_target", line, column, message, example)]
             if owner.kind == "pipeline":
                 message = f"{node} is already a stage reached in {owner.name}; visit marks a stage"
             else:

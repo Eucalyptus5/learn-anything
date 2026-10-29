@@ -2709,6 +2709,39 @@ def test_a_vector_field_on_reversed_axes_fits_no_arrow() -> None:
     ]
 
 
+def test_layers_hold_two_to_eight_named_layers_thick_all_or_none() -> None:
+    def layers(items: str, shape: str = "") -> str:
+        return f"rock = layers {shape}items [{items}]\nstep 1: draw rock"
+
+    assert drafted(layers("crust, mantle")) == []
+    assert drafted(layers('(crust, 35, "rock"), (core, 3400)', "rings ")) == []
+    assert drafted(layers(", ".join(f"s{n}" for n in range(8)), "bands ")) == []
+    for count in (1, 9):
+        message = f"layers hold 2 to 8 layers; rock has {count}"
+        items = ", ".join(f"s{n}" for n in range(count))
+        assert drafted(layers(items)) == [("layers_items", message)]
+    mixed = "rock gives crust a thickness but not core; give every layer one or none"
+    assert drafted(layers("(crust, 35), core")) == [("layers_items", mixed)]
+    thin = "rock's layer crust is 0 thick; a thickness is above 0"
+    assert drafted(layers("(crust, 0), (core, 3400)")) == [("layers_items", thin)]
+    [(code, message)] = drafted(layers('(crust, "rock", 35), core'))
+    assert code == "layers_items" and "then its thickness, a quoted note or both" in message
+    shape = (
+        "layers are drawn as bands or rings; write layers bands or layers rings, not layers cones"
+    )
+    assert drafted(layers("crust, core", "cones ")) == [("setting_type", shape)]
+
+
+def test_visit_on_layers_names_one_of_its_layers_once() -> None:
+    text = "rock = layers rings items [crust, mantle, core]\nstep 1: draw rock then visit rock, {0}"
+    assert drafted(text.format("mantle")) == []
+    stray = "magma is not a layer of rock; its layers are crust, mantle, core"
+    assert drafted(text.format("magma")) == [("unknown_name", stray)]
+    again = drafted(text.format("core") + "\nstep 2: visit rock, core")
+    assert [code for code, _ in again] == ["wrong_target"]
+    assert again[0][1].startswith("core is already marked in rock; visit marks a layer only once")
+
+
 def test_a_funnel_holds_two_to_eight_stages_that_only_narrow() -> None:
     def funnel(counts: list[float]) -> str:
         pairs = ", ".join(f"(s{n}, {count:g})" for n, count in enumerate(counts))

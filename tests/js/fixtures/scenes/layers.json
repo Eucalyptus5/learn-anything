@@ -1,0 +1,271 @@
+{
+ "expected": {
+  "names": [
+   "crust",
+   "mantle",
+   "outer core",
+   "inner core"
+  ],
+  "notes": [
+   "thin solid rock",
+   "hot slowly flowing rock",
+   "liquid iron and nickel",
+   "solid iron"
+  ],
+  "parts": [
+   "earth.crust",
+   "earth.mantle",
+   "earth.outer_core",
+   "earth.inner_core"
+  ],
+  "thick": [
+   35,
+   2885,
+   2270,
+   1216
+  ],
+  "visited": "outer_core"
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "earth.drawn",
+    "owner": "earth",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "earth.opacity",
+    "owner": "earth",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "earth.highlight",
+    "owner": "earth",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": null,
+    "live": false,
+    "low": null,
+    "name": "earth.visited",
+    "owner": "earth",
+    "value": []
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "layers",
+    "line": 1,
+    "major": true,
+    "name": "earth",
+    "pattern": null,
+    "props": [
+     "earth.drawn",
+     "earth.opacity",
+     "earth.highlight",
+     "earth.visited"
+    ],
+    "region": "stage",
+    "settings": {
+     "items": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "crust"
+         },
+         {
+          "kind": "number",
+          "value": 35.0
+         },
+         {
+          "column": 41,
+          "kind": "text",
+          "line": 1,
+          "text": "thin solid rock"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "mantle"
+         },
+         {
+          "kind": "number",
+          "value": 2885.0
+         },
+         {
+          "column": 76,
+          "kind": "text",
+          "line": 1,
+          "text": "hot slowly flowing rock"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "outer_core"
+         },
+         {
+          "kind": "number",
+          "value": 2270.0
+         },
+         {
+          "column": 123,
+          "kind": "text",
+          "line": 1,
+          "text": "liquid iron and nickel"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "inner_core"
+         },
+         {
+          "kind": "number",
+          "value": 1216.0
+         },
+         {
+          "column": 169,
+          "kind": "text",
+          "line": 1,
+          "text": "solid iron"
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 190,
+      "kind": "text",
+      "line": 1,
+      "text": "inside the Earth"
+     },
+     "value": {
+      "column": 1,
+      "kind": "text",
+      "line": 1,
+      "text": "rings"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "earth.drawn": 0.0,
+    "earth.highlight": 0.0,
+    "earth.opacity": 1.0,
+    "earth.visited": []
+   },
+   {
+    "earth.drawn": 1.0,
+    "earth.highlight": 0.0,
+    "earth.opacity": 1.0,
+    "earth.visited": []
+   },
+   {
+    "earth.drawn": 1.0,
+    "earth.highlight": 0.0,
+    "earth.opacity": 1.0,
+    "earth.visited": [
+     "outer_core"
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 2,
+       "moves": [
+        {
+         "dial": "earth.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "earth"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "earth.visited",
+         "to": [
+          "outer_core"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "earth",
+        "outer_core"
+       ],
+       "verb": "visit"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

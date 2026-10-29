@@ -1566,7 +1566,250 @@ const neural_network = {
   },
 };
 
+const HUES = ["accent", "warning", "primary", "muted"];
+const STRATUM = 0.4;
+const ROUND = 64;
+
+function strata(object) {
+  return object.settings.items.items.map((item) => {
+    const [word, ...rest] = item.kind === "tuple" ? item.items : [item];
+    return {
+      layer: word.name,
+      thick: rest.find((part) => part.kind === "number")?.value ?? null,
+      note: rest.find((part) => part.kind === "text")?.text ?? null,
+    };
+  });
+}
+
+function rim([cx, cy], r, turning = 1) {
+  return Array.from({ length: ROUND + 1 }, (_, k) => {
+    const turn = (turning * 2 * Math.PI * k) / ROUND;
+    return [cx + r * Math.sin(turn), cy - r * Math.cos(turn)];
+  });
+}
+
+function edged(points, width, role, opacity = 1) {
+  return { kind: "stroke", points, width, role, opacity, progress: 1, closed: false };
+}
+
+function rectangle(x, y, w, h) {
+  return [
+    [x, y],
+    [x + w, y],
+    [x + w, y + h],
+    [x, y + h],
+    [x, y],
+  ];
+}
+
+// A row is a layer's name, its note after it, or both; each part keeps its own ink box.
+function strataRows(layers, ctx, size) {
+  const em = size / EM;
+  const typeset = (text) => (text === null ? null : ctx.glyphs.get({ label: text }));
+  const names = layers.map(({ layer }) => typeset(layer.replaceAll("_", " ")));
+  const notes = layers.map(({ note }) => typeset(note));
+  if ([...names, ...notes].some((result) => result !== null && Object.hasOwn(result, "error"))) {
+    return null;
+  }
+  const extent = (result) =>
+    result === null
+      ? { w: 0, h: 0 }
+      : { w: result.width * em, h: (result.height + result.depth) * em };
+  return layers.map((_, i) => ({
+    name: names[i],
+    note: notes[i],
+    named: extent(names[i]),
+    noted: extent(notes[i]),
+  }));
+}
+
+function rowWidth(row, outside, gap) {
+  const parts = [outside ? row.named.w : 0, row.noted.w].filter((w) => w > 0);
+  return parts.reduce((sum, w) => sum + w, 0) + gap * Math.max(0, parts.length - 1);
+}
+
+function rowHeight(row, outside) {
+  return Math.max(outside ? row.named.h : 0, row.noted.h);
+}
+
+// Layers run from the first listed down, or for rings from the outside in, each as thick as its
+// share of the thicknesses given, or all alike. A band holds its name centred inside it when the
+// name fits with spacing[0] all round; a band's note, and the name of a band too thin or narrow
+// for it, sit in a column right of the stack at the band's middle, spread apart where neighbours
+// would touch, and a name sent there has a short line back to its band. Rings list every name and
+// note down a column to their right, each joined by a line from the middle of its ring that runs
+// straight out from the centre, so no two lines cross; that line crosses the shading of every ring
+// outside its own, where a muted line vanishes on the muted and primary shades, so it is inked in
+// primary. The box's foot is left empty for the caption the label solver places below it.
+function laidStrata(object, ctx) {
+  const { box, theme } = ctx;
+  const layers = strata(object);
+  const size = theme.text.small * ctx.zoom;
+  const rows = strataRows(layers, ctx, size);
+  if (rows === null) return null;
+  const pad = theme.spacing[0] * ctx.zoom;
+  const gap = theme.spacing[1] * ctx.zoom;
+  const tall = box.h - theme.spacing[2] * ctx.zoom;
+  const given = layers.every(({ thick }) => thick !== null);
+  const total = given ? layers.reduce((sum, { thick }) => sum + thick, 0) : layers.length;
+  const shares = layers.map(({ thick }) => (given ? thick / total : 1 / layers.length));
+  if (tall <= 0 || !shares.every((share) => share > 0)) return null;
+  const rings = object.settings.value?.text === "rings";
+  return rings
+    ? laidRings({ box, rows, shares, size, pad, gap, tall, lead: theme.spacing[3] * ctx.zoom })
+    : laidBands({ box, rows, shares, size, pad, gap, tall, lead: theme.spacing[2] * ctx.zoom });
+}
+
+function laidBands({ box, rows, shares, size, pad, gap, tall, lead }) {
+  let before = 0;
+  const bands = shares.map((share) => {
+    const top = box.y + before * tall;
+    before += share;
+    return { top, h: share * tall };
+  });
+  let outside = rows.map((row, i) => row.named.h + 2 * pad > bands[i].h);
+  let wide = box.w;
+  for (let round = 0; round < 2; round += 1) {
+    const column = Math.max(0, ...rows.map((row, i) => rowWidth(row, outside[i], gap)));
+    wide = column > 0 ? box.w - column - lead : box.w;
+    outside = rows.map((row, i) => outside[i] || row.named.w + 2 * pad > wide);
+  }
+  if (wide <= 2 * pad) return null;
+  const listed = rows.map((_, i) => i).filter((i) => outside[i] || rows[i].note !== null);
+  const middles = bands.map(({ top, h }) => top + h / 2);
+  const column = listed.map((i) => ({ at: middles[i], w: rowHeight(rows[i], outside[i]) }));
+  const tops = spread(column, box.y, box.y + tall, pad);
+  const right = box.x + wide;
+  const placed = rows.map((row, i) => {
+    const band = bands[i];
+    const k = listed.indexOf(i);
+    const name = outside[i]
+      ? null
+      : { x: box.x + (wide - row.named.w) / 2, y: middles[i] - row.named.h / 2 };
+    if (k < 0) return { name, note: null, leader: null };
+    const h = column[k].w;
+    const y = tops[k] + h / 2;
+    let x = right + lead;
+    const said = outside[i] ? { x, y: y - row.named.h / 2 } : name;
+    if (outside[i]) x += row.named.w + gap;
+    const note = row.note === null ? null : { x, y: y - row.noted.h / 2 };
+    const off = y < band.top + pad || y > band.top + band.h - pad;
+    const leader =
+      outside[i] || off
+        ? [
+            [right, middles[i]],
+            [right + lead - pad, y],
+          ]
+        : null;
+    return { name: said, note, leader };
+  });
+  const shapes = bands.map(({ top, h }) => rectangle(box.x, top, wide, h));
+  const lines = [
+    rectangle(box.x, box.y, wide, tall),
+    ...bands.slice(1).map(({ top }) => [
+      [box.x, top],
+      [right, top],
+    ]),
+  ];
+  const parts = bands.map(({ top, h }) => ({ x: box.x, y: top, w: wide, h }));
+  const rims = shapes.map((shape) => [shape]);
+  return { rows, size, placed, fills: shapes, lines, rims, parts, leading: "muted" };
+}
+
+function laidRings({ box, rows, shares, size, pad, gap, tall, lead }) {
+  const column = Math.max(...rows.map((row) => rowWidth(row, true, gap)));
+  const r = Math.min((box.w - column - lead) / 2, tall / 2);
+  if (r <= pad) return null;
+  const left = box.x + (box.w - (2 * r + lead + column)) / 2;
+  const centre = [left + r, box.y + tall / 2];
+  const radii = [r];
+  shares.forEach((share) => radii.push(Math.max(0, radii.at(-1) - share * r)));
+  const heights = rows.map((row) => rowHeight(row, true));
+  const inked = heights.reduce((sum, h) => sum + h, 0);
+  const apart = Math.max(0, Math.min(gap, (tall - inked) / Math.max(1, rows.length - 1)));
+  let level = centre[1] - (inked + apart * (rows.length - 1)) / 2;
+  const x = centre[0] + r + lead;
+  const placed = rows.map((row, i) => {
+    const y = level + heights[i] / 2;
+    level += heights[i] + apart;
+    const end = [x - pad, y];
+    const reach = Math.hypot(end[0] - centre[0], end[1] - centre[1]);
+    const middle = (radii[i] + radii[i + 1]) / 2;
+    const toward = [(end[0] - centre[0]) / reach, (end[1] - centre[1]) / reach];
+    const from = [centre[0] + toward[0] * middle, centre[1] + toward[1] * middle];
+    const note = row.note === null ? null : { x: x + row.named.w + gap, y: y - row.noted.h / 2 };
+    return { name: { x, y: y - row.named.h / 2 }, note, leader: [from, end] };
+  });
+  const fills = shares.map((_, i) => {
+    const outer = rim(centre, radii[i]);
+    const inner = radii[i + 1] > 0 ? rim(centre, radii[i + 1], -1) : [];
+    return [...outer, ...inner];
+  });
+  const circles = radii.slice(0, -1).map((radius) => rim(centre, radius));
+  const rims = shares.map((_, i) => circles.slice(i, i + 2));
+  const parts = radii.slice(0, -1).map((radius) => ({
+    x: centre[0] - radius,
+    y: centre[1] - radius,
+    w: 2 * radius,
+    h: 2 * radius,
+  }));
+  return { rows, size, placed, fills, lines: circles, rims, parts, leading: "primary" };
+}
+
+const layers = {
+  attach: null,
+  measure: (object, ctx) => ({ w: 0, h: 0, texts: [ctx.theme.text.small], aspect: 16 / 10 }),
+  draw(object, ctx) {
+    const laid = laidStrata(object, ctx);
+    if (laid === null) return failed(object);
+    const name = object.name;
+    const { rows, size, placed } = laid;
+    const records = laid.fills.map((points, i) => ({
+      id: `${name}:fill:${i}`,
+      record: { kind: "fill", points, role: HUES[i % HUES.length], opacity: STRATUM },
+    }));
+    laid.lines.forEach((points, i) => {
+      records.push({ id: `${name}:line:${i}`, record: edged(points, "regular", "primary") });
+    });
+    placed.forEach(({ leader }, i) => {
+      if (leader === null) return;
+      records.push({ id: `${name}:leader:${i}`, record: edged(leader, "thin", laid.leading) });
+      const dot = { kind: "dot", at: leader[0], size: "thin", role: "primary", opacity: 1 };
+      records.push({ id: `${name}:anchor:${i}`, record: dot });
+    });
+    const { now, next, fraction } = moment(`${name}.visited`, ctx);
+    const visited = new Set(now);
+    const named = strata(object).map(({ layer }) => layer);
+    named.forEach((layer, i) => {
+      const lit = visited.has(layer) ? 1 : next.includes(layer) ? fraction : 0;
+      laid.rims[i].forEach((points, n) => {
+        const record = { ...edged(points, "bold", "highlight", lit > 0 ? 1 : 0), progress: lit };
+        records.push({ id: `${name}:visit:${i}:${n}`, record });
+      });
+    });
+    const glyphs = [];
+    const texts = [];
+    placed.forEach(({ name: said, note }, i) => {
+      for (const [result, at, part] of [
+        [rows[i].name, said, "name"],
+        [rows[i].note, note, "note"],
+      ]) {
+        if (result === null || at === null) continue;
+        const where = { x: at.x, y: at.y, size, opacity: 1 };
+        const role = part === "name" ? "primary" : "muted";
+        const run = glyphRecords(result, { ...where, role, reveal: 1 });
+        run.forEach(({ record }, k) => glyphs.push({ id: `${name}:${part}:${i}:${k}`, record }));
+        texts.push(inkBox(result, where));
+      }
+    });
+    const parts = laid.parts.map((box, i) => ({ name: `${name}.${named[i]}`, kind: "layer", box }));
+    const positions = { marks: textMarks(name, texts) };
+    return empty({ records: [...records, ...glyphs], positions, parts });
+  },
+};
+
 export const STRUCTURES = {
+  layers,
   graph,
   queue,
   array,
