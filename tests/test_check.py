@@ -2916,3 +2916,71 @@ def test_a_pie_holds_one_to_eight_named_slices_above_zero() -> None:
         ("outside", "p's slice a is 0; every slice needs a value above 0"),
         ("outside", "p's slice b is -2; every slice needs a value above 0"),
     ]
+
+
+def _tree(nodes: str, edges: str) -> str:
+    return f"t = tree nodes [{nodes}] edges [{edges}]\nstep 1: draw t"
+
+
+def test_a_tree_holds_two_to_fifteen_named_nodes_each_once() -> None:
+    names = [f"n{k}" for k in range(16)]
+
+    def chained(n: int) -> str:
+        edges = ", ".join(f"(n{k // 2}, n{k})" for k in range(1, n))
+        return _tree(", ".join(names[:n]), edges)
+
+    assert drafted(chained(2)) == []
+    assert drafted(chained(15)) == []
+    for n, code in ((1, "too_few"), (16, "over_cap")):
+        noun = "node" if n == 1 else "nodes"
+        assert drafted(chained(n)) == [(code, f"t holds {n} {noun}; a tree holds 2 to 15")]
+    twice = [("duplicate_node", "t names a twice; each node is named once")]
+    assert drafted(_tree("a, b, a", "(a, b)")) == twice
+    assert drafted(_tree("1, 2", "(1, 2)")) == [
+        ("setting_type", "nodes holds names, such as [a, b]")
+    ]
+    assert [code for code, _ in drafted(_tree("main, parse_args", "(main, parse_args)"))] == [
+        "source_shape"
+    ]
+
+
+def test_every_tree_node_but_the_first_hangs_from_exactly_one_parent() -> None:
+    assert drafted(_tree("a, b, c", "(a, b), (a, c)")) == []
+    assert drafted(_tree("c, a, b", "(c, a), (a, b)")) == []
+    pair = "an edge is a pair of a parent and its child, such as (a, b)"
+    for edges, shown in (("(a, b, 5)", "(a, b, 5)"), ("a, b", "a"), ("(a, (b, c))", "(a, (b, c))")):
+        message = f"t's edge {shown} is not an edge; {pair}"
+        assert drafted(_tree("a, b, c", edges)) == [("edge_shape", message)]
+    unknown = "t's edge (a, d) names d, which is not one of its nodes; its nodes are a, b"
+    assert drafted(_tree("a, b", "(a, d)")) == [("unknown_name", unknown)]
+    refused = {
+        "(a, b), (b, b)": "t's edge (b, b) joins b to itself; an edge joins a parent to a child",
+        "(b, a)": "t's edge (b, a) leads down to a, its root; the root is the first node and has "
+        "no parent",
+        "(a, b), (a, b)": "t joins a to b twice; join a parent to a child once",
+        "(a, b), (a, c), (b, c)": "c has two parents in t, a and b; in a tree each node hangs "
+        "from one parent",
+        "(a, b)": "c hangs from no parent in t; give it an edge from its parent, as in (a, c)",
+    }
+    for edges, message in refused.items():
+        nodes = "a, b" if edges in ("(a, b), (b, b)", "(b, a)", "(a, b), (a, b)") else "a, b, c"
+        assert drafted(_tree(nodes, edges)) == [("edge_shape", message)], edges
+    looped = "c is not below the root a of t; its parents run in a loop"
+    assert drafted(_tree("a, b, c, d", "(a, b), (c, d), (d, c)")) == [("edge_shape", looped)]
+
+
+def test_a_tree_holds_at_most_five_levels_and_eight_leaves() -> None:
+    def chain(n: int) -> str:
+        names = [chr(ord("a") + k) for k in range(n)]
+        return _tree(", ".join(names), ", ".join(f"({a}, {b})" for a, b in pairwise(names)))
+
+    def fan(n: int) -> str:
+        leaves = [f"k{k}" for k in range(n)]
+        return _tree(", ".join(["r", *leaves]), ", ".join(f"(r, {leaf})" for leaf in leaves))
+
+    assert drafted(chain(5)) == []
+    deep = "t is 6 levels deep; a tree holds at most 5 levels, the root's included"
+    assert drafted(chain(6)) == [("over_cap", deep)]
+    assert drafted(fan(8)) == []
+    wide = "t has 9 nodes with no children; a tree holds at most 8, so it fits across the board"
+    assert drafted(fan(9)) == [("over_cap", wide)]

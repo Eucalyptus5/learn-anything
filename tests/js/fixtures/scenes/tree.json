@@ -1,0 +1,298 @@
+{
+ "expected": {
+  "caption": "three generations",
+  "children": {
+   "Ann": [
+    "Lily",
+    "Sam"
+   ],
+   "Rose": [
+    "Ann",
+    "Tom"
+   ],
+   "Tom": [
+    "Kate"
+   ]
+  },
+  "levels": [
+   [
+    "Rose"
+   ],
+   [
+    "Ann",
+    "Tom"
+   ],
+   [
+    "Lily",
+    "Sam",
+    "Kate"
+   ]
+  ]
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "t.drawn",
+    "owner": "t",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "t.opacity",
+    "owner": "t",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "t.highlight",
+    "owner": "t",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": null,
+    "live": false,
+    "low": null,
+    "name": "t.visited",
+    "owner": "t",
+    "value": []
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "tree",
+    "line": 1,
+    "major": true,
+    "name": "t",
+    "pattern": null,
+    "props": [
+     "t.drawn",
+     "t.opacity",
+     "t.highlight",
+     "t.visited"
+    ],
+    "region": "stage",
+    "settings": {
+     "edges": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "Rose"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "Ann"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "Rose"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "Tom"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "Ann"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "Lily"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "Ann"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "Sam"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "Tom"
+         },
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "Kate"
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 127,
+      "kind": "text",
+      "line": 1,
+      "text": "three generations"
+     },
+     "nodes": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "Rose"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "Ann"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "Tom"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "Lily"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "Sam"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "Kate"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "t.drawn": 0.0,
+    "t.highlight": 0.0,
+    "t.opacity": 1.0,
+    "t.visited": []
+   },
+   {
+    "t.drawn": 1.0,
+    "t.highlight": 0.0,
+    "t.opacity": 1.0,
+    "t.visited": []
+   },
+   {
+    "t.drawn": 1.0,
+    "t.highlight": 0.0,
+    "t.opacity": 1.0,
+    "t.visited": [
+     "Ann"
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 2,
+       "moves": [
+        {
+         "dial": "t.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "t"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "t.visited",
+         "to": [
+          "Ann"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "t",
+        "Ann"
+       ],
+       "verb": "visit"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -691,6 +691,174 @@ const matrix_grid = {
   },
 };
 
+// Children keep the order their edges are listed in. Each leaf takes the next slot along the row
+// and each parent stands over the middle of its first and last child, so two subtrees never share
+// a slot and two nodes on one level stand at least a slot apart.
+function slotted(root, children) {
+  const depth = new Map();
+  const slot = new Map();
+  let leaves = 0;
+  const place = (name, level) => {
+    if (depth.has(name)) return false;
+    depth.set(name, level);
+    const kids = children.get(name);
+    if (kids.length === 0) {
+      slot.set(name, leaves);
+      leaves += 1;
+      return true;
+    }
+    if (!kids.every((kid) => place(kid, level + 1))) return false;
+    slot.set(name, (slot.get(kids[0]) + slot.get(kids.at(-1))) / 2);
+    return true;
+  };
+  return place(root, 0) ? { depth, slot, leaves } : null;
+}
+
+// A level gap widens until every edge clears each node it does not end on; a wide fan's edge
+// otherwise grazes the child beside the one it reaches. As a gap grows its edges turn upright, and
+// two nodes on a level stand a slot apart, so the widening ends.
+function levelled(nodes, edges, r, clearance, gap, widen) {
+  const levels = Math.max(...nodes.map(({ depth }) => depth));
+  const gaps = Array.from({ length: levels }, () => gap);
+  const ys = () => gaps.reduce((at, each) => [...at, at.at(-1) + each], [r]);
+  const grazed = () => {
+    const y = ys();
+    const centre = ({ x, depth }) => [x, y[depth]];
+    for (const [parent, child] of edges) {
+      const [a, b] = [centre(parent), centre(child)];
+      for (const node of nodes) {
+        if (node === parent || node === child) continue;
+        if (node.depth !== parent.depth && node.depth !== child.depth) continue;
+        if (apart(centre(node), a, b) <= r + clearance) return parent.depth;
+      }
+    }
+    return -1;
+  };
+  for (let k = grazed(); k >= 0; k = grazed()) gaps[k] += widen;
+  return ys();
+}
+
+function laidTree(object, ctx) {
+  const { theme } = ctx;
+  const names = object.settings.nodes.items.map((item) => item.name);
+  const children = new Map(names.map((name) => [name, []]));
+  for (const { items } of object.settings.edges.items) {
+    const [a, b] = items.map((item) => item.name);
+    if (items.length !== 2 || !children.has(a) || !children.has(b)) return null;
+    children.get(a).push(b);
+  }
+  const laid = slotted(names[0], children);
+  if (laid === null || laid.depth.size !== names.length) return null;
+  const size = theme.text.body;
+  const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: name })]));
+  if ([...texts.values()].some((result) => Object.hasOwn(result, "error"))) return null;
+  const titled = Object.hasOwn(object.settings, "label");
+  const caption = titled ? rendered(object.settings.label, {}, ctx.values) : null;
+  const title = titled ? ctx.glyphs.get({ label: caption }) : null;
+  if (titled && Object.hasOwn(title, "error")) return null;
+  const widest = (key) => Math.max(...[...texts.values()].map((result) => result[key]));
+  const [rise, fall] = [widest("height"), widest("depth")];
+  const across = (Math.hypot(widest("width"), rise + fall) * size) / EM;
+  const d = Math.max(across + theme.spacing[0] + theme.spacing[1], 2 * size);
+  const pitch = d + theme.spacing[3];
+  const order = [...names].sort(
+    (a, b) => laid.depth.get(a) - laid.depth.get(b) || laid.slot.get(a) - laid.slot.get(b),
+  );
+  const nodes = order.map((name) => ({
+    name,
+    depth: laid.depth.get(name),
+    x: d / 2 + laid.slot.get(name) * pitch,
+    text: texts.get(name),
+  }));
+  const byName = new Map(nodes.map((node) => [node.name, node]));
+  const edges = nodes.flatMap((node) =>
+    children.get(node.name).map((kid) => [node, byName.get(kid)]),
+  );
+  const gap = d + theme.spacing[4];
+  const ys = levelled(nodes, edges, d / 2, theme.spacing[0], gap, theme.spacing[2]);
+  return {
+    width: d + (laid.leaves - 1) * pitch,
+    height: ys.at(-1) + d / 2,
+    title: titled ? (title.width * size) / EM : 0,
+    band: titled ? ((title.height + title.depth) * size) / EM + theme.spacing[3] : 0,
+    r: d / 2,
+    drop: ((rise - fall) * size) / EM / 2,
+    nodes: nodes.map(({ name, x, depth, text }) => ({ name, x, y: ys[depth], text })),
+    edges: edges.map(([parent, child]) => [parent.name, child.name]),
+  };
+}
+
+function treeLayout(object, ctx) {
+  if (!layouts.has(ctx.glyphs)) layouts.set(ctx.glyphs, new WeakMap());
+  const scenes = layouts.get(ctx.glyphs);
+  if (!scenes.has(object)) scenes.set(object, laidTree(object, ctx));
+  return scenes.get(object);
+}
+
+// Nodes and edges are listed level by level from the root, so draw writes the names from the top
+// down, and an edge is a straight stroke from its parent's ring to its child's.
+const tree = {
+  attach: null,
+  measure(object, ctx) {
+    const laid = treeLayout(object, ctx);
+    const texts = [ctx.theme.text.body];
+    if (laid === null) return { w: 0, h: 0, texts };
+    return { w: Math.max(laid.width, laid.title), h: laid.height + laid.band, texts };
+  },
+  draw(object, ctx) {
+    const laid = treeLayout(object, ctx);
+    if (laid === null) return failed(object);
+    const { box, theme } = ctx;
+    const name = object.name;
+    const tall = laid.height + laid.band;
+    const scale = Math.min(box.w / Math.max(laid.width, laid.title), box.h / tall);
+    const left = box.x + (box.w - laid.width * scale) / 2;
+    const top = box.y + laid.band * scale + (box.h - tall * scale) / 2;
+    const r = laid.r * scale;
+    const centres = new Map(
+      laid.nodes.map((node) => [node.name, [left + node.x * scale, top + node.y * scale]]),
+    );
+    const records = [];
+    for (const [n, [a, b]] of laid.edges.entries()) {
+      const [from, to] = [centres.get(a), centres.get(b)];
+      const cut = leave(leave([from, to], from, r).reverse(), to, r).reverse();
+      records.push({ id: `${name}:edge:${n}`, record: stroke(cut, "muted", 1, false) });
+    }
+    const { now, next, fraction } = moment(`${name}.visited`, ctx);
+    const visited = new Set(now);
+    const glyphs = [];
+    const names = [];
+    const points = {};
+    const size = theme.text.body * scale;
+    for (const node of laid.nodes) {
+      const centre = centres.get(node.name);
+      const disc = ring(centre, r);
+      records.push({
+        id: `${name}:fill:${node.name}`,
+        record: { kind: "fill", points: disc, role: "muted", opacity: RESTING },
+      });
+      const lit = visited.has(node.name) ? 1 : next.includes(node.name) ? fraction : 0;
+      records.push({
+        id: `${name}:visit:${node.name}`,
+        record: { kind: "fill", points: disc, role: "accent", opacity: VISITED * lit },
+      });
+      records.push({ id: `${name}:node:${node.name}`, record: stroke(disc, "primary", 1, true) });
+      const { width, height } = node.text;
+      const placed = {
+        x: centre[0] - (width * size) / EM / 2,
+        y: centre[1] + laid.drop * scale - (height * size) / EM,
+        size,
+        opacity: 1,
+      };
+      glyphs.push(...lettering(node.text, `${name}:text`, glyphs.length, placed));
+      names.push(inkBox(node.text, placed));
+      points[`${name}.${node.name}`] = centre;
+    }
+    const marks = textMarks(name, names);
+    return empty({ records: [...records, ...glyphs], positions: { points, marks } });
+  },
+};
+
 // A phrase over WRAP characters breaks at the space nearest its middle, so a caption is about half
 // as wide as its text and four fit in a row across the stage.
 export function phraseLines(text) {
@@ -1011,4 +1179,13 @@ const neural_network = {
   },
 };
 
-export const STRUCTURES = { graph, queue, array, table, matrix_grid, timeline, neural_network };
+export const STRUCTURES = {
+  graph,
+  queue,
+  array,
+  table,
+  matrix_grid,
+  timeline,
+  neural_network,
+  tree,
+};

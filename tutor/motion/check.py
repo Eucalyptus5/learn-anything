@@ -141,6 +141,9 @@ _NETWORK_DIALS = 3
 _NETWORK_PROBES = 9
 _NETWORK_BOXES = 2000
 _NODE_VALUE = 100
+_TREE_NODES = (2, 15)
+_TREE_LEVELS = 5
+_TREE_LEAVES = 8
 _LEVELS = (1, 6)
 _STACK = 6
 _GROUPS = 4
@@ -157,6 +160,7 @@ _SLICES = 8
 _IN_ROW = ("pipeline", "bars", "array")
 _WEIGHT_CHARS = 12
 _EDGE = "an edge is a pair of nodes (a, b) or a pair and its weight (a, b, 5)"
+_BRANCH = "an edge is a pair of a parent and its child, such as (a, b)"
 _EVAL_CODES = {
     "nonfinite": "not_finite",
     "domain": "domain",
@@ -1581,6 +1585,87 @@ def _graph(
     return []
 
 
+# The root is the first node, and every other node hangs from exactly one parent; a node reached
+# from no parent, or from two, has no one place on the page.
+def _tree(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    nodes = [_word(item) for item in checked["nodes"].items]
+    if None in nodes:
+        return refused("setting_type", "nodes holds names, such as [a, b]")
+    low, high = _TREE_NODES
+    if not low <= len(nodes) <= high:
+        code = "too_few" if len(nodes) < low else "over_cap"
+        held = f"{len(nodes)} node" + ("" if len(nodes) == 1 else "s")
+        return refused(code, f"{name} holds {held}; a tree holds {low} to {high}")
+    twice = next((node for n, node in enumerate(nodes) if node in nodes[:n]), None)
+    if twice is not None:
+        return refused("duplicate_node", f"{name} names {twice} twice; each node is named once")
+    root = nodes[0]
+    parent: dict[str, str] = {}
+    children: dict[str, list[str]] = {node: [] for node in nodes}
+    for edge in checked["edges"].items:
+        shown = _written(edge)
+        ends = [_word(item) for item in edge.items] if isinstance(edge, Seq) else []
+        if edge.kind != "tuple" or len(ends) != 2 or None in ends:
+            return refused("edge_shape", f"{name}'s edge {shown} is not an edge; {_BRANCH}")
+        up, down = ends
+        missing = next((end for end in ends if end not in children), None)
+        if missing is not None:
+            message = f"{name}'s edge {shown} names {missing}, which is not one of its nodes; "
+            message += f"its nodes are {', '.join(nodes)}"
+            return refused("unknown_name", message)
+        if up == down:
+            message = (
+                f"{name}'s edge {shown} joins {up} to itself; an edge joins a parent to a child"
+            )
+            return refused("edge_shape", message)
+        if down == root:
+            message = (
+                f"{name}'s edge {shown} leads down to {root}, its root; the root is the first "
+            )
+            message += "node and has no parent"
+            return refused("edge_shape", message)
+        if down in parent:
+            if parent[down] == up:
+                message = f"{name} joins {up} to {down} twice; join a parent to a child once"
+            else:
+                message = f"{down} has two parents in {name}, {parent[down]} and {up}; in a tree "
+                message += "each node hangs from one parent"
+            return refused("edge_shape", message)
+        parent[down] = up
+        children[up].append(down)
+    orphan = next((node for node in nodes[1:] if node not in parent), None)
+    if orphan is not None:
+        message = f"{orphan} hangs from no parent in {name}; give it an edge from its parent, as "
+        message += f"in ({root}, {orphan})"
+        return refused("edge_shape", message)
+    depth = {root: 1}
+    reached = [root]
+    for node in reached:
+        for child in children[node]:
+            depth[child] = depth[node] + 1
+            reached.append(child)
+    looped = next((node for node in nodes if node not in depth), None)
+    if looped is not None:
+        message = f"{looped} is not below the root {root} of {name}; its parents run in a loop"
+        return refused("edge_shape", message)
+    if (levels := max(depth.values())) > _TREE_LEVELS:
+        message = f"{name} is {levels} levels deep; a tree holds at most {_TREE_LEVELS} levels, "
+        message += "the root's included"
+        return refused("over_cap", message)
+    if (leaves := sum(not kids for kids in children.values())) > _TREE_LEAVES:
+        message = f"{name} has {leaves} nodes with no children; a tree holds at most "
+        message += f"{_TREE_LEAVES}, so it fits across the board"
+        return refused("over_cap", message)
+    return [problem for node in nodes for problem in source_problems(node, *place)]
+
+
 def _projection(
     declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
 ) -> list[Problem]:
@@ -1885,6 +1970,8 @@ def _placement(
         return _neural_network(declaration, checked, known, card.example)
     if declaration.kind == "graph":
         return _graph(declaration, checked, card.example)
+    if declaration.kind == "tree":
+        return _tree(declaration, checked, card.example)
     if declaration.kind in ("number_line", "plane"):
         return _spans(declaration, checked, card.example)
     return []

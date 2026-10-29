@@ -117,6 +117,9 @@
   "timeline": {
    "attach": null
   },
+  "tree": {
+   "attach": null
+  },
   "vector": {
    "attach": "on"
   },
@@ -165,7 +168,8 @@
     "funnel",
     "cycle",
     "neural_network",
-    "pie"
+    "pie",
+    "tree"
    ],
    "extra": "none"
   },
@@ -222,7 +226,8 @@
     "funnel",
     "cycle",
     "neural_network",
-    "pie"
+    "pie",
+    "tree"
    ],
    "extra": "none"
   },
@@ -253,7 +258,8 @@
   "visit": {
    "applies": [
     "graph",
-    "pipeline"
+    "pipeline",
+    "tree"
    ],
    "extra": "node"
   },

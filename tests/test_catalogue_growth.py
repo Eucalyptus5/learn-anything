@@ -57,6 +57,7 @@ APPROVED: frozenset[str] = frozenset(
         "cycle",
         "neural_network",
         "pie",
+        "tree",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -330,7 +331,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2\nstep 1: draw scores then visit scores, cat",
-                "visit applies to graph, pipeline; scores is of kind bars",
+                "visit applies to graph, pipeline, tree; scores is of kind bars",
             ),
             (
                 'scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2 below w\nw = math "w = 0.71"\nstep 1: draw scores',
@@ -451,7 +452,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'xs = array items [5, 2, 8] label "input"\nstep 1: draw xs then visit xs, cat',
-                "visit applies to graph, pipeline; xs is of kind array",
+                "visit applies to graph, pipeline, tree; xs is of kind array",
             ),
             (
                 'xs = array items [5, 2, 8] label "input"\nstep 1: draw xs then enqueue xs, cat',
@@ -646,7 +647,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'pages = table items [("page", "frame"), (0, 2)]\nstep 1: draw pages then visit pages, page',
-                "visit applies to graph, pipeline; pages is of kind table",
+                "visit applies to graph, pipeline, tree; pages is of kind table",
             ),
             (
                 'pages = table items [("page", "frame"), (0, 2)]\nstep 1: write pages',
@@ -889,7 +890,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2)]\nstep 1: draw ax\nstep 2: draw data then visit data, a",
-                "visit applies to graph, pipeline; data is of kind scatter",
+                "visit applies to graph, pipeline, tree; data is of kind scatter",
             ),
             (
                 'ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2)] label "mean {mean}"\nstep 1: draw ax\nstep 2: draw data',
@@ -1504,7 +1505,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'P = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nstep 1: draw P then visit P, b1',
-                "visit applies to graph, pipeline; P is of kind matrix_grid",
+                "visit applies to graph, pipeline, tree; P is of kind matrix_grid",
             ),
             (
                 'P = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nstep 1: draw P then enqueue P, b1',
@@ -3146,7 +3147,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "signup = funnel items [(visitors, 1000), (signups, 200)]\nstep 1: draw signup then visit signup, signups",
-                "visit applies to graph, pipeline; signup is of kind funnel",
+                "visit applies to graph, pipeline, tree; signup is of kind funnel",
             ),
             (
                 "signup = funnel items [(visitors, 1000), (signups, 200)]\nstep 1: write signup",
@@ -3248,7 +3249,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "water = cycle nodes [evaporation, condensation, precipitation, collection]\nstep 1: draw water then visit water, evaporation",
-                "visit applies to graph, pipeline; water is of kind cycle",
+                "visit applies to graph, pipeline, tree; water is of kind cycle",
             ),
             (
                 "water = cycle nodes [evaporation, condensation, precipitation, collection]\nstep 1: draw water then zoom water",
@@ -3449,7 +3450,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]]\nstep 1: draw n then visit n, a",
-                "visit applies to graph, pipeline; n is of kind neural_network",
+                "visit applies to graph, pipeline, tree; n is of kind neural_network",
             ),
             (
                 "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]]\np = point on n at 1\nstep 1: draw n; pop p",
@@ -3549,6 +3550,130 @@ GROWN: dict[str, Grown] = {
         ),
         extends=None,
         applies=("draw", "highlight"),
+    ),
+    "tree": Grown(
+        role="block",
+        examples=(
+            't = tree nodes [Rose, Ann, Tom, Lily, Sam, Kate] edges [(Rose, Ann), (Rose, Tom), (Ann, Lily), (Ann, Sam), (Tom, Kate)] label "three generations"\nstep 1: draw t\nstep 2: visit t, Ann',
+            't = tree nodes [manager, analyst] edges [(manager, analyst)] label "reports to"\nstep 1: draw t',
+            't = tree nodes [A, B, C, D, E, F, G, H, I, J, K, L, M, N, O] edges [(A, B), (A, C), (B, D), (B, E), (C, F), (C, G), (D, H), (D, I), (E, J), (E, K), (F, L), (F, M), (G, N), (G, O)] label "a full binary tree"\nstep 1: draw t\nstep 2: highlight t',
+            't = tree nodes [animals, mammals, birds, carnivores, eagle, felids, canids, lion, tiger, wolf] edges [(animals, mammals), (animals, birds), (mammals, carnivores), (birds, eagle), (carnivores, felids), (carnivores, canids), (felids, lion), (felids, tiger), (canids, wolf)] label "five ranks"\nstep 1: draw t',
+            'board side\np = tree nodes [S, NP, VP, Det, N, V, the, dog, barks] edges [(S, NP), (S, VP), (NP, Det), (NP, N), (VP, V), (Det, the), (N, dog), (V, barks)] label "the dog barks" in stage\nrule = prose "a sentence is a noun phrase then a verb phrase" in side\nstep 1: draw p\nstep 2: write rule',
+            't = tree nodes [A, B, C, D, E] edges [(A, B), (A, C), (B, D), (B, E)] label "depth first"\nstep 1: draw t\nstep 2: visit t, A then visit t, B\nstep 3: visit t, D then visit t, E\nstep 4: visit t, C then highlight t',
+            't = tree nodes [root, left, right, a, b, c, d, e, f] edges [(root, left), (root, right), (left, a), (right, b), (right, c), (right, d), (right, e), (right, f)] label "a wide fan"\nstep 1: draw t',
+        ),
+        broken=(
+            (
+                "t = tree nodes [a] edges []\nstep 1: draw t",
+                "t holds 1 node; a tree holds 2 to 15",
+            ),
+            (
+                "t = tree nodes [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] edges [(a, b), (a, c), (b, d), (b, e), (c, f), (c, g), (d, h), (d, i), (e, j), (e, k), (f, l), (f, m), (g, n), (g, o), (h, p)]\nstep 1: draw t",
+                "t holds 16 nodes; a tree holds 2 to 15",
+            ),
+            (
+                "t = tree nodes [1, 2] edges [(1, 2)]\nstep 1: draw t",
+                "nodes holds names, such as [a, b]",
+            ),
+            (
+                "t = tree nodes [a, b, a] edges [(a, b)]\nstep 1: draw t",
+                "t names a twice; each node is named once",
+            ),
+            (
+                "t = tree nodes [a, b] edges [(a, b, 5)]\nstep 1: draw t",
+                "t's edge (a, b, 5) is not an edge; an edge is a pair of a parent and its child",
+            ),
+            (
+                "t = tree nodes [a, b] edges [a, b]\nstep 1: draw t",
+                "t's edge a is not an edge",
+            ),
+            (
+                "t = tree nodes [a, b] edges [(a, d)]\nstep 1: draw t",
+                "t's edge (a, d) names d, which is not one of its nodes; its nodes are a, b",
+            ),
+            (
+                "t = tree nodes [a, b] edges [(a, b), (b, b)]\nstep 1: draw t",
+                "joins b to itself",
+            ),
+            (
+                "t = tree nodes [a, b] edges [(b, a)]\nstep 1: draw t",
+                "t's edge (b, a) leads down to a, its root",
+            ),
+            (
+                "t = tree nodes [a, b, c] edges [(a, b), (a, c), (b, c)]\nstep 1: draw t",
+                "c has two parents in t, a and b",
+            ),
+            (
+                "t = tree nodes [a, b] edges [(a, b), (a, b)]\nstep 1: draw t",
+                "t joins a to b twice",
+            ),
+            (
+                "t = tree nodes [a, b, c] edges [(a, b)]\nstep 1: draw t",
+                "c hangs from no parent in t; give it an edge from its parent, as in (a, c)",
+            ),
+            (
+                "t = tree nodes [a, b, c, d] edges [(a, b), (c, d), (d, c)]\nstep 1: draw t",
+                "c is not below the root a of t; its parents run in a loop",
+            ),
+            (
+                "t = tree nodes [a, b, c, d, e, f] edges [(a, b), (b, c), (c, d), (d, e), (e, f)]\nstep 1: draw t",
+                "t is 6 levels deep; a tree holds at most 5 levels",
+            ),
+            (
+                "t = tree nodes [r, a, b, c, d, e, f, g, h, i] edges [(r, a), (r, b), (r, c), (r, d), (r, e), (r, f), (r, g), (r, h), (r, i)]\nstep 1: draw t",
+                "t has 9 nodes with no children; a tree holds at most 8",
+            ),
+            (
+                "t = tree nodes [main, parse_args] edges [(main, parse_args)]\nstep 1: draw t",
+                "reads like a source name or path",
+            ),
+            (
+                "t = tree nodes [a, b]\nstep 1: draw t",
+                "tree needs the setting edges",
+            ),
+            (
+                "t = tree edges [(a, b)]\nstep 1: draw t",
+                "tree needs the setting nodes",
+            ),
+            (
+                "ax = axes x 0..4 y 0..4\nt = tree nodes [a, b] edges [(a, b)] on ax\nstep 1: draw t",
+                "on is not a setting of tree",
+            ),
+            (
+                "t = tree nodes [a, b] edges [(a, b)] in nowhere\nstep 1: draw t",
+                "there is no region nowhere on this board",
+            ),
+            (
+                "t = tree nodes [a, b] edges [(a, b)] align up\nstep 1: draw t",
+                "align takes one of left, right, above, below",
+            ),
+            (
+                't = tree nodes [a, b] edges [(a, b)] below m\nm = math "a + b"\nstep 1: draw t',
+                "m is not declared; declare it before this line",
+            ),
+            (
+                "t = tree nodes [a, b] edges [(a, b)]\nstep 1: pop t",
+                "pop applies to point",
+            ),
+            (
+                "t = tree nodes [a, b] edges [(a, b)]\nstep 1: draw t\nstep 2: visit t, c",
+                "c is not a node of t; its nodes are a, b",
+            ),
+            (
+                "t = tree nodes [a, b] edges [(a, b)]\nstep 1: draw t\nstep 2: visit t, a\nstep 3: visit t, a",
+                "a is already visited in t",
+            ),
+            (
+                "t = tree nodes [a, b] edges [(a, b)]\nstep 1: draw t then zoom t",
+                "zoom applies to graph, containers; t is of kind tree",
+            ),
+            (
+                't = tree nodes [a, b] edges [(a, b)] label "{depth}"\nstep 1: draw t',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight", "visit"),
     ),
 }
 

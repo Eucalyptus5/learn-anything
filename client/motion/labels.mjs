@@ -21,10 +21,10 @@ export const PREFERRED_SIDE = {
   callout: "above",
 };
 
-// A graph's own caption is a title in the band its block reserves at the top of its box, centred
-// on the box, which is centred on its nodes; any caption beside, under or over a graph reads as the
-// label of the node nearest it.
-export const TITLES = { graph: "muted" };
+// A graph's or a tree's own caption is a title in the band its block reserves at the top of its
+// box, centred on the box, which is centred on its nodes; any caption beside, under or over one
+// reads as the label of the node nearest it.
+export const TITLES = { graph: "muted", tree: "muted" };
 
 // A vector's label starts beside its tip and a projection's beside its foot, the last point of its
 // segment, not beside the middle of the box that segment spans; it is still offset from that box,
