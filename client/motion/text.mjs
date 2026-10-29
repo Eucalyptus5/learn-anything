@@ -11,8 +11,8 @@ const FIRST_MAX = 999999;
 const LEADING = 1.25;
 const ASCENT = 0.875;
 
-// A slot shows the dial value at the endpoint the frame is heading to, as a label's does, so a
-// turning dial never typesets the values it passes through.
+// A slot shows the dial value at the endpoint the frame is heading to, so a turning dial
+// never typesets the values it passes through.
 function typeset(object, ctx) {
   return ctx.glyphs.get({ label: rendered(object.settings.value, {}, ctx.ends ?? ctx.values) });
 }

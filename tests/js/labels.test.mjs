@@ -1002,6 +1002,78 @@ test("a live label block is drawn and paired by its rendered text", () => {
   assert.deepEqual(stale.records, []);
 });
 
+test("a label whose text changes between endpoints is mixed as one label", () => {
+  const label = (text, offset) => ({
+    owner: "p",
+    of: "s",
+    text,
+    size: 30,
+    box: { x: 0, y: 0, w: 120, h: 30 },
+    side: "above",
+    moved: 0,
+    leader: false,
+    offset,
+  });
+  const subject = { name: "p", box: { x: 100, y: 100, w: 20, h: 20 } };
+  const from = [label("x = 5", { x: 10, y: -200 })];
+  const to = [label("x = 8", { x: 30, y: -100 })];
+  const mixed = mixLabels(from, to, 0.5, [subject]);
+  assert.equal(mixed.length, 1, JSON.stringify(mixed));
+  assert.equal(mixed[0].text, "x = 8");
+  assert.deepEqual(mixed[0].offset, { x: 20, y: -150 });
+  assert.deepEqual(mixed[0].box, { x: 130, y: -40, w: 120, h: 30 });
+});
+
+test("a label block's label is never drawn as its owner's own caption", () => {
+  const kit = { theme: THEME, glyphs: createGlyphCache(fixedTypeset()) };
+  const point = { name: "p", kind: "point", region: "stage", settings: {} };
+  const object = {
+    name: "s",
+    kind: "label",
+    region: "stage",
+    settings: { value: LIVE, on: { kind: "ref", name: "p" } },
+  };
+  const box = { x: 400, y: 300, w: 200, h: 30 };
+  const stale = { owner: "p", of: "s", text: "x = 2, f(x) = 4", size: 30, box, side: "right" };
+  const drawn = drawLabels({
+    objects: [point, object],
+    labels: [{ ...stale, moved: 0, leader: true }],
+    subjects: new Map([["p", { x: 380, y: 305, w: 20, h: 20 }]]),
+    values: {},
+    endpoint: { computed: { "p.x": 1.6, "p.y": 2.56 }, values: {} },
+    kit,
+    blocks: BLOCKS,
+  });
+  assert.deepEqual(drawn.records, []);
+});
+
+test("a live label is drawn reading the frame inside its endpoint's box", () => {
+  const typeset = fixedTypeset();
+  const kit = { theme: THEME, glyphs: createGlyphCache(typeset) };
+  const object = {
+    name: "s",
+    kind: "label",
+    region: "stage",
+    settings: { value: LIVE, on: { kind: "ref", name: "p" } },
+  };
+  const box = { x: 400, y: 300, w: 200, h: 30 };
+  const solved = { owner: "p", of: "s", text: "x = 1.6, f(x) = 2.56", size: 30, box };
+  const drawn = drawLabels({
+    objects: [object],
+    labels: [{ ...solved, side: "right", moved: 0, leader: false }],
+    subjects: new Map([["p", { x: 380, y: 305, w: 20, h: 20 }]]),
+    values: {},
+    computed: { "p.x": 1.25, "p.y": 1.5625 },
+    endpoint: { computed: { "p.x": 1.6, "p.y": 2.56 }, values: {} },
+    kit,
+    blocks: BLOCKS,
+  });
+  const frame = typeset({ label: "x = 1.25, f(x) = 1.56" });
+  assert.equal(drawn.records.length, frame.glyphs.length, JSON.stringify(drawn.records));
+  assert.ok(drawn.records.every(({ id }) => id.startsWith("s:g:")));
+  assert.deepEqual(drawn.boxes.get("s"), box);
+});
+
 test("a container label reads its level from the draw and its capacity from the setting", () => {
   const jar = {
     name: "jar",

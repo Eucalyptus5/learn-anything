@@ -3632,3 +3632,73 @@ def test_a_shape_names_each_corner_once_and_lists_known_marks() -> None:
 @pytest.mark.parametrize("text", GROWN["shape"].examples)
 def test_every_grown_shape_example_passes_under_the_shipped_catalogue(text: str) -> None:
     assert drafted(text, CATALOGUE) == []
+
+
+def crossing(meet: str, axes: str = "x 0..10 y 0..100", cost: str = "fixed + 4 * x") -> str:
+    return (
+        f"ax = axes {axes}\nfixed = dial 30 range 30..48 by 6\n"
+        f'revenue = plot "10 * x" on ax\ncost = plot "{cost}" on ax\n'
+        f'use pattern curve_crossing as be with first revenue, second cost, meet "{meet}", '
+        'caption "({x}, {y})"\n'
+        "step 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed"
+    )
+
+
+def test_a_curve_crossing_meet_sits_where_its_curves_cross() -> None:
+    assert drafted(crossing("fixed / 6")) == []
+    off = "meet of be is 6, where revenue and cost are 60 and 54; they cross at x = 5"
+    assert drafted(crossing("fixed / 5")) == [("crossing", off)]
+    apart = (
+        "meet of be is 5, where revenue and cost are 50 and 80; "
+        "they do not cross where x runs 0..10"
+    )
+    assert drafted(crossing("fixed / 6", cost="fixed + 10 * x")) == [("crossing", apart)]
+
+
+def test_a_curve_crossing_meet_passes_within_its_gap_of_the_second_curve() -> None:
+    assert drafted(crossing("fixed / 6 + 0.08")) == []
+    assert [code for code, _ in drafted(crossing("fixed / 6 + 0.09"))] == ["crossing"]
+
+
+def test_a_curve_crossing_meet_is_checked_across_the_range_of_each_dial_it_reads() -> None:
+    text = (
+        'ax = axes x 0..2 y 0..4\nc = dial 1 range 0..4 live\nf = plot "x^2" on ax\n'
+        'h = plot "c" on ax\n'
+        'use pattern curve_crossing as q with first f, second h, meet "MEET", caption "({x}, {y})"\n'
+        "step 1: draw ax; arrive q\nstep 2: join q; mark q\nstep 3: turn c to 4 over clause"
+    )
+    assert drafted(text.replace("MEET", "sqrt(c)")) == []
+    off = "meet of q is 0.5 at c = 0.5, where f and h are 0.25 and 0.5; they cross at x = 0.7071"
+    assert drafted(text.replace("MEET", "c")) == [("crossing", off)]
+
+
+def test_a_curve_crossing_stays_inside_its_axes_and_its_plots_spans() -> None:
+    assert drafted(crossing("fixed / 6", "x 0..8 y 0..80")) == []
+    above = "be crosses at (6.125, 61.25) at fixed = 36.75, outside where x runs 0..10 and y 0..60"
+    assert drafted(crossing("fixed / 6", "x 0..10 y 0..60")) == [("crossing", above)]
+    right = "be crosses at (7.25, 72.5) at fixed = 43.5, outside where x runs 0..7 and y 0..100"
+    assert drafted(crossing("fixed / 6", "x 0..7 y 0..100")) == [("crossing", right)]
+    spanned = crossing("fixed / 6").replace(
+        'cost = plot "fixed + 4 * x" on ax', 'cost = plot "fixed + 4 * x" on ax x 0..6'
+    )
+    short = "be crosses at (6.125, 61.25) at fixed = 36.75, outside where x runs 0..6 and y 0..100"
+    assert drafted(spanned) == [("crossing", short)]
+
+
+def test_a_curve_crossing_takes_two_plots_on_one_axes() -> None:
+    same = crossing("fixed / 6").replace("second cost", "second revenue")
+    assert drafted(same.replace("join be", "walk fixed")) == [
+        ("crossing", "first and second of be are both revenue; name two plots")
+    ]
+    vector = crossing("fixed / 6").replace("second cost", "second v")
+    vector = vector.replace("use pattern", "v = vector on ax to (3, 4)\nuse pattern")
+    assert drafted(vector.replace("join be", "draw cost; draw v")) == [
+        ("crossing", "second of be is v, of kind vector; it names a plot")
+    ]
+    apart = crossing("fixed / 6").replace(
+        'cost = plot "fixed + 4 * x" on ax',
+        'bx = axes x 0..10 y 0..100 below ax\ncost = plot "fixed + 4 * x" on bx',
+    )
+    assert drafted(apart.replace("join be", "draw bx; join be")) == [
+        ("crossing", "first of be is on ax and second on bx; both curves share one axes")
+    ]

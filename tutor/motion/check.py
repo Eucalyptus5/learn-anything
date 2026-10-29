@@ -158,6 +158,11 @@ _BY = (1, 1000)
 _FIELD_SIDE = 12
 _FIELD_SLACK = 1e-9
 _ON_CIRCLE = 0.01
+# A crossing's dot may sit this share of the y range off the second curve, about 3 px on a full
+# board, so a meet written from rounded numbers still passes.
+_CROSS_GAP = 0.005
+_CROSS_LEVELS = 9
+_CROSS_SAMPLES = 240
 _ICON_KINDS = ("dot", "square", "person", "coin", "apple")
 _COUNT = SettingSpec(key="count", type="expr")
 _WEIGHT = SettingSpec(key="weight", type="expr")
@@ -3464,6 +3469,121 @@ def _circles(uses: list[Use], known: _Known) -> list[Problem]:
     return [p for use in uses if use.pattern == "unit_circle" for p in _circled(use, known)]
 
 
+def _height(tree: Expr, env: dict[str, DialValue], x: float, known: _Known) -> float | None:
+    try:
+        value = evaluate(tree, {**env, "x": x}, Budget(known.theme.caps.work))
+    except EvalError:
+        return None
+    return value if isinstance(value, float) else None
+
+
+def _roots(
+    first: Expr, second: Expr, env: dict[str, DialValue], span: Span, known: _Known
+) -> list[float]:
+    def gap(x: float) -> float | None:
+        a, b = _height(first, env, x, known), _height(second, env, x, known)
+        return None if a is None or b is None else a - b
+
+    xs = [span.low + (span.high - span.low) * i / _CROSS_SAMPLES for i in range(_CROSS_SAMPLES + 1)]
+    found = [xs[-1]] if gap(xs[-1]) == 0 else []
+    for low, high in pairwise(xs):
+        below, above = gap(low), gap(high)
+        if below == 0:
+            found.append(low)
+        if below is None or above is None or below * above >= 0:
+            continue
+        for _ in range(48):
+            middle = (low + high) / 2
+            inside = gap(middle)
+            if inside is None:
+                break
+            if (inside < 0) == (below < 0):
+                low, below = middle, inside
+            else:
+                high = middle
+        found.append((low + high) / 2)
+    return found
+
+
+def _crossed(use: Use, known: _Known) -> list[Problem]:
+    def refused(message: str) -> list[Problem]:
+        return [_problem("crossing", use.line, use.column, message, example)]
+
+    example = known.catalogue.patterns[use.pattern].example
+    slots = {slot.key: slot.value for slot in use.slots}
+    curves = []
+    for key in ("first", "second"):
+        named = known.objects.get(slots[key].name)
+        if named is None or named.kind != "plot":
+            kind = f"of kind {named.kind}" if named else "not an object of the scene"
+            return refused(f"{key} of {use.name} is {slots[key].name}, {kind}; it names a plot")
+        curves.append(named)
+    one, other = curves
+    if one.name == other.name:
+        return refused(f"first and second of {use.name} are both {one.name}; name two plots")
+    on, under = one.settings["on"].name, other.settings["on"].name
+    if on != under:
+        message = (
+            f"first of {use.name} is on {on} and second on {under}; both curves share one axes"
+        )
+        return refused(message)
+    first, second = one.settings["value"].tree, other.settings["value"].tree
+    meet = known.objects[f"{use.name}_cross"].settings["at"].tree
+    axes = known.objects[on]
+    y = axes.settings["y"]
+    spans = [curve.settings.get("x", axes.settings["x"]) for curve in curves]
+    x = Span(low=max(span.low for span in spans), high=min(span.high for span in spans))
+    base = {
+        d.name: _copied(d.value)
+        for d in known.dials.values()
+        if d.owner is None and not _names_list(d.value)
+    }
+    read = sorted((names(first) | names(second) | names(meet)) & base.keys())
+    settings: list[tuple[str | None, float]] = [(None, 0.0)]
+    for name in read:
+        low, high = known.dials[name].low, known.dials[name].high
+        levels = (low + (high - low) * i / (_CROSS_LEVELS - 1) for i in range(_CROSS_LEVELS))
+        settings += [(name, level) for level in levels]
+    iterates = [o for o in known.objects.values() if o.kind == "iterate"]
+    for name, level in settings:
+        where = f" at {name} = {level:g}" if name else ""
+        env = _turned(base, name, level)
+        budget = Budget(known.theme.caps.work)
+        try:
+            for inner in iterates:
+                env[inner.name] = _sequence(inner, env, budget)
+            at = evaluate(meet, env, budget)
+        except EvalError:
+            return []
+        if not isinstance(at, float):
+            return []
+        a, b = _height(first, env, at, known), _height(second, env, at, known)
+        if a is None or b is None or abs(a - b) > _CROSS_GAP * (y.high - y.low):
+            roots = _roots(first, second, env, x, known)
+            shown = "none" if a is None or b is None else f"{a:.4g} and {b:.4g}"
+            if roots:
+                near = min(roots, key=lambda root: abs(root - at))
+                truth = f"they cross at x = {near:.4g}"
+            else:
+                truth = f"they do not cross where x runs {x.low:g}..{x.high:g}"
+            message = (
+                f"meet of {use.name} is {at:.4g}{where}, where {one.name} and {other.name} are "
+                f"{shown}; {truth}"
+            )
+            return refused(message)
+        if not x.low <= at <= x.high or not y.low <= a <= y.high:
+            message = (
+                f"{use.name} crosses at {_shown(round(at, 4), round(a, 4))}{where}, outside where "
+                f"x runs {x.low:g}..{x.high:g} and y {y.low:g}..{y.high:g}"
+            )
+            return refused(message)
+    return []
+
+
+def _crossings(uses: list[Use], known: _Known) -> list[Problem]:
+    return [p for use in uses if use.pattern == "curve_crossing" for p in _crossed(use, known)]
+
+
 # Wholeness and the by multiple are judged only at a dial's ends, since its middle may fall between
 # whole steps; between them the page draws the whole icons a count holds.
 def _crowd(
@@ -4245,6 +4365,7 @@ def compile_draft(
         problems += _searches(script.uses, known) + _bells(script.uses, known)
         problems += _scales(script.uses, known)
         problems += _circles(script.uses, known)
+        problems += _crossings(script.uses, known)
     steps, snapshots, missteps = _steps(expanded.steps, known)
     problems += missteps
     keep = script.keep.names if script.keep else []

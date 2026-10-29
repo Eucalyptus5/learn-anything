@@ -3860,6 +3860,50 @@
       "card": "unit_circle: the circle of radius 1 about the origin, a radius turned up from the positive x axis by an angle theta, and the right triangle under it: the leg along the x axis is cos theta and the upright leg is sin theta, the coordinates of the radius's end.\n\nSlots:\n- space (ref to axes, required): the axes it sits on; their x and y ranges hold -1..1, best -1.5..1.5 for both.\n- cosine (number, required): cos theta, the x of the radius's end, such as 0.6.\n- sine (number, required): sin theta, its y, such as 0.8. cosine^2 + sine^2 is 1, and neither is 0.\n- angle (span, required): 0 to theta in radians, the turn from the positive x axis to the radius, such as 0..0.927 for (0.6, 0.8); theta runs up to 2*pi, so (-0.8, -0.6) takes 0..3.785.\n\nUsed as u, it creates u_circle (the circle, muted, labelled unit circle), u_radius (the radius, primary), u_arc (the angle mark at the origin, labelled theta), u_cos_leg (from the origin along the x axis, highlight, labelled cos theta) and u_sin_leg (from there up or down to the radius's end, warning, labelled sin theta). Steps may name these; an identity or a value goes in a math block of the scene's own.\n\nBeats: arrive u draws the circle; reach u draws the radius and marks its angle; across u draws the cosine leg; rise u draws the sine leg. arrive and reach each bring in a curve, so give them a step each.",
       "example": "use pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927",
       "approved": true
+    },
+    "curve_crossing": {
+      "name": "curve_crossing",
+      "summary": "where two plots cross, the crossing marked with its coordinates",
+      "slots": [
+        {
+          "key": "first",
+          "type": "ref",
+          "kinds": [
+            "plot"
+          ],
+          "required": true
+        },
+        {
+          "key": "second",
+          "type": "ref",
+          "kinds": [
+            "plot"
+          ],
+          "required": true
+        },
+        {
+          "key": "meet",
+          "type": "expr",
+          "required": true
+        },
+        {
+          "key": "caption",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "lines": [
+        "cross = point on first at meet color primary",
+        "readout = label caption on cross"
+      ],
+      "beats": {
+        "arrive": "draw first",
+        "join": "draw second",
+        "mark": "pop cross; write readout"
+      },
+      "card": "curve_crossing: the point where two curves y = f(x) and y = g(x) on the same axes cross, the x at which two quantities balance, marked with a label that reads its coordinates. When a dial that a curve reads turns, that curve shifts and the crossing and its coordinates follow it, as when a higher fixed cost moves the break-even point.\n\nSlots:\n- first (ref to plot, required): one curve, a plot of the scene's own; the crossing is a point on it.\n- second (ref to plot, required): the other curve, a plot of the scene's own on the same axes.\n- meet (expr, required): the x where they cross, in double quotes and written from the dials the curves read, such as \"fixed / 6\" where 10 * x = fixed + 4 * x. The check solves first = second across the range of each dial they read, refuses a meet off the crossing and says where the curves do cross; keep the crossing inside the axes and inside each plot's x span over every dial's whole range.\n- caption (text, required): the crossing's label in double quotes; {x} and {y} show its coordinates, as in \"break-even ({x}, {y})\". Keep it to 28 characters.\n\nUsed as c, it creates c_cross (the crossing, primary, a point on first at meet) and c_readout (the caption, pinned to c_cross). Give the curves labels so they are told apart: on named axes each is a legend row in its own colour; on unnamed axes give them colours of their own, such as accent and warning. Turn the dial the curves read directly, as in walk fixed or turn fixed to 42.\n\nBeats: arrive c draws first; join c draws second; mark c pops the crossing in and writes its caption. arrive and join each bring in a curve, so give them a step each.",
+      "example": "use pattern curve_crossing as be with first revenue, second cost, meet \"fixed / 6\", caption \"break-even ({x}, {y})\"",
+      "approved": true
     }
   }
 }

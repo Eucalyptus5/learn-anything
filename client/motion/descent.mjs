@@ -1449,8 +1449,8 @@ function placedNote(object, ctx, earlier) {
   const { theme } = ctx;
   const target = ctx.objects.get(object.settings.on.name);
   const anchor = aimed(object, target, ctx);
-  // A slot shows the dial value at the endpoint the frame is heading to, as a label's does, so
-  // a turning dial never typesets the values it passes through.
+  // A slot shows the dial value at the endpoint the frame is heading to, so a turning dial never
+  // typesets the values it passes through.
   const text = rendered(object.settings.value, {}, ctx.ends ?? ctx.values);
   const result = ctx.glyphs.get({ label: text });
   if (anchor === null || Object.hasOwn(result, "error")) return null;

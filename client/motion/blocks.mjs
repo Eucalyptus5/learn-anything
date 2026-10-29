@@ -173,28 +173,39 @@ function leader(name, subject, box, values, tag) {
   return [{ id: `${name}:leader${tag}`, record: { ...record, progress: drawn } }];
 }
 
-// An object's own label is found by its owner alone, so a caption that follows a dial (a flow's
-// rate) still draws mid-motion, showing the text of the endpoint it was solved at. A label block's
-// text is rendered at that endpoint too, so a live one pairs with its solved label mid-motion.
-export function drawLabels({ objects, labels, subjects, values, endpoint, kit, blocks }) {
+// An object draws the labels solved for it, its own caption or a label block's, and a label block
+// finds its label by the text rendered at the endpoint it was solved at. A live text is drawn at the
+// frame's own readouts, so mid-motion it reads what the frame shows, inside the box its endpoint
+// label was solved and mixed into.
+export function drawLabels({
+  objects,
+  labels,
+  subjects,
+  values,
+  endpoint,
+  computed = endpoint.computed,
+  kit,
+  blocks,
+}) {
   const pair = (owner, text) => JSON.stringify([owner, text]);
   const text = (value) => rendered(value, endpoint.computed, endpoint.values);
   const mark = (object) => pair(object.settings.on.name, text(object.settings.value));
   const solved = new Map(labels.map((label) => [pair(label.owner, label.text), label]));
-  const marks = new Set(objects.filter((object) => object.kind === "label").map(mark));
   const records = [];
   const boxes = new Map();
   for (const object of objects) {
     const marked = object.kind === "label";
-    const own = (each) => each.owner === object.name && !marks.has(pair(each.owner, each.text));
+    const own = (each) => each.owner === object.name && each.of === object.name;
     // An owner draws its first label, the one solved at the endpoint, and a contour plot each of
     // its heights, which carry their lines, under ids of their own.
     const heights = (label, k) => k === 0 || Object.hasOwn(label, "line");
     const found = marked ? [solved.get(mark(object))] : labels.filter(own).filter(heights);
+    const source = marked ? object.settings.value : object.settings.label;
     for (const [k, label] of found.entries()) {
       if (label === undefined) continue;
       const tag = k === 0 ? "" : `:${k}`;
-      const value = { text: label.text };
+      const live = source?.kind === "live_text" && !Object.hasOwn(label, "line");
+      const value = { text: live ? rendered(source, computed, values) : label.text };
       const settings = Object.hasOwn(TITLES, object.kind)
         ? { value, color: { name: TITLES[object.kind] } }
         : { value };

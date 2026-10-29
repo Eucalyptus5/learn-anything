@@ -209,6 +209,7 @@ export function labelInputs({ scene, live, values, computed, layout, positions, 
       if (measured === null) continue;
       items.push({
         owner,
+        of: object.name,
         text,
         ...measured,
         anchor,
@@ -443,6 +444,7 @@ export function createLabelSolver({ theme }) {
       texts.push(text(box));
       placed.push({
         owner: item.owner,
+        of: item.of,
         ...(Object.hasOwn(item, "line") ? { line: item.line } : {}),
         text: item.text,
         size: item.size,
@@ -459,8 +461,11 @@ export function createLabelSolver({ theme }) {
   return { solve, calls: () => count };
 }
 
+// A label is the same label at both endpoints when it is of the same object and the same level,
+// whatever its text, so a readout whose value changes slides from spot to spot rather than leaving
+// its start behind.
 function pairing(label) {
-  return JSON.stringify([label.owner, label.text]);
+  return JSON.stringify([label.owner, label.of, label.line ?? null]);
 }
 
 export function mixLabels(from, to, t, objects) {

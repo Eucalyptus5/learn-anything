@@ -264,8 +264,9 @@ export function createRuntime({
 
   // Attached objects take their boxes from what they drew at this frame, and labels are solved or
   // mixed against those boxes, so a label follows its subject rather than the subject's endpoints.
-  // Label text is rendered at the endpoint the labels were solved at, which mid-motion is the end,
-  // and a prose line's slots read the same endpoint through the kit's ends.
+  // Labels are paired by the text rendered at the endpoint they were solved at, which mid-motion is
+  // the end, and a prose line's slots read the same endpoint through the kit's ends; a live label
+  // is drawn reading this frame.
   function composed(scene, values, live, layout, lettered, at = null) {
     const data = scene === null ? BLANK : scene.data;
     const objects = [...data.objects, ...additions(live)];
@@ -314,7 +315,8 @@ export function createRuntime({
     });
     if (Object.hasOwn(drawn, "error")) return crashed(drawn.error);
     const placed = attached(layout, drawn.boxes);
-    const endpoint = at ?? { computed: readings(objects, drawn.dials), values };
+    const frame = readings(objects, drawn.dials);
+    const endpoint = at ?? { computed: frame, values };
     const solved = lettered(placed, drawn.positions, endpoint.computed);
     // An axes' marks and a field's place are for the label solver alone, and named axes' legend
     // rows for their plots; the report carries where things are.
@@ -324,6 +326,7 @@ export function createRuntime({
       labels: solved,
       subjects: subjects(placed.objects, drawn.positions),
       values,
+      computed: frame,
       endpoint,
       kit,
       blocks,

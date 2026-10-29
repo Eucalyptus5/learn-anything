@@ -70,6 +70,7 @@ APPROVED: frozenset[str] = frozenset(
         "stack",
         "push",
         "pop_top",
+        "curve_crossing",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -5213,6 +5214,125 @@ GROWN: dict[str, Grown] = {
                 "t is not declared; declare it before the steps",
             ),
         ),
+    ),
+    "curve_crossing": Grown(
+        role="pattern",
+        examples=(
+            'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax\nstep 2: arrive be\nstep 3: join be\nstep 4: mark be\nstep 5: walk fixed over clause\n',
+            'ax = axes x 0..8 y 0..8 names ("quantity", "price")\na = dial 5.5 range 5.5..10 by 1.5 live\ndemand = plot "a - x" on ax label "demand"\nsupply = plot "1 + 0.5 * x" on ax label "supply"\nuse pattern curve_crossing as m with first demand, second supply, meet "(a - 1) / 1.5", caption "equilibrium ({x}, {y})"\nstep 1: draw ax; arrive m\nstep 2: join m\nstep 3: mark m\nstep 4: turn a to 10 over clause\n',
+            'ax = axes x 0..4 y 0..12 names ("time in s", "position in m")\ng = dial 1 range 1..4 by 1\nwalker = plot "2 * x" on ax label "walker"\nrunner = plot "12 - g * x" on ax label "runner"\nuse pattern curve_crossing as w with first walker, second runner, meet "12 / (2 + g)", caption "they meet ({x}, {y})"\nstep 1: draw ax; arrive w\nstep 2: join w then mark w\nstep 3: walk g over clause\n',
+            'ax = axes x 0..2 y 0..4\nc = dial 1 range 0..4 live\nf = plot "x^2" on ax label "y = x^2" color accent\nh = plot "c" on ax label "y = c" color warning\nuse pattern curve_crossing as q with first f, second h, meet "sqrt(c)", caption "({x}, {y})"\nstep 1: draw ax; arrive q\nstep 2: join q; mark q\nstep 3: turn c to 0 over clause\nstep 4: turn c to 4 over clause\n',
+            'ax = axes x -2..2 y -1.5..1.5\nk = dial 0 range -0.9..0.9 live\nwave = plot "sin(x)" on ax x -1.5..1.5 label "sin x" color accent\nflat = plot "k" on ax label "level" color warning\nuse pattern curve_crossing as s with first wave, second flat, meet "asin(k)", caption "x = {x}"\nstep 1: draw ax; arrive s\nstep 2: join s then mark s\nstep 3: walk k over clause\n',
+            'ax = axes x -4..4 y -4..4\np = plot "2 * x - 1" on ax label "y = 2x - 1" color accent\nr = plot "2 - x" on ax label "y = 2 - x" color warning\nuse pattern curve_crossing as e with first p, second r, meet "1", caption "solution ({x}, {y})"\nstep 1: draw ax; arrive e\nstep 2: join e\nstep 3: mark e\n',
+        ),
+        broken=(
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "pattern curve_crossing needs the slot first",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "pattern curve_crossing needs the slot second",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "pattern curve_crossing needs the slot meet",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "pattern curve_crossing needs the slot caption",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "break-even ({x}, {y})", color warning\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "color is not a slot of curve_crossing; its slots are first, second, meet, caption",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet fixed, caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                'the slot meet takes an expression in double quotes, such as "2*x"',
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first "10 * x", second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "the slot first takes a name",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second 4, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "the slot second takes a name",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption x\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "the slot caption takes text in double quotes",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first ax, second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax\nstep 2: draw revenue\nstep 3: draw cost\nstep 4: mark be\n',
+                'be_cross sits on axes, so at takes a pair such as "(1, 2)"',
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nv = vector on ax to (3, 4)\nuse pattern curve_crossing as be with first revenue, second v, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: draw v\nstep 3: draw cost\nstep 4: mark be\n',
+                "second of be is v, of kind vector; it names a plot",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second revenue, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: mark be\nstep 3: walk fixed\n',
+                "first and second of be are both revenue; name two plots",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nbx = axes x 0..10 y 0..100 below ax\nother = plot "fixed + 4 * x" on bx\nuse pattern curve_crossing as be with first revenue, second other, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: draw bx; join be\nstep 3: mark be\n',
+                "first of be is on ax and second on bx; both curves share one axes",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 5", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "meet of be is 6, where revenue and cost are 60 and 54; they cross at x = 5",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 10 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "they do not cross where x runs 0..10",
+            ),
+            (
+                'ax = axes x 0..10 y 0..60 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "be crosses at (6.125, 61.25) at fixed = 36.75, outside where x runs 0..10 and y 0..60",
+            ),
+            (
+                'ax = axes x 0..7 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "be crosses at (7.25, 72.5) at fixed = 43.5, outside where x runs 0..7 and y 0..100",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax x 0..6 label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "be crosses at (6.125, 61.25) at fixed = 36.75, outside where x runs 0..6 and y 0..100",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "slope {slope}"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "the label of be_cross shows {slope}; in braces write x, y or a free dial's name",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "the point where the money coming in covers the money going out"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "be_readout's text has 62 characters; keep a label to 28 and say the rest aloud",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be\nstep 4: turn fixed to 60\n',
+                "fixed runs 30.0 to 48.0; 60.0 is outside it",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "revenue is not declared; declare it before this line",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nbe_cross = math "x"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then walk fixed\n',
+                "be_cross, which use pattern curve_crossing as be creates, is already a name",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax\nstep 2: arrive be then join be\nstep 3: mark be\n',
+                "step 2 brings in revenue, cost; bring in at most 1 major object a step",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then slide be\n',
+                "there is no motion slide",
+            ),
+            (
+                'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax; arrive be\nstep 2: join be\nstep 3: mark be then pop be_readout\n',
+                "pop applies to point, body; be_readout is of kind label",
+            ),
+        ),
+        extends=None,
+        applies=(),
     ),
 }
 

@@ -1,0 +1,838 @@
+{
+ "expected": {
+  "at": {
+   "be_cross": [
+    [
+     5,
+     50
+    ],
+    [
+     5,
+     50
+    ],
+    [
+     5,
+     50
+    ],
+    [
+     5,
+     50
+    ],
+    [
+     8,
+     80
+    ]
+   ]
+  },
+  "curves": {
+   "cost": [
+    [
+     [
+      0,
+      30
+     ],
+     [
+      10,
+      70
+     ]
+    ],
+    [
+     [
+      0,
+      30
+     ],
+     [
+      10,
+      70
+     ]
+    ],
+    [
+     [
+      0,
+      30
+     ],
+     [
+      10,
+      70
+     ]
+    ],
+    [
+     [
+      0,
+      30
+     ],
+     [
+      10,
+      70
+     ]
+    ],
+    [
+     [
+      0,
+      48
+     ],
+     [
+      10,
+      88
+     ]
+    ]
+   ],
+   "revenue": [
+    [
+     [
+      0,
+      0
+     ],
+     [
+      10,
+      100
+     ]
+    ],
+    [
+     [
+      0,
+      0
+     ],
+     [
+      10,
+      100
+     ]
+    ],
+    [
+     [
+      0,
+      0
+     ],
+     [
+      10,
+      100
+     ]
+    ],
+    [
+     [
+      0,
+      0
+     ],
+     [
+      10,
+      100
+     ]
+    ],
+    [
+     [
+      0,
+      0
+     ],
+     [
+      10,
+      100
+     ]
+    ]
+   ]
+  },
+  "dials": {
+   "fixed": [
+    30,
+    30,
+    30,
+    30,
+    48
+   ]
+  },
+  "readouts": {
+   "be_cross": [
+    null,
+    null,
+    null,
+    "break-even (5, 50)",
+    "break-even (8, 80)"
+   ]
+  }
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.drawn",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.opacity",
+    "owner": "ax",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.highlight",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.zoom",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": 6.0,
+    "high": 48.0,
+    "live": false,
+    "low": 30.0,
+    "name": "fixed",
+    "owner": null,
+    "value": 30.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "revenue.drawn",
+    "owner": "revenue",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "revenue.opacity",
+    "owner": "revenue",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "revenue.highlight",
+    "owner": "revenue",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "revenue.ghost",
+    "owner": "revenue",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "cost.drawn",
+    "owner": "cost",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "cost.opacity",
+    "owner": "cost",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "cost.highlight",
+    "owner": "cost",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "cost.ghost",
+    "owner": "cost",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "be_cross.opacity",
+    "owner": "be_cross",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "be_cross.highlight",
+    "owner": "be_cross",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "be_cross.ghost",
+    "owner": "be_cross",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "be_readout.drawn",
+    "owner": "be_readout",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "be_readout.opacity",
+    "owner": "be_readout",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "be_readout.highlight",
+    "owner": "be_readout",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "axes",
+    "line": 1,
+    "major": false,
+    "name": "ax",
+    "pattern": null,
+    "props": [
+     "ax.drawn",
+     "ax.opacity",
+     "ax.highlight",
+     "ax.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "names": {
+      "items": [
+       {
+        "column": 35,
+        "kind": "text",
+        "line": 1,
+        "text": "units sold"
+       },
+       {
+        "column": 49,
+        "kind": "text",
+        "line": 1,
+        "text": "dollars"
+       }
+      ],
+      "kind": "tuple"
+     },
+     "x": {
+      "high": 10.0,
+      "kind": "span",
+      "low": 0.0
+     },
+     "y": {
+      "high": 100.0,
+      "kind": "span",
+      "low": 0.0
+     }
+    }
+   },
+   {
+    "kind": "plot",
+    "line": 3,
+    "major": true,
+    "name": "revenue",
+    "pattern": null,
+    "props": [
+     "revenue.drawn",
+     "revenue.opacity",
+     "revenue.highlight",
+     "revenue.ghost"
+    ],
+    "region": "stage",
+    "settings": {
+     "label": {
+      "column": 37,
+      "kind": "text",
+      "line": 3,
+      "text": "revenue"
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "ax"
+     },
+     "value": {
+      "kind": "expr",
+      "params": [
+       "x"
+      ],
+      "tree": {
+       "kind": "binary",
+       "left": {
+        "kind": "num",
+        "value": 10.0
+       },
+       "op": "*",
+       "right": {
+        "id": "x",
+        "kind": "name"
+       }
+      }
+     }
+    }
+   },
+   {
+    "kind": "plot",
+    "line": 4,
+    "major": true,
+    "name": "cost",
+    "pattern": null,
+    "props": [
+     "cost.drawn",
+     "cost.opacity",
+     "cost.highlight",
+     "cost.ghost"
+    ],
+    "region": "stage",
+    "settings": {
+     "label": {
+      "column": 41,
+      "kind": "text",
+      "line": 4,
+      "text": "cost"
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "ax"
+     },
+     "value": {
+      "kind": "expr",
+      "params": [
+       "x"
+      ],
+      "tree": {
+       "kind": "binary",
+       "left": {
+        "id": "fixed",
+        "kind": "name"
+       },
+       "op": "+",
+       "right": {
+        "kind": "binary",
+        "left": {
+         "kind": "num",
+         "value": 4.0
+        },
+        "op": "*",
+        "right": {
+         "id": "x",
+         "kind": "name"
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "kind": "point",
+    "line": 5,
+    "major": false,
+    "name": "be_cross",
+    "pattern": "be",
+    "props": [
+     "be_cross.opacity",
+     "be_cross.highlight",
+     "be_cross.ghost"
+    ],
+    "region": "stage",
+    "settings": {
+     "at": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "binary",
+       "left": {
+        "id": "fixed",
+        "kind": "name"
+       },
+       "op": "/",
+       "right": {
+        "kind": "num",
+        "value": 6.0
+       }
+      }
+     },
+     "color": {
+      "index": null,
+      "kind": "ref",
+      "name": "primary"
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "revenue"
+     }
+    }
+   },
+   {
+    "kind": "label",
+    "line": 5,
+    "major": false,
+    "name": "be_readout",
+    "pattern": "be",
+    "props": [
+     "be_readout.drawn",
+     "be_readout.opacity",
+     "be_readout.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "be_cross"
+     },
+     "value": {
+      "column": 93,
+      "kind": "live_text",
+      "line": 5,
+      "parts": [
+       "break-even (",
+       {
+        "kind": "readout",
+        "name": "x",
+        "owner": "be_cross"
+       },
+       ", ",
+       {
+        "kind": "readout",
+        "name": "y",
+        "owner": "be_cross"
+       },
+       ")"
+      ]
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "ax.drawn": 0.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "be_cross.ghost": 0.0,
+    "be_cross.highlight": 0.0,
+    "be_cross.opacity": 0.0,
+    "be_readout.drawn": 0.0,
+    "be_readout.highlight": 0.0,
+    "be_readout.opacity": 1.0,
+    "cost.drawn": 0.0,
+    "cost.ghost": 0.0,
+    "cost.highlight": 0.0,
+    "cost.opacity": 1.0,
+    "fixed": 30.0,
+    "revenue.drawn": 0.0,
+    "revenue.ghost": 0.0,
+    "revenue.highlight": 0.0,
+    "revenue.opacity": 1.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "be_cross.ghost": 0.0,
+    "be_cross.highlight": 0.0,
+    "be_cross.opacity": 0.0,
+    "be_readout.drawn": 0.0,
+    "be_readout.highlight": 0.0,
+    "be_readout.opacity": 1.0,
+    "cost.drawn": 0.0,
+    "cost.ghost": 0.0,
+    "cost.highlight": 0.0,
+    "cost.opacity": 1.0,
+    "fixed": 30.0,
+    "revenue.drawn": 0.0,
+    "revenue.ghost": 0.0,
+    "revenue.highlight": 0.0,
+    "revenue.opacity": 1.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "be_cross.ghost": 0.0,
+    "be_cross.highlight": 0.0,
+    "be_cross.opacity": 0.0,
+    "be_readout.drawn": 0.0,
+    "be_readout.highlight": 0.0,
+    "be_readout.opacity": 1.0,
+    "cost.drawn": 0.0,
+    "cost.ghost": 0.0,
+    "cost.highlight": 0.0,
+    "cost.opacity": 1.0,
+    "fixed": 30.0,
+    "revenue.drawn": 1.0,
+    "revenue.ghost": 0.0,
+    "revenue.highlight": 0.0,
+    "revenue.opacity": 1.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "be_cross.ghost": 0.0,
+    "be_cross.highlight": 0.0,
+    "be_cross.opacity": 0.0,
+    "be_readout.drawn": 0.0,
+    "be_readout.highlight": 0.0,
+    "be_readout.opacity": 1.0,
+    "cost.drawn": 1.0,
+    "cost.ghost": 0.0,
+    "cost.highlight": 0.0,
+    "cost.opacity": 1.0,
+    "fixed": 30.0,
+    "revenue.drawn": 1.0,
+    "revenue.ghost": 0.0,
+    "revenue.highlight": 0.0,
+    "revenue.opacity": 1.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "be_cross.ghost": 0.0,
+    "be_cross.highlight": 0.0,
+    "be_cross.opacity": 1.0,
+    "be_readout.drawn": 1.0,
+    "be_readout.highlight": 0.0,
+    "be_readout.opacity": 1.0,
+    "cost.drawn": 1.0,
+    "cost.ghost": 0.0,
+    "cost.highlight": 0.0,
+    "cost.opacity": 1.0,
+    "fixed": 30.0,
+    "revenue.drawn": 1.0,
+    "revenue.ghost": 0.0,
+    "revenue.highlight": 0.0,
+    "revenue.opacity": 1.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "be_cross.ghost": 0.0,
+    "be_cross.highlight": 0.0,
+    "be_cross.opacity": 1.0,
+    "be_readout.drawn": 1.0,
+    "be_readout.highlight": 0.0,
+    "be_readout.opacity": 1.0,
+    "cost.drawn": 1.0,
+    "cost.ghost": 0.0,
+    "cost.highlight": 0.0,
+    "cost.opacity": 1.0,
+    "fixed": 48.0,
+    "revenue.drawn": 1.0,
+    "revenue.ghost": 0.0,
+    "revenue.highlight": 0.0,
+    "revenue.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "ax.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "ax"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "revenue.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "revenue"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 8,
+       "moves": [
+        {
+         "dial": "cost.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "cost"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 4,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 9,
+       "moves": [
+        {
+         "dial": "be_cross.opacity",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "be_cross"
+       ],
+       "verb": "pop"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 9,
+       "moves": [
+        {
+         "dial": "be_readout.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "be_readout"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 5,
+    "stages": [
+     [
+      {
+       "duration_s": 2.7,
+       "ease": "standard",
+       "family": "change",
+       "fit": "clause",
+       "flourish": false,
+       "line": 10,
+       "moves": [
+        {
+         "dial": "fixed",
+         "to": 48.0
+        }
+       ],
+       "steps": 3,
+       "targets": [
+        "fixed"
+       ],
+       "verb": "walk"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

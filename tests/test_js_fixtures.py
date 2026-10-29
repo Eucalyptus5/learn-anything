@@ -267,6 +267,7 @@ step 3: write m then pulse m
     "layers": 'earth = layers rings items [(crust, 35, "thin solid rock"), (mantle, 2885, "hot slowly flowing rock"), (outer_core, 2270, "liquid iron and nickel"), (inner_core, 1216, "solid iron")] label "inside the Earth"\nstep 1: draw earth\nstep 2: visit earth, outer_core',
     "shape": 'board side\nk = dial 1 range 0..5\nabc = shape [(0, 0), (6, 0), (k, 3)] nodes [A, B, C] items [lengths, angles, height] label "C slides parallel to AB" in stage\ntotal = math "A + B + C = 180" in side\nstep 1: draw abc\nstep 2: turn k to 3\nstep 3: write total',
     "stack": 'board side\ncalls = stack items [main] names [(main, "answer = ?"), (fact3, "n = 3"), (fact2, "n = 2"), (fact1, "n = 1")] label "call stack" in stage\nrule = math "n! = n \\times (n - 1)!" in side\nstep 1: draw calls; write rule\nstep 2: push calls, fact3\nstep 3: push calls, fact2 then push calls, fact1\nstep 4: pop_top calls\nstep 5: pop_top calls then pop_top calls',
+    "curve_crossing": 'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax\nstep 2: arrive be\nstep 3: join be\nstep 4: mark be\nstep 5: walk fixed over clause\n',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -558,6 +559,15 @@ EXPECTED: dict[str, dict[str, object]] = {
         ],
         "frames": {"main": "answer = ?", "fact3": "n = 3", "fact2": "n = 2", "fact1": "n = 1"},
         "labels": {"calls": "call stack"},
+    },
+    "curve_crossing": {
+        "dials": {"fixed": [30, 30, 30, 30, 48]},
+        "at": {"be_cross": [[5, 50], [5, 50], [5, 50], [5, 50], [8, 80]]},
+        "readouts": {"be_cross": [None, None, None, "break-even (5, 50)", "break-even (8, 80)"]},
+        "curves": {
+            "revenue": [[[0, 0], [10, 100]]] * 5,
+            "cost": [[[0, 30], [10, 70]]] * 4 + [[[0, 48], [10, 88]]],
+        },
     },
 }
 
