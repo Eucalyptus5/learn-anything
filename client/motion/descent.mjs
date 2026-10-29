@@ -16,6 +16,9 @@ const WHOLE = { low: 0, high: 1 };
 const FILL = 0.35;
 const FAINT = 0.4;
 const STROKED = 0.5;
+// A grid line's stretch shorter than this, in stage pixels, would show as a stray dot between
+// two texts, so it is dropped.
+const GRID_PIECE = 1;
 const ROUND = 32;
 const FIELD_REACH = 0.9;
 const FIELD_SLACK = 1e-9;
@@ -51,9 +54,9 @@ function stroke(points, width, color) {
   return { kind: "stroke", points, width, role: color, opacity: 1, progress: 1, closed: false };
 }
 
-function lettering(result, prefix, at, size, color) {
+function lettering(result, prefix, at, size, color, from = 0) {
   return glyphRecords(result, { ...at, size, role: color, opacity: 1, reveal: 1 }).map(
-    ({ record }, n) => ({ id: `${prefix}:${n}`, record }),
+    ({ record }, n) => ({ id: `${prefix}:${from + n}`, record }),
   );
 }
 
@@ -106,12 +109,6 @@ function traced(name, frame, ctx) {
   return strokes;
 }
 
-function lettered(result, prefix, from, at, size, color) {
-  return glyphRecords(result, { ...at, size, role: color, opacity: 1, reveal: 1 }).map(
-    ({ record }, n) => ({ id: `${prefix}:${from + n}`, record }),
-  );
-}
-
 function plain(text) {
   return { kind: "text", style: "text", text };
 }
@@ -141,7 +138,7 @@ function legendRows(name, ctx, size) {
     const result = ctx.glyphs.get(input);
     if (Object.hasOwn(result, "error")) return null;
     const [w, h] = [(result.width * size) / EM, ((result.height + result.depth) * size) / EM];
-    rows.push({ owner: each.name, input, result, w, h });
+    rows.push({ owner: each.name, result, w, h });
   }
   return rows;
 }
@@ -161,7 +158,7 @@ function cut(at, low, high, texts, across, pad) {
     if (from >= high) break;
   }
   if (from < high) pieces.push([from, high]);
-  return pieces.filter(([a, b]) => b - a > 1);
+  return pieces.filter(([a, b]) => b - a > GRID_PIECE);
 }
 
 // Named axes are a graph of what sits on them: they fill their box, x and y each with a unit of
@@ -304,14 +301,14 @@ function graphed(object, ctx) {
   let rowTop = among(frameT) ? frameB - keyH : frameT;
   const keys = {};
   const keyBoxes = [];
-  for (const { owner, input, h } of rows) {
-    const axis = rowTop + (ctx.glyphs.get(input).height * keySize) / EM - MATH_AXIS * keySize;
+  for (const { owner, result, w, h } of rows) {
+    const axis = rowTop + (result.height * keySize) / EM - MATH_AXIS * keySize;
     const swatchLine = [
       [xname.x, axis],
       [xname.x + swatch, axis],
     ];
     const at = { x: xname.x + swatch + tick, y: rowTop };
-    keys[owner] = { swatch: swatchLine, at, input, size: keySize };
+    keys[owner] = { swatch: swatchLine, at, result, w, h, size: keySize };
     keyBoxes.push({ x: xname.x, y: rowTop, w: keyW, h });
     rowTop += h + tick;
   }
@@ -372,12 +369,12 @@ function graphed(object, ctx) {
   }
   const counts = {};
   for (const { part, result, box: at } of kept) {
-    const made = lettered(result, `${name}:${part}`, counts[part] ?? 0, at, size, "muted");
+    const made = lettering(result, `${name}:${part}`, at, size, "muted", counts[part] ?? 0);
     records.push(...made);
     counts[part] = (counts[part] ?? 0) + made.length;
   }
   for (const { part, result, box: at } of written) {
-    records.push(...lettered(result, `${name}:${part}`, 0, at, size, "primary"));
+    records.push(...lettering(result, `${name}:${part}`, at, size, "primary"));
   }
   const marks = { [name]: { lines, numerals: texts } };
   const legends = { [name]: keys };
@@ -686,8 +683,8 @@ function curveRole(object, objects) {
       .map((each) => each.settings.color.name),
   );
   const free = CURVE_ROLES.filter((each) => !given.has(each));
-  const plain = plots.filter((each) => !Object.hasOwn(each.settings, "color"));
-  return free.length === 0 ? "primary" : free[plain.indexOf(object) % free.length];
+  const uncoloured = plots.filter((each) => !Object.hasOwn(each.settings, "color"));
+  return free.length === 0 ? "primary" : free[uncoloured.indexOf(object) % free.length];
 }
 
 const plot = {
@@ -720,9 +717,7 @@ const plot = {
     // curve traced while they draw has none yet.
     const key = ctx.positions.legends?.[on]?.[object.name];
     if (key === undefined) return empty({ records, positions: { curves } });
-    const result = ctx.glyphs.get(key.input);
-    const scale = key.size / EM;
-    const [w, h] = [result.width * scale, (result.height + result.depth) * scale];
+    const { result, w, h } = key;
     const swatch = stroke(key.swatch, "regular", color);
     records.push({ id: `${object.name}:legend:swatch`, record: swatch });
     records.push(...lettering(result, `${object.name}:legend`, key.at, key.size, color));

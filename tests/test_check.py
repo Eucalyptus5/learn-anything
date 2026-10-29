@@ -2277,7 +2277,10 @@ def test_axes_names_are_two_short_quoted_words() -> None:
 
     assert drafted(text('("x", "y")')) == []
     assert drafted(text('("time in s", "distance in m")')) == []
-    shape = 'ax\'s names are two quoted words, the x axis\'s then the y axis\'s, such as ("time", "distance")'
+    shape = (
+        "ax's names are two quoted words, the x axis's then the y axis's, "
+        'such as ("time", "distance")'
+    )
     assert drafted(text('("x", "y", "z")')) == [("setting_type", shape)]
     assert drafted(text('("x", 2)')) == [("setting_type", shape)]
     assert drafted(text('(x, "y")')) == [("setting_type", shape)]
