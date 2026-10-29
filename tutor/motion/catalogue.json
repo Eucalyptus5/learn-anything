@@ -2827,6 +2827,69 @@
       "card": "layers: the named layers of one thing, drawn as bands stacked one on another or as rings one inside another round a centre, each layer shaded in its own colour, such as the crust, mantle and core of the Earth, the layers of the atmosphere, rock strata, the layers of a network protocol, a food pyramid or the skin.\n\nValue (optional): bands or rings, the word right after layers, such as layers rings; bands when left out.\n\nSettings:\n- items (list, required): the layers from the top down, or for rings from the outside in, each a name alone or a tuple of the name, then its thickness, a quoted note or both, such as [crust, (mantle, 2900), (core, 3500, \"mostly iron\")]; 2 to 8 layers, each name once. A thickness is a number above 0; give every layer one or none. A note holds at most 24 characters. A name is a name, so a two-word layer is written with an underscore, as in outer_core, and drawn with a space.\n- label (text): a caption for the layers.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nEach layer is as thick as its share of all the thicknesses, or all are equally thick when none is given. A band has its name written inside it and its note just to its right; a band too thin for its name has the name there too, with a short line back to the band. Rings list each name and note in a column to their right, a line running from the middle of each ring out to its name. A row of steps one after another is a pipeline; stages that lose count are a funnel.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes the layers in and writes their names from the first layer to the last, highlight brightens it, visit marks one layer, as in visit earth, mantle.",
       "example": "earth = layers rings items [crust, mantle, (outer_core, \"liquid iron\"), inner_core] label \"the Earth\"",
       "approved": true
+    },
+    "part_bar": {
+      "kind": "part_bar",
+      "family": "data",
+      "summary": "a tape diagram: one bar split into named parts whose widths follow their values",
+      "value": null,
+      "settings": [
+        {
+          "key": "items",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "of",
+          "type": "text"
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "part_bar: a tape diagram, one long bar split into named parts whose widths follow their values, for a word problem about the parts of a whole, such as a budget split into rent, food and savings, three fifths of a bag of sweets, or one child's stickers against three times as many.\n\nSettings:\n- items (list, required): the parts from left to right, each a pair of a name and its value, such as [(rent, 900), (food, 450)]; 1 to 12 parts, each value a fixed number above 0, written inside its part. A part whose value is the unknown takes a third value, the text written over a brace above it, such as (savings, 300, \"?\"): it keeps its width, and its value is not written. To stack bars on one scale, give each bar as a pair of its name and its parts instead, such as [(Ann, [(unit, 12)]), (Sam, [(unit, 12), (unit, 12), (unit, 12)])]; 1 to 4 bars, each name once, written left of its bar.\n- of (text): the whole, written by a brace under the bar, or beside stacked bars, such as \"48 stickers\"; at most 16 characters.\n- label (text): a caption for the diagram.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nParts that share a name share a colour and one name written across them, so a fraction is equal parts under two names, as in three (eaten, 8) and two (left, 8) for three fifths of 40; at most 4 names. A value holds at most 6 characters, a brace's text 8, a part's name 16 and a bar's name 10. Each text needs room: a part with a value or brace text of n characters takes at least (n + 2)/40 of the longest bar, and a run of parts under one name that much for its name, so a part of a tenth holds 2 characters.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw sweeps the bars in from the left, writing each name and value as it passes, then strokes in the braces and writes what they hold, highlight brightens it.",
+      "example": "trip = part_bar items [(walk, 12), (bus, 10), (cycle, 8, \"?\")] of \"30 pupils\"",
+      "approved": true
     }
   },
   "motions": {
@@ -2872,7 +2935,8 @@
         "venn",
         "balance",
         "grid",
-        "layers"
+        "layers",
+        "part_bar"
       ],
       "settings": [],
       "moves": [
@@ -2884,7 +2948,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid and layers.",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers and part_bar.",
       "example": "step 1: draw ax; draw f",
       "approved": true
     },
@@ -2979,7 +3043,8 @@
         "venn",
         "balance",
         "grid",
-        "layers"
+        "layers",
+        "part_bar"
       ],
       "settings": [],
       "moves": [
@@ -2991,7 +3056,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid and layers.",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers and part_bar.",
       "example": "step 2: highlight f",
       "approved": true
     },

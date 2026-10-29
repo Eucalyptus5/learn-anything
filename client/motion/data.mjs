@@ -121,6 +121,34 @@ function ruler(name, plot, base, at, ends, size, gap) {
   return { lines, glyphs, texts };
 }
 
+const BEND = 6;
+
+function bend(from, control, to) {
+  return Array.from({ length: BEND }, (_, i) => {
+    const t = (i + 1) / BEND;
+    return [0, 1].map(
+      (axis) => (1 - t) ** 2 * from[axis] + 2 * (1 - t) * t * control[axis] + t ** 2 * to[axis],
+    );
+  });
+}
+
+export function curly(start, end, out, depth) {
+  const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
+  const along = [(end[0] - start[0]) / length, (end[1] - start[1]) / length];
+  const r = Math.min(depth / 2, length / 8);
+  const at = (s, h) => [0, 1].map((axis) => start[axis] + along[axis] * s + out[axis] * h);
+  const half = length / 2;
+  return [
+    at(0, 0),
+    ...bend(at(0, 0), at(0, r), at(r, r)),
+    at(half - r, r),
+    ...bend(at(half - r, r), at(half, r), at(half, 2 * r)),
+    ...bend(at(half, 2 * r), at(half, r), at(half + r, r)),
+    at(length - r, r),
+    ...bend(at(length - r, r), at(length, r), at(length, 0)),
+  ];
+}
+
 const bars = {
   attach: null,
   measure: (object, ctx) => ({ w: 0, h: 0, texts: [ctx.theme.text.small], aspect: ASPECT }),
@@ -1221,4 +1249,246 @@ const balance = {
   },
 };
 
-export const DATA = { balance, bars, funnel, gauge, histogram, pictogram, pie, scatter, venn };
+const TAPE_HUES = ["accent", "warning", "primary", "muted"];
+const TAPE_FILL = 0.35;
+const SWEPT = 0.7;
+const BRACED = 0.9;
+
+// Parts given bare are one bar with no name; stacked bars are pairs of a name and their parts.
+// Consecutive parts that share a name are one run, its name written once across it.
+function tape(object, ctx, size) {
+  const { theme } = ctx;
+  const em = size / EM;
+  const [gap, depth, apart] = theme.spacing;
+  const get = (text) => ctx.glyphs.get({ label: text });
+  const items = object.settings.items.items;
+  const stacked = items[0].items[1].kind === "list";
+  const given = stacked
+    ? items.map(({ items: [bar, parts] }) => ({ bar: bar.name, parts: parts.items }))
+    : [{ bar: null, parts: items }];
+  const rows = given.map(({ bar, parts }) => {
+    const runs = [];
+    const cells = parts.map(({ items: [part, value, over] }, i) => {
+      const last = runs.at(-1);
+      if (last !== undefined && last.part === part.name) last.to = i + 1;
+      else runs.push({ part: part.name, from: i, to: i + 1, title: get(part.name) });
+      return {
+        part: part.name,
+        value: value.value,
+        written: over === undefined ? get(String(value.value)) : null,
+        over: over === undefined ? null : get(over.text),
+      };
+    });
+    const total = cells.reduce((sum, { value }) => sum + value, 0);
+    return { title: bar === null ? null : get(bar), runs, cells, total };
+  });
+  const whole = object.settings.of === undefined ? null : get(object.settings.of.text);
+  const results = [
+    whole,
+    ...rows.flatMap(({ title, runs, cells }) => [
+      title,
+      ...runs.map((run) => run.title),
+      ...cells.flatMap((cell) => [cell.written, cell.over]),
+    ]),
+  ].filter((result) => result !== null);
+  if (results.some((result) => Object.hasOwn(result, "error"))) return null;
+  const line = Math.max(...results.map((result) => (result.height + result.depth) * em));
+  const deep = 2 * line + 3 * gap;
+  const braced = 2 * gap + depth + line;
+  let y = 0;
+  rows.forEach((row, r) => {
+    if (r > 0) y += apart;
+    if (row.cells.some((cell) => cell.over !== null)) y += braced;
+    row.top = y;
+    y += deep;
+  });
+  const under = whole !== null && rows.length === 1;
+  const titles = rows.filter((row) => row.title !== null).map((row) => row.title.width * em);
+  return {
+    rows,
+    whole,
+    line,
+    deep,
+    em,
+    h: y + (under ? braced : 0),
+    gutter: titles.length === 0 ? 0 : Math.max(...titles) + apart,
+    beside: whole !== null && !under ? 2 * gap + depth + whole.width * em : 0,
+  };
+}
+
+// The bars are swept in from the shared left edge over the draw's time, as venn paces its circles
+// rather than by the eased drawn dial: an edge, a shade or a divider shows as the sweep reaches
+// it, a name or value once the sweep passes its middle. The braces then stroke in and their texts
+// are written last. dressed() scales each stroke's progress and each fill's opacity by the drawn
+// dial, so each share here is divided by it.
+const part_bar = {
+  attach: null,
+  paced: true,
+  measure(object, ctx) {
+    const small = ctx.theme.text.small;
+    const laid = tape(object, ctx, small);
+    return { w: 0, h: 0, texts: [small], tall: laid === null ? 0 : laid.h };
+  },
+  draw(object, ctx) {
+    const { box, theme } = ctx;
+    const name = object.name;
+    const size = theme.text.small * ctx.zoom;
+    const laid = tape(object, ctx, size);
+    if (laid === null) return failed(object);
+    const { rows, whole, line, deep, em, gutter, beside } = laid;
+    const [gap, depth, apart] = theme.spacing;
+    const longest = Math.max(...rows.map(({ total }) => total));
+    const left = box.x + gutter;
+    const scale = (box.w - gutter - beside) / longest;
+    if (!(scale > 0)) return failed(object);
+    const top = box.y + (box.h - laid.h) / 2;
+    const drawn = ctx.values[`${name}.drawn`] ?? 1;
+    const time = drawn >= 1 ? 1 : elapsed(theme, drawn);
+    const sweep = left + longest * scale * between(time, LEAD, SWEPT);
+    const begun = time > LEAD ? 1 : 0;
+    const braces = between(time, SWEPT, BRACED);
+    const ended = time >= BRACED ? 1 : 0;
+    const per = (share) => (drawn > 0 ? share / drawn : 0);
+    const reached = (x) => (begun === 1 && sweep >= x - 1e-9 ? 1 : 0);
+    const hues = [...new Set(rows.flatMap(({ cells }) => cells.map(({ part }) => part)))];
+    const hue = (part) => TAPE_HUES[hues.indexOf(part) % TAPE_HUES.length];
+    const fills = [];
+    const lines = [];
+    const glyphs = [];
+    const inked = [];
+    const tall = (result) => (result.height + result.depth) * em;
+    const write = (result, prefix, x, y, shown) => {
+      inked.push(inkBox(result, { x, y, size }));
+      lettering(result, prefix, x, y, size, "primary").forEach(({ id, record }) => {
+        glyphs.push({ id, record: { ...record, opacity: record.opacity * shown } });
+      });
+    };
+    const centred = (result, x, y) => [x - (result.width * em) / 2, y + (line - tall(result)) / 2];
+    rows.forEach((row, r) => {
+      const y0 = top + row.top;
+      const y1 = y0 + deep;
+      const named = y0 + gap;
+      const valued = y0 + 2 * gap + line;
+      const edges = [left];
+      row.cells.forEach(({ value }) => edges.push(edges.at(-1) + value * scale));
+      const right = edges.at(-1);
+      row.cells.forEach((cell, c) => {
+        const [from, to] = [edges[c], edges[c + 1]];
+        const reach = Math.min(to, Math.max(from, sweep));
+        const corners = [
+          [from, y0],
+          [reach > from ? reach : to, y0],
+          [reach > from ? reach : to, y1],
+          [from, y1],
+        ];
+        const shade = reach > from && begun === 1 ? per(TAPE_FILL) : 0;
+        fills.push({
+          id: `${name}:fill:${r}:${c}`,
+          record: { kind: "fill", points: corners, role: hue(cell.part), opacity: shade },
+        });
+        if (cell.written !== null) {
+          const [x, y] = centred(cell.written, (from + to) / 2, valued);
+          write(cell.written, `${name}:value:${r}:${c}`, x, y, reached((from + to) / 2));
+        }
+      });
+      const along = begun * between(sweep, left, right);
+      for (const [edge, y] of [
+        ["top", y0],
+        ["bottom", y1],
+      ]) {
+        const record = stroke(
+          [
+            [left, y],
+            [right, y],
+          ],
+          "regular",
+          "primary",
+        );
+        lines.push({ id: `${name}:${edge}:${r}`, record: { ...record, progress: per(along) } });
+      }
+      for (const [end, x] of [
+        ["start", left],
+        ["end", right],
+      ]) {
+        const record = stroke(
+          [
+            [x, y0],
+            [x, y1],
+          ],
+          "regular",
+          "primary",
+        );
+        lines.push({ id: `${name}:${end}:${r}`, record: { ...record, progress: per(reached(x)) } });
+      }
+      const starts = new Set(row.runs.map((each) => each.from));
+      for (let c = 1; c < row.cells.length; c += 1) {
+        const x = edges[c];
+        const from = starts.has(c) ? y0 : valued - gap / 2;
+        const record = stroke(
+          [
+            [x, from],
+            [x, y1],
+          ],
+          "regular",
+          "primary",
+        );
+        const progress = per(reached(x));
+        lines.push({ id: `${name}:divide:${r}:${c}`, record: { ...record, progress } });
+      }
+      row.runs.forEach((each, k) => {
+        const middle = (edges[each.from] + edges[each.to]) / 2;
+        const [x, y] = centred(each.title, middle, named);
+        write(each.title, `${name}:name:${r}:${k}`, x, y, reached(middle));
+      });
+      if (row.title !== null) {
+        const x = left - apart - row.title.width * em;
+        write(row.title, `${name}:bar:${r}`, x, y0 + (deep - tall(row.title)) / 2, begun);
+      }
+      row.cells.forEach((cell, c) => {
+        if (cell.over === null) return;
+        const [from, to] = [edges[c] + gap / 2, edges[c + 1] - gap / 2];
+        const points = curly([from, y0 - gap], [to, y0 - gap], [0, -1], depth);
+        const record = stroke(points, "regular", "primary");
+        lines.push({ id: `${name}:over:${r}:${c}`, record: { ...record, progress: per(braces) } });
+        const w = cell.over.width * em;
+        const x = Math.min(Math.max((from + to) / 2 - w / 2, left), right - w);
+        const y = y0 - 2 * gap - depth - line + (line - tall(cell.over)) / 2;
+        write(cell.over, `${name}:ask:${r}:${c}`, x, y, ended);
+      });
+    });
+    if (whole !== null) {
+      const first = top + rows[0].top;
+      const last = top + rows.at(-1).top + deep;
+      const spans = rows.length === 1;
+      const end = left + rows[0].total * scale;
+      const [start, finish, out] = spans
+        ? [[left, last + gap], [end, last + gap], [0, 1]]
+        : [[left + longest * scale + gap, first], [left + longest * scale + gap, last], [1, 0]];
+      const record = stroke(curly(start, finish, out, depth), "regular", "primary");
+      lines.push({ id: `${name}:whole`, record: { ...record, progress: per(braces) } });
+      const [x, y] = spans
+        ? centred(whole, (left + end) / 2, last + 2 * gap + depth)
+        : [start[0] + depth + gap, (first + last) / 2 - tall(whole) / 2];
+      write(whole, `${name}:of`, x, y, ended);
+    }
+    return {
+      records: [...fills, ...lines, ...glyphs],
+      positions: { marks: textMarks(name, inked) },
+      labels: [],
+      dials: {},
+    };
+  },
+};
+
+export const DATA = {
+  balance,
+  bars,
+  funnel,
+  gauge,
+  histogram,
+  part_bar,
+  pictogram,
+  pie,
+  scatter,
+  venn,
+};

@@ -175,6 +175,11 @@ _REGION_CHARS = {2: 16, 3: 10}
 _STRATA = (2, 8)
 _STRATUM_NOTE = 24
 _STRATA_SHAPES = ("bands", "rings")
+_TAPE_BARS = 4
+_TAPE_PARTS = 12
+_TAPE_NAMES = 4
+_TAPE_ROOM = 40
+_TAPE_CHARS = {"value": 6, "over": 8, "part": 16, "bar": 10, "of": 16}
 _IN_ROW = ("pipeline", "bars", "array")
 _WEIGHT_CHARS = 12
 _GROUP_NODES = (1, 6)
@@ -1044,6 +1049,140 @@ def _layers(
     if given and bare:
         message = f"{name} gives {given[0]} a thickness but not {bare[0]}; give every layer one "
         return refused("layers_items", message + "or none")
+    return []
+
+
+# A text of n characters is written inside its part with a character's room on each side, and a
+# bar is laid at least about 40 characters wide, so each part keeps (n + 2)/40 of the longest bar.
+def _tape_room(text: str, share: float) -> tuple[str, str] | None:
+    need = (len(text) + 2) / _TAPE_ROOM
+    if share >= need - 1e-9:
+        return None
+    return f"{math.floor(share * 100)}%", f"{math.ceil(need * 100)}%"
+
+
+def _part_bar(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+
+    def refused(code: str, message: str, at: tuple[int, int] = place) -> list[Problem]:
+        return [_problem(code, *at, message, example)]
+
+    shapes = (
+        f"{name}'s items are parts, each a name and its value such as (rent, 900) or "
+        '(rest, 300, "?"), or stacked bars, each a name and its parts such as (Ann, [(unit, 12)])'
+    )
+    items = checked["items"].items
+    if not items:
+        return refused(
+            "too_few", f"{name} holds no parts; items lists each part as a name and its value"
+        )
+    pairs = [item.items if isinstance(item, Seq) and item.kind == "tuple" else [] for item in items]
+    stacked = [
+        len(pair) == 2 and isinstance(pair[1], Seq) and pair[1].kind == "list" for pair in pairs
+    ]
+    if any(stacked) and not all(stacked):
+        return refused("part_bar_items", shapes)
+    bars: list[tuple[str | None, list[Value]]] = [(None, list(items))]
+    if all(stacked):
+        bars = [(_word(pair[0]), pair[1].items) for pair in pairs]
+        if any(word is None for word, _ in bars):
+            return refused("part_bar_items", shapes)
+        if len(bars) > _TAPE_BARS:
+            message = f"{name} stacks {len(bars)} bars; a part bar stacks at most {_TAPE_BARS}"
+            return refused("over_cap", message)
+    words = [word for word, _ in bars]
+    twice = next((word for n, word in enumerate(words) if word in words[:n]), None)
+    if twice is not None:
+        return refused("part_bar_items", f"{name} names two bars {twice}; name each once")
+    long = next((word for word in words if word and len(word) > _TAPE_CHARS["bar"]), None)
+    if long is not None:
+        message = f"{name}'s bar {long} has a name of {len(long)} characters; a bar's name holds "
+        message += f"at most {_TAPE_CHARS['bar']}"
+        return refused("over_cap", message)
+    rows: list[list[tuple[str, float, Text | None]]] = []
+    for word, parts in bars:
+        held = name if word is None else f"{name}'s bar {word}"
+        if not parts:
+            return refused("too_few", f"{held} holds no parts; give it at least one")
+        if len(parts) > _TAPE_PARTS:
+            message = f"{held} holds {len(parts)} parts; a bar holds at most {_TAPE_PARTS}"
+            return refused("over_cap", message)
+        row = []
+        for part in parts:
+            three = part.items if isinstance(part, Seq) and part.kind == "tuple" else []
+            named = _word(three[0]) if three else None
+            over = three[2] if len(three) == 3 else None
+            if (
+                len(three) not in (2, 3)
+                or named is None
+                or not isinstance(three[1], Number)
+                or (len(three) == 3 and not isinstance(over, Text))
+            ):
+                return refused("part_bar_items", shapes)
+            row.append((named, three[1].value, over))
+        rows.append(row)
+    every = [part for row in rows for part in row]
+    low = next(((word, value) for word, value, _ in every if value <= 0), None)
+    if low is not None:
+        message = f"{name}'s part {low[0]} is {low[1]:g}; every part needs a value above 0"
+        return refused("outside", message)
+    kinds = list(dict.fromkeys(word for word, _, _ in every))
+    if len(kinds) > _TAPE_NAMES:
+        message = f"{name} names {len(kinds)} kinds of part, {', '.join(kinds)}; a part bar "
+        message += f"colours at most {_TAPE_NAMES}, so parts of one kind share a name"
+        return refused("over_cap", message)
+    long = next((word for word in kinds if len(word) > _TAPE_CHARS["part"]), None)
+    if long is not None:
+        message = f"{name}'s part {long} has a name of {len(long)} characters; a part's name "
+        message += f"holds at most {_TAPE_CHARS['part']}"
+        return refused("over_cap", message)
+    for word, value, over in every:
+        if over is None:
+            text = _held(value)
+            if len(text) > _TAPE_CHARS["value"]:
+                message = f"{name}'s part {word} writes {text}, {len(text)} characters; a value "
+                message += f"holds at most {_TAPE_CHARS['value']}"
+                return refused("over_cap", message)
+            continue
+        at = (over.line, over.column)
+        if not over.text.strip():
+            message = f"{name}'s part {word} has nothing over it; "
+            message += 'write the unknown, such as "?"'
+            return refused("setting_type", message, at)
+        if len(over.text) > _TAPE_CHARS["over"]:
+            message = f"the text over a part holds at most {_TAPE_CHARS['over']} characters; "
+            message += f"{over.text[:_SHOWN_MAX]!r} holds {len(over.text)}"
+            return refused("over_cap", message, at)
+        if problems := source_problems(over.text, *at):
+            return problems
+    whole = checked.get("of")
+    if isinstance(whole, Text) and len(whole.text) > _TAPE_CHARS["of"]:
+        message = f"of holds at most {_TAPE_CHARS['of']} characters; "
+        message += f"{whole.text[:_SHOWN_MAX]!r} holds {len(whole.text)}"
+        return refused("over_cap", message, (whole.line, whole.column))
+    longest = max(sum(value for _, value, _ in row) for row in rows)
+    for row in rows:
+        for word, value, over in row:
+            text = _held(value) if over is None else over.text
+            room = _tape_room(text, value / longest)
+            if room is not None:
+                message = f"{name}'s part {word} takes {room[0]} of the longest bar, too narrow "
+                message += f"for {text!r}, which needs {room[1]}; join it to a neighbour or "
+                message += "shorten its text"
+                return refused("part_bar_room", message)
+        start = 0
+        for end in range(1, len(row) + 1):
+            if end < len(row) and row[end][0] == row[start][0]:
+                continue
+            word = row[start][0]
+            room = _tape_room(word, sum(value for _, value, _ in row[start:end]) / longest)
+            if room is not None:
+                message = f"{name}'s parts named {word} take {room[0]} of the longest bar, too "
+                message += f"narrow for the name, which needs {room[1]}; shorten it"
+                return refused("part_bar_room", message)
+            start = end
     return []
 
 
@@ -2424,6 +2563,8 @@ def _placement(
         return _venn(declaration, checked, card.example)
     if declaration.kind == "layers":
         return _layers(declaration, checked, card.example)
+    if declaration.kind == "part_bar":
+        return _part_bar(declaration, checked, card.example)
     if declaration.kind == "scatter":
         return _scatter(declaration, checked, known, card.example)
     if declaration.kind == "parametric_curve":

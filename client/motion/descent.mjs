@@ -1,4 +1,4 @@
-import { DATA } from "./data.mjs";
+import { curly, DATA } from "./data.mjs";
 import { glyphRecords } from "./glyphs.mjs";
 import { chain, crosses, leaderLine, PREFERRED_SIDE, rendered, TITLES } from "./labels.mjs";
 import { radius } from "./primitives.mjs";
@@ -1327,34 +1327,6 @@ const projection = {
 const BOWS = { below: [0, 1], above: [0, -1], left: [-1, 0], right: [1, 0] };
 const TIES = { left: "below", right: "below", above: "right", below: "right" };
 const SQUARE = 1e-9;
-const BEND = 6;
-
-function bend(from, control, to) {
-  return Array.from({ length: BEND }, (_, i) => {
-    const t = (i + 1) / BEND;
-    return [0, 1].map(
-      (axis) => (1 - t) ** 2 * from[axis] + 2 * (1 - t) * t * control[axis] + t ** 2 * to[axis],
-    );
-  });
-}
-
-function curly(start, end, out, depth) {
-  const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
-  const along = [(end[0] - start[0]) / length, (end[1] - start[1]) / length];
-  const r = Math.min(depth / 2, length / 8);
-  const at = (s, h) => [0, 1].map((axis) => start[axis] + along[axis] * s + out[axis] * h);
-  const half = length / 2;
-  return [
-    at(0, 0),
-    ...bend(at(0, 0), at(0, r), at(r, r)),
-    at(half - r, r),
-    ...bend(at(half - r, r), at(half, r), at(half, 2 * r)),
-    ...bend(at(half, 2 * r), at(half, r), at(half + r, r)),
-    at(length - r, r),
-    ...bend(at(length - r, r), at(length, r), at(length, 0)),
-  ];
-}
-
 const brace = {
   attach: "between",
   measure: () => ({ w: 0, h: 0, texts: [] }),

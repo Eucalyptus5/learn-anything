@@ -87,6 +87,9 @@
   "parametric_curve": {
    "attach": null
   },
+  "part_bar": {
+   "attach": null
+  },
   "pictogram": {
    "attach": null
   },
@@ -185,7 +188,8 @@
     "venn",
     "balance",
     "grid",
-    "layers"
+    "layers",
+    "part_bar"
    ],
    "extra": "none"
   },
@@ -247,7 +251,8 @@
     "venn",
     "balance",
     "grid",
-    "layers"
+    "layers",
+    "part_bar"
    ],
    "extra": "none"
   },

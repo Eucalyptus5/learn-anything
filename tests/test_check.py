@@ -3424,3 +3424,55 @@ def test_a_grid_visit_names_an_open_cell_once() -> None:
     again = drafted(_grid(MAZE, steps="\nstep 2: visit g, a1\nstep 3: visit g, a1"))
     assert [code for code, _ in again] == ["wrong_target"]
     assert again[0][1].startswith("a1 is already visited in g; visit marks a cell only once")
+
+
+def test_a_part_bar_takes_parts_or_up_to_four_bars_of_parts() -> None:
+    def tape(items: str) -> str:
+        return f"t = part_bar items [{items}]\nstep 1: draw t"
+
+    shapes = "t's items are parts, each a name and its value such as (rent, 900) or "
+    shapes += (
+        '(rest, 300, "?"), or stacked bars, each a name and its parts such as (Ann, [(unit, 12)])'
+    )
+    assert drafted(tape('(a, 12), (b, 10), (c, 8, "?")')) == []
+    assert drafted(tape("(A, [(u, 1)]), (B, [(u, 1), (u, 1)])")) == []
+    assert drafted(tape("(a, 1), (A, [(u, 1)])")) == [("part_bar_items", shapes)]
+    assert drafted(tape("(a, 1, 2)")) == [("part_bar_items", shapes)]
+    assert drafted(tape("(a, [(u, 1)], 2)")) == [("part_bar_items", shapes)]
+    four = ", ".join(f"({bar}, [(u, 1)])" for bar in "ABCD")
+    assert drafted(tape(four)) == []
+    assert drafted(tape(four + ", (E, [(u, 1)])")) == [
+        ("over_cap", "t stacks 5 bars; a part bar stacks at most 4")
+    ]
+    twelve = ", ".join(["(a, 1)"] * 12)
+    assert drafted(tape(twelve)) == []
+    assert drafted(tape(twelve + ", (a, 1)")) == [
+        ("over_cap", "t holds 13 parts; a bar holds at most 12")
+    ]
+    assert drafted(tape("(a, 1), (b, 1), (c, 1), (d, 1)")) == []
+    assert [code for code, _ in drafted(tape("(a, 1), (b, 1), (c, 1), (d, 1), (e, 1)"))] == [
+        "over_cap"
+    ]
+
+
+def test_a_part_bar_keeps_room_in_each_part_for_its_text() -> None:
+    def tape(items: str, whole: str = "") -> str:
+        return f"t = part_bar items [{items}]{whole}\nstep 1: draw t"
+
+    assert drafted(tape("(a, 9), (b, 1)")) == []
+    room = "t's part b takes 9% of the longest bar, too narrow for '10', which needs 10%; "
+    room += "join it to a neighbour or shorten its text"
+    assert drafted(tape("(a, 101), (b, 10)")) == [("part_bar_room", room)]
+    assert drafted(tape('(a, 3), (b, 1, "?")')) == []
+    assert [code for code, _ in drafted(tape('(a, 9), (b, 1, "?")'))] == []
+    assert [code for code, _ in drafted(tape('(a, 9), (b, 1, "x =")'))] == ["part_bar_room"]
+    assert drafted(tape("(a, 1), (ab, 1), (ab, 1), (a, 1)")) == []
+    assert drafted(tape("(a, 1), (abcdefgh, 1), (a, 2)")) == []
+    assert [code for code, _ in drafted(tape("(a, 1), (abcdefghi, 1), (a, 2)"))] == [
+        "part_bar_room"
+    ]
+    assert drafted(tape("(A, [(u, 1)]), (B, [(u, 9), (v, 1)])")) == []
+    assert drafted(tape("(a, 123456)")) == []
+    assert [code for code, _ in drafted(tape("(a, 0.12345)"))] == ["over_cap"]
+    assert drafted(tape("(a, 1)", ' of "0123456789abcdef"')) == []
+    assert [code for code, _ in drafted(tape("(a, 1)", ' of "0123456789abcdefg"'))] == ["over_cap"]

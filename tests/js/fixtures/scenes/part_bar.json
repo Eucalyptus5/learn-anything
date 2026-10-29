@@ -1,0 +1,311 @@
+{
+ "expected": {
+  "over": [
+   null,
+   null,
+   "?"
+  ],
+  "parts": [
+   "walk",
+   "bus",
+   "cycle"
+  ],
+  "values": [
+   "12",
+   "10",
+   null
+  ],
+  "whole": "30 pupils"
+ },
+ "scene": {
+  "board": "side",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "trip.drawn",
+    "owner": "trip",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "trip.opacity",
+    "owner": "trip",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "trip.highlight",
+    "owner": "trip",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "rest.drawn",
+    "owner": "rest",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "rest.opacity",
+    "owner": "rest",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "rest.highlight",
+    "owner": "rest",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "part_bar",
+    "line": 2,
+    "major": true,
+    "name": "trip",
+    "pattern": null,
+    "props": [
+     "trip.drawn",
+     "trip.opacity",
+     "trip.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "stage"
+     },
+     "items": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "walk"
+         },
+         {
+          "kind": "number",
+          "value": 12.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "bus"
+         },
+         {
+          "kind": "number",
+          "value": 10.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "cycle"
+         },
+         {
+          "kind": "number",
+          "value": 8.0
+         },
+         {
+          "column": 58,
+          "kind": "text",
+          "line": 2,
+          "text": "?"
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "of": {
+      "column": 67,
+      "kind": "text",
+      "line": 2,
+      "text": "30 pupils"
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 3,
+    "major": true,
+    "name": "rest",
+    "pattern": null,
+    "props": [
+     "rest.drawn",
+     "rest.opacity",
+     "rest.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "side"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "30"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "-"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "12"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "-"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "10"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "8"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage",
+   "side"
+  ],
+  "snapshots": [
+   {
+    "rest.drawn": 0.0,
+    "rest.highlight": 0.0,
+    "rest.opacity": 1.0,
+    "trip.drawn": 0.0,
+    "trip.highlight": 0.0,
+    "trip.opacity": 1.0
+   },
+   {
+    "rest.drawn": 0.0,
+    "rest.highlight": 0.0,
+    "rest.opacity": 1.0,
+    "trip.drawn": 1.0,
+    "trip.highlight": 0.0,
+    "trip.opacity": 1.0
+   },
+   {
+    "rest.drawn": 1.0,
+    "rest.highlight": 0.0,
+    "rest.opacity": 1.0,
+    "trip.drawn": 1.0,
+    "trip.highlight": 0.0,
+    "trip.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "trip.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "trip"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "rest.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "rest"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

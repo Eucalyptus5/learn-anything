@@ -65,6 +65,7 @@ APPROVED: frozenset[str] = frozenset(
         "balance",
         "grid",
         "layers",
+        "part_bar",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -4720,6 +4721,161 @@ GROWN: dict[str, Grown] = {
         ),
         extends=None,
         applies=("draw", "highlight", "visit"),
+    ),
+    "part_bar": Grown(
+        role="block",
+        examples=(
+            'board side\ntrip = part_bar items [(walk, 12), (bus, 10), (cycle, 8, "?")] of "30 pupils" in stage\nrest = math "30 - 12 - 10 = 8" in side\nstep 1: draw trip\nstep 2: write rest',
+            'w = part_bar items [(whole, 1)] label "one whole"\nstep 1: draw w',
+            'year = part_bar items [(winter, 1), (winter, 1), (winter, 1), (spring, 1), (spring, 1), (spring, 1), (summer, 1), (summer, 1), (summer, 1), (autumn, 1), (autumn, 1), (autumn, 1)] of "a year of months"\nstep 1: draw year',
+            'cards = part_bar items [(Ann, [(unit, 5)]), (Ben, [(unit, 5), (unit, 5)]), (Cy, [(unit, 5), (unit, 5), (unit, 5)]), (Dee, [(unit, 5), (unit, 5), (unit, 5), (unit, 5)])] of "50 cards"\nstep 1: draw cards then highlight cards',
+            'sweets = part_bar items [(eaten, 8), (eaten, 8), (eaten, 8), (left, 8), (left, 8)] of "40 sweets" label "three fifths eaten"\nstep 1: draw sweets',
+            'share = math "48 \\div 4 = 12"\nc = part_bar items [(Ann, [(unit, 12, "?")]), (Sam, [(unit, 12, "?"), (unit, 12, "?"), (unit, 12, "?")])] of "48 stickers" below share\nstep 1: write share\nstep 2: draw c',
+        ),
+        broken=(
+            (
+                "tape = part_bar items []\nstep 1: draw tape",
+                "tape holds no parts; items lists each part as a name and its value",
+            ),
+            (
+                "tape = part_bar items [(a, 1), (a, 1), (a, 1), (a, 1), (a, 1), (a, 1), (a, 1), (a, 1), (a, 1), (a, 1), (a, 1), (a, 1), (a, 1)]\nstep 1: draw tape",
+                "tape holds 13 parts; a bar holds at most 12",
+            ),
+            (
+                "tape = part_bar items [(A, [(unit, 1)]), (B, [(unit, 1)]), (C, [(unit, 1)]), (D, [(unit, 1)]), (E, [(unit, 1)])]\nstep 1: draw tape",
+                "tape stacks 5 bars; a part bar stacks at most 4",
+            ),
+            (
+                "tape = part_bar items [(Ann, []), (Sam, [(unit, 3)])]\nstep 1: draw tape",
+                "tape's bar Ann holds no parts; give it at least one",
+            ),
+            (
+                "tape = part_bar items [(Ann, [(unit, 1)]), (Sam, [(unit, 1), (unit, 1), (unit, 1), (unit, 1), (unit, 1), (unit, 1), (unit, 1), (unit, 1), (unit, 1), (unit, 1), (unit, 1), (unit, 1), (unit, 1)])]\nstep 1: draw tape",
+                "tape's bar Sam holds 13 parts; a bar holds at most 12",
+            ),
+            (
+                "tape = part_bar items [(rent, 900), (Ann, [(unit, 12)])]\nstep 1: draw tape",
+                "tape's items are parts, each a name and its value",
+            ),
+            (
+                "tape = part_bar items [rent, food]\nstep 1: draw tape",
+                "tape's items are parts, each a name and its value",
+            ),
+            (
+                "k = dial 5 range 0..10\ntape = part_bar items [(rent, k), (food, 5)]\nstep 1: draw tape",
+                "tape's items are parts, each a name and its value",
+            ),
+            (
+                "tape = part_bar items [(rent, 900), (rest, 300, 5)]\nstep 1: draw tape",
+                "tape's items are parts, each a name and its value",
+            ),
+            (
+                'tape = part_bar items [(rent, 900, "?", 1)]\nstep 1: draw tape',
+                "tape's items are parts, each a name and its value",
+            ),
+            (
+                "tape = part_bar items [(Ann, [(unit, 1)]), (Ann, [(unit, 2)])]\nstep 1: draw tape",
+                "tape names two bars Ann; name each once",
+            ),
+            (
+                "tape = part_bar items [(Maximiliana, [(unit, 1)]), (Sam, [(unit, 2)])]\nstep 1: draw tape",
+                "tape's bar Maximiliana has a name of 11 characters; a bar's name holds at most 10",
+            ),
+            (
+                "tape = part_bar items [(rent, 900), (food, 0)]\nstep 1: draw tape",
+                "tape's part food is 0; every part needs a value above 0",
+            ),
+            (
+                "tape = part_bar items [(rent, 900), (food, -5)]\nstep 1: draw tape",
+                "tape's part food is -5; every part needs a value above 0",
+            ),
+            (
+                "tape = part_bar items [(a, 1), (b, 1), (c, 1), (d, 1), (e, 1)]\nstep 1: draw tape",
+                "tape names 5 kinds of part, a, b, c, d, e; a part bar colours at most 4",
+            ),
+            (
+                "tape = part_bar items [(transport_and_food, 1)]\nstep 1: draw tape",
+                "tape's part transport_and_food has a name of 18 characters; a part's name holds at most 16",
+            ),
+            (
+                "tape = part_bar items [(rent, 1234567)]\nstep 1: draw tape",
+                "tape's part rent writes 1234567, 7 characters; a value holds at most 6",
+            ),
+            (
+                'tape = part_bar items [(rent, 12), (rest, 8, "")]\nstep 1: draw tape',
+                "tape's part rest has nothing over it",
+            ),
+            (
+                'tape = part_bar items [(rent, 12), (rest, 8, "how many?")]\nstep 1: draw tape',
+                "the text over a part holds at most 8 characters; 'how many?' holds 9",
+            ),
+            (
+                'tape = part_bar items [(rent, 12), (rest, 8, "load.py")]\nstep 1: draw tape',
+                "reads like a source name or path",
+            ),
+            (
+                'tape = part_bar items [(rent, 12), (rest, 8)] of "a year of months!"\nstep 1: draw tape',
+                "of holds at most 16 characters; 'a year of months!' holds 17",
+            ),
+            (
+                'tape = part_bar items [(rent, 12), (rest, 8)] of "read_file"\nstep 1: draw tape',
+                "reads like a source name or path",
+            ),
+            (
+                "tape = part_bar items [(rent, 900), (tip, 10)]\nstep 1: draw tape",
+                "tape's part tip takes 1% of the longest bar, too narrow for '10', which needs 10%",
+            ),
+            (
+                "tape = part_bar items [(rent, 50), (savings_fund, 10), (food, 40)]\nstep 1: draw tape",
+                "tape's parts named savings_fund take 10% of the longest bar, too narrow for the name, which needs 35%",
+            ),
+            (
+                'tape = part_bar of "30 pupils"\nstep 1: draw tape',
+                "part_bar needs the setting items",
+            ),
+            (
+                "tape = part_bar items [(rent, 12), (rest, 8)] range 0..20\nstep 1: draw tape",
+                "range is not a setting of part_bar",
+            ),
+            (
+                "ax = axes x 0..1 y 0..1\ntape = part_bar items [(rent, 12), (rest, 8)] on ax\nstep 1: draw ax; draw tape",
+                "on is not a setting of part_bar",
+            ),
+            (
+                "tape = part_bar items [(rent, 12), (rest, 8)]\nstep 1: draw tape; pop tape",
+                "pop applies to point, body; tape is of kind part_bar",
+            ),
+            (
+                "tape = part_bar items [(rent, 12), (rest, 8)]\nstep 1: draw tape then write tape",
+                "write applies to math, label, prose; tape is of kind part_bar",
+            ),
+            (
+                "tape = part_bar items [(rent, 12), (rest, 8)]\nstep 1: draw tape then turn tape to 0",
+                "turn applies to dial; tape is of kind part_bar",
+            ),
+            (
+                "tape = part_bar items [(rent, 12), (rest, 8)]\nstep 1: draw tape; pulse tape",
+                "pulse applies to point, label, math, prose, callout, box; tape is of kind part_bar",
+            ),
+            (
+                "tape = part_bar items [(rent, 12), (rest, 8)]\nstep 1: draw tape then visit tape, rent",
+                "visit applies to graph, pipeline, tree, grid, layers; tape is of kind part_bar",
+            ),
+            (
+                'tape = part_bar items [(rent, 12), (rest, 8)] below half\nhalf = math "\\frac{1}{2}"\nstep 1: draw tape',
+                "half is not declared; declare it before this line",
+            ),
+            (
+                "tape = part_bar items [(rent, 12), (rest, 8)]\nstep 1: draw chart",
+                "chart is not declared; declare it before the steps",
+            ),
+            (
+                'tape = part_bar items [(rent, 12), (rest, 8)] label "total {total}"\nstep 1: draw tape',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
     ),
 }
 

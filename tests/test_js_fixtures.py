@@ -262,6 +262,7 @@ step 3: write m then pulse m
     "venn": 'board side\npets = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)] label "families with a pet" in stage\ntotal = math "17 + 14 - 5 = 26" in side\nstep 1: draw pets\nstep 2: write total',
     "balance": 'board side\nk = dial 3 range 0..3 by 1\ns = balance left [(x, 1, 4), (1, k)] right [(1, "4 + k")] label "both sides weigh the same" in stage\neq = math "x + 3 = 7" in side\ndone = math "x = 4" below eq\nstep 1: draw s\nstep 2: write eq\nstep 3: turn k to 0 then write done',
     "grid": 'maze = grid items ["S.#...", "..#.#.", "#...#.", "###..G"] label "shortest path"\nstep 1: draw maze\nstep 2: visit maze, a1 then visit maze, b1 then visit maze, b2\nstep 3: visit maze, b3 then visit maze, c3 then visit maze, d3\nstep 4: visit maze, d4 then visit maze, e4 then visit maze, f4',
+    "part_bar": 'board side\ntrip = part_bar items [(walk, 12), (bus, 10), (cycle, 8, "?")] of "30 pupils" in stage\nrest = math "30 - 12 - 10 = 8" in side\nstep 1: draw trip\nstep 2: write rest',
     "unit_circle": 'ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927\npyth = math "\\cos^2 \\theta + \\sin^2 \\theta = 1" beside ax\nstep 1: draw ax; arrive u\nstep 2: reach u\nstep 3: across u\nstep 4: rise u\nstep 5: write pyth\n',
     "layers": 'earth = layers rings items [(crust, 35, "thin solid rock"), (mantle, 2885, "hot slowly flowing rock"), (outer_core, 2270, "liquid iron and nickel"), (inner_core, 1216, "solid iron")] label "inside the Earth"\nstep 1: draw earth\nstep 2: visit earth, outer_core',
 }
@@ -498,6 +499,12 @@ EXPECTED: dict[str, dict[str, object]] = {
         "texts": ["12", "5", "9"],
         "members": [[0], [0, 1], [1]],
         "labels": {"pets": "families with a pet"},
+    },
+    "part_bar": {
+        "parts": ["walk", "bus", "cycle"],
+        "values": ["12", "10", None],
+        "over": [None, None, "?"],
+        "whole": "30 pupils",
     },
     "unit_circle": {
         "ends": {
