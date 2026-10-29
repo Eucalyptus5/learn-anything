@@ -3260,6 +3260,52 @@ def test_a_venn_holds_two_or_three_sets_and_gives_each_region_once() -> None:
     assert drafted(venn("a, b, c", three.replace('"all"', "12345678901"))) == [("over_cap", over)]
 
 
+def test_a_stack_pushes_and_pops_at_its_top_and_holds_at_most_eight_boxes() -> None:
+    text = "s = stack items [a]\nstep 1: draw s; push s, b then push s, c\nstep 2: pop_top s"
+    scene, problems = compiled(text, DRAFTS)
+    assert scene is not None, problems
+    assert [snapshot["s.items"] for snapshot in scene.snapshots] == [
+        ["a"],
+        ["a", "b", "c"],
+        ["a", "b"],
+    ]
+    assert drafted("s = stack items []\nstep 1: draw s") == []
+    eight = ", ".join("abcdefgh")
+    assert drafted(f"s = stack items [{eight}]\nstep 1: draw s") == []
+    assert drafted(f"s = stack items [{eight}, i]\nstep 1: draw s") == [
+        ("over_cap", "s holds 9 items; a stack holds at most 8")
+    ]
+    assert drafted(f"s = stack items [{eight}]\nstep 1: draw s; pop_top s then push s, i") == []
+    assert drafted(f"s = stack items [{eight}]\nstep 1: draw s then push s, i") == [
+        ("over_cap", "s would hold 9 items; a stack holds at most 8")
+    ]
+    assert drafted("s = stack items [a]\nstep 1: draw s; pop_top s then pop_top s") == [
+        ("setting_type", "s is empty, so there is no top item to take off")
+    ]
+    assert drafted("q = queue items []\nstep 1: draw q; dequeue q") == []
+
+
+def test_a_stack_names_values_only_for_boxes_it_holds() -> None:
+    def stack(framed: str, steps: str = "step 1: draw s") -> str:
+        return f"s = stack items [main] names [{framed}]\n{steps}"
+
+    assert drafted(stack('(main, "n = 3")')) == []
+    assert (
+        drafted(stack('(fact, "n = 2")', "step 1: draw s; push s, fact\nstep 2: pop_top s")) == []
+    )
+    assert drafted(stack('(main, "lo = 10, hi = 99")')) == []
+    never = "s's names gives values to fact, which it never holds; "
+    never += "name a box its items start with or a push puts on it"
+    assert drafted(stack('(fact, "n = 2")')) == [("unknown_name", never)]
+    over = "a box's values in a stack hold at most 16 characters; 'lo = 10, hi = 100' holds 17"
+    assert drafted(stack('(main, "lo = 10, hi = 100")')) == [("over_cap", over)]
+    twice = "s gives the box main its values twice; give each box once"
+    assert drafted(stack('(main, "a"), (main, "b")')) == [("setting_type", twice)]
+    pairs = 's\'s names are pairs of a box and the values it holds, such as (fact3, "n = 3")'
+    for given in ("(main, 3)", 'main, "n = 3"', '(main, "a", "b")', '("main", "a")'):
+        assert drafted(stack(given)) == [("setting_type", pairs)], given
+
+
 def circled(slots: str, axes: str = "x -1.5..1.5 y -1.5..1.5") -> str:
     return (
         f"ax = axes {axes}\nuse pattern unit_circle as u with space ax, {slots}\n"

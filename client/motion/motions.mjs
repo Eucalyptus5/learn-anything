@@ -44,6 +44,7 @@ export const APPLIES = {
     "layers",
     "part_bar",
     "shape",
+    "stack",
   ],
   write: ["math", "label", "prose"],
   pop: ["point", "body"],
@@ -92,6 +93,7 @@ export const APPLIES = {
     "layers",
     "part_bar",
     "shape",
+    "stack",
   ],
   pulse: ["point", "label", "math", "prose", "callout", "box"],
   walk: ["dial"],
@@ -101,6 +103,8 @@ export const APPLIES = {
   dequeue: ["queue"],
   zoom: ["graph", "containers"],
   ghost: ["point", "plot", "tangent", "body"],
+  push: ["stack"],
+  pop_top: ["stack"],
 };
 
 export const EXTRA = {
@@ -116,6 +120,8 @@ export const EXTRA = {
   dequeue: "none",
   zoom: "none",
   ghost: "none",
+  push: "item",
+  pop_top: "none",
 };
 
 export function checkMotions(scene) {

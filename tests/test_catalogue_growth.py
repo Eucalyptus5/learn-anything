@@ -67,6 +67,9 @@ APPROVED: frozenset[str] = frozenset(
         "layers",
         "part_bar",
         "shape",
+        "stack",
+        "push",
+        "pop_top",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -4015,8 +4018,8 @@ GROWN: dict[str, Grown] = {
                 "c_force1's text has 60 characters; keep a label to 28",
             ),
             (
-                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c then push c\n',
-                "there is no motion push",
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c then shove c\n',
+                "there is no motion shove",
             ),
             (
                 'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c then act c; highlight c_force1; highlight c_force2\n',
@@ -5033,6 +5036,183 @@ GROWN: dict[str, Grown] = {
         ),
         extends=None,
         applies=("draw", "highlight"),
+    ),
+    "stack": Grown(
+        role="block",
+        examples=(
+            'board side\ncalls = stack items [main] names [(main, "answer = ?"), (fact3, "n = 3"), (fact2, "n = 2"), (fact1, "n = 1")] label "call stack" in stage\nrule = math "n! = n \\times (n - 1)!" in side\nstep 1: draw calls; write rule\nstep 2: push calls, fact3\nstep 3: push calls, fact2 then push calls, fact1\nstep 4: pop_top calls\nstep 5: pop_top calls then pop_top calls',
+            'edits = stack items [] label "undo history"\nstep 1: draw edits\nstep 2: push edits, typed then push edits, bolded\nstep 3: pop_top edits',
+            'path = stack items [a, b, c, d, e, f, g, h] label "depth-first path"\nstep 1: draw path\nstep 2: pop_top path then highlight path',
+            'calls = stack items [main] names [(main, "lo = 10, hi = 99"), (search, "lo = 55, hi = 99")] label "call stack"\nstep 1: draw calls\nstep 2: push calls, search',
+            'open = stack items [] label "open brackets"\nstep 1: draw open; push open, round then push open, square\nstep 2: pop_top open\nstep 3: pop_top open',
+            'calls = stack items [main] label "call stack"\nnote = label "the newest call is on top" on calls\nstep 1: draw calls; push calls, walk\nstep 2: write note',
+        ),
+        broken=(
+            (
+                "s = stack items [a, b, c, d, e, f, g, h, i]\nstep 1: draw s",
+                "s holds 9 items; a stack holds at most 8",
+            ),
+            (
+                "s = stack items [a, b, c, d, e, f, g, h]\nstep 1: draw s then push s, i",
+                "s would hold 9 items; a stack holds at most 8",
+            ),
+            (
+                "s = stack items []\nstep 1: draw s then pop_top s",
+                "s is empty, so there is no top item to take off",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s; pop_top s\nstep 2: pop_top s",
+                "s is empty, so there is no top item to take off",
+            ),
+            (
+                "s = stack items [1, 2]\nstep 1: draw s",
+                "items holds names, such as [a, b]",
+            ),
+            (
+                "s = stack items [a] names [(a, 3)]\nstep 1: draw s",
+                "s's names are pairs of a box and the values it holds",
+            ),
+            (
+                's = stack items [a] names [a, "x = 1"]\nstep 1: draw s',
+                "s's names are pairs of a box and the values it holds",
+            ),
+            (
+                's = stack items [a] names [(a, "x = 1", "y = 2")]\nstep 1: draw s',
+                "s's names are pairs of a box and the values it holds",
+            ),
+            (
+                's = stack items [a] names [(a, "x = 1"), (a, "x = 2")]\nstep 1: draw s',
+                "s gives the box a its values twice; give each box once",
+            ),
+            (
+                's = stack items [a] names [(a, " ")]\nstep 1: draw s',
+                "s's box a holds no values; leave it out of names instead",
+            ),
+            (
+                's = stack items [main] names [(main, "lo = 10, hi = 100")]\nstep 1: draw s',
+                "a box's values in a stack hold at most 16 characters",
+            ),
+            (
+                's = stack items [main] names [(main, "load_file.py")]\nstep 1: draw s',
+                "reads like a source name or path",
+            ),
+            (
+                's = stack items [main] names [(fact2, "n = 2")]\nstep 1: draw s; push s, fact3',
+                "s's names gives values to fact2, which it never holds",
+            ),
+            (
+                's = stack label "calls"\nstep 1: draw s',
+                "stack needs the setting items",
+            ),
+            (
+                "s = stack items [a] range 0..10\nstep 1: draw s",
+                "range is not a setting of stack",
+            ),
+            (
+                "ax = axes x 0..1 y 0..1\ns = stack items [a] on ax\nstep 1: draw ax; draw s",
+                "on is not a setting of stack",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s; pop s",
+                "pop applies to point, body; s is of kind stack",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s; enqueue s, b",
+                "enqueue applies to queue; s is of kind stack",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s; dequeue s",
+                "dequeue applies to queue; s is of kind stack",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s; visit s, a",
+                "visit applies to graph, pipeline, tree, grid, layers; s is of kind stack",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s then write s",
+                "write applies to math, label, prose; s is of kind stack",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s then turn s to 0",
+                "turn applies to dial; s is of kind stack",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s; pulse s",
+                "pulse applies to point, label, math, prose, callout, box; s is of kind stack",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s; push s",
+                "push takes two targets: an object, then one of its items",
+            ),
+            (
+                's = stack items [a] below half\nhalf = math "\\frac{1}{2}"\nstep 1: draw s',
+                "half is not declared; declare it before this line",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw calls",
+                "calls is not declared; declare it before the steps",
+            ),
+            (
+                's = stack items [a] label "depth {depth}"\nstep 1: draw s',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
+    "push": Grown(
+        role="motion",
+        examples=(
+            "s = stack items [main]\nstep 1: draw s\nstep 2: push s, fact2",
+            "s = stack items []\nstep 1: draw s; push s, a then push s, b then push s, c",
+        ),
+        broken=(
+            (
+                "q = queue items [a]\nstep 1: draw q; push q, b",
+                "push applies to stack; q is of kind queue",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s; push s",
+                "push takes two targets: an object, then one of its items",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s; push s, b, c",
+                "push takes two targets: an object, then one of its items",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s; push t, b",
+                "t is not declared; declare it before the steps",
+            ),
+            (
+                "s = stack items [a, b, c, d, e, f, g]\nstep 1: draw s; push s, h then push s, i",
+                "s would hold 9 items; a stack holds at most 8",
+            ),
+        ),
+    ),
+    "pop_top": Grown(
+        role="motion",
+        examples=(
+            "s = stack items [main, fact3]\nstep 1: draw s\nstep 2: pop_top s",
+            "s = stack items [a, b]\nstep 1: draw s\nstep 2: pop_top s then pop_top s then push s, c",
+        ),
+        broken=(
+            (
+                "q = queue items [a]\nstep 1: draw q; pop_top q",
+                "pop_top applies to stack; q is of kind queue",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s; pop_top s then pop_top s",
+                "s is empty, so there is no top item to take off",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s; pop_top",
+                "pop_top needs a target, one of: stack",
+            ),
+            (
+                "s = stack items [a]\nstep 1: draw s; pop_top t",
+                "t is not declared; declare it before the steps",
+            ),
+        ),
     ),
 }
 

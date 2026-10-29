@@ -535,6 +535,143 @@ const queue = {
   },
 };
 
+function framesOf(object) {
+  const pairs = object.settings.names?.items ?? [];
+  return new Map(pairs.map(({ items: [box, values] }) => [box.name, values.text]));
+}
+
+function laidStack(object, ctx) {
+  const { theme } = ctx;
+  const size = theme.text.body;
+  const names = [...new Set(ctx.traces[`${object.name}.items`].flat())];
+  const frames = framesOf(object);
+  const typeset = (text) => ctx.glyphs.get({ label: text });
+  const texts = new Map(names.map((name) => [name, typeset(name)]));
+  const held = names.filter((name) => frames.has(name));
+  const values = new Map(held.map((name) => [name, typeset(frames.get(name))]));
+  const results = [...texts.values(), ...values.values()];
+  if (results.some((result) => Object.hasOwn(result, "error"))) return null;
+  const widest = (key, from) => Math.max(0, ...from.map((result) => result[key]));
+  const line = (from) => ((widest("height", from) + widest("depth", from)) * size) / EM;
+  // The heaviest width leaves room for half of a highlight's heavier stroke on each side.
+  const around = 2 * theme.spacing[1] + Math.max(...Object.values(theme.widths));
+  const head = line([...texts.values()]);
+  const body = values.size === 0 ? 0 : line([...values.values()]);
+  const ascent = {
+    text: widest("height", [...texts.values()]),
+    value: widest("height", [...values.values()]),
+  };
+  const row = head + around;
+  const h = row + (body === 0 ? 0 : theme.spacing[0] + body);
+  return {
+    w: Math.max((widest("width", results) * size) / EM + around, 3 * row),
+    h,
+    gap: theme.spacing[0],
+    floor: theme.spacing[0],
+    overhang: theme.spacing[1],
+    pad: around / 2,
+    head,
+    body,
+    ascent,
+    texts,
+    values,
+  };
+}
+
+function pile(count, laid) {
+  return count === 0 ? 0 : count * laid.h + (count - 1) * laid.gap;
+}
+
+// The box is as tall as the pile at its highest, so the floor holds still while boxes come and go;
+// an entering box drops in from a slide above its place and a leaving one lifts a slide away.
+const stack = {
+  attach: null,
+  measure(object, ctx) {
+    const laid = laidStack(object, ctx);
+    const texts = [ctx.theme.text.body];
+    if (laid === null) return { w: 0, h: 0, texts };
+    const trace = ctx.traces[`${object.name}.items`];
+    const tallest = Math.max(...trace.map((items) => items.length));
+    const moves = trace.length > 1;
+    const reach = { left: 0, right: 0, top: moves ? ctx.theme.spacing[4] : 0, bottom: 0 };
+    return {
+      w: laid.w + 2 * laid.overhang,
+      h: Math.max(pile(tallest, laid), laid.h) + laid.floor,
+      texts,
+      reach,
+    };
+  },
+  draw(object, ctx) {
+    const laid = laidStack(object, ctx);
+    if (laid === null) return failed(object);
+    const { box, theme } = ctx;
+    const name = object.name;
+    const scale = box.w / (laid.w + 2 * laid.overhang);
+    const size = theme.text.body * scale;
+    const slide = theme.spacing[4];
+    const bottom = box.y + box.h - laid.floor * scale;
+    const top = (i) => bottom - pile(i + 1, laid) * scale;
+    const { now, next, fraction } = moment(`${name}.items`, ctx);
+    const shown = [];
+    if (fraction === 0) {
+      now.forEach((item, i) => shown.push({ item, y: top(i), opacity: 1 }));
+    } else {
+      let k = 0;
+      while (k < Math.min(now.length, next.length) && now[k] === next[k]) k += 1;
+      now.slice(0, k).forEach((item, i) => shown.push({ item, y: top(i), opacity: 1 }));
+      now.slice(k).forEach((item, j) => {
+        const y = top(k + j) - slide * scale * fraction;
+        shown.push({ item, y, opacity: 1 - fraction });
+      });
+      next.slice(k).forEach((item, j) => {
+        const y = top(k + j) - slide * scale * (1 - fraction);
+        shown.push({ item, y, opacity: fraction });
+      });
+    }
+    const left = box.x + laid.overhang * scale;
+    const floorY = box.y + box.h;
+    const floor = [
+      [box.x, floorY],
+      [box.x + box.w, floorY],
+    ];
+    const records = [{ id: `${name}:floor`, record: stroke(floor, "muted", 1, false) }];
+    const glyphs = [];
+    const texts = [];
+    const parts = [];
+    const counts = { text: 0, value: 0 };
+    // Each line's texts share one baseline, its tallest text's height under the line's top.
+    const write = (result, line, role, lineTop, opacity) => {
+      const placed = {
+        x: left + (laid.w * scale - (result.width * size) / EM) / 2,
+        y: lineTop + ((laid.ascent[line] - result.height) * size) / EM,
+        size,
+      };
+      const records = glyphRecords(result, { ...placed, role, opacity, reveal: 1 });
+      records.forEach(({ record }, n) => {
+        glyphs.push({ id: `${name}:${line}:${counts[line] + n}`, record });
+      });
+      counts[line] += records.length;
+      texts.push(inkBox(result, placed));
+    };
+    shown.forEach(({ item, y, opacity }, n) => {
+      const at = { x: left, y, w: laid.w * scale, h: laid.h * scale };
+      const corner = Math.min(theme.spacing[0] * scale, at.w / 2, at.h / 2);
+      const outline = rounded(at.x, at.y, at.w, at.h, corner);
+      records.push({ id: `${name}:item:${n}`, record: stroke(outline, "primary", opacity, true) });
+      const pad = laid.pad * scale;
+      const headTop = laid.body === 0 ? y + (at.h - laid.head * scale) / 2 : y + pad;
+      write(laid.texts.get(item), "text", "primary", headTop, opacity);
+      if (laid.values.has(item)) {
+        const valuesTop = y + pad + (laid.head + theme.spacing[0]) * scale;
+        write(laid.values.get(item), "value", "accent", valuesTop, opacity);
+      }
+      parts.push({ name: `${name}.${item}`, kind: "item", box: at });
+    });
+    const positions = { marks: textMarks(name, texts) };
+    return empty({ records: [...records, ...glyphs], positions, parts });
+  },
+};
+
 function written(item) {
   if (item.kind === "number") return String(item.value);
   return item.kind === "text" ? item.text : item.name;
@@ -1812,6 +1949,7 @@ export const STRUCTURES = {
   layers,
   graph,
   queue,
+  stack,
   array,
   table,
   matrix_grid,

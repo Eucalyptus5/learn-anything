@@ -186,6 +186,8 @@ _SHARP = 15.0
 _STRAIGHT = 5.0
 _THIN = 10
 _CORNER_CHARS = 3
+_STACK_MAX = 8
+_FRAME_CHARS = 16
 _IN_ROW = ("pipeline", "bars", "array")
 _WEIGHT_CHARS = 12
 _GROUP_NODES = (1, 6)
@@ -1388,6 +1390,62 @@ def _shape(
             message = f"height marks a triangle's height; {name} has {count} corners"
             return refused("shape_marks", message)
     return []
+
+
+def _stack(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    held = len(checked["items"].items)
+    if held > _STACK_MAX:
+        message = f"{name} holds {held} items; a stack holds at most {_STACK_MAX}"
+        return [_problem("over_cap", *place, message, example)]
+    framed = checked.get("names")
+    pairs = f'{name}\'s names are pairs of a box and the values it holds, such as (fact3, "n = 3")'
+    given: list[str] = []
+    for item in framed.items if isinstance(framed, Seq) else []:
+        pair = item.items if isinstance(item, Seq) and item.kind == "tuple" else []
+        box = _word(pair[0]) if len(pair) == 2 else None
+        if box is None or not isinstance(pair[1], Text):
+            return [_problem("setting_type", *place, pairs, example)]
+        if box in given:
+            message = f"{name} gives the box {box} its values twice; give each box once"
+            return [_problem("setting_type", *place, message, example)]
+        given.append(box)
+        text, at = pair[1].text, (pair[1].line, pair[1].column)
+        if not text.strip():
+            message = f"{name}'s box {box} holds no values; leave it out of names instead"
+            return [_problem("setting_type", *at, message, example)]
+        if len(text) > _FRAME_CHARS:
+            message = f"a box's values in a stack hold at most {_FRAME_CHARS} characters; "
+            message += f"{text[:_SHOWN_MAX]!r} holds {len(text)}"
+            return [_problem("over_cap", *at, message, example)]
+        if problems := source_problems(text, *at):
+            return problems
+    return []
+
+
+def _framed(known: _Known, steps: list[SceneStep]) -> list[Problem]:
+    problems = []
+    moves = [
+        move for step in steps for stage in step.stages for plan in stage for move in plan.moves
+    ]
+    for scene_object in known.objects.values():
+        framed = scene_object.settings.get("names")
+        if scene_object.kind != "stack" or not isinstance(framed, Seq):
+            continue
+        dial = f"{scene_object.name}.items"
+        held = {*known.dials[dial].value}
+        held.update(item for move in moves if move.dial == dial for item in move.to)
+        for item in framed.items:
+            box = item.items[0].name
+            if box in held:
+                continue
+            line, column = known.places[scene_object.name]
+            message = f"{scene_object.name}'s names gives values to {box}, which it never holds; "
+            message += "name a box its items start with or a push puts on it"
+            problems.append(_problem("unknown_name", line, column, message))
+    return problems
 
 
 def _histogram(
@@ -2771,6 +2829,8 @@ def _placement(
         return _part_bar(declaration, checked, card.example)
     if declaration.kind == "shape":
         return _shape(declaration, checked, known, card.example)
+    if declaration.kind == "stack":
+        return _stack(declaration, checked, card.example)
     if declaration.kind == "scatter":
         return _scatter(declaration, checked, known, card.example)
     if declaration.kind == "parametric_curve":
@@ -3810,11 +3870,15 @@ def _to(
     targets: list[Ref],
 ) -> DialValue | str:
     name = dial.name
-    if spec.to in ("append", "drop_first"):
+    if spec.to in ("append", "drop_first", "drop_last"):
         if not _names_list(current):
             return f"{name} is not a list"
         if spec.to == "drop_first":
             return current[1:]
+        if spec.to == "drop_last":
+            if not current:
+                return f"{dial.owner} is empty, so there is no top item to take off"
+            return current[:-1]
         if len(targets) < 2:
             return f"{name} needs an item to add, as the second target"
         return [*current, targets[1].name]
@@ -3872,6 +3936,9 @@ def _moves(
                 return [_problem("setting_type", line, column, to, example)]
             if _names_list(to) and len(to) > cap:
                 message = f"{dial_name} would hold {len(to)} items; a list holds at most {cap}"
+                return [_problem("over_cap", line, column, message, example)]
+            if known.kinds.get(owner) == "stack" and _names_list(to) and len(to) > _STACK_MAX:
+                message = f"{owner} would hold {len(to)} items; a stack holds at most {_STACK_MAX}"
                 return [_problem("over_cap", line, column, message, example)]
             if isinstance(to, float) and dial.low is not None and not dial.low <= to <= dial.high:
                 message = f"{dial_name} runs {dial.low} to {dial.high}; {to} is outside it"
@@ -4182,7 +4249,7 @@ def compile_draft(
     problems += missteps
     keep = script.keep.names if script.keep else []
     if not missteps:
-        problems += _drawn_early(expanded.steps, known, keep)
+        problems += _drawn_early(expanded.steps, known, keep) + _framed(known, steps)
     for name in keep:
         if known.kinds.get(name) in (None, "dial"):
             message = f"{name} is not an object this script declares; keep names its objects"

@@ -112,7 +112,7 @@ class PropSpec(_Model):
 class MoveSpec(_Model):
     target: Literal["prop", "dial", "others"]
     prop: str = ""
-    to: float | Literal["setting", "high", "low", "append", "drop_first"]
+    to: float | Literal["setting", "high", "low", "append", "drop_first", "drop_last"]
     setting: str = "to"
 
 

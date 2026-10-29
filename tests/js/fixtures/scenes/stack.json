@@ -1,0 +1,595 @@
+{
+ "expected": {
+  "frames": {
+   "fact1": "n = 1",
+   "fact2": "n = 2",
+   "fact3": "n = 3",
+   "main": "answer = ?"
+  },
+  "labels": {
+   "calls": "call stack"
+  },
+  "steps": [
+   [
+    "main"
+   ],
+   [
+    "main",
+    "fact3"
+   ],
+   [
+    "main",
+    "fact3",
+    "fact2",
+    "fact1"
+   ],
+   [
+    "main",
+    "fact3",
+    "fact2"
+   ],
+   [
+    "main"
+   ]
+  ]
+ },
+ "scene": {
+  "board": "side",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "calls.drawn",
+    "owner": "calls",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "calls.opacity",
+    "owner": "calls",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "calls.highlight",
+    "owner": "calls",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": null,
+    "live": false,
+    "low": null,
+    "name": "calls.items",
+    "owner": "calls",
+    "value": [
+     "main"
+    ]
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "rule.drawn",
+    "owner": "rule",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "rule.opacity",
+    "owner": "rule",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "rule.highlight",
+    "owner": "rule",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "stack",
+    "line": 2,
+    "major": false,
+    "name": "calls",
+    "pattern": null,
+    "props": [
+     "calls.drawn",
+     "calls.opacity",
+     "calls.highlight",
+     "calls.items"
+    ],
+    "region": "stage",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "stage"
+     },
+     "items": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "main"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 117,
+      "kind": "text",
+      "line": 2,
+      "text": "call stack"
+     },
+     "names": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "main"
+         },
+         {
+          "column": 42,
+          "kind": "text",
+          "line": 2,
+          "text": "answer = ?"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "fact3"
+         },
+         {
+          "column": 65,
+          "kind": "text",
+          "line": 2,
+          "text": "n = 3"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "fact2"
+         },
+         {
+          "column": 83,
+          "kind": "text",
+          "line": 2,
+          "text": "n = 2"
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "fact1"
+         },
+         {
+          "column": 101,
+          "kind": "text",
+          "line": 2,
+          "text": "n = 1"
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 3,
+    "major": true,
+    "name": "rule",
+    "pattern": null,
+    "props": [
+     "rule.drawn",
+     "rule.opacity",
+     "rule.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "side"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "n"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "!"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "n"
+        },
+        {
+         "kind": "symbol",
+         "name": "times"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "("
+        },
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "n"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "-"
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "1"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": ")"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "!"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage",
+   "side"
+  ],
+  "snapshots": [
+   {
+    "calls.drawn": 0.0,
+    "calls.highlight": 0.0,
+    "calls.items": [
+     "main"
+    ],
+    "calls.opacity": 1.0,
+    "rule.drawn": 0.0,
+    "rule.highlight": 0.0,
+    "rule.opacity": 1.0
+   },
+   {
+    "calls.drawn": 1.0,
+    "calls.highlight": 0.0,
+    "calls.items": [
+     "main"
+    ],
+    "calls.opacity": 1.0,
+    "rule.drawn": 1.0,
+    "rule.highlight": 0.0,
+    "rule.opacity": 1.0
+   },
+   {
+    "calls.drawn": 1.0,
+    "calls.highlight": 0.0,
+    "calls.items": [
+     "main",
+     "fact3"
+    ],
+    "calls.opacity": 1.0,
+    "rule.drawn": 1.0,
+    "rule.highlight": 0.0,
+    "rule.opacity": 1.0
+   },
+   {
+    "calls.drawn": 1.0,
+    "calls.highlight": 0.0,
+    "calls.items": [
+     "main",
+     "fact3",
+     "fact2",
+     "fact1"
+    ],
+    "calls.opacity": 1.0,
+    "rule.drawn": 1.0,
+    "rule.highlight": 0.0,
+    "rule.opacity": 1.0
+   },
+   {
+    "calls.drawn": 1.0,
+    "calls.highlight": 0.0,
+    "calls.items": [
+     "main",
+     "fact3",
+     "fact2"
+    ],
+    "calls.opacity": 1.0,
+    "rule.drawn": 1.0,
+    "rule.highlight": 0.0,
+    "rule.opacity": 1.0
+   },
+   {
+    "calls.drawn": 1.0,
+    "calls.highlight": 0.0,
+    "calls.items": [
+     "main"
+    ],
+    "calls.opacity": 1.0,
+    "rule.drawn": 1.0,
+    "rule.highlight": 0.0,
+    "rule.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "calls.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "calls"
+       ],
+       "verb": "draw"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "rule.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "rule"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "calls.items",
+         "to": [
+          "main",
+          "fact3"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "calls",
+        "fact3"
+       ],
+       "verb": "push"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "calls.items",
+         "to": [
+          "main",
+          "fact3",
+          "fact2"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "calls",
+        "fact2"
+       ],
+       "verb": "push"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "calls.items",
+         "to": [
+          "main",
+          "fact3",
+          "fact2",
+          "fact1"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "calls",
+        "fact1"
+       ],
+       "verb": "push"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 4,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "calls.items",
+         "to": [
+          "main",
+          "fact3",
+          "fact2"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "calls"
+       ],
+       "verb": "pop_top"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 5,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 8,
+       "moves": [
+        {
+         "dial": "calls.items",
+         "to": [
+          "main",
+          "fact3"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "calls"
+       ],
+       "verb": "pop_top"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 8,
+       "moves": [
+        {
+         "dial": "calls.items",
+         "to": [
+          "main"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "calls"
+       ],
+       "verb": "pop_top"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

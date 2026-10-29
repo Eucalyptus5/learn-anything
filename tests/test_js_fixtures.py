@@ -266,6 +266,7 @@ step 3: write m then pulse m
     "unit_circle": 'ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927\npyth = math "\\cos^2 \\theta + \\sin^2 \\theta = 1" beside ax\nstep 1: draw ax; arrive u\nstep 2: reach u\nstep 3: across u\nstep 4: rise u\nstep 5: write pyth\n',
     "layers": 'earth = layers rings items [(crust, 35, "thin solid rock"), (mantle, 2885, "hot slowly flowing rock"), (outer_core, 2270, "liquid iron and nickel"), (inner_core, 1216, "solid iron")] label "inside the Earth"\nstep 1: draw earth\nstep 2: visit earth, outer_core',
     "shape": 'board side\nk = dial 1 range 0..5\nabc = shape [(0, 0), (6, 0), (k, 3)] nodes [A, B, C] items [lengths, angles, height] label "C slides parallel to AB" in stage\ntotal = math "A + B + C = 180" in side\nstep 1: draw abc\nstep 2: turn k to 3\nstep 3: write total',
+    "stack": 'board side\ncalls = stack items [main] names [(main, "answer = ?"), (fact3, "n = 3"), (fact2, "n = 2"), (fact1, "n = 1")] label "call stack" in stage\nrule = math "n! = n \\times (n - 1)!" in side\nstep 1: draw calls; write rule\nstep 2: push calls, fact3\nstep 3: push calls, fact2 then push calls, fact1\nstep 4: pop_top calls\nstep 5: pop_top calls then pop_top calls',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -546,6 +547,17 @@ EXPECTED: dict[str, dict[str, object]] = {
         "lengths": [["6", "5.83", "3.16"], ["6", "4.24", "4.24"], ["6", "4.24", "4.24"]],
         "height": "h = 3",
         "labels": {"abc": "C slides parallel to AB"},
+    },
+    "stack": {
+        "steps": [
+            ["main"],
+            ["main", "fact3"],
+            ["main", "fact3", "fact2", "fact1"],
+            ["main", "fact3", "fact2"],
+            ["main"],
+        ],
+        "frames": {"main": "answer = ?", "fact3": "n = 3", "fact2": "n = 2", "fact1": "n = 1"},
+        "labels": {"calls": "call stack"},
     },
 }
 

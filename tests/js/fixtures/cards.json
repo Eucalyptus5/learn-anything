@@ -123,6 +123,9 @@
   "shape": {
    "attach": null
   },
+  "stack": {
+   "attach": null
+  },
   "table": {
    "attach": null
   },
@@ -193,7 +196,8 @@
     "grid",
     "layers",
     "part_bar",
-    "shape"
+    "shape",
+    "stack"
    ],
    "extra": "none"
   },
@@ -257,7 +261,8 @@
     "grid",
     "layers",
     "part_bar",
-    "shape"
+    "shape",
+    "stack"
    ],
    "extra": "none"
   },
@@ -265,6 +270,12 @@
    "applies": [
     "point",
     "body"
+   ],
+   "extra": "none"
+  },
+  "pop_top": {
+   "applies": [
+    "stack"
    ],
    "extra": "none"
   },
@@ -278,6 +289,12 @@
     "box"
    ],
    "extra": "none"
+  },
+  "push": {
+   "applies": [
+    "stack"
+   ],
+   "extra": "item"
   },
   "turn": {
    "applies": [
