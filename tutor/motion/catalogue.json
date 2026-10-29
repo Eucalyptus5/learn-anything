@@ -2559,6 +2559,81 @@
       "example": "t = tree nodes [Rose, Ann, Tom, Lily] edges [(Rose, Ann), (Rose, Tom), (Ann, Lily)] label \"family\"",
       "approved": true
     },
+    "grid": {
+      "kind": "grid",
+      "family": "structures",
+      "summary": "a board of square cells in rows and columns, each open, a wall, a number or a name",
+      "value": null,
+      "settings": [
+        {
+          "key": "items",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "range",
+          "type": "span"
+        },
+        {
+          "key": "x",
+          "type": "list"
+        },
+        {
+          "key": "y",
+          "type": "list"
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "visited",
+          "value": []
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "grid: a board of square cells in rows and columns, such as a maze with its walls, start and goal, a chessboard, the live cells of the Game of Life, the pixels of a small picture, a dynamic-programming table, the outcomes of two dice, a Punnett square or a heat map. It keeps the list of visited cells, so a walk or a search through the board can be shown cell by cell.\n\nSettings:\n- items (list, required): the rows from top to bottom, 1 to 10 rows of 1 to 10 cells, every row as long as the first. A row is either a map in quoted text, one character a cell: . an open cell, # a wall or a filled square, S the start and G the goal, such as [\"S..#\", \".#..\", \"...G\"]; or a list of cells, each a number or a name of at most 4 characters, such as [[BB, Bb], [Bb, bb]] or [[2, 3], [3, 4]]. Every row takes the same form, and a map holds at most one S and one G.\n- range (span): shades each cell by its number, clear at the low end and full at the high, as a heat map, and draws its colour key beside the grid with both ends written, such as 0..1. Every cell is then a number inside it.\n- x (list): column headers written over the columns from left to right, one per column, each a number or a name of at most 4 characters, such as [B, b].\n- y (list): row headers written left of the rows from top to bottom, one per row.\n- label (text): a caption for the grid.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nA cell is named by its column letter then its row number, from the top left: a1 is the top-left cell, b1 the one right of it and a2 the one below it.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw rules the cells in and writes what they hold row by row, highlight brightens it, visit marks one cell visited, as in visit maze, b3: the cell stays shaded and a ring marker moves to it from the cell visited before, so the shaded cells are the trail. A wall is never visited.",
+      "example": "maze = grid items [\"S..#\", \".#..\", \"...G\"] label \"a small maze\"",
+      "approved": true
+    },
     "venn": {
       "kind": "venn",
       "family": "data",
@@ -2729,7 +2804,8 @@
         "pie",
         "tree",
         "venn",
-        "balance"
+        "balance",
+        "grid"
       ],
       "settings": [],
       "moves": [
@@ -2741,7 +2817,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn and balance.",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance and grid.",
       "example": "step 1: draw ax; draw f",
       "approved": true
     },
@@ -2834,7 +2910,8 @@
         "pie",
         "tree",
         "venn",
-        "balance"
+        "balance",
+        "grid"
       ],
       "settings": [],
       "moves": [
@@ -2846,7 +2923,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn and balance.",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance and grid.",
       "example": "step 2: highlight f",
       "approved": true
     },
@@ -2923,7 +3000,8 @@
       "applies": [
         "graph",
         "pipeline",
-        "tree"
+        "tree",
+        "grid"
       ],
       "settings": [],
       "moves": [
@@ -2935,7 +3013,7 @@
       ],
       "flourish": false,
       "extra": "node",
-      "card": "visit: marks one node of a graph visited; it stays marked. The second target is the node name, as in visit g, shop.\n\nApplies to graph, pipeline and tree.",
+      "card": "visit: marks one node of a graph visited; it stays marked. The second target is the node name, as in visit g, shop.\n\nApplies to graph, pipeline, tree and grid.",
       "example": "step 2: visit g, shop",
       "approved": true
     },

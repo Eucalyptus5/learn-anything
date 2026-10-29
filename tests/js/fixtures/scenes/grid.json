@@ -1,0 +1,477 @@
+{
+ "expected": {
+  "caption": "shortest path",
+  "goal": "f4",
+  "path": [
+   "a1",
+   "b1",
+   "b2",
+   "b3",
+   "c3",
+   "d3",
+   "d4",
+   "e4",
+   "f4"
+  ],
+  "start": "a1",
+  "walls": [
+   "c1",
+   "c2",
+   "e2",
+   "a3",
+   "e3",
+   "a4",
+   "b4",
+   "c4"
+  ]
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "maze.drawn",
+    "owner": "maze",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "maze.opacity",
+    "owner": "maze",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "maze.highlight",
+    "owner": "maze",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": null,
+    "live": false,
+    "low": null,
+    "name": "maze.visited",
+    "owner": "maze",
+    "value": []
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "grid",
+    "line": 1,
+    "major": true,
+    "name": "maze",
+    "pattern": null,
+    "props": [
+     "maze.drawn",
+     "maze.opacity",
+     "maze.highlight",
+     "maze.visited"
+    ],
+    "region": "stage",
+    "settings": {
+     "items": {
+      "items": [
+       {
+        "column": 20,
+        "kind": "text",
+        "line": 1,
+        "text": "S.#..."
+       },
+       {
+        "column": 30,
+        "kind": "text",
+        "line": 1,
+        "text": "..#.#."
+       },
+       {
+        "column": 40,
+        "kind": "text",
+        "line": 1,
+        "text": "#...#."
+       },
+       {
+        "column": 50,
+        "kind": "text",
+        "line": 1,
+        "text": "###..G"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 66,
+      "kind": "text",
+      "line": 1,
+      "text": "shortest path"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "maze.drawn": 0.0,
+    "maze.highlight": 0.0,
+    "maze.opacity": 1.0,
+    "maze.visited": []
+   },
+   {
+    "maze.drawn": 1.0,
+    "maze.highlight": 0.0,
+    "maze.opacity": 1.0,
+    "maze.visited": []
+   },
+   {
+    "maze.drawn": 1.0,
+    "maze.highlight": 0.0,
+    "maze.opacity": 1.0,
+    "maze.visited": [
+     "a1",
+     "b1",
+     "b2"
+    ]
+   },
+   {
+    "maze.drawn": 1.0,
+    "maze.highlight": 0.0,
+    "maze.opacity": 1.0,
+    "maze.visited": [
+     "a1",
+     "b1",
+     "b2",
+     "b3",
+     "c3",
+     "d3"
+    ]
+   },
+   {
+    "maze.drawn": 1.0,
+    "maze.highlight": 0.0,
+    "maze.opacity": 1.0,
+    "maze.visited": [
+     "a1",
+     "b1",
+     "b2",
+     "b3",
+     "c3",
+     "d3",
+     "d4",
+     "e4",
+     "f4"
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 2,
+       "moves": [
+        {
+         "dial": "maze.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "maze"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "maze.visited",
+         "to": [
+          "a1"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "maze",
+        "a1"
+       ],
+       "verb": "visit"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "maze.visited",
+         "to": [
+          "a1",
+          "b1"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "maze",
+        "b1"
+       ],
+       "verb": "visit"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "maze.visited",
+         "to": [
+          "a1",
+          "b1",
+          "b2"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "maze",
+        "b2"
+       ],
+       "verb": "visit"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "maze.visited",
+         "to": [
+          "a1",
+          "b1",
+          "b2",
+          "b3"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "maze",
+        "b3"
+       ],
+       "verb": "visit"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "maze.visited",
+         "to": [
+          "a1",
+          "b1",
+          "b2",
+          "b3",
+          "c3"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "maze",
+        "c3"
+       ],
+       "verb": "visit"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "maze.visited",
+         "to": [
+          "a1",
+          "b1",
+          "b2",
+          "b3",
+          "c3",
+          "d3"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "maze",
+        "d3"
+       ],
+       "verb": "visit"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 4,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "maze.visited",
+         "to": [
+          "a1",
+          "b1",
+          "b2",
+          "b3",
+          "c3",
+          "d3",
+          "d4"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "maze",
+        "d4"
+       ],
+       "verb": "visit"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "maze.visited",
+         "to": [
+          "a1",
+          "b1",
+          "b2",
+          "b3",
+          "c3",
+          "d3",
+          "d4",
+          "e4"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "maze",
+        "e4"
+       ],
+       "verb": "visit"
+      }
+     ],
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "maze.visited",
+         "to": [
+          "a1",
+          "b1",
+          "b2",
+          "b3",
+          "c3",
+          "d3",
+          "d4",
+          "e4",
+          "f4"
+         ]
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "maze",
+        "f4"
+       ],
+       "verb": "visit"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

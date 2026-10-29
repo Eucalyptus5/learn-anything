@@ -991,6 +991,261 @@ const tree = {
   },
 };
 
+const COLUMN_LETTERS = "abcdefghij";
+const SQUARE = 80;
+const WALL = 0.85;
+const ENDS = 0.35;
+const HEAT = 0.75;
+const KEY_STEPS = 16;
+const MAP_TEXT = { S: "S", G: "G" };
+
+export function cellName(r, c) {
+  return `${COLUMN_LETTERS[c]}${r + 1}`;
+}
+
+function gridCells(object) {
+  return object.settings.items.items.map((row) =>
+    row.kind === "text"
+      ? [...row.text].map((mark) => ({ mark, text: MAP_TEXT[mark] ?? null, value: null }))
+      : row.items.map((item) => ({
+          mark: null,
+          text: item.kind === "number" ? general(item.value) : item.name,
+          value: item.kind === "number" ? item.value : null,
+        })),
+  );
+}
+
+function headers(object, key, ctx) {
+  if (!Object.hasOwn(object.settings, key)) return [];
+  return typeset(object.settings[key].items, ctx, (item) =>
+    item.kind === "number" ? general(item.value) : item.name,
+  );
+}
+
+// Every length is at text size body; draw scales the whole board by one factor, so cells stay
+// square and the text keeps the size the layout reports.
+function laidBoard(object, ctx) {
+  const { theme } = ctx;
+  const size = theme.text.body;
+  const cells = gridCells(object);
+  const written = cells.flat().filter((cell) => cell.text !== null);
+  const texts = typeset(
+    written.map((cell) => ({ kind: "text", text: cell.text })),
+    ctx,
+  );
+  const across = headers(object, "x", ctx);
+  const down = headers(object, "y", ctx);
+  const span = Object.hasOwn(object.settings, "range") ? object.settings.range : null;
+  const ends = span === null ? [] : typeset([span.high, span.low].map(numbered), ctx);
+  if ([texts, across, down, ends].some((each) => each === null)) return null;
+  const em = (value) => (value * size) / EM;
+  const all = [...texts, ...across, ...down, ...ends];
+  const tallest = Math.max(EM, ...all.map((result) => result.height + result.depth));
+  const pad = Math.max(...Object.values(theme.widths));
+  const widest = Math.max(0, ...texts.map((result) => result.width));
+  const cell = Math.max(SQUARE, em(widest) + 2 * theme.spacing[1] + pad, em(tallest) + pad);
+  const band = across.length === 0 ? 0 : em(tallest) + 2 * theme.spacing[0];
+  const deepest = Math.max(0, ...down.map((result) => result.width));
+  const column = down.length === 0 ? 0 : em(deepest) + 2 * theme.spacing[1];
+  const bar = theme.spacing[2];
+  const key =
+    span === null
+      ? 0
+      : theme.spacing[2] + bar + theme.spacing[0] + em(Math.max(...ends.map((r) => r.width)));
+  return {
+    cells,
+    texts,
+    across,
+    down,
+    ends,
+    span,
+    cell,
+    band,
+    column,
+    bar,
+    w: column + cells[0].length * cell + key,
+    h: band + cells.length * cell,
+  };
+}
+
+function numbered(value) {
+  return { kind: "number", value };
+}
+
+function square(x, y, side) {
+  return [
+    [x, y],
+    [x + side, y],
+    [x + side, y + side],
+    [x, y + side],
+  ];
+}
+
+// A map row draws walls as filled squares and the start and goal as tinted cells holding S and G;
+// a list row writes each cell's number or name. Visited cells stay tinted, and a ring just inside
+// the cell edges marks the last one, gliding to the next while a visit runs, so it never crosses
+// a cell's text.
+const grid = {
+  attach: null,
+  measure(object, ctx) {
+    const laid = laidBoard(object, ctx);
+    const texts = [ctx.theme.text.body];
+    if (laid === null) return { w: 0, h: 0, texts };
+    return { w: laid.w, h: laid.h, texts };
+  },
+  draw(object, ctx) {
+    const laid = laidBoard(object, ctx);
+    if (laid === null) return failed(object);
+    const { box, theme } = ctx;
+    const name = object.name;
+    const scale = Math.min(box.w / laid.w, box.h / laid.h);
+    const size = theme.text.body * scale;
+    const cell = laid.cell * scale;
+    const rows = laid.cells.length;
+    const columns = laid.cells[0].length;
+    const x0 = box.x + (box.w - laid.w * scale) / 2;
+    const y0 = box.y + (box.h - laid.h * scale) / 2;
+    const left = x0 + laid.column * scale;
+    const top = y0 + laid.band * scale;
+    const [right, bottom] = [left + columns * cell, top + rows * cell];
+    const corner = (r, c) => [left + c * cell, top + r * cell];
+    const centre = (named) => {
+      const r = Number(named.slice(1)) - 1;
+      const c = COLUMN_LETTERS.indexOf(named[0]);
+      const [x, y] = corner(r, c);
+      return [x + cell / 2, y + cell / 2];
+    };
+    const records = [];
+    const parts = [];
+    laid.cells.forEach((row, r) =>
+      row.forEach((each, c) => {
+        const [x, y] = corner(r, c);
+        const id = cellName(r, c);
+        parts.push({ name: `${name}.${id}`, kind: "cell", box: { x, y, w: cell, h: cell } });
+        if (laid.span !== null) {
+          const { low, high } = laid.span;
+          const opacity = (HEAT * (each.value - low)) / (high - low);
+          const record = { kind: "fill", points: square(x, y, cell), role: "warning", opacity };
+          records.push({ id: `${name}:shade:${id}`, record });
+        }
+        const tint = { "#": ["primary", WALL], S: ["highlight", ENDS], G: ["warning", ENDS] };
+        if (Object.hasOwn(tint, each.mark)) {
+          const [role, opacity] = tint[each.mark];
+          const record = { kind: "fill", points: square(x, y, cell), role, opacity };
+          records.push({ id: `${name}:mark:${id}`, record });
+        }
+      }),
+    );
+    const { now, next, fraction } = moment(`${name}.visited`, ctx);
+    const visited = new Set(now);
+    laid.cells.forEach((row, r) =>
+      row.forEach((each, c) => {
+        if (each.mark === "#") return;
+        const id = cellName(r, c);
+        const lit = visited.has(id) ? 1 : next.includes(id) ? fraction : 0;
+        const [x, y] = corner(r, c);
+        const record = {
+          kind: "fill",
+          points: square(x, y, cell),
+          role: "accent",
+          opacity: VISITED * lit,
+        };
+        records.push({ id: `${name}:visit:${id}`, record });
+      }),
+    );
+    const frame = [
+      [left, top],
+      [right, top],
+      [right, bottom],
+      [left, bottom],
+    ];
+    records.push({ id: `${name}:frame`, record: stroke(frame, "primary", 1, true) });
+    for (let r = 1; r < rows; r += 1) {
+      const line = rule([left, top + r * cell], [right, top + r * cell], "thin", "muted");
+      records.push({ id: `${name}:row:${r}`, record: line });
+    }
+    for (let c = 1; c < columns; c += 1) {
+      const line = rule([left + c * cell, top], [left + c * cell, bottom], "thin", "muted");
+      records.push({ id: `${name}:column:${c}`, record: line });
+    }
+    const keyLeft = right + theme.spacing[2] * scale;
+    const bar = laid.bar * scale;
+    if (laid.span !== null) {
+      const slice = (bottom - top) / KEY_STEPS;
+      for (let k = 0; k < KEY_STEPS; k += 1) {
+        const y = bottom - (k + 1) * slice;
+        const points = [
+          [keyLeft, y],
+          [keyLeft + bar, y],
+          [keyLeft + bar, y + slice],
+          [keyLeft, y + slice],
+        ];
+        const opacity = (HEAT * (k + 0.5)) / KEY_STEPS;
+        const record = { kind: "fill", points, role: "warning", opacity };
+        records.push({ id: `${name}:key:${k}`, record });
+      }
+      const edge = [
+        [keyLeft, top],
+        [keyLeft + bar, top],
+        [keyLeft + bar, bottom],
+        [keyLeft, bottom],
+      ];
+      records.push({ id: `${name}:keyframe`, record: stroke(edge, "muted", 1, true) });
+    }
+    const glyphs = [];
+    const inked = [];
+    const write = (text, x, y) => {
+      const placed = { x, y, size, opacity: 1 };
+      glyphs.push(...lettering(text, `${name}:text`, glyphs.length, placed));
+      inked.push(inkBox(text, placed));
+    };
+    const middle = (text, cx, cy) =>
+      write(
+        text,
+        cx - (text.width * size) / EM / 2,
+        cy - ((text.height + text.depth) * size) / EM / 2,
+      );
+    laid.across.forEach((text, c) =>
+      middle(text, left + (c + 0.5) * cell, y0 + (laid.band * scale) / 2),
+    );
+    laid.down.forEach((text, r) =>
+      middle(text, x0 + (laid.column * scale) / 2, top + (r + 0.5) * cell),
+    );
+    let n = 0;
+    laid.cells.forEach((row, r) =>
+      row.forEach((each, c) => {
+        if (each.text === null) return;
+        const [x, y] = corner(r, c);
+        middle(laid.texts[n], x + cell / 2, y + cell / 2);
+        n += 1;
+      }),
+    );
+    if (laid.span !== null) {
+      const [high, low] = laid.ends;
+      const at = keyLeft + bar + theme.spacing[0] * scale;
+      write(high, at, top);
+      write(low, at, bottom - ((low.height + low.depth) * size) / EM);
+    }
+    const last = now.at(-1);
+    const coming = next.length > now.length ? next.at(-1) : null;
+    if (last !== undefined || coming !== null) {
+      const [from, to] = [last ?? coming, coming ?? last];
+      const [ax, ay] = centre(from);
+      const [bx, by] = centre(to);
+      const t = coming === null ? 1 : fraction;
+      const at = [mix(ax, bx, t), mix(ay, by, t)];
+      const inset = theme.spacing[0] / 2 + theme.widths.bold / 2;
+      const side = cell - 2 * inset;
+      const ring = rounded(at[0] - side / 2, at[1] - side / 2, side, side, theme.spacing[0]);
+      const opacity = last === undefined ? fraction : 1;
+      const record = { ...stroke(ring, "accent", opacity, true), width: "bold" };
+      records.push({ id: `${name}:marker`, record });
+    }
+    const positions = { marks: textMarks(name, inked) };
+    return empty({ records: [...records, ...glyphs], positions, parts });
+  },
+};
+
 // A phrase over WRAP characters breaks at the space nearest its middle, so a caption is about half
 // as wide as its text and four fit in a row across the stage.
 export function phraseLines(text) {
@@ -1320,4 +1575,5 @@ export const STRUCTURES = {
   timeline,
   neural_network,
   tree,
+  grid,
 };

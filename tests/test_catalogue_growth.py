@@ -63,6 +63,7 @@ APPROVED: frozenset[str] = frozenset(
         "venn",
         "unit_circle",
         "balance",
+        "grid",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -336,7 +337,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2\nstep 1: draw scores then visit scores, cat",
-                "visit applies to graph, pipeline, tree; scores is of kind bars",
+                "visit applies to graph, pipeline, tree, grid; scores is of kind bars",
             ),
             (
                 'scores = bars items [(cat, 1.0), (box, 1.9)] range 0..2 below w\nw = math "w = 0.71"\nstep 1: draw scores',
@@ -457,7 +458,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'xs = array items [5, 2, 8] label "input"\nstep 1: draw xs then visit xs, cat',
-                "visit applies to graph, pipeline, tree; xs is of kind array",
+                "visit applies to graph, pipeline, tree, grid; xs is of kind array",
             ),
             (
                 'xs = array items [5, 2, 8] label "input"\nstep 1: draw xs then enqueue xs, cat',
@@ -652,7 +653,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'pages = table items [("page", "frame"), (0, 2)]\nstep 1: draw pages then visit pages, page',
-                "visit applies to graph, pipeline, tree; pages is of kind table",
+                "visit applies to graph, pipeline, tree, grid; pages is of kind table",
             ),
             (
                 'pages = table items [("page", "frame"), (0, 2)]\nstep 1: write pages',
@@ -895,7 +896,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2)]\nstep 1: draw ax\nstep 2: draw data then visit data, a",
-                "visit applies to graph, pipeline, tree; data is of kind scatter",
+                "visit applies to graph, pipeline, tree, grid; data is of kind scatter",
             ),
             (
                 'ax = axes x 0..4 y 0..6\ndata = scatter on ax items [(1, 2)] label "mean {mean}"\nstep 1: draw ax\nstep 2: draw data',
@@ -1510,7 +1511,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 'P = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nstep 1: draw P then visit P, b1',
-                "visit applies to graph, pipeline, tree; P is of kind matrix_grid",
+                "visit applies to graph, pipeline, tree, grid; P is of kind matrix_grid",
             ),
             (
                 'P = matrix_grid items [[1, 1], [1, -1]] label "change matrix"\nstep 1: draw P then enqueue P, b1',
@@ -3237,7 +3238,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "signup = funnel items [(visitors, 1000), (signups, 200)]\nstep 1: draw signup then visit signup, signups",
-                "visit applies to graph, pipeline, tree; signup is of kind funnel",
+                "visit applies to graph, pipeline, tree, grid; signup is of kind funnel",
             ),
             (
                 "signup = funnel items [(visitors, 1000), (signups, 200)]\nstep 1: write signup",
@@ -3339,7 +3340,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "water = cycle nodes [evaporation, condensation, precipitation, collection]\nstep 1: draw water then visit water, evaporation",
-                "visit applies to graph, pipeline, tree; water is of kind cycle",
+                "visit applies to graph, pipeline, tree, grid; water is of kind cycle",
             ),
             (
                 "water = cycle nodes [evaporation, condensation, precipitation, collection]\nstep 1: draw water then zoom water",
@@ -3540,7 +3541,7 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]]\nstep 1: draw n then visit n, a",
-                "visit applies to graph, pipeline, tree; n is of kind neural_network",
+                "visit applies to graph, pipeline, tree, grid; n is of kind neural_network",
             ),
             (
                 "n = neural_network nodes [2, 1] x [1, 0.5] edges [[[0.8, -0.4]]]\np = point on n at 1\nstep 1: draw n; pop p",
@@ -4401,6 +4402,213 @@ GROWN: dict[str, Grown] = {
         ),
         extends=None,
         applies=("draw", "highlight"),
+    ),
+    "grid": Grown(
+        role="block",
+        examples=(
+            'maze = grid items ["S.#...", "..#.#.", "#...#.", "###..G"] label "shortest path"\nstep 1: draw maze\nstep 2: visit maze, a1 then visit maze, b1 then visit maze, b2\nstep 3: visit maze, b3 then visit maze, c3 then visit maze, d3\nstep 4: visit maze, d4 then visit maze, e4 then visit maze, f4',
+            'one = grid items [[7]] label "one cell"\nstep 1: draw one',
+            'big = grid items ["S....#....", ".##..#.##.", ".#...#..#.", ".#.###..#.", "...#....#.", "##.#.##.#.", "...#..#...", ".###..###.", ".....#....", "####.#...G"] label "a larger maze"\nstep 1: draw big\nstep 2: visit big, a1 then visit big, a2 then visit big, a3',
+            'p = grid items [[BB, Bb], [Bb, bb]] x [B, b] y [B, b] label "Bb crossed with Bb"\nstep 1: draw p\nstep 2: highlight p',
+            'dice = grid items [[2, 3, 4, 5, 6, 7], [3, 4, 5, 6, 7, 8], [4, 5, 6, 7, 8, 9], [5, 6, 7, 8, 9, 10], [6, 7, 8, 9, 10, 11], [7, 8, 9, 10, 11, 12]] x [1, 2, 3, 4, 5, 6] y [1, 2, 3, 4, 5, 6] label "sum of two dice"\nstep 1: draw dice\nstep 2: visit dice, f1 then visit dice, e2 then visit dice, d3\nstep 3: visit dice, c4 then visit dice, b5 then visit dice, a6',
+            'heat = grid items [[0.1, 0.3, 0.6], [0.2, 0.5, 0.9], [0.4, 0.7, 1]] range 0..1 label "warmth across a plate"\nstep 1: draw heat',
+            'now = grid items [".....", "..#..", "..#..", "..#..", "....."] label "generation 1"\nlater = grid items [".....", ".....", ".###.", ".....", "....."] label "generation 2" beside now\nstep 1: draw now\nstep 2: draw later',
+            'ways = grid items [[1, 1, 1, 1], [1, 2, 3, 4], [1, 3, 6, 10]] label "paths to each square"\nstep 1: draw ways\nstep 2: visit ways, b2 then visit ways, c2 then visit ways, d2\nstep 3: visit ways, b3 then visit ways, c3 then visit ways, d3',
+            'chess = grid items ["#.#.#.#.", ".#.#.#.#", "#.#.#.#.", ".#.#.#.#", "#.#.#.#.", ".#.#.#.#", "#.#.#.#.", ".#.#.#.#"] label "a chessboard"\nstep 1: draw chess',
+            'board side\nmaze = grid items ["S..#", ".#..", "...G"] label "a small maze" in stage\nrule = prose "a path steps only to a neighbouring open square" in side\nstep 1: draw maze\nstep 2: write rule\nstep 3: visit maze, a1 then visit maze, b1',
+        ),
+        broken=(
+            (
+                "g = grid items []\nstep 1: draw g",
+                "g holds no rows; a grid holds 1 to 10 rows",
+            ),
+            (
+                'g = grid items [".", ".", ".", ".", ".", ".", ".", ".", ".", ".", "."]\nstep 1: draw g',
+                "g holds 11 rows; at most 10",
+            ),
+            (
+                'g = grid items ["...........", "..........."]\nstep 1: draw g',
+                "g holds 11 columns; at most 10",
+            ),
+            (
+                "g = grid items [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]]\nstep 1: draw g",
+                "g holds 11 columns; at most 10",
+            ),
+            (
+                'g = grid items [""]\nstep 1: draw g',
+                "row 1 of g holds no cells",
+            ),
+            (
+                "g = grid items [[1], []]\nstep 1: draw g",
+                "row 2 of g holds no cells",
+            ),
+            (
+                'g = grid items ["S..#", "..G"]\nstep 1: draw g',
+                "row 2 of g holds 3 cells; each row holds as many cells as the first, 4",
+            ),
+            (
+                'g = grid items ["S..#", ".x.G"]\nstep 1: draw g',
+                "row 2 of g holds x; a map writes . for an open cell, # for a wall, S for the start, G for the goal",
+            ),
+            (
+                'g = grid items ["S..#", [1, 2, 3, 4]]\nstep 1: draw g',
+                "every row of g takes one form: all maps in quoted text or all lists",
+            ),
+            (
+                "g = grid items [1, 2]\nstep 1: draw g",
+                'each row is a map in quoted text, such as "S..#", or a list of cells, such as [1, 2]',
+            ),
+            (
+                "g = grid items [(1, 2), (3, 4)]\nstep 1: draw g",
+                'each row is a map in quoted text, such as "S..#", or a list of cells, such as [1, 2]',
+            ),
+            (
+                'g = grid items ["S..S", "...G"]\nstep 1: draw g',
+                "g holds 2 cells marked S; a map has one start at most",
+            ),
+            (
+                'g = grid items ["S..G", "...G"]\nstep 1: draw g',
+                "g holds 2 cells marked G; a map has one goal at most",
+            ),
+            (
+                "g = grid items [[12345, 1]]\nstep 1: draw g",
+                "a grid's cell holds at most 4 characters; a1 holds 12345, 5",
+            ),
+            (
+                "g = grid items [[1, apple]]\nstep 1: draw g",
+                "a grid's cell holds at most 4 characters; b1 holds apple, 5",
+            ),
+            (
+                'g = grid items [["ab", 1]]\nstep 1: draw g',
+                "a grid's cells in a list row are numbers or names, such as 3 or Bb",
+            ),
+            (
+                "g = grid items [[1, 2], [3, 4]] range 1..0\nstep 1: draw g",
+                "g's range 1..0 needs its low below its high",
+            ),
+            (
+                'g = grid items ["S..#", "...G"] range 0..1\nstep 1: draw g',
+                "g's rows are maps; range shades the cells of list rows by their numbers",
+            ),
+            (
+                "g = grid items [[1, a], [3, 4]] range 0..4\nstep 1: draw g",
+                "g's cell b1, a, is not a number; range shades cells by their numbers",
+            ),
+            (
+                "g = grid items [[1, 2], [3, 5]] range 0..4\nstep 1: draw g",
+                "g's cell b2, 5, is outside its range 0..4",
+            ),
+            (
+                "g = grid items [[1, 2], [3, 4]] range 4\nstep 1: draw g",
+                "range takes a range such as 0..1",
+            ),
+            (
+                "g = grid items [[1, 2], [3, 4]] x [a, b, c]\nstep 1: draw g",
+                "g's x gives 3 column headers; it has 2 columns",
+            ),
+            (
+                "g = grid items [[1, 2], [3, 4]] y [a]\nstep 1: draw g",
+                "g's y gives 1 row headers; it has 2 rows",
+            ),
+            (
+                "g = grid items [[1, 2], [3, 4]] x [apple, b]\nstep 1: draw g",
+                "a header is a number or a name of at most 4 characters, such as 1 or B",
+            ),
+            (
+                'g = grid items [[1, 2], [3, 4]] x ["a", "b"]\nstep 1: draw g',
+                "a header is a number or a name",
+            ),
+            (
+                "g = grid items [[1, 2], [3, 4]] x 3\nstep 1: draw g",
+                "x takes a list such as [a, b]",
+            ),
+            (
+                'g = grid label "a maze"\nstep 1: draw g',
+                "grid needs the setting items",
+            ),
+            (
+                "g = grid items 4\nstep 1: draw g",
+                "items takes a list such as [a, b]",
+            ),
+            (
+                'g = grid items ["S..#", ".#..", "...G"]\nstep 1: draw g\nstep 2: visit g, d1',
+                "d1 is a wall of g; visit marks an open cell",
+            ),
+            (
+                'g = grid items ["S..#", ".#..", "...G"]\nstep 1: draw g\nstep 2: visit g, e1',
+                "e1 is not a cell of g; its cells run from a1 to d3, a column letter then a row number",
+            ),
+            (
+                'g = grid items ["S..#", ".#..", "...G"]\nstep 1: draw g\nstep 2: visit g, a4',
+                "a4 is not a cell of g",
+            ),
+            (
+                'g = grid items ["S..#", ".#..", "...G"]\nstep 1: draw g\nstep 2: visit g, a1\nstep 3: visit g, a1',
+                "a1 is already visited in g; visit marks a cell only once",
+            ),
+            (
+                'g = grid items ["S..#", ".#..", "...G"]\nstep 1: draw g\nstep 2: visit g',
+                "visit takes two targets",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\ng = grid items ["S..#", "...G"] on ax\nstep 1: draw g',
+                "on is not a setting of grid",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\ng = grid items ["S..#", "...G"] of ax\nstep 1: draw g',
+                "of is not a setting of grid",
+            ),
+            (
+                'ax = axes x 0..3 y 0..3\ng = grid items ["S..#", "...G"] between (ax, ax)\nstep 1: draw g',
+                "between is not a setting of grid",
+            ),
+            (
+                'g = grid items ["S..#", "...G"] in nowhere\nstep 1: draw g',
+                "there is no region nowhere on this board",
+            ),
+            (
+                'g = grid items ["S..#", "...G"] align up\nstep 1: draw g',
+                "align takes one of left, right, above, below",
+            ),
+            (
+                'g = grid items ["S..#", "...G"] below m\nm = math "a + b"\nstep 1: draw g',
+                "m is not declared; declare it before this line",
+            ),
+            (
+                'g = grid items ["S..#", "...G"]\nstep 1: draw h',
+                "h is not declared; declare it before the steps",
+            ),
+            (
+                'g = grid items ["S..#", "...G"]\nstep 1: pop g',
+                "pop applies to point",
+            ),
+            (
+                'g = grid items ["S..#", "...G"]\nstep 1: draw g then enqueue g, a1',
+                "enqueue applies to queue",
+            ),
+            (
+                'g = grid items ["S..#", "...G"]\nstep 1: write g',
+                "write applies to math, label, prose; g is of kind grid",
+            ),
+            (
+                'g = grid items ["S..#", "...G"]\nstep 1: draw g then zoom g',
+                "zoom applies to graph, containers; g is of kind grid",
+            ),
+            (
+                'g = grid items ["S..#", "...G"] label "{moves}"\nstep 1: draw g',
+                "in braces write a free dial's name",
+            ),
+            (
+                'g = grid items ["S..#", "...G"] live\nstep 1: draw g',
+                "a grid is never live",
+            ),
+            (
+                'g = grid ["S..#", "...G"]\nstep 1: draw g',
+                "a grid takes no value before its settings",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight", "visit"),
     ),
 }
 

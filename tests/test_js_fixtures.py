@@ -261,6 +261,7 @@ step 3: write m then pulse m
     "free_body": 'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: draw c_force1\nstep 3: draw c_force2\nstep 4: draw c_force3 then highlight c_force3\n',
     "venn": 'board side\npets = venn nodes [cats, dogs] items [(cats, 12), ((cats, dogs), 5), (dogs, 9)] label "families with a pet" in stage\ntotal = math "17 + 14 - 5 = 26" in side\nstep 1: draw pets\nstep 2: write total',
     "balance": 'board side\nk = dial 3 range 0..3 by 1\ns = balance left [(x, 1, 4), (1, k)] right [(1, "4 + k")] label "both sides weigh the same" in stage\neq = math "x + 3 = 7" in side\ndone = math "x = 4" below eq\nstep 1: draw s\nstep 2: write eq\nstep 3: turn k to 0 then write done',
+    "grid": 'maze = grid items ["S.#...", "..#.#.", "#...#.", "###..G"] label "shortest path"\nstep 1: draw maze\nstep 2: visit maze, a1 then visit maze, b1 then visit maze, b2\nstep 3: visit maze, b3 then visit maze, c3 then visit maze, d3\nstep 4: visit maze, d4 then visit maze, e4 then visit maze, f4',
     "unit_circle": 'ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927\npyth = math "\\cos^2 \\theta + \\sin^2 \\theta = 1" beside ax\nstep 1: draw ax; arrive u\nstep 2: reach u\nstep 3: across u\nstep 4: rise u\nstep 5: write pyth\n',
 }
 
@@ -483,6 +484,13 @@ EXPECTED: dict[str, dict[str, object]] = {
         "texts": [["x", "1"], ["1"]],
         "counts": [[[1, 3], [7]], [[1, 3], [7]], [[1, 0], [4]]],
         "labels": {"s": "both sides weigh the same"},
+    },
+    "grid": {
+        "walls": ["c1", "c2", "e2", "a3", "e3", "a4", "b4", "c4"],
+        "start": "a1",
+        "goal": "f4",
+        "path": ["a1", "b1", "b2", "b3", "c3", "d3", "d4", "e4", "f4"],
+        "caption": "shortest path",
     },
     "venn": {
         "sets": ["cats", "dogs"],

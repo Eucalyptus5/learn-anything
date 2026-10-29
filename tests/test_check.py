@@ -3318,3 +3318,76 @@ def test_a_balance_name_box_keeps_one_weight_on_both_pans() -> None:
     assert drafted(balance("(1, 1)", "(0.125, 1)")) == [
         ("over_cap", "s's box 0.125 has 5 characters; a box holds at most 4")
     ]
+
+
+def _grid(items: str, rest: str = "", steps: str = "") -> str:
+    return f"g = grid items [{items}]{rest}\nstep 1: draw g{steps}"
+
+
+MAZE = '"S..#", ".#..", "...G"'
+
+
+def test_a_grid_holds_one_to_ten_rows_and_columns_of_one_form() -> None:
+    assert drafted(_grid(", ".join(['"."'] * 10))) == []
+    assert drafted(_grid(", ".join(['"."'] * 11))) == [("over_cap", "g holds 11 rows; at most 10")]
+    assert drafted(_grid('"' + "." * 10 + '"')) == []
+    assert drafted(_grid('"' + "." * 11 + '"')) == [("over_cap", "g holds 11 columns; at most 10")]
+    assert drafted(_grid("[1, 2], [3, 4]")) == []
+    mixed = "every row of g takes one form: all maps in quoted text or all lists"
+    assert drafted(_grid('"..", [1, 2]')) == [("setting_type", mixed)]
+    uneven = "row 2 of g holds 1 cells; each row holds as many cells as the first, 2"
+    assert drafted(_grid('"..", "."')) == [("setting_type", uneven)]
+    assert drafted(_grid("[1, 2], [3]")) == [("setting_type", uneven)]
+
+
+def test_a_map_row_writes_open_cells_walls_one_start_and_one_goal() -> None:
+    assert drafted(_grid(MAZE)) == []
+    assert drafted(_grid('"...", "..."')) == []
+    marks = ". for an open cell, # for a wall, S for the start, G for the goal"
+    assert drafted(_grid('"S.o"')) == [
+        ("setting_type", f"row 1 of g holds o; a map writes {marks}")
+    ]
+    two = "g holds 2 cells marked G; a map has one goal at most"
+    assert drafted(_grid('"G..", "..G"')) == [("over_cap", two)]
+
+
+def test_a_list_cell_is_a_number_or_a_name_written_in_four_characters() -> None:
+    assert drafted(_grid("[BB, Bb], [Bb, bb]")) == []
+    assert drafted(_grid("[0.25, -1.5]")) == []
+    long = "a grid's cell holds at most 4 characters; b1 holds 0.125, 5"
+    assert drafted(_grid("[1, 0.125]")) == [("over_cap", long)]
+    text = "a grid's cells in a list row are numbers or names, such as 3 or Bb"
+    assert drafted(_grid('[1, "x"]')) == [("setting_type", text)]
+
+
+def test_a_grid_range_shades_list_cells_that_lie_inside_it() -> None:
+    assert drafted(_grid("[0, 0.5], [1, 0.25]", " range 0..1")) == []
+    outside = "g's cell a2, 2, is outside its range 0..1"
+    assert drafted(_grid("[0, 0.5], [2, 0.25]", " range 0..1")) == [("outside", outside)]
+    maps = "g's rows are maps; range shades the cells of list rows by their numbers"
+    assert drafted(_grid(MAZE, " range 0..1")) == [("setting_type", maps)]
+    named = "g's cell a1, a, is not a number; range shades cells by their numbers"
+    assert drafted(_grid("[a, 1]", " range 0..1")) == [("setting_type", named)]
+
+
+def test_grid_headers_give_one_per_column_and_one_per_row() -> None:
+    assert drafted(_grid("[1, 2], [3, 4]", " x [a, b] y [1, 2]")) == []
+    columns = "g's x gives 1 column headers; it has 2 columns"
+    assert drafted(_grid("[1, 2], [3, 4]", " x [a]")) == [("setting_type", columns)]
+    rows = "g's y gives 3 row headers; it has 2 rows"
+    assert drafted(_grid("[1, 2], [3, 4]", " y [a, b, c]")) == [("setting_type", rows)]
+    header = "a header is a number or a name of at most 4 characters, such as 1 or B"
+    assert drafted(_grid("[1, 2]", " x [alpha, b]")) == [("setting_type", header)]
+
+
+def test_a_grid_visit_names_an_open_cell_once() -> None:
+    walk = "\nstep 2: visit g, a1 then visit g, b1 then visit g, c1"
+    assert drafted(_grid(MAZE, steps=walk)) == []
+    assert drafted(_grid("[1, 2], [3, 4]", steps="\nstep 2: visit g, b2")) == []
+    stray = "e1 is not a cell of g; its cells run from a1 to d3, a column letter then a row number"
+    assert drafted(_grid(MAZE, steps="\nstep 2: visit g, e1")) == [("unknown_name", stray)]
+    wall = "d1 is a wall of g; visit marks an open cell"
+    assert drafted(_grid(MAZE, steps="\nstep 2: visit g, d1")) == [("wrong_target", wall)]
+    again = drafted(_grid(MAZE, steps="\nstep 2: visit g, a1\nstep 3: visit g, a1"))
+    assert [code for code, _ in again] == ["wrong_target"]
+    assert again[0][1].startswith("a1 is already visited in g; visit marks a cell only once")

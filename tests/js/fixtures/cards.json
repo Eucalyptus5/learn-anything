@@ -57,6 +57,9 @@
   "graph": {
    "attach": null
   },
+  "grid": {
+   "attach": null
+  },
   "histogram": {
    "attach": null
   },
@@ -177,7 +180,8 @@
     "pie",
     "tree",
     "venn",
-    "balance"
+    "balance",
+    "grid"
    ],
    "extra": "none"
   },
@@ -237,7 +241,8 @@
     "pie",
     "tree",
     "venn",
-    "balance"
+    "balance",
+    "grid"
    ],
    "extra": "none"
   },
@@ -269,7 +274,8 @@
    "applies": [
     "graph",
     "pipeline",
-    "tree"
+    "tree",
+    "grid"
    ],
    "extra": "node"
   },

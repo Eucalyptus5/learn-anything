@@ -130,6 +130,10 @@ _PLANE_UNITS = 12
 _GRID_ROWS = 8
 _GRID_COLUMNS = 8
 _GRID_CHARS = 6
+_BOARD_SIDE = 10
+_BOARD_CHARS = 4
+_COLUMN_LETTERS = "abcdefghij"
+_MAP_MARKS = {".": "an open cell", "#": "a wall", "S": "the start", "G": "the goal"}
 _CELL_CHARS = 12
 _STAGES = (2, 6)
 _LOOP = (3, 6)
@@ -2181,6 +2185,136 @@ def _matrix_grid(
     return []
 
 
+def _board_cell(r: int, c: int) -> str:
+    return f"{_COLUMN_LETTERS[c]}{r + 1}"
+
+
+def _board_text(value: Value) -> str | None:
+    if isinstance(value, Number):
+        return f"{value.value + 0.0:g}"
+    return _word(value)
+
+
+def _board_marks(scene_object: SceneObject) -> dict[str, str]:
+    rows = scene_object.settings["items"].items
+    return {
+        _board_cell(r, c): mark
+        for r, row in enumerate(rows)
+        if isinstance(row, Text)
+        for c, mark in enumerate(row.text)
+    }
+
+
+def _board_cells(scene_object: SceneObject) -> list[str]:
+    rows = scene_object.settings["items"].items
+    return [
+        _board_cell(r, c)
+        for r, row in enumerate(rows)
+        for c in range(len(row.text if isinstance(row, Text) else row.items))
+    ]
+
+
+# A map row is quoted text, one character a cell, so a maze of ten columns takes a dozen characters
+# a row; a list row holds numbers and names. Cells are named a1 from the top left in messages, the
+# way visit names them.
+def _grid(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+    rows = checked["items"].items
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    if not rows:
+        return refused("too_few", f"{name} holds no rows; a grid holds 1 to {_BOARD_SIDE} rows")
+    if len(rows) > _BOARD_SIDE:
+        return refused("over_cap", f"{name} holds {len(rows)} rows; at most {_BOARD_SIDE}")
+    mapped = all(isinstance(row, Text) for row in rows)
+    listed = all(isinstance(row, Seq) and row.kind == "list" for row in rows)
+    if not mapped and not listed:
+        if all(
+            isinstance(row, Text) or (isinstance(row, Seq) and row.kind == "list") for row in rows
+        ):
+            return refused(
+                "setting_type",
+                f"every row of {name} takes one form: all maps in quoted text or all lists",
+            )
+        return refused(
+            "setting_type",
+            'each row is a map in quoted text, such as "S..#", or a list of cells, such as [1, 2]',
+        )
+    lengths = [len(row.text) if isinstance(row, Text) else len(row.items) for row in rows]
+    for r, length in enumerate(lengths, start=1):
+        if length == 0:
+            return refused("too_few", f"row {r} of {name} holds no cells")
+    if max(lengths) > _BOARD_SIDE:
+        return refused("over_cap", f"{name} holds {max(lengths)} columns; at most {_BOARD_SIDE}")
+    for r, length in enumerate(lengths[1:], start=2):
+        if length != lengths[0]:
+            message = f"row {r} of {name} holds {length} cells; each row holds as many cells as "
+            message += f"the first, {lengths[0]}"
+            return refused("setting_type", message)
+    if mapped:
+        for r, row in enumerate(rows, start=1):
+            stray = next((mark for mark in row.text if mark not in _MAP_MARKS), None)
+            if stray is not None:
+                marks = ", ".join(f"{mark} for {what}" for mark, what in _MAP_MARKS.items())
+                return refused(
+                    "setting_type", f"row {r} of {name} holds {stray}; a map writes {marks}"
+                )
+        for mark, what in (("S", "start"), ("G", "goal")):
+            count = sum(row.text.count(mark) for row in rows)
+            if count > 1:
+                message = f"{name} holds {count} cells marked {mark}; a map has one {what} at most"
+                return refused("over_cap", message)
+    else:
+        for r, row in enumerate(rows):
+            for c, value in enumerate(row.items):
+                text = _board_text(value)
+                if text is None:
+                    message = "a grid's cells in a list row are numbers or names, such as 3 or Bb"
+                    return refused("setting_type", message)
+                if len(text) > _BOARD_CHARS:
+                    message = f"a grid's cell holds at most {_BOARD_CHARS} characters; "
+                    message += f"{_board_cell(r, c)} holds {text}, {len(text)}"
+                    return refused("over_cap", message)
+    for key, what, count in (("x", "column", lengths[0]), ("y", "row", len(rows))):
+        given = checked.get(key)
+        if not isinstance(given, Seq):
+            continue
+        if len(given.items) != count:
+            message = f"{name}'s {key} gives {len(given.items)} {what} headers; "
+            message += f"it has {count} {what}s"
+            return refused("setting_type", message)
+        for value in given.items:
+            text = _board_text(value)
+            if text is None or len(text) > _BOARD_CHARS:
+                message = f"a header is a number or a name of at most {_BOARD_CHARS} characters, "
+                message += "such as 1 or B"
+                return refused("setting_type", message)
+    span = checked.get("range")
+    if not isinstance(span, Span):
+        return []
+    shown = f"range {span.low:g}..{span.high:g}"
+    if span.low >= span.high:
+        return refused("setting_type", f"{name}'s {shown} needs its low below its high")
+    if mapped:
+        message = f"{name}'s rows are maps; range shades the cells of list rows by their numbers"
+        return refused("setting_type", message)
+    for r, row in enumerate(rows):
+        for c, value in enumerate(row.items):
+            cell = _board_cell(r, c)
+            if not isinstance(value, Number):
+                message = f"{name}'s cell {cell}, {_word(value)}, is not a number; range shades "
+                message += "cells by their numbers"
+                return refused("setting_type", message)
+            if not span.low <= value.value <= span.high:
+                message = f"{name}'s cell {cell}, {value.value:g}, is outside its {shown}"
+                return refused("outside", message)
+    return []
+
+
 def _label_on(
     declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
 ) -> list[Problem]:
@@ -2242,6 +2376,8 @@ def _placement(
         return _table(declaration, checked, card.example)
     if declaration.kind == "matrix_grid":
         return _matrix_grid(declaration, checked, card.example)
+    if declaration.kind == "grid":
+        return _grid(declaration, checked, card.example)
     if declaration.kind in ("pipeline", "cycle"):
         return _stages(declaration, checked, card.example)
     if declaration.kind == "timeline":
@@ -3405,7 +3541,21 @@ def _motion(
     if verb == "zoom" and (shared := _shared(motion, known, example)):
         return shared
     owner = known.objects.get(targets[0].name)
-    if card.extra == "node" and owner is not None:
+    if card.extra == "node" and owner is not None and owner.kind == "grid":
+        cells = _board_cells(owner)
+        cell = targets[1].name
+        if cell not in cells:
+            message = f"{cell} is not a cell of {owner.name}; its cells run from {cells[0]} to "
+            message += f"{cells[-1]}, a column letter then a row number"
+            return [_problem("unknown_name", line, column, message, example)]
+        if _board_marks(owner).get(cell) == "#":
+            message = f"{cell} is a wall of {owner.name}; visit marks an open cell"
+            return [_problem("wrong_target", line, column, message, example)]
+        if (owner.name, cell) in visited:
+            message = f"{cell} is already visited in {owner.name}; visit marks a cell only once, "
+            message += "so a second visit draws nothing. Tell the return in the narration"
+            return [_problem("wrong_target", line, column, message, example)]
+    elif card.extra == "node" and owner is not None:
         listed = _node_names(owner.settings)
         if targets[1].name not in listed:
             message = f"{targets[1].name} is not a node of {owner.name}; its nodes are "
