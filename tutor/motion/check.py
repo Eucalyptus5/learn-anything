@@ -144,6 +144,7 @@ _NODE_VALUE = 100
 _TREE_NODES = (2, 15)
 _TREE_LEVELS = 5
 _TREE_LEAVES = 8
+_AXIS_NAME_CHARS = 20
 _LEVELS = (1, 6)
 _STACK = 6
 _GROUPS = 4
@@ -1826,6 +1827,33 @@ def _box(
     return refused("wrong_kind", message)
 
 
+def _axes(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    names = checked.get("names")
+    if names is None:
+        return []
+    name, place = declaration.name, (declaration.line, declaration.column)
+    items = names.items
+    if len(items) != 2 or not all(isinstance(item, Text) for item in items):
+        message = (
+            f"{name}'s names are two quoted words, the x axis's then the y axis's, "
+            'such as ("time", "distance")'
+        )
+        return [_problem("setting_type", *place, message, example)]
+    for axis, item in zip("xy", items, strict=True):
+        if not item.text.strip():
+            message = f"{name}'s {axis} axis name says nothing; name what {axis} measures"
+            return [_problem("setting_type", *place, message, example)]
+        if len(item.text) > _AXIS_NAME_CHARS:
+            message = (
+                f"{name}'s {axis} axis name has {len(item.text)} characters; "
+                f"at most {_AXIS_NAME_CHARS}"
+            )
+            return [_problem("over_cap", *place, message, example)]
+    return []
+
+
 def _spans(
     declaration: Declaration, checked: dict[str, CheckedValue], example: str
 ) -> list[Problem]:
@@ -1974,6 +2002,8 @@ def _placement(
         return _tree(declaration, checked, card.example)
     if declaration.kind in ("number_line", "plane"):
         return _spans(declaration, checked, card.example)
+    if declaration.kind == "axes":
+        return _axes(declaration, checked, card.example)
     return []
 
 

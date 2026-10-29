@@ -89,6 +89,7 @@ SETTING_KEYS = frozenset(
         "reads",
         "code",
         "icon",
+        "names",
     }
 )
 FLAGS = frozenset({"live"})

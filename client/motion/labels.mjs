@@ -170,6 +170,10 @@ export function chain(objects, name) {
   return through;
 }
 
+function legended(object, byName) {
+  return Object.hasOwn(byName.get(object.settings.on.name).settings, "names");
+}
+
 function seen(name, values) {
   return (values[`${name}.opacity`] ?? 1) > 0 && (values[`${name}.drawn`] ?? 1) > 0;
 }
@@ -190,6 +194,8 @@ export function labelInputs({ scene, live, values, computed, layout, positions, 
     const value = marked ? object.settings.value : caption(object, values);
     const owner = marked ? named(object, "on") : object.name;
     if (value === undefined || !laid.has(owner) || !seen(object.name, values)) continue;
+    // A plot's label on named axes is a row of their legend, which the plot draws itself.
+    if (!marked && object.kind === "plot" && legended(object, byName)) continue;
     const { kind } = byName.get(owner);
     const shaft = AT_TIP.has(kind) ? positions.segments[owner] : undefined;
     const tip = shaft === undefined ? null : shaft.at(-1);

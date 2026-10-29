@@ -2271,6 +2271,25 @@ def test_plane_stays_within_the_work_caps() -> None:
     ]
 
 
+def test_axes_names_are_two_short_quoted_words() -> None:
+    def text(names: str) -> str:
+        return f"ax = axes x -3..3 y -1..9 names {names}\nstep 1: draw ax"
+
+    assert drafted(text('("x", "y")')) == []
+    assert drafted(text('("time in s", "distance in m")')) == []
+    shape = 'ax\'s names are two quoted words, the x axis\'s then the y axis\'s, such as ("time", "distance")'
+    assert drafted(text('("x", "y", "z")')) == [("setting_type", shape)]
+    assert drafted(text('("x", 2)')) == [("setting_type", shape)]
+    assert drafted(text('(x, "y")')) == [("setting_type", shape)]
+    assert drafted(text('("x", " ")')) == [
+        ("setting_type", "ax's y axis name says nothing; name what y measures")
+    ]
+    assert drafted(text(f'("{"t" * 21}", "y")')) == [
+        ("over_cap", "ax's x axis name has 21 characters; at most 20")
+    ]
+    assert drafted(text('["x", "y"]'))[0][0] == "setting_type"
+
+
 def test_a_wrong_target_keeps_its_kind_when_the_applies_list_is_cut() -> None:
     [(code, message)] = drafted(
         'a_note_near_the_top = prose "near"\nstep 1: draw a_note_near_the_top'

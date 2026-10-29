@@ -19,6 +19,12 @@ const STROKED = 0.5;
 const ROUND = 32;
 const FIELD_REACH = 0.9;
 const FIELD_SLACK = 1e-9;
+const GRAPH_ASPECT = 16 / 9;
+const CURVE_ROLES = ["accent", "highlight", "warning", "primary"];
+// The math axis of the vendored font, where a minus sign sits, as a share of the text size: a
+// legend's stroke drawn there runs through the middle of its label's lower-case letters.
+const MATH_AXIS = 0.25;
+const EXPONENT = /(\S)\^(\{([^{}]+)\}|-?\d+(?:\.\d+)?|[A-Za-z])/g;
 
 function empty(extra = {}) {
   return { records: [], positions: {}, labels: [], dials: {}, ...extra };
@@ -100,15 +106,294 @@ function traced(name, frame, ctx) {
   return strokes;
 }
 
+function lettered(result, prefix, from, at, size, color) {
+  return glyphRecords(result, { ...at, size, role: color, opacity: 1, reveal: 1 }).map(
+    ({ record }, n) => ({ id: `${prefix}:${from + n}`, record }),
+  );
+}
+
+function plain(text) {
+  return { kind: "text", style: "text", text };
+}
+
+// A caret in a curve's label raises what follows, a braced group, a run of digits or one letter,
+// as an exponent on the one character before it, so "y = x^2" reads as it is written by hand.
+export function raised(text) {
+  const items = [];
+  let from = 0;
+  for (const match of text.matchAll(EXPONENT)) {
+    if (match.index > from) items.push(plain(text.slice(from, match.index)));
+    items.push({ kind: "scripts", base: plain(match[1]), sup: plain(match[3] ?? match[2]) });
+    from = match.index + match[0].length;
+  }
+  if (items.length === 0) return { label: text };
+  if (from < text.length) items.push(plain(text.slice(from)));
+  return { kind: "row", items };
+}
+
+// The labelled plots on named axes, in declaration order, are the rows of the axes' one legend.
+function legendRows(name, ctx, size) {
+  const rows = [];
+  for (const each of ctx.objects.values()) {
+    if (each.kind !== "plot" || each.settings.on.name !== name) continue;
+    if (!Object.hasOwn(each.settings, "label")) continue;
+    const input = raised(rendered(each.settings.label, {}, ctx.ends ?? ctx.values));
+    const result = ctx.glyphs.get(input);
+    if (Object.hasOwn(result, "error")) return null;
+    const [w, h] = [(result.width * size) / EM, ((result.height + result.depth) * size) / EM];
+    rows.push({ owner: each.name, input, result, w, h });
+  }
+  return rows;
+}
+
+// The stretches of a grid line from low to high that no text box, grown by pad, lies across.
+function cut(at, low, high, texts, across, pad) {
+  const [lead, size, along, length] = across === "x" ? ["x", "w", "y", "h"] : ["y", "h", "x", "w"];
+  const blocked = texts
+    .filter((box) => at > box[lead] - pad && at < box[lead] + box[size] + pad)
+    .map((box) => [box[along] - pad, box[along] + box[length] + pad])
+    .sort((a, b) => a[0] - b[0]);
+  const pieces = [];
+  let from = low;
+  for (const [start, end] of blocked) {
+    if (start > from) pieces.push([from, Math.min(start, high)]);
+    from = Math.max(from, end);
+    if (from >= high) break;
+  }
+  if (from < high) pieces.push([from, high]);
+  return pieces.filter(([a, b]) => b - a > 1);
+}
+
+// Named axes are a graph of what sits on them: they fill their box, x and y each with a unit of
+// its own, number every tick, rule a faint grid line at each, and write their names past the
+// ends of the axis lines, outside the frame, where no curve can cross them. The axis lines take
+// the first half of draw and the grid the rest, as a plane's do.
+function graphed(object, ctx) {
+  const { x, y, names } = object.settings;
+  const { box, theme } = ctx;
+  const name = object.name;
+  const [tick, inset] = theme.spacing;
+  const size = theme.text.small * ctx.zoom;
+  const scale = size / EM;
+  const [x0, y0] = [crossing(x), crossing(y)];
+  const origin = x0 === 0 && y0 === 0;
+  const measured = (text) => {
+    const result = ctx.glyphs.get({ label: text });
+    if (Object.hasOwn(result, "error")) return null;
+    return { result, w: result.width * scale, h: (result.height + result.depth) * scale };
+  };
+  const numbers = [];
+  for (const [axis, span] of [
+    ["x", x],
+    ["y", y],
+  ]) {
+    for (const value of ticks(span.low, span.high)) {
+      if (origin && value === 0) continue;
+      const text = measured(String(Number(value.toPrecision(DIGITS))));
+      if (text === null) return failed(object);
+      numbers.push({ part: `${axis}number`, axis, value, ...text });
+    }
+  }
+  if (origin) {
+    const text = measured("0");
+    if (text === null) return failed(object);
+    numbers.unshift({ part: "origin", axis: "origin", value: 0, ...text });
+  }
+  const [across, up] = names.items.map((item) => measured(item.text));
+  if (across === null || up === null) return failed(object);
+  const keySize = theme.text.body * ctx.zoom;
+  const rows = legendRows(name, ctx, keySize);
+  if (rows === null) return failed(object);
+  const swatch = 2 * inset;
+  const keyW = rows.length === 0 ? 0 : swatch + tick + Math.max(...rows.map(({ w }) => w));
+  const keyH = rows.reduce((sum, { h }) => sum + h, 0) + tick * Math.max(0, rows.length - 1);
+  const widest = (axis) =>
+    Math.max(0, ...numbers.filter((number) => number.axis !== axis).map(({ w }) => w));
+  const tallest = Math.max(0, ...numbers.map(({ h }) => h));
+  const half = Math.max(0, ...numbers.filter(({ axis }) => axis === "x").map(({ w }) => w / 2));
+  const left = x0 === x.low ? inset + widest("x") + tick : Math.max(inset, half);
+  const right = inset + half + tick + Math.max(across.w, keyW);
+  const top = inset + up.h + tick + tallest / 2;
+  const bottom = y0 === y.low ? inset + tallest + tick : Math.max(inset, tallest / 2);
+  const [roomW, roomH] = [box.w - left - right, box.h - top - bottom];
+  if (roomW <= 0 || roomH <= 0) return failed(object);
+  const [xr, yr] = [x.high - x.low, y.high - y.low];
+  const [sx, sy] = [roomW / xr, roomH / yr];
+  const frame = {
+    origin: [box.x + left - sx * x.low, box.y + top + sy * y.high],
+    scale: [sx, sy],
+  };
+  const drawn = ctx.values[`${name}.drawn`] ?? 1;
+  const share = (from, to) =>
+    drawn > 0 ? Math.min(Math.max((drawn - from) / (to - from), 0), 1) / drawn : 0;
+  const ruled = share(0, STROKED);
+  const gridded = share(STROKED, 1);
+  const line = (points, width, opacity, progress) => ({
+    ...stroke(points, width, "muted"),
+    opacity,
+    progress,
+  });
+  const [ax, ay] = stage(frame, [x0, y0]);
+  const [frameL, frameT] = stage(frame, [x.low, y.high]);
+  const [frameR, frameB] = stage(frame, [x.high, y.low]);
+  const records = [
+    { id: `${name}:xaxis`, record: line([[frameL, ay], [frameR, ay]], "thin", 1, ruled) },
+    { id: `${name}:yaxis`, record: line([[ax, frameB], [ax, frameT]], "thin", 1, ruled) },
+  ];
+  const xs = ticks(x.low, x.high).map((value) => [value, stage(frame, [value, y0])[0]]);
+  const ys = ticks(y.low, y.high).map((value) => [value, stage(frame, [x0, value])[1]]);
+  xs.forEach(([, at], n) => {
+    const points = [
+      [at, ay - tick / 2],
+      [at, ay + tick / 2],
+    ];
+    records.push({ id: `${name}:xtick:${n}`, record: line(points, "thin", 1, ruled) });
+  });
+  ys.forEach(([, at], n) => {
+    const points = [
+      [ax - tick / 2, at],
+      [ax + tick / 2, at],
+    ];
+    records.push({ id: `${name}:ytick:${n}`, record: line(points, "thin", 1, ruled) });
+  });
+  const lines = [
+    { x: frameL, y: ay - tick / 2, w: frameR - frameL, h: tick },
+    { x: ax - tick / 2, y: frameT, w: tick, h: frameB - frameT },
+  ];
+  const spots = ({ axis, value, w, h }) => {
+    if (axis === "origin") {
+      return [
+        [ax - tick - w, ay + tick],
+        [ax + tick, ay + tick],
+        [ax - tick - w, ay - tick - h],
+        [ax + tick, ay - tick - h],
+      ];
+    }
+    // A number a curve runs through tries its other side of the axis, then each side slid half
+    // its own size along the axis, so it still reads as its tick's.
+    if (axis === "x") {
+      const [at] = stage(frame, [value, y0]);
+      const middle = value === x0 ? ax + tick : at - w / 2;
+      const slide = w / 2 + tick / 2;
+      return [0, -slide, slide].flatMap((nudge) => [
+        [middle + nudge, ay + tick],
+        [middle + nudge, ay - tick - h],
+      ]);
+    }
+    const [, at] = stage(frame, [x0, value]);
+    const level = value === y0 ? ay - tick - h : at - h / 2;
+    const slide = h / 2 + tick / 2;
+    return [0, -slide, slide].flatMap((nudge) => [
+      [ax - tick - w, level + nudge],
+      [ax + tick, level + nudge],
+    ]);
+  };
+  const strokes = traced(name, frame, ctx);
+  const clear = theme.widths.regular / 2;
+  const crossed = ({ x: at, y: level, w, h }) => {
+    const grown = { x: at - clear, y: level - clear, w: w + 2 * clear, h: h + 2 * clear };
+    return strokes.some((points) =>
+      points.slice(1).some((point, n) => crosses([points[n], point], grown)),
+    );
+  };
+  // The legend stands in a column of its own right of the frame, its rows' strokes and labels
+  // each starting on one edge, level with the top of the frame, or with its foot when the x name
+  // would sit among its rows.
+  const xname = { x: frameR + half + tick, y: ay - across.h / 2, w: across.w, h: across.h };
+  const among = (top) => top < xname.y + xname.h + tick && top + keyH + tick > xname.y;
+  let rowTop = among(frameT) ? frameB - keyH : frameT;
+  const keys = {};
+  const keyBoxes = [];
+  for (const { owner, input, h } of rows) {
+    const axis = rowTop + (ctx.glyphs.get(input).height * keySize) / EM - MATH_AXIS * keySize;
+    const swatchLine = [
+      [xname.x, axis],
+      [xname.x + swatch, axis],
+    ];
+    const at = { x: xname.x + swatch + tick, y: rowTop };
+    keys[owner] = { swatch: swatchLine, at, input, size: keySize };
+    keyBoxes.push({ x: xname.x, y: rowTop, w: keyW, h });
+    rowTop += h + tick;
+  }
+  const kept = [];
+  for (const number of numbers) {
+    const free = (at) => {
+      const grown = { x: at.x - tick, y: at.y - tick, w: at.w + 2 * tick, h: at.h + 2 * tick };
+      return (
+        !lines.some((each) => overlaps(at, each)) &&
+        !keyBoxes.some((each) => overlaps(grown, each)) &&
+        !kept.some((other) => overlaps(grown, other.box)) &&
+        !crossed(at)
+      );
+    };
+    const { w, h } = number;
+    const boxes = spots(number).map(([at, level]) => ({ x: at, y: level, w, h }));
+    const found = boxes.find(free);
+    if (found !== undefined) kept.push({ ...number, box: found });
+  }
+  const written = [
+    {
+      part: "xname",
+      ...across,
+      box: xname,
+    },
+    {
+      part: "yname",
+      ...up,
+      box: {
+        x: Math.min(Math.max(ax - up.w / 2, box.x), box.x + box.w - up.w),
+        y: frameT - tallest / 2 - tick - up.h,
+        w: up.w,
+        h: up.h,
+      },
+    },
+  ];
+  const texts = [...kept, ...written].map((each) => each.box);
+  const pad = tick;
+  let grid = 0;
+  for (const [value, at] of xs) {
+    if (value === x0) continue;
+    for (const [from, to] of cut(at, frameT, frameB, texts, "x", pad)) {
+      const record = line([[at, from], [at, to]], "thin", FAINT, gridded);
+      records.push({ id: `${name}:xgrid:${grid}`, record });
+      lines.push({ x: at - theme.widths.thin / 2, y: from, w: theme.widths.thin, h: to - from });
+      grid += 1;
+    }
+  }
+  grid = 0;
+  for (const [value, at] of ys) {
+    if (value === y0) continue;
+    for (const [from, to] of cut(at, frameL, frameR, texts, "y", pad)) {
+      const record = line([[from, at], [to, at]], "thin", FAINT, gridded);
+      records.push({ id: `${name}:ygrid:${grid}`, record });
+      lines.push({ x: from, y: at - theme.widths.thin / 2, w: to - from, h: theme.widths.thin });
+      grid += 1;
+    }
+  }
+  const counts = {};
+  for (const { part, result, box: at } of kept) {
+    const made = lettered(result, `${name}:${part}`, counts[part] ?? 0, at, size, "muted");
+    records.push(...made);
+    counts[part] = (counts[part] ?? 0) + made.length;
+  }
+  for (const { part, result, box: at } of written) {
+    records.push(...lettered(result, `${name}:${part}`, 0, at, size, "primary"));
+  }
+  const marks = { [name]: { lines, numerals: texts } };
+  const legends = { [name]: keys };
+  return empty({ records, positions: { axes: { [name]: frame }, marks, legends } });
+}
+
 const axes = {
   attach: null,
   measure: (object, ctx) => ({
     w: 0,
     h: 0,
     texts: [ctx.theme.text.small],
-    aspect: framing(object.settings),
+    aspect: Object.hasOwn(object.settings, "names") ? GRAPH_ASPECT : framing(object.settings),
   }),
   draw(object, ctx) {
+    if (Object.hasOwn(object.settings, "names")) return graphed(object, ctx);
     const { x, y } = object.settings;
     const { box, theme } = ctx;
     const [tick, inset] = theme.spacing;
@@ -385,6 +670,26 @@ function resampled(points, count = CURVE_POINTS) {
   );
 }
 
+// On named axes each curve left uncoloured takes the next theme colour no other curve there was
+// given, in declaration order, so curves sharing a graph are told apart, and its label is written
+// in its colour; elsewhere a curve is primary and its label unchanged.
+function curveRole(object, objects) {
+  const on = object.settings.on.name;
+  if (!Object.hasOwn(objects.get(on).settings, "names")) return null;
+  if (Object.hasOwn(object.settings, "color")) return object.settings.color.name;
+  const plots = [...objects.values()].filter(
+    (each) => each.kind === "plot" && each.settings.on.name === on,
+  );
+  const given = new Set(
+    plots
+      .filter((each) => Object.hasOwn(each.settings, "color"))
+      .map((each) => each.settings.color.name),
+  );
+  const free = CURVE_ROLES.filter((each) => !given.has(each));
+  const plain = plots.filter((each) => !Object.hasOwn(each.settings, "color"));
+  return free.length === 0 ? "primary" : free[plain.indexOf(object) % free.length];
+}
+
 const plot = {
   attach: null,
   measure: () => ({ w: 0, h: 0, texts: [] }),
@@ -404,14 +709,27 @@ const plot = {
       else if (pieces.at(-1).length > 0) pieces.push([]);
     }
     const drawn = pieces.filter((piece) => piece.length >= 2);
-    const color = role(object, "primary");
+    const color = curveRole(object, ctx.objects) ?? role(object, "primary");
     const records = drawn.map((points, n) => ({
       id: `${object.name}:curve:${n}`,
       record: stroke(points, "regular", color),
     }));
     const curve = resampled(drawn.flat());
     const curves = curve.length >= 2 ? { [object.name]: curve } : {};
-    return empty({ records, positions: { curves } });
+    // Named axes publish the legend row of each labelled plot on them once they are drawn; the
+    // curve traced while they draw has none yet.
+    const key = ctx.positions.legends?.[on]?.[object.name];
+    if (key === undefined) return empty({ records, positions: { curves } });
+    const result = ctx.glyphs.get(key.input);
+    const scale = key.size / EM;
+    const [w, h] = [result.width * scale, (result.height + result.depth) * scale];
+    const swatch = stroke(key.swatch, "regular", color);
+    records.push({ id: `${object.name}:legend:swatch`, record: swatch });
+    records.push(...lettering(result, `${object.name}:legend`, key.at, key.size, color));
+    const [[left]] = key.swatch;
+    const row = { x: left, y: key.at.y, w: key.at.x + w - left, h };
+    const marks = { [object.name]: { lines: [], numerals: [row] } };
+    return empty({ records, positions: { curves, marks } });
   },
 };
 

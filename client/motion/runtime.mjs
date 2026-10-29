@@ -316,9 +316,9 @@ export function createRuntime({
     const placed = attached(layout, drawn.boxes);
     const endpoint = at ?? { computed: readings(objects, drawn.dials), values };
     const solved = lettered(placed, drawn.positions, endpoint.computed);
-    // An axes' marks and a field's place are for the label solver alone; the report carries where
-    // things are.
-    const { marks, places, ...positions } = drawn.positions;
+    // An axes' marks and a field's place are for the label solver alone, and named axes' legend
+    // rows for their plots; the report carries where things are.
+    const { marks, places, legends, ...positions } = drawn.positions;
     const named = drawLabels({
       objects,
       labels: solved,

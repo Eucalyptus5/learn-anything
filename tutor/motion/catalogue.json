@@ -31,6 +31,10 @@
           "type": "text"
         },
         {
+          "key": "names",
+          "type": "tuple"
+        },
+        {
           "key": "in",
           "type": "region"
         },
@@ -76,7 +80,7 @@
       "attach": null,
       "major": false,
       "live_drawable": false,
-      "card": "axes: a pair of 2D axes with ticks, the space that plots, points and tangents sit on. x and y units are drawn the same length, so the x and y ranges set the frame's shape, up to 2:1 wide or tall; past 2:1 the longer range's units are drawn shorter to hold the frame at 2:1.\n\nSettings:\n- x (span, required): the x range shown, such as -3..3.\n- y (span, required): the y range shown, such as 0..9.\n- label (text): a caption for the axes.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a plot names the axes it sits on with on.\nMotions: draw strokes it in, highlight brightens it.",
+      "card": "axes: a pair of 2D axes with ticks, the space that plots, points and tangents sit on. On unnamed axes x and y units are drawn the same length, so the x and y ranges set the frame's shape, up to 2:1 wide or tall; past 2:1 the longer range's units are drawn shorter to hold the frame at 2:1.\n\nSettings:\n- x (span, required): the x range shown, such as -3..3.\n- y (span, required): the y range shown, such as 0..9.\n- label (text): a caption for the axes.\n- names (tuple): the names of the x and y axes, two quoted words such as (\"time\", \"distance\"). Named axes are a graph: they fill their region whatever their ranges, number every tick, rule a light grid behind what sits on them and write each name past the end of its axis line. Name the axes of a function's graph; leave them unnamed where lengths and angles must be drawn true, as for vectors.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nAttaches to nothing; a plot names the axes it sits on with on.\nMotions: draw strokes it in, highlight brightens it.",
       "example": "ax = axes x -6..6 y -1.5..1.5",
       "approved": true
     },
@@ -143,8 +147,8 @@
       "attach": null,
       "major": true,
       "live_drawable": false,
-      "card": "plot: the curve y = f(x) drawn on a pair of axes.\n\nValue (expr, required): the function of x in double quotes, such as \"x^2\" or \"sin(x)\". It may read dials by name, as in \"a * x^2\", and redraws when they turn.\n\nSettings:\n- on (ref to axes, required): the axes it is drawn on.\n- x (span): the part of the x range to draw; the whole axes range when left out.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning.\n- label (text): a name written beside the curve.\n\nPoints, tangents and labels attach to a plot.\nMotions: draw strokes it in, highlight brightens it, ghost leaves a faded copy.",
-      "example": "f = plot \"sin(x)\" on ax color primary",
+      "card": "plot: the curve y = f(x) drawn on a pair of axes. On axes given names it is drawn as a graph: the axes fill their region, number every tick, rule a light grid and write their names, and each curve left uncoloured takes the next theme colour no other curve there was given. Each labelled curve there is one row of the graph's legend, a column right of the frame: a short stroke in the curve's colour, then its label in that colour, every row's stroke and label starting on one edge, so several curves sharing the axes are told apart.\n\nValue (expr, required): the function of x in double quotes, such as \"x^2\" or \"sin(x)\". It may read dials by name, as in \"a * x^2\", and redraws when they turn.\n\nSettings:\n- on (ref to axes, required): the axes it is drawn on; name them, as in names (\"x\", \"y\"), for a graph.\n- x (span): the part of the x range to draw; the whole axes range when left out.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning; on named axes left out, the next of accent, highlight, warning and primary the other curves there do not use, and elsewhere primary.\n- label (text): a name for the curve, written beside it, or on named axes as its legend row. On named axes a ^ raises what follows it as an exponent: a number, one letter or a braced group, as in \"y = x^2\" or \"e^{-x}\".\n\nPoints, tangents and labels attach to a plot. A point at a number marks a spot on the curve; a point at a dial is a dot that runs along the curve as the dial turns.\nMotions: draw strokes it in, its legend row with it, highlight brightens it, ghost leaves a faded copy.",
+      "example": "f = plot \"sin(x)\" on ax label \"sin(x)\"",
       "approved": true
     },
     "dial": {
