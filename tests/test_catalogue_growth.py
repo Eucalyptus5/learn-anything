@@ -66,6 +66,7 @@ APPROVED: frozenset[str] = frozenset(
         "grid",
         "layers",
         "part_bar",
+        "shape",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -4872,6 +4873,158 @@ GROWN: dict[str, Grown] = {
             (
                 'tape = part_bar items [(rent, 12), (rest, 8)] label "total {total}"\nstep 1: draw tape',
                 "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
+    "shape": Grown(
+        role="block",
+        examples=(
+            'board side\nk = dial 1 range 0..5\nabc = shape [(0, 0), (6, 0), (k, 3)] nodes [A, B, C] items [lengths, angles, height] label "C slides parallel to AB" in stage\ntotal = math "A + B + C = 180" in side\nstep 1: draw abc\nstep 2: turn k to 3\nstep 3: write total',
+            "t = shape [3, 4, 5]\nstep 1: draw t",
+            'oct = shape [(2, 0), (4, 0), (6, 2), (6, 4), (4, 6), (2, 6), (0, 4), (0, 2)] nodes [P1, P2, P3, P4, P5, P6, P7, P8] items [lengths, angles, ticks, shade] label "a square with its corners cut off"\nstep 1: draw oct',
+            'roof = shape [6, 5, 5] nodes [A, B, C] items [lengths, angles, height, ticks, shade] label "an isosceles roof truss"\nstep 1: draw roof then highlight roof',
+            'plan = shape [(0, 0), (6, 0), (6, 3), (3, 3), (3, 5), (0, 5)] items [lengths, shade] label "an L-shaped floor plan in metres"\narea = math "6 \\times 3 + 3 \\times 2 = 24" below plan\nstep 1: draw plan\nstep 2: write area',
+            'run = dial 4 range 3..5\nrise = dial 3 range 2..4\nramp = shape [(0, 0), (4, 0), (run, rise)] nodes [A, B, C] items [lengths, angles] label "a ramp"\nstep 1: draw ramp\nstep 2: turn rise to 2\nstep 3: turn run to 5',
+            "board side\nsmall = shape [3, 4, 5] nodes [A, B, C] items [lengths, angles] in stage\nbig = shape [6, 8, 10] nodes [D, E, F] items [lengths, angles] in side\nstep 1: draw small\nstep 2: draw big",
+        ),
+        broken=(
+            (
+                'abc = shape "triangle"\nstep 1: draw abc',
+                "value takes a list such as [a, b]",
+            ),
+            (
+                "abc = shape\nstep 1: draw abc",
+                "shape needs",
+            ),
+            (
+                "abc = shape [(0, 0), (4, 0)]\nstep 1: draw abc",
+                "abc has 2 corners; a shape has 3 to 8",
+            ),
+            (
+                "abc = shape [(0, 0), (1, 0), (2, 1), (2, 2), (1, 3), (0, 3), (-1, 2), (-1, 1), (-0.5, 0.5)]\nstep 1: draw abc",
+                "abc has 9 corners; a shape has 3 to 8",
+            ),
+            (
+                "abc = shape [(0, 0), (4, 0), 4]\nstep 1: draw abc",
+                "abc takes its corners as pairs",
+            ),
+            (
+                "abc = shape [(0, 0), (4, 0), (4, 3, 1)]\nstep 1: draw abc",
+                "abc takes its corners as pairs",
+            ),
+            (
+                'abc = shape [(0, 0), (4, 0), (4, "3")]\nstep 1: draw abc',
+                "abc takes its corners as pairs",
+            ),
+            (
+                "abc = shape [3, 4]\nstep 1: draw abc",
+                "abc gives 2 side lengths; sides make a triangle of 3",
+            ),
+            (
+                "abc = shape [3, 4, 5, 6]\nstep 1: draw abc",
+                "abc gives 4 side lengths; sides make a triangle of 3",
+            ),
+            (
+                "abc = shape [3, 0, 5]\nstep 1: draw abc",
+                "abc's side 0 is no length; each is above 0",
+            ),
+            (
+                "abc = shape [1, 2, 5]\nstep 1: draw abc",
+                "abc's sides 1, 2 and 5 close no triangle",
+            ),
+            (
+                "abc = shape [(0, 0), (4, 0), (0, 0)]\nstep 1: draw abc",
+                "abc's corners 1 and 3 are both at (0, 0)",
+            ),
+            (
+                "abc = shape [(0, 0), (4, 0), (0, 3), (4, 3)]\nstep 1: draw abc",
+                "abc's sides 2 and 4 cross; list the corners in order round the shape",
+            ),
+            (
+                "abc = shape [(0, 0), (2, 0), (4, 0), (2, 3)]\nstep 1: draw abc",
+                "abc's corner 2 is a straight 180 degrees; leave it out",
+            ),
+            (
+                "abc = shape [(0, 0), (10, 0), (10, 1)]\nstep 1: draw abc",
+                "abc's corner 1 is 5.7 degrees; each corner is at least 15 and at most 345",
+            ),
+            (
+                "abc = shape [(0, 0), (5, 0), (5, 5), (4.6, 5)]\nstep 1: draw abc",
+                "abc's side 3 is 0.4 long, under a tenth of its longest side, 6.79",
+            ),
+            (
+                "abc = shape [(0, 0), (4, 0), (k, 3)]\nk = dial 1 range 0..4\nstep 1: draw abc",
+                "k is not declared; declare it before this line",
+            ),
+            (
+                "ax = axes x 0..4 y 0..4\nabc = shape [(0, 0), (4, 0), (ax, 3)]\nstep 1: draw abc",
+                "a corner of abc takes numbers or number dials; ax is of kind axes",
+            ),
+            (
+                "k = dial [a, b]\nabc = shape [(0, 0), (4, 0), (k, 3)]\nstep 1: draw abc",
+                "a corner of abc takes numbers or number dials; k is no number dial",
+            ),
+            (
+                "k = dial 1 range 0..2\nabc = shape [(k, 0), (4, 0), (k, 3)]\nstep 1: draw abc",
+                "dials move corners 1 and 3 of abc; a dial may move one corner",
+            ),
+            (
+                "k = dial 4 range 3..5\nabc = shape [(0, 0), (4, 0), (k, 3), (0, 3)]\nstep 1: draw abc",
+                "a dial moves a corner of abc, which has 4 corners; only a triangle's corner may move",
+            ),
+            (
+                "k = dial 1 range 0.2..4\nabc = shape [(0, 0), (4, 0), (2, k)]\nstep 1: draw abc",
+                "abc's corner 1 is 5.7 degrees when k is 0.2",
+            ),
+            (
+                "k = dial 2 range 0..2\nabc = shape [(0, 0), (4, 0), (2, k)]\nstep 1: draw abc",
+                "abc's corner 1 is 0.0 degrees when k is 0",
+            ),
+            (
+                "abc = shape [(0, 0), (4, 0), (4, 3)] nodes [A, B]\nstep 1: draw abc",
+                "abc names 2 corners and has 3; nodes names each corner once",
+            ),
+            (
+                "abc = shape [(0, 0), (4, 0), (4, 3)] nodes [A, B, A]\nstep 1: draw abc",
+                "abc names two corners A; name each once",
+            ),
+            (
+                'abc = shape [(0, 0), (4, 0), (4, 3)] nodes ["A", B, C]\nstep 1: draw abc',
+                "nodes holds names, such as [A, B, C]",
+            ),
+            (
+                "abc = shape [(0, 0), (4, 0), (4, 3)] nodes [A, B, Apex]\nstep 1: draw abc",
+                "a corner's name holds at most 3 characters; 'Apex' holds 4",
+            ),
+            (
+                "abc = shape [(0, 0), (4, 0), (4, 3)] items [lengths, area]\nstep 1: draw abc",
+                "there is no mark area; the marks are lengths, angles, height, ticks and shade",
+            ),
+            (
+                "abc = shape [(0, 0), (4, 0), (4, 3)] items [angles, angles]\nstep 1: draw abc",
+                "abc marks angles twice; mark each once",
+            ),
+            (
+                "abc = shape [(0, 0), (4, 0), (4, 3), (0, 3)] items [height]\nstep 1: draw abc",
+                "height marks a triangle's height; abc has 4 corners",
+            ),
+            (
+                'abc = shape [(0, 0), (4, 0), (4, 3)] items ["lengths"]\nstep 1: draw abc',
+                "items holds marks, any of lengths, angles",
+            ),
+            (
+                "ax = axes x 0..4 y 0..4\nabc = shape [(0, 0), (4, 0), (4, 3)] on ax\nstep 1: draw abc",
+                "on is not a setting of shape",
+            ),
+            (
+                "abc = shape [(0, 0), (4, 0), (4, 3)]\nstep 1: draw abc\nstep 2: pop abc",
+                "pop applies to point",
+            ),
+            (
+                "step 1: draw abc\nabc = shape [(0, 0), (4, 0), (4, 3)]",
+                "declarations and uses come before the first step",
             ),
         ),
         extends=None,

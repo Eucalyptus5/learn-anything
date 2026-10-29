@@ -863,7 +863,7 @@ function held(value) {
 }
 
 // The share of the draw's time at which the drawn dial, rising on the enter ease, reads drawn.
-function elapsed(theme, drawn) {
+export function elapsed(theme, drawn) {
   const [x1, y1, x2, y2] = theme.easings.enter;
   const bezier = (a, b, s) => 3 * (1 - s) ** 2 * s * a + 3 * (1 - s) * s * s * b + s ** 3;
   let [low, high] = [0, 1];

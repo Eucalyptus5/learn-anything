@@ -265,6 +265,7 @@ step 3: write m then pulse m
     "part_bar": 'board side\ntrip = part_bar items [(walk, 12), (bus, 10), (cycle, 8, "?")] of "30 pupils" in stage\nrest = math "30 - 12 - 10 = 8" in side\nstep 1: draw trip\nstep 2: write rest',
     "unit_circle": 'ax = axes x -1.5..1.5 y -1.5..1.5\nuse pattern unit_circle as u with space ax, cosine 0.6, sine 0.8, angle 0..0.927\npyth = math "\\cos^2 \\theta + \\sin^2 \\theta = 1" beside ax\nstep 1: draw ax; arrive u\nstep 2: reach u\nstep 3: across u\nstep 4: rise u\nstep 5: write pyth\n',
     "layers": 'earth = layers rings items [(crust, 35, "thin solid rock"), (mantle, 2885, "hot slowly flowing rock"), (outer_core, 2270, "liquid iron and nickel"), (inner_core, 1216, "solid iron")] label "inside the Earth"\nstep 1: draw earth\nstep 2: visit earth, outer_core',
+    "shape": 'board side\nk = dial 1 range 0..5\nabc = shape [(0, 0), (6, 0), (k, 3)] nodes [A, B, C] items [lengths, angles, height] label "C slides parallel to AB" in stage\ntotal = math "A + B + C = 180" in side\nstep 1: draw abc\nstep 2: turn k to 3\nstep 3: write total',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -534,6 +535,17 @@ EXPECTED: dict[str, dict[str, object]] = {
             "solid iron",
         ],
         "visited": "outer_core",
+    },
+    "shape": {
+        "corners": [
+            [[0, 0], [6, 0], [1, 3]],
+            [[0, 0], [6, 0], [3, 3]],
+            [[0, 0], [6, 0], [3, 3]],
+        ],
+        "degrees": [[72, 31, 77], [45, 45, 90], [45, 45, 90]],
+        "lengths": [["6", "5.83", "3.16"], ["6", "4.24", "4.24"], ["6", "4.24", "4.24"]],
+        "height": "h = 3",
+        "labels": {"abc": "C slides parallel to AB"},
     },
 }
 

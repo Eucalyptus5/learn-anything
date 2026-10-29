@@ -120,6 +120,9 @@
   "scatter": {
    "attach": "on"
   },
+  "shape": {
+   "attach": null
+  },
   "table": {
    "attach": null
   },
@@ -189,7 +192,8 @@
     "balance",
     "grid",
     "layers",
-    "part_bar"
+    "part_bar",
+    "shape"
    ],
    "extra": "none"
   },
@@ -252,7 +256,8 @@
     "balance",
     "grid",
     "layers",
-    "part_bar"
+    "part_bar",
+    "shape"
    ],
    "extra": "none"
   },

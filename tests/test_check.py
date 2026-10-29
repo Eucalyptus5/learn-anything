@@ -3476,3 +3476,107 @@ def test_a_part_bar_keeps_room_in_each_part_for_its_text() -> None:
     assert [code for code, _ in drafted(tape("(a, 0.12345)"))] == ["over_cap"]
     assert drafted(tape("(a, 1)", ' of "0123456789abcdef"')) == []
     assert [code for code, _ in drafted(tape("(a, 1)", ' of "0123456789abcdefg"'))] == ["over_cap"]
+
+
+def shaped(value: str, rest: str = "", before: str = "") -> str:
+    return f"{before}abc = shape {value}{rest}\nstep 1: draw abc"
+
+
+def test_a_shape_takes_corners_or_three_sides_and_keeps_every_corner_legible() -> None:
+    for value in (
+        "[(0, 0), (4, 0), (4, 3)]",
+        "[3, 4, 5]",
+        "[(0, 0), (6, 0), (6, 3), (3, 3), (3, 5), (0, 5)]",
+        "[(0, 0), (4, 3), (4, 0)]",
+    ):
+        assert drafted(shaped(value)) == []
+    assert drafted(shaped("[1, 2, 3]")) == [
+        (
+            "shape_sides",
+            "abc's sides 1, 2 and 3 close no triangle: 3 is not shorter than the other two together",
+        )
+    ]
+    assert drafted(shaped("[(0, 0), (4, 0), (0, 3), (4, 3)]")) == [
+        ("shape_corner", "abc's sides 2 and 4 cross; list the corners in order round the shape")
+    ]
+    assert drafted(shaped("[(0, 0), (4, 0), (4, 0.9)]")) == [
+        (
+            "shape_corner",
+            "abc's corner 1 is 12.7 degrees; each corner is at least 15 and at most 345",
+        )
+    ]
+    spike = "[(0, 0), (4, 0), (4, 4), (2.3, 4), (2, 0.3), (1.7, 4), (0, 4)]"
+    assert drafted(shaped(spike)) == [
+        (
+            "shape_corner",
+            "abc's corner 5 is 350.7 degrees; each corner is at least 15 and at most 345",
+        )
+    ]
+    assert drafted(shaped("[(0, 0), (2, 0), (4, 0), (2, 3)]")) == [
+        ("shape_corner", "abc's corner 2 is a straight 180 degrees; leave it out")
+    ]
+    assert drafted(shaped("[(0, 0), (5, 0), (5, 5), (4.6, 5)]")) == [
+        (
+            "shape_corner",
+            "abc's side 3 is 0.4 long, under a tenth of its longest side, 6.79",
+        )
+    ]
+    nine = ", ".join(f"({x}, {y})" for x, y in [(0, 0), (2, 0), (3, 1), (3, 2), (2, 3)])
+    nine += ", (1, 3), (0, 2), (-0.5, 1.5), (-0.5, 0.5)"
+    assert drafted(shaped(f"[{nine}]")) == [("over_cap", "abc has 9 corners; a shape has 3 to 8")]
+
+
+def test_a_dial_moves_one_corner_of_a_triangle_judged_at_its_ends() -> None:
+    moving = "k = dial 1 range 0..5\n"
+    assert drafted(shaped("[(0, 0), (6, 0), (k, 3)]", before=moving)) == []
+    assert drafted(shaped("[(0, 0), (6, 0), (3, k)]", before=moving)) == [
+        (
+            "shape_corner",
+            "abc's corner 1 is 0.0 degrees when k is 0; each corner is at least 15 and at most 345",
+        )
+    ]
+    two = "run = dial 4 range 3..5\nrise = dial 3 range 2..4\n"
+    assert drafted(shaped("[(0, 0), (4, 0), (run, rise)]", before=two)) == []
+    low = "run = dial 4 range 3..5\nrise = dial 3 range 0.5..4\n"
+    message = "abc's corner 1 is 9.5 degrees when rise is 0.5 and run is 3; each corner is at "
+    message += "least 15 and at most 345"
+    assert drafted(shaped("[(0, 0), (4, 0), (run, rise)]", before=low)) == [
+        ("shape_corner", message)
+    ]
+    assert drafted(shaped("[(k, 0), (6, 0), (k, 3)]", before=moving)) == [
+        ("shape_dial", "dials move corners 1 and 3 of abc; a dial may move one corner")
+    ]
+    square = "[(0, 0), (4, 0), (k, 3), (0, 3)]"
+    message = "a dial moves a corner of abc, which has 4 corners; only a triangle's corner may move"
+    assert drafted(shaped(square, before=moving)) == [("shape_dial", message)]
+    listed = "k = dial [a, b]\n"
+    message = "a corner of abc takes numbers or number dials; k is no number dial"
+    assert drafted(shaped("[(0, 0), (6, 0), (k, 3)]", before=listed)) == [("wrong_kind", message)]
+
+
+def test_a_shape_names_each_corner_once_and_lists_known_marks() -> None:
+    triangle = "[(0, 0), (4, 0), (4, 3)]"
+    assert drafted(shaped(triangle, " nodes [A, B, C] items [lengths, angles, height]")) == []
+    assert drafted(shaped(triangle, " nodes [A, B]")) == [
+        ("shape_names", "abc names 2 corners and has 3; nodes names each corner once")
+    ]
+    assert drafted(shaped(triangle, " nodes [A, B, B]")) == [
+        ("shape_names", "abc names two corners B; name each once")
+    ]
+    assert drafted(shaped(triangle, " items [ticks, area]")) == [
+        (
+            "shape_marks",
+            "there is no mark area; the marks are lengths, angles, height, ticks and shade",
+        )
+    ]
+    assert drafted(shaped(triangle, " items [shade, shade]")) == [
+        ("shape_marks", "abc marks shade twice; mark each once")
+    ]
+    assert drafted(shaped("[(0, 0), (4, 0), (4, 3), (0, 3)]", " items [height]")) == [
+        ("shape_marks", "height marks a triangle's height; abc has 4 corners")
+    ]
+
+
+@pytest.mark.parametrize("text", GROWN["shape"].examples)
+def test_every_grown_shape_example_passes_under_the_shipped_catalogue(text: str) -> None:
+    assert drafted(text, CATALOGUE) == []

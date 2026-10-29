@@ -2890,6 +2890,72 @@
       "card": "part_bar: a tape diagram, one long bar split into named parts whose widths follow their values, for a word problem about the parts of a whole, such as a budget split into rent, food and savings, three fifths of a bag of sweets, or one child's stickers against three times as many.\n\nSettings:\n- items (list, required): the parts from left to right, each a pair of a name and its value, such as [(rent, 900), (food, 450)]; 1 to 12 parts, each value a fixed number above 0, written inside its part. A part whose value is the unknown takes a third value, the text written over a brace above it, such as (savings, 300, \"?\"): it keeps its width, and its value is not written. To stack bars on one scale, give each bar as a pair of its name and its parts instead, such as [(Ann, [(unit, 12)]), (Sam, [(unit, 12), (unit, 12), (unit, 12)])]; 1 to 4 bars, each name once, written left of its bar.\n- of (text): the whole, written by a brace under the bar, or beside stacked bars, such as \"48 stickers\"; at most 16 characters.\n- label (text): a caption for the diagram.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nParts that share a name share a colour and one name written across them, so a fraction is equal parts under two names, as in three (eaten, 8) and two (left, 8) for three fifths of 40; at most 4 names. A value holds at most 6 characters, a brace's text 8, a part's name 16 and a bar's name 10. Each text needs room: a part with a value or brace text of n characters takes at least (n + 2)/40 of the longest bar, and a run of parts under one name that much for its name, so a part of a tenth holds 2 characters.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw sweeps the bars in from the left, writing each name and value as it passes, then strokes in the braces and writes what they hold, highlight brightens it.",
       "example": "trip = part_bar items [(walk, 12), (bus, 10), (cycle, 8, \"?\")] of \"30 pupils\"",
       "approved": true
+    },
+    "shape": {
+      "kind": "shape",
+      "family": "spaces",
+      "summary": "a polygon drawn true to its corners or sides, its lengths and angles marked from it",
+      "value": {
+        "key": "value",
+        "type": "list",
+        "required": true
+      },
+      "settings": [
+        {
+          "key": "nodes",
+          "type": "list"
+        },
+        {
+          "key": "items",
+          "type": "list"
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "shape: a polygon, most often a triangle, drawn true to its corners or its side lengths, with its sides and corners marked from its own measurements, such as a right triangle for the trig ratios, two similar triangles, a slope seen side on or an L-shaped floor plan.\n\nValue (required): its corners or its sides.\n- corners: 3 to 8 pairs in order round the shape, such as [(0, 0), (4, 0), (4, 3)], in any units, one unit across as long as one up; its sides never cross. One corner of a triangle may take number dials for its numbers, such as (k, 3), and every length and angle shown follows the dial as it turns.\n- sides: three lengths, such as [3, 4, 5], for a triangle: the first lies flat from the first corner to the second, the second runs on to the third corner and the third closes it; each is shorter than the other two together.\nEvery corner is at least 15 degrees and never a straight 180, and the shortest side is at least a tenth of the longest, at both ends of a moving corner's dials.\n\nSettings:\n- nodes (list): the corners' names in the order of the value, one each, at most 3 characters, such as [A, B, C], each written just outside its corner.\n- items (list): the marks it shows, each once, such as [lengths, angles]: lengths writes each side's length beside it, angles marks each corner with an arc and its angle in whole degrees, which add up to the shape's total, height drops a triangle's height from its third corner to its first side (its length shown with lengths), ticks marks sides of equal length with matching ticks, and shade shades its inside.\n- label (text): a caption for the shape.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nA right angle always shows its small square. Every number it writes comes from its corners, so a label never disagrees with the drawing; a value the lesson works out from them, such as an area or a ratio, goes in a math block of the scene's own.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes its sides in turn, then its marks, then writes its names and numbers; highlight brightens it; turn moves a dial one of its corners reads.",
+      "example": "abc = shape [(0, 0), (4, 0), (4, 3)] nodes [A, B, C] items [lengths, angles] label \"a 3-4-5 right triangle\"",
+      "approved": true
     }
   },
   "motions": {
@@ -2936,7 +3002,8 @@
         "balance",
         "grid",
         "layers",
-        "part_bar"
+        "part_bar",
+        "shape"
       ],
       "settings": [],
       "moves": [
@@ -2948,7 +3015,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers and part_bar.",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers, part_bar and shape.",
       "example": "step 1: draw ax; draw f",
       "approved": true
     },
@@ -3044,7 +3111,8 @@
         "balance",
         "grid",
         "layers",
-        "part_bar"
+        "part_bar",
+        "shape"
       ],
       "settings": [],
       "moves": [
@@ -3056,7 +3124,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers and part_bar.",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers, part_bar and shape.",
       "example": "step 2: highlight f",
       "approved": true
     },

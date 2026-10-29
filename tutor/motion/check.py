@@ -180,6 +180,12 @@ _TAPE_PARTS = 12
 _TAPE_NAMES = 4
 _TAPE_ROOM = 40
 _TAPE_CHARS = {"value": 6, "over": 8, "part": 16, "bar": 10, "of": 16}
+_CORNERS = (3, 8)
+_MARKS = ("lengths", "angles", "height", "ticks", "shade")
+_SHARP = 15.0
+_STRAIGHT = 5.0
+_THIN = 10
+_CORNER_CHARS = 3
 _IN_ROW = ("pipeline", "bars", "array")
 _WEIGHT_CHARS = 12
 _GROUP_NODES = (1, 6)
@@ -1183,6 +1189,196 @@ def _part_bar(
                 message += f"narrow for the name, which needs {room[1]}; shorten it"
                 return refused("part_bar_room", message)
             start = end
+    return []
+
+
+Corner = tuple[float, float]
+
+
+def _from_sides(a: float, b: float, c: float) -> list[Corner]:
+    x = (a * a + c * c - b * b) / (2 * a)
+    return [(0.0, 0.0), (a, 0.0), (x, math.sqrt(max(c * c - x * x, 0.0)))]
+
+
+def _turn(a: Corner, b: Corner, c: Corner) -> float:
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+
+def _meet(p: Corner, q: Corner, r: Corner, s: Corner) -> bool:
+    d1, d2, d3, d4 = _turn(r, s, p), _turn(r, s, q), _turn(p, q, r), _turn(p, q, s)
+    if d1 * d2 < 0 and d3 * d4 < 0:
+        return True
+
+    def on(a: Corner, b: Corner, c: Corner, d: float) -> bool:
+        inside = min(a[0], b[0]) <= c[0] <= max(a[0], b[0])
+        return d == 0 and inside and min(a[1], b[1]) <= c[1] <= max(a[1], b[1])
+
+    return on(r, s, p, d1) or on(r, s, q, d2) or on(p, q, r, d3) or on(p, q, s, d4)
+
+
+# Interior angles in degrees of a simple polygon, whichever way round its corners run.
+def _angles(corners: list[Corner]) -> list[float]:
+    n = len(corners)
+    area = sum(_turn((0.0, 0.0), corners[i], corners[(i + 1) % n]) for i in range(n))
+    angles = []
+    for i, (cx, cy) in enumerate(corners):
+        (px, py), (qx, qy) = corners[i - 1], corners[(i + 1) % n]
+        a, b = (px - cx, py - cy), (qx - cx, qy - cy)
+        cross = b[0] * a[1] - b[1] * a[0]
+        dot = a[0] * b[0] + a[1] * b[1]
+        angles.append(math.degrees(math.atan2(cross if area > 0 else -cross, dot)) % 360)
+    return angles
+
+
+def _polygon_fault(name: str, corners: list[Corner], when: str) -> str | None:
+    n = len(corners)
+    for i, j in combinations(range(n), 2):
+        if corners[i] == corners[j]:
+            x, y = corners[i]
+            return f"{name}'s corners {i + 1} and {j + 1} are both at ({x:g}, {y:g}){when}"
+    sides = [(corners[i], corners[(i + 1) % n]) for i in range(n)]
+    for i, j in combinations(range(n), 2):
+        if j - i in (1, n - 1):
+            continue
+        if _meet(*sides[i], *sides[j]):
+            return (
+                f"{name}'s sides {i + 1} and {j + 1} cross{when}; "
+                "list the corners in order round the shape"
+            )
+    for i, angle in enumerate(_angles(corners)):
+        if abs(angle - 180) < _STRAIGHT:
+            return f"{name}'s corner {i + 1} is a straight 180 degrees{when}; leave it out"
+        if min(angle, 360 - angle) < _SHARP:
+            return (
+                f"{name}'s corner {i + 1} is {angle:.1f} degrees{when}; "
+                f"each corner is at least {_SHARP:g} and at most {360 - _SHARP:g}"
+            )
+    lengths = [math.dist(*side) for side in sides]
+    short = min(range(n), key=lambda i: lengths[i])
+    if lengths[short] * _THIN < max(lengths):
+        return (
+            f"{name}'s side {short + 1} is {lengths[short]:.3g} long{when}, under a tenth of "
+            f"its longest side, {max(lengths):.3g}"
+        )
+    return None
+
+
+def _shape(
+    declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    items = checked["value"].items
+    taken = (
+        f"{name} takes its corners as pairs, such as [(0, 0), (4, 0), (4, 3)], or a triangle's "
+        "three sides, such as [3, 4, 5]"
+    )
+    fixed: list[Corner] = []
+    moving: list[tuple[str, int]] = []
+    dialed: set[int] = set()
+    if items and all(isinstance(item, Number) for item in items):
+        sides = [item.value for item in items]
+        if len(sides) != 3:
+            message = f"{name} gives {len(sides)} side lengths; sides make a triangle of 3, such "
+            message += "as [3, 4, 5], and any other shape takes its corners"
+            return refused("setting_type", message)
+        if (bad := next((side for side in sides if side <= 0), None)) is not None:
+            return refused("setting_type", f"{name}'s side {bad:g} is no length; each is above 0")
+        longest = max(sides)
+        if longest >= sum(sides) - longest:
+            a, b, c = sides
+            message = f"{name}'s sides {a:g}, {b:g} and {c:g} close no triangle: {longest:g} is "
+            message += "not shorter than the other two together"
+            return refused("shape_sides", message)
+        fixed = _from_sides(*sides)
+    else:
+        low, high = _CORNERS
+        for i, item in enumerate(items):
+            pair = item.items if isinstance(item, Seq) and item.kind == "tuple" else []
+            if len(pair) != 2:
+                return refused("setting_type", taken)
+            numbers = []
+            for k, part in enumerate(pair):
+                if isinstance(part, Number):
+                    numbers.append(part.value)
+                    continue
+                word = _word(part)
+                if word is None:
+                    return refused("setting_type", taken)
+                kind = known.kinds.get(word)
+                if kind is None:
+                    message = f"{word} is not declared; declare it before this line"
+                    return refused("unknown_name", message)
+                dial = known.dials.get(word)
+                if dial is None or not isinstance(dial.value, float) or dial.low is None:
+                    message = f"a corner of {name} takes numbers or number dials; {word} is "
+                    message += f"of kind {kind}" if kind != "dial" else "no number dial"
+                    return refused("wrong_kind", message)
+                numbers.append(dial.value)
+                moving.append((word, 2 * i + k))
+                dialed.add(i)
+            fixed.append((numbers[0], numbers[1]))
+        if not low <= len(fixed) <= high:
+            code = "too_few" if len(fixed) < low else "over_cap"
+            return refused(code, f"{name} has {len(fixed)} corners; a shape has {low} to {high}")
+        if len(dialed) > 1:
+            first, second = sorted(dialed)[:2]
+            message = f"dials move corners {first + 1} and {second + 1} of {name}; "
+            message += "a dial may move one corner"
+            return refused("shape_dial", message)
+        if dialed and len(fixed) != 3:
+            message = f"a dial moves a corner of {name}, which has {len(fixed)} corners; only a "
+            message += "triangle's corner may move"
+            return refused("shape_dial", message)
+    words = sorted({word for word, _ in moving})
+    ends = [(known.dials[word].low, known.dials[word].high) for word in words]
+    for values in [None, *product(*ends)]:
+        corners = list(fixed)
+        when = ""
+        if values is not None:
+            at = dict(zip(words, values, strict=True))
+            flat = [number for corner in corners for number in corner]
+            for word, slot in moving:
+                flat[slot] = at[word]
+            corners = list(zip(flat[::2], flat[1::2], strict=True))
+            when = " when " + " and ".join(f"{word} is {at[word]:g}" for word in words)
+        if (fault := _polygon_fault(name, corners, when)) is not None:
+            return refused("shape_corner", fault)
+    count = len(fixed)
+    nodes = checked.get("nodes")
+    if isinstance(nodes, Seq):
+        names = [_word(item) for item in nodes.items]
+        if None in names:
+            return refused("setting_type", "nodes holds names, such as [A, B, C]")
+        if len(names) != count:
+            message = f"{name} names {len(names)} corners and has {count}; nodes names each "
+            message += "corner once"
+            return refused("shape_names", message)
+        twice = next((each for n, each in enumerate(names) if each in names[:n]), None)
+        if twice is not None:
+            return refused("shape_names", f"{name} names two corners {twice}; name each once")
+        long = next((each for each in names if len(each) > _CORNER_CHARS), None)
+        if long is not None:
+            message = f"a corner's name holds at most {_CORNER_CHARS} characters; {long!r} holds "
+            return refused("over_cap", message + str(len(long)))
+    marks = checked.get("items")
+    if isinstance(marks, Seq):
+        listed = ", ".join(_MARKS[:-1]) + f" and {_MARKS[-1]}"
+        words = [_word(item) for item in marks.items]
+        if None in words:
+            return refused("setting_type", f"items holds marks, any of {listed}")
+        stray = next((word for word in words if word not in _MARKS), None)
+        if stray is not None:
+            return refused("shape_marks", f"there is no mark {stray}; the marks are {listed}")
+        twice = next((each for n, each in enumerate(words) if each in words[:n]), None)
+        if twice is not None:
+            return refused("shape_marks", f"{name} marks {twice} twice; mark each once")
+        if "height" in words and count != 3:
+            message = f"height marks a triangle's height; {name} has {count} corners"
+            return refused("shape_marks", message)
     return []
 
 
@@ -2565,6 +2761,8 @@ def _placement(
         return _layers(declaration, checked, card.example)
     if declaration.kind == "part_bar":
         return _part_bar(declaration, checked, card.example)
+    if declaration.kind == "shape":
+        return _shape(declaration, checked, known, card.example)
     if declaration.kind == "scatter":
         return _scatter(declaration, checked, known, card.example)
     if declaration.kind == "parametric_curve":

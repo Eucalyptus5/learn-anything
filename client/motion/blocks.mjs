@@ -6,11 +6,20 @@ import { STRUCTURES } from "./structures.mjs";
 import { SYSTEMS } from "./systems.mjs";
 import { TEXT } from "./text.mjs";
 import { DATA } from "./data.mjs";
+import { SHAPES } from "./shapes.mjs";
 
 const GHOST = 0.6;
 const GHOSTED = ".ghost";
 
-export const BLOCKS = { ...DESCENT, ...STRUCTURES, ...SYSTEMS, ...TEXT, ...DATA, ...PIECES };
+export const BLOCKS = {
+  ...DESCENT,
+  ...STRUCTURES,
+  ...SYSTEMS,
+  ...TEXT,
+  ...DATA,
+  ...SHAPES,
+  ...PIECES,
+};
 
 function heavier(width, theme) {
   const order = Object.keys(theme.widths).sort((a, b) => theme.widths[a] - theme.widths[b]);

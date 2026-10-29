@@ -1,0 +1,456 @@
+{
+ "expected": {
+  "corners": [
+   [
+    [
+     0,
+     0
+    ],
+    [
+     6,
+     0
+    ],
+    [
+     1,
+     3
+    ]
+   ],
+   [
+    [
+     0,
+     0
+    ],
+    [
+     6,
+     0
+    ],
+    [
+     3,
+     3
+    ]
+   ],
+   [
+    [
+     0,
+     0
+    ],
+    [
+     6,
+     0
+    ],
+    [
+     3,
+     3
+    ]
+   ]
+  ],
+  "degrees": [
+   [
+    72,
+    31,
+    77
+   ],
+   [
+    45,
+    45,
+    90
+   ],
+   [
+    45,
+    45,
+    90
+   ]
+  ],
+  "height": "h = 3",
+  "labels": {
+   "abc": "C slides parallel to AB"
+  },
+  "lengths": [
+   [
+    "6",
+    "5.83",
+    "3.16"
+   ],
+   [
+    "6",
+    "4.24",
+    "4.24"
+   ],
+   [
+    "6",
+    "4.24",
+    "4.24"
+   ]
+  ]
+ },
+ "scene": {
+  "board": "side",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 5.0,
+    "live": false,
+    "low": 0.0,
+    "name": "k",
+    "owner": null,
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "abc.drawn",
+    "owner": "abc",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "abc.opacity",
+    "owner": "abc",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "abc.highlight",
+    "owner": "abc",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "total.drawn",
+    "owner": "total",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "total.opacity",
+    "owner": "total",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "total.highlight",
+    "owner": "total",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "shape",
+    "line": 3,
+    "major": true,
+    "name": "abc",
+    "pattern": null,
+    "props": [
+     "abc.drawn",
+     "abc.opacity",
+     "abc.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "stage"
+     },
+     "items": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "lengths"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "angles"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "height"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 92,
+      "kind": "text",
+      "line": 3,
+      "text": "C slides parallel to AB"
+     },
+     "nodes": {
+      "items": [
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "A"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "B"
+       },
+       {
+        "index": null,
+        "kind": "ref",
+        "name": "C"
+       }
+      ],
+      "kind": "list"
+     },
+     "value": {
+      "items": [
+       {
+        "items": [
+         {
+          "kind": "number",
+          "value": 0.0
+         },
+         {
+          "kind": "number",
+          "value": 0.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "kind": "number",
+          "value": 6.0
+         },
+         {
+          "kind": "number",
+          "value": 0.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "k"
+         },
+         {
+          "kind": "number",
+          "value": 3.0
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     }
+    }
+   },
+   {
+    "kind": "math",
+    "line": 4,
+    "major": true,
+    "name": "total",
+    "pattern": null,
+    "props": [
+     "total.drawn",
+     "total.opacity",
+     "total.highlight"
+    ],
+    "region": "side",
+    "settings": {
+     "in": {
+      "index": null,
+      "kind": "ref",
+      "name": "side"
+     },
+     "value": {
+      "kind": "tex",
+      "tree": {
+       "items": [
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "A"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "+"
+        },
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "B"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "+"
+        },
+        {
+         "kind": "atom",
+         "role": "ident",
+         "text": "C"
+        },
+        {
+         "kind": "atom",
+         "role": "op",
+         "text": "="
+        },
+        {
+         "kind": "atom",
+         "role": "number",
+         "text": "180"
+        }
+       ],
+       "kind": "row"
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage",
+   "side"
+  ],
+  "snapshots": [
+   {
+    "abc.drawn": 0.0,
+    "abc.highlight": 0.0,
+    "abc.opacity": 1.0,
+    "k": 1.0,
+    "total.drawn": 0.0,
+    "total.highlight": 0.0,
+    "total.opacity": 1.0
+   },
+   {
+    "abc.drawn": 1.0,
+    "abc.highlight": 0.0,
+    "abc.opacity": 1.0,
+    "k": 1.0,
+    "total.drawn": 0.0,
+    "total.highlight": 0.0,
+    "total.opacity": 1.0
+   },
+   {
+    "abc.drawn": 1.0,
+    "abc.highlight": 0.0,
+    "abc.opacity": 1.0,
+    "k": 3.0,
+    "total.drawn": 0.0,
+    "total.highlight": 0.0,
+    "total.opacity": 1.0
+   },
+   {
+    "abc.drawn": 1.0,
+    "abc.highlight": 0.0,
+    "abc.opacity": 1.0,
+    "k": 3.0,
+    "total.drawn": 1.0,
+    "total.highlight": 0.0,
+    "total.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "abc.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "abc"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 1.2,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "k",
+         "to": 3.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "k"
+       ],
+       "verb": "turn"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 7,
+       "moves": [
+        {
+         "dial": "total.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "total"
+       ],
+       "verb": "write"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}
