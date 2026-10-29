@@ -4983,6 +4983,10 @@ GROWN: dict[str, Grown] = {
                 "abc's corner 1 is 0.0 degrees when k is 0",
             ),
             (
+                "k = dial 1 range -3..3\nabc = shape [(0, 0), (6, 0), (3, k)]\nstep 1: draw abc",
+                "abc's corner 3 lies on one side of the line through the other two when k is -3",
+            ),
+            (
                 "abc = shape [(0, 0), (4, 0), (4, 3)] nodes [A, B]\nstep 1: draw abc",
                 "abc names 2 corners and has 3; nodes names each corner once",
             ),

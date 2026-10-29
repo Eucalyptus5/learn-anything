@@ -112,7 +112,6 @@ function distance([x, y], [a, b]) {
   return Math.hypot(x - (a[0] + t * d[0]), y - (a[1] + t * d[1]));
 }
 
-// A segment meets a box when it crosses it or passes nearer than the gap to any of its edges.
 function nearest(box, [a, b]) {
   const steps = 64;
   let least = Infinity;

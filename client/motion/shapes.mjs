@@ -15,6 +15,7 @@ const SAME_DEGREES = 0.01;
 const ARC = 1.3;
 const ARC_SHARE = 0.3;
 const SQUARE = 0.7;
+const FOOT = 0.6;
 const TICK = 0.7;
 const TICK_GAP = 0.3;
 const TICK_GROUPS = 3;
@@ -243,7 +244,6 @@ const shape = {
     const marks = new Set(words(object.settings.items));
     const names = words(object.settings.nodes);
     const world = cornersOf(object, (dial) => ctx.env[dial]);
-    if (!world.flat().every(Number.isFinite)) return failed(object);
     const count = world.length;
     const lengths = world.map((p, i) => Math.hypot(...sub(world[(i + 1) % count], p)));
     const size = theme.text.small * ctx.zoom;
@@ -261,7 +261,6 @@ const shape = {
     const mx = 2 * gap + Math.max(...outside.map(({ w }) => w));
     const my = 2 * gap + Math.max(...outside.map(({ h }) => h));
     const reach = reachOf(object, ctx.dials);
-    if (!(reach.w > 0 && reach.h > 0)) return failed(object);
     const scale = Math.min((box.w - 2 * mx) / reach.w, (box.h - 2 * my) / reach.h);
     if (!(scale > 0)) return failed(object);
     const left = box.x + (box.w - reach.w * scale) / 2 - reach.left * scale;
@@ -284,9 +283,12 @@ const shape = {
       marked.push({ id, points: path, width, role });
       lines.push(...segments(path));
     };
+    const radii = lengths.map((length, i) => {
+      const shorter = Math.min(lengths[(i + count - 1) % count], length) * scale;
+      return Math.min(ARC * size, ARC_SHARE * shorter);
+    });
     turns.forEach(({ at, back, on, angle, way }, i) => {
-      const shorter = Math.min(lengths[(i + count - 1) % count], lengths[i]) * scale;
-      const r = Math.min(ARC * size, ARC_SHARE * shorter);
+      const r = radii[i];
       if (right[i]) {
         const q = SQUARE * r;
         const path = [add(at, times(back, q)), add(at, add(times(back, q), times(on, q)))];
@@ -299,7 +301,6 @@ const shape = {
         );
         mark(`${name}:arc:${i}`, path, "thin", "accent");
       }
-      turns[i].r = r;
     });
     if (marks.has("ticks")) {
       equalSides(lengths).forEach((members, g) => {
@@ -317,7 +318,7 @@ const shape = {
       });
     }
     let height = null;
-    if (marks.has("height") && count === 3) {
+    if (marks.has("height")) {
       const [a, b, apex] = points;
       const along = unit(sub(b, a));
       const foot = add(a, times(along, dot(sub(apex, a), along)));
@@ -332,7 +333,7 @@ const shape = {
         }
         const toward = unit(sub(t < base / 2 ? b : a, foot));
         const up = unit(sub(apex, foot));
-        const q = SQUARE * ARC * size * 0.6;
+        const q = SQUARE * ARC * size * FOOT;
         const path = [add(foot, times(toward, q)), add(foot, add(times(toward, q), times(up, q)))];
         path.push(add(foot, times(up, q)));
         mark(`${name}:foot`, path, "thin", "warning");
@@ -344,6 +345,14 @@ const shape = {
       }
     }
 
+    const angleTexts = marks.has("angles")
+      ? shownDegrees.map((each) => glyph(`${each}${DEGREE}`))
+      : [];
+    const heightTexts =
+      height !== null && marks.has("lengths") ? [glyph(`h = ${written(height.tall)}`)] : [];
+    if ([...angleTexts, ...heightTexts].some((result) => Object.hasOwn(result, "error"))) {
+      return failed(object);
+    }
     const taken = [];
     const free = (candidate, within) =>
       lines.every((line) => clearance(candidate, line) >= gap - 1e-6) &&
@@ -388,28 +397,22 @@ const shape = {
       const { w, h } = extent(result);
       write(result, `${name}:number:${i}`, middle, [out], (u) => gap + support(u, w, h), "primary");
     });
-    if (marks.has("angles")) {
-      // A height may run down the bisector, so the number may lean to either half of its angle.
-      turns.forEach(({ at, bisector, angle, way, r }, i) => {
-        const result = glyph(`${shownDegrees[i]}${DEGREE}`);
-        if (Object.hasOwn(result, "error")) return;
-        const { w, h } = extent(result);
-        const start = () => r + gap + Math.hypot(w, h) / 2;
-        const leans = [bisector, rotate(bisector, way * LEAN * angle)];
-        leans.push(rotate(bisector, -way * LEAN * angle));
-        write(result, `${name}:angle:${i}`, at, leans, start, "accent", true);
-      });
-    }
-    if (height !== null && marks.has("lengths")) {
-      const result = glyph(`h = ${written(height.tall)}`);
-      if (!Object.hasOwn(result, "error")) {
-        const { w, h } = extent(result);
-        const middle = times(add(height.apex, height.foot), 0.5);
-        const ways = [height.along, times(height.along, -1)];
-        const start = (u) => gap + support(u, w, h);
-        write(result, `${name}:height:label`, middle, ways, start, "warning");
-      }
-    }
+    // A height may run down the bisector, so the number may lean to either half of its angle.
+    angleTexts.forEach((result, i) => {
+      const { at, bisector, angle, way } = turns[i];
+      const { w, h } = extent(result);
+      const start = () => radii[i] + gap + Math.hypot(w, h) / 2;
+      const leans = [bisector, rotate(bisector, way * LEAN * angle)];
+      leans.push(rotate(bisector, -way * LEAN * angle));
+      write(result, `${name}:angle:${i}`, at, leans, start, "accent", true);
+    });
+    heightTexts.forEach((result) => {
+      const { w, h } = extent(result);
+      const middle = times(add(height.apex, height.foot), 0.5);
+      const ways = [height.along, times(height.along, -1)];
+      const start = (u) => gap + support(u, w, h);
+      write(result, `${name}:height:label`, middle, ways, start, "warning");
+    });
 
     const drawn = ctx.values[`${name}.drawn`] ?? 1;
     const time = drawn >= 1 ? 1 : elapsed(theme, drawn);

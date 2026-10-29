@@ -3543,6 +3543,12 @@ def test_a_dial_moves_one_corner_of_a_triangle_judged_at_its_ends() -> None:
     assert drafted(shaped("[(0, 0), (4, 0), (run, rise)]", before=low)) == [
         ("shape_corner", message)
     ]
+    across = "k = dial 1 range -3..3\n"
+    message = "abc's corner 3 lies on one side of the line through the other two when k is -3 "
+    message += "and on the other when k is 3; keep it to one side"
+    assert drafted(shaped("[(0, 0), (6, 0), (3, k)]", before=across)) == [("shape_corner", message)]
+    turned = shaped("[(0, 0), (6, 0), (3, k)]", before=across) + "\nstep 2: turn k to 0"
+    assert drafted(turned) == [("shape_corner", message)]
     assert drafted(shaped("[(k, 0), (6, 0), (k, 3)]", before=moving)) == [
         ("shape_dial", "dials move corners 1 and 3 of abc; a dial may move one corner")
     ]

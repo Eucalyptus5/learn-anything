@@ -1333,20 +1333,28 @@ def _shape(
             message = f"a dial moves a corner of {name}, which has {len(fixed)} corners; only a "
             message += "triangle's corner may move"
             return refused("shape_dial", message)
-    words = sorted({word for word, _ in moving})
-    ends = [(known.dials[word].low, known.dials[word].high) for word in words]
-    for values in [None, *product(*ends)]:
-        corners = list(fixed)
-        when = ""
-        if values is not None:
-            at = dict(zip(words, values, strict=True))
-            flat = [number for corner in corners for number in corner]
-            for word, slot in moving:
-                flat[slot] = at[word]
-            corners = list(zip(flat[::2], flat[1::2], strict=True))
-            when = " when " + " and ".join(f"{word} is {at[word]:g}" for word in words)
-        if (fault := _polygon_fault(name, corners, when)) is not None:
+    dials = sorted({word for word, _ in moving})
+    ends = [(known.dials[word].low, known.dials[word].high) for word in dials]
+    if (fault := _polygon_fault(name, fixed, "")) is not None:
+        return refused("shape_corner", fault)
+    facing: dict[bool, str] = {}
+    for values in product(*ends) if dials else []:
+        at = dict(zip(dials, values, strict=True))
+        flat = [number for corner in fixed for number in corner]
+        for word, slot in moving:
+            flat[slot] = at[word]
+        corners = list(zip(flat[::2], flat[1::2], strict=True))
+        said = " and ".join(f"{word} is {at[word]:g}" for word in dials)
+        if (fault := _polygon_fault(name, corners, f" when {said}")) is not None:
             return refused("shape_corner", fault)
+        facing.setdefault(_turn(*corners) > 0, said)
+    # The area is linear in the moving corner, so one sign at every end holds it on one side of
+    # the other two corners' line across the whole range, and the ends bound every angle.
+    if len(facing) == 2:
+        one, other = facing.values()
+        message = f"{name}'s corner {min(dialed) + 1} lies on one side of the line through the "
+        message += f"other two when {one} and on the other when {other}; keep it to one side"
+        return refused("shape_corner", message)
     count = len(fixed)
     nodes = checked.get("nodes")
     if isinstance(nodes, Seq):
