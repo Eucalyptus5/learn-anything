@@ -59,6 +59,7 @@ APPROVED: frozenset[str] = frozenset(
         "pie",
         "tree",
         "bell_curve",
+        "free_body",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -3810,6 +3811,128 @@ GROWN: dict[str, Grown] = {
             (
                 'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-1", end "1"\nstep 1: draw ax; arrive n then pop n_shade\n',
                 "pop applies to point, body; n_shade is of kind area_under",
+            ),
+        ),
+        extends=None,
+        applies=(),
+    ),
+    "free_body": Grown(
+        role="pattern",
+        examples=(
+            'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: draw c_force1\nstep 3: draw c_force2\nstep 4: draw c_force3 then highlight c_force3\n',
+            'ax = axes x -4..4 y -4..4 label "force in newtons"\nuse pattern free_body as lamp with space ax, f1 (0, -3), name1 "weight 3 N", f2 (-1.5, 1.5), name2 "left cord", f3 (1.5, 1.5), name3 "right cord"\nstep 1: draw ax; arrive lamp\nstep 2: act lamp\n',
+            'board side\nax = axes x -5..5 y -5..5 label "force in newtons" in stage\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nfr = vector on ax to (-2, 0) label "friction 2 N" color primary\nnet = math "\\text{net force} = 3 - 2 = 1 \\text{ N}" in side\nstep 1: draw ax; arrive c\nstep 2: act c\nstep 3: draw fr\nstep 4: write net\n',
+            'ax = axes x -4..4 y -2..2\nuse pattern free_body as b with space ax, f1 (4, 2), name1 "pull 4.5 N", f2 (-4, -2), name2 "drag 4.5 N", f3 (0, -2), name3 "weight 2 N"\nstep 1: draw ax; arrive b then act b\n',
+            'ax = axes x -2..2 y -4..4\nuse pattern free_body as b with space ax, f1 (-2, 4), name1 "tension 4.5 N", f2 (2, -4), name2 "spring 4.5 N", f3 (0, -1), name3 "weight 1 N"\nstep 1: draw ax; arrive b then act b\n',
+        ),
+        broken=(
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "pattern free_body needs the slot space",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "pattern free_body needs the slot f1",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "pattern free_body needs the slot name1",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "pattern free_body needs the slot f2",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "pattern free_body needs the slot name2",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "pattern free_body needs the slot f3",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0)\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "pattern free_body needs the slot name3",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N", f4 (1, 1)\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "f4 is not a slot of free_body; its slots are space, f1, name1, f2, name2, f3, name3",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 4, name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "the slot f1 takes a tuple such as (a, b)",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 normal, f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "the slot name2 takes text in double quotes",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space "ax", f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "the slot space takes a name",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nramp = plot "x/2" on ax\nuse pattern free_body as c with space ramp, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "on takes a axes; ramp is of kind plot",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -6), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "c_force1's tip (0, -6) lies outside ax",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 6), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "c_force2's tip (0, 6) lies outside ax",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (6, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "c_force3's tip (6, 0) lies outside ax",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (-6, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "c_force3's tip (-6, 0) lies outside ax",
+            ),
+            (
+                'ax = axes x 1..5 y -5..5\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 1), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "c_force1's tail (0, 0) lies outside ax",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (0, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "c_force3 has no length; its tip and tail are both (0, 0)",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4, 1), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "to takes two numbers such as (3, 1)",
+            ),
+            (
+                'ax = axes x -5..5 y -2..2\nuse pattern free_body as c with space ax, f1 (0, -2), name1 "weight 4 N", f2 (0, 2), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "ax runs x -5..5 and y -2..2, so its units differ across and up and c's arrows are not to scale; keep the ranges of ax within 2:1",
+            ),
+            (
+                'ax = axes x -2..2 y -5..5\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (2, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "ax runs x -2..2 and y -5..5, so its units differ across and up and c's arrows are not to scale; keep the ranges of ax within 2:1",
+            ),
+            (
+                'use pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nax = axes x -5..5 y -5..5 label "force in newtons"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "ax is not declared; declare it before this line",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nc_mass = math "m"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "c_mass, which use pattern free_body as c creates, is already a name",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "the weight of the wooden crate pulled down by gravity is 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: act c\n',
+                "c_force1's text has 60 characters; keep a label to 28",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c then push c\n',
+                "there is no motion push",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c then act c; highlight c_force1; highlight c_force2\n',
+                "keep 1 highlighted or accent object at a time",
+            ),
+            (
+                'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c then walk c_mass\n',
+                "walk applies to dial; c_mass is of kind body",
             ),
         ),
         extends=None,

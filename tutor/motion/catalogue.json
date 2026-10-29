@@ -3219,6 +3219,63 @@
       "card": "bell_curve: the normal curve of a given mean and standard deviation, its peak at the mean and captioned with it, the points one standard deviation either side marked, and the area under the curve between two x values shaded and read out. That area is the probability of a value landing between them.\n\nSlots:\n- space (ref to axes, required): the axes the curve is drawn on; the scene declares and draws them. Give them an x range of about the mean plus and minus 3 sd, and a y range from 0 to a little over the peak height, 0.4 / sd, such as y 0..0.5 for sd 1.\n- mean (number, required): where the curve peaks, such as 0 or 100.\n- sd (number, required): the standard deviation, above 0, such as 1 or 15.\n- start (expr, required): the left edge of the shaded area in double quotes, a number, a dial or an expression that may name mean and sd, such as \"mean - sd\" or \"-k\".\n- end (expr, required): the right edge, written the same way and right of start, such as \"mean + sd\".\nKeep start and end inside the x range of space.\n\nUsed as n, it creates n_curve (the curve, primary), n_top (the peak, highlight, captioned with the mean), n_low and n_high (the points at the mean minus and plus one sd, muted, captioned -1 sd and +1 sd) and n_shade (the area, captioned with its size). Steps may name these, and may turn a dial that start or end reads.\n\nBeats: arrive n draws the curve and pops the peak with its mean caption; spread n pops the two points one sd either side; shade n shades the area from start to end.",
       "example": "use pattern bell_curve as n with space ax, mean 0, sd 1, start \"mean - sd\", end \"mean + sd\"",
       "approved": true
+    },
+    "free_body": {
+      "name": "free_body",
+      "summary": "a body's forces as arrows to scale",
+      "slots": [
+        {
+          "key": "space",
+          "type": "ref",
+          "kinds": [
+            "axes"
+          ],
+          "required": true
+        },
+        {
+          "key": "f1",
+          "type": "tuple",
+          "required": true
+        },
+        {
+          "key": "name1",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "f2",
+          "type": "tuple",
+          "required": true
+        },
+        {
+          "key": "name2",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "f3",
+          "type": "tuple",
+          "required": true
+        },
+        {
+          "key": "name3",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "lines": [
+        "mass = body block on space at \"(0, 0)\"",
+        "force1 = vector on space to f1 label name1 color primary",
+        "force2 = vector on space to f2 label name2 color primary",
+        "force3 = vector on space to f3 label name3 color primary"
+      ],
+      "beats": {
+        "arrive": "pop mass",
+        "act": "draw force1; draw force2; draw force3"
+      },
+      "card": "free_body: a free-body diagram: one body with the forces acting on it drawn as arrows from its centre, each labelled, each as long as its force is large. The axes are the force scale: the body is held at their origin, and an arrow to (3, 0) is a force of 3 units to the right, so the arrows' lengths compare the forces and the ticks read them.\n\nSlots:\n- space (ref to axes, required): the axes the diagram is drawn on, declared and drawn by the scene, such as axes x -5..5 y -5..5 label \"force in newtons\". Their ranges hold the origin and every tip, and stay within 2:1 of each other, so a unit across is as long as a unit up.\n- f1, f2, f3 (tuple, required): the three forces, each two numbers in the axes' units, its part across and its part up, such as (0, -4) for 4 straight down; never (0, 0).\n- name1, name2, name3 (text, required): the labels of f1, f2 and f3 in double quotes, the force's name and size, such as \"weight 4 N\", each at most 28 characters.\nGive the largest force most of the axes' half range, so the shortest arrow still reaches well past the body. A fourth force is a vector of the scene's own on space from the origin, such as fr = vector on ax to (-2, 0) label \"friction 2 N\" color primary; the net force, when it is drawn, is another, with its sum worked in a math block of the scene's own.\n\nUsed as c, it creates c_mass (the body, a block at the origin) and c_force1, c_force2 and c_force3 (the arrows of f1, f2 and f3, primary, labelled name1, name2 and name3). Steps may name these, as in draw c_force1 to bring in one force at a time, or highlight c_force3.\n\nBeats: arrive c pops the body in; act c draws all three forces at once.",
+      "example": "use pattern free_body as c with space ax, f1 (0, -4), name1 \"weight 4 N\", f2 (0, 4), name2 \"normal 4 N\", f3 (3, 0), name3 \"push 3 N\"",
+      "approved": true
     }
   }
 }

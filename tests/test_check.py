@@ -2798,6 +2798,37 @@ def test_every_grown_bell_curve_example_passes_under_the_shipped_catalogue(text:
     assert drafted(text, CATALOGUE) == []
 
 
+def forced(axes: str) -> str:
+    return (
+        f"ax = axes {axes}\nuse pattern free_body as c with space ax, f1 (0, -2), "
+        'name1 "weight 2 N", f2 (0, 2), name2 "normal 2 N", f3 (2, 0), name3 "push 2 N"\n'
+        "step 1: draw ax; arrive c then act c"
+    )
+
+
+def test_a_free_body_draws_its_forces_on_axes_within_two_to_one() -> None:
+    for axes in ("x -2..2 y -2..2", "x -4..4 y -2..2", "x -2..2 y -4..4"):
+        assert drafted(forced(axes)) == []
+    unscaled = "so its units differ across and up and c's arrows are not to scale"
+    assert drafted(forced("x -5..5 y -2..2")) == [
+        (
+            "force_scale",
+            f"ax runs x -5..5 and y -2..2, {unscaled}; keep the ranges of ax within 2:1",
+        )
+    ]
+    assert drafted(forced("x -2..2 y -5..5")) == [
+        (
+            "force_scale",
+            f"ax runs x -2..2 and y -5..5, {unscaled}; keep the ranges of ax within 2:1",
+        )
+    ]
+
+
+@pytest.mark.parametrize("text", GROWN["free_body"].examples)
+def test_every_grown_free_body_example_passes_under_the_shipped_catalogue(text: str) -> None:
+    assert drafted(text, CATALOGUE) == []
+
+
 def test_a_timeline_holds_two_to_eight_events_each_later_than_the_last() -> None:
     def timeline(*events: str) -> str:
         return f"t = timeline items [{', '.join(events)}]\nstep 1: draw t"

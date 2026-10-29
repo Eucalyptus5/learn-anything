@@ -2512,6 +2512,30 @@ def _bells(uses: list[Use], known: _Known) -> list[Problem]:
     return [p for use in uses if use.pattern == "bell_curve" for p in _belled(use, known)]
 
 
+# The page draws one unit as long across as up only while the axes' ranges stay within this ratio
+# (the painter's stretch cap); past it a free body's arrows stop being to scale.
+FORCE_SCALE_MAX = 2
+
+
+def _scaled(use: Use, known: _Known) -> list[Problem]:
+    axes = known.objects[known.objects[f"{use.name}_mass"].settings["on"].name]
+    x, y = axes.settings["x"], axes.settings["y"]
+    ratio = (x.high - x.low) / (y.high - y.low)
+    if 1 / FORCE_SCALE_MAX <= ratio <= FORCE_SCALE_MAX:
+        return []
+    message = (
+        f"{axes.name} runs x {x.low:g}..{x.high:g} and y {y.low:g}..{y.high:g}, so its units "
+        f"differ across and up and {use.name}'s arrows are not to scale; keep the ranges of "
+        f"{axes.name} within {FORCE_SCALE_MAX}:1"
+    )
+    example = known.catalogue.patterns[use.pattern].example
+    return [_problem("force_scale", use.line, use.column, message, example)]
+
+
+def _scales(uses: list[Use], known: _Known) -> list[Problem]:
+    return [p for use in uses if use.pattern == "free_body" for p in _scaled(use, known)]
+
+
 # Wholeness and the by multiple are judged only at a dial's ends, since its middle may fall between
 # whole steps; between them the page draws the whole icons a count holds.
 def _crowd(
@@ -3195,6 +3219,7 @@ def compile_draft(
     if not problems:
         problems += _bounds(known) + _arrows(known) + _second_axes(known)
         problems += _searches(script.uses, known) + _bells(script.uses, known)
+        problems += _scales(script.uses, known)
     steps, snapshots, missteps = _steps(expanded.steps, known)
     problems += missteps
     keep = script.keep.names if script.keep else []

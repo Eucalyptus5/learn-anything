@@ -257,6 +257,7 @@ step 3: write m then pulse m
     "pie": 'board side\nbudget = pie items [(rent, 900), (food, 450), (savings, 300), (transport, 150)] label "a monthly budget of 1800" in stage\nhalf = math "\\frac{900}{1800} = \\frac{1}{2}" in side\nstep 1: draw budget\nstep 2: highlight budget; write half',
     "tree": 't = tree nodes [Rose, Ann, Tom, Lily, Sam, Kate] edges [(Rose, Ann), (Rose, Tom), (Ann, Lily), (Ann, Sam), (Tom, Kate)] label "three generations"\nstep 1: draw t\nstep 2: visit t, Ann',
     "bell_curve": 'ax = axes x -3..3 y 0..0.5 label "standard normal"\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "mean - sd", end "mean + sd"\nstep 1: draw ax\nstep 2: arrive n\nstep 3: spread n\nstep 4: shade n\n',
+    "free_body": 'ax = axes x -5..5 y -5..5 label "force in newtons"\nuse pattern free_body as c with space ax, f1 (0, -4), name1 "weight 4 N", f2 (0, 4), name2 "normal 4 N", f3 (3, 0), name3 "push 3 N"\nstep 1: draw ax; arrive c\nstep 2: draw c_force1\nstep 3: draw c_force2\nstep 4: draw c_force3 then highlight c_force3\n',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -454,6 +455,20 @@ EXPECTED: dict[str, dict[str, object]] = {
         ],
         "at": {"n_top": [0, 0.398942], "n_low": [-1, 0.241971], "n_high": [1, 0.241971]},
         "areas": {"n_shade": 0.682689},
+    },
+    "free_body": {
+        "ends": {
+            "c_force1": [[0, 0], [0, -4]],
+            "c_force2": [[0, 0], [0, 4]],
+            "c_force3": [[0, 0], [3, 0]],
+        },
+        "labels": {"c_force1": "weight 4 N", "c_force2": "normal 4 N", "c_force3": "push 3 N"},
+        "entered": [
+            [],
+            ["c_force1"],
+            ["c_force1", "c_force2"],
+            ["c_force1", "c_force2", "c_force3"],
+        ],
     },
 }
 
