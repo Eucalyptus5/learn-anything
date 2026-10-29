@@ -256,6 +256,7 @@ step 3: write m then pulse m
     "neural_network": 'k = dial 0 range 0..2 by 1\nw = dial 0.4 range -1..1 by 0.2\nnet = neural_network nodes [2, 3, 1] x [1, 0.5] edges [[[0.8, -0.4], [0.3, 0.9], [-0.6, 0.5]], [[1.2, w, -0.7]]] count k label "w: middle node to output"\nstep 1: draw net\nstep 2: walk k\nstep 3: turn w to -1',
     "pie": 'board side\nbudget = pie items [(rent, 900), (food, 450), (savings, 300), (transport, 150)] label "a monthly budget of 1800" in stage\nhalf = math "\\frac{900}{1800} = \\frac{1}{2}" in side\nstep 1: draw budget\nstep 2: highlight budget; write half',
     "tree": 't = tree nodes [Rose, Ann, Tom, Lily, Sam, Kate] edges [(Rose, Ann), (Rose, Tom), (Ann, Lily), (Ann, Sam), (Tom, Kate)] label "three generations"\nstep 1: draw t\nstep 2: visit t, Ann',
+    "bell_curve": 'ax = axes x -3..3 y 0..0.5 label "standard normal"\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "mean - sd", end "mean + sd"\nstep 1: draw ax\nstep 2: arrive n\nstep 3: spread n\nstep 4: shade n\n',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -443,6 +444,16 @@ EXPECTED: dict[str, dict[str, object]] = {
         "levels": [["Rose"], ["Ann", "Tom"], ["Lily", "Sam", "Kate"]],
         "children": {"Rose": ["Ann", "Tom"], "Ann": ["Lily", "Sam"], "Tom": ["Kate"]},
         "caption": "three generations",
+    },
+    "bell_curve": {
+        "entered": [
+            [],
+            ["n_curve", "n_top"],
+            ["n_curve", "n_top", "n_low", "n_high"],
+            ["n_curve", "n_top", "n_low", "n_high", "n_shade"],
+        ],
+        "at": {"n_top": [0, 0.398942], "n_low": [-1, 0.241971], "n_high": [1, 0.241971]},
+        "areas": {"n_shade": 0.682689},
     },
 }
 

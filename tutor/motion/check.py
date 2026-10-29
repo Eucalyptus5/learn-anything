@@ -2474,6 +2474,43 @@ def _searches(uses: list[Use], known: _Known) -> list[Problem]:
     return [p for use in uses if use.pattern == "binary_search" for p in _searched(use, known)]
 
 
+def _belled(use: Use, known: _Known) -> list[Problem]:
+    slots = {slot.key: slot.value for slot in use.slots}
+    mean, sd = slots["mean"].value, slots["sd"].value
+    axes = known.objects[known.objects[f"{use.name}_curve"].settings["on"].name]
+    x, y = axes.settings["x"], axes.settings["y"]
+    if sd <= 0:
+        message = f"sd of {use.name} is {sd:g}; a standard deviation is above 0, such as 1"
+    elif not x.low <= mean - sd < mean + sd <= x.high:
+        message = (
+            f"{use.name} marks {mean - sd:g} and {mean + sd:g}, one sd either side of its mean, "
+            f"outside {axes.name}, whose x runs {x.low:g}..{x.high:g}; run x from about "
+            f"{mean - 3 * sd:g} to {mean + 3 * sd:g}"
+        )
+    else:
+        peak = 1 / (sd * math.sqrt(2 * math.pi))
+        if y.low <= 0 and peak <= y.high <= 2 * peak:
+            return []
+        unit = 10 ** math.floor(math.log10(1.2 * peak))
+        top = math.ceil(1.2 * peak / unit) * unit
+        if peak > y.high:
+            fault = f"{use.name}'s peak, {peak:.3g} at x = {mean:g}, rises above"
+        elif y.low > 0:
+            fault = f"{use.name}'s tails fall to y = 0, below"
+        else:
+            fault = f"{use.name}'s peak, {peak:.3g} at x = {mean:g}, fills under half the height of"
+        message = (
+            f"{fault} {axes.name}, whose y runs {y.low:g}..{y.high:g}; "
+            f"run y from 0 to about {top:g}"
+        )
+    example = known.catalogue.patterns[use.pattern].example
+    return [_problem("bell_frame", use.line, use.column, message, example)]
+
+
+def _bells(uses: list[Use], known: _Known) -> list[Problem]:
+    return [p for use in uses if use.pattern == "bell_curve" for p in _belled(use, known)]
+
+
 # Wholeness and the by multiple are judged only at a dial's ends, since its middle may fall between
 # whole steps; between them the page draws the whole icons a count holds.
 def _crowd(
@@ -3156,7 +3193,7 @@ def compile_draft(
         known.dials.update((dial.name, dial) for dial in dials)
     if not problems:
         problems += _bounds(known) + _arrows(known) + _second_axes(known)
-        problems += _searches(script.uses, known)
+        problems += _searches(script.uses, known) + _bells(script.uses, known)
     steps, snapshots, missteps = _steps(expanded.steps, known)
     problems += missteps
     keep = script.keep.names if script.keep else []

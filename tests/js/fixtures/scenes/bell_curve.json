@@ -1,0 +1,836 @@
+{
+ "expected": {
+  "areas": {
+   "n_shade": 0.682689
+  },
+  "at": {
+   "n_high": [
+    1,
+    0.241971
+   ],
+   "n_low": [
+    -1,
+    0.241971
+   ],
+   "n_top": [
+    0,
+    0.398942
+   ]
+  },
+  "entered": [
+   [],
+   [
+    "n_curve",
+    "n_top"
+   ],
+   [
+    "n_curve",
+    "n_top",
+    "n_low",
+    "n_high"
+   ],
+   [
+    "n_curve",
+    "n_top",
+    "n_low",
+    "n_high",
+    "n_shade"
+   ]
+  ]
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.drawn",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.opacity",
+    "owner": "ax",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.highlight",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "ax.zoom",
+    "owner": "ax",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_curve.drawn",
+    "owner": "n_curve",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_curve.opacity",
+    "owner": "n_curve",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_curve.highlight",
+    "owner": "n_curve",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_curve.ghost",
+    "owner": "n_curve",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_top.opacity",
+    "owner": "n_top",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_top.highlight",
+    "owner": "n_top",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_top.ghost",
+    "owner": "n_top",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_low.opacity",
+    "owner": "n_low",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_low.highlight",
+    "owner": "n_low",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_low.ghost",
+    "owner": "n_low",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_high.opacity",
+    "owner": "n_high",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_high.highlight",
+    "owner": "n_high",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_high.ghost",
+    "owner": "n_high",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_shade.drawn",
+    "owner": "n_shade",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_shade.opacity",
+    "owner": "n_shade",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "n_shade.highlight",
+    "owner": "n_shade",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "axes",
+    "line": 1,
+    "major": false,
+    "name": "ax",
+    "pattern": null,
+    "props": [
+     "ax.drawn",
+     "ax.opacity",
+     "ax.highlight",
+     "ax.zoom"
+    ],
+    "region": "stage",
+    "settings": {
+     "label": {
+      "column": 34,
+      "kind": "text",
+      "line": 1,
+      "text": "standard normal"
+     },
+     "x": {
+      "high": 3.0,
+      "kind": "span",
+      "low": -3.0
+     },
+     "y": {
+      "high": 0.5,
+      "kind": "span",
+      "low": 0.0
+     }
+    }
+   },
+   {
+    "kind": "plot",
+    "line": 2,
+    "major": true,
+    "name": "n_curve",
+    "pattern": "n",
+    "props": [
+     "n_curve.drawn",
+     "n_curve.opacity",
+     "n_curve.highlight",
+     "n_curve.ghost"
+    ],
+    "region": "stage",
+    "settings": {
+     "color": {
+      "index": null,
+      "kind": "ref",
+      "name": "primary"
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "ax"
+     },
+     "value": {
+      "kind": "expr",
+      "params": [
+       "x"
+      ],
+      "tree": {
+       "kind": "binary",
+       "left": {
+        "args": [
+         {
+          "kind": "binary",
+          "left": {
+           "arg": {
+            "kind": "num",
+            "value": 0.5
+           },
+           "kind": "unary",
+           "op": "-"
+          },
+          "op": "*",
+          "right": {
+           "kind": "binary",
+           "left": {
+            "kind": "binary",
+            "left": {
+             "kind": "binary",
+             "left": {
+              "id": "x",
+              "kind": "name"
+             },
+             "op": "-",
+             "right": {
+              "kind": "num",
+              "value": 0.0
+             }
+            },
+            "op": "/",
+            "right": {
+             "kind": "num",
+             "value": 1.0
+            }
+           },
+           "op": "^",
+           "right": {
+            "kind": "num",
+            "value": 2.0
+           }
+          }
+         }
+        ],
+        "fn": "exp",
+        "kind": "call"
+       },
+       "op": "/",
+       "right": {
+        "kind": "binary",
+        "left": {
+         "kind": "num",
+         "value": 1.0
+        },
+        "op": "*",
+        "right": {
+         "args": [
+          {
+           "kind": "binary",
+           "left": {
+            "kind": "num",
+            "value": 2.0
+           },
+           "op": "*",
+           "right": {
+            "id": "pi",
+            "kind": "name"
+           }
+          }
+         ],
+         "fn": "sqrt",
+         "kind": "call"
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "kind": "point",
+    "line": 2,
+    "major": false,
+    "name": "n_top",
+    "pattern": "n",
+    "props": [
+     "n_top.opacity",
+     "n_top.highlight",
+     "n_top.ghost"
+    ],
+    "region": "stage",
+    "settings": {
+     "at": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "num",
+       "value": 0.0
+      }
+     },
+     "color": {
+      "index": null,
+      "kind": "ref",
+      "name": "highlight"
+     },
+     "label": {
+      "column": 1,
+      "kind": "live_text",
+      "line": 2,
+      "parts": [
+       "mean ",
+       {
+        "kind": "readout",
+        "name": "x",
+        "owner": "n_top"
+       }
+      ]
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "n_curve"
+     }
+    }
+   },
+   {
+    "kind": "point",
+    "line": 2,
+    "major": false,
+    "name": "n_low",
+    "pattern": "n",
+    "props": [
+     "n_low.opacity",
+     "n_low.highlight",
+     "n_low.ghost"
+    ],
+    "region": "stage",
+    "settings": {
+     "at": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "binary",
+       "left": {
+        "kind": "num",
+        "value": 0.0
+       },
+       "op": "-",
+       "right": {
+        "kind": "num",
+        "value": 1.0
+       }
+      }
+     },
+     "color": {
+      "index": null,
+      "kind": "ref",
+      "name": "muted"
+     },
+     "label": {
+      "column": 1,
+      "kind": "text",
+      "line": 2,
+      "text": "-1 sd"
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "n_curve"
+     }
+    }
+   },
+   {
+    "kind": "point",
+    "line": 2,
+    "major": false,
+    "name": "n_high",
+    "pattern": "n",
+    "props": [
+     "n_high.opacity",
+     "n_high.highlight",
+     "n_high.ghost"
+    ],
+    "region": "stage",
+    "settings": {
+     "at": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "binary",
+       "left": {
+        "kind": "num",
+        "value": 0.0
+       },
+       "op": "+",
+       "right": {
+        "kind": "num",
+        "value": 1.0
+       }
+      }
+     },
+     "color": {
+      "index": null,
+      "kind": "ref",
+      "name": "muted"
+     },
+     "label": {
+      "column": 1,
+      "kind": "text",
+      "line": 2,
+      "text": "+1 sd"
+     },
+     "on": {
+      "index": null,
+      "kind": "ref",
+      "name": "n_curve"
+     }
+    }
+   },
+   {
+    "kind": "area_under",
+    "line": 2,
+    "major": false,
+    "name": "n_shade",
+    "pattern": "n",
+    "props": [
+     "n_shade.drawn",
+     "n_shade.opacity",
+     "n_shade.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "from": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "binary",
+       "left": {
+        "kind": "num",
+        "value": 0.0
+       },
+       "op": "-",
+       "right": {
+        "kind": "num",
+        "value": 1.0
+       }
+      }
+     },
+     "label": {
+      "column": 1,
+      "kind": "live_text",
+      "line": 2,
+      "parts": [
+       "area ",
+       {
+        "kind": "readout",
+        "name": "area",
+        "owner": "n_shade"
+       }
+      ]
+     },
+     "of": {
+      "index": null,
+      "kind": "ref",
+      "name": "n_curve"
+     },
+     "to": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "kind": "binary",
+       "left": {
+        "kind": "num",
+        "value": 0.0
+       },
+       "op": "+",
+       "right": {
+        "kind": "num",
+        "value": 1.0
+       }
+      }
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "ax.drawn": 0.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "n_curve.drawn": 0.0,
+    "n_curve.ghost": 0.0,
+    "n_curve.highlight": 0.0,
+    "n_curve.opacity": 1.0,
+    "n_high.ghost": 0.0,
+    "n_high.highlight": 0.0,
+    "n_high.opacity": 0.0,
+    "n_low.ghost": 0.0,
+    "n_low.highlight": 0.0,
+    "n_low.opacity": 0.0,
+    "n_shade.drawn": 0.0,
+    "n_shade.highlight": 0.0,
+    "n_shade.opacity": 1.0,
+    "n_top.ghost": 0.0,
+    "n_top.highlight": 0.0,
+    "n_top.opacity": 0.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "n_curve.drawn": 0.0,
+    "n_curve.ghost": 0.0,
+    "n_curve.highlight": 0.0,
+    "n_curve.opacity": 1.0,
+    "n_high.ghost": 0.0,
+    "n_high.highlight": 0.0,
+    "n_high.opacity": 0.0,
+    "n_low.ghost": 0.0,
+    "n_low.highlight": 0.0,
+    "n_low.opacity": 0.0,
+    "n_shade.drawn": 0.0,
+    "n_shade.highlight": 0.0,
+    "n_shade.opacity": 1.0,
+    "n_top.ghost": 0.0,
+    "n_top.highlight": 0.0,
+    "n_top.opacity": 0.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "n_curve.drawn": 1.0,
+    "n_curve.ghost": 0.0,
+    "n_curve.highlight": 0.0,
+    "n_curve.opacity": 1.0,
+    "n_high.ghost": 0.0,
+    "n_high.highlight": 0.0,
+    "n_high.opacity": 0.0,
+    "n_low.ghost": 0.0,
+    "n_low.highlight": 0.0,
+    "n_low.opacity": 0.0,
+    "n_shade.drawn": 0.0,
+    "n_shade.highlight": 0.0,
+    "n_shade.opacity": 1.0,
+    "n_top.ghost": 0.0,
+    "n_top.highlight": 0.0,
+    "n_top.opacity": 1.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "n_curve.drawn": 1.0,
+    "n_curve.ghost": 0.0,
+    "n_curve.highlight": 0.0,
+    "n_curve.opacity": 1.0,
+    "n_high.ghost": 0.0,
+    "n_high.highlight": 0.0,
+    "n_high.opacity": 1.0,
+    "n_low.ghost": 0.0,
+    "n_low.highlight": 0.0,
+    "n_low.opacity": 1.0,
+    "n_shade.drawn": 0.0,
+    "n_shade.highlight": 0.0,
+    "n_shade.opacity": 1.0,
+    "n_top.ghost": 0.0,
+    "n_top.highlight": 0.0,
+    "n_top.opacity": 1.0
+   },
+   {
+    "ax.drawn": 1.0,
+    "ax.highlight": 0.0,
+    "ax.opacity": 1.0,
+    "ax.zoom": 0.0,
+    "n_curve.drawn": 1.0,
+    "n_curve.ghost": 0.0,
+    "n_curve.highlight": 0.0,
+    "n_curve.opacity": 1.0,
+    "n_high.ghost": 0.0,
+    "n_high.highlight": 0.0,
+    "n_high.opacity": 1.0,
+    "n_low.ghost": 0.0,
+    "n_low.highlight": 0.0,
+    "n_low.opacity": 1.0,
+    "n_shade.drawn": 1.0,
+    "n_shade.highlight": 0.0,
+    "n_shade.opacity": 1.0,
+    "n_top.ghost": 0.0,
+    "n_top.highlight": 0.0,
+    "n_top.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "ax.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "ax"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "n_curve.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "n_curve"
+       ],
+       "verb": "draw"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "n_top.opacity",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "n_top"
+       ],
+       "verb": "pop"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 3,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "n_low.opacity",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "n_low"
+       ],
+       "verb": "pop"
+      },
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 5,
+       "moves": [
+        {
+         "dial": "n_high.opacity",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "n_high"
+       ],
+       "verb": "pop"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 4,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 6,
+       "moves": [
+        {
+         "dial": "n_shade.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "n_shade"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

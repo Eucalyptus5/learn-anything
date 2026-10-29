@@ -17,7 +17,7 @@ from tutor.motion.check import (
     quick_check,
     source_problems,
 )
-from tutor.motion.expr import names, parse_expr, size
+from tutor.motion.expr import Budget, evaluate, names, parse_expr, size
 from tutor.motion.language import LineError, parse_script, parse_tag
 from tutor.motion.schema import (
     BoundRef,
@@ -2714,6 +2714,77 @@ def test_a_binary_search_window_past_the_array_is_the_box_refusal() -> None:
 
 @pytest.mark.parametrize("text", GROWN["binary_search"].examples)
 def test_every_grown_binary_search_example_passes_under_the_shipped_catalogue(text: str) -> None:
+    assert drafted(text, CATALOGUE) == []
+
+
+def belled(slots: str, axes: str = "x -3..3 y 0..0.5") -> str:
+    return (
+        f"ax = axes {axes}\nuse pattern bell_curve as n with space ax, {slots}\n"
+        "step 1: draw ax; arrive n\nstep 2: spread n\nstep 3: shade n"
+    )
+
+
+def test_a_bell_curve_needs_a_standard_deviation_above_zero() -> None:
+    assert drafted(belled('mean 0, sd 1, start "-1", end "1"')) == []
+    for sd in ("0", "-1", "-0.5"):
+        message = f"sd of n is {sd}; a standard deviation is above 0, such as 1"
+        assert drafted(belled(f'mean 0, sd {sd}, start "-1", end "1"')) == [("bell_frame", message)]
+
+
+def test_a_bell_curve_marks_one_sd_either_side_inside_its_axes() -> None:
+    assert drafted(belled('mean 2, sd 1, start "2", end "3"')) == []
+    assert drafted(belled('mean -2, sd 1, start "-3", end "-2"')) == []
+    for mean, low, high, start, end in (
+        ("2.5", 1.5, 3.5, -0.5, 5.5),
+        ("-2.5", -3.5, -1.5, -5.5, 0.5),
+    ):
+        message = (
+            f"n marks {low:g} and {high:g}, one sd either side of its mean, outside ax, whose x "
+            f"runs -3..3; run x from about {start:g} to {end:g}"
+        )
+        text = belled(f'mean {mean}, sd 1, start "-1", end "1"')
+        assert drafted(text) == [("bell_frame", message)]
+
+
+def test_a_bell_curve_peak_reaches_over_half_its_axes_and_not_past_the_top() -> None:
+    standard = 'mean 0, sd 1, start "-1", end "1"'
+    for axes in ("x -3..3 y 0..0.4", "x -3..3 y 0..0.79", "x -3..3 y -0.1..0.5"):
+        assert drafted(belled(standard, axes)) == []
+    peak = "n's peak, 0.399 at x = 0,"
+    cases = [
+        ("x -3..3 y 0..0.35", f"{peak} rises above ax, whose y runs 0..0.35"),
+        ("x -3..3 y 0..0.85", f"{peak} fills under half the height of ax, whose y runs 0..0.85"),
+        ("x -3..3 y 0.5..1", "n's tails fall to y = 0, below ax, whose y runs 0.5..1"),
+    ]
+    for axes, fault in cases:
+        message = f"{fault}; run y from 0 to about 0.5"
+        assert drafted(belled(standard, axes)) == [("bell_frame", message)]
+    wide = belled('mean 100, sd 15, start "100", end "130"', "x 55..145 y 0..0.1")
+    message = (
+        "n's peak, 0.0266 at x = 100, fills under half the height of ax, whose y runs 0..0.1; "
+        "run y from 0 to about 0.04"
+    )
+    assert drafted(wide) == [("bell_frame", message)]
+
+
+def test_a_bell_curve_shades_between_start_and_end_read_against_its_mean_and_sd() -> None:
+    scene, problems = compiled(
+        belled('mean 1, sd 0.5, start "mean - sd", end "mean + 2 * sd"', "x -1..3 y 0..1"), DRAFTS
+    )
+    assert scene is not None, problems
+    objects = {o.name: o for o in scene.objects}
+    shade = objects["n_shade"].settings
+    bounds = [evaluate(shade[key].tree, {}, Budget(1000)) for key in ("from", "to")]
+    assert bounds == [0.5, 2]
+    marks = [
+        evaluate(objects[name].settings["at"].tree, {}, Budget(1000))
+        for name in ("n_top", "n_low", "n_high")
+    ]
+    assert marks == [1, 0.5, 1.5]
+
+
+@pytest.mark.parametrize("text", GROWN["bell_curve"].examples)
+def test_every_grown_bell_curve_example_passes_under_the_shipped_catalogue(text: str) -> None:
     assert drafted(text, CATALOGUE) == []
 
 

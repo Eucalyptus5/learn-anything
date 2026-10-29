@@ -3170,6 +3170,55 @@
       "card": "binary_search: a search window over a sorted array that halves at each comparison. The middle cell of the window is compared with the target, and the window keeps the side that can still hold it, until one cell is left: the target.\n\nSlots:\n- cells (ref to array, required): the array to search, declared and drawn by the scene; its items in increasing order, such as [3, 8, 15, 21, 30, 42, 57, 66], best 5 to 8 of them.\n- half (list, required): the cells left after the first comparison, by position in quotes counted from 0, such as [\"4\", \"5\", \"6\", \"7\"]: one end of the array, at most half its cells.\n- quarter (list, required): the cells left after the second comparison, one end of half and at most half of its cells, such as [\"6\", \"7\"].\n- found (list, required): the target's one cell, inside quarter, such as [\"6\"].\nChoose a target the third comparison reaches; when quarter is one cell, found names it again.\n\nUsed as s, it creates s_window (the whole array, muted, captioned search window), s_halved (half, primary), s_quartered (quarter, highlight) and s_hit (found, accent, captioned found), boxes around the array's cells. Steps may name these.\n\nBeats: arrive s frames the whole array; halve s frames half; narrow s frames quarter; land s frames the target's cell. Give halve, narrow and land a step each, one comparison per step; when quarter and found name one cell, narrow and land share a step.",
       "example": "use pattern binary_search as s with cells xs, half [\"4\", \"5\", \"6\", \"7\"], quarter [\"6\", \"7\"], found [\"6\"]",
       "approved": true
+    },
+    "bell_curve": {
+      "name": "bell_curve",
+      "summary": "a normal curve, its mean and sd marked, an area shaded",
+      "slots": [
+        {
+          "key": "space",
+          "type": "ref",
+          "kinds": [
+            "axes"
+          ],
+          "required": true
+        },
+        {
+          "key": "mean",
+          "type": "number",
+          "required": true
+        },
+        {
+          "key": "sd",
+          "type": "number",
+          "required": true
+        },
+        {
+          "key": "start",
+          "type": "expr",
+          "required": true
+        },
+        {
+          "key": "end",
+          "type": "expr",
+          "required": true
+        }
+      ],
+      "lines": [
+        "curve = plot \"exp(-0.5 * ((x - mean) / sd)^2) / (sd * sqrt(2 * pi))\" on space color primary",
+        "top = point on curve at mean label \"mean {x}\" color highlight",
+        "low = point on curve at \"mean - sd\" label \"-1 sd\" color muted",
+        "high = point on curve at \"mean + sd\" label \"+1 sd\" color muted",
+        "shade = area_under of curve from start to end label \"area {area}\""
+      ],
+      "beats": {
+        "arrive": "draw curve; pop top",
+        "spread": "pop low; pop high",
+        "shade": "draw shade"
+      },
+      "card": "bell_curve: the normal curve of a given mean and standard deviation, its peak at the mean and captioned with it, the points one standard deviation either side marked, and the area under the curve between two x values shaded and read out. That area is the probability of a value landing between them.\n\nSlots:\n- space (ref to axes, required): the axes the curve is drawn on; the scene declares and draws them. Give them an x range of about the mean plus and minus 3 sd, and a y range from 0 to a little over the peak height, 0.4 / sd, such as y 0..0.5 for sd 1.\n- mean (number, required): where the curve peaks, such as 0 or 100.\n- sd (number, required): the standard deviation, above 0, such as 1 or 15.\n- start (expr, required): the left edge of the shaded area in double quotes, a number, a dial or an expression that may name mean and sd, such as \"mean - sd\" or \"-k\".\n- end (expr, required): the right edge, written the same way and right of start, such as \"mean + sd\".\nKeep start and end inside the x range of space.\n\nUsed as n, it creates n_curve (the curve, primary), n_top (the peak, highlight, captioned with the mean), n_low and n_high (the points at the mean minus and plus one sd, muted, captioned -1 sd and +1 sd) and n_shade (the area, captioned with its size). Steps may name these, and may turn a dial that start or end reads.\n\nBeats: arrive n draws the curve and pops the peak with its mean caption; spread n pops the two points one sd either side; shade n shades the area from start to end.",
+      "example": "use pattern bell_curve as n with space ax, mean 0, sd 1, start \"mean - sd\", end \"mean + sd\"",
+      "approved": true
     }
   }
 }

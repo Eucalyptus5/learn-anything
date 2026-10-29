@@ -58,6 +58,7 @@ APPROVED: frozenset[str] = frozenset(
         "neural_network",
         "pie",
         "tree",
+        "bell_curve",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -3674,6 +3675,145 @@ GROWN: dict[str, Grown] = {
         ),
         extends=None,
         applies=("draw", "highlight", "visit"),
+    ),
+    "bell_curve": Grown(
+        role="pattern",
+        examples=(
+            'ax = axes x -3..3 y 0..0.5 label "standard normal"\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "mean - sd", end "mean + sd"\nstep 1: draw ax\nstep 2: arrive n\nstep 3: spread n\nstep 4: shade n\n',
+            'ax = axes x 55..145 y 0..0.03 label "IQ scores"\nuse pattern bell_curve as iq with space ax, mean 100, sd 15, start "130", end "145"\nstep 1: draw ax; arrive iq\nstep 2: spread iq then shade iq\nstep 3: highlight iq_shade\n',
+            'ax = axes x -3..3 y 0..0.5\nk = dial 1 range 1..3 by 1\nuse pattern bell_curve as band with space ax, mean 0, sd 1, start "-k", end "k"\nstep 1: draw ax; arrive band\nstep 2: spread band; shade band\nstep 3: walk k over clause\n',
+            'ax = axes x -3..3 y 0..0.4\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-3", end "3"\nstep 1: draw ax; arrive n\nstep 2: spread n then shade n\n',
+            'ax = axes x 0.2..0.8 y 0..7.9\nuse pattern bell_curve as w with space ax, mean 0.5, sd 0.1, start "0.2", end "mean - 2 * sd"\nstep 1: draw ax; arrive w\nstep 2: spread w then shade w\nstep 3: pulse w_top\n',
+            'ax = axes x -2..2 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 1, sd 1, start "0", end "mean"\nstep 1: draw ax; arrive n\nstep 2: spread n\nstep 3: shade n\n',
+        ),
+        broken=(
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd 0, start "-1", end "1"\nstep 1: draw ax; arrive n\nstep 2: spread n\nstep 3: shade n\n',
+                "sd of n is 0; a standard deviation is above 0, such as 1",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd -1, start "-1", end "1"\nstep 1: draw ax; arrive n\nstep 2: spread n\nstep 3: shade n\n',
+                "sd of n is -1; a standard deviation is above 0, such as 1",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 2.5, sd 1, start "2", end "3"\nstep 1: draw ax; arrive n\nstep 2: spread n\nstep 3: shade n\n',
+                "n marks 1.5 and 3.5, one sd either side of its mean, outside ax, whose x runs -3..3",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean -2.5, sd 1, start "-3", end "-2"\nstep 1: draw ax; arrive n\nstep 2: spread n\nstep 3: shade n\n',
+                "n marks -3.5 and -1.5, one sd either side of its mean, outside ax, whose x runs -3..3",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.35\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-1", end "1"\nstep 1: draw ax; arrive n\nstep 2: spread n\nstep 3: shade n\n',
+                "n's peak, 0.399 at x = 0, rises above ax, whose y runs 0..0.35; run y from 0 to about 0.5",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.85\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-1", end "1"\nstep 1: draw ax; arrive n\nstep 2: spread n\nstep 3: shade n\n',
+                "n's peak, 0.399 at x = 0, fills under half the height of ax, whose y runs 0..0.85",
+            ),
+            (
+                'ax = axes x -3..3 y 0.5..1\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-1", end "1"\nstep 1: draw ax; arrive n\nstep 2: spread n\nstep 3: shade n\n',
+                "n's tails fall to y = 0, below ax, whose y runs 0.5..1; run y from 0 to about 0.5",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "1", end "-1"\nstep 1: draw ax; arrive n\nstep 2: spread n\nstep 3: shade n\n',
+                "n_shade's from 1 is not left of its to -1",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "1", end "1"\nstep 1: draw ax; arrive n\nstep 2: spread n\nstep 3: shade n\n',
+                "n_shade has no width; its from and to are both 1",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-3.5", end "1"\nstep 1: draw ax; arrive n\nstep 2: spread n\nstep 3: shade n\n',
+                "n_shade's from -3.5 lies outside n_curve, whose x runs -3..3",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-1", end "mean + 4 * sd"\nstep 1: draw ax; arrive n\nstep 2: spread n\nstep 3: shade n\n',
+                "n_shade's to 4 lies outside n_curve, whose x runs -3..3",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nk = dial 1 range 1..4 by 1\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-k", end "k"\nstep 1: draw ax; arrive n\nstep 2: spread n; shade n\nstep 3: walk k\n',
+                "n_shade's from -4 lies outside n_curve, whose x runs -3..3, at k = 4",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with mean 0, sd 1, start "-1", end "1"\nstep 1: draw ax; arrive n\n',
+                "pattern bell_curve needs the slot space",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, sd 1, start "-1", end "1"\nstep 1: draw ax; arrive n\n',
+                "pattern bell_curve needs the slot mean",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, start "-1", end "1"\nstep 1: draw ax; arrive n\n',
+                "pattern bell_curve needs the slot sd",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd 1, end "1"\nstep 1: draw ax; arrive n\n',
+                "pattern bell_curve needs the slot start",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-1"\nstep 1: draw ax; arrive n\n',
+                "pattern bell_curve needs the slot end",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-1", end "1", color warning\nstep 1: draw ax; arrive n\n',
+                "color is not a slot of bell_curve; its slots are space, mean, sd, start, end",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\ng = plot "x" on ax\nuse pattern bell_curve as n with space g, mean 0, sd 1, start "-1", end "1"\nstep 1: draw ax; draw g; arrive n\n',
+                "on takes a axes; g is of kind plot",
+            ),
+            (
+                'nl = number_line x -3..3\nuse pattern bell_curve as n with space nl, mean 0, sd 1, start "-1", end "1"\nstep 1: draw nl; arrive n\n',
+                "on takes a axes; nl is of kind number_line",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space "ax", mean 0, sd 1, start "-1", end "1"\nstep 1: draw ax; arrive n\n',
+                "the slot space takes a name",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean "0", sd 1, start "-1", end "1"\nstep 1: draw ax; arrive n\n',
+                "the slot mean takes a number",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\ns = dial 1 range 0.5..2\nuse pattern bell_curve as n with space ax, mean 0, sd s, start "-1", end "1"\nstep 1: draw ax; arrive n\n',
+                "the slot sd takes a number",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start -1, end "1"\nstep 1: draw ax; arrive n\n',
+                'the slot start takes an expression in double quotes, such as "2*x"',
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-1", end 1\nstep 1: draw ax; arrive n\n',
+                'the slot end takes an expression in double quotes, such as "2*x"',
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-k", end "k"\nstep 1: draw ax; arrive n\n',
+                "k is not a number dial, an iterate or a constant; declare it before this line",
+            ),
+            (
+                'ax = axes x 0..6 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 3, sd 1, start "x - 1", end "4"\nstep 1: draw ax; arrive n\n',
+                "x is not a number dial, an iterate or a constant; declare it before this line",
+            ),
+            (
+                'use pattern bell_curve as n with space ax, mean 0, sd 1, start "-1", end "1"\nax = axes x -3..3 y 0..0.5\nstep 1: draw ax; arrive n\n',
+                "ax is not declared; declare it before this line",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nn_top = math "x"\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-1", end "1"\nstep 1: draw ax; arrive n\n',
+                "n_top, which use pattern bell_curve as n creates, is already a name",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-1", end "1"\nstep 1: draw ax; arrive n then widen n\n',
+                "there is no motion widen",
+            ),
+            (
+                'ax = axes x -3..3 y 0..0.5\nuse pattern bell_curve as n with space ax, mean 0, sd 1, start "-1", end "1"\nstep 1: draw ax; arrive n then pop n_shade\n',
+                "pop applies to point, body; n_shade is of kind area_under",
+            ),
+        ),
+        extends=None,
+        applies=(),
     ),
 }
 
