@@ -1,8 +1,8 @@
 from typing import Literal
 
 from tutor.lesson import LEADS
-from tutor.probe import RESULTS, Ask, Result
-from tutor.prompt import TONE, Message
+from tutor.probe import Ask
+from tutor.prompt import LENGTH, TONE, Message
 from tutor.reply import PREDICT_LINE, RECENT, SURE_PENDING_LINE
 from tutor.subject_map import MapCore, MapQuestion
 
@@ -20,10 +20,21 @@ WAIT_LINES: dict[Literal["start", "picture"], str] = {
     "picture": "I'm still preparing the first picture. It will be ready in a moment.",
 }
 
+REASKED: tuple[str, ...] = ("side_question", "disputes", "go_on", "other")
+FIRST_LINE = (
+    "This is the learner's first answer in the check. On answered_right, answered_partly, "
+    'answered_wrong, not_yet and tell_me, after your content about the idea, say "that tells '
+    'me where to start".'
+)
+FOLLOW_UP_LINE = (
+    "On answered_partly, end on one follow-up question in your own words, aimed at one "
+    "expectation the answer missed."
+)
+
 LEAD_PROMPT = f"""
 You are the voice of a spoken lesson, talking aloud with one learner before the lesson's first
-picture. The learner has just spoken. You label what they said and write the tutor's short
-reply, which is spoken aloud as you write it.
+picture. The learner has just spoken. You label what they said and write the tutor's reply,
+which is spoken aloud as you write it.
 
 The first word of your reply is exactly one of the labels below, written as it is here, with
 nothing before it.
@@ -32,24 +43,25 @@ The labels:
 disputes: the learner says the tutor or the lesson is wrong; react by answering honestly, and say plainly when they are right.
 other: anything else.
 
-After the label, write a new line, then the reply: one or two short sentences that answer what
-the learner said and show you noticed it. While probe_over is false, never explain how any part
-of the subject works, even when asked: no mechanism, step, formula or part; say the lesson will
-get to it. Never say what comes next in the lesson. Write plain spoken English in ASCII only: no
-symbols, no markdown, no angle brackets, no tags, and no label name inside the reply.
+After the label, write a new line, then the reply: answer what the learner said and show you
+noticed it, and ask nothing; any question comes from the tutor after you. While probe_over is
+false, never explain how any part of the subject works, even when asked: no mechanism, step,
+formula or part; say the lesson will get to it. Never say what comes next in the lesson. Write
+plain spoken English in ASCII only: no symbols, no markdown, no angle brackets, no tags, and no
+label name inside the reply.
 
-{TONE}
+{TONE} {LENGTH}
 """.strip()
 
 ORIENT_PROMPT = f"""
 You are the voice of a spoken lesson, talking aloud with one learner while the lesson is being
 prepared. You write a short orientation, which is spoken aloud as you write it.
 
-Open with one sentence on what the learner said when asked what brings them to the subject.
-Then speak about 150 to 220 words on what problem the subject solves and why it matters. Never
-explain how it works: no mechanism, step, formula or part; the lesson will teach that. Do not end
-with a question. Write plain spoken English in ASCII only: no symbols, no markdown, no angle
-brackets, no tags and no labels.
+Open by noting what the learner said when asked what brings them to the subject. Then speak
+about 150 to 220 words on what problem the subject solves and why it matters. Never explain how
+it works: no mechanism, step, formula or part; the lesson will teach that. Do not end with a
+question. Write plain spoken English in ASCII only: no symbols, no markdown, no angle brackets,
+no tags and no labels.
 
 {TONE}
 """.strip()
@@ -75,22 +87,22 @@ disputes: the learner says the tutor or the lesson is wrong; react by answering 
 go_on: the learner acknowledges or comments without answering.
 other: anything else.
 
-After the label, write a new line, then the reply.
+After the label, write a new line, then the reply. The tutor asks the next question after you,
+so you ask none of your own except where this says so.
 
-On answered_right, answered_partly, answered_wrong, not_yet and tell_me: write one sentence of
-real content about the idea the pending question is on, then say
-"that tells me where to start", then ask the question listed for your label under what to ask
-next, phrased in your own words from that map question. When the list says no question
-follows, ask nothing. A follow-up is one question aimed at one expectation the answer missed.
-Never say correct or incorrect, and never give away the answer to the question you ask.
+On answered_right, answered_partly, answered_wrong, not_yet and tell_me: give real content
+about the idea the pending question is on, built on what the learner said. Never say correct or
+incorrect, and never give away the pending question's answer. Ask nothing, unless the label is
+answered_partly and the input gives a line for a follow-up; then follow that line.
 
-On unclear, the confirming question is the whole reply. On disputes, side_question, go_on and
-other, answer briefly, then put the pending question again in words close to it.
+On unclear, the confirming question is the whole reply. On side_question, disputes, go_on and
+other, answer what the learner said and ask nothing, unless the pending question is a
+follow-up; then end by putting it again in your own words.
 
 Write plain spoken English in ASCII only: no symbols beyond ordinary sentence punctuation, no markdown, no angle brackets, no tags, and no label name inside the reply.
 End every question you ask with a question mark.
 
-{TONE}
+{TONE} {LENGTH}
 """.strip()
 
 
@@ -125,7 +137,8 @@ def probe_text(
     view: MapCore,
     ask: Ask,
     question: MapQuestion,
-    moves: dict[Result, tuple[Ask, MapQuestion] | None],
+    follow_up: bool,
+    first: bool,
     history: list[Message],
     learner: str,
 ) -> str:
@@ -133,28 +146,16 @@ def probe_text(
     lines = [
         f"Subject: {subject}",
         f"The pending question is on {idea.title} ({idea.id}): {question.text}",
+        *(["The pending question is a follow-up."] if ask.kind == "follow_up" else []),
         "What a full answer covers:",
         *(f"- {expect}" for expect in question.expects),
         "What learners often get wrong about this idea:",
         *(f"- {m.belief} In fact: {m.correction}" for m in idea.misconceptions),
         *([] if idea.misconceptions else ["- nothing listed"]),
         f"Terms of the subject: {', '.join(view.terms)}",
-        "",
-        "What to ask next, by your label:",
+        *([FOLLOW_UP_LINE] if follow_up else []),
+        *([FIRST_LINE] if first else []),
     ]
-    for label, result in RESULTS.items():
-        move = moves[result]
-        if move is None:
-            lines.append(f"{label}: no question follows.")
-            continue
-        target, text = view.idea(move[0].idea), move[1].text
-        if move[0].kind == "follow_up":
-            lines.append(
-                f"{label}: one follow-up on {target.title} ({target.id}), aimed at one "
-                f"expectation the answer missed, from the map question: {text}"
-            )
-        else:
-            lines.append(f"{label}: a question on {target.title} ({target.id}), from: {text}")
     lines += ["", *_recent(history), "", f"The learner now says: {learner}"]
     return "\n".join(lines)
 

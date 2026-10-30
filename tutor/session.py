@@ -54,6 +54,7 @@ from tutor.opening import (
     PREDICT_LEAD,
     PROBE_BRIDGE,
     PROBE_PROMPT,
+    REASKED,
     WAIT_LINES,
     greeting,
     lead_text,
@@ -90,6 +91,7 @@ from tutor.reply import (
     RELAXED,
     SAY_BACK,
     SILENCE_PUMP,
+    SLOW_LINE,
     STRIP,
     SURE_ASK,
     SURE_ASKED,
@@ -419,6 +421,7 @@ class TurnLoop:
         self._pending: Pending | None = None
         self._unclear: str | None = None
         self._last_answer = ""
+        self._slowed: str | None = None
         self._first_asked: float | None = None
         self._played_end: float | None = None
         self._lag: float | None = None
@@ -1961,14 +1964,21 @@ class TurnLoop:
         try:
             calls: list[TurnChunk] = []
             tags = TagSplitter()
-            stream = self._reasoning.start_turn(
-                prompt, tools=list(tools) or None, max_tokens=self._cfg.tool_round_max_tokens
-            )
-            async for chunk in stream:
-                if chunk.kind == "spoken":
-                    await _put_all(queue, tags.feed(chunk.text))
-                elif chunk.kind == "tool_call":
-                    calls.append(chunk)
+            spoken, empties = False, 0
+            while True:
+                stream = self._reasoning.start_turn(
+                    prompt, tools=list(tools) or None, max_tokens=self._cfg.tool_round_max_tokens
+                )
+                async for chunk in stream:
+                    if chunk.kind == "spoken":
+                        spoken = spoken or bool(chunk.text)
+                        await _put_all(queue, tags.feed(chunk.text))
+                    elif chunk.kind == "tool_call":
+                        calls.append(chunk)
+                if spoken or calls:
+                    break
+                empties += 1
+                await self._empty(turn_id, empties, queue)
             await _put_all(queue, tags.finish())
             answerable = [call for call in calls if call.tool_call_id and call.tool_name]
             if len(answerable) != len(calls):
@@ -1998,11 +2008,25 @@ class TurnLoop:
             exchange.append(Message(role="tool", content=answer, tool_call_id=call.tool_call_id))
         tags = TagSplitter()
         follow_up = prompt.model_copy(update={"tool_exchange": exchange})
-        # The follow-up carries no tools, so the model cannot open a round this loop will not serve.
-        async for chunk in self._reasoning.start_turn(follow_up):
-            if chunk.kind == "spoken":
-                await _put_all(queue, tags.feed(chunk.text))
+        spoken, empties = False, 0
+        while True:
+            # The follow-up carries no tools, so the model cannot open a round this loop will
+            # not serve.
+            async for chunk in self._reasoning.start_turn(follow_up):
+                if chunk.kind == "spoken":
+                    spoken = spoken or bool(chunk.text)
+                    await _put_all(queue, tags.feed(chunk.text))
+            if spoken:
+                break
+            empties += 1
+            await self._empty(turn_id, empties, queue)
         await _put_all(queue, tags.finish())
+
+    async def _empty(self, turn_id: str, n: int, queue: asyncio.Queue[Item | None]) -> None:
+        logger.info("reply.retried turn_id=%s n=%d why=empty", turn_id, n)
+        if n == 2 and self._slowed != turn_id:
+            self._slowed = turn_id
+            await queue.put(f"{SLOW_LINE} ")
 
     async def _split(self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]) -> None:
         try:
@@ -2441,7 +2465,7 @@ class TurnLoop:
                     said.append(item)
 
         stream = self._reasoning.start_turn(prompt)
-        chunks, retried = aiter(stream), False
+        chunks, empties = aiter(stream), 0
         try:
             while True:
                 async for chunk in chunks:
@@ -2454,11 +2478,11 @@ class TurnLoop:
                         break
                     if status != "wait":
                         await speak(False)
-                if content or retried:
+                if content:
                     break
-                retried = True
+                empties += 1
                 await chunks.aclose()
-                logger.info("reply.retried turn_id=%s why=empty", turn_id)
+                await self._empty(turn_id, empties, queue)
                 stream = self._reasoning.start_turn(prompt)
                 chunks = aiter(stream)
             if status == "wait":
@@ -2508,6 +2532,9 @@ class TurnLoop:
                 if opening:
                     await queue.put(f" {PROBE_BRIDGE}" if said else PROBE_BRIDGE)
                     self._enter("probing")
+                    built = "none" if self._reading is None else str(self._reading.built).lower()
+                    chain = ",".join(self._probe.chain)
+                    logger.info("probe.chain ideas=%s built=%s", chain, built)
                     await self._put_ask(queue, self._first())
                 elif self._phase == "settling":
                     await self._settle(turn_id, queue)
@@ -2532,27 +2559,28 @@ class TurnLoop:
         fast = self._lag is not None and self._lag <= FAST_S
         self._lag = None
         question = self._probe.question(ask)
-        moves = self._probe.moves(asked.index, fast, self._clock())
-        shown = {
-            result: None if move is None else (move, self._probe.question(move))
-            for result, move in moves.items()
-        }
+        moves = self._probe.moves(asked.index, self._clock())
+        partly = moves["partial"]
+        follow_up = partly is not None and partly.kind == "follow_up"
+        first = self._probe.answers == 0
         history = self._transcript.history(before=turn_id)
         prompt = TurnPrompt(
             system=PROBE_PROMPT,
             user_text=probe_text(
-                self._cfg.subject, self._core, ask, question, shown, history, user_text
+                self._cfg.subject,
+                self._core,
+                ask,
+                question,
+                follow_up,
+                first,
+                history,
+                user_text,
             ),
         )
-        converted = False
-
-        def on_label(label: str) -> str:
-            nonlocal converted
-            acted = self._probe_label(asked, question, user_text, fast, label)
-            converted = acted != label
-            return acted
-
+        on_label = partial(self._probe_label, asked, question, user_text, fast)
         label, _ = await self._reply(turn_id, prompt, queue, on_label)
+        if label in REASKED and ask.kind != "follow_up":
+            await queue.put(f" {question.text}")
         if label not in RESULTS:
             return
         move = moves[RESULTS[label]]
@@ -2560,10 +2588,10 @@ class TurnLoop:
             await self._predict(queue)
         elif move is None:
             await self._settle(turn_id, queue)
-        elif converted:
-            await self._put_ask(queue, move)
-        else:
+        elif move.kind == "follow_up":
             await queue.put(ProbeAsk(move))
+        else:
+            await self._put_ask(queue, move)
 
     def _probe_label(
         self, asked: Pending, question: MapQuestion, text: str, fast: bool, label: str
@@ -2586,7 +2614,7 @@ class TurnLoop:
         if ask.kind == "follow_up":
             scored = f"First answer: {self._last_answer}\nFollow-up answer: {answer}"
         self._unclear, self._last_answer = None, answer
-        self._probe.answered(asked.index, RESULTS[label], fast)
+        self._probe.answered(asked.index, RESULTS[label])
         self._bracketing()
         self._pending = None
         self._enter("settling")
@@ -2712,7 +2740,7 @@ class TurnLoop:
                     break
                 retried = True
                 await chunks.aclose()
-                logger.info("reply.retried turn_id=%s why=empty", turn_id)
+                logger.info("reply.retried turn_id=%s n=1 why=empty", turn_id)
                 stream = self._reasoning.start_turn(prompt)
                 chunks = aiter(stream)
         except BaseException:
@@ -2768,7 +2796,7 @@ class TurnLoop:
                     said.append(item)
 
         stream = self._reasoning.start_turn(prompt)
-        chunks, retried = aiter(stream), False
+        chunks, empties = aiter(stream), 0
         try:
             while True:
                 async for chunk in chunks:
@@ -2781,11 +2809,11 @@ class TurnLoop:
                         break
                     if status != "wait":
                         await speak(False)
-                if content or retried:
+                if content:
                     break
-                retried = True
+                empties += 1
                 await chunks.aclose()
-                logger.info("reply.retried turn_id=%s why=empty", turn_id)
+                await self._empty(turn_id, empties, queue)
                 stream = self._reasoning.start_turn(prompt)
                 chunks = aiter(stream)
             if status == "wait":

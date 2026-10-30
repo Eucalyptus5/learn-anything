@@ -1,6 +1,8 @@
 from tests.fakes import small
 from tutor.lesson import GO_ON_TEXT, GREETING_TEXT, LEADS, OPENING_TEXT, PUMP_TEXT
 from tutor.opening import (
+    FIRST_LINE,
+    FOLLOW_UP_LINE,
     HOLD,
     LEAD_PROMPT,
     ORIENT_PROMPT,
@@ -15,7 +17,7 @@ from tutor.opening import (
     probe_text,
 )
 from tutor.probe import Ask, ProbeState
-from tutor.prompt import Message
+from tutor.prompt import LESSON_PROMPT, Message
 from tutor.reply import LIVE_PROMPT, PREDICT_LINE, SURE_PENDING_LINE
 from tutor.subject_map import map_view
 
@@ -93,47 +95,47 @@ def test_the_orientation_input() -> None:
     assert ORIENT_PROMPT.isascii()
 
 
-def line_for(text: str, label: str) -> str:
-    (line,) = [line for line in text.splitlines() if line.startswith(f"{label}:")]
-    return line
-
-
-def test_the_probe_reply_input() -> None:
+def test_the_probe_input() -> None:
     view = map_view(small())
     state = ProbeState(view)
     ask = state.first(None)
-    index = state.asked(ask, 0.0)
-    moves = state.moves(index, False, 0.0)
-    shown = {
-        result: None if move is None else (move, state.question(move))
-        for result, move in moves.items()
-    }
+    state.asked(ask, 0.0)
     question = state.question(ask)
     history = [Message(role="assistant", content=question.text)]
 
-    text = probe_text("PPO", view, ask, question, shown, history, "subtract the two")
+    text = probe_text("PPO", view, ask, question, False, False, history, "it picks actions")
 
-    advantage = view.idea("advantage")
-    assert ask == Ask("advantage", "explain")
+    policy = view.idea("policy")
+    assert ask == Ask("policy", "explain")
     assert question.text in text
     assert all(expect in text for expect in question.expects)
-    assert all(m.belief in text for m in advantage.misconceptions)
+    assert all(m.belief in text for m in policy.misconceptions)
     assert all(term in text for term in view.terms)
-    right = line_for(text, "answered_right")
-    assert "clip" in right and view.idea("clip").explain.text in right
-    partly = line_for(text, "answered_partly")
-    assert "follow-up" in partly and "advantage" in partly and question.text in partly
-    for label in ("answered_wrong", "not_yet", "tell_me"):
-        line = line_for(text, label)
-        assert "returns" in line and view.idea("returns").explain.text in line
-    assert text.endswith("The learner now says: subtract the two")
+    others = [
+        q.text
+        for idea in view.ideas
+        for q in (idea.predict, idea.explain, *idea.recall)
+        if q.text != question.text
+    ]
+    assert not [other for other in others if other in text]
     transfer = [q.text for entry in small().transfer for q in entry.questions]
     assert not [t for t in transfer if t in text]
+    assert text.endswith("The learner now says: it picks actions")
+    assert FOLLOW_UP_LINE not in text and FIRST_LINE not in text
+    assert "The pending question is a follow-up." not in text
 
-    ended = probe_text("PPO", view, ask, question, dict.fromkeys(shown), [], "no idea")
-    for label in ("answered_right", "answered_partly", "answered_wrong", "not_yet", "tell_me"):
-        assert line_for(ended, label) == f"{label}: no question follows."
-    assert PROBE_PROMPT.isascii() and "that tells me where to start" in PROBE_PROMPT
+    lines = probe_text("PPO", view, ask, question, True, True, [], "x").splitlines()
+    assert FOLLOW_UP_LINE in lines and FIRST_LINE in lines
+    assert "that tells me where to start" in FIRST_LINE
+
+    follow_up = Ask("policy", "follow_up")
+    asked = probe_text("PPO", view, follow_up, question, False, False, [], "x").splitlines()
+    assert "The pending question is a follow-up." in asked
+    assert FIRST_LINE not in asked
+
+    systems = (PROBE_PROMPT, LEAD_PROMPT, ORIENT_PROMPT, LIVE_PROMPT, LESSON_PROMPT)
+    assert not [system for system in systems if "where to start" in system]
+    assert PROBE_PROMPT.isascii() and FIRST_LINE.isascii() and FOLLOW_UP_LINE.isascii()
 
 
 def test_probe_questions_end_with_a_question_mark() -> None:

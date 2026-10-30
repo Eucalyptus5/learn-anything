@@ -413,8 +413,8 @@ NO_PLAN = (
     "one idea at a time, and write no tags."
 )
 LESSON_DONE = (
-    "This was the last scene and it is done: close the lesson in a few sentences, and keep "
-    "talking about whatever the learner raises. Write no tags."
+    "This was the last scene and it is done: close the lesson, and keep talking about whatever "
+    "the learner raises. Write no tags."
 )
 
 

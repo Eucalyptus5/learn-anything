@@ -2,8 +2,10 @@ import inspect
 import json
 import re
 
-from tutor.opening import LEAD_PROMPT, ORIENT_PROMPT, PROBE_PROMPT
+from tutor.lesson import LESSON_DONE
+from tutor.opening import FIRST_LINE, FOLLOW_UP_LINE, LEAD_PROMPT, ORIENT_PROMPT, PROBE_PROMPT
 from tutor.prompt import (
+    LENGTH,
     LESSON_PROMPT,
     NAME_IT,
     SEARCH_CODE_TOOL,
@@ -14,7 +16,16 @@ from tutor.prompt import (
     ToolCallFunction,
     TurnPrompt,
 )
-from tutor.reply import LIVE_PROMPT
+from tutor.reply import (
+    AFTER_REVEAL_LINE,
+    LABELS,
+    LIVE_PROMPT,
+    PREDICT_LINE,
+    REVEAL_WORKED,
+    RUNG_TEXT,
+    SURE_ASK,
+    SURE_PENDING_LINE,
+)
 from tutor.tags import TAG_NAMES
 from tutor.tools.models import SearchMatch, SearchResult
 from tutor.tools.search import search
@@ -428,4 +439,43 @@ def test_the_no_plan_voice_hints_before_telling() -> None:
 
 def test_the_no_plan_voice_refutes() -> None:
     flat = " ".join(LESSON_PROMPT.split())
-    assert "say plainly that it is wrong" in flat and "in a different form" in flat
+    assert "say it is a common mistake" in flat and "in a different form" in flat
+
+
+def test_no_reply_rule_counts_sentences() -> None:
+    counted = re.compile(
+        r"\b(one|two|three|four|a few|\d+)( to \w+)?( short)? sentences?\b", re.IGNORECASE
+    )
+    rules = [
+        LEAD_PROMPT,
+        ORIENT_PROMPT,
+        PROBE_PROMPT,
+        LIVE_PROMPT,
+        LESSON_PROMPT,
+        *RUNG_TEXT.values(),
+        REVEAL_WORKED,
+        PREDICT_LINE,
+        SURE_PENDING_LINE,
+        AFTER_REVEAL_LINE,
+        FIRST_LINE,
+        FOLLOW_UP_LINE,
+        LESSON_DONE,
+    ]
+    for rule in rules:
+        flat = " ".join(rule.split())
+        assert counted.search(flat) is None, counted.search(flat)
+        assert "talk less" not in flat.lower()
+
+
+def test_the_length_guide_and_kept_lines() -> None:
+    for prompt in (LEAD_PROMPT, PROBE_PROMPT, LIVE_PROMPT, LESSON_PROMPT):
+        assert prompt.endswith(LENGTH)
+    assert LENGTH not in ORIENT_PROMPT
+    assert "150 to 220 words" in " ".join(ORIENT_PROMPT.split())
+    assert "ask nothing" in " ".join(LEAD_PROMPT.split())
+    for prompt in (LIVE_PROMPT, LESSON_PROMPT):
+        assert "common mistake" in " ".join(prompt.split())
+    assert SURE_ASK in PREDICT_LINE
+    for label in LABELS:
+        assert f"{label}:" in PROBE_PROMPT, label
+    assert "Never say correct or incorrect" in " ".join(PROBE_PROMPT.split())

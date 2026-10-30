@@ -107,7 +107,7 @@ def test_unlabelled_text_loses_its_label_words_but_keeps_the_word_other() -> Non
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "a1b5b14f85932a5cd739fdcb128af12fb9b25d701f0b0f98714a2d07b3249086"
+    assert digest == "ae81e8d0fbc65e232e6365d8044004314d3574e8da48a4e39ebc86a85ad9d964"
 
 
 DIRECTIONS = (

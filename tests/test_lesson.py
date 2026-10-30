@@ -561,8 +561,8 @@ def test_statuses_follow_the_acknowledged_position() -> None:
 
 def test_the_lesson_block_is_no_plan_or_the_close() -> None:
     assert LESSON_DONE == (
-        "This was the last scene and it is done: close the lesson in a few sentences, and keep "
-        "talking about whatever the learner raises. Write no tags."
+        "This was the last scene and it is done: close the lesson, and keep talking about "
+        "whatever the learner raises. Write no tags."
     )
     assert lesson_block(LessonState()) == NO_PLAN
     assert "no lesson plan yet" in NO_PLAN and "write no tags" in NO_PLAN and NO_PLAN.isascii()

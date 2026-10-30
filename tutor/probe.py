@@ -49,7 +49,6 @@ class _Record(NamedTuple):
     ask: Ask
     at: float
     label: Result | None = None
-    fast: bool = False
     scored: Scored | None = None
     undone: bool = False
 
@@ -75,9 +74,12 @@ class ProbeState:
     def questions(self) -> int:
         return len(self._live())
 
+    @property
+    def answers(self) -> int:
+        return sum(r.result is not None for r in self._live())
+
     def first(self, built: bool | None) -> Ask:
-        middle = (len(self.chain) - 1) // 2
-        return self._ask(self.chain[middle + 1 if built else middle])
+        return self._ask(self.chain[(len(self.chain) - 1) // 2 if built else 0])
 
     def asked(self, ask: Ask, at: float) -> int:
         self._records.append(_Record(ask, at))
@@ -86,8 +88,8 @@ class ProbeState:
     def unasked(self, index: int) -> None:
         self._records[index] = self._records[index]._replace(undone=True)
 
-    def answered(self, index: int, result: Result, fast: bool) -> None:
-        self._records[index] = self._records[index]._replace(label=result, fast=fast)
+    def answered(self, index: int, result: Result) -> None:
+        self._records[index] = self._records[index]._replace(label=result)
 
     def confirmed(self, index: int, scored: Scored) -> None:
         self._records[index] = self._records[index]._replace(scored=scored)
@@ -96,7 +98,7 @@ class ProbeState:
         follow_up = Ask(self._records[index].ask.idea, "follow_up")
         return not self._cap(now) and all(r.ask != follow_up for r in self._live())
 
-    def moves(self, index: int, fast: bool, now: float) -> dict[Result, Ask | None]:
+    def moves(self, index: int, now: float) -> dict[Result, Ask | None]:
         moves: dict[Result, Ask | None] = {}
         for result in get_args(Result):
             if result == "partial" and self.follow_up_allowed(index, now):
@@ -104,7 +106,7 @@ class ProbeState:
                 continue
             after = copy.copy(self)
             after._records = list(self._records)
-            after.answered(index, result, fast)
+            after.answered(index, result)
             moves[result] = after.next_ask(now)
         return moves
 
@@ -121,16 +123,7 @@ class ProbeState:
         weak = [i for i in above if results.get(self.chain[i]) in WEAK]
         if weak:
             return self._ask(self.chain[weak[0] - 1])
-        answers = [r for r in self._live() if r.result is not None]
-        latest = answers[-1] if answers else None
-        leap = (
-            h >= 0
-            and latest is not None
-            and latest.ask.idea == self.chain[h]
-            and latest.result == "solid"
-            and latest.fast
-        )
-        return self._ask(self.chain[min(h + (2 if leap else 1), len(self.chain) - 1)])
+        return self._ask(self.chain[min(h + 1, len(self.chain) - 1)])
 
     def question(self, ask: Ask) -> MapQuestion:
         kind = ask.kind
