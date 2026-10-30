@@ -651,6 +651,7 @@ def test_layout_check_sees_the_map_list() -> None:
     under = _loading(214, "predict", layout=layout, outline=[300, 400, 400, 200])
     assert check([under, {**under, "elapsed": 215}]) == ["the map list runs under the band at 214"]
     assert check([_loading(214, "predict", layout=layout, outline=[300, 300, 400, 200])]) == []
+    assert check([_loading(214, "predict", layout=layout, outline=[300, 330, 400, 200])]) == []
     assert check([_loading(214, "predict", layout=layout, outline=None)]) == []
     old = _loading(214, "predict", layout=layout)
     del old["outline"]
