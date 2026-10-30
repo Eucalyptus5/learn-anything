@@ -28,6 +28,7 @@ from tutor.subject_map import (
     MAP_REST_PROMPT,
     CoreIdea,
     MapCore,
+    MapQuestion,
     MapRest,
     MapVerdict,
     MapView,
@@ -63,8 +64,8 @@ REVIEW_PROMPT_SHA = "29ea89577a0cfccba7664dbe378153d5f321e35ec0d2b297feca0576505
 REVIEW_FORMAT_SHA = "d16987011c6238f86bb47a3a9515be445f7d3d78365c388e00859701de3012bb"
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
-CORE_PROMPT_SHA = "b161e5072527eb43640f889fc8f7be6658f6735b6fec040ed4a0ecf0e34c3039"
-REST_PROMPT_SHA = "d07623cccec378eb3e0a839ccb588b87b048c2a30f71a6c6d4be3dd10e541d94"
+CORE_PROMPT_SHA = "1f54b5ddbb238de6d79ad11061b1b72c524716a418795016bb0860eda362620f"
+REST_PROMPT_SHA = "4b0e063cec2a24cae317ecbba353e29051cb5d231cfa64664880cebb67f343ca"
 CORE_TOOL_SHA = "3f62ca1a0670ec3bc190e5737d16c2475527b3e4c38275e670b2ab9dd7b98d07"
 REST_FORMAT_SHA = "d3c022ed324b768de137228f84c59ac718e74a97f63bdb35987ebdf65211445a"
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
@@ -475,6 +476,16 @@ def test_both_map_prompts_hold_the_rules() -> None:
     assert "saying plainly that it is wrong" not in MAP_CORE_PROMPT
     assert "only what is true and why" in MAP_CORE_PROMPT
     assert "only what is true and why" in Misconception.model_fields["correction"].description
+
+
+def test_both_map_prompts_bound_the_question_length() -> None:
+    limit = next(
+        m.max_length for m in MapQuestion.model_fields["text"].metadata if hasattr(m, "max_length")
+    )
+    for prompt in (MAP_CORE_PROMPT, MAP_REST_PROMPT):
+        bounds = re.findall(r"under (\d+) characters", prompt)
+        assert len(bounds) == 1
+        assert int(bounds[0]) < limit
 
 
 def test_clarity_and_register_fail_the_verdict() -> None:

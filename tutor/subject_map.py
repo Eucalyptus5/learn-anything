@@ -592,11 +592,11 @@ or two sentences. The tutor speaks it right after stating the belief, so it neve
 verdict such as "That is wrong".
 
 Questions. Every question is spoken aloud by the tutor and answered aloud by the learner, so it
-is short, has no symbols to read out, no lists, no diagrams, and can be answered in a few
-sentences. Every question says what kind of answer it wants, such as a number, a yes or no with
-the reason, or a sentence on why, and has one best answer: the answer a person who knows the
-idea would give. Each question carries one to three expects: the short points that answer
-contains. For each idea write:
+is short, under 250 characters, has no symbols to read out, no lists, no diagrams, and can be
+answered in a few sentences. Every question says what kind of answer it wants, such as a number,
+a yes or no with the reason, or a sentence on why, and has one best answer: the answer a person
+who knows the idea would give. Each question carries one to three expects: the short points that
+answer contains. For each idea write:
 - predict: describes a small concrete situation and asks what will happen, before any teaching;
 - explain: asks the learner to explain the idea or why it holds, in their own words. An explain
   question never states the method it asks about, so the learner supplies it.
@@ -630,13 +630,13 @@ and no prose.
 Register. The map is written for an adult. Its examples come from the subject's real uses, or
 else from adult everyday life; never toys, children's settings or farmyard puzzles.
 
-Questions. Every question is spoken aloud by the tutor and answered aloud by the learner, so it
-is short, has no symbols to read out, no lists, no diagrams, and can be answered in a few
-sentences. Every question says what kind of answer it wants, such as a number, a yes or no with
-the reason, or a sentence on why, and has one best answer: the answer a person who knows the
-idea would give. A question that asks for an explanation never states the method it asks about.
-Each question carries one to three expects: the short points that answer contains. For each idea
-write:
+Questions. Every question is spoken aloud by the tutor and answered aloud by the learner,
+so it is short, under 250 characters, has no symbols to read out, no lists, no diagrams, and
+can be answered in a few sentences. Every question says what kind of answer it wants, such
+as a number, a yes or no with the reason, or a sentence on why, and has one best answer:
+the answer a person who knows the idea would give. A question that asks for an explanation
+never states the method it asks about. Each question carries one to three expects: the short
+points that answer contains. For each idea write:
 - recall: exactly two cued questions for later retrieval, each naming a cue (a case, a word, a
   number) that points the learner at the idea without giving the answer.
 
