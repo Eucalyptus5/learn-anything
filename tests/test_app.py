@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import os
 import re
@@ -384,6 +385,67 @@ async def test_shutdown_cancels_a_live_session_and_closes_its_collaborators(
     assert vad.resets == 1
     assert sessions.live == 0
     assert closes == ["loop", "input_path"]
+
+
+def saved_captions(state: Path) -> list[dict[str, object]]:
+    (path,) = (state / "captions").iterdir()
+    assert re.fullmatch(r"\d{8}-\d{6}\.jsonl", path.name)
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+async def test_a_session_saves_its_captions_when_asked(
+    tmp_path: Path, vads: list[RecordingVad]
+) -> None:
+    state = tmp_path / "state"
+    cfg = settings_for(tmp_path, SAVE_CAPTIONS="1", STATE_DIR=str(state))
+    connection = FakeConnection(scripted_frames(len(CANONICAL)))
+    reasoning = FakeReasoning([], spoken_chunks(SPOKEN_DELTAS), asyncio.Event())
+    sessions = Sessions(cfg, fake_models(), reasoning, planned=False)
+
+    await asyncio.wait_for(sessions.start(connection, REQUEST), HANG_GUARD_S)
+
+    rows = saved_captions(state)
+    assert rows[0]["who"] == "learner" and rows[0]["text"] == USER_TEXT
+    assert [row["text"] for row in rows[1:]] == [
+        c["text"] for c in connection.sent if c["type"] == "caption"
+    ]
+
+
+async def test_a_session_saves_nothing_by_default(tmp_path: Path, vads: list[RecordingVad]) -> None:
+    state = tmp_path / "state"
+    cfg = settings_for(tmp_path, STATE_DIR=str(state))
+    connection = FakeConnection(scripted_frames(len(CANONICAL)))
+    reasoning = FakeReasoning([], spoken_chunks(SPOKEN_DELTAS), asyncio.Event())
+    sessions = Sessions(cfg, fake_models(), reasoning, planned=False)
+
+    await asyncio.wait_for(sessions.start(connection, REQUEST), HANG_GUARD_S)
+
+    assert len(connection.played) > 0
+    assert not (state / "captions").exists()
+
+
+async def test_a_session_cancelled_by_shutdown_still_closes_its_captions(
+    tmp_path: Path, vads: list[RecordingVad]
+) -> None:
+    state = tmp_path / "state"
+    cfg = settings_for(tmp_path, SAVE_CAPTIONS="1", STATE_DIR=str(state))
+    log: list[tuple[str, object]] = []
+    connection = FakeConnection(scripted_frames(len(CANONICAL)), hold=asyncio.Event())
+    reasoning = FakeReasoning(
+        log, spoken_chunks(SPOKEN_DELTAS), asyncio.Event(), gate=asyncio.Event()
+    )
+    sessions = Sessions(cfg, fake_models(), reasoning, planned=False)
+
+    task = sessions.start(connection, REQUEST)
+    await asyncio.wait_for(reasoning.started.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(reasoning.streams[0].held.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(sessions.aclose(), HANG_GUARD_S)
+
+    assert task.cancelled()
+    rows = saved_captions(state)
+    assert [(row["who"], row["turn_id"], row["text"]) for row in rows] == [
+        ("learner", "turn-1", USER_TEXT)
+    ]
 
 
 async def test_a_failing_session_is_logged_by_type_only(

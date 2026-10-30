@@ -26,6 +26,7 @@ from tests.motion_fakes import CARDS, DESCENT, descent_data
 from tests.test_input_path import HeldRecognizer
 from tests.test_transport import FakeChannel
 from tutor.adapt import Due
+from tutor.captions import CaptionLog
 from tutor.chunker import split_clauses
 from tutor.constants import FRAME_SAMPLES, SAMPLE_RATE
 from tutor.endpointer import LONG_WINDOW_MS, SILENCE_WINDOW_MS
@@ -3494,6 +3495,53 @@ async def test_the_learner_text_reaches_the_channel_before_the_call() -> None:
     assert sent(log, "transcript") == [transcript]
     assert log.index(("send_json", transcript)) < log.index(("start_turn", CONCEPT_TEXT))
     await loop.aclose()
+
+
+async def captioned_run(
+    tmp_path: Path, texts: list[str]
+) -> tuple[list[dict[str, object]], list[tuple[str, object]]]:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
+    captions = CaptionLog(tmp_path / "captions.jsonl")
+    loop = TurnLoop(
+        concept_cfg(),
+        SerialSource(texts),
+        FakeSearch(log, found()),
+        speaker,
+        LoggingTransport(log),
+        reasoning,
+        FakeRegistry(log),
+        captions=captions,
+    )
+
+    await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+    await loop.aclose()
+    await captions.aclose()
+
+    lines = (tmp_path / "captions.jsonl").read_text().splitlines()
+    return [json.loads(line) for line in lines], log
+
+
+async def test_a_learner_turn_and_its_reply_are_saved_as_the_page_saw_them(tmp_path: Path) -> None:
+    rows, log = await captioned_run(tmp_path, [CONCEPT_TEXT])
+
+    shown = [("tutor", c["turn_id"], c["text"]) for c in sent(log, "caption")]
+    assert [c[2] for c in shown] == SPOKEN_CLAUSES
+    assert [(r["who"], r["turn_id"], r["text"]) for r in rows] == [
+        ("learner", "turn-1", CONCEPT_TEXT),
+        *shown,
+    ]
+
+
+async def test_a_lead_text_is_never_saved_as_the_learner(tmp_path: Path) -> None:
+    rows, log = await captioned_run(tmp_path, [GO_ON_TEXT, CONCEPT_TEXT])
+
+    learner = [(r["turn_id"], r["text"]) for r in rows if r["who"] == "learner"]
+    assert learner == [("turn-2", CONCEPT_TEXT)]
+    assert [(r["turn_id"], r["text"]) for r in rows if r["who"] == "tutor"] == [
+        (c["turn_id"], c["text"]) for c in sent(log, "caption")
+    ]
 
 
 async def test_speech_on_the_end_of_turn_frame_keeps_the_learner_words() -> None:

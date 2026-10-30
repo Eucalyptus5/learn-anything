@@ -214,3 +214,12 @@ def test_the_planner_keeps_high_effort(tmp_path: Path) -> None:
 
 def test_the_template_states_the_scene_timeout_default() -> None:
     assert "# SCENE_TIMEOUT_S=180" in (REPO_ROOT / ".env.example").read_text().splitlines()
+
+
+def test_captions_are_off_unless_the_env_file_turns_them_on(tmp_path: Path) -> None:
+    key = f"REASONING_API_KEY={FAKE_KEY}\n"
+
+    assert Settings(_env_file=_write(tmp_path, "off.env", key)).save_captions is False
+    assert Settings(_env_file=_filled_template(tmp_path)).save_captions is False
+    assert Settings(_env_file=_write(tmp_path, "on.env", f"{key}SAVE_CAPTIONS=1\n")).save_captions
+    assert "# SAVE_CAPTIONS=0" in (REPO_ROOT / ".env.example").read_text().splitlines()

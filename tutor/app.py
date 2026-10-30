@@ -3,11 +3,13 @@ import logging
 import resource
 import signal
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from aiohttp import web
 
 from tutor import signaling
+from tutor.captions import CaptionLog
 from tutor.config import Settings, settings
 from tutor.input_path import InputPath
 from tutor.lesson import LessonPlan
@@ -57,6 +59,8 @@ def build_loop(
     planned: bool = True,
     build: BuildFn = build_scene,
     lesson: LessonPlan | None = None,
+    *,
+    captions: CaptionLog | None = None,
 ) -> TurnLoop:
     speaker = Speaker(models.synth, transport)
     loop_cfg = TurnLoopConfig(
@@ -79,7 +83,15 @@ def build_loop(
         scorer_timeout_s=cfg.scorer_timeout_s,
     )
     return TurnLoop(
-        loop_cfg, source, search, speaker, transport, reasoning, TurnRegistry(), build=build
+        loop_cfg,
+        source,
+        search,
+        speaker,
+        transport,
+        reasoning,
+        TurnRegistry(),
+        build=build,
+        captions=captions,
     )
 
 
@@ -117,25 +129,34 @@ class Sessions:
             logger.error("session.failed error=%s", type(error).__name__)
 
     async def _session(self, connection: Connection, request: SessionRequest) -> None:
-        vad = await asyncio.to_thread(SileroVad, VAD_MODEL)
-        source = InputPath(connection, vad, self._models.recognizer)
+        captions = None
+        if self._cfg.save_captions:
+            stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+            captions = CaptionLog(self._cfg.state_dir / "captions" / f"{stamp}.jsonl")
         try:
-            loop = build_loop(
-                self._cfg,
-                self._models,
-                self._reasoning,
-                source,
-                connection,
-                request,
-                planned=self._planned,
-            )
+            vad = await asyncio.to_thread(SileroVad, VAD_MODEL)
+            source = InputPath(connection, vad, self._models.recognizer)
             try:
-                await loop.run()
+                loop = build_loop(
+                    self._cfg,
+                    self._models,
+                    self._reasoning,
+                    source,
+                    connection,
+                    request,
+                    planned=self._planned,
+                    captions=captions,
+                )
+                try:
+                    await loop.run()
+                finally:
+                    await loop.aclose()
             finally:
-                await loop.aclose()
+                await source.aclose()
+                logger.info("session.audio dropped_frames=%d", connection.dropped_frames)
         finally:
-            await source.aclose()
-            logger.info("session.audio dropped_frames=%d", connection.dropped_frames)
+            if captions is not None:
+                await captions.aclose()
 
     async def aclose(self) -> None:
         tasks = list(self._tasks)

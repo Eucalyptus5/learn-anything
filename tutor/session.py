@@ -13,6 +13,7 @@ from typing import Any, Literal, NamedTuple, Self
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from tutor.adapt import Due, drop_back, fired, hold_back, not_yet_streak, table_mode, threshold_weak
+from tutor.captions import CaptionLog
 from tutor.chunker import Scrubber, clause_chunks, split_clauses, spoken_text
 from tutor.endpointer import LONG_WINDOW_MS, SILENCE_WINDOW_MS
 from tutor.input_path import EndOfTurn, InputPath, PartialTranscript, SpeechStarted
@@ -382,6 +383,7 @@ class TurnLoop:
         *,
         build: BuildFn = build_scene,
         pump_pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        captions: CaptionLog | None = None,
     ) -> None:
         self._cfg = cfg
         self._source = source
@@ -395,6 +397,7 @@ class TurnLoop:
         self._pace = pace
         self._pump_pace = pump_pace
         self._build_scene = build
+        self._captions = captions
         self._transcript = Transcript(cfg.history_turns)
         self._turns: set[asyncio.Task[None]] = set()
         self._drains: dict[str, asyncio.Task[None]] = {}
@@ -1119,6 +1122,8 @@ class TurnLoop:
         self._transcript.learner(turn_id, text)
         if text not in LEADS:
             self._keep(self._visuals.push(LearnerText(turn_id=turn_id, text=text)), "learner-text")
+            if self._captions is not None:
+                self._captions.add("learner", turn_id, text)
         turn = asyncio.create_task(self._turn(turn_id, text), name=turn_id)
         self._turns.add(turn)
         turn.add_done_callback(self._turn_done)
@@ -1352,6 +1357,8 @@ class TurnLoop:
             logger.info(
                 "chunk.started turn_id=%s chunk_id=%d lead_ms=%d", turn_id, chunk.id, lead_ms
             )
+            if self._captions is not None:
+                self._captions.add("tutor", turn_id, chunk.text)
             await self._visuals.push(Caption(turn_id=turn_id, text=chunk.text, lead_ms=lead_ms))
 
         return on_play

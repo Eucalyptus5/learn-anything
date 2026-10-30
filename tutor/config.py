@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     look_timeout_s: float = Field(default=120.0, gt=0)
     look_dir: str = "scratch/look"
     state_dir: Path = Path(__file__).resolve().parent.parent / "state"
+    save_captions: bool = False
 
 
 @lru_cache(maxsize=1)
