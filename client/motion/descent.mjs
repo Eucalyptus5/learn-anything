@@ -1,6 +1,14 @@
 import { curly, DATA } from "./data.mjs";
 import { glyphRecords } from "./glyphs.mjs";
-import { chain, crosses, leaderLine, PREFERRED_SIDE, rendered, TITLES } from "./labels.mjs";
+import {
+  bounds,
+  chain,
+  crosses,
+  leaderLine,
+  PREFERRED_SIDE,
+  rendered,
+  TITLES,
+} from "./labels.mjs";
 import { radius } from "./primitives.mjs";
 import { inkBox, rounded, STRUCTURES, textMarks } from "./structures.mjs";
 import { SYSTEMS } from "./systems.mjs";
@@ -1060,14 +1068,7 @@ function markedSpan(wave, x) {
   return { start, end: start + wavelength, shown };
 }
 
-function boxOf(points) {
-  const xs = points.map(([x]) => x);
-  const ys = points.map(([, y]) => y);
-  const [x, y] = [Math.min(...xs), Math.min(...ys)];
-  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
-}
-
-// One mark is a curly brace from a to b bowing out, with its letter set beside the brace's tip.
+// out is the unit vector the brace bows along, away from the wave.
 function waveMark(prefix, [a, b], out, letter, shown, ctx) {
   const [gap, depth] = ctx.theme.spacing;
   const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -1091,7 +1092,7 @@ function waveMark(prefix, [a, b], out, letter, shown, ctx) {
       record: { ...record, opacity: shown },
     })),
   ];
-  return { records, line: boxOf(points), text: { ...at, w, h } };
+  return { records, line: bounds(points), text: { ...at, w, h } };
 }
 
 function waveMarks(name, frame, wave, span, top, ctx) {

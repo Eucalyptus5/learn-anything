@@ -2715,6 +2715,10 @@ GROWN: dict[str, Grown] = {
                 "w swings 2.5 above and below 0, past ax's y range -2..2",
             ),
             (
+                "top = axes x 0..12 y -1..1\nlow = axes x 0..300 y -1..1 below top\na = wave on top amplitude 0.4 wavelength 1\nb = wave on top amplitude 0.4 wavelength 3\ns = wave on low from [a, b]\nstep 1: draw top; draw a; draw b; draw low; draw s",
+                "s fits 300 wavelengths across low's x range 0..300; at most 12",
+            ),
+            (
                 "ax = axes x 0..12 y -2..2\na = wave on ax amplitude 1 wavelength 4\nb = wave on ax amplitude 1 wavelength 3\nw = wave on ax from [a, b] amplitude 1\nstep 1: draw ax; draw a; draw b; draw w",
                 "w adds the waves in from, so it takes no amplitude",
             ),

@@ -65,7 +65,7 @@ export function rendered(value, computed, values) {
     .join("");
 }
 
-function bounds(points) {
+export function bounds(points) {
   const xs = points.map(([x]) => x);
   const ys = points.map(([, y]) => y);
   const [x, y] = [Math.min(...xs), Math.min(...ys)];
@@ -73,8 +73,9 @@ function bounds(points) {
 }
 
 // A contour plot's caption stands beside its first level, so that line's box is its subject, a
-// parametric curve's beside its own curve, which may be a small mark well inside the axes' box it
-// is laid out in, and a vector field's beside the place it publishes, the grid its arrows fill.
+// parametric curve's or a wave's beside its own curve, which may be a small mark well inside the
+// axes' box it is laid out in, and a vector field's beside the place it publishes, the grid its
+// arrows fill.
 function subjectBox({ name, kind, box }, positions) {
   const traced = { contour_plot: `${name}.0`, parametric_curve: name, wave: name }[kind];
   const curve = traced === undefined ? undefined : positions.curves[traced];

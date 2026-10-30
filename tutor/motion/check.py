@@ -1974,7 +1974,7 @@ def _form(value: CheckedValue | None) -> str:
 
 
 # A sum's parts are added point by point, so its crests can reach the sum of their amplitudes and
-# the y range is held to that. A damped part fades from its own axes' left end, so where that end
+# the y range is held to that, and its shortest part repeats across the sum's own x range. A damped part fades from its own axes' left end, so where that end
 # sits right of the sum's, the sum draws the part larger over the gap; 64 only keeps exp from
 # overflowing.
 def _wave(
@@ -1993,6 +1993,7 @@ def _wave(
     if axes is None:
         return []
     x, y = axes.settings["x"], axes.settings["y"]
+    runs = f"{axes.name}'s x range {x.low:g}..{x.high:g}"
     parts = checked.get("from")
     if isinstance(parts, Seq):
         given = [key for key in ("value", *_WAVE_KEYS) if key in checked]
@@ -2002,7 +2003,7 @@ def _wave(
         if len(parts.items) not in _WAVE_PARTS:
             message = f"{name} adds {len(parts.items)} waves; from holds 2 or 3, such as [a, b]"
             return refused("too_few" if len(parts.items) < 2 else "over_cap", message)
-        reach = 0.0
+        reach, shortest = 0.0, math.inf
         for item in parts.items:
             word = _word(item)
             if word is None:
@@ -2023,13 +2024,19 @@ def _wave(
                 message = f"{name} adds waves drawn as curves; {word} is longitudinal"
                 return refused("wrong_kind", message)
             amplitude = _span_of(part.settings["amplitude"], known)
+            wavelength = _span_of(part.settings["wavelength"], known)
             under = known.objects.get(part.settings["on"].name)
-            if amplitude is None or under is None:
+            if amplitude is None or wavelength is None or under is None:
                 return []
+            shortest = min(shortest, wavelength[0])
             damping = part.settings.get("damping")
             lead = under.settings["x"].low - x.low
             grown = damping.value * lead if isinstance(damping, Number) and lead > 0 else 0.0
             reach += amplitude[1] * math.exp(min(grown, 64))
+        count = (x.high - x.low) / shortest
+        if count > _WAVELENGTHS + _FIELD_SLACK:
+            message = f"{name} fits {count:.3g} wavelengths across {runs}; at most {_WAVELENGTHS}"
+            return refused("over_cap", message)
     else:
         if "amplitude" not in checked or "wavelength" not in checked:
             message = f"{name} needs amplitude and wavelength, or from to add waves such as [a, b]"
@@ -2045,7 +2052,6 @@ def _wave(
         if isinstance(damping, Number) and damping.value < 0:
             message = f"{name}'s damping {damping.value:g} is below 0; a wave only fades"
             return refused("setting_type", message)
-        runs = f"{axes.name}'s x range {x.low:g}..{x.high:g}"
         count = (x.high - x.low) / wavelength[0]
         if count > _WAVELENGTHS + _FIELD_SLACK:
             message = f"{name} fits {count:.3g} wavelengths across {runs}; at most {_WAVELENGTHS}"
