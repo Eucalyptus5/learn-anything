@@ -422,6 +422,47 @@ def test_the_band_has_a_fixed_height() -> None:
     assert "said.scrollTop" not in caption_handler(CLIENT.read_text())
 
 
+def test_the_learner_line_keeps_its_end_in_view() -> None:
+    text = css_rule(".reply .you span")
+    assert "overflow: hidden;" in text
+    assert re.search(r"(?<![\w-])mask-image: linear-gradient\(to bottom, transparent,", text)
+    assert "flex-direction: column;" in text and "justify-content: flex-end;" in text
+    assert re.search(r"(?<![\w-])height: 4\.5em;", text)
+    assert "max-height" not in css_rule(".reply .you")
+    assert "max-height" not in text
+    assert "overflow" not in css_rule(".reply .you")
+    assert 'content: "You";' in css_rule(".reply .you::before")
+    assert "display: none;" in css_rule(".reply .you:has(> span:empty)")
+    selectors = [each.strip() for each in re.findall(r"([^{};]+)\{", stylesheet())]
+    assert not [each for each in selectors if "span::before" in each or "span:before" in each]
+    assert ".reply .you:empty" not in selectors
+
+
+def test_the_learner_text_lands_in_the_bounded_element() -> None:
+    index = INDEX.read_text()
+    assert '<p class="you"><span></span></p>' in index
+    client = CLIENT.read_text()
+    assert 'const you = reply.querySelector(".you span");' in client
+    transcript = re.search(
+        r'onPayload\("transcript", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL
+    )
+    assert transcript is not None
+    source = (
+        "const turns = [];\nlet replyTurn = '';\nconst you = { textContent: '' };\n"
+        "const said = { replaceChildren() {} };\nfunction dropHeld() {}\n"
+        "const thread = { append() {}, scrollHeight: 0, scrollTop: 0 };\n"
+        "const document = { createElement: () => ({}) };\n"
+        + f"function startTurn(turnId) {{{function_body(client, 'startTurn(turnId)')}\n}}"
+        + f"\nfunction onTranscript(payload) {{{transcript[1]}\n}}\n"
+        + "const seen = [];\n"
+        "onTranscript({ turn_id: 't1', text: 'the evidence is overall.' });\n"
+        "seen.push(you.textContent);\nstartTurn('t2');\nseen.push(you.textContent);\n"
+        "console.log(JSON.stringify(seen));\n"
+    )
+    run = subprocess.run(["node", "-e", source], capture_output=True, text=True, check=True)
+    assert json.loads(run.stdout) == ["the evidence is overall.", ""]
+
+
 def test_the_band_holds_the_chip_the_caption_and_the_typed_line() -> None:
     index = INDEX.read_text()
     assert index.count('class="chip live"') == 1

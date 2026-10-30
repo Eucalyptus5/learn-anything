@@ -425,13 +425,23 @@
   }
   .reply > * { grid-area: 1 / 1; }
   .reply .you {
-    max-height: 4.5em;
-    overflow: hidden;
+    display: flex;
+    align-items: flex-end;
     font-size: 12.5px;
     color: var(--ink-3);
   }
-  .reply .you:empty { display: none; }
-  .reply .you::before { content: "You"; margin-right: 8px; font-weight: 500; }
+  .reply .you:has(> span:empty) { display: none; }
+  .reply .you::before { content: "You"; flex: none; margin-right: 8px; font-weight: 500; }
+  .reply .you span {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    flex: 1;
+    min-width: 0;
+    height: 4.5em;
+    overflow: hidden;
+    mask-image: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.25) 1.2em, #000 1.6em);
+  }
   .said {
     position: relative;
     height: calc(3 * var(--lead));
@@ -841,7 +851,7 @@
       <div class="band">
         <span class="chip live"><span class="bars"><i></i><i></i><i></i></span><span>listening</span></span>
         <div class="reply">
-          <p class="you"></p>
+          <p class="you"><span></span></p>
           <div class="said"><p></p></div>
         </div>
         <input id="say" type="text" placeholder="type instead of speaking" maxlength="4000" aria-label="Type a line to the tutor" autocomplete="off">
