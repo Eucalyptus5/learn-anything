@@ -645,6 +645,30 @@ def test_layout_check() -> None:
     assert check([_loading(10, band_on_top=None)]) == ["the band is hidden over the loading screen"]
 
 
+def test_layout_check_skips_a_gliding_drawing() -> None:
+    check = live_session.layout_check
+    layout = {**CANVAS_LAYOUT, "drawing": [375.53, 85.1, 790.94, 444.9]}
+    card = {"box": [461.62, 12, 618.76, 92.09], "place": "canvas"}
+    row = _canvas(606.4, layout=layout, card=card)
+    assert check([{**row, "gliding": True}]) == []
+    assert check([{**row, "gliding": False}]) == ["the card overlaps the drawing at 606.4"]
+    assert check([row]) == ["the card overlaps the drawing at 606.4"]
+    titled = {**layout, "title": [560, 20, 320, 28]}
+    assert check([_canvas(606.4, layout=titled, card=card, gliding=True)]) == [
+        "the scene title shows under the card at 606.4"
+    ]
+
+
+def test_the_snapshot_reads_the_glide_from_the_canvas_frames() -> None:
+    line = re.search(r"const gliding = (.*?);\n", live_session.SNAP, re.DOTALL)
+    assert line is not None
+    assert 'document.querySelectorAll(".canvas iframe")' in line[1]
+    assert re.search(
+        r"getAnimations\(\)\.some\(\(\w+\) => \w+\.playState === \"running\"\)", line[1]
+    )
+    assert re.search(r"JSON\.stringify\(\{[^}]*\bgliding\b", live_session.SNAP)
+
+
 def test_layout_check_sees_the_map_list() -> None:
     check = live_session.layout_check
     layout = {**LOADING_LAYOUT, "band": [272, 530, 998, 106]}

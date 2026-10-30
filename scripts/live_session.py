@@ -114,7 +114,9 @@ SNAP = r"""
   const band_on_top = band && document.querySelector(".band")
     .contains(document.elementFromPoint(band.x + band.width / 2, band.y + band.height / 2));
   const view = [innerWidth, innerHeight];
-  return JSON.stringify({live, frames, layout, audio, view, strip, card, band_on_top,
+  const gliding = [...document.querySelectorAll(".canvas iframe")]
+    .some((f) => f.getAnimations().some((a) => a.playState === "running"));
+  return JSON.stringify({live, frames, layout, audio, view, strip, card, band_on_top, gliding,
     outline: outline && box(outline.x, outline.y, outline.width, outline.height),
     msgs: window.__live.splice(0)});
 })()
@@ -336,6 +338,8 @@ def layout_check(snaps: list[dict[str, Any]]) -> list[str]:
             faults.setdefault("band", "the band is hidden over the loading screen")
         if card is not None and card["place"] == "canvas":
             (x, y, w, h), drawing = card["box"], layout.get("drawing")
+            if snap.get("gliding"):
+                drawing = None
             if drawing is not None and (
                 x < drawing[0] + drawing[2]
                 and drawing[0] < x + w
