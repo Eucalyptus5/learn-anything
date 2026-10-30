@@ -479,6 +479,10 @@ def _label(idea: str, label: str) -> str:
     return f"probe.label idea={idea} label={label} fast=False"
 
 
+def _scored(idea: str, status: str) -> str:
+    return f"probe.scored idea={idea} status={status} agreed=True ms=900"
+
+
 def test_the_climb_check() -> None:
     check = live_session.probe_check
     right_a = [_ask("a", 1), _label("a", "answered_right")]
@@ -509,6 +513,10 @@ def test_the_climb_check() -> None:
     assert check(_climb([*wrong_b, *branch, _ask("c", 4)])) == [weak]
     follow = [_ask("b", 3, "follow_up"), _label("b", "answered_wrong")]
     assert check(_climb([*wrong_b, *follow, _ask("a", 4)])) == []
+    lifted = [*right_a, _ask("b", 2), _label("b", "answered_wrong"), _scored("b", "solid")]
+    assert check(_climb([*lifted, _ask("c", 3)])) == []
+    dropped = [*right_a, _ask("b", 2), _label("b", "answered_right"), _scored("b", "wrong")]
+    assert check(_climb([*dropped, _ask("c", 3)])) == [weak]
     no_chain = _climb([*right_a, _ask("b", 2)], chain=False)
     assert check(no_chain) == ["the probe logged no chain"]
 
@@ -530,6 +538,8 @@ def test_reply_check() -> None:
     twice = [_said("t1", phrase), *t1, _said("t4", f"Right. {phrase}")]
     assert check(twice) == ["the phrase was said 2 times"]
     assert check([_said("t1", phrase), *t1]) == []
+    lower = [_said("t1", phrase), *t1, _said("t4", "Close, and that tells me where to start.")]
+    assert check(lower) == ["the phrase was said 2 times"]
     assert check([]) == []
 
 
@@ -585,6 +595,7 @@ def test_layout_check() -> None:
     wide = _loading(300, strip={"box": [900, 330, 600, 20], "stage": "check"})
     assert check([wide]) == ["the strip leaves the window at 300"]
     assert check([_snap(5), _snap(6, layout=None, view=None, band_on_top=None)]) == []
+    assert check([_loading(10, band_on_top=None)]) == ["the band is hidden over the loading screen"]
 
 
 def test_still_times() -> None:
@@ -592,3 +603,13 @@ def test_still_times() -> None:
     snaps = [_snap(5), _loading(10), _loading(12), _loading(40, "predict"), _canvas(300)]
     assert times(snaps) == {"opening_check": 10, "opening_predict": 40, "lesson_card": 300}
     assert times(snaps[:-1]) == {"opening_check": 10, "opening_predict": 40}
+
+
+def test_a_missing_run_file_is_a_fault(tmp_path: Path) -> None:
+    check = live_session.row_check
+    path = tmp_path / "channel.jsonl"
+    assert check(path, live_session.reply_check) == ["the run wrote no channel.jsonl"]
+    path.write_text('{"type": "caption", "turn_id": "t1", "text": "Why? How?"}\n\n')
+    assert check(path, live_session.reply_check) == ["turn t1 holds 2 questions"]
+    path.write_text("")
+    assert check(path, live_session.layout_check) == []

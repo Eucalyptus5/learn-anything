@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 import wave
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -35,7 +35,7 @@ CALL_S = 30.0
 SHOT_S = 5.0
 QUIET_S = 5.0
 STOP_S = 5.0
-PHRASE = "That tells me where to start."
+PHRASE = "that tells me where to start"
 COUNTS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 
 RECORDER = r"""
@@ -257,17 +257,28 @@ def _climb(events: list[Event]) -> list[str]:
         return ["the probe logged no chain"] if _find(events, "probe.asked") is not None else []
     chain = events[chained].fields["ideas"].split(",")
     built = events[chained].fields["built"] == "true"
-    results: dict[str, str] = {}
+    asks: list[dict[str, str]] = []
     started = False
     faults = []
     for event in events[chained:]:
         idea = event.fields.get("idea")
+        mine = [ask for ask in asks if ask["idea"] == idea]
         if event.name == "probe.label" and event.fields["label"] in RESULTS:
-            results[idea] = RESULTS[event.fields["label"]]
+            mine[-1]["label"] = RESULTS[event.fields["label"]]
         elif event.name == "probe.reasks_as_tell_me":
-            results[idea] = RESULTS["tell_me"]
-        if event.name != "probe.asked" or event.fields["kind"] == "follow_up" or idea not in chain:
+            mine[-1]["label"] = RESULTS["tell_me"]
+        elif event.name == "probe.scored":
+            # the score line names no ask, so it goes to the oldest unscored answer of the idea
+            waiting = [ask for ask in mine if "label" in ask and "status" not in ask]
+            waiting[0]["status"] = event.fields["status"]
+        if event.name != "probe.asked":
             continue
+        asks.append({"idea": idea})
+        if event.fields["kind"] == "follow_up" or idea not in chain:
+            continue
+        results = {
+            ask["idea"]: ask.get("status", ask.get("label")) for ask in asks if "label" in ask
+        }
         at = chain.index(idea)
         if not started:
             started = True
@@ -299,7 +310,7 @@ def reply_check(messages: list[dict[str, Any]]) -> list[str]:
     said = 0
     for turn, captions in turns.items():
         text = " ".join(captions)
-        said += text.count(PHRASE)
+        said += text.lower().count(PHRASE)
         if text.count("?") > 1:
             faults.append(f"turn {turn} holds {text.count('?')} questions")
         if turn in learner and not captions:
@@ -315,7 +326,7 @@ def layout_check(snaps: list[dict[str, Any]]) -> list[str]:
         at = f"{snap['elapsed']:g}"
         layout = snap.get("layout") or {}
         strip, card, view = snap.get("strip"), snap.get("card"), snap.get("view")
-        if strip is not None and snap.get("band_on_top") is False:
+        if strip is not None and snap.get("band_on_top") is not True:
             faults.setdefault("band", "the band is hidden over the loading screen")
         if card is not None and card["place"] == "canvas":
             (x, y, w, h), drawing = card["box"], layout.get("drawing")
@@ -349,10 +360,10 @@ def still_times(snaps: list[dict[str, Any]]) -> dict[str, float]:
     return times
 
 
-def read_rows(path: Path) -> list[dict[str, Any]]:
+def row_check(path: Path, check: Callable[[list[dict[str, Any]]], list[str]]) -> list[str]:
     if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        return [f"the run wrote no {path.name}"]
+    return check([json.loads(line) for line in path.read_text().splitlines() if line.strip()])
 
 
 def read_answers(path: Path | None) -> list[str]:
@@ -750,9 +761,9 @@ async def main() -> int:
         lines = log.read_text(errors="replace").splitlines()
         (out / "timeline.json").write_text(json.dumps(timeline(lines)._asdict(), indent=2) + "\n")
         (out / "probe_check.json").write_text(json.dumps(probe_check(lines), indent=2) + "\n")
-        replies = reply_check(read_rows(out / "channel.jsonl"))
+        replies = row_check(out / "channel.jsonl", reply_check)
         (out / "reply_check.json").write_text(json.dumps(replies, indent=2) + "\n")
-        layout = layout_check(read_rows(out / "snaps.jsonl"))
+        layout = row_check(out / "snaps.jsonl", layout_check)
         (out / "layout_check.json").write_text(json.dumps(layout, indent=2) + "\n")
 
 
