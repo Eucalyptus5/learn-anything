@@ -3024,6 +3024,102 @@
       "card": "stack: a pile of boxes, last in first out, the newest on top, such as the call stack of a recursive function, an editor's undo history, the open brackets still waiting for their partners or the frontier of a depth-first search.\n\nSettings:\n- items (list, required): the boxes it starts with, bottom first, at most 8, such as [main]; [] starts it empty.\n- names (list): the named values a box holds, each a pair of the box and quoted text of at most 16 characters, such as [(fact3, \"n = 3\"), (fact2, \"n = 2\")]; give each box once. A box given values shows them under its name, so the pile reads as a call stack whose frames hold their local variables. Name only boxes its items start with or a push puts on it.\n- label (text): a caption for the stack.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nThe boxes stand one on another on a short floor line, all one size, and the floor stays put as the pile grows and shrinks; a box's name is a name, such as fact3 or open_paren.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes it in, highlight brightens it, push drops a new box on top, pop_top lifts the top box off.",
       "example": "calls = stack items [main] label \"call stack\"",
       "approved": true
+    },
+    "particle_box": {
+      "kind": "particle_box",
+      "family": "data",
+      "summary": "dots flying about a closed box on a time dial",
+      "value": null,
+      "settings": [
+        {
+          "key": "items",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "at",
+          "type": "number",
+          "required": true,
+          "dial": true
+        },
+        {
+          "key": "rate",
+          "type": "number",
+          "dial": true
+        },
+        {
+          "key": "capacity",
+          "type": "number",
+          "dial": true
+        },
+        {
+          "key": "phase",
+          "type": "number",
+          "dial": true
+        },
+        {
+          "key": "wall",
+          "type": "number"
+        },
+        {
+          "key": "react",
+          "type": "tuple"
+        },
+        {
+          "key": "trail",
+          "type": "text"
+        },
+        {
+          "key": "count",
+          "type": "text"
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "particle_box: dots flying about in a closed box and bouncing off its walls, one per particle, for a gas, diffusion, pressure, the states of matter or an infection spreading. They run on a time dial, so one moment always shows them in the same places.\n\nSettings:\n- items (list, required): 1 to 3 groups, each a pair of a name and how many, such as [(oxygen, 40), (nitrogen, 40)]. How many is a whole number from 0, a number dial or a quoted expression of dials, such as (helium, k); dots join or leave as it turns, at most 200 in all. A key under the box names each group's colour and count.\n- at (number, required): the moment, 0 to 100, a number or a number dial. Run the dots by walking a dial with a fine by: t = dial 0 range 0..48 by 0.05, then walk t, carries a dot about a box width. Over clause walk at most 24; a turn moves at at most 3.\n- rate (number): how fast they fly, 0.25 to 3, 1 when left out; hotter is higher, and a walk of at then runs at most 48 over rate. Turn it only while at is 0: turn heat to 2, then walk t.\n- capacity (number): how much of the width a piston on the right leaves open, 0.3 to 1; no piston when left out.\n- phase (number): 0 a solid, dots jiggling in a lattice on the floor; 1 a liquid, a loose sliding cluster; 2 a gas, the default. Walking it from 0 to 2 melts, then boils. Not with wall, react or count.\n- wall (number): the moment a middle wall lifts, such as wall 5; with two groups, the first starts left of it and the second right.\n- react (tuple): (a, b, c): an a meeting a b turns both c, such as (sick, well, sick) or (acid, base, salt), where salt can start at 0.\n- trail (text): a group name, written bare; its first dot leaves a fading trail on a random walk.\n- count (text): a caption for a counter of the wall hits in the last 10 of at, such as count \"wall hits\"; a hotter or squeezed box shows more.\n- label (text): a caption for the box.\n- in (region), below, beside (ref), align (side): where it sits, as for any block.\n\nRate, capacity and phase take a number or a number dial. Each dot flies straight between random knocks, as colliding particles do.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes the box in, then sets the dots in one by one, highlight brightens it. Walk at to run it; turn its other dials to heat, squeeze, fill or empty it.",
+      "example": "gas = particle_box items [(oxygen, 40), (nitrogen, 40)] at t wall 4 label \"two gases\"",
+      "approved": true
     }
   },
   "motions": {
@@ -3072,7 +3168,8 @@
         "layers",
         "part_bar",
         "shape",
-        "stack"
+        "stack",
+        "particle_box"
       ],
       "settings": [],
       "moves": [
@@ -3084,7 +3181,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers, part_bar, shape and stack.",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers, part_bar, shape, stack and particle_box.",
       "example": "step 1: draw ax; draw f",
       "approved": true
     },
@@ -3182,7 +3279,8 @@
         "layers",
         "part_bar",
         "shape",
-        "stack"
+        "stack",
+        "particle_box"
       ],
       "settings": [],
       "moves": [
@@ -3194,7 +3292,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers, part_bar, shape and stack.",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers, part_bar, shape, stack and particle_box.",
       "example": "step 2: highlight f",
       "approved": true
     },

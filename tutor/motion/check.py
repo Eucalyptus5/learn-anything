@@ -171,6 +171,17 @@ _PAN_KINDS = 4
 _PAN_BOXES = 12
 _BOX_CHARS = 4
 _LOADS = ("counts", "weights")
+_DOT_GROUPS = 3
+_DOTS = 200
+_DOT_RANGES = {"at": (0.0, 100.0), "rate": (0.25, 3.0), "capacity": (0.3, 1.0), "phase": (0.0, 2.0)}
+_FLIGHT = ("wall", "react", "count")
+# The fastest dot's run in box widths per unit of at at rate 1: particles.mjs's
+# (SLOWEST + SPREAD) * SPEED * PACE. A dot that runs further than _FLIGHT_FRAME of the box's width
+# between two frames of a thirty-a-second video can no longer be followed from frame to frame.
+_FLIGHT_RUN = 0.03625
+_FLIGHT_FRAME = 0.01
+_FLIGHT_FPS = 30
+_FLIGHT_SAMPLES = 10
 _PARTED = {"pipeline": "stages", "graph": "nodes"}
 _MEMBERS = 4
 _BOX_PARTS = 8
@@ -1453,6 +1464,92 @@ def _framed(known: _Known, steps: list[SceneStep]) -> list[Problem]:
     return problems
 
 
+def _bezier(a: float, b: float, t: float) -> float:
+    u = 1 - t
+    return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t
+
+
+# ease.mjs's easer: each of the steps eases on its own curve, the bezier solved by bisection.
+def _eased(ease: list[float], p: float, steps: int) -> float:
+    x1, y1, x2, y2 = ease
+    if p <= 0 or p >= 1:
+        return min(max(p, 0.0), 1.0)
+    done = min(math.floor(p * steps), steps - 1)
+    part = p * steps - done
+    low, high = 0.0, 1.0
+    for _ in range(30):
+        middle = (low + high) / 2
+        low, high = (middle, high) if _bezier(x1, x2, middle) < part else (low, middle)
+    return (done + _bezier(y1, y2, (low + high) / 2)) / steps
+
+
+# The most a motion moves its dial, as a share of its whole move, in any one frame, at the
+# shortest time a clause can fit it to.
+def _peak(plan: MotionPlan, theme: Theme) -> float:
+    seconds = plan.duration_s / (theme.speed.most if plan.fit == "clause" else 1)
+    count = max(1, math.ceil(seconds * _FLIGHT_FPS * _FLIGHT_SAMPLES))
+    ease = theme.easings["standard" if plan.ease == "default" else plan.ease]
+    shares = [_eased(ease, k / count, plan.steps) for k in range(count + 1)]
+    shares += [1.0] * _FLIGHT_SAMPLES
+    return max(shares[k + _FLIGHT_SAMPLES] - shares[k] for k in range(count + 1))
+
+
+# The highest value a box's setting takes over one stage: its number, or its dial at either end.
+def _highest(box: SceneObject, key: str, fallback: float, ends: list[dict]) -> float:
+    value = box.settings.get(key)
+    if isinstance(value, Number):
+        return value.value
+    if not isinstance(value, Ref):
+        return fallback
+    return max(each[value.name] for each in ends)
+
+
+# A dot's run is rate times at along its path, so a frame's step in at moves it by rate times
+# that step and a frame's step in rate by at times it; a stage's moves are summed at their peaks.
+def _flights(known: _Known, steps: list[SceneStep], snapshots: list[dict]) -> list[Problem]:
+    problems = []
+    boxes = [o for o in known.objects.values() if o.kind == "particle_box"]
+    for step, before in zip(steps, snapshots, strict=False):
+        running = dict(before)
+        for stage in step.stages:
+            ends = dict(running)
+            ends.update((m.dial, m.to) for plan in stage for m in plan.moves)
+            for box in boxes:
+                at = _highest(box, "at", 0.0, [running, ends])
+                rate = _highest(box, "rate", 1.0, [running, ends])
+                reads = {
+                    box.settings[key].name: other
+                    for key, other in (("at", rate), ("rate", at))
+                    if isinstance(box.settings.get(key), Ref)
+                }
+                shares = [
+                    (
+                        _FLIGHT_RUN
+                        * reads[m.dial]
+                        * abs(m.to - running[m.dial])
+                        * _peak(plan, known.theme),
+                        plan,
+                        m.dial,
+                    )
+                    for plan in stage
+                    for m in plan.moves
+                    if m.dial in reads and isinstance(m.to, float)
+                ]
+                far = sum(share for share, _, _ in shares)
+                if far <= _FLIGHT_FRAME:
+                    continue
+                _, plan, dial = max(shares, key=lambda each: each[0])
+                message = (
+                    f"{box.name}'s dots would jump: {plan.verb} {dial} moves the fastest dot "
+                    f"{far:.3f} of the box's width in a frame, more than {_FLIGHT_FRAME:g}; walk at "
+                    "on a dial with a fine by, and turn rate only while at stands at 0"
+                )
+                example = "t = dial 0 range 0..40 by 0.05"
+                problems.append(_problem("particle_jump", plan.line, 1, message, example))
+            running = ends
+    return problems
+
+
 def _histogram(
     declaration: Declaration, checked: dict[str, CheckedValue], example: str
 ) -> list[Problem]:
@@ -1634,6 +1731,87 @@ def _balance(
         settled[f"{pan}_counts"] = joined(counts)
         settled[f"{pan}_weights"] = joined(weights)
     return settled
+
+
+# A particle box's counts become one expression the page evaluates, as a pictogram's do, and each
+# number it reads, fixed or a dial, stays inside its range at every value the dial takes.
+def _particle_box(
+    declaration: Declaration,
+    scope: Scope | None,
+    checked: dict[str, CheckedValue],
+    known: _Known,
+    example: str,
+) -> ExprValue | list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    items = checked["items"].items
+    if not items:
+        message = f"{name} holds no groups; items lists 1 to {_DOT_GROUPS}, such as [(oxygen, 40)]"
+        return refused("too_few", message)
+    if len(items) > _DOT_GROUPS:
+        return refused("over_cap", f"{name} holds {len(items)} groups; at most {_DOT_GROUPS}")
+    pairs = [
+        item.items
+        for item in items
+        if isinstance(item, Seq) and item.kind == "tuple" and len(item.items) == 2
+    ]
+    if len(pairs) < len(items) or not all(_word(first) for first, _ in pairs):
+        message = f"{name}'s items are pairs of a name and a count, such as (oxygen, 40)"
+        return refused("setting_type", message)
+    groups = [_word(first) for first, _ in pairs]
+    twice = [group for n, group in enumerate(groups) if group in groups[:n]]
+    if twice:
+        return refused("duplicate_group", f"{name} names two groups {twice[0]}; name each once")
+    for key, (low, high) in _DOT_RANGES.items():
+        value = checked.get(key)
+        if isinstance(value, Number) and not low <= value.value <= high:
+            message = f"{name}'s {key} is {value.value:g}; it runs {low:g} to {high:g}"
+            return refused("outside", message)
+        word = _word(value) if value is not None else None
+        dial = known.dials.get(word) if word is not None else None
+        if dial is None or dial.low is None or dial.high is None:
+            continue
+        if not (low <= dial.low and dial.high <= high):
+            message = f"{name}'s {key} reads {word}, which runs {dial.low:g}..{dial.high:g}, "
+            return refused("outside", message + f"past {low:g}..{high:g}")
+    wall = checked.get("wall")
+    if isinstance(wall, Number):
+        if len(groups) != 2:
+            message = f"{name}'s wall parts two groups, one on each side; it holds {len(groups)}"
+            return refused("particle_wall", message)
+        if wall.value < 0:
+            return refused("outside", f"{name}'s wall lifts at {wall.value:g}; at 0 or later")
+    react = checked.get("react")
+    if isinstance(react, Seq):
+        named = [_word(each) for each in react.items]
+        if len(named) != 3 or None in named:
+            message = f"{name}'s react is three groups (a, b, c), an a meeting a b turning both c, "
+            return refused("setting_type", message + "such as (sick, well, sick)")
+        stray = next((each for each in named if each not in groups), None)
+        if stray is not None:
+            message = f"{name}'s react names {stray}, which is not one of its groups "
+            return refused("particle_react", message + ", ".join(groups))
+        if named[0] == named[1]:
+            message = f"{name}'s react meets {named[0]} with itself; its first two groups differ"
+            return refused("particle_react", message)
+    trail = checked.get("trail")
+    if isinstance(trail, Text) and trail.text not in groups:
+        message = f"{name}'s trail names {trail.text}, which is not one of its groups "
+        return refused("particle_trail", message + ", ".join(groups))
+    flight = [key for key in _FLIGHT if key in checked]
+    if "phase" in checked and flight:
+        message = f"{name} sets phase and {flight[0]}; a wall, react or count is for a gas, so "
+        return refused("particle_phase", message + "leave phase out")
+    trees: list[Expr] = []
+    for _, count in pairs:
+        result = _expression(count, _COUNT, *place, scope, known, example)
+        if isinstance(result, list):
+            return result
+        trees.append(result.tree)
+    return ExprValue(tree=trees[0] if len(trees) == 1 else Tuple(items=trees), params=[])
 
 
 def _scatter(
@@ -2893,6 +3071,11 @@ def _object(
         if isinstance(counts, list):
             return counts
         checked = {**checked, "counts": counts}
+    if declaration.kind == "particle_box":
+        counts = _particle_box(declaration, scope, checked, known, card.example)
+        if isinstance(counts, list):
+            return counts
+        checked = {**checked, "counts": counts}
     if declaration.kind == "balance":
         loads = _balance(declaration, scope, checked, known, card.example)
         if isinstance(loads, list):
@@ -3592,6 +3775,8 @@ def _crowd(
     base: dict[str, DialValue],
     read: set[str],
     sequences: list[str],
+    cap: int = _ICONS,
+    unit: str = "icons",
 ) -> list[Problem]:
     name, settings = pictogram.name, pictogram.settings
     groups = [item.items[0].name for item in settings["items"].items]
@@ -3625,8 +3810,8 @@ def _crowd(
                 message = f"{held} {count:g}{where}, not a whole number of icons at by {by:g}"
                 return refused("setting_type", message)
             icons += math.floor(count / by)
-        if icons > _ICONS:
-            message = f"{name} shows {icons} icons{where}; at most {_ICONS} in all"
+        if icons > cap:
+            message = f"{name} shows {icons} {unit}{where}; at most {cap} in all"
             return refused("over_cap", message)
     return []
 
@@ -3971,6 +4156,12 @@ def _bounds(known: _Known) -> list[Problem]:
             continue
         read, needed = reach(scene_object.settings["counts"].tree)
         problems += _crowd(scene_object, known, base, read, [n for n in order if n in needed])
+    for scene_object in known.objects.values():
+        if scene_object.kind != "particle_box":
+            continue
+        read, needed = reach(scene_object.settings["counts"].tree)
+        sequences = [n for n in order if n in needed]
+        problems += _crowd(scene_object, known, base, read, sequences, _DOTS, "dots")
     for scene_object in known.objects.values():
         if scene_object.kind != "balance":
             continue
@@ -4371,6 +4562,7 @@ def compile_draft(
     keep = script.keep.names if script.keep else []
     if not missteps:
         problems += _drawn_early(expanded.steps, known, keep) + _framed(known, steps)
+        problems += _flights(known, steps, snapshots)
     for name in keep:
         if known.kinds.get(name) in (None, "dial"):
             message = f"{name} is not an object this script declares; keep names its objects"

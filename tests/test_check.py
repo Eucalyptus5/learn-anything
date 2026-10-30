@@ -3702,3 +3702,55 @@ def test_a_curve_crossing_takes_two_plots_on_one_axes() -> None:
     assert drafted(apart.replace("join be", "draw bx; join be")) == [
         ("crossing", "first of be is on ax and second on bx; both curves share one axes")
     ]
+
+
+def test_a_particle_box_holds_at_most_two_hundred_dots_at_every_dial_value() -> None:
+    def box(items: str, dials: str = "") -> str:
+        return f"t = dial 0 range 0..10\n{dials}gas = particle_box items [{items}] at t\nstep 1: draw gas"
+
+    assert drafted(box("(air, 150), (helium, 50)")) == []
+    assert drafted(box("(air, 150), (helium, 51)")) == [
+        ("over_cap", "gas shows 201 dots; at most 200 in all")
+    ]
+    turning = "k = dial 0 range 0..60 by 1\n"
+    assert drafted(box("(air, 150), (helium, k)", turning)) == [
+        ("over_cap", "gas shows 210 dots at k = 60; at most 200 in all")
+    ]
+    assert drafted(box('(air, "200 - k"), (helium, k)', turning)) == []
+    assert drafted(box("(air, 12), (helium, 3), (neon, 3)")) == []
+
+
+def test_a_particle_box_reads_each_number_inside_its_range_fixed_or_dialled() -> None:
+    def box(settings: str, dials: str = "") -> str:
+        return f"t = dial 0 range 0..10\n{dials}gas = particle_box items [(air, 20)] at t {settings}\nstep 1: draw gas"
+
+    assert drafted(box("rate 3 capacity 0.3 phase 0")) == []
+    assert drafted(box("rate h", "h = dial 1 range 0.25..3\n")) == []
+    assert drafted(box("capacity v", "v = dial 1 range 0.2..1\n")) == [
+        ("outside", "gas's capacity reads v, which runs 0.2..1, past 0.3..1")
+    ]
+    assert drafted(box("phase 2.5")) == [("outside", "gas's phase is 2.5; it runs 0 to 2")]
+    assert drafted(box("rate xs", 'xs = iterate from 1 next "x + 1" count 3\n')) == [
+        ("wrong_kind", "rate takes a number or a number dial; xs is of kind iterate")
+    ]
+
+
+def test_a_particle_box_refuses_a_motion_that_carries_a_dot_a_hundredth_of_its_width_a_frame() -> (
+    None
+):
+    def box(dials: str, steps: str, rate: str = "") -> list[tuple[str, str]]:
+        text = f"{dials}gas = particle_box items [(air, 20)] at t{rate}\nstep 1: draw gas\n{steps}"
+        return [problem for problem in drafted(text) if problem[0] == "particle_jump"]
+
+    fine = "t = dial 0 range 0..48 by 0.05\n"
+    assert box(fine, "step 2: walk t") == []
+    clause = box(fine, "step 2: walk t over clause")
+    assert len(clause) == 1 and clause[0][1].startswith("gas's dots would jump: walk t moves")
+    assert box("t = dial 0 range 0..24 by 0.05\n", "step 2: walk t over clause") == []
+    assert box("t = dial 0 range 0..10\n", "step 2: turn t to 3") == []
+    assert len(box("t = dial 0 range 0..10\n", "step 2: turn t to 4")) == 1
+    heat = "h = dial 1 range 1..3\nt = dial 0 range 0..16 by 0.05\n"
+    assert box(heat, "step 2: turn h to 3\nstep 3: walk t", " rate h") == []
+    late = box(heat, "step 2: walk t\nstep 3: turn h to 3", " rate h")
+    assert len(late) == 1 and "turn h moves the fastest dot" in late[0][1]
+    assert len(box(heat, "step 2: turn h to 3; walk t", " rate h")) == 1

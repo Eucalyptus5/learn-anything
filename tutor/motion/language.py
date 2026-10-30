@@ -90,6 +90,10 @@ SETTING_KEYS = frozenset(
         "code",
         "icon",
         "names",
+        "phase",
+        "wall",
+        "react",
+        "trail",
     }
 )
 FLAGS = frozenset({"live"})

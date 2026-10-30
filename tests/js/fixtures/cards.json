@@ -90,6 +90,9 @@
   "part_bar": {
    "attach": null
   },
+  "particle_box": {
+   "attach": null
+  },
   "pictogram": {
    "attach": null
   },
@@ -197,7 +200,8 @@
     "layers",
     "part_bar",
     "shape",
-    "stack"
+    "stack",
+    "particle_box"
    ],
    "extra": "none"
   },
@@ -262,7 +266,8 @@
     "layers",
     "part_bar",
     "shape",
-    "stack"
+    "stack",
+    "particle_box"
    ],
    "extra": "none"
   },

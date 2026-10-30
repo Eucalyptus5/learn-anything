@@ -71,6 +71,7 @@ APPROVED: frozenset[str] = frozenset(
         "push",
         "pop_top",
         "curve_crossing",
+        "particle_box",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -5333,6 +5334,188 @@ GROWN: dict[str, Grown] = {
         ),
         extends=None,
         applies=(),
+    ),
+    "particle_box": Grown(
+        role="block",
+        examples=(
+            't = dial 0 range 0..48 by 0.05\ngas = particle_box items [(oxygen, 40), (nitrogen, 40)] at t wall 4 count "wall hits" label "two gases mixing"\nstep 1: draw gas\nstep 2: walk t',
+            't = dial 0 range 0..15 by 0.05\nk = dial 0 range 0..200 by 1\ncrowd = particle_box items [(air, k)] at t rate 3 label "up to 200 dots"\nstep 1: draw crowd\nstep 2: walk k; walk t',
+            's = particle_box items [(atom, 1)] at 0 rate 0.25 capacity 0.3 label "one atom"\nstep 1: draw s',
+            't = dial 0 range 0..40 by 0.05\nv = dial 1 range 0.5..1\ngas = particle_box items [(air, 60)] at t capacity v count "wall hits" label "squeeze the gas"\nstep 1: draw gas\nstep 2: turn v to 0.5\nstep 3: walk t',
+            't = dial 0 range 0..48 by 0.05\ntown = particle_box items [(well, 79), (sick, 1)] at t react (sick, well, sick) label "an infection spreads"\nstep 1: draw town\nstep 2: walk t then highlight town',
+            't = dial 0 range 0..40 by 0.05\nflask = particle_box items [(acid, 30), (base, 30), (salt, 0)] at t react (acid, base, salt) label "acid meets base"\nstep 1: draw flask\nstep 2: walk t',
+            't = dial 0 range 0..30 by 0.05\nglass = particle_box items [(water, 120), (pollen, 1)] at t trail pollen label "a random walk"\nstep 1: draw glass\nstep 2: walk t',
+            'h = dial 0 range 0..2 by 0.01\nt = dial 0 range 0..20 by 0.05\nice = particle_box items [(water, 48)] at t phase h label "ice melts, then boils"\nstep 1: draw ice\nstep 2: walk h; walk t',
+            'board side\nheat = dial 0.25 range 0.25..3\nt = dial 0 range 0..12 by 0.05\nair = particle_box items [(N2, 30), (O2, 10), (Ar, 2)] at t rate heat phase 2 label "air warms" in stage\nnote = prose "hotter gas, faster dots" in side\nstep 1: draw air\nstep 2: turn heat to 3\nstep 3: walk t then write note',
+        ),
+        broken=(
+            (
+                "t = dial 0 range 0..48\ngas = particle_box items [(air, 20)] at t\nstep 1: draw gas\nstep 2: turn t to 48",
+                "gas's dots would jump: turn t moves the fastest dot",
+            ),
+            (
+                "h = dial 1 range 1..3\nt = dial 0 range 0..10 by 0.05\ngas = particle_box items [(air, 20)] at t rate h\nstep 1: draw gas\nstep 2: walk t\nstep 3: turn h to 3",
+                "gas's dots would jump: turn h moves the fastest dot",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [] at t\nstep 1: draw gas",
+                "gas holds no groups; items lists 1 to 3",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(a, 1), (b, 1), (c, 1), (d, 1)] at t\nstep 1: draw gas",
+                "gas holds 4 groups; at most 3",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [10, 20] at t\nstep 1: draw gas",
+                "gas's items are pairs of a name and a count",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 10), (air, 20)] at t\nstep 1: draw gas",
+                "gas names two groups air; name each once",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 150), (helium, 51)] at t\nstep 1: draw gas",
+                "gas shows 201 dots; at most 200 in all",
+            ),
+            (
+                "t = dial 0 range 0..10\nk = dial 0 range 0..201 by 1\ngas = particle_box items [(air, k)] at t\nstep 1: draw gas\nstep 2: turn k to 201",
+                "gas shows 201 dots at k = 201; at most 200 in all",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, -1)] at t\nstep 1: draw gas",
+                "a count is never below 0",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 2.5)] at t\nstep 1: draw gas",
+                "a count is a whole number",
+            ),
+            (
+                "gas = particle_box items [(air, 20)] at -1\nstep 1: draw gas",
+                "gas's at is -1; it runs 0 to 100",
+            ),
+            (
+                "gas = particle_box items [(air, 20)] at 101\nstep 1: draw gas",
+                "gas's at is 101; it runs 0 to 100",
+            ),
+            (
+                "t = dial 0 range 0..120\ngas = particle_box items [(air, 20)] at t\nstep 1: draw gas",
+                "gas's at reads t, which runs 0..120, past 0..100",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t rate 0.2\nstep 1: draw gas",
+                "gas's rate is 0.2; it runs 0.25 to 3",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t rate 3.5\nstep 1: draw gas",
+                "gas's rate is 3.5; it runs 0.25 to 3",
+            ),
+            (
+                "t = dial 0 range 0..10\nh = dial 1 range 0.1..2\ngas = particle_box items [(air, 20)] at t rate h\nstep 1: draw gas",
+                "gas's rate reads h, which runs 0.1..2, past 0.25..3",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t capacity 0.2\nstep 1: draw gas",
+                "gas's capacity is 0.2; it runs 0.3 to 1",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t capacity 1.2\nstep 1: draw gas",
+                "gas's capacity is 1.2; it runs 0.3 to 1",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t phase -0.5\nstep 1: draw gas",
+                "gas's phase is -0.5; it runs 0 to 2",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t phase 2.5\nstep 1: draw gas",
+                "gas's phase is 2.5; it runs 0 to 2",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t wall 5\nstep 1: draw gas",
+                "gas's wall parts two groups, one on each side; it holds 1",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(a, 5), (b, 5)] at t wall -1\nstep 1: draw gas",
+                "gas's wall lifts at -1; at 0 or later",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(sick, 1), (well, 9)] at t react (sick, fine, sick)\nstep 1: draw gas",
+                "gas's react names fine, which is not one of its groups sick, well",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(sick, 1), (well, 9)] at t react (sick, sick, well)\nstep 1: draw gas",
+                "gas's react meets sick with itself",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(sick, 1), (well, 9)] at t react (sick, well)\nstep 1: draw gas",
+                "gas's react is three groups (a, b, c)",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t trail pollen\nstep 1: draw gas",
+                "gas's trail names pollen, which is not one of its groups air",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(a, 5), (b, 5)] at t wall 2 phase 1\nstep 1: draw gas",
+                "gas sets phase and wall; a wall, react or count is for a gas",
+            ),
+            (
+                't = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t phase 0 count "hits"\nstep 1: draw gas',
+                "gas sets phase and count",
+            ),
+            (
+                "gas = particle_box items [(air, 20)]\nstep 1: draw gas",
+                "particle_box needs the setting at",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box at t\nstep 1: draw gas",
+                "particle_box needs the setting items",
+            ),
+            (
+                "ax = axes x 0..1 y 0..1\ngas = particle_box items [(air, 20)] at ax\nstep 1: draw ax; draw gas",
+                "at takes a number or a number dial; ax is of kind axes",
+            ),
+            (
+                "ax = axes x 0..1 y 0..1\nt = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t on ax\nstep 1: draw ax; draw gas",
+                "on is not a setting of particle_box",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t range 0..10\nstep 1: draw gas",
+                "range is not a setting of particle_box",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t\nstep 1: draw gas; pop gas",
+                "pop applies to point, body; gas is of kind particle_box",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t\nstep 1: draw gas then write gas",
+                "write applies to math, label, prose; gas is of kind particle_box",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t\nstep 1: draw gas then turn gas to 0",
+                "turn applies to dial; gas is of kind particle_box",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t\nstep 1: draw gas; pulse gas",
+                "pulse applies to point, label, math, prose, callout, box; gas is of kind particle_box",
+            ),
+            (
+                "gas = particle_box items [(air, 20)] at t\nt = dial 0 range 0..10\nstep 1: draw gas",
+                "t is not declared; declare it before this line",
+            ),
+            (
+                't = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t below eq\neq = math "PV = nRT"\nstep 1: draw gas',
+                "eq is not declared; declare it before this line",
+            ),
+            (
+                "t = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t\nstep 1: draw jar",
+                "jar is not declared; declare it before the steps",
+            ),
+            (
+                't = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t label "{air} dots"\nstep 1: draw gas',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
     ),
 }
 

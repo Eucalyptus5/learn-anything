@@ -412,8 +412,8 @@ def test_a_start_in_the_brief_set_is_brief() -> None:
 
 CALL = {"model": "muse", "effort": "high", "max_tokens": 16000, "timeout_s": 120.0}
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
-ROUTE_PROMPT_SHA = "2d976e34bb976dbc2e20a661271b659940d206b54f355fabd548273c2db77282"
-SCENE_PROMPT_SHA = "27fe3bd46dab7c36792af65d64bbee336c4c2ad910e5f73eef1932ffaa872f90"
+ROUTE_PROMPT_SHA = "687fe7c1e287c347ece01e2736813a06ae0f56c8b7d02c8f8c34676a41327303"
+SCENE_PROMPT_SHA = "c431a5b41eb0331fe773bce177e38bb7dd34e6f8d085827e04d1606991fe6943"
 REPORT = ProbeReport(
     results=[
         ProbeResult("advantage", "solid", True, True),

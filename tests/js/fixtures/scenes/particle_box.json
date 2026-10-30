@@ -1,0 +1,225 @@
+{
+ "expected": {
+  "dots": [
+   40,
+   40
+  ],
+  "groups": [
+   "oxygen",
+   "nitrogen"
+  ],
+  "labels": {
+   "gas": "two gases mixing"
+  }
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": 0.05,
+    "high": 48.0,
+    "live": false,
+    "low": 0.0,
+    "name": "t",
+    "owner": null,
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "gas.drawn",
+    "owner": "gas",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "gas.opacity",
+    "owner": "gas",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "gas.highlight",
+    "owner": "gas",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "particle_box",
+    "line": 2,
+    "major": true,
+    "name": "gas",
+    "pattern": null,
+    "props": [
+     "gas.drawn",
+     "gas.opacity",
+     "gas.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "at": {
+      "index": null,
+      "kind": "ref",
+      "name": "t"
+     },
+     "count": {
+      "column": 75,
+      "kind": "text",
+      "line": 2,
+      "text": "wall hits"
+     },
+     "counts": {
+      "kind": "expr",
+      "params": [],
+      "tree": {
+       "items": [
+        {
+         "kind": "num",
+         "value": 40.0
+        },
+        {
+         "kind": "num",
+         "value": 40.0
+        }
+       ],
+       "kind": "tuple"
+      }
+     },
+     "items": {
+      "items": [
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "oxygen"
+         },
+         {
+          "kind": "number",
+          "value": 40.0
+         }
+        ],
+        "kind": "tuple"
+       },
+       {
+        "items": [
+         {
+          "index": null,
+          "kind": "ref",
+          "name": "nitrogen"
+         },
+         {
+          "kind": "number",
+          "value": 40.0
+         }
+        ],
+        "kind": "tuple"
+       }
+      ],
+      "kind": "list"
+     },
+     "label": {
+      "column": 93,
+      "kind": "text",
+      "line": 2,
+      "text": "two gases mixing"
+     },
+     "wall": {
+      "kind": "number",
+      "value": 4.0
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "gas.drawn": 0.0,
+    "gas.highlight": 0.0,
+    "gas.opacity": 1.0,
+    "t": 0.0
+   },
+   {
+    "gas.drawn": 1.0,
+    "gas.highlight": 0.0,
+    "gas.opacity": 1.0,
+    "t": 0.0
+   },
+   {
+    "gas.drawn": 1.0,
+    "gas.highlight": 0.0,
+    "gas.opacity": 1.0,
+    "t": 48.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "gas.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "gas"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 9.0,
+       "ease": "standard",
+       "family": "change",
+       "fit": "theme",
+       "flourish": false,
+       "line": 4,
+       "moves": [
+        {
+         "dial": "t",
+         "to": 48.0
+        }
+       ],
+       "steps": 960,
+       "targets": [
+        "t"
+       ],
+       "verb": "walk"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

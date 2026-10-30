@@ -1,4 +1,5 @@
 import { loads, tally } from "./data.mjs";
+import { swarm } from "./particles.mjs";
 import { tangentStep } from "./descent.mjs";
 import { Budget, iterate } from "./evaluate.mjs";
 
@@ -130,6 +131,10 @@ export function createCheck({ compiled, objects, theme, evaluate, layout, note =
     balance(object, env) {
       const read = (tree) => evaluate(tree, env, new Budget(caps.work));
       return loads(object, read) === null ? "boxes" : null;
+    },
+    particle_box(object, env) {
+      const counts = evaluate(object.settings.counts.tree, env, new Budget(caps.work));
+      return swarm(object, counts) === null ? "dots" : null;
     },
   };
 

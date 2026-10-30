@@ -7,7 +7,8 @@ setting: key value
 !key: "on" | "of" | "at" | "between" | "to" | "from" | "into" | "in" | "below" | "above"
     | "beside" | "left" | "right" | "align" | "x" | "y" | "z" | "color" | "size" | "label"
     | "side" | "range" | "by" | "next" | "count" | "nodes" | "edges" | "items" | "capacity"
-    | "level" | "rate" | "reads" | "code" | "icon" | "names"
+    | "level" | "rate" | "reads" | "code" | "icon" | "names" | "phase" | "wall" | "react"
+    | "trail"
 
 step: "step" INT ":" stage ("then" stage)*
 stage: motion (";" motion)*

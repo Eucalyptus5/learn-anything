@@ -1,5 +1,6 @@
 import { DESCENT } from "./descent.mjs";
 import { leaderLine, rendered, TITLES } from "./labels.mjs";
+import { PARTICLES } from "./particles.mjs";
 import { PIECES } from "./piece.mjs";
 import { radius } from "./primitives.mjs";
 import { STRUCTURES } from "./structures.mjs";
@@ -18,6 +19,7 @@ export const BLOCKS = {
   ...TEXT,
   ...DATA,
   ...SHAPES,
+  ...PARTICLES,
   ...PIECES,
 };
 
