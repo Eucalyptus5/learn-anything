@@ -76,7 +76,7 @@ from tutor.planner import (
     write_route,
     write_scene,
 )
-from tutor.probe import FAST_S, RESULTS, Ask, ProbeReport, ProbeState
+from tutor.probe import FAST_S, PROBE_CAP_QUESTIONS, RESULTS, Ask, ProbeReport, ProbeState
 from tutor.prompt import (
     SEARCH_CODE_TOOL,
     Message,
@@ -750,9 +750,9 @@ class TurnLoop:
 
     def _push_stage(self) -> None:
         stage = STAGES[self._phase]
-        filled = 0 if self._probe is None else min(self._probe.answers, 5)
+        filled = 0 if self._probe is None else min(self._probe.answers, PROBE_CAP_QUESTIONS)
         if self._staged is not None:
-            # the strip only moves on, so a rolled-back prediction leaves it where it was
+            # The strip only moves on, so a rolled-back prediction leaves it where it was
             stage = max(stage, self._staged.stage, key=STAGE_ORDER.index)
             filled = max(filled, self._staged.filled)
         staged = OpeningStage(stage=stage, filled=filled)

@@ -293,7 +293,7 @@ def test_held_captions_drop_only_on_an_interrupted_state() -> None:
     client = CLIENT.read_text()
     state = re.search(r'onPayload\("state", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
     assert state is not None
-    assert re.search(r"if \(payload\.interrupted\) dropHeld\(\);", state[1])
+    assert re.search(r"if \(payload\.interrupted\) \{\n\s*dropHeld\(\);", state[1])
     assert state[1].count("dropHeld()") == 1
     transcript = re.search(
         r'onPayload\("transcript", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL
@@ -311,7 +311,7 @@ def test_a_natural_listening_state_waits_for_the_held_captions() -> None:
     assert 'payload.state === "listening" && !payload.interrupted && held.size > 0' in state[1]
     assert "pendingState = payload" in state[1]
     stash = state[1].index("pendingState = payload")
-    assert state[1].index("if (payload.interrupted) dropHeld();") < stash
+    assert state[1].index("if (payload.interrupted) {\n    dropHeld();") < stash
     assert state[1].count("applyState(payload)") == 1
     assert "liveText.textContent" not in state[1]
     assert "held.size === 0 && pendingState !== null" in caption[1]

@@ -939,8 +939,10 @@ dark.addEventListener("change", () => {
 });
 
 onPayload("state", (payload) => {
-  if (payload.interrupted) dropHeld();
-  if (payload.interrupted) clearTimeout(questionTimer);
+  if (payload.interrupted) {
+    dropHeld();
+    clearTimeout(questionTimer);
+  }
   bargedIn ||= payload.interrupted;
   pendingState = null;
   if (payload.state === "listening" && !payload.interrupted && held.size > 0) {

@@ -12546,7 +12546,7 @@ def voiced(label: str) -> list[str]:
     return [label] if label.startswith("go_on") else [f"{label}\n", " ".join(NUDGE)]
 
 
-async def checking(
+async def asked_sure(
     lead: MakeLead,
     state_dir: Path,
     *answers: tuple[str, str | list[str]],
@@ -12580,9 +12580,27 @@ async def checking(
         await trust_turn(p)
         await asyncio.wait_for(written.wait(), HANG_GUARD_S)
     await p.turn(6)
-    await p.turn(7)
-    await s.lines.until("turn.spoken turn_id=turn-10")
     return p
+
+
+async def checking(
+    lead: MakeLead,
+    state_dir: Path,
+    *answers: tuple[str, str | list[str]],
+    scores: Sequence[list[TurnChunk]] = (),
+    score_gates: Sequence[asyncio.Event | None] = (),
+    **update: object,
+) -> Probing:
+    p = await asked_sure(
+        lead, state_dir, *answers, scores=scores, score_gates=score_gates, **update
+    )
+    await sured(p)
+    return p
+
+
+async def sured(p: Probing) -> None:
+    await p.turn(7)
+    await p.s.lines.until("turn.spoken turn_id=turn-10")
 
 
 async def answer(p: Probing, k: int) -> None:
@@ -15862,7 +15880,7 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
         "probe.label idea=policy label=answered_wrong fast=False",
     ]
 
-    p = await checking(
+    p = await asked_sure(
         lead,
         tmp_path / "lesson",
         ("try", "answered_wrong"),
@@ -15871,6 +15889,9 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
         ("it grows", "answered_right"),
     )
     s = p.s
+    unsure = cards_in(s.log)
+    held = len(s.log)
+    await sured(p)
     marks = [len(s.log)]
     for k in range(4):
         await answer(p, k)
@@ -15893,6 +15914,8 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
         CLOSED,
         step,
     ]
+    assert unsure[-1] == (YOUR_PREDICTION, PREDICT)
+    assert cards_in(s.log[held : marks[0]]) == [CLOSED, step]
     assert [cards_in(s.log[a:b]) for a, b in itertools.pairwise(marks)] == [
         [],
         [],
