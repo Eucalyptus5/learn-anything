@@ -658,6 +658,24 @@ def test_layout_check_sees_the_map_list() -> None:
     assert check([old]) == []
 
 
+async def test_stop_survives_a_group_already_gone(monkeypatch: pytest.MonkeyPatch) -> None:
+    def killpg(pid: int, sig: int) -> None:
+        raise PermissionError(1, "Operation not permitted")
+
+    class _Proc:
+        pid = 4242
+        waits = 0
+
+        async def wait(self) -> int:
+            self.waits += 1
+            return 0
+
+    monkeypatch.setattr(live_session, "os", types.SimpleNamespace(killpg=killpg))
+    proc = _Proc()
+    await live_session.stop(proc)
+    assert proc.waits == 2
+
+
 def test_still_times() -> None:
     times = live_session.still_times
     snaps = [_snap(5), _loading(10), _loading(12), _loading(40, "predict"), _canvas(300)]
