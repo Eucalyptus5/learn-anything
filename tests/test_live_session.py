@@ -81,7 +81,9 @@ def test_emulation_fixes_the_viewport_and_the_scheme() -> None:
 
 def test_chrome_gets_the_marker(tmp_path: Path) -> None:
     assert live_session.MARKER == "--learn-anything-live-session"
-    args = live_session._chrome_args("chrome", tmp_path / "profile", tmp_path / "silent.wav")
+    args = live_session._chrome_args(
+        "chrome", tmp_path / "profile", tmp_path / "silent.wav", scale=1.0
+    )
     assert args[0] == "chrome"
     assert live_session.MARKER in args
     assert f"--use-file-for-fake-audio-capture={tmp_path / 'silent.wav'}" in args
@@ -92,11 +94,19 @@ def test_chrome_gets_the_marker(tmp_path: Path) -> None:
 
 def test_chrome_is_muted_unless_sound_is_asked(tmp_path: Path) -> None:
     profile, wav = tmp_path / "profile", tmp_path / "silent.wav"
-    muted = live_session._chrome_args("chrome", profile, wav)
-    loud = live_session._chrome_args("chrome", profile, wav, muted=False)
+    muted = live_session._chrome_args("chrome", profile, wav, scale=1.0)
+    loud = live_session._chrome_args("chrome", profile, wav, scale=1.0, muted=False)
     assert "--mute-audio" in muted
     assert "--mute-audio" not in loud
     assert [arg for arg in muted if arg != "--mute-audio"] == loud
+
+
+def test_chrome_args_carry_the_scale(tmp_path: Path) -> None:
+    profile, wav = tmp_path / "profile", tmp_path / "silent.wav"
+    double = live_session._chrome_args("chrome", profile, wav, scale=2.0)
+    single = live_session._chrome_args("chrome", profile, wav, scale=1.0)
+    assert double.count("--force-device-scale-factor=2") == 1
+    assert "--force-device-scale-factor=1" in single
 
 
 def test_the_parser_takes_a_port_and_sound() -> None:

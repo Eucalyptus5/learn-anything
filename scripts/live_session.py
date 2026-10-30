@@ -515,13 +515,16 @@ def silent_wav(path: Path, seconds: float) -> None:
         wav.writeframes(bytes(2 * frames))
 
 
-def _chrome_args(chrome: str, profile: Path, wav: Path, *, muted: bool = True) -> list[str]:
+def _chrome_args(
+    chrome: str, profile: Path, wav: Path, *, scale: float, muted: bool = True
+) -> list[str]:
     return [
         chrome,
         "--headless=new",
         "--remote-debugging-port=0",
         f"--user-data-dir={profile}",
         "--window-size=1440,900",
+        f"--force-device-scale-factor={scale:g}",
         "--use-fake-ui-for-media-stream",
         "--use-fake-device-for-media-stream",
         f"--use-file-for-fake-audio-capture={wav}",
@@ -733,7 +736,9 @@ async def main() -> int:
         if not await ready(log, tutor):
             print(f"tutor not ready in {READY_S:g} s, see {log}", file=sys.stderr)
             return 1
-        chrome_args = _chrome_args(cfg.look_chrome, profile, wav, muted=not args.sound)
+        chrome_args = _chrome_args(
+            cfg.look_chrome, profile, wav, scale=args.scale, muted=not args.sound
+        )
         (out / "chrome.json").write_text(json.dumps(chrome_args) + "\n")
         with (out / "chrome.stderr").open("wb") as sink:
             chrome = await asyncio.create_subprocess_exec(
