@@ -139,6 +139,11 @@ _STAGES = (2, 6)
 _LOOP = (3, 6)
 _EVENTS = (2, 8)
 _EVENT_CHARS = 28
+_PROTONS = (1, 20)
+_NEUTRONS = (0, 24)
+_SHELLS = (2, 8, 18, 32)
+_ION = 3
+_SYMBOL = re.compile(r"[A-Z][a-z]{0,2}")
 _FUNNEL = (2, 8)
 _LAYERS = (2, 5)
 _LAYER_NODES = (1, 5)
@@ -2259,6 +2264,48 @@ def _timeline(
     return []
 
 
+# Shell k holds at most 2k^2 electrons, as in chemistry, and all the electrons stay within _ION of
+# the protons, so the picture is an atom or a common ion rather than a count typed wrong.
+def _atom(
+    declaration: Declaration, checked: dict[str, CheckedValue], example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    symbol = checked.get("value")
+    if isinstance(symbol, Text) and not _SYMBOL.fullmatch(symbol.text):
+        message = f"{name}'s symbol {symbol.text[:_SHOWN_MAX]!r} is not a chemical symbol; write "
+        message += "a capital letter and at most two small letters, such as Na"
+        return refused("setting_type", message)
+    for key, (low, high) in (("protons", _PROTONS), ("neutrons", _NEUTRONS)):
+        count = checked[key].value
+        if count != int(count) or not low <= count <= high:
+            message = f"{name} has {count:g} {key}; an atom has a whole number from {low} to {high}"
+            return refused("outside", message)
+    shells = checked["shells"].items
+    if not all(isinstance(item, Number) for item in shells):
+        message = f"{name}'s shells are counts of electrons, innermost first, such as [2, 8, 1]"
+        return refused("setting_type", message)
+    if not 1 <= len(shells) <= len(_SHELLS):
+        held = f"{len(shells)} shell" + ("" if len(shells) == 1 else "s")
+        code = "too_few" if not shells else "over_cap"
+        return refused(code, f"{name} has {held}; an atom has 1 to {len(_SHELLS)}")
+    for k, (shell, cap) in enumerate(zip(shells, _SHELLS, strict=False), start=1):
+        if shell.value != int(shell.value) or not 1 <= shell.value <= cap:
+            message = f"{name}'s shell {k} holds {shell.value:g} electrons; shell {k} holds a "
+            message += f"whole number from 1 to {cap}"
+            return refused("outside", message)
+    electrons = sum(shell.value for shell in shells)
+    protons = checked["protons"].value
+    if abs(electrons - protons) > _ION:
+        message = f"{name} has {electrons:g} electrons for {protons:g} protons; an atom has as "
+        message += f"many and an ion at most {_ION} more or fewer"
+        return refused("outside", message)
+    return []
+
+
 def _network_spans(
     counts: list[int], x: list[tuple[float, float]], edges: list[list[list[tuple[float, float]]]]
 ) -> list[tuple[float, float]]:
@@ -3176,6 +3223,8 @@ def _placement(
         return _stages(declaration, checked, card.example)
     if declaration.kind == "timeline":
         return _timeline(declaration, checked, card.example)
+    if declaration.kind == "atom":
+        return _atom(declaration, checked, card.example)
     if declaration.kind == "neural_network":
         return _neural_network(declaration, checked, known, card.example)
     if declaration.kind == "graph":

@@ -3200,6 +3200,78 @@
       "card": "particle_box: dots flying about in a closed box and bouncing off its walls, one per particle, for a gas, diffusion, pressure, the states of matter or an infection spreading. They run on a time dial, so one moment always shows them in the same places.\n\nSettings:\n- items (list, required): 1 to 3 groups, each a pair of a name and how many, such as [(oxygen, 40), (nitrogen, 40)]. How many is a whole number from 0, a number dial or a quoted expression of dials, such as (helium, k); dots join or leave as it turns, at most 200 in all. A key under the box names each group's colour and count.\n- at (number, required): the moment, 0 to 100, a number or a number dial. Run the dots by walking a dial with a fine by: t = dial 0 range 0..48 by 0.05, then walk t, carries a dot about a box width. Over clause walk at most 24; a turn moves at at most 3.\n- rate (number): how fast they fly, 0.25 to 3, 1 when left out; hotter is higher, and a walk of at then runs at most 48 over rate. Turn it only while at is 0: turn heat to 2, then walk t.\n- capacity (number): how much of the width a piston on the right leaves open, 0.3 to 1; no piston when left out.\n- phase (number): 0 a solid, dots jiggling in a lattice on the floor; 1 a liquid, a loose sliding cluster; 2 a gas, the default. Walking it from 0 to 2 melts, then boils. Not with wall, react or count.\n- wall (number): the moment a middle wall lifts, such as wall 5; with two groups, the first starts left of it and the second right.\n- react (tuple): (a, b, c): an a meeting a b turns both c, such as (sick, well, sick) or (acid, base, salt), where salt can start at 0.\n- trail (text): a group name, written bare; its first dot leaves a fading trail on a random walk.\n- count (text): a caption for a counter of the wall hits in the last 10 of at, such as count \"wall hits\"; a hotter or squeezed box shows more.\n- label (text): a caption for the box.\n- in (region), below, beside (ref), align (side): where it sits, as for any block.\n\nRate, capacity and phase take a number or a number dial. Each dot flies straight between random knocks, as colliding particles do.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw strokes the box in, then sets the dots in one by one, highlight brightens it. Walk at to run it; turn its other dials to heat, squeeze, fill or empty it.",
       "example": "gas = particle_box items [(oxygen, 40), (nitrogen, 40)] at t wall 4 label \"two gases\"",
       "approved": true
+    },
+    "atom": {
+      "kind": "atom",
+      "family": "data",
+      "summary": "a nucleus of proton and neutron balls ringed by electron shells",
+      "value": {
+        "key": "value",
+        "type": "text"
+      },
+      "settings": [
+        {
+          "key": "protons",
+          "type": "number",
+          "required": true
+        },
+        {
+          "key": "neutrons",
+          "type": "number",
+          "required": true
+        },
+        {
+          "key": "shells",
+          "type": "list",
+          "required": true
+        },
+        {
+          "key": "label",
+          "type": "text"
+        },
+        {
+          "key": "in",
+          "type": "region"
+        },
+        {
+          "key": "below",
+          "type": "ref"
+        },
+        {
+          "key": "beside",
+          "type": "ref"
+        },
+        {
+          "key": "align",
+          "type": "side"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "atom: an atom as chemistry first pictures it, a nucleus of proton and neutron balls packed together with its electrons spaced along rings around it, one ring for each shell, such as the single outer electron of sodium or the full outer shell of neon. Its chemical symbol can sit in the middle.\n\nValue (optional): its chemical symbol, the word right after atom, such as atom Na: a capital letter and at most two small letters. The nucleus balls pack around it and leave it a clear space in the middle; with no symbol they pack solid.\n\nSettings:\n- protons (number, required): how many protons, a whole number from 1 to 20.\n- neutrons (number, required): how many neutrons, a whole number from 0 to 24.\n- shells (list, required): the electrons in each shell, innermost first, such as [2, 8, 1]; 1 to 4 shells, each with at least 1 electron and at most 2 in the first, 8 in the second, 18 in the third and 32 in the fourth. All its electrons together are within 3 of its protons: as many for a neutral atom, fewer or more for an ion.\n- label (text): a caption for the atom.\n- in (region): the board region it sits in, such as side on a side board.\n- below, beside (ref): place it below or beside another object.\n- align (side): the side of its region it lines up with.\n\nProtons are drawn in the warning colour and neutrons in muted, mixed evenly through the nucleus; electrons are accent dots on thin rings spaced evenly out from the nucleus, the first shell innermost. A key under it counts the protons, neutrons and electrons in their colours. The atom is the same size whatever its counts, so the nucleus balls shrink as there are more of them; it is not to scale, since a real nucleus is far smaller than its shells.\nAttaches to nothing; a label can be pinned to it with on.\nMotions: draw packs the nucleus ball by ball from the middle out, strokes the rings in, then places the electrons shell by shell from the inside; highlight brightens it.",
+      "example": "na = atom Na protons 11 neutrons 12 shells [2, 8, 1] label \"sodium\"",
+      "approved": true
     }
   },
   "motions": {
@@ -3250,7 +3322,8 @@
         "shape",
         "stack",
         "particle_box",
-        "wave"
+        "wave",
+        "atom"
       ],
       "settings": [],
       "moves": [
@@ -3262,7 +3335,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers, part_bar, shape, stack, particle_box and wave.",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers, part_bar, shape, stack, particle_box, wave and atom.",
       "example": "step 1: draw ax; draw f",
       "approved": true
     },
@@ -3362,7 +3435,8 @@
         "shape",
         "stack",
         "particle_box",
-        "wave"
+        "wave",
+        "atom"
       ],
       "settings": [],
       "moves": [
@@ -3374,7 +3448,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers, part_bar, shape, stack, particle_box and wave.",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers, part_bar, shape, stack, particle_box, wave and atom.",
       "example": "step 2: highlight f",
       "approved": true
     },

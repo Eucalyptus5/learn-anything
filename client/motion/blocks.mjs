@@ -48,9 +48,13 @@ function dressed(name, records, values, theme, paced = false) {
     kept.push({ id, record: { ...record, ...progress, opacity: faded } });
   }
   if (highlight <= 0) return kept;
-  const lit = kept
-    .filter(({ record }) => record.kind === "stroke")
-    .map(({ record }, n) => ({
+  // Each lit copy sits just above the stroke it lights, so a mark the owner draws over that stroke
+  // (an electron on its shell ring, a node over its edge) stays over the copy too.
+  let n = 0;
+  return kept.flatMap((each) => {
+    const { record } = each;
+    if (record.kind !== "stroke") return [each];
+    const lit = {
       id: `${name}:highlight:${n}`,
       record: {
         ...record,
@@ -58,8 +62,10 @@ function dressed(name, records, values, theme, paced = false) {
         role: "highlight",
         opacity: highlight * record.opacity,
       },
-    }));
-  return [...kept, ...lit];
+    };
+    n += 1;
+    return [each, lit];
+  });
 }
 
 function extent(records, theme) {

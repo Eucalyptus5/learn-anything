@@ -544,16 +544,28 @@ export function createRuntime({
     }));
   }
 
-  // A put the surface refuses leaves the ids put before it held, so the restored paint drops them.
+  // held mirrors the surface's paint order, the order ids were first put. A frame that orders its
+  // ids otherwise (a highlight copy put a step after the marks drawn over its stroke) is put
+  // afresh, so a scene played step by step paints as a fresh load of that step does. A put the
+  // surface refuses leaves the ids put before it held, so the restored paint drops them.
   function paint(records) {
-    const next = new Set();
+    const next = new Set(records.map(({ id }) => id));
+    const order = [...held].filter((id) => next.has(id));
+    for (const id of next) if (!held.has(id)) order.push(id);
+    const wanted = [...next];
+    if (order.some((id, n) => id !== wanted[n])) {
+      for (const id of held) surface.drop(id);
+      held.clear();
+    }
     for (const { id, record } of records) {
       held.add(id);
       surface.put(id, record);
-      next.add(id);
     }
-    for (const id of held) if (!next.has(id)) surface.drop(id);
-    held = next;
+    for (const id of held) {
+      if (next.has(id)) continue;
+      surface.drop(id);
+      held.delete(id);
+    }
   }
 
   function painted(now) {

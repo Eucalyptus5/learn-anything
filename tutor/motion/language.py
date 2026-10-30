@@ -97,6 +97,9 @@ SETTING_KEYS = frozenset(
         "amplitude",
         "wavelength",
         "damping",
+        "protons",
+        "neutrons",
+        "shells",
     }
 )
 FLAGS = frozenset({"live"})

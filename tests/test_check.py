@@ -3847,3 +3847,72 @@ def test_a_longitudinal_wave_keeps_its_amplitude_below_half_its_axes() -> None:
     assert wave("9", "60") == [("outside", rest)]
     assert wave("3", "60") == [("outside", rest)]
     assert wave("2.9", "60") == []
+
+
+def test_an_atom_holds_whole_counts_within_its_bounds() -> None:
+    def atom(protons: str, neutrons: str, shells: str) -> str:
+        return f"a = atom protons {protons} neutrons {neutrons} shells {shells}\nstep 1: draw a"
+
+    assert drafted(atom("1", "0", "[1]")) == []
+    assert drafted(atom("20", "24", "[2, 8, 8, 2]")) == []
+    for protons, neutrons, shown in (("0", "0", "0 protons"), ("21", "0", "21 protons")):
+        bound = "1 to 20"
+        message = f"a has {shown}; an atom has a whole number from {bound}"
+        assert drafted(atom(protons, neutrons, "[1]")) == [("outside", message)]
+    for neutrons in ("-1", "25", "2.5"):
+        message = f"a has {float(neutrons):g} neutrons; an atom has a whole number from 0 to 24"
+        assert drafted(atom("1", neutrons, "[1]")) == [("outside", message)]
+
+
+def test_an_atom_fills_one_to_four_shells_each_within_its_capacity() -> None:
+    def atom(protons: int, shells: str) -> str:
+        return f"a = atom protons {protons} neutrons 0 shells {shells}\nstep 1: draw a"
+
+    assert drafted(atom(20, "[2, 8, 9, 1]")) == []
+    assert drafted(atom(20, "[1, 1, 18]")) == []
+    assert drafted(atom(20, "[]")) == [("too_few", "a has 0 shells; an atom has 1 to 4")]
+    five = "a has 5 shells; an atom has 1 to 4"
+    assert drafted(atom(5, "[1, 1, 1, 1, 1]")) == [("over_cap", five)]
+    for k, cap in enumerate((2, 8, 18, 32), start=1):
+        inner = ", ".join(["1"] * (k - 1))
+        shells = f"[{inner}{', ' if inner else ''}{cap + 1}]"
+        message = f"a's shell {k} holds {cap + 1} electrons; shell {k} holds a whole number from "
+        message += f"1 to {cap}"
+        assert drafted(atom(min(20, k + cap), shells)) == [("outside", message)]
+    zero = "a's shell 2 holds 0 electrons; shell 2 holds a whole number from 1 to 8"
+    assert drafted(atom(3, "[2, 0, 1]")) == [("outside", zero)]
+    counts = "a's shells are counts of electrons, innermost first, such as [2, 8, 1]"
+    for shells in ("[2, eight]", "[(2, 8)]", '["2"]'):
+        assert drafted(atom(10, shells)) == [("setting_type", counts)]
+
+
+def test_an_atom_has_within_three_electrons_of_its_protons() -> None:
+    def atom(protons: int, shells: str) -> str:
+        return f"a = atom protons {protons} neutrons 0 shells {shells}\nstep 1: draw a"
+
+    assert drafted(atom(11, "[2, 8, 1]")) == []
+    assert drafted(atom(13, "[2, 8]")) == []
+    assert drafted(atom(7, "[2, 8]")) == []
+    many = (
+        "a has 14 electrons for 10 protons; an atom has as many and an ion at most 3 more or fewer"
+    )
+    assert drafted(atom(10, "[2, 8, 4]")) == [("outside", many)]
+    few = "a has 6 electrons for 10 protons; an atom has as many and an ion at most 3 more or fewer"
+    assert drafted(atom(10, "[2, 4]")) == [("outside", few)]
+
+
+def test_an_atom_symbol_is_a_capital_and_at_most_two_small_letters() -> None:
+    def atom(symbol: str) -> str:
+        return f"a = atom {symbol} protons 11 neutrons 12 shells [2, 8, 1]\nstep 1: draw a"
+
+    for symbol in ("H", "Na", "Uue", '"Cl"'):
+        assert drafted(atom(symbol)) == []
+    for symbol, shown in (("na", "na"), ("NA", "NA"), ('"Sodium"', "Sodium"), ('"N a"', "N a")):
+        message = f"a's symbol {shown!r} is not a chemical symbol; write a capital letter and at "
+        message += "most two small letters, such as Na"
+        assert drafted(atom(symbol)) == [("setting_type", message)]
+
+
+@pytest.mark.parametrize("text", GROWN["atom"].examples)
+def test_every_grown_atom_example_passes_where_drafted(text: str) -> None:
+    assert drafted(text) == []

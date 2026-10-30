@@ -1,0 +1,182 @@
+{
+ "expected": {
+  "labels": {
+   "na": "sodium"
+  },
+  "particles": {
+   "na": {
+    "neutrons": 12,
+    "protons": 11,
+    "shells": [
+     2,
+     8,
+     1
+    ]
+   }
+  }
+ },
+ "scene": {
+  "board": "full",
+  "custom": [],
+  "dials": [
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "na.drawn",
+    "owner": "na",
+    "value": 0.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "na.opacity",
+    "owner": "na",
+    "value": 1.0
+   },
+   {
+    "by": null,
+    "high": 1.0,
+    "live": false,
+    "low": 0.0,
+    "name": "na.highlight",
+    "owner": "na",
+    "value": 0.0
+   }
+  ],
+  "experimental": false,
+  "format": "motion/1",
+  "keep": [],
+  "objects": [
+   {
+    "kind": "atom",
+    "line": 1,
+    "major": true,
+    "name": "na",
+    "pattern": null,
+    "props": [
+     "na.drawn",
+     "na.opacity",
+     "na.highlight"
+    ],
+    "region": "stage",
+    "settings": {
+     "label": {
+      "column": 60,
+      "kind": "text",
+      "line": 1,
+      "text": "sodium"
+     },
+     "neutrons": {
+      "kind": "number",
+      "value": 12.0
+     },
+     "protons": {
+      "kind": "number",
+      "value": 11.0
+     },
+     "shells": {
+      "items": [
+       {
+        "kind": "number",
+        "value": 2.0
+       },
+       {
+        "kind": "number",
+        "value": 8.0
+       },
+       {
+        "kind": "number",
+        "value": 1.0
+       }
+      ],
+      "kind": "list"
+     },
+     "value": {
+      "column": 1,
+      "kind": "text",
+      "line": 1,
+      "text": "Na"
+     }
+    }
+   }
+  ],
+  "regions": [
+   "stage"
+  ],
+  "snapshots": [
+   {
+    "na.drawn": 0.0,
+    "na.highlight": 0.0,
+    "na.opacity": 1.0
+   },
+   {
+    "na.drawn": 1.0,
+    "na.highlight": 0.0,
+    "na.opacity": 1.0
+   },
+   {
+    "na.drawn": 1.0,
+    "na.highlight": 1.0,
+    "na.opacity": 1.0
+   }
+  ],
+  "steps": [
+   {
+    "n": 1,
+    "stages": [
+     [
+      {
+       "duration_s": 0.9,
+       "ease": "enter",
+       "family": "enter",
+       "fit": "clause",
+       "flourish": false,
+       "line": 2,
+       "moves": [
+        {
+         "dial": "na.drawn",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "na"
+       ],
+       "verb": "draw"
+      }
+     ]
+    ]
+   },
+   {
+    "n": 2,
+    "stages": [
+     [
+      {
+       "duration_s": 0.6,
+       "ease": "standard",
+       "family": "emphasis",
+       "fit": "theme",
+       "flourish": false,
+       "line": 3,
+       "moves": [
+        {
+         "dial": "na.highlight",
+         "to": 1.0
+        }
+       ],
+       "steps": 1,
+       "targets": [
+        "na"
+       ],
+       "verb": "highlight"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -73,6 +73,7 @@ APPROVED: frozenset[str] = frozenset(
         "curve_crossing",
         "particle_box",
         "wave",
+        "atom",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -5671,6 +5672,153 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 't = dial 0 range 0..10\ngas = particle_box items [(air, 20)] at t label "{air} dots"\nstep 1: draw gas',
+                "in braces write a free dial's name",
+            ),
+        ),
+        extends=None,
+        applies=("draw", "highlight"),
+    ),
+    "atom": Grown(
+        role="block",
+        examples=(
+            'na = atom Na protons 11 neutrons 12 shells [2, 8, 1] label "sodium"\nstep 1: draw na over clause\nstep 2: highlight na',
+            'h = atom H protons 1 neutrons 0 shells [1] label "hydrogen"\nstep 1: draw h',
+            'ca = atom Ca protons 20 neutrons 24 shells [2, 8, 8, 2] label "calcium-44"\nstep 1: draw ca then highlight ca',
+            'board side\nclaim = prose "a chloride ion has gained one electron" in stage\ncl = atom protons 17 neutrons 18 shells [2, 8, 8] label "chloride ion" in side align left\nnote = label "18 electrons, charge -1" on cl\nstep 1: write claim\nstep 2: draw cl\nstep 3: write note',
+            'na = atom Na protons 11 neutrons 12 shells [2, 8, 1] label "sodium"\ncl = atom Cl protons 17 neutrons 18 shells [2, 8, 7] label "chlorine" beside na\nstep 1: draw na\nstep 2: draw cl then highlight cl',
+            'he = atom protons 2 neutrons 2 shells [2] label "helium"\ns = prose "a full first shell makes helium unreactive" below he\nstep 1: draw he\nstep 2: write s',
+        ),
+        broken=(
+            (
+                "a = atom protons 0 neutrons 0 shells [1]\nstep 1: draw a",
+                "a has 0 protons; an atom has a whole number from 1 to 20",
+            ),
+            (
+                "a = atom protons 21 neutrons 24 shells [2, 8, 8, 3]\nstep 1: draw a",
+                "a has 21 protons; an atom has a whole number from 1 to 20",
+            ),
+            (
+                "a = atom protons 10.5 neutrons 12 shells [2, 8, 1]\nstep 1: draw a",
+                "a has 10.5 protons; an atom has a whole number from 1 to 20",
+            ),
+            (
+                "a = atom protons 1 neutrons -1 shells [1]\nstep 1: draw a",
+                "a has -1 neutrons; an atom has a whole number from 0 to 24",
+            ),
+            (
+                "a = atom protons 20 neutrons 25 shells [2, 8, 8, 2]\nstep 1: draw a",
+                "a has 25 neutrons; an atom has a whole number from 0 to 24",
+            ),
+            (
+                "a = atom protons 11 neutrons 12 shells []\nstep 1: draw a",
+                "a has 0 shells; an atom has 1 to 4",
+            ),
+            (
+                "a = atom protons 20 neutrons 20 shells [2, 8, 8, 1, 1]\nstep 1: draw a",
+                "a has 5 shells; an atom has 1 to 4",
+            ),
+            (
+                "a = atom protons 11 neutrons 12 shells [3, 8]\nstep 1: draw a",
+                "a's shell 1 holds 3 electrons; shell 1 holds a whole number from 1 to 2",
+            ),
+            (
+                "a = atom protons 11 neutrons 12 shells [2, 9]\nstep 1: draw a",
+                "a's shell 2 holds 9 electrons; shell 2 holds a whole number from 1 to 8",
+            ),
+            (
+                "a = atom protons 3 neutrons 4 shells [2, 0, 1]\nstep 1: draw a",
+                "a's shell 2 holds 0 electrons; shell 2 holds a whole number from 1 to 8",
+            ),
+            (
+                "a = atom protons 3 neutrons 4 shells [1.5, 1.5]\nstep 1: draw a",
+                "a's shell 1 holds 1.5 electrons; shell 1 holds a whole number from 1 to 2",
+            ),
+            (
+                "a = atom protons 11 neutrons 12 shells [2, eight, 1]\nstep 1: draw a",
+                "a's shells are counts of electrons, innermost first, such as [2, 8, 1]",
+            ),
+            (
+                "a = atom protons 11 neutrons 12 shells [(2, 8), 1]\nstep 1: draw a",
+                "a's shells are counts of electrons, innermost first, such as [2, 8, 1]",
+            ),
+            (
+                "a = atom protons 11 neutrons 12 shells [2, 4]\nstep 1: draw a",
+                "a has 6 electrons for 11 protons; an atom has as many and an ion at most 3 more or fewer",
+            ),
+            (
+                "a = atom protons 8 neutrons 8 shells [2, 8, 2]\nstep 1: draw a",
+                "a has 12 electrons for 8 protons; an atom has as many and an ion at most 3 more or fewer",
+            ),
+            (
+                "a = atom na protons 11 neutrons 12 shells [2, 8, 1]\nstep 1: draw a",
+                "a's symbol 'na' is not a chemical symbol; write a capital letter and at most two small letters, such as Na",
+            ),
+            (
+                'a = atom "Sodium" protons 11 neutrons 12 shells [2, 8, 1]\nstep 1: draw a',
+                "a's symbol 'Sodium' is not a chemical symbol",
+            ),
+            (
+                "a = atom NA protons 11 neutrons 12 shells [2, 8, 1]\nstep 1: draw a",
+                "a's symbol 'NA' is not a chemical symbol",
+            ),
+            (
+                "a = atom neutrons 12 shells [2, 8, 1]\nstep 1: draw a",
+                "atom needs the setting protons",
+            ),
+            (
+                "a = atom protons 11 shells [2, 8, 1]\nstep 1: draw a",
+                "atom needs the setting neutrons",
+            ),
+            (
+                "a = atom protons 11 neutrons 12\nstep 1: draw a",
+                "atom needs the setting shells",
+            ),
+            (
+                "k = dial 11 range 1..20\na = atom protons k neutrons 12 shells [2, 8, 1]\nstep 1: draw a",
+                "protons takes a number",
+            ),
+            (
+                "a = atom protons 11 neutrons 12 shells 2..8\nstep 1: draw a",
+                "shells takes a list",
+            ),
+            (
+                "ax = axes x 0..1 y 0..1\na = atom protons 11 neutrons 12 shells [2, 8, 1] on ax\nstep 1: draw ax; draw a",
+                "on is not a setting of atom",
+            ),
+            (
+                "a = atom protons 11 neutrons 12 shells [2, 8, 1] range 0..3\nstep 1: draw a",
+                "range is not a setting of atom",
+            ),
+            (
+                "a = atom protons 11 neutrons 12 shells [2, 8, 1]\nstep 1: draw nucleus",
+                "nucleus is not declared; declare it before the steps",
+            ),
+            (
+                "a = atom protons 11 neutrons 12 shells [2, 8, 1] below face\nstep 1: draw a",
+                "face is not declared; declare it before this line",
+            ),
+            (
+                "step 1: draw a\na = atom protons 11 neutrons 12 shells [2, 8, 1]",
+                "declarations and uses come before the first step",
+            ),
+            (
+                "a = atom protons 11 neutrons 12 shells [2, 8, 1]\nstep 1: draw a then write a",
+                "write applies to math, label, prose; a is of kind atom",
+            ),
+            (
+                "a = atom protons 11 neutrons 12 shells [2, 8, 1]\nstep 1: draw a; pulse a",
+                "pulse applies to point, label, math, prose, callout",
+            ),
+            (
+                "a = atom protons 11 neutrons 12 shells [2, 8, 1]\nstep 1: draw a then turn a to 0",
+                "turn applies to dial; a is of kind atom",
+            ),
+            (
+                "a = atom protons 11 neutrons 12 shells [2, 8, 1]\np = point on a at 1\nstep 1: draw a; pop p",
+                "a is of kind atom",
+            ),
+            (
+                'a = atom protons 11 neutrons 12 shells [2, 8, 1] label "{charge}"\nstep 1: draw a',
                 "in braces write a free dial's name",
             ),
         ),

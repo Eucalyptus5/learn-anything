@@ -26,6 +26,19 @@ const ENDS = 6;
 const SHADE = 0.5;
 const FIT = 40;
 const SLANT = 2;
+const NUCLEUS = 0.3;
+const HOLE_ROOM = 1.6;
+const BALL = 0.09;
+const PITCH = 2.15;
+const ELECTRON = 0.035;
+const LATTICE = 40;
+const CORE_MOST = 0.5;
+const PACKED = 0.4;
+const SHELLED = 0.7;
+const STAGGER = Math.PI / 5;
+const KEY_SHARE = 0.08;
+const BISECT = 40;
+const PARTICLES = ["warning", "muted", "accent"];
 
 function failed(object) {
   return { error: `${object.name} could not be drawn` };
@@ -1480,7 +1493,186 @@ const part_bar = {
   },
 };
 
+// Hex lattice sites in nucleon pitches, nearest the middle first and, at one distance, clockwise
+// from straight up, so a nucleus always packs the same way.
+const SITES = (() => {
+  const sites = [];
+  for (let j = -LATTICE; j <= LATTICE; j += 1) {
+    for (let i = -LATTICE; i <= LATTICE; i += 1) {
+      const [x, y] = [i + j / 2, (j * Math.sqrt(3)) / 2];
+      const d = Math.hypot(x, y);
+      if (d > LATTICE / 2) continue;
+      const turn = (Math.atan2(x, -y) + 2 * Math.PI) % (2 * Math.PI);
+      sites.push({ x, y, d: Math.round(d * 1e6) / 1e6, turn: Math.round(turn * 1e6) / 1e6 });
+    }
+  }
+  return sites.sort((a, b) => a.d - b.d || a.turn - b.turn);
+})();
+
+// The first n sites whose balls of radius b keep clear of a hole of radius hole round the middle.
+function packed(n, b, hole) {
+  const pitch = PITCH * b;
+  const kept = SITES.filter(({ d }) => hole <= 0 || d * pitch - b >= hole).slice(0, n);
+  const reach = kept.length < n ? Infinity : Math.max(0, ...kept.map(({ d }) => d)) * pitch + b;
+  return { sites: kept.map(({ x, y }) => [x * pitch, y * pitch]), reach };
+}
+
+// The largest ball radius, at most the cap, whose packing reaches no further than room.
+function nucleus(n, room, cap, hole) {
+  if (packed(n, cap, hole).reach <= room) return { b: cap, ...packed(n, cap, hole) };
+  let [low, high] = [0, cap];
+  for (let k = 0; k < BISECT; k += 1) {
+    const middle = (low + high) / 2;
+    if (packed(n, middle, hole).reach <= room) low = middle;
+    else high = middle;
+  }
+  return { b: low, ...packed(n, low, hole) };
+}
+
+// Protons go to the sites whose share of the protons ticks over, so the two kinds mix evenly from
+// the middle out whatever their counts.
+function proton(i, protons, n) {
+  return Math.floor(((i + 1) * protons) / n) > Math.floor((i * protons) / n);
+}
+
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+// The rings are spaced evenly from the nucleus to the outermost, which is the same size whatever
+// the counts. dressed() scales each stroke's progress and each fill's opacity by the drawn dial, so
+// a ball or electron already in divides by it: the nucleus packs ball by ball, the rings stroke in,
+// then the electrons come in shell by shell from the inside.
+const atom = {
+  attach: null,
+  measure: (object, ctx) => ({
+    w: 0,
+    h: 0,
+    texts: [ctx.theme.text.small, ctx.theme.text.body],
+    aspect: 1 / (1 + KEY_SHARE),
+  }),
+  draw(object, ctx) {
+    const { box, theme } = ctx;
+    const { name, settings } = object;
+    const protons = settings.protons.value;
+    const neutrons = settings.neutrons.value;
+    const shells = settings.shells.items.map(({ value }) => value);
+    const electrons = shells.reduce((sum, each) => sum + each, 0);
+    const texts = [
+      plural(protons, "proton"),
+      plural(neutrons, "neutron"),
+      plural(electrons, "electron"),
+    ];
+    const symbol = settings.value?.text ?? null;
+    const results = texts.map((text) => ctx.glyphs.get({ label: text }));
+    const written = symbol === null ? null : ctx.glyphs.get({ label: symbol });
+    if ([...results, written ?? {}].some((result) => Object.hasOwn(result, "error"))) {
+      return failed(object);
+    }
+    const size = theme.text.small * ctx.zoom;
+    const em = size / EM;
+    const gap = theme.spacing[0] * ctx.zoom;
+    const space = theme.spacing[1] * ctx.zoom;
+    const tall = Math.max(...results.map((result) => (result.height + result.depth) * em));
+    const lines = [[]];
+    let reach = 0;
+    results.forEach((result, n) => {
+      const wide = result.width * em;
+      if (lines.at(-1).length > 0 && reach + space + wide > box.w) {
+        lines.push([]);
+        reach = 0;
+      }
+      reach += (lines.at(-1).length > 0 ? space : 0) + wide;
+      lines.at(-1).push(n);
+    });
+    const key = lines.length * tall + (lines.length - 1) * gap;
+    const across = Math.min(box.w, box.h - key - gap);
+    const e = ELECTRON * (across / 2);
+    const outer = across / 2 - e - theme.widths.thin / 2;
+    if (!(outer > 0)) return failed(object);
+    const top = box.y + (box.h - across - gap - key) / 2;
+    const [cx, cy] = [box.x + box.w / 2, top + across / 2];
+    // A symbol too big for a small atom's nucleus is written smaller, so its hole always fits.
+    const body = theme.text.body * ctx.zoom;
+    const span =
+      written === null ? 0 : Math.hypot(written.width, written.height + written.depth) / EM / 2;
+    const sized =
+      written === null ? body : Math.min(body, ((CORE_MOST * outer) / HOLE_ROOM - gap) / span);
+    const inked =
+      written === null
+        ? null
+        : inkBox(written, {
+            x: cx - (written.width * sized) / EM / 2,
+            y: cy - ((written.height + written.depth) * sized) / EM / 2,
+            size: sized,
+          });
+    const hole = inked === null ? 0 : Math.hypot(inked.w / 2, inked.h / 2) + gap;
+    const room = Math.min(Math.max(NUCLEUS * outer, HOLE_ROOM * hole), CORE_MOST * outer);
+    const { b, sites, reach: core } = nucleus(protons + neutrons, room, BALL * outer, hole);
+    if (!(b > 0) || core >= outer) return failed(object);
+    const drawn = ctx.values[`${name}.drawn`] ?? 1;
+    const whole = drawn > 0 ? 1 / drawn : 0;
+    const balls = Math.floor(between(drawn, 0, PACKED) * sites.length + 1e-9);
+    const ringed = drawn > 0 ? between(drawn, PACKED, SHELLED) / drawn : 0;
+    const placed = Math.floor(between(drawn, SHELLED, 1) * electrons + 1e-9);
+    const records = [];
+    const radii = shells.map((_, k) => core + ((outer - core) * (k + 1)) / shells.length);
+    radii.forEach((r, k) => {
+      const ring = arc([cx, cy], r, -Math.PI / 2, (3 * Math.PI) / 2, ROUND * 6 + 1);
+      records.push({
+        id: `${name}:shell:${k}`,
+        record: { ...stroke(ring, "thin", "primary"), progress: ringed },
+      });
+    });
+    sites.slice(0, balls).forEach(([x, y], i) => {
+      const role = proton(i, protons, sites.length) ? PARTICLES[0] : PARTICLES[1];
+      const disc = circle([cx + x, cy + y], b);
+      records.push(
+        { id: `${name}:nucleon:${i}:0`, record: fill(disc, role, whole) },
+        {
+          id: `${name}:nucleon:${i}:1`,
+          record: { ...outline(disc, "thin", role), progress: whole },
+        },
+      );
+    });
+    let first = 0;
+    shells.forEach((count, k) => {
+      for (let j = 0; j < count && first + j < placed; j += 1) {
+        const turn = -Math.PI / 2 + k * STAGGER + (2 * Math.PI * j) / count;
+        const at = [cx + radii[k] * Math.cos(turn), cy + radii[k] * Math.sin(turn)];
+        const disc = circle(at, e);
+        records.push(
+          { id: `${name}:electron:${k}:${j}:0`, record: fill(disc, PARTICLES[2], whole) },
+          {
+            id: `${name}:electron:${k}:${j}:1`,
+            record: { ...outline(disc, "thin", PARTICLES[2]), progress: whole },
+          },
+        );
+      }
+      first += count;
+    });
+    const boxes = [];
+    if (inked !== null) {
+      records.push(...lettering(written, `${name}:symbol`, inked.x, inked.y, sized, "primary"));
+      boxes.push(inked);
+    }
+    let y = top + across + gap;
+    for (const line of lines) {
+      const wide = line.reduce((sum, n) => sum + results[n].width * em, 0);
+      let x = cx - (wide + (line.length - 1) * space) / 2;
+      for (const n of line) {
+        records.push(...lettering(results[n], `${name}:key:${n}`, x, y, size, PARTICLES[n]));
+        boxes.push(inkBox(results[n], { x, y, size }));
+        x += results[n].width * em + space;
+      }
+      y += tall + gap;
+    }
+    return { records, positions: { marks: textMarks(name, boxes) }, labels: [], dials: {} };
+  },
+};
+
 export const DATA = {
+  atom,
   balance,
   bars,
   funnel,
