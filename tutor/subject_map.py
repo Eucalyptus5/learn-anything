@@ -24,7 +24,7 @@ IDEA_ID = r"^[a-z][a-z0-9-]{0,22}$"
 CATCH_UP_SUFFIX = "-catch-up"
 MAP_ERROR = "map: error: "
 
-QuestionKind = Literal["first_step", "predict", "explain"]
+QuestionKind = Literal["predict", "explain"]
 Term = Annotated[str, StringConstraints(min_length=1, max_length=60)]
 
 
@@ -46,7 +46,7 @@ class Misconception(BaseModel):
     correction: str = Field(
         min_length=1,
         max_length=300,
-        description="What is true instead, with the reason the belief is wrong.",
+        description="Says only what is true and why, never opening with a verdict on the belief.",
     )
 
 
@@ -82,7 +82,6 @@ class CoreIdea(BaseModel):
     misconceptions: list[Misconception] = Field(
         max_length=4, description="Zero to four common wrong beliefs; [] for none."
     )
-    first_step: MapQuestion = Field(description="What the first step would be on a small case.")
     predict: MapQuestion = Field(description="What will happen in a small concrete situation.")
     explain: MapQuestion = Field(description="Explain the idea or why it holds.")
 
@@ -229,7 +228,7 @@ def _core_texts(ideas: Sequence[CoreIdea], terms: list[str]) -> list[str]:
         texts += [
             text for wrong in idea.misconceptions for text in (wrong.belief, wrong.correction)
         ]
-        texts += _spoken([idea.first_step, idea.predict, idea.explain])
+        texts += _spoken([idea.predict, idea.explain])
     return texts
 
 
@@ -350,11 +349,15 @@ def catch_up_scene(view: MapView, idea_id: str) -> Scene:
 
 
 class ReviewFault(BaseModel):
-    category: Literal["wrong_point", "gives_away", "repeats_core", "other"] = Field(
+    category: Literal[
+        "wrong_point", "gives_away", "repeats_core", "unclear", "register", "other"
+    ] = Field(
         description=(
             "wrong_point: a wrong expected point or a wrong correction; gives_away: a question "
             "that gives away its own answer; repeats_core: a catch-up that repeats the core's own "
-            "example instead of teaching from a fresh angle; other: any other teaching fault"
+            "example instead of teaching from a fresh angle; unclear: a line with no one best "
+            "answer or that a listener cannot follow; register: a line not written for an adult; "
+            "other: any other teaching fault"
         )
     )
     idea: str = Field(
@@ -362,15 +365,16 @@ class ReviewFault(BaseModel):
         max_length=100,
         description="the idea id the fault sits under; for a pair, its two idea ids joined by and",
     )
-    field: Literal["recall", "catch_up", "pair", "transfer"] = Field(
-        description="the part of the version the fault sits in"
+    field: Literal["core", "recall", "catch_up", "pair", "transfer"] = Field(
+        description="the part of the map the fault sits in; core for the first part"
     )
     item: str = Field(
         min_length=1,
         max_length=100,
         description=(
             "the entry and line as the version labels them, such as Recall 2, Step 3 Teach, "
-            "Question 1 Expects, or Catch-up for the catch-up as a whole"
+            "Question 1 Expects, or Catch-up for the catch-up as a whole; in the core, the field "
+            "as the JSON names it, such as explain or misconceptions 2 correction"
         ),
     )
     what: str = Field(
@@ -384,7 +388,9 @@ class MapVerdict(BaseModel):
     )
 
     def passed(self) -> bool:
-        return all(fault.category != "wrong_point" for fault in self.faults)
+        return all(
+            fault.category not in ("wrong_point", "unclear", "register") for fault in self.faults
+        )
 
 
 MAP_CHECK_PROMPT = """
@@ -394,7 +400,9 @@ have learned. You are given the subject, the map's first part (the core) as JSON
 of the second part as text.
 
 The core holds the ideas: for each, its id, title, needs, expectations, misconceptions with their
-corrections, and three diagnostic questions, which carry the core's own examples.
+corrections, and two diagnostic questions, predict and explain, which carry the core's own
+examples. The map is written for an adult. Every question says what kind of answer it wants and
+has one best answer that a person who knows the idea would give.
 
 The second part holds, for every idea, two recall questions and a catch-up; then pairs; then
 transfer questions, two per idea. A recall question is a cued question for later retrieval. A
@@ -414,12 +422,25 @@ every teaching fault you find. Each fault takes one of these categories:
   wording alone without knowing the idea;
 - repeats_core: a catch-up that repeats the core's own example or explanation for its idea
   instead of teaching the idea from a fresh angle;
+- unclear: a question that does not say what kind of answer it wants, that has no one best
+  answer a person who knows the idea would give, or that asks for an explanation while stating
+  the method it asks about; or an expected point, belief or correction a listener cannot follow;
+- register: a line not written for an adult: an example set among toys, in a children's setting
+  or in a farmyard puzzle, or a correction that opens with a verdict such as "That is wrong"
+  instead of saying only what is true and why;
 - other: any other fault that would mislead, confuse or fail a learner; say what it is.
 
-Give each fault where it sits: the idea id (for a pair, its two idea ids), the field (recall,
-catch_up, pair or transfer) and the item as the version labels it, such as Recall 2, Step 3
-Teach, Question 1 Expects, or Catch-up for a fault in a catch-up as a whole. A fault that recurs
-in several items is listed once at each item. Two different faults in one item are two entries.
+Check the core too, but only for unclear and register faults: read its questions with their
+expects, its expectations, and its beliefs with their corrections. Whether the core is correct
+is not yours to judge; list wrong_point and every other category only in the second part.
+
+Give each fault where it sits: the idea id (for a pair, its two idea ids), the field (core,
+recall, catch_up, pair or transfer) and the item. In the second part the item is as the version
+labels it, such as Recall 2, Step 3 Teach, Question 1 Expects, or Catch-up for a fault in a
+catch-up as a whole. In the core the item names the field as the JSON does, counting entries
+from 1, such as explain, predict expects, expectations 2 or misconceptions 2 correction. A fault
+that recurs in several items is listed once at each item. Two different faults in one item are
+two entries.
 Say in what, in one or two plain sentences, what is wrong. List only real faults, not matters of
 taste; if a version has none, the list is empty.
 """.strip()
@@ -530,7 +551,7 @@ MAP_CORE_TOOLS: list[dict[str, object]] = [
             "name": MAP_CORE_TOOL,
             "description": (
                 "Hand over the map's first part: 6 to 12 ideas with their needs, threshold flags, "
-                "expectations, misconceptions and three diagnostic questions, and the terms."
+                "expectations, misconceptions and two diagnostic questions, and the terms."
             ),
             "parameters": untitled_schema(MapCore),
         },
@@ -541,9 +562,12 @@ MAP_CORE_PROMPT = """
 You write the first part of the subject map for a spoken lesson. A voice tutor uses the map to
 find out what a learner already knows, to teach the subject idea by idea, and to check what they
 have learned. This part holds the ideas, with their needs, threshold flags, expectations,
-misconceptions and three diagnostic questions each, and the subject's terms; a second call
+misconceptions and two diagnostic questions each, and the subject's terms; a second call
 writes the rest of the map from it. The map describes the subject, not any learner: never
 assume who will learn it. You produce exactly one call to write_map_core and no prose.
+
+Register. The map is written for an adult. Its examples come from the subject's real uses, or
+else from adult everyday life; never toys, children's settings or farmyard puzzles.
 
 Ideas. Break the subject into 6 to 12 ideas. Each idea is one thing a learner can understand or
 fail to understand on its own. Give each idea a short unique id (lowercase letters, digits and
@@ -563,18 +587,19 @@ contains. Each is one plain sentence a tutor can check an answer against.
 
 Misconceptions. For each idea, zero to four beliefs learners commonly hold about it that are
 wrong. Give only real, common mistakes, never a made-up one to fill the list. The belief says
-what the learner thinks, in their words. The correction says what is true instead and the
-reason the belief is wrong, in one or two sentences; the tutor speaks it after stating the
-belief and saying plainly that it is wrong.
+what the learner thinks, in their words. The correction says only what is true and why, in one
+or two sentences. The tutor speaks it right after stating the belief, so it never opens with a
+verdict such as "That is wrong".
 
 Questions. Every question is spoken aloud by the tutor and answered aloud by the learner, so it
 is short, has no symbols to read out, no lists, no diagrams, and can be answered in a few
-sentences. Each question carries one to three expects: the short points a complete answer
+sentences. Every question says what kind of answer it wants, such as a number, a yes or no with
+the reason, or a sentence on why, and has one best answer: the answer a person who knows the
+idea would give. Each question carries one to three expects: the short points that answer
 contains. For each idea write:
-- first_step: asks what the first step or the first thing to look at would be when using the
-  idea on a small concrete case;
 - predict: describes a small concrete situation and asks what will happen, before any teaching;
-- explain: asks the learner to explain the idea or why it holds, in their own words.
+- explain: asks the learner to explain the idea or why it holds, in their own words. An explain
+  question never states the method it asks about, so the learner supplies it.
 
 Terms. At map level, 1 to 30 terms: the subject's technical words and names a speech
 recognizer might mishear, each as the learner would say it.
@@ -596,16 +621,22 @@ MAP_REST_PROMPT = (
 You write the second part of the subject map for a spoken lesson. A voice tutor uses the map to
 find out what a learner already knows, to teach the subject idea by idea, and to check what they
 have learned. You are given the subject and the map's first part as JSON: its ideas, each with
-its id, title, needs, threshold flag, expectations, misconceptions and three diagnostic
-questions, and its terms. Write, for every idea of the first part, in the same order and under
-the same id, its two recall questions and its catch-up; then the map's pairs and one transfer
-entry per idea. Keep to what the first part says each idea is. You produce exactly one call to
-write_map_rest and no prose.
+its id, title, needs, threshold flag, expectations, misconceptions and two diagnostic questions,
+and its terms. Write, for every idea of the first part, in the same order and under the same id,
+its two recall questions and its catch-up; then the map's pairs and one transfer entry per idea.
+Keep to what the first part says each idea is. You produce exactly one call to write_map_rest
+and no prose.
+
+Register. The map is written for an adult. Its examples come from the subject's real uses, or
+else from adult everyday life; never toys, children's settings or farmyard puzzles.
 
 Questions. Every question is spoken aloud by the tutor and answered aloud by the learner, so it
 is short, has no symbols to read out, no lists, no diagrams, and can be answered in a few
-sentences. Each question carries one to three expects: the short points a complete answer
-contains. For each idea write:
+sentences. Every question says what kind of answer it wants, such as a number, a yes or no with
+the reason, or a sentence on why, and has one best answer: the answer a person who knows the
+idea would give. A question that asks for an explanation never states the method it asks about.
+Each question carries one to three expects: the short points that answer contains. For each idea
+write:
 - recall: exactly two cued questions for later retrieval, each naming a cue (a case, a word, a
   number) that points the learner at the idea without giving the answer.
 

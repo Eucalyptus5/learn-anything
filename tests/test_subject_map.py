@@ -5,6 +5,7 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path
+from typing import get_args
 
 import httpx2
 import pytest
@@ -31,7 +32,9 @@ from tutor.subject_map import (
     MapVerdict,
     MapView,
     Misconception,
+    QuestionKind,
     RestIdea,
+    ReviewFault,
     SubjectMap,
     branches,
     catch_up_scene,
@@ -49,20 +52,20 @@ from tutor.subject_map import (
 from tutor.visuals import SCENE_ID
 
 DRAFT_SCHEMAS = {
-    Misconception: "10e55ed586e68114cd0c8658d7dff6903f1d30bebe910a6383e404f984b0467c",
-    CoreIdea: "4be1ab5b451cccd78393c2eccb0f4df874e20bb9df3011fefd5b794e5baf4e1e",
-    MapCore: "0ccc95db83980c811e92a5f74927268835bd9af26f03a0df12525310ed6f4e25",
+    Misconception: "3fa76fc9bcc74ff3237d814eb0262ea07ee50e7193af38e9b004cebd3cc3a638",
+    CoreIdea: "9ecb82fbff7e8a20eeec079b76fca589a0c8213482ad3f0d470bdaf3fc0be59e",
+    MapCore: "9ca4979407808cdf0404c21df2900ed903841420cd18ae534c33650dbea28140",
     RestIdea: "64afad8f6475abb2a89cee9179418c06a13d053c6a14ffff4a51b35d4b234318",
     MapRest: "15473e88b84a255eab2d7f38493722cdf235223b93fc5187e19042dce713bb98",
 }
 POSITION = "see tutor/session.py:12"
-REVIEW_PROMPT_SHA = "1b7e47e7f02f36a43d7d1180dd4df683fa2121a492fa049054f29e5ec3f7558f"
-REVIEW_FORMAT_SHA = "e09d68fdc886fa4122e055a976be36299556e6c05f170c7cc6b420db63867590"
+REVIEW_PROMPT_SHA = "29ea89577a0cfccba7664dbe378153d5f321e35ec0d2b297feca057650507e79"
+REVIEW_FORMAT_SHA = "d16987011c6238f86bb47a3a9515be445f7d3d78365c388e00859701de3012bb"
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
-CORE_PROMPT_SHA = "a22814c0136a987242766de80ae4e548d9787b94d3bcb5fdbd28c15b32a63c3e"
-REST_PROMPT_SHA = "e4c65e52e88c662178cfd2a77aa13306c91729577ea7e06155b00c507a7af287"
-CORE_TOOL_SHA = "037d375b9e7a396b5a81bfc2190d0318d83d2b72a753bd5c11d5be3f211b8f11"
+CORE_PROMPT_SHA = "b161e5072527eb43640f889fc8f7be6658f6735b6fec040ed4a0ecf0e34c3039"
+REST_PROMPT_SHA = "d07623cccec378eb3e0a839ccb588b87b048c2a30f71a6c6d4be3dd10e541d94"
+CORE_TOOL_SHA = "3f62ca1a0670ec3bc190e5737d16c2475527b3e4c38275e670b2ab9dd7b98d07"
 REST_FORMAT_SHA = "d3c022ed324b768de137228f84c59ac718e74a97f63bdb35987ebdf65211445a"
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
 
@@ -442,6 +445,52 @@ async def wrote_rest(
 def test_the_map_prompts_are_the_drafts() -> None:
     assert hashlib.sha256(MAP_CORE_PROMPT.encode()).hexdigest() == CORE_PROMPT_SHA
     assert hashlib.sha256(MAP_REST_PROMPT.encode()).hexdigest() == REST_PROMPT_SHA
+
+
+CLARITY = ("one best answer", "never states the method it asks about")
+REGISTER = ("written for an adult", "never toys, children's settings or farmyard puzzles")
+
+
+def test_an_idea_holds_no_first_step() -> None:
+    def with_first_step(data: dict) -> None:
+        data["ideas"][0]["first_step"] = data["ideas"][0]["explain"]
+
+    assert get_args(QuestionKind) == ("predict", "explain")
+    with pytest.raises(ValidationError):
+        edited(with_first_step)
+
+
+def test_the_map_prompts_drop_first_step() -> None:
+    assert "first_step" not in map_prompt_text()
+    assert "first_step" not in MAP_CHECK_PROMPT
+    for text in (MAP_CORE_PROMPT, MAP_REST_PROMPT, MAP_CHECK_PROMPT, json.dumps(MAP_CORE_TOOLS)):
+        assert "three diagnostic questions" not in text
+        assert "two diagnostic questions" in text
+
+
+def test_both_map_prompts_hold_the_rules() -> None:
+    for prompt in (MAP_CORE_PROMPT, MAP_REST_PROMPT):
+        for phrase in CLARITY + REGISTER:
+            assert phrase in prompt
+    assert "saying plainly that it is wrong" not in MAP_CORE_PROMPT
+    assert "only what is true and why" in MAP_CORE_PROMPT
+    assert "only what is true and why" in Misconception.model_fields["correction"].description
+
+
+def test_clarity_and_register_fail_the_verdict() -> None:
+    def verdict(category: str) -> MapVerdict:
+        return MapVerdict.model_validate({"faults": [review_fault(category)]})
+
+    assert not verdict("unclear").passed()
+    assert not verdict("register").passed()
+    assert verdict("gives_away").passed()
+    assert verdict("repeats_core").passed()
+    assert "unclear:" in MAP_CHECK_PROMPT
+    assert "register:" in MAP_CHECK_PROMPT
+    found = ReviewFault(
+        category="unclear", idea="clip", field="core", item="explain", what="Two answers fit."
+    )
+    assert found.field == "core" and found.item == "explain"
 
 
 def test_the_core_is_parsed_without_the_rest() -> None:

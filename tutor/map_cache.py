@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import tempfile
+import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -19,7 +20,15 @@ class KeptVerdict(BaseModel):
 
 
 def map_key(subject: str, prompt_text: str) -> str:
-    named = hashlib.sha256(subject.strip().lower().encode()).hexdigest()[:16]
+    kept = []
+    for char in subject.lower():
+        category = unicodedata.category(char)
+        if category == "Pd":
+            kept.append(" ")
+        elif not category.startswith("P"):
+            kept.append(char)
+    plain = " ".join("".join(kept).split())
+    named = hashlib.sha256(plain.encode()).hexdigest()[:16]
     prompted = hashlib.sha256(prompt_text.encode()).hexdigest()[:12]
     return f"{named}-{prompted}"
 

@@ -21,7 +21,7 @@ def ask(
     result: Result | None = None,
     t: float = 0.0,
     fast: bool = False,
-    kind: QuestionKind | Literal["follow_up"] = "first_step",
+    kind: QuestionKind | Literal["follow_up"] = "explain",
 ) -> int:
     index = p.asked(Ask(idea, kind), t)
     if result is not None:
@@ -30,7 +30,7 @@ def ask(
 
 
 def confirm(p: ProbeState, idea: str, scored: Scored, t: float = 0.0) -> int:
-    index = p.asked(Ask(idea, "first_step"), t)
+    index = p.asked(Ask(idea, "explain"), t)
     p.confirmed(index, scored)
     return index
 
@@ -44,28 +44,28 @@ def run(p: ProbeState, result: Result) -> list[Ask]:
 
 
 def test_the_first_ask() -> None:
-    assert probe().first(None) == Ask("advantage", "first_step")
-    assert probe().first(False) == Ask("advantage", "first_step")
-    assert probe().first(True) == Ask("clip", "first_step")
+    assert probe().first(None) == Ask("advantage", "explain")
+    assert probe().first(False) == Ask("advantage", "explain")
+    assert probe().first(True) == Ask("clip", "explain")
 
 
 def test_solid_moves_up() -> None:
     p = probe()
     ask(p, "advantage", "solid")
-    assert p.next_ask(1.0) == Ask("clip", "first_step")
+    assert p.next_ask(1.0) == Ask("clip", "explain")
     p = probe()
     ask(p, "advantage", "solid", fast=True)
-    assert p.next_ask(1.0) == Ask("ppo", "first_step")
+    assert p.next_ask(1.0) == Ask("ppo", "explain")
     p = probe()
     ask(p, "clip", "solid", fast=True)
-    assert p.next_ask(1.0) == Ask("ppo", "first_step")
+    assert p.next_ask(1.0) == Ask("ppo", "explain")
 
 
 def test_weak_moves_down() -> None:
     for result in ("wrong", "not_yet"):
         p = probe()
         ask(p, "advantage", result)
-        assert p.next_ask(1.0) == Ask("returns", "first_step")
+        assert p.next_ask(1.0) == Ask("returns", "explain")
 
 
 def test_partial_gets_one_follow_up() -> None:
@@ -75,7 +75,7 @@ def test_partial_gets_one_follow_up() -> None:
     follow_up = ask(p, "advantage", "partial", kind="follow_up")
     assert not p.follow_up_allowed(follow_up, 1.0)
     assert not p.follow_up_allowed(first, 1.0)
-    assert p.next_ask(1.0) == Ask("returns", "first_step")
+    assert p.next_ask(1.0) == Ask("returns", "explain")
     assert p.questions == 2
 
 
@@ -98,15 +98,15 @@ def test_branches_above_the_bracket() -> None:
     ask(p, "advantage", "solid")
     ask(p, "clip", "wrong")
     assert run(p, "solid") == [
-        Ask("ratio", "first_step"),
-        Ask("baseline", "first_step"),
-        Ask("trust", "first_step"),
+        Ask("ratio", "explain"),
+        Ask("baseline", "explain"),
+        Ask("trust", "explain"),
     ]
     p = probe()
     ask(p, "advantage", "solid")
     ask(p, "clip", "solid")
     ask(p, "ppo", "wrong")
-    assert run(p, "solid") == [Ask("trust", "first_step")]
+    assert run(p, "solid") == [Ask("trust", "explain")]
 
 
 def test_known_ideas_are_not_asked() -> None:
@@ -128,7 +128,7 @@ def test_the_cap_counts_questions() -> None:
 def test_the_cap_counts_time() -> None:
     p = probe()
     ask(p, "advantage", "solid", t=0.0)
-    assert p.next_ask(239.9) == Ask("clip", "first_step")
+    assert p.next_ask(239.9) == Ask("clip", "explain")
     assert p.next_ask(240.0) is None
 
 
@@ -146,7 +146,7 @@ def test_the_bracket_settles_on_its_scores() -> None:
 def test_a_follow_up_reads_the_last_map_question() -> None:
     p = probe()
     ask(p, "advantage")
-    assert p.question(Ask("advantage", "follow_up")) == view.idea("advantage").first_step
+    assert p.question(Ask("advantage", "follow_up")) == view.idea("advantage").explain
     assert p.question(Ask("clip", "predict")) == view.idea("clip").predict
 
 
@@ -155,7 +155,7 @@ def test_an_overturn_recomputes() -> None:
     advantage = ask(p, "advantage", "solid")
     ask(p, "clip", "wrong")
     p.confirmed(advantage, weak)
-    assert p.next_ask(1.0) == Ask("returns", "first_step")
+    assert p.next_ask(1.0) == Ask("returns", "explain")
     assert p.label_start() is None
 
 
@@ -202,7 +202,7 @@ def test_at_the_cap_the_start_waits_for_the_chain() -> None:
 def test_a_disagreement_is_weak_and_unsettled() -> None:
     p = probe()
     confirm(p, "advantage", split)
-    assert p.next_ask(1.0) == Ask("returns", "first_step")
+    assert p.next_ask(1.0) == Ask("returns", "explain")
     assert p.report().unsettled == ["advantage"]
 
 
@@ -259,27 +259,27 @@ def test_moves_follow_each_result() -> None:
     advantage = ask(p, "advantage", t=0.0)
     before = p.next_ask(1.0)
     assert p.moves(advantage, False, 1.0) == {
-        "solid": Ask("clip", "first_step"),
+        "solid": Ask("clip", "explain"),
         "partial": Ask("advantage", "follow_up"),
-        "wrong": Ask("returns", "first_step"),
-        "not_yet": Ask("returns", "first_step"),
+        "wrong": Ask("returns", "explain"),
+        "not_yet": Ask("returns", "explain"),
     }
-    assert p.moves(advantage, True, 1.0)["solid"] == Ask("ppo", "first_step")
+    assert p.moves(advantage, True, 1.0)["solid"] == Ask("ppo", "explain")
     assert p.questions == 1
     assert p.next_ask(1.0) == before
     p.answered(advantage, "solid", False)
-    assert p.next_ask(1.0) == Ask("clip", "first_step")
+    assert p.next_ask(1.0) == Ask("clip", "explain")
 
 
 def test_moves_mirror_branches_and_the_cap() -> None:
     p = probe()
     ask(p, "advantage", "solid")
     clip = ask(p, "clip")
-    assert p.moves(clip, False, 1.0)["wrong"] == Ask("ratio", "first_step")
+    assert p.moves(clip, False, 1.0)["wrong"] == Ask("ratio", "explain")
     p = probe()
     ask(p, "advantage", "partial")
     follow_up = ask(p, "advantage", kind="follow_up")
-    assert p.moves(follow_up, False, 1.0)["partial"] == Ask("returns", "first_step")
+    assert p.moves(follow_up, False, 1.0)["partial"] == Ask("returns", "explain")
     p = probe()
     indices = [ask(p, "advantage") for _ in range(5)]
     none = {"solid": None, "partial": None, "wrong": None, "not_yet": None}
@@ -292,22 +292,17 @@ def test_the_latest_answer_wins() -> None:
     follow_up = ask(p, "advantage", kind="follow_up")
     p.confirmed(follow_up, ok)
     p.confirmed(first, Scored("partial", True, []))
-    assert p.next_ask(1.0) == Ask("clip", "first_step")
+    assert p.next_ask(1.0) == Ask("clip", "explain")
 
 
-def test_kinds_rotate() -> None:
+def test_every_probe_ask_is_explain() -> None:
+    assert probe().first(None).kind == "explain"
     p = probe()
     ask(p, "advantage", "solid")
-    ask(p, "clip")
-    assert p.next_ask(1.0) == Ask("clip", "predict")
-
-
-def test_kinds_wrap_after_explain() -> None:
+    assert p.next_ask(1.0).kind == "explain"
     p = probe()
-    ask(p, "advantage", "solid")
-    for kind in ("first_step", "predict", "explain"):
-        ask(p, "clip", kind=kind)
-    assert p.next_ask(1.0) == Ask("clip", "first_step")
+    ask(p, "advantage", "wrong")
+    assert p.next_ask(1.0).kind == "explain"
 
 
 def test_an_unheard_ask_is_undone() -> None:
@@ -316,7 +311,7 @@ def test_an_unheard_ask_is_undone() -> None:
     clip = ask(p, "clip", t=1.0)
     p.unasked(clip)
     assert p.questions == 1
-    assert p.next_ask(2.0) == Ask("clip", "first_step")
+    assert p.next_ask(2.0) == Ask("clip", "explain")
 
 
 def test_the_report() -> None:

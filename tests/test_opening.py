@@ -114,18 +114,18 @@ def test_the_probe_reply_input() -> None:
     text = probe_text("PPO", view, ask, question, shown, history, "subtract the two")
 
     advantage = view.idea("advantage")
-    assert ask == Ask("advantage", "first_step")
+    assert ask == Ask("advantage", "explain")
     assert question.text in text
     assert all(expect in text for expect in question.expects)
     assert all(m.belief in text for m in advantage.misconceptions)
     assert all(term in text for term in view.terms)
     right = line_for(text, "answered_right")
-    assert "clip" in right and view.idea("clip").first_step.text in right
+    assert "clip" in right and view.idea("clip").explain.text in right
     partly = line_for(text, "answered_partly")
     assert "follow-up" in partly and "advantage" in partly and question.text in partly
     for label in ("answered_wrong", "not_yet", "tell_me"):
         line = line_for(text, label)
-        assert "returns" in line and view.idea("returns").first_step.text in line
+        assert "returns" in line and view.idea("returns").explain.text in line
     assert text.endswith("The learner now says: subtract the two")
     transfer = [q.text for entry in small().transfer for q in entry.questions]
     assert not [t for t in transfer if t in text]

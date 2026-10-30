@@ -15,17 +15,13 @@
           "correction": "A stochastic policy spreads probability over actions, so the same state can lead to different actions."
         }
       ],
-      "first_step": {
-        "text": "A policy gives left 0.7 and right 0.3 in one state. What do you do first to choose an action?",
-        "expects": ["Sample an action from the probabilities 0.7 and 0.3."]
-      },
       "predict": {
         "text": "If that policy is run in the same state one hundred times, about how often does it go right?",
         "expects": ["About thirty times.", "Each run samples afresh."]
       },
       "explain": {
         "text": "Why does a learning agent keep a probability over actions rather than one fixed choice?",
-        "expects": ["It keeps exploring actions it is unsure of.", "Small changes to probabilities can be learned smoothly."]
+        "expects": ["It keeps exploring actions it is unsure of."]
       },
       "recall": [
         {
@@ -71,17 +67,13 @@
           "correction": "The return counts every reward that follows, so an action is judged by what it leads to, not only by its first reward."
         }
       ],
-      "first_step": {
-        "text": "Rewards of 1, 0 and 2 follow a step and gamma is 1. What is the first thing you compute?",
-        "expects": ["Add the rewards that follow the step."]
-      },
       "predict": {
         "text": "With rewards 1, 0 and 2 and gamma 0.5, is the return larger or smaller than 3?",
         "expects": ["Smaller.", "The later rewards are shrunk by the discount."]
       },
       "explain": {
         "text": "Why does the return count rewards that come after the action, and not only the next one?",
-        "expects": ["An action can pay off later.", "Judging by the first reward alone misses delayed effects."]
+        "expects": ["An action can pay off later."]
       },
       "recall": [
         {
@@ -132,17 +124,13 @@
           "correction": "The advantage is negative whenever the return falls short of the expected value, even when every reward was positive."
         }
       ],
-      "first_step": {
-        "text": "An action earns a return of 5 in a state whose expected value is 7. What do you compute first?",
-        "expects": ["Subtract the expected value from the return."]
-      },
       "predict": {
         "text": "With a return of 5 and an expected value of 7, will the update make that action more or less likely?",
         "expects": ["Less likely.", "The advantage is minus 2."]
       },
       "explain": {
         "text": "Why does the update use the advantage rather than the raw return?",
-        "expects": ["It measures the action against the usual outcome.", "It cuts the noise of the update."]
+        "expects": ["It measures the action against the usual outcome."]
       },
       "recall": [
         {
@@ -188,10 +176,6 @@
           "correction": "The ratio compares only the probabilities each policy gives the same action; rewards do not enter it."
         }
       ],
-      "first_step": {
-        "text": "The old policy gave an action 0.4 and the new one gives it 0.6. What do you do first?",
-        "expects": ["Divide 0.6 by 0.4."]
-      },
       "predict": {
         "text": "If the new policy gives that action 0.2 instead, is the ratio above or below 1?",
         "expects": ["Below 1.", "The action became less likely."]
@@ -249,17 +233,13 @@
           "correction": "With a positive advantage the cap is at 1 plus epsilon, with a negative advantage at 1 minus epsilon, because the minimum keeps the pessimistic term."
         }
       ],
-      "first_step": {
-        "text": "Epsilon is 0.2 and the ratio is 1.5 with a positive advantage. What do you do first?",
-        "expects": ["Clip the ratio to 1.2."]
-      },
       "predict": {
         "text": "With epsilon 0.2 and a positive advantage, what happens to the objective as the ratio grows past 1.2?",
         "expects": ["It stays flat.", "The gradient through the ratio is zero there."]
       },
       "explain": {
         "text": "Why does the objective take the minimum of the clipped and unclipped terms?",
-        "expects": ["It keeps the more pessimistic estimate.", "It removes any gain from pushing the ratio far from 1."]
+        "expects": ["It keeps the more pessimistic estimate."]
       },
       "recall": [
         {
@@ -305,17 +285,13 @@
           "correction": "PPO reuses each batch for several epochs, which the clip makes safe."
         }
       ],
-      "first_step": {
-        "text": "You have a fresh batch of samples from the current policy. What does PPO do first?",
-        "expects": ["Compute the advantages for the batch."]
-      },
       "predict": {
         "text": "If epsilon is raised from 0.2 to 0.5, will each PPO update move the policy more or less?",
         "expects": ["More.", "The band is wider."]
       },
       "explain": {
         "text": "Why can PPO take several gradient steps on one batch when a plain policy gradient cannot?",
-        "expects": ["The clip removes the gain from moving far from the old policy.", "So repeated steps cannot run away."]
+        "expects": ["The clip removes the gain from moving far from the old policy."]
       },
       "recall": [
         {
@@ -361,17 +337,13 @@
           "correction": "A state-only baseline shifts every action's score by the same amount, so the expected gradient and the best policy are unchanged."
         }
       ],
-      "first_step": {
-        "text": "Three returns are 10, 12 and 14 and the baseline is 12. What do you compute first?",
-        "expects": ["Subtract 12 from each return."]
-      },
       "predict": {
         "text": "After subtracting the baseline 12, how spread out are the three scores compared with the raw returns?",
         "expects": ["Just as spread, but centred on zero.", "The updates push less in one direction."]
       },
       "explain": {
         "text": "Why does a good baseline make learning faster without changing what is learned?",
-        "expects": ["It lowers the variance of the gradient.", "It does not bias the gradient."]
+        "expects": ["It lowers the variance of the gradient."]
       },
       "recall": [
         {
@@ -412,17 +384,13 @@
         "Large policy changes from one batch can make performance collapse."
       ],
       "misconceptions": [],
-      "first_step": {
-        "text": "An update would move an action's ratio to 3. What do you check first?",
-        "expects": ["Whether the change is too large for one step."]
-      },
       "predict": {
         "text": "If one update moves the policy very far, what tends to happen to the next batch's rewards?",
         "expects": ["They can drop sharply."]
       },
       "explain": {
         "text": "Why is it risky to trust one batch of samples for a large change to the policy?",
-        "expects": ["The samples only describe the old policy's behaviour.", "Far from it the estimate is unreliable."]
+        "expects": ["The samples only describe the old policy's behaviour."]
       },
       "recall": [
         {

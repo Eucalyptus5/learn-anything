@@ -26,7 +26,7 @@ from tutor.scorer import (
 from tutor.subject_map import map_view
 
 SCORER_PROMPT_SHA = "58efcb99e9a529f250bde490104a9ab547475c49ad72a36e4d5f4598edc61e1d"
-SCORER_SCHEMA_SHA = "633d0702f6915b90d0ae601e96919860a6b2ea5d97b796fe19f342ad5933dd7c"
+SCORER_SCHEMA_SHA = "5b3829439d6a3246dc63a41c301c0f12ea31304a308e1dbfe090eb008c795eee"
 CALL = {"model": "muse", "effort": "high", "max_tokens": 5000, "timeout_s": 60.0}
 HANG_GUARD_S = 20.0
 
@@ -35,7 +35,7 @@ clip = view.idea("clip")
 
 
 def item() -> ScoreInput:
-    return score_input(view, "clip", clip.first_step, "it caps the ratio")
+    return score_input(view, "clip", clip.explain, "it caps the ratio")
 
 
 def result(marks: list[str], **rest: object) -> ScoreResult:
@@ -63,8 +63,8 @@ def test_score_input_gathers_the_prerequisites() -> None:
     for prior in given.prior:
         assert prior.misconceptions == view.idea(prior.id).misconceptions
     assert given.terms == view.terms
-    assert given.expects == clip.first_step.expects
-    assert given.question == clip.first_step.text
+    assert given.expects == clip.explain.expects
+    assert given.question == clip.explain.text
     assert given.misconceptions == clip.misconceptions
     assert given.answer == "it caps the ratio"
     assert given.confidence_reply is None

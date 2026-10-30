@@ -10370,7 +10370,7 @@ LONG_DELTAS = [" ".join(LONG_CLAUSES) + " ", "The next sentence. ", "And another
 
 
 def asked_text(idea: str) -> str:
-    return VIEW.idea(idea).first_step.text
+    return VIEW.idea(idea).explain.text
 
 
 def clauses(text: str) -> list[str]:
@@ -10482,7 +10482,7 @@ async def test_the_first_question_follows_the_reading(lead: MakeLead, tmp_path: 
     await s.close(stop, running)
 
     assert s.speaker.utterances[1] == [*LEAD_CLAUSES, PROBE_BRIDGE, *clauses(asked_text("clip"))]
-    assert "probe.asked idea=clip kind=first_step n=1" in s.lines.lines
+    assert "probe.asked idea=clip kind=explain n=1" in s.lines.lines
 
     p = await probing(
         lead,
@@ -10499,7 +10499,7 @@ async def test_the_first_question_follows_the_reading(lead: MakeLead, tmp_path: 
         *clauses(asked_text("advantage")),
     ]
     assert p.s.loop._reading is None
-    assert "probe.asked idea=advantage kind=first_step n=1" in p.s.lines.lines
+    assert "probe.asked idea=advantage kind=explain n=1" in p.s.lines.lines
 
 
 async def test_a_probe_answer_gets_a_reply_then_the_next_question(
@@ -10522,7 +10522,7 @@ async def test_a_probe_answer_gets_a_reply_then_the_next_question(
     assert [prompt.system for prompt in s.voice()] == [LEAD_PROMPT, PROBE_PROMPT]
     assert len(s.reasoning.side_prompts[SCORE_TOOL]) == 3
     assert "probe.label idea=advantage label=answered_right fast=False" in s.lines.lines
-    assert "probe.asked idea=clip kind=first_step n=2" in s.lines.lines
+    assert "probe.asked idea=clip kind=explain n=2" in s.lines.lines
     assert s.loop._phase == "probing"
 
 
@@ -10543,8 +10543,8 @@ async def test_the_label_picks_the_asked_question(lead: MakeLead, tmp_path: Path
     await asyncio.wait_for(p.s.reasoning.sided(SCORE_TOOL, 6), HANG_GUARD_S)
     await p.close()
 
-    assert "probe.asked idea=returns kind=first_step n=2" in p.s.lines.lines
-    returns = VIEW.idea("returns").first_step
+    assert "probe.asked idea=returns kind=explain n=2" in p.s.lines.lines
+    returns = VIEW.idea("returns").explain
     for item in scored_items(p.s)[3:]:
         assert item["question"] == returns.text
         assert item["expects"] == returns.expects
@@ -10656,11 +10656,11 @@ async def test_a_second_go_on_counts_as_tell_me(lead: MakeLead, tmp_path: Path) 
     assert not any("take your time" in clause for said in s.speaker.utterances for clause in said)
     label = "probe.label idea=advantage label=go_on fast=False"
     assert probe_lines(s) == [
-        "probe.asked idea=advantage kind=first_step n=1",
+        "probe.asked idea=advantage kind=explain n=1",
         label,
         label,
         "probe.reasks_as_tell_me idea=advantage n=2",
-        "probe.asked idea=returns kind=first_step n=2",
+        "probe.asked idea=returns kind=explain n=2",
     ]
     assert [item["answer"] for item in scored_items(s)] == [SECOND_ANSWER] * 3
     assert [stream.cancels for stream in s.reasoning.streams] == [0, 0, 1]
@@ -10691,12 +10691,12 @@ async def test_other_labels_neither_count_nor_reset_go_on(
     await p.close()
 
     assert [line.split(" fast=")[0] for line in probe_lines(p.s)] == [
-        "probe.asked idea=advantage kind=first_step n=1",
+        "probe.asked idea=advantage kind=explain n=1",
         "probe.label idea=advantage label=go_on",
         f"probe.label idea=advantage label={between}",
         "probe.label idea=advantage label=go_on",
         "probe.reasks_as_tell_me idea=advantage n=2",
-        "probe.asked idea=returns kind=first_step n=2",
+        "probe.asked idea=returns kind=explain n=2",
     ]
 
 
@@ -10721,7 +10721,7 @@ async def test_a_new_ask_starts_the_count_over(lead: MakeLead, tmp_path: Path) -
     assert p.s.speaker.utterances[4] == ["Fine.", *clauses(FOLLOW_UP)]
     assert p.s.lines.starting("probe.reasks_as_tell_me") == []
     assert p.s.lines.starting("probe.asked") == [
-        "probe.asked idea=advantage kind=first_step n=1",
+        "probe.asked idea=advantage kind=explain n=1",
         "probe.asked idea=advantage kind=follow_up n=2",
     ]
 
@@ -10744,7 +10744,7 @@ async def test_go_on_alone_cannot_stall_the_probe(lead: MakeLead, tmp_path: Path
 
     s = p.s
     assert s.lines.starting("probe.asked") == [
-        f"probe.asked idea={idea} kind=first_step n={n}" for n, idea in enumerate(ideas, 1)
+        f"probe.asked idea={idea} kind=explain n={n}" for n, idea in enumerate(ideas, 1)
     ]
     assert s.lines.starting("probe.reasks_as_tell_me") == [
         f"probe.reasks_as_tell_me idea={idea} n=2" for idea in ideas
@@ -10789,7 +10789,7 @@ async def test_a_fast_answer_moves_two(lead: MakeLead, tmp_path: Path) -> None:
     right = label_line(reply.user_text, "answered_right")
     assert "ppo" in right and asked_text("ppo") in right
     assert "probe.label idea=advantage label=answered_right fast=True" in p.s.lines.lines
-    assert "probe.asked idea=ppo kind=first_step n=2" in p.s.lines.lines
+    assert "probe.asked idea=ppo kind=explain n=2" in p.s.lines.lines
 
 
 async def cut_after_the_reply(
@@ -10863,7 +10863,7 @@ async def test_the_stop_time_counts_from_the_first_ask_heard(
     await p.close()
 
     assert [line.split(" n=")[0] for line in p.s.lines.starting("probe.asked")] == [
-        "probe.asked idea=advantage kind=first_step"
+        "probe.asked idea=advantage kind=explain"
     ] * 2
     assert p.s.lines.starting("probe.stopped") == ["probe.stopped reason=cap questions=1 s=291"]
 
@@ -10926,7 +10926,7 @@ async def test_an_overturn_while_settling_asks_again(lead: MakeLead, tmp_path: P
     history = p.s.loop._transcript.history(before="none")
     assert [m.content for m in history if m.role == "user"][-1] == GO_ON_TEXT
     assert p.s.speaker.utterances[-1] == clauses(asked_text("clip"))
-    assert "probe.asked idea=clip kind=first_step n=3" in p.s.lines.lines
+    assert "probe.asked idea=clip kind=explain n=3" in p.s.lines.lines
     (scored,) = p.s.lines.starting("probe.scored idea=ppo")
     assert scored.startswith("probe.scored idea=ppo status=wrong agreed=True ms=")
 
@@ -10951,7 +10951,7 @@ async def test_the_sixth_question_is_never_asked(lead: MakeLead, tmp_path: Path)
     for label in ("answered_right", "answered_partly", "answered_wrong", "not_yet", "tell_me"):
         assert label_line(voice[5].user_text, label) == f"{label}: no question follows."
     assert [line.split(" n=")[0] for line in p.s.lines.starting("probe.asked")] == [
-        f"probe.asked idea={idea} kind=first_step"
+        f"probe.asked idea={idea} kind=explain"
         for idea in ("advantage", "returns", "policy", "ratio", "baseline")
     ]
     assert p.s.speaker.utterances[-1] == [*REACTION_CLAUSES, *ORIENT_SENTENCES]
@@ -11174,7 +11174,7 @@ async def test_the_orientation_is_cut_at_a_sentence_when_an_ask_is_ready(
         *clauses(asked_text("clip")),
     ]
     assert "lead.orientation outcome=cut" in s.lines.lines
-    assert "probe.asked idea=clip kind=first_step n=3" in s.lines.lines
+    assert "probe.asked idea=clip kind=explain n=3" in s.lines.lines
     assert s.loop._phase == "probing"
 
 
@@ -11253,7 +11253,7 @@ async def test_an_empty_orientation_is_not_retried_once_an_ask_is_ready(
     assert not s.lines.starting("reply.retried")
     assert s.lines.starting("lead.orientation") == ["lead.orientation outcome=ended"]
     assert s.speaker.utterances[3] == [*REACTION_CLAUSES, *clauses(asked_text("clip"))]
-    assert "probe.asked idea=clip kind=first_step n=3" in s.lines.lines
+    assert "probe.asked idea=clip kind=explain n=3" in s.lines.lines
 
 
 async def test_a_landed_map_passes_its_terms(lead: MakeLead, tmp_path: Path) -> None:
@@ -13059,17 +13059,9 @@ async def test_long_windows_follow_open_questions(
     assert p.s.loop._phase == "predicting"
 
     first = await probe_window(lead, tmp_path / "first", [])
-    predicted = await probe_window(lead, tmp_path / "predict", ["first_step"])
-    explain = await probe_window(lead, tmp_path / "explain", ["first_step", "predict"])
-    assert first == ([], ["probe.asked idea=advantage kind=first_step n=1"])
-    assert predicted == (
-        [LONG_WINDOW_MS],
-        ["probe.asked idea=advantage kind=predict n=2", window],
-    )
-    assert explain == (
-        [LONG_WINDOW_MS],
-        ["probe.asked idea=advantage kind=explain n=3", window],
-    )
+    again = await probe_window(lead, tmp_path / "again", ["predict"])
+    assert first == ([LONG_WINDOW_MS], ["probe.asked idea=advantage kind=explain n=1", window])
+    assert again == ([LONG_WINDOW_MS], ["probe.asked idea=advantage kind=explain n=2", window])
 
 
 async def fire_pump(loop: TurnLoop, timeline: Timeline, turn_id: str) -> None:
@@ -13308,7 +13300,7 @@ async def test_the_pump_runs_in_the_probe(lead: MakeLead, tmp_path: Path) -> Non
     await p.close()
 
     assert p.s.speaker.utterances[2] == [SILENCE_PUMP]
-    assert "turn.pump key=advantage:first_step" in p.s.lines.lines
+    assert "turn.pump key=advantage:explain" in p.s.lines.lines
     assert p.s.loop._pending == pending and p.s.loop._phase == "probing"
 
 
@@ -13407,7 +13399,7 @@ async def test_an_empty_probe_reply_is_asked_again(lead: MakeLead, tmp_path: Pat
     assert (first.system, first.user_text) == (second.system, second.user_text)
     assert s.lines.starting("reply.retried") == ["reply.retried turn_id=turn-3 why=empty"]
     assert "probe.label idea=advantage label=answered_right fast=False" in s.lines.lines
-    assert "probe.asked idea=clip kind=first_step n=2" in s.lines.lines
+    assert "probe.asked idea=clip kind=explain n=2" in s.lines.lines
     assert s.loop._phase == "probing"
 
 
@@ -14552,7 +14544,9 @@ async def test_hold_back_before_the_next_scene(lead: MakeLead, tmp_path: Path) -
             *[MISSING] * 3,
             *[MISSING] * 3,
             *[COVERED] * 3,
-            *[PARTIAL] * 3,
+            COVERED,
+            MISSING,
+            MISSING,
         ],
         spent=(),
     )
@@ -14577,7 +14571,7 @@ async def test_hold_back_before_the_next_scene(lead: MakeLead, tmp_path: Path) -
     assert boundary == [*NUDGE, teach_text("trust", 3), *clauses(CLIP_ASIDE)]
     assert caught == [*NUDGE, *caught_up("trust")]
     assert s.speaker.utterances[-1] == [*NUDGE, ask_text("ppo", 1)]
-    retested = "answer.scored idea=trust kind=return status=partial agreed=True runs=3 "
+    retested = "answer.scored idea=trust kind=return status=partial agreed=False runs=3 "
     assert len(s.lines.starting(retested)) == 1
     assert s.loop._record.ideas["trust"].missing
     assert not s.loop._record.ideas["clip"].missing

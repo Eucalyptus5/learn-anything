@@ -44,6 +44,15 @@ def test_the_key_trims_and_lowercases() -> None:
     assert re.fullmatch(r"[0-9a-f]{16}-[0-9a-f]{12}", map_key("ppo", "p"))
 
 
+def test_the_key_normalises_the_subject() -> None:
+    same = ["Bayes Theorem", "Bayes' theorem", "  bayes   THEOREM ", "Bayes-theorem"]
+    same.append("Bayes\u2013theorem")
+    assert len({map_key(subject, "p") for subject in same}) == 1
+    assert map_key("Bayes theorems", "p") != map_key("Bayes Theorem", "p")
+    assert map_key("C++", "p") != map_key("C", "p")
+    assert map_key("Bayes Theorem", "q") != map_key("Bayes Theorem", "p")
+
+
 async def test_a_passed_map_loads(store: MapStore) -> None:
     await store.keep(KEY, SUBJECT, small(), passed)
 
@@ -67,6 +76,22 @@ async def test_a_failed_map_is_kept_but_never_loaded(store: MapStore, tmp_path: 
     verdict = json.loads((folder / "verdict.json").read_text())
     assert verdict["passed"] is True
     assert verdict["faults"] == [GIVES_AWAY.model_dump()]
+
+
+async def test_a_flagged_map_is_kept_but_never_loaded(store: MapStore, tmp_path: Path) -> None:
+    register = ReviewFault(
+        category="register",
+        idea="policy",
+        field="core",
+        item="predict",
+        what="The question sets the idea in a farmyard puzzle.",
+    )
+    await store.keep(KEY, SUBJECT, small(), MapVerdict(faults=[register]))
+
+    verdict = json.loads((tmp_path / KEY / "verdict.json").read_text())
+    assert verdict["passed"] is False
+    assert verdict["faults"] == [register.model_dump()]
+    assert await store.load(KEY) is None
 
 
 async def test_nothing_or_broken_loads_nothing(store: MapStore, tmp_path: Path) -> None:

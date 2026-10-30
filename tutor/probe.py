@@ -24,7 +24,6 @@ RESULTS: dict[str, Result] = {
     "tell_me": "not_yet",
 }
 WEAK = {"partial", "wrong", "not_yet"}
-KINDS: tuple[QuestionKind, ...] = get_args(QuestionKind)
 
 
 class Ask(NamedTuple):
@@ -204,8 +203,7 @@ class ProbeState:
         return [r for r in self._records if not r.undone]
 
     def _ask(self, idea: str) -> Ask:
-        used = {r.ask.kind for r in self._live() if r.ask.idea == idea}
-        return Ask(idea, next((k for k in KINDS if k not in used), KINDS[0]))
+        return Ask(idea, "explain")
 
     def _cap(self, now: float) -> bool:
         live = self._live()
