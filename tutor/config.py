@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     reasoning_api_key: SecretStr = Field(min_length=1)
     log_level: str = "INFO"
     reasoning_model: str = "muse-spark-1.3-contributor"
-    reasoning_effort: str = "low"
+    reasoning_effort: str = "minimal"
     reasoning_max_tokens: int = 2000
     history_turns: int = Field(default=10, ge=0)
     scene_model: str = "muse-spark-1.3-contributor"
