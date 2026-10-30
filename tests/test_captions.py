@@ -1,8 +1,11 @@
+import asyncio
+import errno
 import json
 import logging
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Self
 
 import pytest
 
@@ -41,11 +44,13 @@ async def test_add_leaves_every_file_call_to_the_writer_thread(
 ) -> None:
     touched: list[tuple[str, int]] = []
     release = threading.Event()
+    caller = threading.get_ident()
     real_open = Path.open
     real_mkdir = Path.mkdir
 
     def held_open(self: Path, *args: object, **kwargs: object) -> object:
         touched.append(("open", threading.get_ident()))
+        assert threading.get_ident() != caller
         release.wait()
         return real_open(self, *args, **kwargs)
 
@@ -93,6 +98,67 @@ async def test_aclose_writes_every_row_and_closes_the_file(
     (file,) = files
     assert file.closed
     assert [row["turn_id"] for row in rows(path)] == [f"turn-{n}" for n in range(200)]
+
+
+async def test_a_row_is_on_disk_once_the_writer_has_written_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    written = threading.Event()
+    real_open = Path.open
+
+    class Recorded:
+        def __init__(self, file: object) -> None:
+            self._file = file
+
+        def __enter__(self) -> Self:
+            self._file.__enter__()
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            self._file.__exit__(*exc)
+
+        def write(self, text: str) -> None:
+            self._file.write(text)
+            written.set()
+
+    monkeypatch.setattr(Path, "open", lambda self, *a, **k: Recorded(real_open(self, *a, **k)))
+    path = tmp_path / "s.jsonl"
+    log = CaptionLog(path, clock=readings(0.0, 1.0))
+
+    log.add("tutor", "turn-1", "one")
+    assert await asyncio.to_thread(written.wait, 5)
+    monkeypatch.undo()
+
+    assert [row["text"] for row in rows(path)] == ["one"]
+    await log.aclose()
+
+
+async def test_a_failed_close_is_logged_once_and_aclose_returns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    real_open = Path.open
+
+    class FullDisk:
+        def __init__(self, file: object) -> None:
+            self._file = file
+
+        def __enter__(self) -> object:
+            return self._file.__enter__()
+
+        def __exit__(self, *exc: object) -> None:
+            self._file.__exit__(*exc)
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(Path, "open", lambda self, *a, **k: FullDisk(real_open(self, *a, **k)))
+    log = CaptionLog(tmp_path / "s.jsonl", clock=readings(0.0, 1.0, 2.0))
+
+    log.add("learner", "turn-1", "teach me ppo")
+    log.add("tutor", "turn-1", "It lives in the reader.")
+    await asyncio.wait_for(log.aclose(), timeout=5)
+
+    assert caplog.messages == ["captions.failed error=OSError"]
+    assert "teach me ppo" not in caplog.text and "reader" not in caplog.text
 
 
 async def test_an_existing_file_is_left_alone_and_the_rows_dropped(

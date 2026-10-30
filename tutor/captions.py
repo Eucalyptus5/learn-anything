@@ -29,12 +29,15 @@ class CaptionLog:
         await asyncio.to_thread(self._writer.join)
 
     def _write(self) -> None:
+        drained = False
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            with self._path.open("x", encoding="ascii") as file:
+            with self._path.open("x", encoding="ascii", buffering=1) as file:
                 for row in iter(self._rows.get, None):
                     file.write(row + "\n")
+                drained = True
         except OSError as error:
             logger.error("captions.failed error=%s", type(error).__name__)
-            for _ in iter(self._rows.get, None):
-                pass
+            if not drained:
+                for _ in iter(self._rows.get, None):
+                    pass
