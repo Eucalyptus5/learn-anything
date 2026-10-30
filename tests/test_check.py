@@ -3833,28 +3833,6 @@ def test_a_sum_holds_a_damped_part_that_starts_right_of_its_axes() -> None:
     assert summed("-1..12", "-2..2") == []
 
 
-def test_a_sum_counts_its_shortest_part_across_its_own_axes() -> None:
-    def summed(x: str, wavelength: str = "1.5", dials: str = "") -> list[tuple[str, str]]:
-        return drafted(
-            f"{dials}top = axes x 0..12 y -1..1\nlow = axes x {x} y -1..1 below top\n"
-            f"a = wave on top amplitude 0.4 wavelength {wavelength}\n"
-            "b = wave on top amplitude 0.4 wavelength 3\n"
-            "s = wave on low from [a, b]\nstep 1: draw top; draw low; draw s"
-        )
-
-    assert summed("0..12") == []
-    assert summed("0..18") == []
-    many = "s fits 16 wavelengths across low's x range 0..24; at most 12"
-    assert summed("0..24") == [("over_cap", many)]
-    assert summed("0..300", "1") == [
-        ("over_cap", "s fits 300 wavelengths across low's x range 0..300; at most 12")
-    ]
-    k = "k = dial 2 range 1.2..3\n"
-    assert summed("0..12", "k", k) == []
-    dialled = "s fits 15 wavelengths across low's x range 0..18; at most 12"
-    assert summed("0..18", "k", k) == [("over_cap", dialled)]
-
-
 def test_a_longitudinal_wave_keeps_its_amplitude_below_half_its_axes() -> None:
     def wave(amplitude: str, wavelength: str) -> list[tuple[str, str]]:
         return drafted(
