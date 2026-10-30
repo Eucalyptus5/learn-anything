@@ -13063,6 +13063,18 @@ async def test_long_windows_follow_open_questions(
     assert first == ([LONG_WINDOW_MS], ["probe.asked idea=advantage kind=explain n=1", window])
     assert again == ([LONG_WINDOW_MS], ["probe.asked idea=advantage kind=explain n=2", window])
 
+    p = await probing(
+        lead,
+        tmp_path / "follow",
+        told(FIRST_ANSWER),
+        replies=[LEAD_DELTAS, probe_reply("answered_partly", FOLLOW_UP)],
+    )
+    await p.turn(0)
+    await p.turn(1)
+    await p.close()
+    assert "probe.asked idea=advantage kind=follow_up n=2" in p.s.lines.lines
+    assert p.s.source.windows == [LONG_WINDOW_MS, SILENCE_WINDOW_MS]
+
 
 async def fire_pump(loop: TurnLoop, timeline: Timeline, turn_id: str) -> None:
     timer = loop._pump_timer
@@ -14578,7 +14590,6 @@ async def test_hold_back_before_the_next_scene(lead: MakeLead, tmp_path: Path) -
 
 
 async def test_one_catch_up_per_idea(lead: MakeLead, tmp_path: Path) -> None:
-    misconceived_return = scored_with(2, misconception=0)
     p, _ = await misconceived(
         lead,
         tmp_path,
@@ -14588,9 +14599,9 @@ async def test_one_catch_up_per_idea(lead: MakeLead, tmp_path: Path) -> None:
         scores=[
             *MISCONCEIVED_SCORES,
             *[COVERED] * 3,
-            *[misconceived_return] * 3,
-            *[GUESSED] * 3,
-            COVERED_BOTH,
+            *[MISCONCEIVED] * 3,
+            *[MISSING] * 3,
+            COVERED,
             *TRUST_SOLID,
         ],
     )
@@ -14663,7 +14674,7 @@ async def test_an_unscripted_hold_true_catch_up_plays_from_its_steps(
             COVERED,
             *[MISSING] * 3,
             *[COVERED] * 3,
-            *[COVERED_BOTH] * 3,
+            *[COVERED] * 3,
         ],
         spent=(),
         catch_up_gates={"trust-catch-up": gate},
@@ -14793,7 +14804,7 @@ async def due_then_built(
             COVERED,
             *trust,
             *[MISSING] * 6,
-            *[COVERED_BOTH] * 3,
+            *[COVERED] * 3,
             baseline,
         ],
         route=BUILT_ROUTE,
