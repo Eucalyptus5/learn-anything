@@ -1335,9 +1335,12 @@ class TurnLoop:
         )
 
     def _state(
-        self, state: Literal["listening", "thinking", "speaking"], interrupted: bool = False
+        self,
+        state: Literal["listening", "thinking", "speaking"],
+        interrupted: bool = False,
+        lead_ms: int = 0,
     ) -> TurnState:
-        return TurnState(state=state, interrupted=interrupted)
+        return TurnState(state=state, interrupted=interrupted, lead_ms=lead_ms)
 
     def _caption(self, turn_id: str) -> OnPlay:
         async def on_play(chunk: Chunk, lead_ms: int) -> None:
@@ -1747,13 +1750,13 @@ class TurnLoop:
         self._visuals.set_grounding(self._registry, turn_id)
         await self._visuals.push(self._state("thinking"))
         spoken = self._spoken(turn_id, user_text != PUMP_TEXT)
-        # _played is popped by _stop_turn before the pump is armed, so the turn keeps its own flag
-        played = False
+        # _played is popped by _stop_turn before listening is sent, so the turn keeps its last chunk
+        last: Played | None = None
 
         async def on_spoken(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
-            nonlocal played
-            played = True
+            nonlocal last
             await spoken(chunk, lead_ms, audio_ms)
+            last = self._played[turn_id]
 
         try:
             feed: asyncio.Queue[Item | None] | Fill
@@ -1797,10 +1800,19 @@ class TurnLoop:
         finally:
             await self._stop_turn(turn_id)
         logger.info("turn.spoken turn_id=%s ms=%d", turn_id, _elapsed_ms(start, self._clock()))
-        await self._visuals.push(self._state("listening"))
+        remaining = 0
+        if last is not None:
+            elapsed = _elapsed_ms(last.at, self._clock())
+            remaining = max(last.lead_ms + last.audio_ms - elapsed, 0)
+        await self._visuals.push(self._state("listening", lead_ms=remaining))
         waiting = self._waiting()
         self._set_window(waiting)
-        if played and user_text != PUMP_TEXT and not self._closing and waiting is not None:
+        if (
+            last is not None
+            and user_text != PUMP_TEXT
+            and not self._closing
+            and waiting is not None
+        ):
             self._pump_timer = asyncio.create_task(self._silence_pump(), name="silence-pump")
 
     def _waiting(self) -> Waiting | None:

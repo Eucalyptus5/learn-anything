@@ -59,6 +59,7 @@ class TurnState(BaseModel):
     type: Literal["state"] = "state"
     state: Literal["listening", "thinking", "speaking"]
     interrupted: bool = False
+    lead_ms: int = Field(default=0, ge=0)
 
 
 class Caption(BaseModel):

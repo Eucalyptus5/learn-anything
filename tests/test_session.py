@@ -3407,7 +3407,7 @@ async def test_a_concept_turn_sends_thinking_then_speaking_then_listening() -> N
     await asyncio.wait_for(loop.run(), HANG_GUARD_S)
 
     assert [without_seq(p) for p in sent(log, "state")] == [
-        {"type": "state", "state": state, "interrupted": False}
+        {"type": "state", "state": state, "interrupted": False, "lead_ms": 0}
         for state in ("thinking", "speaking", "listening")
     ]
     speaking = next(
@@ -3686,6 +3686,78 @@ async def test_only_the_barged_listening_state_is_marked_interrupted() -> None:
         False,
         False,
     ]
+    await loop.aclose()
+
+
+async def test_listening_waits_for_the_last_chunk_to_sound() -> None:
+    log: list[tuple[str, object]] = []
+    hold = asyncio.Event()
+    speaker = FakeSpeaker(log, gate=hold, timings=[(0, 2400), (300, 4000)])
+    reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
+    clock = SetClock()
+    loop = TurnLoop(
+        concept_cfg(),
+        SerialSource([CONCEPT_TEXT]),
+        FakeSearch(log, found()),
+        speaker,
+        LoggingTransport(log),
+        reasoning,
+        FakeRegistry(log),
+        clock,
+    )
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    clock.now += 1.5
+    hold.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+
+    assert [(p["state"], p["lead_ms"]) for p in sent(log, "state")] == [
+        ("thinking", 0),
+        ("speaking", 0),
+        ("listening", 4300 - 1500),
+    ]
+    await loop.aclose()
+
+    log.clear()
+    hold = asyncio.Event()
+    speaker = FakeSpeaker(log, gate=hold, timings=[(0, 2400), (300, 4000)])
+    gate = asyncio.Event()
+    reasoning = FakeReasoning(
+        log, spoken_chunks(SPOKEN_DELTAS), speaker.received, gate=gate, holds_at=3
+    )
+    barge = asyncio.Event()
+    resume = asyncio.Event()
+    source = ScriptedSource([EndOfTurn(text=CONCEPT_TEXT), barge, SpeechStarted(), resume])
+    loop = TurnLoop(
+        concept_cfg(),
+        source,
+        FakeSearch(log, found()),
+        speaker,
+        LoggingTransport(log),
+        reasoning,
+        FakeRegistry(log),
+        SetClock(),
+    )
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(reasoning.started.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(reasoning.streams[0].held.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(speaker.received.wait(), HANG_GUARD_S)
+    turn = turn_task()
+    await pull_past(source, barge)
+    gate.set()
+    hold.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+
+    assert turn.cancelled()
+    assert [(p["state"], p["interrupted"], p["lead_ms"]) for p in sent(log, "state")] == [
+        ("thinking", False, 0),
+        ("speaking", False, 0),
+        ("listening", True, 0),
+    ]
+    resume.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
     await loop.aclose()
 
 

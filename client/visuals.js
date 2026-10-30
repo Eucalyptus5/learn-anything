@@ -9,7 +9,7 @@ const KEYS = {
   "diagram.clear": ["type", "seq"],
   "source.highlight": ["type", "seq", "path", "start_line", "end_line"],
   "app.push": ["type", "seq", "id", "html", "title"],
-  "state": ["type", "seq", "state", "interrupted"],
+  "state": ["type", "seq", "state", "interrupted", "lead_ms"],
   "caption": ["type", "seq", "turn_id", "text", "lead_ms"],
   "transcript": ["type", "seq", "turn_id", "text"],
   "lesson.scene": ["type", "seq", "scene_id", "version", "data", "say"],
@@ -144,6 +144,7 @@ export function validate(payload) {
     case "state":
       if (!STATES.has(payload.state)) return reject("unknown state");
       if (typeof payload.interrupted !== "boolean") return reject("bad interrupted");
+      if (!nonNegative(payload.lead_ms)) return reject("bad lead_ms");
       return true;
     case "caption":
       if (!cappedString(payload, "turn_id")) return reject("bad turn_id");

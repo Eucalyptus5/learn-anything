@@ -69,6 +69,7 @@ let mic = null;
 let card = null;
 let replyTurn = "";
 let pendingState = null;
+let listeningTimer = null;
 let rows = [];
 let scenes = createScenes();
 let epoch = 0;
@@ -945,8 +946,18 @@ onPayload("state", (payload) => {
   }
   bargedIn ||= payload.interrupted;
   pendingState = null;
-  if (payload.state === "listening" && !payload.interrupted && held.size > 0) {
+  held.delete(listeningTimer);
+  clearTimeout(listeningTimer);
+  const natural = payload.state === "listening" && !payload.interrupted;
+  if (natural && (held.size > 0 || payload.lead_ms > 0)) {
     pendingState = payload;
+    if (payload.lead_ms > 0) {
+      listeningTimer = setTimeout(() => {
+        held.delete(listeningTimer);
+        if (held.size === 0 && pendingState !== null) applyState(pendingState);
+      }, payload.lead_ms);
+      held.add(listeningTimer);
+    }
     return;
   }
   applyState(payload);

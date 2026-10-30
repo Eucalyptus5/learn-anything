@@ -183,7 +183,7 @@ async def test_state_pushes_carry_seq_in_order() -> None:
     )
 
     assert connection.sent == [
-        {"type": "state", "state": "thinking", "interrupted": False, "seq": 1},
+        {"type": "state", "state": "thinking", "interrupted": False, "lead_ms": 0, "seq": 1},
         {"type": "caption", "turn_id": "turn-1", "text": "PPO clips.", "lead_ms": 0, "seq": 2},
         {
             "type": "diagram.push",
@@ -215,12 +215,22 @@ def test_a_state_is_not_interrupted_unless_said_so() -> None:
 
     dumped = TurnState(state="listening", interrupted=True).model_dump(mode="json")
 
-    assert dumped == {"type": "state", "state": "listening", "interrupted": True}
+    assert dumped == {"type": "state", "state": "listening", "interrupted": True, "lead_ms": 0}
     assert _channel_adapter.validate_python(dumped).interrupted is True
     with pytest.raises(ValidationError):
         _channel_adapter.validate_python(
             {"type": "state", "state": "listening", "interrupted": "maybe"}
         )
+
+
+def test_a_state_waits_no_lead_unless_given_one() -> None:
+    assert TurnState(state="listening").lead_ms == 0
+    assert TurnState(state="listening", lead_ms=4300).lead_ms == 4300
+
+    with pytest.raises(ValidationError):
+        TurnState(state="listening", lead_ms=-1)
+    with pytest.raises(ValidationError):
+        _channel_adapter.validate_python({"type": "state", "state": "listening", "lead_ms": 1.5})
 
 
 def test_diagram_kind_outside_the_literal_is_rejected() -> None:

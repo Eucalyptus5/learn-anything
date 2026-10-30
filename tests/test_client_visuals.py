@@ -237,7 +237,7 @@ def test_the_validator_names_every_channel_payload_type() -> None:
         assert re.search(rf'"{kind}": \["type", "seq", ', keys[1]), kind
     assert '"diagram.push": ["type", "seq", "id", "kind", "source", "title"]' in keys[1]
     assert '"app.push": ["type", "seq", "id", "html", "title"]' in keys[1]
-    assert '"state": ["type", "seq", "state", "interrupted"]' in keys[1]
+    assert '"state": ["type", "seq", "state", "interrupted", "lead_ms"]' in keys[1]
     assert '"caption": ["type", "seq", "turn_id", "text", "lead_ms"]' in keys[1]
     assert '"visual.pending"' not in keys[1]
     assert '"lesson.scene": ["type", "seq", "scene_id", "version", "data", "say"]' in keys[1]
@@ -308,7 +308,8 @@ def test_a_natural_listening_state_waits_for_the_held_captions() -> None:
     caption = re.search(r'onPayload\("caption", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
     drop = re.search(r"function dropHeld\(\) \{(.*?)\n\}", client, re.DOTALL)
     assert state is not None and caption is not None and drop is not None
-    assert 'payload.state === "listening" && !payload.interrupted && held.size > 0' in state[1]
+    assert 'const natural = payload.state === "listening" && !payload.interrupted;' in state[1]
+    assert "natural && (held.size > 0 || payload.lead_ms > 0)" in state[1]
     assert "pendingState = payload" in state[1]
     stash = state[1].index("pendingState = payload")
     assert state[1].index("if (payload.interrupted) {\n    dropHeld();") < stash
@@ -317,6 +318,148 @@ def test_a_natural_listening_state_waits_for_the_held_captions() -> None:
     assert "held.size === 0 && pendingState !== null" in caption[1]
     assert "applyState(pendingState)" in caption[1]
     assert "pendingState = null" in drop[1]
+
+
+STATE_HARNESS = """
+let now = 0;
+const timers = new Map();
+let nextTimer = 1;
+function setTimeout(run, ms) {
+  timers.set(nextTimer, { at: now + ms, run });
+  return nextTimer++;
+}
+function clearTimeout(id) {
+  timers.delete(id);
+}
+function tick(ms) {
+  const end = now + ms;
+  for (;;) {
+    const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at);
+    if (due.length === 0) break;
+    timers.delete(due[0][0]);
+    now = due[0][1].at;
+    due[0][1].run();
+  }
+  now = end;
+}
+const liveText = { textContent: "speaking" };
+const reply = { classList: { toggle() {} } };
+const cues = { drop() {} };
+const said = { querySelector: () => null, append() {} };
+const you = { textContent: "" };
+const document = { createElement: () => ({ className: "", textContent: "" }) };
+function endWait() {}
+let questionTimer = null;
+let bargedIn = false;
+const listening = (lead_ms, interrupted = false) => ({ state: "listening", interrupted, lead_ms });
+const thinking = { state: "thinking", interrupted: false, lead_ms: 0 };
+const chip = () => liveText.textContent;
+const report = {};
+"""
+
+
+def run_state(probe: str) -> dict:
+    client = CLIENT.read_text()
+    functions = [
+        re.search(rf"\nfunction {re.escape(signature)} \{{.*?\n\}}", client, re.DOTALL)
+        for signature in ("dropHeld()", "applyState(payload)")
+    ]
+    bindings = [
+        re.search(rf"\n(?:const|let) {name} = [^\n]*;\n", client)
+        for name in ("held", "pendingState", "listeningTimer")
+    ]
+    state = re.search(r'onPayload\("state", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
+    shown = re.search(
+        r"\n  const timer = setTimeout\(\(\) => \{.*?\n  \}, payload\.lead_ms\);"
+        r"\n  held\.add\(timer\);",
+        caption_handler(client),
+        re.DOTALL,
+    )
+    assert all(found is not None for found in [*functions, *bindings, state, shown])
+    handlers = (
+        f"\nfunction onState(payload) {{{state[1]}\n}}\n"
+        f"function onCaption(payload) {{{shown[0]}\n}}\n"
+    )
+    body = STATE_HARNESS + "".join(found[0] for found in [*functions, *bindings]) + handlers + probe
+    source = body + "\nconsole.log(JSON.stringify(report));\n"
+    run = subprocess.run(["node", "-e", source], capture_output=True, text=True, check=True)
+    return json.loads(run.stdout)
+
+
+def test_a_natural_listening_state_waits_for_its_lead() -> None:
+    out = run_state("""
+onState(listening(4000));
+tick(3999);
+report.early = chip();
+tick(1);
+report.due = chip();
+""")
+    assert out == {"early": "speaking", "due": "listening"}
+
+
+def test_a_later_state_replaces_a_listening_state_still_waiting_on_its_lead() -> None:
+    out = run_state("""
+onState(listening(4000));
+tick(2000);
+onState(thinking);
+report.replaced = chip();
+tick(2000);
+report.after = chip();
+onState(listening(0));
+report.next = chip();
+""")
+    assert out == {"replaced": "thinking", "after": "thinking", "next": "listening"}
+
+
+def test_listening_waits_for_a_caption_held_past_its_lead() -> None:
+    out = run_state("""
+onCaption({ text: "the last clause", lead_ms: 6000 });
+onState(listening(4000));
+tick(4000);
+report.lead = chip();
+tick(1999);
+report.early = chip();
+tick(1);
+report.shown = chip();
+""")
+    assert out == {"lead": "speaking", "early": "speaking", "shown": "listening"}
+
+
+def test_an_interrupted_listening_state_shows_at_once() -> None:
+    out = run_state("""
+onCaption({ text: "cut off", lead_ms: 3000 });
+onState(listening(4000));
+onState(listening(0, true));
+report.at = chip();
+onState(thinking);
+tick(5000);
+report.later = chip();
+""")
+    assert out == {"at": "listening", "later": "thinking"}
+
+
+def test_the_validator_takes_a_state_lead_only_as_a_non_negative_integer() -> None:
+    out = run_staged("""
+const reasons = [];
+console.warn = (line) => reasons.push(line.replace("visual payload rejected: ", ""));
+const state = (extra) => ({
+  type: "state", seq: 1, state: "listening", interrupted: false, ...extra,
+});
+report({
+  got: [
+    validate(state({ lead_ms: 0 })),
+    validate(state({ lead_ms: 4000 })),
+    validate(state({ lead_ms: -1 })),
+    validate(state({ lead_ms: 1.5 })),
+    validate(state({})),
+  ],
+  reasons,
+});
+""")
+    assert out == {
+        "got": [True, True, False, False, False],
+        "reasons": ["bad lead_ms", "bad lead_ms", "unexpected keys for state"],
+    }
 
 
 def test_the_reply_card_replaces_the_caption_line() -> None:
@@ -2279,6 +2422,7 @@ let holding = false;
 let leaving = null;
 let bargedIn = false;
 let pendingState = null;
+let listeningTimer = null;
 const held = new Set();
 const said = { querySelector: () => null, append() {} };
 const you = {};
@@ -3054,6 +3198,7 @@ const dots = { children: Array.from({ length: 5 }, () => ({ dataset: {} })) };
 let glides = [];
 let bargedIn = false;
 let pendingState = null;
+let listeningTimer = null;
 const held = new Set();
 function dropHeld() {}
 function applyState() {}
