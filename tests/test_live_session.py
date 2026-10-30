@@ -674,7 +674,7 @@ async def _drive(
     monkeypatch.setattr(
         live_session, "time", types.SimpleNamespace(monotonic=lambda: clock.now, time=lambda: 0.0)
     )
-    monkeypatch.setattr(live_session.asyncio, "sleep", advance)
+    monkeypatch.setattr(live_session, "asyncio", types.SimpleNamespace(sleep=advance))
     (tmp_path / "shots").mkdir()
     args = argparse.Namespace(
         out=tmp_path,
@@ -704,7 +704,8 @@ async def test_drive_stops_when_the_page_never_connects(
     assert events[-1] == {"t": 0.0, "event": "done", "code": 1}
     assert snaps[-1]["elapsed"] == live_session.CONNECT_S
     assert (tmp_path / "shots" / f"{int(live_session.CONNECT_S):04d}.png").exists()
-    assert "the page never connected in 60 s" in capsys.readouterr().err
+    stop = f"the page never connected in {live_session.CONNECT_S:g} s"
+    assert stop in capsys.readouterr().err
 
 
 async def test_drive_runs_on_once_the_page_connects(
