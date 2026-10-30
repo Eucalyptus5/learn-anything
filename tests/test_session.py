@@ -106,6 +106,7 @@ from tutor.scorer import BACKGROUND_TOOL, SCORE_TOOL, Background
 from tutor.script import SCRIPT_TOOL
 from tutor.session import (
     BAD_ARGUMENTS,
+    FIRST_PHRASE,
     LESSON_SYNC_TIMEOUT_S,
     SILENCE_PUMP_S,
     SPOKEN_DEPTH,
@@ -10841,6 +10842,10 @@ async def test_the_phrase_is_not_asked_for_after_it_is_said(lead: MakeLead, tmp_
     assert [first.system, second.system] == [PROBE_PROMPT, PROBE_PROMPT]
     assert FIRST_LINE in first.user_text.splitlines()
     assert FIRST_LINE not in second.user_text
+
+
+def test_the_matched_phrase_is_the_one_the_first_line_asks_for() -> None:
+    assert FIRST_PHRASE in FIRST_LINE.lower()
 
 
 async def test_a_first_turn_that_skips_the_phrase_keeps_the_flag(
