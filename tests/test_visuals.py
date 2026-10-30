@@ -27,6 +27,8 @@ from tutor.visuals import (
     LessonStatePush,
     LessonSync,
     LessonSynced,
+    OpeningStage,
+    QuestionCard,
     SayMessage,
     SceneCue,
     SceneStatus,
@@ -949,3 +951,35 @@ async def test_a_push_cancelled_on_the_channel_wait_releases_its_hold_on_the_syn
     assert channel.push_nowait(LessonSync(epoch=1, barrier=1)) is True
     assert wire_order(wire) == [("lesson.sync", 2)]
     await connection.close()
+
+
+def test_the_card_and_stage_payloads() -> None:
+    card = QuestionCard(label="Question 2", text="Why?", hint=True, lead_ms=1800)
+    assert card.model_dump(mode="json") == {
+        "type": "question.card",
+        "label": "Question 2",
+        "text": "Why?",
+        "hint": True,
+        "lead_ms": 1800,
+    }
+    assert QuestionCard().model_dump(mode="json") == {
+        "type": "question.card",
+        "label": "",
+        "text": None,
+        "hint": False,
+        "lead_ms": 0,
+    }
+    for refused in ({"text": "x" * 301}, {"text": ""}, {"label": "x" * 41}, {"lead_ms": -1}):
+        with pytest.raises(ValidationError):
+            QuestionCard.model_validate(refused)
+    assert len(QuestionCard(text="x" * 300, label="x" * 40).text) == 300
+    stage = OpeningStage(stage="check", filled=2)
+    assert stage.model_dump(mode="json") == {"type": "opening.stage", "stage": "check", "filled": 2}
+    assert OpeningStage(stage=None, filled=0).model_dump(mode="json")["stage"] is None
+    for refused in ({"stage": "check", "filled": 6}, {"stage": "probing", "filled": 0}):
+        with pytest.raises(ValidationError):
+            OpeningStage.model_validate(refused)
+    for payload in (card, QuestionCard(), stage):
+        assert _channel_adapter.validate_python(payload.model_dump(mode="json")) == payload
+    with pytest.raises(ValidationError):
+        _channel_adapter.validate_python({**card.model_dump(mode="json"), "extra": 1})

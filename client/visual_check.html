@@ -42,6 +42,9 @@ const good = [
   ["lesson.sync", { type: "lesson.sync", seq: 18, epoch: 1, barrier: 1 }],
   ["lesson.state", { type: "lesson.state", seq: 19, scenes: [{ id: "ratio", title: "The ratio", status: "built" }, { id: "clip", title: "The clip", status: "building" }], current: "ratio", wait: null }],
   ["lesson.state wait start", { type: "lesson.state", seq: 20, scenes: [], current: null, wait: "start" }],
+  ["question.card open", { type: "question.card", seq: 21, label: "Question 2", text: "Why does the ratio drift?", hint: true, lead_ms: 1800 }],
+  ["question.card close", { type: "question.card", seq: 22, label: "", text: null, hint: false, lead_ms: 0 }],
+  ["opening.stage check", { type: "opening.stage", seq: 23, stage: "check", filled: 2 }],
 ];
 
 const hostile = [
@@ -97,6 +100,11 @@ const hostile = [
   ["lesson.state status drawn", { type: "lesson.state", seq: 5, scenes: [{ id: "ratio", title: "The ratio", status: "drawn" }, { id: "clip", title: "The clip", status: "building" }], current: "ratio", wait: null }],
   ["lesson.state current Bad", { type: "lesson.state", seq: 5, scenes: [{ id: "ratio", title: "The ratio", status: "built" }, { id: "clip", title: "The clip", status: "building" }], current: "Bad", wait: null }],
   ["lesson.state wait planning", { type: "lesson.state", seq: 5, scenes: [{ id: "ratio", title: "The ratio", status: "built" }], current: "ratio", wait: "planning" }],
+  ["question.card text number", { type: "question.card", seq: 5, label: "Question 2", text: 7, hint: true, lead_ms: 0 }],
+  ["question.card extra key", { type: "question.card", seq: 5, label: "Question 2", text: "Why?", hint: true, lead_ms: 0, html: "<b>x</b>" }],
+  ["question.card lead negative", { type: "question.card", seq: 5, label: "Question 2", text: "Why?", hint: true, lead_ms: -1 }],
+  ["opening.stage filled 6", { type: "opening.stage", seq: 5, stage: "check", filled: 6 }],
+  ["opening.stage stage probing", { type: "opening.stage", seq: 5, stage: "probing", filled: 0 }],
 ];
 
 let accepted = 0;

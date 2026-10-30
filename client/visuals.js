@@ -17,9 +17,13 @@ const KEYS = {
   "lesson.cue": ["type", "seq", "epoch", "barrier", "cue_id", "chunk_id", "scene_id", "revision", "lead_ms", "audio_ms", "tag"],
   "lesson.sync": ["type", "seq", "epoch", "barrier"],
   "lesson.state": ["type", "seq", "scenes", "current", "wait"],
+  "question.card": ["type", "seq", "label", "text", "hint", "lead_ms"],
+  "opening.stage": ["type", "seq", "stage", "filled"],
 };
-const CAPS = { id: 64, source: 8000, html: 64000, path: 4096, title: 80, turn_id: 32 };
-const TEXT_CAPS = { caption: 2000, transcript: 4000 };
+const CAPS = { id: 64, source: 8000, html: 64000, path: 4096, title: 80, turn_id: 32, label: 40 };
+const TEXT_CAPS = { caption: 2000, transcript: 4000, card: 300 };
+const OPENING_STAGES = [null, "about", "check", "predict", "picture"];
+const DOTS = 5;
 const SCENE_DATA_CAP = 120000;
 const STEP_CAP = 120;
 const SAY_MIN = 3;
@@ -185,6 +189,21 @@ export function validate(payload) {
       if (payload.current !== null && !sceneId(payload.current)) return reject("bad current");
       if (![null, "map", "start", "picture"].includes(payload.wait)) return reject("bad wait");
       return true;
+    case "question.card":
+      if (!cappedString(payload, "label")) return reject("bad label");
+      if (
+        payload.text !== null &&
+        (payload.text === "" || !cappedString(payload, "text", TEXT_CAPS.card))
+      ) {
+        return reject("bad text");
+      }
+      if (typeof payload.hint !== "boolean") return reject("bad hint");
+      if (!nonNegative(payload.lead_ms)) return reject("bad lead_ms");
+      return true;
+    case "opening.stage":
+      if (!OPENING_STAGES.includes(payload.stage)) return reject("bad stage");
+      if (!nonNegative(payload.filled) || payload.filled > DOTS) return reject("bad filled");
+      return true;
   }
 }
 
@@ -298,6 +317,12 @@ export function receive(payload) {
       break;
     case "lesson.state":
       listeners.get("lesson")?.(payload);
+      break;
+    case "question.card":
+      listeners.get("question")?.(payload);
+      break;
+    case "opening.stage":
+      listeners.get("stage")?.(payload);
       break;
     case "state":
     case "caption":

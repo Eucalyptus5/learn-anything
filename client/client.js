@@ -14,6 +14,7 @@ const debug = document.querySelector(".debug");
 const stage = document.querySelector(".stage");
 const canvas = stage.querySelector(".canvas");
 const canvasTitle = canvas.querySelector(".title");
+const canvasQuestion = canvas.querySelector(".canvas-card");
 const expandButton = canvas.querySelector(".expand");
 const band = stage.querySelector(".band");
 const liveText = stage.querySelector(".band .chip.live").lastElementChild;
@@ -31,6 +32,9 @@ const collapseButton = side.querySelector(".collapse");
 const loading = document.querySelector(".loading");
 const loadingSubject = loading.querySelector(".loading-subject");
 const loadingOutline = loading.querySelector(".loading-outline");
+const strip = loading.querySelector(".strip");
+const dots = strip.querySelector(".dots");
+const loadingQuestion = loading.querySelector(".loading-card");
 const drawing = sketchbook(loading.querySelector(".sketchbook"));
 const cover = canvas.querySelector(".canvas-wait");
 const waiting = sketchbook(canvas.querySelector(".canvas-wait .sketchbook"));
@@ -39,6 +43,9 @@ const thread = drawer.querySelector(".thread");
 const audioEl = document.getElementById("tutor");
 const dark = matchMedia("(prefers-color-scheme: dark)");
 const UNPLACED = { scene_id: null, version: 0, step: 0, revision: 0 };
+const STAGES = ["about", "check", "predict", "picture"];
+const QUESTION_GAP = 24;
+const QUESTION_GLIDE = { duration: 460, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" };
 
 const handlers = new Map();
 const openHandlers = [];
@@ -71,6 +78,8 @@ let chain = Promise.resolve();
 let glides = [];
 let holding = false;
 let leaving = null;
+let question = null;
+let questionTimer = null;
 // A held scene's first caption shares its lead with the scene cue, so a caption may close the
 // canvas cover only after a barge-in, when no transition is coming.
 let bargedIn = false;
@@ -189,6 +198,8 @@ function release(reason) {
   welcome.hidden = false;
   stage.hidden = true;
   connectButton.disabled = false;
+  clearTimeout(questionTimer);
+  showQuestion(null);
   render();
 }
 
@@ -214,6 +225,7 @@ function openLoading() {
   loading.dataset.wait = "map";
   loadingSubject.textContent = card.subject;
   loadingOutline.replaceChildren();
+  markStage(null, 0);
   drawing.start(matchMedia("(prefers-reduced-motion: reduce)").matches);
 }
 
@@ -221,6 +233,7 @@ function endLoading() {
   if (loading.hidden || loading.classList.contains("leaving")) return;
   loading.classList.add("leaving");
   app.classList.add("entering");
+  placeQuestion();
   const close = () => {
     drawing.stop();
     loading.hidden = true;
@@ -228,6 +241,60 @@ function endLoading() {
   const fades = loading.getAnimations();
   if (fades.length === 0) close();
   else Promise.all(fades.map((fade) => fade.finished)).then(close, close);
+}
+
+function markStage(reached, filled) {
+  const at = STAGES.indexOf(reached);
+  for (const [i, each] of [...strip.children].entries()) {
+    if (i < at) each.dataset.mark = "done";
+    else if (i === at) each.dataset.mark = "current";
+    else delete each.dataset.mark;
+  }
+  for (const [i, dot] of [...dots.children].entries()) dot.dataset.filled = String(i < filled);
+}
+
+function fillQuestion(element, payload) {
+  element.hidden = payload === null;
+  if (payload === null) return;
+  const [label, text, hint] = element.children;
+  label.textContent = payload.label;
+  text.textContent = payload.text;
+  hint.hidden = !payload.hint;
+}
+
+// The loading screen holds the card until its dissolve starts; the canvas holds it after.
+function placeQuestion() {
+  const onCanvas = loading.hidden || loading.classList.contains("leaving");
+  const was = canvasQuestion.hidden;
+  fillQuestion(loadingQuestion, onCanvas ? null : question);
+  fillQuestion(canvasQuestion, onCanvas ? question : null);
+  canvasTitle.hidden = !canvasQuestion.hidden;
+  if (!was || !canvasQuestion.hidden) glideQuestion();
+}
+
+function showQuestion(payload) {
+  question = payload;
+  placeQuestion();
+}
+
+function glideQuestion() {
+  for (const running of glides) running.finish();
+  glides = [];
+  const frames = [...canvas.children].filter((each) => each.tagName === "IFRAME");
+  const first = frames.map((each) => each.getBoundingClientRect());
+  const shown = canvasQuestion.hidden ? null : canvasQuestion.getBoundingClientRect();
+  canvas.style.setProperty("--card-inset", `${shown === null ? 0 : shown.height + QUESTION_GAP}px`);
+  if (!loading.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const fit = (box) => Math.min(box.width / 1600, box.height / 900);
+  frames.forEach((each, i) => {
+    const last = each.getBoundingClientRect();
+    if (last.width === 0) return;
+    // As in toggleOutline, the frame keeps its drawing centred at its fit.
+    const x = first[i].x - last.x + (first[i].width - last.width) / 2;
+    const y = first[i].y - last.y + (first[i].height - last.height) / 2;
+    const from = `translate(${x}px, ${y}px) scale(${fit(first[i]) / fit(last)})`;
+    glides.push(each.animate([{ transform: from }, { transform: "none" }], QUESTION_GLIDE));
+  });
 }
 
 function openWait() {
@@ -873,6 +940,7 @@ dark.addEventListener("change", () => {
 
 onPayload("state", (payload) => {
   if (payload.interrupted) dropHeld();
+  if (payload.interrupted) clearTimeout(questionTimer);
   bargedIn ||= payload.interrupted;
   pendingState = null;
   if (payload.state === "listening" && !payload.interrupted && held.size > 0) {
@@ -1026,6 +1094,19 @@ onPayload("lesson", (payload) => {
   }
 });
 
+onPayload("question", (payload) => {
+  clearTimeout(questionTimer);
+  if (payload.text === null) {
+    showQuestion(null);
+    return;
+  }
+  questionTimer = setTimeout(() => showQuestion(payload), payload.lead_ms);
+});
+
+onPayload("stage", (payload) => {
+  markStage(payload.stage, payload.filled);
+});
+
 onPayload("history", (items, current) => {
   setSceneLine(current >= 0 ? items[current].title : "");
 });
@@ -1043,6 +1124,8 @@ onJson("lesson.attach", receive);
 onJson("lesson.cue", receive);
 onJson("lesson.sync", receive);
 onJson("lesson.state", receive);
+onJson("question.card", receive);
+onJson("opening.stage", receive);
 onOpen(reset);
 onOpen(begin);
 onOpen(openLoading);

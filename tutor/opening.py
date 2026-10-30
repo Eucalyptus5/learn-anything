@@ -6,11 +6,15 @@ from tutor.prompt import LENGTH, TONE, Message
 from tutor.reply import PREDICT_LINE, RECENT, SURE_PENDING_LINE
 from tutor.subject_map import MapCore, MapQuestion
 
+
+def background_question(subject: str) -> str:
+    return f"What brings you to {subject}, and have you built or used anything like it?"
+
+
 GREETING = (
     "Hi! Today we're learning {subject}. First, a few quick questions, so I don't spend your time "
     "on what you already know. If you haven't met something yet, just say not yet; that's a "
-    "useful answer too. So, to start: what brings you to {subject}, and have you built or used "
-    "anything like it?"
+    "useful answer too. So, to start: " + background_question("{subject}").lower()
 )
 HOLD = "Please hold tight while I prepare the lesson."
 PROBE_BRIDGE = "Let's begin with a question."

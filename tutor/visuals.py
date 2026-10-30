@@ -215,6 +215,29 @@ class LessonScene(BaseModel):
     say: list[StepLine] = Field(min_length=3, max_length=5)
 
 
+ABOUT_YOU = "About you"
+YOUR_PREDICTION = "Your prediction"
+QUESTION = "Question"
+
+
+class QuestionCard(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["question.card"] = "question.card"
+    label: str = Field(default="", max_length=40)
+    text: str | None = Field(default=None, min_length=1, max_length=300)
+    hint: bool = False
+    lead_ms: int = Field(default=0, ge=0)
+
+
+class OpeningStage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["opening.stage"] = "opening.stage"
+    stage: Literal["about", "check", "predict", "picture"] | None
+    filled: int = Field(ge=0, le=5)
+
+
 ChannelPayload = Annotated[
     DiagramPush
     | DiagramClear
@@ -227,7 +250,9 @@ ChannelPayload = Annotated[
     | LessonAttach
     | LessonCue
     | LessonSync
-    | LessonStatePush,
+    | LessonStatePush
+    | QuestionCard
+    | OpeningStage,
     Field(discriminator="type"),
 ]
 

@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import itertools
 import json
 import logging
 import re
@@ -75,6 +76,7 @@ from tutor.opening import (
     PROBE_BRIDGE,
     PROBE_PROMPT,
     WAIT_LINES,
+    background_question,
     greeting,
 )
 from tutor.planner import ROUTE_TOOL, SCENE_PROMPT, SCENE_TOOL, route_fault
@@ -137,7 +139,7 @@ from tutor.tools.models import (
 from tutor.tools.provenance import TurnRegistry
 from tutor.transport import INBOUND_CAPACITY, Connection
 from tutor.visual_tools import VOICE_VISUAL_TOOLS
-from tutor.visuals import LessonCheckpoint
+from tutor.visuals import ABOUT_YOU, QUESTION, YOUR_PREDICTION, LessonCheckpoint
 
 HANG_GUARD_S = 20.0
 REST_FORMAT = typing.cast(dict, MAP_REST_FORMAT["json_schema"])["name"]
@@ -15689,3 +15691,216 @@ async def test_a_partial_non_threshold_idea_is_repaired_and_retested(
         "retrieval.picked ended=2 idea=none kind=none",
         "retrieval.picked ended=3 idea=ratio kind=recall",
     ]
+
+
+CLOSED = ("", None)
+HEAD_GREETING = (
+    "Hi! Today we're learning PPO. First, a few quick questions, so I don't spend your time on "
+    "what you already know. If you haven't met something yet, just say not yet; that's a useful "
+    "answer too. So, to start: what brings you to PPO, and have you built or used anything like it?"
+)
+
+
+def heard_late(log: list[tuple[str, object]]) -> FakeSpeaker:
+    return FakeSpeaker(log, timings=[(1800, 0)] * 400)
+
+
+def staged(s: Lead) -> list[tuple[object, object]]:
+    return [(p["stage"], p["filled"]) for p in sent(s.log, "opening.stage")]
+
+
+def cards(s: Lead) -> list[tuple[object, object]]:
+    return [(p["label"], p["text"]) for p in sent(s.log, "question.card")]
+
+
+def shown_cards(s: Lead) -> list[dict[str, object]]:
+    return [p for p in sent(s.log, "question.card") if p["text"] is not None]
+
+
+CHECKED_THROUGH = [("check", n) for n in range(1, 6)]
+
+
+async def test_the_stage_follows_the_phase(lead: MakeLead, tmp_path: Path) -> None:
+    stop = asyncio.Event()
+    s = lead([stop], side={MAP_CORE_TOOL: [core_call()]}, gates={MAP_CORE_TOOL: [asyncio.Event()]})
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    assert staged(s) == [(None, 0)]
+
+    p, _ = await waiting(lead, tmp_path / "waited")
+    await p.close()
+
+    assert staged(p.s) == [
+        (None, 0),
+        ("about", 0),
+        ("check", 0),
+        *CHECKED_THROUGH,
+        ("predict", 5),
+        ("picture", 5),
+    ]
+    assert p.s.loop._phase in ("waiting", "teaching")
+
+    clock = SetClock()
+    p = await committing(
+        lead,
+        tmp_path / "cut",
+        [SpeechStarted()],
+        told(BARGE_WORDS),
+        replies=[LEAD_DELTAS],
+        clock=clock,
+        speaker_for=BackloggedSpeaker,
+        **gated_routes(),
+    )
+    s = p.s
+    await trust_turn(p)
+    await pull_past(s.source, p.gates[6])
+    phase = s.loop._phase
+    await turn_after(s.source, p.gates[7], "turn-8")
+    await p.close()
+
+    assert phase == "settling"
+    assert staged(s) == [(None, 0), ("about", 0), ("check", 0), *CHECKED_THROUGH, ("predict", 5)]
+
+
+async def test_question_markers_open_their_cards(lead: MakeLead, tmp_path: Path) -> None:
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        told(SECOND_ANSWER),
+        replies=[
+            LEAD_DELTAS,
+            probe_reply("answered_partly", POLICY_FOLLOW_UP),
+            probe_reply("answered_right"),
+        ],
+        speaker_for=heard_late,
+        clock=SetClock(),
+    )
+    for n in range(3):
+        await p.turn(n)
+    await p.close()
+
+    s = p.s
+    assert s.lines.starting("probe.asked")[:2] == [
+        "probe.asked idea=policy kind=explain n=1",
+        "probe.asked idea=policy kind=follow_up n=2",
+    ]
+    assert cards(s)[:6] == [
+        (ABOUT_YOU, background_question("PPO")),
+        CLOSED,
+        ("Question 1", asked_text("policy")),
+        CLOSED,
+        ("Question 2", asked_text("policy")),
+        CLOSED,
+    ]
+    assert cards(s)[6][0] == "Question 3"
+    assert [card["hint"] for card in shown_cards(s)] == [False, True, True, True]
+    assert {card["lead_ms"] for card in shown_cards(s)} == {1800}
+
+    p, clock = await retrieving(
+        lead,
+        tmp_path / "lesson",
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        RECALLED,
+        scores=[*CLIP_TRUST_SCORES, *[COVERED] * 3],
+        speaker_for=heard_late,
+    )
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    clock.now = 400.0
+    await answer(p, 4)
+    await answer(p, 5)
+    await p.close()
+
+    lesson = [card for card in shown_cards(s) if card["label"] in (QUESTION, YOUR_PREDICTION)]
+    step = (QUESTION, "What happens next?")
+    predict_step = (YOUR_PREDICTION, "What happens next?")
+    assert [(card["label"], card["text"]) for card in lesson] == [
+        (YOUR_PREDICTION, PREDICT),
+        step,
+        step,
+        predict_step,
+        step,
+        step,
+        (QUESTION, CLIP_RECALL.text),
+        predict_step,
+    ]
+    assert {card["lead_ms"] for card in lesson} == {1800}
+    assert not any(card["hint"] for card in lesson)
+
+
+async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
+    side = ["side_question\n", "It is a rule for acting."]
+    unclear = ["unclear\n", "Did you say policy?"]
+    p = await probing(
+        lead,
+        tmp_path,
+        told("what is a state anyway"),
+        told(FIRST_ANSWER),
+        told(SECOND_ANSWER),
+        replies=[LEAD_DELTAS, side, unclear, probe_reply("answered_wrong")],
+    )
+    for n in range(4):
+        await p.turn(n)
+    await p.close()
+
+    s = p.s
+    assert cards(s)[:4] == [
+        (ABOUT_YOU, background_question("PPO")),
+        CLOSED,
+        ("Question 1", asked_text("policy")),
+        CLOSED,
+    ]
+    assert cards(s)[4][0] == "Question 2" and len(cards(s)) == 5
+    assert s.lines.starting("probe.label idea=policy") == [
+        "probe.label idea=policy label=side_question fast=False",
+        "probe.label idea=policy label=unclear fast=False",
+        "probe.label idea=policy label=answered_wrong fast=False",
+    ]
+
+    p = await checking(
+        lead,
+        tmp_path / "lesson",
+        ("try", "answered_wrong"),
+        ("what is it", "side_question"),
+        ("mumble", "unclear"),
+        ("it grows", "answered_right"),
+    )
+    s = p.s
+    marks = [len(s.log)]
+    for k in range(4):
+        await answer(p, k)
+        marks.append(len(s.log))
+    await p.close()
+
+    step = (QUESTION, "What happens next?")
+    probed = ["advantage", "clip", "ratio", "baseline", "trust"]
+    assert cards(s) == [
+        (ABOUT_YOU, background_question("PPO")),
+        CLOSED,
+        *(
+            card
+            for n, idea in enumerate(probed, 1)
+            for card in ((f"Question {n}", asked_text(idea)), CLOSED)
+        ),
+        (YOUR_PREDICTION, PREDICT),
+        CLOSED,
+        step,
+        CLOSED,
+        step,
+    ]
+    assert [cards_in(s.log[a:b]) for a, b in itertools.pairwise(marks)] == [
+        [],
+        [],
+        [],
+        [CLOSED, step],
+    ]
+    assert greeting("PPO") == HEAD_GREETING
+
+
+def cards_in(log: list[tuple[str, object]]) -> list[tuple[object, object]]:
+    return [(p["label"], p["text"]) for p in sent(log, "question.card")]

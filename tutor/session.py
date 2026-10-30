@@ -41,6 +41,7 @@ from tutor.lesson import (
     RouteEntry,
     Scene,
     ScriptChunk,
+    Step,
     lesson_block,
 )
 from tutor.map_cache import MapStore, map_key
@@ -56,6 +57,7 @@ from tutor.opening import (
     PROBE_PROMPT,
     REASKED,
     WAIT_LINES,
+    background_question,
     greeting,
     lead_text,
     orient_text,
@@ -130,7 +132,10 @@ from tutor.transcript import Transcript
 from tutor.transport import Connection
 from tutor.visual_tools import VOICE_VISUAL_TOOLS, dispatch_visual_tool
 from tutor.visuals import (
+    ABOUT_YOU,
     CLIENT_MESSAGE,
+    QUESTION,
+    YOUR_PREDICTION,
     Caption,
     LearnerText,
     LessonAck,
@@ -141,6 +146,8 @@ from tutor.visuals import (
     LessonStatePush,
     LessonSync,
     LessonSynced,
+    OpeningStage,
+    QuestionCard,
     SceneCue,
     ThemeMessage,
     TurnState,
@@ -186,10 +193,26 @@ class Held(NamedTuple):
     k: int
 
 
-Item = str | RawTag | Marker | Question | Aside | ProbeAsk | Held | Handed | Flush | Silence
+class Card(NamedTuple):
+    label: str
+    text: str
+    hint: bool = False
+
+
+Item = str | RawTag | Marker | Question | Aside | ProbeAsk | Held | Card | Handed | Flush | Silence
 Fill = Callable[[asyncio.Queue[Item | None]], Coroutine[Any, Any, None]]
 Grounded = tuple[TurnPrompt, asyncio.Queue[Item | None]]
 Phase = Literal["opening", "mapping", "probing", "settling", "predicting", "waiting", "teaching"]
+STAGES: dict[Phase, Literal["about", "check", "predict", "picture"] | None] = {
+    "mapping": None,
+    "opening": "about",
+    "probing": "check",
+    "settling": "check",
+    "predicting": "predict",
+    "waiting": "picture",
+    "teaching": "picture",
+}
+STAGE_ORDER = (None, "about", "check", "predict", "picture")
 
 SEARCH_CODE = "search_code"
 TURN_TOOLS: list[dict[str, object]] = [SEARCH_CODE_TOOL, *VOICE_VISUAL_TOOLS]
@@ -276,7 +299,7 @@ async def _queued(queue: asyncio.Queue[Item | None]) -> AsyncIterator[Item]:
 
 class Clause(NamedTuple):
     text: str
-    markers: list[Marker | Question | Aside | ProbeAsk | Held]
+    markers: list[Marker | Question | Aside | ProbeAsk | Held | Card]
     silence: Silence | None = None
 
 
@@ -377,7 +400,9 @@ class TurnLoop:
         self._pumps: dict[str, asyncio.Task[None]] = {}
         self._stagers: dict[str, asyncio.Task[None]] = {}
         self._staging: dict[str, tuple[asyncio.Queue[Clause | None], asyncio.Event]] = {}
-        self._due: dict[str, dict[int, list[Marker | Question | Aside | ProbeAsk | Held]]] = {}
+        self._due: dict[
+            str, dict[int, list[Marker | Question | Aside | ProbeAsk | Held | Card]]
+        ] = {}
         self._played: dict[str, Played] = {}
         self._barriers: dict[str, int] = {}
         self._speculations: dict[str, Speculation] = {}
@@ -407,6 +432,7 @@ class TurnLoop:
         self._asks: dict[tuple[str, int], AskState] = {}
         self._asking: dict[tuple[str, int], float] = {}
         self._phase: Phase = "mapping"
+        self._staged: OpeningStage | None = None
         self._store = None if cfg.state_dir is None else MapStore(cfg.state_dir / "maps")
         self._map: SubjectMap | None = None
         self._view: MapView | None = None
@@ -599,6 +625,7 @@ class TurnLoop:
         self._wake()
 
     async def _connect(self) -> None:
+        self._push_stage()
         self._map_key = map_key(self._cfg.subject, map_prompt_text())
         start = self._clock()
         cached = None if self._store is None else await self._store.load(self._map_key)
@@ -719,6 +746,27 @@ class TurnLoop:
             return
         logger.info("lead.phase from=%s to=%s", self._phase, phase)
         self._phase = phase
+        self._push_stage()
+
+    def _push_stage(self) -> None:
+        stage = STAGES[self._phase]
+        filled = 0 if self._probe is None else min(self._probe.answers, 5)
+        if self._staged is not None:
+            # the strip only moves on, so a rolled-back prediction leaves it where it was
+            stage = max(stage, self._staged.stage, key=STAGE_ORDER.index)
+            filled = max(filled, self._staged.filled)
+        staged = OpeningStage(stage=stage, filled=filled)
+        if staged == self._staged:
+            return
+        self._staged = staged
+        self._keep(self._visuals.push(staged), "opening-stage")
+
+    def _open_card(self, label: str, text: str, hint: bool, lead_ms: int) -> None:
+        card = QuestionCard(label=label, text=text, hint=hint, lead_ms=lead_ms)
+        self._keep(self._visuals.push(card), "question-card")
+
+    def _close_card(self) -> None:
+        self._keep(self._visuals.push(QuestionCard()), "question-card")
 
     def _go(self) -> None:
         if self._turns or self._hearing or self._closing:
@@ -1329,7 +1377,7 @@ class TurnLoop:
     async def _trailing(
         self,
         turn_id: str,
-        markers: list[Marker | Question | Aside | ProbeAsk | Held],
+        markers: list[Marker | Question | Aside | ProbeAsk | Held | Card],
         silence: Silence | None,
     ) -> None:
         played = self._played.get(turn_id)
@@ -1362,7 +1410,7 @@ class TurnLoop:
     async def _send_cues(
         self,
         turn_id: str,
-        markers: list[Marker | Question | Aside | ProbeAsk | Held],
+        markers: list[Marker | Question | Aside | ProbeAsk | Held | Card],
         chunk_id: int,
         lead_ms: int,
         audio_ms: int,
@@ -1380,6 +1428,9 @@ class TurnLoop:
                 self._asking[key] = heard_at
                 if key not in self._asks:
                     self._asks[key] = self._ask_state(key)
+                predict = self._phase == "predicting" or self._step(key).kind == "predict"
+                label = YOUR_PREDICTION if predict else QUESTION
+                self._open_card(label, self._asks[key].question.text, False, lead_ms)
                 self._set_window(self._waiting())
                 continue
             if isinstance(marker, Aside):
@@ -1388,6 +1439,7 @@ class TurnLoop:
                     ideas = list(self._view.pairs[marker.pair].ideas)
                 state = AskState(marker.kind, ideas, marker.question, Ladder(), [], None, {})
                 self._aside, self._aside_at = (marker, state), heard_at
+                self._open_card(QUESTION, marker.question.text, False, lead_ms)
                 if self._held is not None and marker == return_aside(self._view, self._held[0]):
                     self._held = None
                     self._held_marks.append((heard_at, None))
@@ -1399,7 +1451,12 @@ class TurnLoop:
                 continue
             if isinstance(marker, ProbeAsk):
                 self._asked(marker.ask, heard_at)
+                text = self._probe.question(marker.ask).text
+                self._open_card(f"{QUESTION} {self._probe.questions}", text, True, lead_ms)
                 self._set_window(self._waiting())
+                continue
+            if isinstance(marker, Card):
+                self._open_card(marker.label, marker.text, marker.hint, lead_ms)
                 continue
             if marker.kind == "step":
                 reason = self._lesson.step_tag(marker.n)
@@ -1438,12 +1495,15 @@ class TurnLoop:
     def _scene(self, scene_id: str) -> Scene:
         return next(scene for scene in self._lesson.plan.scenes if scene.id == scene_id)
 
+    def _step(self, key: tuple[str, int]) -> Step:
+        return self._scene(key[0]).steps[key[1] - 1]
+
     def _ask_state(self, key: tuple[str, int]) -> AskState:
-        scene_id, n = key
+        scene_id = key[0]
         if self._phase == "predicting":
             question = self._core.idea(scene_id).predict
             return AskState("predict", [scene_id], question, Ladder(), [], None, {})
-        step = self._scene(scene_id).steps[n - 1]
+        step = self._step(key)
         question = MapQuestion(text=step.ask, expects=step.expects)
         return AskState(step.kind, [step.idea], question, Ladder(), [], None, {})
 
@@ -1462,6 +1522,7 @@ class TurnLoop:
         turn = turn_policy(kind, label, state.ladder, said_back=state.said_back)
         if turn.outcome == "resolve":
             state.resolved = True
+            self._close_card()
         if label == "unclear" and state.held is None:
             state.held = text
         entry = None
@@ -1887,7 +1948,7 @@ class TurnLoop:
     ) -> None:
         scrubber = Scrubber()
         items = clause_chunks(spoken_text(_queued(queue), scrubber))
-        markers: list[Marker | Question | Aside | ProbeAsk | Held] = []
+        markers: list[Marker | Question | Aside | ProbeAsk | Held | Card] = []
         withheld = False
         # A clause is pulled only once the speaker has asked for one, so a stalled speaker still
         # backs the model stream up at SPOKEN_DEPTH deltas rather than at the chunker's buffer.
@@ -2502,6 +2563,7 @@ class TurnLoop:
         try:
             if user_text == GREETING_TEXT:
                 await queue.put(greeting(self._cfg.subject))
+                await queue.put(Card(ABOUT_YOU, background_question(self._cfg.subject)))
             elif user_text == GO_ON_TEXT and self._phase == "mapping":
                 await queue.put(HOLD)
             elif user_text == GO_ON_TEXT and self._start is not None:
@@ -2518,6 +2580,7 @@ class TurnLoop:
                 opening = self._phase == "opening"
                 if opening and not self._read_asked:
                     self._read_asked = True
+                    self._close_card()
                     self._background_answer = user_text
                     self._keep(self._read(user_text), "lead-background")
                 history = self._transcript.history(before=turn_id)
@@ -2615,6 +2678,8 @@ class TurnLoop:
             scored = f"First answer: {self._last_answer}\nFollow-up answer: {answer}"
         self._unclear, self._last_answer = None, answer
         self._probe.answered(asked.index, RESULTS[label])
+        self._close_card()
+        self._push_stage()
         self._bracketing()
         self._pending = None
         self._enter("settling")
