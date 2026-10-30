@@ -35,6 +35,7 @@ CALL_S = 30.0
 SHOT_S = 5.0
 QUIET_S = 5.0
 STOP_S = 5.0
+CONNECT_S = 60.0
 PHRASE = "that tells me where to start"
 COUNTS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 
@@ -212,6 +213,8 @@ def timeline(lines: Iterable[str]) -> Timeline:
 def probe_check(lines: Iterable[str]) -> list[str]:
     events = _events(lines)
     names = [event.name for event in events]
+    if "session.started" not in names:
+        return ["the session never started"]
 
     def first(*wanted: str) -> int | None:
         return next((i for i, name in enumerate(names) if name in wanted), None)
@@ -673,6 +676,9 @@ async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
                 (out / "shots" / f"{int(elapsed):04d}.png").write_bytes(
                     base64.b64decode(shot["data"])
                 )
+        if not received and elapsed >= CONNECT_S:
+            seen, code = f"the page never connected in {CONNECT_S:g} s", 1
+            break
         if elapsed >= args.seconds:
             if args.expect_ack:
                 seen = (

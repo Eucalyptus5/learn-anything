@@ -1,7 +1,12 @@
+import argparse
+import base64
 import importlib.util
+import json
 import re
+import types
 import wave
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -367,7 +372,24 @@ def test_probe_check_faults() -> None:
         "10:05:50,900 INFO tutor.session lead.wait kind=picture",
     )
     assert "a wait went uncovered" in live_session.probe_check(late_wait)
-    assert live_session.probe_check([]) == [
+    assert live_session.probe_check(LEAD[:1]) == [
+        "the hold line waited on a model call",
+        "the probe never stopped",
+        "scene one never played",
+    ]
+
+
+def test_probe_check_refuses_a_session_that_never_started() -> None:
+    idle = _log(
+        [
+            "10:00:00,000 INFO tutor.app tutor_ready port=8080",
+            "10:00:05,000 WARNING tutor.app loop.lag ms=310",
+            "10:00:10,000 WARNING tutor.app loop.lag ms=280",
+        ]
+    )
+    assert live_session.probe_check(idle) == ["the session never started"]
+    started = "10:00:20,000 INFO tutor.app session.started name=session-1 live=1"
+    assert live_session.probe_check([*idle, *_log([started])]) == [
         "the hold line waited on a model call",
         "the probe never stopped",
         "scene one never played",
@@ -613,3 +635,83 @@ def test_a_missing_run_file_is_a_fault(tmp_path: Path) -> None:
     assert check(path, live_session.reply_check) == ["turn t1 holds 2 questions"]
     path.write_text("")
     assert check(path, live_session.layout_check) == []
+
+
+class _Page:
+    def __init__(self, inbound: list[dict[str, Any]]) -> None:
+        self.inbound = inbound
+
+    async def call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        if method == "Page.captureScreenshot":
+            return {"data": base64.b64encode(b"png").decode()}
+        return {}
+
+    async def evaluate(self, expression: str) -> Any:
+        if expression != live_session.SNAP:
+            return True
+        snap = {
+            "live": None,
+            "frames": [],
+            "layout": None,
+            "view": [1440, 900],
+            "strip": None,
+            "card": None,
+            "band_on_top": None,
+            "msgs": self.inbound,
+        }
+        self.inbound = []
+        return json.dumps(snap)
+
+
+async def _drive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inbound: list[dict[str, Any]]
+) -> tuple[int, list[dict[str, Any]], list[dict[str, Any]]]:
+    clock = types.SimpleNamespace(now=1000.0)
+
+    async def advance(seconds: float) -> None:
+        clock.now += seconds
+
+    monkeypatch.setattr(
+        live_session, "time", types.SimpleNamespace(monotonic=lambda: clock.now, time=lambda: 0.0)
+    )
+    monkeypatch.setattr(live_session.asyncio, "sleep", advance)
+    (tmp_path / "shots").mkdir()
+    args = argparse.Namespace(
+        out=tmp_path,
+        answers=None,
+        window=(1440, 900),
+        scale=1.0,
+        scheme=None,
+        subject="s",
+        starting="t",
+        turns=0,
+        expect_ack=False,
+        seconds=900.0,
+    )
+    code = await live_session.drive(args, _Page(inbound), "http://127.0.0.1:8080/")
+
+    def rows(name: str) -> list[dict[str, Any]]:
+        return [json.loads(line) for line in (tmp_path / name).read_text().splitlines()]
+
+    return code, rows("events.jsonl"), rows("snaps.jsonl")
+
+
+async def test_drive_stops_when_the_page_never_connects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, events, snaps = await _drive(tmp_path, monkeypatch, [])
+    assert code == 1
+    assert events[-1] == {"t": 0.0, "event": "done", "code": 1}
+    assert snaps[-1]["elapsed"] == live_session.CONNECT_S
+    assert (tmp_path / "shots" / f"{int(live_session.CONNECT_S):04d}.png").exists()
+    assert "the page never connected in 60 s" in capsys.readouterr().err
+
+
+async def test_drive_runs_on_once_the_page_connects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hello = {"t": 1, "dir": "in", "type": "status"}
+    code, events, snaps = await _drive(tmp_path, monkeypatch, [hello])
+    assert code == 0
+    assert events[-1] == {"t": 0.0, "event": "done", "code": 0}
+    assert snaps[-1]["elapsed"] == 900.0
