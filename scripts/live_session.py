@@ -22,7 +22,7 @@ import aiohttp
 from pydantic import ValidationError
 
 from tutor.config import settings
-from tutor.probe import PROBE_CAP_QUESTIONS
+from tutor.probe import PROBE_CAP_QUESTIONS, RESULTS, WEAK
 
 MARKER = "--learn-anything-live-session"
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +35,8 @@ CALL_S = 30.0
 SHOT_S = 5.0
 QUIET_S = 5.0
 STOP_S = 5.0
+PHRASE = "That tells me where to start."
+COUNTS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 
 RECORDER = r"""
 (() => {
@@ -95,7 +97,22 @@ SNAP = r"""
   const tutor = document.getElementById("tutor");
   const audio = tutor &&
     {paused: tutor.paused, muted: tutor.muted, volume: tutor.volume, time: tutor.currentTime};
-  return JSON.stringify({live, frames, layout, audio, msgs: window.__live.splice(0)});
+  const row = shown(document.querySelector(".loading ol.strip"));
+  const current = document.querySelector('.loading ol.strip li[data-mark="current"]');
+  const strip = row &&
+    {box: box(row.x, row.y, row.width, row.height), stage: current?.dataset.stage ?? null};
+  const open = [
+    ["loading", ".loading .question-card.loading-card"],
+    ["canvas", ".canvas .question-card.canvas-card"],
+  ].map(([place, selector]) => [place, shown(document.querySelector(selector))])
+    .find(([, rect]) => rect) ?? null;
+  const card = open &&
+    {box: box(open[1].x, open[1].y, open[1].width, open[1].height), place: open[0]};
+  const band_on_top = band && document.querySelector(".band")
+    .contains(document.elementFromPoint(band.x + band.width / 2, band.y + band.height / 2));
+  const view = [innerWidth, innerHeight];
+  return JSON.stringify({live, frames, layout, audio, view, strip, card, band_on_top,
+    msgs: window.__live.splice(0)});
 })()
 """
 
@@ -231,7 +248,111 @@ def probe_check(lines: Iterable[str]) -> list[str]:
         faults.append("a wait went uncovered")
     if _find(events, "lesson.ack", cue_id="1", outcome="fired") is None:
         faults.append("scene one never played")
+    return faults + _climb(events)
+
+
+def _climb(events: list[Event]) -> list[str]:
+    chained = _find(events, "probe.chain")
+    if chained is None:
+        return ["the probe logged no chain"] if _find(events, "probe.asked") is not None else []
+    chain = events[chained].fields["ideas"].split(",")
+    built = events[chained].fields["built"] == "true"
+    results: dict[str, str] = {}
+    started = False
+    faults = []
+    for event in events[chained:]:
+        idea = event.fields.get("idea")
+        if event.name == "probe.label" and event.fields["label"] in RESULTS:
+            results[idea] = RESULTS[event.fields["label"]]
+        elif event.name == "probe.reasks_as_tell_me":
+            results[idea] = RESULTS["tell_me"]
+        if event.name != "probe.asked" or event.fields["kind"] == "follow_up" or idea not in chain:
+            continue
+        at = chain.index(idea)
+        if not started:
+            started = True
+            first = chain[(len(chain) - 1) // 2 if built else 0]
+            if idea != first:
+                faults.append(f"the probe started at {idea}, not {first}")
+            continue
+        solid = max((i for i, each in enumerate(chain) if results.get(each) == "solid"), default=-1)
+        weak = [i for i in range(solid + 1, at) if results.get(chain[i]) in WEAK]
+        if weak:
+            faults.append(f"the probe climbed above {chain[weak[0]]} after a weak answer")
+        elif solid >= 0 and at > solid + 1:
+            steps = at - solid
+            count = COUNTS[steps] if steps < len(COUNTS) else str(steps)
+            faults.append(f"the probe climbed from {chain[solid]} to {idea}, {count} ideas")
     return faults
+
+
+def reply_check(messages: list[dict[str, Any]]) -> list[str]:
+    turns: dict[str, list[str]] = {}
+    learner: set[str] = set()
+    for message in messages:
+        if message.get("type") == "caption":
+            turns.setdefault(message["turn_id"], []).append(message["text"])
+        elif message.get("type") == "transcript":
+            turns.setdefault(message["turn_id"], [])
+            learner.add(message["turn_id"])
+    faults = []
+    said = 0
+    for turn, captions in turns.items():
+        text = " ".join(captions)
+        said += text.count(PHRASE)
+        if text.count("?") > 1:
+            faults.append(f"turn {turn} holds {text.count('?')} questions")
+        if turn in learner and not captions:
+            faults.append(f"learner turn {turn} got no reply")
+    if said > 1:
+        faults.append(f"the phrase was said {said} times")
+    return faults
+
+
+def layout_check(snaps: list[dict[str, Any]]) -> list[str]:
+    faults: dict[str, str] = {}
+    for snap in snaps:
+        at = f"{snap['elapsed']:g}"
+        layout = snap.get("layout") or {}
+        strip, card, view = snap.get("strip"), snap.get("card"), snap.get("view")
+        if strip is not None and snap.get("band_on_top") is False:
+            faults.setdefault("band", "the band is hidden over the loading screen")
+        if card is not None and card["place"] == "canvas":
+            (x, y, w, h), drawing = card["box"], layout.get("drawing")
+            if drawing is not None and (
+                x < drawing[0] + drawing[2]
+                and drawing[0] < x + w
+                and y < drawing[1] + drawing[3]
+                and drawing[1] < y + h
+            ):
+                faults.setdefault("overlap", f"the card overlaps the drawing at {at}")
+            if layout.get("title") is not None:
+                faults.setdefault("title", f"the scene title shows under the card at {at}")
+        if strip is not None and view is not None:
+            x, y, w, h = strip["box"]
+            if x < 0 or y < 0 or x + w > view[0] or y + h > view[1]:
+                faults.setdefault("strip", f"the strip leaves the window at {at}")
+    return list(faults.values())
+
+
+def still_times(snaps: list[dict[str, Any]]) -> dict[str, float]:
+    times: dict[str, float] = {}
+    for snap in snaps:
+        stage = (snap.get("strip") or {}).get("stage")
+        place = (snap.get("card") or {}).get("place")
+        if place == "loading" and stage == "check":
+            times.setdefault("opening_check", snap["elapsed"])
+        if place == "loading" and stage == "predict":
+            times.setdefault("opening_predict", snap["elapsed"])
+        if place == "canvas":
+            times.setdefault("lesson_card", snap["elapsed"])
+    return times
+
+
+def read_rows(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
 def read_answers(path: Path | None) -> list[str]:
@@ -483,7 +604,16 @@ async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
         value = await cdp.evaluate(SNAP)
         if value is None:
             append(out / "events.jsonl", {"t": time.time(), "event": "snap_failed"})
-            snap: dict[str, Any] = {"live": None, "frames": [], "layout": None, "msgs": []}
+            snap: dict[str, Any] = {
+                "live": None,
+                "frames": [],
+                "layout": None,
+                "view": None,
+                "strip": None,
+                "card": None,
+                "band_on_top": None,
+                "msgs": [],
+            }
         else:
             snap = json.loads(value)
         for message in snap.pop("msgs"):
@@ -498,7 +628,7 @@ async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
                     outcome, reason = message.get("outcome"), message.get("reason")
                     seen = f"page acked cue 1 outcome={outcome} reason={reason}"
                     code = 0 if outcome == "fired" else 1
-        append(out / "snaps.jsonl", {"t": time.time(), **snap})
+        append(out / "snaps.jsonl", {"t": time.time(), "elapsed": round(elapsed, 1), **snap})
         if seen:
             break
         live = snap["live"]
@@ -620,6 +750,10 @@ async def main() -> int:
         lines = log.read_text(errors="replace").splitlines()
         (out / "timeline.json").write_text(json.dumps(timeline(lines)._asdict(), indent=2) + "\n")
         (out / "probe_check.json").write_text(json.dumps(probe_check(lines), indent=2) + "\n")
+        replies = reply_check(read_rows(out / "channel.jsonl"))
+        (out / "reply_check.json").write_text(json.dumps(replies, indent=2) + "\n")
+        layout = layout_check(read_rows(out / "snaps.jsonl"))
+        (out / "layout_check.json").write_text(json.dumps(layout, indent=2) + "\n")
 
 
 if __name__ == "__main__":

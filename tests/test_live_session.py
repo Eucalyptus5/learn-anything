@@ -240,6 +240,7 @@ LEAD = _log(
         "10:01:35,000 INFO tutor.session map.result source=fresh ms=95000 attempts=1",
         "10:01:35,400 INFO tutor.session lead.greeting",
         "10:01:36,000 INFO tutor.speech tts.first_audio words=20 ms=600",
+        "10:01:39,900 INFO tutor.session probe.chain ideas=clip,ratio,trust,bias built=none",
         "10:01:40,000 INFO tutor.session probe.asked idea=clip kind=recall n=1",
         "10:02:20,000 INFO tutor.session probe.asked idea=ratio kind=apply n=2",
         "10:03:00,000 INFO tutor.session probe.asked idea=trust kind=recall n=3",
@@ -381,7 +382,7 @@ def test_a_cached_map_log_parses() -> None:
             "10:00:00,050 INFO tutor.session lead.greeting",
             "10:00:01,500 INFO tutor.speech tts.first_audio words=20 ms=1400",
         ]
-    ) + _without(LEAD[_at(LEAD, "probe.asked") :], "lead.orientation")
+    ) + _without(LEAD[_at(LEAD, "probe.chain") :], "lead.orientation")
     got = live_session.timeline(lines)
     assert got.map_source == "cache"
     assert got.map_s == 0.0
@@ -436,12 +437,158 @@ def test_the_snapshot_reads_the_layout() -> None:
         '".canvas iframe[srcdoc]"',
         '".band"',
         '".canvas .title"',
+        '".loading ol.strip"',
+        '[data-mark="current"]',
+        "dataset.stage",
+        '".loading .question-card.loading-card"',
+        '".canvas .question-card.canvas-card"',
+        "innerWidth",
+        "innerHeight",
+        "band_on_top",
     ]
     for name in names:
         assert name in live_session.SNAP, name
     assert re.search(r"Math\.min\([^)]*1600[^)]*900[^)]*\)", live_session.SNAP)
+    assert live_session.SNAP.count("elementFromPoint") == 1
+    assert re.search(
+        r"elementFromPoint\(band\.x \+ band\.width / 2, band\.y \+ band\.height / 2\)",
+        live_session.SNAP,
+    )
 
 
 def test_the_snapshot_reads_the_tutor_audio_element() -> None:
     for name in ['getElementById("tutor")', "paused", "muted", "volume", "currentTime", "audio"]:
         assert name in live_session.SNAP, name
+
+
+def _climb(rows: list[str], built: str = "none", chain: bool = True) -> list[str]:
+    lines = [line for line in LEAD if "probe.asked" not in line and "probe.chain" not in line]
+    head = [f"probe.chain ideas=a,b,c,d,e built={built}"] if chain else []
+    probe = _log(
+        [f"10:02:{i:02d},000 INFO tutor.session {row}" for i, row in enumerate([*head, *rows])]
+    )
+    i = _at(lines, "probe.stopped")
+    return [*lines[:i], *probe, *lines[i:]]
+
+
+def _ask(idea: str, n: int, kind: str = "explain") -> str:
+    return f"probe.asked idea={idea} kind={kind} n={n}"
+
+
+def _label(idea: str, label: str) -> str:
+    return f"probe.label idea={idea} label={label} fast=False"
+
+
+def test_the_climb_check() -> None:
+    check = live_session.probe_check
+    right_a = [_ask("a", 1), _label("a", "answered_right")]
+    assert check(_climb([*right_a, _ask("b", 2)])) == []
+    assert check(_climb([_ask("c", 1)])) == ["the probe started at c, not a"]
+    assert check(_climb([_ask("c", 1)], built="true")) == []
+    assert check(_climb([_ask("a", 1)], built="true")) == ["the probe started at a, not c"]
+    two = "the probe climbed from a to c, two ideas"
+    assert check(_climb([*right_a, _ask("c", 2)])) == [two]
+    weak = "the probe climbed above b after a weak answer"
+    for label in ("answered_wrong", "answered_partly", "not_yet", "tell_me"):
+        rows = [*right_a, _ask("b", 2), _label("b", label), _ask("c", 3)]
+        assert check(_climb(rows)) == [weak], label
+    reasked = [*right_a, _ask("b", 2), _label("b", "go_on"), "probe.reasks_as_tell_me idea=b n=2"]
+    assert check(_climb([*reasked, _ask("c", 3)])) == [weak]
+    between = [
+        _ask("a", 1),
+        _label("a", "answered_partly"),
+        _ask("a", 2, "follow_up"),
+        _label("a", "answered_right"),
+        _ask("x", 3),
+        _label("x", "answered_wrong"),
+    ]
+    assert check(_climb([*between, _ask("b", 4)])) == []
+    assert check(_climb([*between, _ask("c", 4)])) == [two]
+    wrong_b = [*right_a, _ask("b", 2), _label("b", "answered_wrong")]
+    branch = [_ask("x", 3), _label("x", "answered_right")]
+    assert check(_climb([*wrong_b, *branch, _ask("c", 4)])) == [weak]
+    follow = [_ask("b", 3, "follow_up"), _label("b", "answered_wrong")]
+    assert check(_climb([*wrong_b, *follow, _ask("a", 4)])) == []
+    no_chain = _climb([*right_a, _ask("b", 2)], chain=False)
+    assert check(no_chain) == ["the probe logged no chain"]
+
+
+def _said(turn: str, text: str, kind: str = "caption") -> dict[str, object]:
+    return {"t": 1.0, "dir": "in", "type": kind, "turn_id": turn, "text": text}
+
+
+def test_reply_check() -> None:
+    check = live_session.reply_check
+    ack = {"t": 1.0, "dir": "out", "type": "lesson.ack", "cue_id": 1, "outcome": "fired"}
+    t1 = [_said("t1", "What is a prior", "transcript"), _said("t1", "Good. What is a prior?")]
+    assert check([*t1, ack]) == []
+    assert check([*t1, _said("t2", "Why?"), _said("t2", "And how?")]) == [
+        "turn t2 holds 2 questions"
+    ]
+    assert check([*t1, _said("t3", "no idea", "transcript")]) == ["learner turn t3 got no reply"]
+    phrase = "That tells me where to start."
+    twice = [_said("t1", phrase), *t1, _said("t4", f"Right. {phrase}")]
+    assert check(twice) == ["the phrase was said 2 times"]
+    assert check([_said("t1", phrase), *t1]) == []
+    assert check([]) == []
+
+
+def _snap(elapsed: float, **over: object) -> dict[str, object]:
+    row: dict[str, object] = {
+        "t": 1.0,
+        "elapsed": elapsed,
+        "live": "listening",
+        "frames": [],
+        "layout": {"loading": None, "drawing": None, "band": [0, 812, 1440, 88], "title": None},
+        "audio": None,
+        "view": [1440, 900],
+        "strip": None,
+        "card": None,
+        "band_on_top": True,
+    }
+    return {**row, **over}
+
+
+LOADING_LAYOUT = {"loading": "map", "drawing": None, "band": [0, 812, 1440, 88], "title": None}
+CANVAS_LAYOUT = {
+    "loading": None,
+    "drawing": [0, 120, 800, 450],
+    "band": [0, 812, 1440, 88],
+    "title": None,
+}
+
+
+def _loading(elapsed: float, stage: str = "check", **over: object) -> dict[str, object]:
+    loading = {
+        "layout": LOADING_LAYOUT,
+        "strip": {"box": [470, 330, 500, 20], "stage": stage},
+        "card": {"box": [420, 372, 600, 150], "place": "loading"},
+    }
+    return _snap(elapsed, **{**loading, **over})
+
+
+def _canvas(elapsed: float, **over: object) -> dict[str, object]:
+    canvas = {"layout": CANVAS_LAYOUT, "card": {"box": [0, 12, 800, 100], "place": "canvas"}}
+    return _snap(elapsed, **{**canvas, **over})
+
+
+def test_layout_check() -> None:
+    check = live_session.layout_check
+    assert check([_loading(10), _loading(40, "predict"), _canvas(300)]) == []
+    assert check([_loading(10, band_on_top=False), _loading(11, band_on_top=False)]) == [
+        "the band is hidden over the loading screen"
+    ]
+    over = _canvas(300, layout={**CANVAS_LAYOUT, "drawing": [0, 50, 800, 450]})
+    assert check([over, {**over, "elapsed": 301}]) == ["the card overlaps the drawing at 300"]
+    titled = _canvas(300, layout={**CANVAS_LAYOUT, "title": [560, 20, 320, 28]})
+    assert check([titled]) == ["the scene title shows under the card at 300"]
+    wide = _loading(300, strip={"box": [900, 330, 600, 20], "stage": "check"})
+    assert check([wide]) == ["the strip leaves the window at 300"]
+    assert check([_snap(5), _snap(6, layout=None, view=None, band_on_top=None)]) == []
+
+
+def test_still_times() -> None:
+    times = live_session.still_times
+    snaps = [_snap(5), _loading(10), _loading(12), _loading(40, "predict"), _canvas(300)]
+    assert times(snaps) == {"opening_check": 10, "opening_predict": 40, "lesson_card": 300}
+    assert times(snaps[:-1]) == {"opening_check": 10, "opening_predict": 40}
