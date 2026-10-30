@@ -524,6 +524,7 @@ def _chrome_args(
         "--remote-debugging-port=0",
         f"--user-data-dir={profile}",
         "--window-size=1440,900",
+        # the CDP override never reaches the out-of-process scene frame, which paints at ratio 1
         f"--force-device-scale-factor={scale:g}",
         "--use-fake-ui-for-media-stream",
         "--use-fake-device-for-media-stream",
