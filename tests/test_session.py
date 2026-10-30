@@ -10825,6 +10825,44 @@ async def test_the_first_answer_flag(lead: MakeLead, tmp_path: Path) -> None:
     ]
 
 
+async def test_the_phrase_is_not_asked_for_after_it_is_said(lead: MakeLead, tmp_path: Path) -> None:
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        told(SECOND_ANSWER),
+        replies=[LEAD_DELTAS, probe_reply("other"), probe_reply("answered_wrong")],
+    )
+    for n in range(3):
+        await p.turn(n)
+    await p.close()
+
+    first, second = p.s.voice()[1:3]
+    assert [first.system, second.system] == [PROBE_PROMPT, PROBE_PROMPT]
+    assert FIRST_LINE in first.user_text.splitlines()
+    assert FIRST_LINE not in second.user_text
+
+
+async def test_a_first_turn_that_skips_the_phrase_keeps_the_flag(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        told(SECOND_ANSWER),
+        replies=[LEAD_DELTAS, ["other\n", "Say a little more."], probe_reply("answered_wrong")],
+    )
+    for n in range(3):
+        await p.turn(n)
+    await p.close()
+
+    first, second = p.s.voice()[1:3]
+    assert [first.system, second.system] == [PROBE_PROMPT, PROBE_PROMPT]
+    assert FIRST_LINE in first.user_text.splitlines()
+    assert FIRST_LINE in second.user_text.splitlines()
+
+
 def go_on_reply(reaction: str = "Take your time. ", question: str = "") -> list[str]:
     return ["go_on\n", reaction, *([question] if question else [])]
 

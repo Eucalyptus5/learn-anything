@@ -239,6 +239,7 @@ OPEN_KINDS = ("explain_back", "after_reveal", "recall", "pair", "return")
 SILENCE_PUMP_S = 9.0
 # clause_chunks' bound, so the orientation's cut and the pump split a sentence alike
 ORIENT_WORDS = 40
+FIRST_PHRASE = "that tells me where to start"
 DRAFT_POSITION = "write no file path, symbol or line number; the scene is concept content only"
 
 
@@ -442,6 +443,7 @@ class TurnLoop:
         self._read_asked = False
         self._attempts: dict[str, int] = {}
         self._probe: ProbeState | None = None
+        self._phrase_said = False
         self._record = LearnerRecord()
         self._background_answer = ""
         self._pending: Pending | None = None
@@ -2640,7 +2642,7 @@ class TurnLoop:
         moves = self._probe.moves(asked.index, self._clock())
         partly = moves["partial"]
         follow_up = partly is not None and partly.kind == "follow_up"
-        first = self._probe.answers == 0
+        first = self._probe.answers == 0 and not self._phrase_said
         history = self._transcript.history(before=turn_id)
         prompt = TurnPrompt(
             system=PROBE_PROMPT,
@@ -2656,7 +2658,8 @@ class TurnLoop:
             ),
         )
         on_label = partial(self._probe_label, asked, question, user_text, fast)
-        label, _ = await self._reply(turn_id, prompt, queue, on_label)
+        label, said = await self._reply(turn_id, prompt, queue, on_label)
+        self._phrase_said = self._phrase_said or FIRST_PHRASE in said.lower()
         if label in REASKED and ask.kind != "follow_up":
             await queue.put(f" {question.text}")
         if label not in RESULTS:
