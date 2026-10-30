@@ -12197,6 +12197,49 @@ async def test_a_silent_turn_while_scene_one_is_scripted_names_the_first_picture
     assert pushes(s)[-1]["wait"] is None
 
 
+async def test_a_go_on_to_the_prediction_while_scene_one_is_scripted_names_the_first_picture(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    confirm = asyncio.Event()
+    script_gate = asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path,
+        told(LATER_WORDS),
+        told(GO_ON_WORDS),
+        score_gates=[confirm] * 6,
+        routes=[route_reply()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scripts=[scene_script(SCENE_ONE)],
+        script_gates=[script_gate],
+        replies=[ORIENT_DELTAS, LEAD_DELTAS, GO_ON_DELTAS],
+    )
+    s = p.s
+    await p.turn(5)
+    await p.turn(6)
+    settled = s.loop._phase
+    confirm.set()
+    await s.lines.until("turn.spoken turn_id=turn-9")
+    await s.page.state_where(lambda payload: ("clip", "All about clip", "built") in rows(payload))
+    asked = s.loop._phase
+    await turn_after(s.source, p.gates[7], "turn-10")
+    silent = s.speaker.utterances[9]
+    wait = pushes(s)[-1]["wait"]
+    script_gate.set()
+    await s.lines.until("turn.spoken turn_id=turn-11")
+    await p.close()
+
+    assert settled == "settling"
+    assert s.speaker.utterances[6] == [*REACTION_CLAUSES, *ORIENT_SENTENCES]
+    assert s.speaker.utterances[7] == [*LEAD_CLAUSES, *clauses(WAIT_LINES["start"])]
+    assert " ".join(s.speaker.utterances[8]) == f"{PREDICT_LEAD} {PREDICT}"
+    assert asked == "predicting"
+    assert "lead.phase from=predicting to=waiting" in s.lines.lines
+    assert silent == clauses(WAIT_LINES["picture"])
+    assert wait == "picture"
+    assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
+
+
 async def test_each_silent_turn_in_the_wait_hears_the_line(lead: MakeLead, tmp_path: Path) -> None:
     p, _ = await scripting_one(
         lead,
