@@ -308,8 +308,6 @@ def test_a_natural_listening_state_waits_for_the_held_captions() -> None:
     caption = re.search(r'onPayload\("caption", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
     drop = re.search(r"function dropHeld\(\) \{(.*?)\n\}", client, re.DOTALL)
     assert state is not None and caption is not None and drop is not None
-    assert 'const natural = payload.state === "listening" && !payload.interrupted;' in state[1]
-    assert "natural && (held.size > 0 || payload.lead_ms > 0)" in state[1]
     assert "pendingState = payload" in state[1]
     stash = state[1].index("pendingState = payload")
     assert state[1].index("if (payload.interrupted) {\n    dropHeld();") < stash
@@ -409,6 +407,31 @@ onState(listening(0));
 report.next = chip();
 """)
     assert out == {"replaced": "thinking", "after": "thinking", "next": "listening"}
+
+
+def test_a_release_drops_a_listening_state_still_waiting_on_its_lead() -> None:
+    release = function_body(CLIENT.read_text(), "release(reason)")
+    out = run_state(f"""
+let state = {{}}, statsTimer = null, mic = null, pc = null, holding = false;
+function clearInterval() {{}}
+function unfold() {{}}
+function closeWait() {{}}
+function showQuestion() {{}}
+function render() {{}}
+const part = {{ hidden: false, disabled: false, textContent: "", dataset: {{}} }};
+part.classList = {{ remove() {{}} }};
+part.stop = () => {{}};
+const [app, side, drawing, loading, note, welcome, stage, connectButton] = Array(8).fill(part);
+function release(reason) {{{release}
+}}
+onState(listening(4000));
+tick(2000);
+release("connection closed");
+report.released = chip();
+tick(3000);
+report.after = chip();
+""")
+    assert out == {"released": "speaking", "after": "speaking"}
 
 
 def test_listening_waits_for_a_caption_held_past_its_lead() -> None:

@@ -3719,7 +3719,9 @@ async def test_listening_waits_for_the_last_chunk_to_sound() -> None:
     ]
     await loop.aclose()
 
-    log.clear()
+
+async def test_an_interrupted_listening_state_carries_no_lead() -> None:
+    log: list[tuple[str, object]] = []
     hold = asyncio.Event()
     speaker = FakeSpeaker(log, gate=hold, timings=[(0, 2400), (300, 4000)])
     gate = asyncio.Event()
