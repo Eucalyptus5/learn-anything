@@ -779,6 +779,7 @@ class TurnLoop:
             self._dispatch(GO_ON_TEXT)
         elif self._phase == "waiting" and self._scripted_one():
             self._enter("teaching")
+            self._publish()
             self._dispatch(OPENING_TEXT)
 
     def _scripted_one(self) -> bool:
@@ -1075,6 +1076,8 @@ class TurnLoop:
             return "map"
         if self._lesson.scene_at(1) is None:
             return "start"
+        if self._phase == "waiting" and not self._scripted_one():
+            return "picture"
         return None
 
     def _wake(self) -> None:
@@ -2614,7 +2617,7 @@ class TurnLoop:
                 elif self._phase == "settling":
                     await self._settle(turn_id, queue)
                 elif self._phase == "waiting":
-                    await self._wait_tail(turn_id, queue)
+                    await self._wait_tail(turn_id, queue, said)
         except BaseException:
             if queue.full():
                 queue.get_nowait()
@@ -2715,9 +2718,9 @@ class TurnLoop:
         elif ask is not None:
             await self._put_ask(queue, ask)
 
-    async def _wait_line(self, queue: asyncio.Queue[Item | None]) -> None:
+    async def _wait_line(self, queue: asyncio.Queue[Item | None], again: bool = False) -> None:
         wait = self._wait()
-        if wait in WAIT_LINES and wait not in self._waited:
+        if wait in WAIT_LINES and (again or wait not in self._waited):
             self._waited.add(wait)
             await queue.put(f" {WAIT_LINES[wait]}")
 
@@ -2750,16 +2753,18 @@ class TurnLoop:
         if turn.outcome != "resolve":
             return
         self._enter("waiting")
-        await self._wait_tail(turn_id, queue)
+        self._publish()
+        await self._wait_tail(turn_id, queue, said)
 
-    async def _wait_tail(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
+    async def _wait_tail(self, turn_id: str, queue: asyncio.Queue[Item | None], said: str) -> None:
         if self._scripted_one():
             return
         if not self._oriented:
             self._oriented = True
             await self._orient(turn_id, queue, self._scripted_one)
             return
-        await self._wait_line(queue)
+        # a turn that spoke nothing, such as a bare go_on, owes the learner the line again
+        await self._wait_line(queue, again=not said)
 
     async def _orient(
         self, turn_id: str, queue: asyncio.Queue[Item | None], ready: Callable[[], bool]
