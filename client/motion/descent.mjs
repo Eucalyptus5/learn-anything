@@ -23,6 +23,12 @@ const ROUND = 32;
 const FIELD_REACH = 0.9;
 const FIELD_SLACK = 1e-9;
 const GRAPH_ASPECT = 16 / 9;
+const WAVE_ROWS = 5;
+const WAVE_DOTS = 10;
+const WAVE_ROW_MOST = 48;
+const MARK_FADE = 8;
+const LAMBDA = { kind: "row", items: [{ kind: "symbol", name: "lambda" }] };
+const AMPLITUDE = { kind: "row", items: [{ kind: "atom", text: "A", role: "ident" }] };
 const CURVE_ROLES = ["accent", "highlight", "warning", "primary"];
 // The math axis of the vendored font, where a minus sign sits, as a share of the text size: a
 // legend's stroke drawn there runs through the middle of its label's lower-case letters.
@@ -986,6 +992,202 @@ const vector_field = {
   },
 };
 
+function given(setting, ctx, fallback) {
+  if (setting === undefined) return fallback;
+  return setting.kind === "ref" ? ctx.values[setting.name] : setting.value;
+}
+
+function waveForm(object) {
+  return object.settings.value?.text ?? "transverse";
+}
+
+function waveOf(object, ctx) {
+  const { settings } = object;
+  return {
+    form: waveForm(object),
+    amplitude: given(settings.amplitude, ctx),
+    wavelength: given(settings.wavelength, ctx),
+    rate: given(settings.rate, ctx, 1),
+    time: given(settings.at, ctx, 0),
+    damping: given(settings.damping, ctx, 0),
+    low: ctx.objects.get(settings.on.name).settings.x.low,
+  };
+}
+
+function settled(wave) {
+  const { amplitude, wavelength, rate, time, damping } = wave;
+  return [amplitude, wavelength, rate, time, damping].every(Number.isFinite) && wavelength > 0;
+}
+
+// A travelling wave's phase counts from x = 0 and a standing wave's from the left end it is fixed
+// at, so a standing wave's nodes sit on both ends of its range.
+function displacement(wave, x) {
+  const { amplitude, wavelength, rate, time, damping, low } = wave;
+  if (wave.form === "standing") {
+    const swing = Math.cos((2 * Math.PI * rate * time) / wavelength);
+    return amplitude * Math.sin((2 * Math.PI * (x - low)) / wavelength) * swing;
+  }
+  const fade = Math.exp(-damping * (x - low));
+  return amplitude * fade * Math.sin((2 * Math.PI * (x - rate * time)) / wavelength);
+}
+
+function marksWave(object, ctx) {
+  const on = object.settings.on.name;
+  const first = [...ctx.objects.values()].find(
+    (each) =>
+      each.kind === "wave" &&
+      each.settings.on.name === on &&
+      each.settings.from === undefined &&
+      waveForm(each) !== "standing",
+  );
+  return first?.name === object.name;
+}
+
+// The marks start from a crest, or on a longitudinal wave a compression, kept within half a
+// wavelength of the place a crest stands at time 0 nearest the middle of the x range; they fade
+// out over the last eighth of a wavelength before the next crest takes them, so a travelling
+// wave never shows them jump.
+function markedSpan(wave, x) {
+  const { wavelength } = wave;
+  const offset = wavelength / (wave.form === "longitudinal" ? 2 : 4);
+  const from = wave.rate * wave.time + offset;
+  const middle = (x.low + x.high) / 2 - wavelength / 2;
+  const centre = offset + Math.round((middle - offset) / wavelength) * wavelength;
+  const start = from + Math.round((centre - from) / wavelength) * wavelength;
+  const left = (wavelength / 2 - Math.abs(start - centre)) / (wavelength / MARK_FADE);
+  const shown = Math.min(1, Math.max(0, left));
+  if (shown === 0 || start < x.low || start + wavelength > x.high) return null;
+  return { start, end: start + wavelength, shown };
+}
+
+function boxOf(points) {
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  const [x, y] = [Math.min(...xs), Math.min(...ys)];
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+// One mark is a curly brace from a to b bowing out, with its letter set beside the brace's tip.
+function waveMark(prefix, [a, b], out, letter, shown, ctx) {
+  const [gap, depth] = ctx.theme.spacing;
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (length === 0) return null;
+  const points = curly(a, b, out, depth);
+  const r = Math.min(depth / 2, length / 8);
+  const result = ctx.glyphs.get(letter);
+  if (Object.hasOwn(result, "error")) return null;
+  const size = ctx.theme.text.math;
+  const [w, h] = [(result.width * size) / EM, ((result.height + result.depth) * size) / EM];
+  const tip = [0, 1].map((axis) => (a[axis] + b[axis]) / 2 + out[axis] * (2 * r + gap));
+  const at = {
+    x: out[0] === 0 ? tip[0] - w / 2 : tip[0],
+    y: out[1] === 0 ? tip[1] - h / 2 : tip[1] - h,
+  };
+  const brace = { ...stroke(points, "regular", "primary"), opacity: shown };
+  const records = [
+    { id: `${prefix}:brace`, record: brace },
+    ...lettering(result, prefix, at, size, "primary").map(({ id, record }) => ({
+      id,
+      record: { ...record, opacity: shown },
+    })),
+  ];
+  return { records, line: boxOf(points), text: { ...at, w, h } };
+}
+
+function waveMarks(name, frame, wave, span, top, ctx) {
+  const clear = radius("regular", ctx.theme) + ctx.theme.spacing[0];
+  const [a, b] = [span.start, span.end].map((x) => stage(frame, [x, 0]));
+  const ends = [a, b].map(([x]) => [x, top - clear]);
+  const marks = [waveMark(`${name}:wavelength`, ends, [0, -1], LAMBDA, span.shown, ctx)];
+  if (wave.form === "transverse") {
+    const crest = stage(frame, [span.start, displacement(wave, span.start)]);
+    marks.push(waveMark(`${name}:amplitude`, [a, crest], [1, 0], AMPLITUDE, span.shown, ctx));
+  }
+  const made = marks.filter((mark) => mark !== null);
+  return {
+    records: made.flatMap((mark) => mark.records),
+    marks: { [name]: { lines: made.map((mark) => mark.line), numerals: made.map((m) => m.text) } },
+  };
+}
+
+// The dots stand in rows below a free band at the top, where the wavelength's mark goes; their
+// rest places keep an amplitude clear of each end, so no dot ever leaves the x range.
+function longitudinal(object, wave, frame, range, color, drawn, ctx) {
+  const { x, y } = range;
+  const [from, to] = [x.low + wave.amplitude, x.high - wave.amplitude];
+  const spacing = Math.max(wave.wavelength / WAVE_DOTS, (to - from) / (WAVE_ROW_MOST - 1));
+  const count = Math.floor((to - from) / spacing + FIELD_SLACK) + 1;
+  const start = from + (to - from - (count - 1) * spacing) / 2;
+  const slot = (y.high - y.low) / (WAVE_ROWS + 1);
+  const rows = Array.from({ length: WAVE_ROWS }, (_, j) => y.low + (j + 0.5) * slot);
+  const shown = Math.min(count, Math.ceil(drawn * count - FIELD_SLACK));
+  const records = [];
+  for (const [j, height] of rows.entries()) {
+    for (let i = 0; i < shown; i += 1) {
+      const rest = start + i * spacing;
+      const at = stage(frame, [rest + displacement(wave, rest), height]);
+      const record = { kind: "dot", at, size: "thin", role: color, opacity: 1 };
+      records.push({ id: `${object.name}:dot:${j}:${i}`, record });
+    }
+  }
+  const [low, high] = [stage(frame, [x.low, y.low]), stage(frame, [x.high, rows.at(-1)])];
+  const lift = radius("thin", ctx.theme);
+  const place = { x: low[0], y: high[1] - lift, w: high[0] - low[0], h: low[1] - high[1] + lift };
+  const positions = { places: { [object.name]: place } };
+  const span = marksWave(object, ctx) ? markedSpan(wave, x) : null;
+  if (span === null) return empty({ records, positions });
+  const marked = waveMarks(object.name, frame, wave, span, high[1] - lift, ctx);
+  records.push(...marked.records);
+  return empty({ records, positions: { ...positions, marks: marked.marks } });
+}
+
+const wave = {
+  attach: null,
+  measure: () => ({ w: 0, h: 0, texts: [] }),
+  draw(object, ctx) {
+    const on = object.settings.on.name;
+    const frame = ctx.positions.axes[on];
+    const range = ctx.objects.get(on).settings;
+    const color = role(object, "accent");
+    const sum = object.settings.from;
+    const parts = sum === undefined ? [object] : sum.items.map((item) => ctx.objects.get(item.name));
+    const waves = parts.map((part) => waveOf(part, ctx));
+    if (!waves.every(settled)) return failed(object);
+    const drawn = ctx.values[`${object.name}.drawn`] ?? 1;
+    const [own] = waves;
+    if (sum === undefined && own.form === "longitudinal") {
+      return longitudinal(object, own, frame, range, color, drawn, ctx);
+    }
+    const height = (x) => waves.reduce((total, each) => total + displacement(each, x), 0);
+    const samples = ctx.theme.caps.curve_samples;
+    const { low, high } = range.x;
+    const xs = Array.from({ length: samples }, (_, i) => low + ((high - low) * i) / (samples - 1));
+    const points = xs.map((x) => stage(frame, [x, height(x)]));
+    const records = [{ id: `${object.name}:curve`, record: stroke(points, "regular", color) }];
+    const positions = { curves: { [object.name]: resampled(points) } };
+    if (sum === undefined && own.form === "standing") {
+      const still = { ...own, time: 0 };
+      for (const [n, sign] of [1, -1].entries()) {
+        const edge = xs.map((x) => stage(frame, [x, sign * displacement(still, x)]));
+        const record = { ...stroke(edge, "thin", "muted"), opacity: FAINT };
+        records.push({ id: `${object.name}:extreme:${n}`, record });
+      }
+      const halves = Math.round((2 * (high - low)) / own.wavelength);
+      for (let k = 0; k <= halves && k <= drawn * halves + FIELD_SLACK; k += 1) {
+        const at = stage(frame, [low + (k * own.wavelength) / 2, 0]);
+        const record = { kind: "dot", at, size: "regular", role: "highlight", opacity: 1 };
+        records.push({ id: `${object.name}:node:${k}`, record });
+      }
+    }
+    const span = sum === undefined && marksWave(object, ctx) ? markedSpan(own, range.x) : null;
+    if (span === null) return empty({ records, positions });
+    const top = Math.max(height(span.start), height(span.end));
+    const marked = waveMarks(object.name, frame, own, span, stage(frame, [0, top])[1], ctx);
+    records.push(...marked.records);
+    return empty({ records, positions: { ...positions, marks: marked.marks } });
+  },
+};
+
 export function tangentStep(x) {
   return 1e-4 * Math.max(1, Math.abs(x));
 }
@@ -1765,6 +1967,7 @@ const TRACED = {
   area_under,
   contour_plot,
   vector_field,
+  wave,
   vector,
   projection,
 };
@@ -1777,6 +1980,7 @@ export const DESCENT = {
   parametric_curve,
   contour_plot,
   vector_field,
+  wave,
   point,
   body,
   tangent,

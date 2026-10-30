@@ -163,6 +163,11 @@ _ON_CIRCLE = 0.01
 _CROSS_GAP = 0.005
 _CROSS_LEVELS = 9
 _CROSS_SAMPLES = 240
+_WAVE_FORMS = ("transverse", "longitudinal", "standing")
+_WAVE_KEYS = ("amplitude", "wavelength", "rate", "at", "damping")
+_WAVE_PARTS = (2, 3)
+_WAVELENGTHS = 12
+_HALVES_SLACK = 1e-6
 _ICON_KINDS = ("dot", "square", "person", "coin", "apple")
 _COUNT = SettingSpec(key="count", type="expr")
 _WEIGHT = SettingSpec(key="weight", type="expr")
@@ -1957,6 +1962,133 @@ def _vector_field(
     return []
 
 
+def _span_of(value: CheckedValue, known: _Known) -> tuple[float, float] | None:
+    if isinstance(value, Number):
+        return value.value, value.value
+    dial = known.dials.get(_word(value))
+    return None if dial is None else (dial.low, dial.high)
+
+
+def _form(value: CheckedValue | None) -> str:
+    return value.text if isinstance(value, Text) else "transverse"
+
+
+# A sum's parts are added point by point, so its crests can reach the sum of their amplitudes and
+# the y range is held to that. A damped part fades from its own axes' left end, so where that end
+# sits right of the sum's, the sum draws the part larger over the gap; 64 only keeps exp from
+# overflowing.
+def _wave(
+    declaration: Declaration, checked: dict[str, CheckedValue], known: _Known, example: str
+) -> list[Problem]:
+    name, place = declaration.name, (declaration.line, declaration.column)
+
+    def refused(code: str, message: str) -> list[Problem]:
+        return [_problem(code, *place, message, example)]
+
+    form = _form(checked.get("value"))
+    if form not in _WAVE_FORMS:
+        message = "a wave is transverse, longitudinal or standing; write wave standing, "
+        return refused("setting_type", f"{message}not wave {form}")
+    axes = known.objects.get(checked["on"].name)
+    if axes is None:
+        return []
+    x, y = axes.settings["x"], axes.settings["y"]
+    parts = checked.get("from")
+    if isinstance(parts, Seq):
+        given = [key for key in ("value", *_WAVE_KEYS) if key in checked]
+        if given:
+            key = "form" if given[0] == "value" else given[0]
+            return refused("setting_type", f"{name} adds the waves in from, so it takes no {key}")
+        if len(parts.items) not in _WAVE_PARTS:
+            message = f"{name} adds {len(parts.items)} waves; from holds 2 or 3, such as [a, b]"
+            return refused("too_few" if len(parts.items) < 2 else "over_cap", message)
+        reach = 0.0
+        for item in parts.items:
+            word = _word(item)
+            if word is None:
+                return refused("setting_type", "from takes the names of waves, such as [a, b]")
+            found = known.kinds.get(word)
+            if found is None:
+                return refused(
+                    "unknown_name", f"{word} is not declared; declare it before this line"
+                )
+            if found != "wave":
+                return refused("wrong_kind", f"from takes waves; {word} is of kind {found}")
+            part = known.objects.get(word)
+            if part is None:
+                return []
+            if "from" in part.settings:
+                return refused("wrong_kind", f"from takes waves that are not sums; {word} is one")
+            if _form(part.settings.get("value")) == "longitudinal":
+                message = f"{name} adds waves drawn as curves; {word} is longitudinal"
+                return refused("wrong_kind", message)
+            amplitude = _span_of(part.settings["amplitude"], known)
+            under = known.objects.get(part.settings["on"].name)
+            if amplitude is None or under is None:
+                return []
+            damping = part.settings.get("damping")
+            lead = under.settings["x"].low - x.low
+            grown = damping.value * lead if isinstance(damping, Number) and lead > 0 else 0.0
+            reach += amplitude[1] * math.exp(min(grown, 64))
+    else:
+        if "amplitude" not in checked or "wavelength" not in checked:
+            message = f"{name} needs amplitude and wavelength, or from to add waves such as [a, b]"
+            return refused("missing_setting", message)
+        amplitude = _span_of(checked["amplitude"], known)
+        wavelength = _span_of(checked["wavelength"], known)
+        if amplitude is None or wavelength is None:
+            return []
+        for key, (low, _) in (("amplitude", amplitude), ("wavelength", wavelength)):
+            if low <= 0:
+                return refused("setting_type", f"{name}'s {key} {low:g} needs to be above 0")
+        damping = checked.get("damping")
+        if isinstance(damping, Number) and damping.value < 0:
+            message = f"{name}'s damping {damping.value:g} is below 0; a wave only fades"
+            return refused("setting_type", message)
+        runs = f"{axes.name}'s x range {x.low:g}..{x.high:g}"
+        count = (x.high - x.low) / wavelength[0]
+        if count > _WAVELENGTHS + _FIELD_SLACK:
+            message = f"{name} fits {count:.3g} wavelengths across {runs}; at most {_WAVELENGTHS}"
+            return refused("over_cap", message)
+        if form == "standing":
+            if not isinstance(checked["wavelength"], Number):
+                message = f"{name} is standing, so its wavelength is a number its ends fix"
+                return refused("setting_type", message)
+            if "damping" in checked:
+                return refused("setting_type", f"{name} is standing, so it takes no damping")
+            halves = 2 * count
+            if abs(halves - round(halves)) > _HALVES_SLACK:
+                message = (
+                    f"{name} is fixed at both ends of {runs}, so that range holds a whole number "
+                    f"of half wavelengths; it holds {halves:.3g}"
+                )
+                return refused("outside", message)
+        if form == "longitudinal":
+            most = wavelength[0] / (2 * math.pi)
+            if amplitude[1] >= most:
+                message = (
+                    f"{name}'s dots would pass each other: a longitudinal wave's amplitude stays "
+                    f"below its wavelength over 2 pi, {most:.3g} here"
+                )
+                return refused("outside", message)
+            half = (x.high - x.low) / 2
+            if amplitude[1] >= half:
+                message = (
+                    f"{name}'s dots rest an amplitude in from each end of {runs}, so its amplitude "
+                    f"stays below half that range, {half:g} here"
+                )
+                return refused("outside", message)
+            return []
+        reach = amplitude[1]
+    if reach > y.high or -reach < y.low:
+        message = (
+            f"{name} swings {reach:g} above and below 0, past {axes.name}'s y range "
+            f"{y.low:g}..{y.high:g}"
+        )
+        return refused("outside", message)
+    return []
+
+
 def _single(name: str) -> str:
     return f'{name}\'s value is one number at each (x, y), such as "4 - x^2 - y^2"'
 
@@ -3022,6 +3154,8 @@ def _placement(
         return _contour(declaration, checked, card.example)
     if declaration.kind == "vector_field":
         return _vector_field(declaration, checked, known, card.example)
+    if declaration.kind == "wave":
+        return _wave(declaration, checked, known, card.example)
     if declaration.kind == "brace":
         return _brace(declaration, card, checked, known)
     if declaration.kind == "projection":

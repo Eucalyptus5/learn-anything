@@ -16,6 +16,7 @@ export const PREFERRED_SIDE = {
   parametric_curve: "above",
   contour_plot: "above",
   vector_field: "above",
+  wave: "above",
   area_under: "above",
   projection: "below",
   callout: "above",
@@ -44,6 +45,7 @@ const ATTACH = {
   parametric_curve: "on",
   contour_plot: "on",
   vector_field: "on",
+  wave: "on",
   area_under: "of",
   projection: "of",
   callout: "on",
@@ -74,7 +76,7 @@ function bounds(points) {
 // parametric curve's beside its own curve, which may be a small mark well inside the axes' box it
 // is laid out in, and a vector field's beside the place it publishes, the grid its arrows fill.
 function subjectBox({ name, kind, box }, positions) {
-  const traced = { contour_plot: `${name}.0`, parametric_curve: name }[kind];
+  const traced = { contour_plot: `${name}.0`, parametric_curve: name, wave: name }[kind];
   const curve = traced === undefined ? undefined : positions.curves[traced];
   return curve === undefined ? (positions.places?.[name] ?? box) : bounds(curve);
 }

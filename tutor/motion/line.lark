@@ -8,7 +8,7 @@ setting: key value
     | "beside" | "left" | "right" | "align" | "x" | "y" | "z" | "color" | "size" | "label"
     | "side" | "range" | "by" | "next" | "count" | "nodes" | "edges" | "items" | "capacity"
     | "level" | "rate" | "reads" | "code" | "icon" | "names" | "phase" | "wall" | "react"
-    | "trail"
+    | "trail" | "amplitude" | "wavelength" | "damping"
 
 step: "step" INT ":" stage ("then" stage)*
 stage: motion (";" motion)*

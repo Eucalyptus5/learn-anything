@@ -149,6 +149,9 @@
   },
   "venn": {
    "attach": null
+  },
+  "wave": {
+   "attach": null
   }
  },
  "motions": {
@@ -201,7 +204,8 @@
     "part_bar",
     "shape",
     "stack",
-    "particle_box"
+    "particle_box",
+    "wave"
    ],
    "extra": "none"
   },
@@ -267,7 +271,8 @@
     "part_bar",
     "shape",
     "stack",
-    "particle_box"
+    "particle_box",
+    "wave"
    ],
    "extra": "none"
   },

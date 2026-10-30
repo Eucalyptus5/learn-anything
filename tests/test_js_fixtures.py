@@ -269,6 +269,7 @@ step 3: write m then pulse m
     "shape": 'board side\nk = dial 1 range 0..5\nabc = shape [(0, 0), (6, 0), (k, 3)] nodes [A, B, C] items [lengths, angles, height] label "C slides parallel to AB" in stage\ntotal = math "A + B + C = 180" in side\nstep 1: draw abc\nstep 2: turn k to 3\nstep 3: write total',
     "stack": 'board side\ncalls = stack items [main] names [(main, "answer = ?"), (fact3, "n = 3"), (fact2, "n = 2"), (fact1, "n = 1")] label "call stack" in stage\nrule = math "n! = n \\times (n - 1)!" in side\nstep 1: draw calls; write rule\nstep 2: push calls, fact3\nstep 3: push calls, fact2 then push calls, fact1\nstep 4: pop_top calls\nstep 5: pop_top calls then pop_top calls',
     "curve_crossing": 'ax = axes x 0..10 y 0..100 names ("units sold", "dollars")\nfixed = dial 30 range 30..48 by 6\nrevenue = plot "10 * x" on ax label "revenue"\ncost = plot "fixed + 4 * x" on ax label "cost"\nuse pattern curve_crossing as be with first revenue, second cost, meet "fixed / 6", caption "break-even ({x}, {y})"\nstep 1: draw ax\nstep 2: arrive be\nstep 3: join be\nstep 4: mark be\nstep 5: walk fixed over clause\n',
+    "wave": 'ax = axes x 0..12 y -2..2 label "position in metres"\nt = dial 0 range 0..2\nw = wave on ax amplitude 1.2 wavelength 4 rate 2 at t\nstep 1: draw ax; draw w\nstep 2: turn t to 2 over clause\nstep 3: highlight w',
 }
 
 EXPECTED: dict[str, dict[str, object]] = {
@@ -575,6 +576,7 @@ EXPECTED: dict[str, dict[str, object]] = {
             "cost": [[[0, 30], [10, 70]]] * 4 + [[[0, 48], [10, 88]]],
         },
     },
+    "wave": {"marked": "w", "time": [0, 2, 2]},
 }
 
 

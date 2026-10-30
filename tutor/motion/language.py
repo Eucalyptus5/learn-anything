@@ -94,6 +94,9 @@ SETTING_KEYS = frozenset(
         "wall",
         "react",
         "trail",
+        "amplitude",
+        "wavelength",
+        "damping",
     }
 )
 FLAGS = frozenset({"live"})

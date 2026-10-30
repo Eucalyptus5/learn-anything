@@ -3754,3 +3754,96 @@ def test_a_particle_box_refuses_a_motion_that_carries_a_dot_a_hundredth_of_its_w
     late = box(heat, "step 2: walk t\nstep 3: turn h to 3", " rate h")
     assert len(late) == 1 and "turn h moves the fastest dot" in late[0][1]
     assert len(box(heat, "step 2: turn h to 3; walk t", " rate h")) == 1
+
+
+def test_a_wave_stays_inside_its_axes_and_a_sum_counts_its_parts() -> None:
+    def wave(settings: str, y: str = "-2..2", more: str = "") -> str:
+        return f"ax = axes x 0..12 y {y}\n{more}w = wave on ax {settings}\nstep 1: draw ax; draw w"
+
+    assert drafted(wave("amplitude 2 wavelength 1")) == []
+    assert drafted(wave("amplitude 1 wavelength 4 rate -3 damping 0")) == []
+    swing = "w swings 2.5 above and below 0, past ax's y range -2..2"
+    assert drafted(wave("amplitude 2.5 wavelength 4")) == [("outside", swing)]
+    dial = "a = dial 1 range 0.5..1.5\n"
+    assert drafted(wave("amplitude a wavelength 4", more=dial)) == []
+    assert drafted(wave("amplitude a wavelength 4", y="-1..1", more=dial)) == [
+        ("outside", "w swings 1.5 above and below 0, past ax's y range -1..1")
+    ]
+    many = "w fits 13.3 wavelengths across ax's x range 0..12; at most 12"
+    assert drafted(wave("amplitude 1 wavelength 0.9")) == [("over_cap", many)]
+    parts = "a = wave on ax amplitude 1 wavelength 4\nb = wave on ax amplitude 0.8 wavelength 3\n"
+    assert drafted(wave("from [a, b]", more=parts)) == []
+    summed = "w swings 1.8 above and below 0, past ax's y range -1.5..1.5"
+    assert drafted(wave("from [a, b]", y="-1.5..1.5", more=parts)) == [("outside", summed)]
+
+
+def test_a_standing_wave_holds_whole_half_wavelengths_and_longitudinal_dots_never_pass() -> None:
+    def wave(form: str, x: str, settings: str) -> str:
+        return f"ax = axes x {x} y -2..2\nw = wave {form} on ax {settings}\nstep 1: draw ax; draw w"
+
+    assert drafted(wave("standing", "0..6", "amplitude 1 wavelength 4")) == []
+    halves = (
+        "w is fixed at both ends of ax's x range 0..5, so that range holds a whole number of "
+        "half wavelengths; it holds 2.5"
+    )
+    assert drafted(wave("standing", "0..5", "amplitude 1 wavelength 4")) == [("outside", halves)]
+    most = 4 / (2 * math.pi)
+    assert drafted(wave("longitudinal", "0..12", f"amplitude {most - 0.01:.3f} wavelength 4")) == []
+    passing = (
+        "w's dots would pass each other: a longitudinal wave's amplitude stays below its "
+        "wavelength over 2 pi, 0.637 here"
+    )
+    assert drafted(wave("longitudinal", "0..12", "amplitude 0.64 wavelength 4")) == [
+        ("outside", passing)
+    ]
+
+
+def test_a_wave_over_a_failed_line_reports_only_that_line() -> None:
+    good = "ax = axes x 0..12 y -2..2"
+    axes = f"{good} color red"
+    dial = "k = dial 5 range 0.5..1"
+    far = "far = axes x 0..12 y -2..2 below ax color red"
+    draw = "step 1: draw ax; draw w"
+    settings = "its settings are x, y, label, names, in, below, beside, align"
+    colour = [("unknown_setting", f"color is not a setting of axes; {settings}")]
+    outside = [("dial_invalid", "k: Value error, the value lies outside low and high")]
+    plain = "b = wave on ax amplitude 0.5 wavelength 3\nw = wave on ax from [a, b]"
+    assert drafted(f"{axes}\nw = wave on ax amplitude 1 wavelength 4\n{draw}") == colour
+    assert drafted(f"{good}\n{dial}\nw = wave on ax amplitude k wavelength 4\n{draw}") == outside
+    assert drafted(f"{good}\n{dial}\nw = wave on ax amplitude 1 wavelength k\n{draw}") == outside
+    part = "a = wave on far amplitude 1 wavelength 4"
+    assert drafted(f"{good}\n{far}\n{part}\n{plain}\n{draw}") == colour
+    part = "a = wave on ax amplitude k wavelength 4"
+    assert drafted(f"{good}\n{dial}\n{part}\n{plain}\n{draw}") == outside
+
+
+def test_a_sum_holds_a_damped_part_that_starts_right_of_its_axes() -> None:
+    def summed(x: str, y: str = "-1..1") -> list[tuple[str, str]]:
+        return drafted(
+            f"top = axes x 0..12 y -1..1\nlow = axes x {x} y {y} below top\n"
+            "a = wave on top amplitude 0.4 wavelength 2 damping 0.3\n"
+            "b = wave on top amplitude 0.4 wavelength 3\n"
+            "s = wave on low from [a, b]\nstep 1: draw top; draw low; draw s"
+        )
+
+    swing = "s swings 2.81986 above and below 0, past low's y range -1..1"
+    assert summed("-6..12") == [("outside", swing)]
+    assert summed("0..12") == []
+    assert summed("2..12") == []
+    assert summed("-1..12", "-2..2") == []
+
+
+def test_a_longitudinal_wave_keeps_its_amplitude_below_half_its_axes() -> None:
+    def wave(amplitude: str, wavelength: str) -> list[tuple[str, str]]:
+        return drafted(
+            f"ax = axes x 0..6 y -2..2\nw = wave longitudinal on ax amplitude {amplitude} "
+            f"wavelength {wavelength}\nstep 1: draw ax; draw w"
+        )
+
+    rest = (
+        "w's dots rest an amplitude in from each end of ax's x range 0..6, so its amplitude "
+        "stays below half that range, 3 here"
+    )
+    assert wave("9", "60") == [("outside", rest)]
+    assert wave("3", "60") == [("outside", rest)]
+    assert wave("2.9", "60") == []

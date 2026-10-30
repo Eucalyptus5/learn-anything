@@ -2181,6 +2181,86 @@
       "example": "swirl = vector_field \"(-y, x)\" on ax by 1 label \"stirred tea\"",
       "approved": true
     },
+    "wave": {
+      "kind": "wave",
+      "family": "functions",
+      "summary": "a travelling wave on axes with its amplitude and wavelength marked",
+      "value": {
+        "key": "value",
+        "type": "text"
+      },
+      "settings": [
+        {
+          "key": "on",
+          "type": "ref",
+          "kinds": [
+            "axes"
+          ],
+          "required": true
+        },
+        {
+          "key": "amplitude",
+          "type": "number",
+          "dial": true
+        },
+        {
+          "key": "wavelength",
+          "type": "number",
+          "dial": true
+        },
+        {
+          "key": "rate",
+          "type": "number"
+        },
+        {
+          "key": "at",
+          "type": "number",
+          "dial": true
+        },
+        {
+          "key": "damping",
+          "type": "number"
+        },
+        {
+          "key": "from",
+          "type": "list"
+        },
+        {
+          "key": "color",
+          "type": "role"
+        },
+        {
+          "key": "label",
+          "type": "text"
+        }
+      ],
+      "props": [
+        {
+          "name": "drawn",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "opacity",
+          "value": 1.0,
+          "low": 0.0,
+          "high": 1.0
+        },
+        {
+          "name": "highlight",
+          "value": 0.0,
+          "low": 0.0,
+          "high": 1.0
+        }
+      ],
+      "attach": null,
+      "major": true,
+      "live_drawable": false,
+      "card": "wave: a wave on axes that travels along them as time runs. Its amplitude and wavelength are set, and the first wave on its axes marks each with a brace: the amplitude from the rest line up to a crest, written A, and one wavelength from that crest to the next, written as the Greek letter lambda.\n\nValue (optional): its form, the word right after wave: transverse, the familiar up-and-down curve; longitudinal, rows of dots that bunch and spread along x, as air does when sound passes; or standing, fixed at both ends of the x range like a guitar string, swinging between two faint extremes, its still points (nodes) marked by dots. Transverse when left out.\n\nSettings:\n- on (ref to axes, required): the axes it is drawn on; leave them unnamed.\n- amplitude (number or number dial): the greatest height above the rest line y = 0; for a longitudinal wave how far each dot moves to and fro, below wavelength / (2 pi) so no dot passes another. Required unless from is given.\n- wavelength (number or number dial): the distance from one crest to the next in x units; at most 12 fit across the x range. A standing wave's is a number, and the x range holds a whole number of half wavelengths. Required unless from is given.\n- rate (number): its speed, the x it moves in one unit of time, 1 by default; below 0 it travels toward lower x. A standing wave's rate sets how fast it swings.\n- at (number or number dial): the time it is drawn at, 0 when left out; turn that dial and the wave travels.\n- damping (number): how fast it fades: its amplitude shrinks by a factor of e over every 1 / damping along x from the axes' left edge; 0 when left out, and none on a standing wave.\n- from (list): 2 or 3 transverse or standing waves, such as [a, b], drawn added together, to show interference and beats. A sum takes only on, color and label, and may sit on axes of its own below its parts.\n- color (role): a theme role, one of primary, accent, muted, highlight or warning; accent by default.\n- label (text): a caption written above the wave.\n\nThe y range holds it: its crests, and a sum's at the sum of its parts' amplitudes, stay inside. The marks go with the first wave on its axes that is neither standing nor a sum, at the crest nearest the middle, and fade as they move on to the next crest.\nLabels attach to it.\nMotions: draw strokes it in from the left, highlight brightens it.",
+      "example": "w = wave on ax amplitude 1.2 wavelength 4 rate 2 at t label \"a rope\"",
+      "approved": true
+    },
     "timeline": {
       "kind": "timeline",
       "family": "structures",
@@ -3169,7 +3249,8 @@
         "part_bar",
         "shape",
         "stack",
-        "particle_box"
+        "particle_box",
+        "wave"
       ],
       "settings": [],
       "moves": [
@@ -3181,7 +3262,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers, part_bar, shape, stack and particle_box.",
+      "card": "draw: strokes a block in from nothing, the way a hand would draw it. Add over clause to fit it to the sentence it starts.\n\nApplies to axes, plot, tangent, graph, queue, containers, flow, vector, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers, part_bar, shape, stack, particle_box and wave.",
       "example": "step 1: draw ax; draw f",
       "approved": true
     },
@@ -3280,7 +3361,8 @@
         "part_bar",
         "shape",
         "stack",
-        "particle_box"
+        "particle_box",
+        "wave"
       ],
       "settings": [],
       "moves": [
@@ -3292,7 +3374,7 @@
       ],
       "flourish": false,
       "extra": "none",
-      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers, part_bar, shape, stack and particle_box.",
+      "card": "highlight: brightens a block in the highlight role and keeps it bright for the rest of the scene.\n\nApplies to axes, plot, point, tangent, label, math, graph, queue, containers, flow, vector, prose, bars, number_line, table, pipeline, brace, array, scatter, parametric_curve, area_under, projection, callout, plane, matrix_grid, histogram, contour_plot, pictogram, box, body, gauge, vector_field, timeline, funnel, cycle, neural_network, pie, tree, venn, balance, grid, layers, part_bar, shape, stack, particle_box and wave.",
       "example": "step 2: highlight f",
       "approved": true
     },

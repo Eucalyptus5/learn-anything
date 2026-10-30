@@ -72,6 +72,7 @@ APPROVED: frozenset[str] = frozenset(
         "pop_top",
         "curve_crossing",
         "particle_box",
+        "wave",
     }
 )
 GROWN: dict[str, Grown] = {
@@ -2627,6 +2628,165 @@ GROWN: dict[str, Grown] = {
             ),
         ),
         extends=None,
+        applies=("draw", "highlight"),
+    ),
+    "wave": Grown(
+        role="block",
+        examples=(
+            'ax = axes x 0..12 y -2..2 label "position in metres"\nt = dial 0 range 0..2\nw = wave on ax amplitude 1.2 wavelength 4 rate 2 at t\nstep 1: draw ax; draw w\nstep 2: turn t to 2 over clause\nstep 3: highlight w',
+            'ax = axes x 0..12 y -2..2 label "air in a pipe, in metres"\nt = dial 0 range 0..4\ns = wave longitudinal on ax amplitude 0.5 wavelength 4 at t label "sound"\nstep 1: draw ax; draw s\nstep 2: turn t to 4 over clause',
+            'top = axes x 0..12 y -1..1 label "two notes"\nlow = axes x 0..12 y -1..1 below top label "heard together"\nt = dial 0 range 0..4\na = wave on top amplitude 0.45 wavelength 2 at t color accent\nb = wave on top amplitude 0.45 wavelength 2.2 at t color highlight\ns = wave on low from [a, b] color primary label "a + b"\nstep 1: draw top; draw a\nstep 2: draw b\nstep 3: draw low; draw s\nstep 4: turn t to 4 over clause',
+            'ax = axes x 0..4 y -1.5..1.5 label "a guitar string"\nt = dial 0 range 0..1\ng = wave standing on ax amplitude 1 wavelength 4 rate 4 at t label "second harmonic"\nstep 1: draw ax; draw g\nstep 2: turn t to 1 over clause',
+            'ax = axes x 0..12 y -2..2 label "a ripple fading out"\nt = dial 0 range 0..3\nw = wave on ax amplitude 1.5 wavelength 3 damping 0.2 at t\nstep 1: draw ax; draw w\nstep 2: turn t to 3 over clause',
+            "ax = axes x 0..12 y -2..2\nw = wave transverse on ax amplitude 2 wavelength 1 rate -1 color muted\nstep 1: draw ax; draw w",
+            "ax = axes x 0..12 y -2..2\nw = wave on ax amplitude 0.1 wavelength 30\nstep 1: draw ax; draw w",
+            'ax = axes x 0..12 y -2..2\na = dial 0.5 range 0.5..2\nk = dial 2 range 1..6\nw = wave on ax amplitude a wavelength k label "louder and longer"\nstep 1: draw ax; draw w\nstep 2: turn a to 2; turn k to 6',
+            "ax = axes x 0..12 y -2..2\nw = wave longitudinal on ax amplitude 0.15 wavelength 1\nstep 1: draw ax; draw w",
+            "ax = axes x 0..6 y -1..1\ng = wave standing on ax amplitude 1 wavelength 1\nstep 1: draw ax; draw g",
+            "ax = axes x 0..6 y -2..2\na = wave on ax amplitude 0.6 wavelength 2 color accent\nb = wave on ax amplitude 0.7 wavelength 3 color highlight\nc = wave standing on ax amplitude 0.7 wavelength 6 color warning\ns = wave on ax from [a, b, c] color primary\nstep 1: draw ax; draw a\nstep 2: draw b\nstep 3: draw c\nstep 4: draw s",
+        ),
+        broken=(
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave on ax amplitude 1 wavelength 0.9\nstep 1: draw ax; draw w",
+                "w fits 13.3 wavelengths across ax's x range 0..12; at most 12",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave on ax amplitude 2.1 wavelength 4\nstep 1: draw ax; draw w",
+                "w swings 2.1 above and below 0, past ax's y range -2..2",
+            ),
+            (
+                "ax = axes x 0..12 y 0..2\nw = wave on ax amplitude 1 wavelength 4\nstep 1: draw ax; draw w",
+                "w swings 1 above and below 0, past ax's y range 0..2",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave on ax amplitude 0 wavelength 4\nstep 1: draw ax; draw w",
+                "w's amplitude 0 needs to be above 0",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave on ax amplitude 1 wavelength -2\nstep 1: draw ax; draw w",
+                "w's wavelength -2 needs to be above 0",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\na = dial 1 range 0.5..3\nw = wave on ax amplitude a wavelength 4\nstep 1: draw ax; draw w",
+                "w swings 3 above and below 0, past ax's y range -2..2",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nk = dial 2 range 0.5..4\nw = wave on ax amplitude 1 wavelength k\nstep 1: draw ax; draw w",
+                "w fits 24 wavelengths across ax's x range 0..12; at most 12",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave on ax amplitude 1 wavelength 4 damping -0.1\nstep 1: draw ax; draw w",
+                "w's damping -0.1 is below 0; a wave only fades",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave longitudinal on ax amplitude 0.7 wavelength 4\nstep 1: draw ax; draw w",
+                "w's dots would pass each other: a longitudinal wave's amplitude stays below its wavelength over 2 pi, 0.637 here",
+            ),
+            (
+                "ax = axes x 0..5 y -2..2\nw = wave standing on ax amplitude 1 wavelength 4\nstep 1: draw ax; draw w",
+                "w is fixed at both ends of ax's x range 0..5, so that range holds a whole number of half wavelengths; it holds 2.5",
+            ),
+            (
+                "ax = axes x 0..4 y -2..2\nk = dial 4 range 2..4\nw = wave standing on ax amplitude 1 wavelength k\nstep 1: draw ax; draw w",
+                "w is standing, so its wavelength is a number its ends fix",
+            ),
+            (
+                "ax = axes x 0..4 y -2..2\nw = wave standing on ax amplitude 1 wavelength 4 damping 0.1\nstep 1: draw ax; draw w",
+                "w is standing, so it takes no damping",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave sideways on ax amplitude 1 wavelength 4\nstep 1: draw ax; draw w",
+                "a wave is transverse, longitudinal or standing; write wave standing, not wave sideways",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave on ax amplitude 1\nstep 1: draw ax; draw w",
+                "w needs amplitude and wavelength, or from to add waves such as [a, b]",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\na = wave on ax amplitude 1 wavelength 4\nw = wave on ax from [a]\nstep 1: draw ax; draw a; draw w",
+                "w adds 1 waves; from holds 2 or 3, such as [a, b]",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\na = wave on ax amplitude 0.4 wavelength 4\nb = wave on ax amplitude 0.4 wavelength 3\nw = wave on ax from [a, b, a, b]\nstep 1: draw ax; draw a; draw b; draw w",
+                "w adds 4 waves; from holds 2 or 3, such as [a, b]",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\na = wave on ax amplitude 1 wavelength 4\nb = wave on ax amplitude 1.5 wavelength 3\nw = wave on ax from [a, b]\nstep 1: draw ax; draw a; draw b; draw w",
+                "w swings 2.5 above and below 0, past ax's y range -2..2",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\na = wave on ax amplitude 1 wavelength 4\nb = wave on ax amplitude 1 wavelength 3\nw = wave on ax from [a, b] amplitude 1\nstep 1: draw ax; draw a; draw b; draw w",
+                "w adds the waves in from, so it takes no amplitude",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\na = wave on ax amplitude 1 wavelength 4\nb = wave on ax amplitude 1 wavelength 3\nw = wave standing on ax from [a, b]\nstep 1: draw ax; draw a; draw b; draw w",
+                "w adds the waves in from, so it takes no form",
+            ),
+            (
+                'ax = axes x 0..12 y -2..2\na = wave on ax amplitude 1 wavelength 4\nf = plot "x/12" on ax\nw = wave on ax from [a, f]\nstep 1: draw ax; draw a; draw f; draw w',
+                "from takes waves; f is of kind plot",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\na = wave on ax amplitude 1 wavelength 4\nb = wave longitudinal on ax amplitude 0.3 wavelength 4\nw = wave on ax from [a, b]\nstep 1: draw ax; draw a; draw b; draw w",
+                "w adds waves drawn as curves; b is longitudinal",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\na = wave on ax amplitude 0.5 wavelength 4\nb = wave on ax amplitude 0.5 wavelength 3\ns = wave on ax from [a, b]\nw = wave on ax from [s, a]\nstep 1: draw ax; draw a; draw b; draw s; draw w",
+                "from takes waves that are not sums; s is one",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\na = wave on ax amplitude 0.5 wavelength 4\nw = wave on ax from [a, 2]\nstep 1: draw ax; draw a; draw w",
+                "from takes the names of waves, such as [a, b]",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\na = wave on ax amplitude 0.5 wavelength 4\nw = wave on ax from [a, c]\nstep 1: draw ax; draw a; draw w",
+                "c is not declared; declare it before this line",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nt = dial 0 range 0..2\nw = wave on ax amplitude 1 wavelength 4 rate t\nstep 1: draw ax; draw w",
+                "rate takes a number",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave on ax amplitude 1 wavelength 4 at ax\nstep 1: draw ax; draw w",
+                "at takes a number or a number dial; ax is of kind axes",
+            ),
+            (
+                'ax = axes x 0..12 y -2..2\nf = plot "x/12" on ax\nw = wave on f amplitude 1 wavelength 4\nstep 1: draw ax; draw f; draw w',
+                "on takes a axes; f is of kind plot",
+            ),
+            (
+                "w = wave amplitude 1 wavelength 4\nstep 1: draw w",
+                "wave needs the setting on",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave on ax amplitude 1 wavelength 4 x 0..6\nstep 1: draw ax; draw w",
+                "x is not a setting of wave",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave on ax amplitude 1 wavelength 4 color red\nstep 1: draw ax; draw w",
+                "there is no colour role red",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave on ax amplitude 1 wavelength 4\nstep 1: draw ax; pop w",
+                "pop applies to point",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave on ax amplitude 1 wavelength 4\np = point on w at 2\nstep 1: draw ax; draw w; pop p",
+                "on takes a plot or axes; w is of kind wave",
+            ),
+            (
+                "w = wave on ax amplitude 1 wavelength 4\nax = axes x 0..12 y -2..2\nstep 1: draw ax; draw w",
+                "ax is not declared; declare it before this line",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave on ax amplitude a wavelength 4\na = dial 1 range 0.5..2\nstep 1: draw ax; draw w",
+                "a is not declared; declare it before this line",
+            ),
+            (
+                "ax = axes x 0..12 y -2..2\nw = wave on ax amplitude 1 wavelength 4\nstep 1: draw ax; draw wav",
+                "wav is not declared; declare it before the steps",
+            ),
+        ),
         applies=("draw", "highlight"),
     ),
     "derivation": Grown(

@@ -13,6 +13,7 @@ const SUBJECT = {
   parametric_curve: "on",
   contour_plot: "on",
   vector_field: "on",
+  wave: "on",
   area_under: "of",
   projection: "of",
   callout: "on",
