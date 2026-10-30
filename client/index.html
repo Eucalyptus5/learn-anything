@@ -655,10 +655,12 @@
   .loading-reveal {
     display: grid;
     grid-template-rows: 0fr;
+    min-height: 0;
     max-width: 100%;
     transition: grid-template-rows 800ms cubic-bezier(.2,.7,.2,1);
   }
   .loading-reveal:has(li) { grid-template-rows: 1fr; }
+  /* The fade runs only while the list is cut: with no overflow the scroll timeline is inactive. */
   .loading-outline {
     min-height: 0;
     overflow: hidden;
@@ -666,6 +668,11 @@
     padding: 0;
     list-style: none;
     text-align: left;
+    animation: cut linear both;
+    animation-timeline: scroll(self);
+  }
+  @keyframes cut {
+    from, to { mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent); }
   }
   /* Padding on the list would hold the closed row open, so the gap rides on the first item. */
   .loading-outline li:first-child { margin-top: 30px; }
@@ -677,13 +684,13 @@
   @keyframes rise {
     from { opacity: 0; transform: translateY(6px); }
   }
-  /* Only the book gives way as the outline opens, so a long outline keeps the screen from scrolling. */
+  /* The book takes only the room left over, so it gives way before the map list does. */
   .sketchbook {
     display: block;
-    flex: 0 1 auto;
+    flex: 1 1 0;
     width: auto;
-    height: 220px;
-    min-height: 80px;
+    max-height: 220px;
+    min-height: 0;
     max-width: 100%;
     aspect-ratio: 420 / 220;
     margin-top: 32px;
@@ -730,6 +737,7 @@
     width: calc(840 * var(--u));
     height: auto;
     min-height: 0;
+    max-height: none;
     margin: 0;
   }
   .canvas-wait-line {

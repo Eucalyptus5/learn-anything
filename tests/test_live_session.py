@@ -488,6 +488,20 @@ def test_the_snapshot_reads_the_layout() -> None:
     )
 
 
+def test_the_snapshot_reads_the_map_list_only_while_it_shows() -> None:
+    list_line = re.search(r"const list = (.*);", live_session.SNAP)
+    outline = re.search(r"const outline = (.*);", live_session.SNAP)
+    assert list_line is not None and outline is not None
+    assert list_line[1] == 'document.querySelector(".loading-outline")'
+    assert "loading && !loading.hidden" in outline[1]
+    assert 'list.querySelector("li")' in outline[1]
+    assert "shown(list)" in outline[1]
+    assert re.search(
+        r"outline: outline && box\(outline\.x, outline\.y, outline\.width, outline\.height\)",
+        live_session.SNAP,
+    )
+
+
 def test_the_snapshot_reads_the_tutor_audio_element() -> None:
     for name in ['getElementById("tutor")', "paused", "muted", "volume", "currentTime", "audio"]:
         assert name in live_session.SNAP, name
@@ -586,6 +600,7 @@ def _snap(elapsed: float, **over: object) -> dict[str, object]:
         "view": [1440, 900],
         "strip": None,
         "card": None,
+        "outline": None,
         "band_on_top": True,
     }
     return {**row, **over}
@@ -628,6 +643,18 @@ def test_layout_check() -> None:
     assert check([wide]) == ["the strip leaves the window at 300"]
     assert check([_snap(5), _snap(6, layout=None, view=None, band_on_top=None)]) == []
     assert check([_loading(10, band_on_top=None)]) == ["the band is hidden over the loading screen"]
+
+
+def test_layout_check_sees_the_map_list() -> None:
+    check = live_session.layout_check
+    layout = {**LOADING_LAYOUT, "band": [272, 530, 998, 106]}
+    under = _loading(214, "predict", layout=layout, outline=[300, 400, 400, 200])
+    assert check([under, {**under, "elapsed": 215}]) == ["the map list runs under the band at 214"]
+    assert check([_loading(214, "predict", layout=layout, outline=[300, 300, 400, 200])]) == []
+    assert check([_loading(214, "predict", layout=layout, outline=None)]) == []
+    old = _loading(214, "predict", layout=layout)
+    del old["outline"]
+    assert check([old]) == []
 
 
 def test_still_times() -> None:

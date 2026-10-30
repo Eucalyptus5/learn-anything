@@ -2146,6 +2146,31 @@ def test_the_loading_screen_follows_the_wait_and_opens_the_outline_on_rows() -> 
     assert '.loading-outline li[data-status="building"]::before { animation: none; }' in reduced
 
 
+def test_the_map_list_gives_way_above_the_band() -> None:
+    assert "padding: 72px 32px calc(var(--band-h) + 24px);" in css_rule(".loading")
+    assert "overflow: auto;" in css_rule(".loading")
+    book = css_rule(".sketchbook")
+    for prop in ("flex: 1 1 0;", "max-height: 220px;", "min-height: 0;"):
+        assert prop in book, prop
+    assert "max-height: none;" in css_rule(".canvas-wait .sketchbook")
+    assert "min-height: 0;" in css_rule(".loading-reveal")
+    clipped = css_rule(".loading-outline")
+    assert "overflow: hidden;" in clipped and "mask-image" not in clipped
+    fade = re.search(
+        r"\n    animation: (\w+) linear both;\n    animation-timeline: scroll\(self\);", clipped
+    )
+    assert fade is not None
+    assert re.fullmatch(
+        r"\s*from, to \{ mask-image: linear-gradient\(to bottom, #000 calc\(100% - \d+px\), "
+        r"transparent\); \}\s*",
+        keyframes(fade[1]),
+    )
+    for fixed in (".loading-subject", ".strip", ".loading-card", ".stage-line"):
+        rule = css_rule(fixed)
+        for prop in ("flex", "min-height", "max-height", "overflow"):
+            assert not re.search(rf"(?<![\w-]){prop}: ", rule), (fixed, prop)
+
+
 def test_the_stage_line_is_static_markup() -> None:
     line = re.search(r'<p class="stage-line"([^>]*)>(.*?)</p>', loading_markup(), re.DOTALL)
     assert line is not None
@@ -2249,13 +2274,7 @@ def test_the_sketchbook_replaces_the_pen_line() -> None:
     accented = [selector for selector, body in rules if "--accent" in body]
     assert accented == [".sketchbook :is(.dot, .halo, .tip)"]
     book = css_rule(".sketchbook")
-    for prop in (
-        "flex: 0 1 auto;",
-        "height: 220px;",
-        "min-height: 80px;",
-        "aspect-ratio: 420 / 220;",
-    ):
-        assert prop in book, prop
+    assert "aspect-ratio: 420 / 220;" in book
     assert "transition" not in book and '"preparing"] .sketchbook' not in stylesheet()
     assert "stroke-dashoffset: 0;" in css_rule(".sketchbook.still .ink")
     assert "opacity: 1;" in css_rule(".sketchbook.still .loop")

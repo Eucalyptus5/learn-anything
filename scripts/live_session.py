@@ -109,10 +109,13 @@ SNAP = r"""
     .find(([, rect]) => rect) ?? null;
   const card = open &&
     {box: box(open[1].x, open[1].y, open[1].width, open[1].height), place: open[0]};
+  const list = document.querySelector(".loading-outline");
+  const outline = loading && !loading.hidden && list.querySelector("li") ? shown(list) : null;
   const band_on_top = band && document.querySelector(".band")
     .contains(document.elementFromPoint(band.x + band.width / 2, band.y + band.height / 2));
   const view = [innerWidth, innerHeight];
   return JSON.stringify({live, frames, layout, audio, view, strip, card, band_on_top,
+    outline: outline && box(outline.x, outline.y, outline.width, outline.height),
     msgs: window.__live.splice(0)});
 })()
 """
@@ -346,6 +349,9 @@ def layout_check(snaps: list[dict[str, Any]]) -> list[str]:
             x, y, w, h = strip["box"]
             if x < 0 or y < 0 or x + w > view[0] or y + h > view[1]:
                 faults.setdefault("strip", f"the strip leaves the window at {at}")
+        outline, band = snap.get("outline"), layout.get("band")
+        if outline is not None and band is not None and outline[1] + outline[3] > band[1]:
+            faults.setdefault("outline", f"the map list runs under the band at {at}")
     return list(faults.values())
 
 
