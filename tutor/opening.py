@@ -3,7 +3,7 @@ from typing import Literal, get_args
 from tutor.ladder import Rung
 from tutor.lesson import LEADS
 from tutor.probe import RESULTS, Ask, Result
-from tutor.prompt import LENGTH, TONE, Message
+from tutor.prompt import FACTS_LINE, LENGTH, TONE, Message
 from tutor.reply import PREDICT_LINE, RECENT, SURE_PENDING_LINE
 from tutor.subject_map import MapCore, MapQuestion
 
@@ -77,6 +77,8 @@ under what a full answer covers, so the pending question's answer is not given a
 the pending question again in your own words, set in the running example, with the same best
 answer.
 
+{FACTS_LINE}
+
 You may invite the learner to take a moment to think before they answer, in your own words.
 
 Write plain spoken English in ASCII only: no symbols beyond ordinary sentence punctuation, no markdown, no angle brackets, no tags, and no label name inside the reply.
@@ -143,9 +145,10 @@ Do not open on what the learner said: no thanks, no saying it back. Speak two or
 that set up the running example, so the learner can picture its situation and its numbers. Never
 explain how the subject works: no mechanism, step, formula or part; the questions and the lesson
 come to that. Then put the first question in your own words, set in the running example, with the
-same best answer as the input gives it; never give its answer away. You may invite the learner to
-take a moment to think, in your own words, before you put the question. End on that question,
-closed by a question mark with nothing after it, and ask no other.
+same best answer as the input gives it; never give its answer away.
+{FACTS_LINE} You may invite the learner to take a moment to think, in your own words, before you
+put the question. End on that question, closed by a question mark with nothing after it, and ask
+no other.
 
 {SPOKEN}
 {QUESTION_MARK}
@@ -161,7 +164,8 @@ The input gives the kind of turn with its line, the pending question and what a 
 covers, the running example and the recent conversation. Follow the kind's line, which wins
 where it differs from what follows. Put the pending question in your own words, set in the
 running example, with the same best answer; never give its answer away and never list what a
-full answer covers. You may invite the learner to take a moment to think, in your own words,
+full answer covers.
+{FACTS_LINE} You may invite the learner to take a moment to think, in your own words,
 before you put the question. End on that one question, closed by a question mark with nothing
 after it, and ask no other.
 
@@ -189,7 +193,8 @@ ASK_KINDS: dict[AskKind, str] = {
     ),
     "again": (
         "Kind: again. The last turn did not end on the pending question. Put only the pending "
-        "question, with nothing before it."
+        "question, with nothing before it but the running example's facts its answer needs that "
+        "the recent lines do not hold."
     ),
     "hint": (
         "Kind: hint. The learner has been quiet since the pending question. Point at one part "

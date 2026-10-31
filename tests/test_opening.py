@@ -14,6 +14,7 @@ from tutor.opening import (
     LEAD_PROMPT,
     PREDICT_LEAD,
     PROBE_PROMPT,
+    UNEXAMPLED,
     WAIT_PROMPT,
     AskKind,
     ask_text,
@@ -26,7 +27,7 @@ from tutor.opening import (
     wait_text,
 )
 from tutor.probe import Ask, ProbeState, Result
-from tutor.prompt import LESSON_PROMPT, Message
+from tutor.prompt import FACTS_LINE, LESSON_PROMPT, Message
 from tutor.reply import LIVE_PROMPT, PREDICT_LINE, SURE_PENDING_LINE
 from tutor.subject_map import MapQuestion, map_view
 
@@ -293,3 +294,22 @@ def test_the_new_prompts_supply_no_sentence() -> None:
     assert re.search(r"\d", flat) is None
     assert re.search(r"\bwords\b", flat.replace("own words", "")) is None
     assert "Do not end with a question" not in flat
+
+
+def test_every_prompt_that_puts_a_question_carries_the_facts_line() -> None:
+    prompts = (INTRO_PROMPT, ASK_PROMPT, PROBE_PROMPT)
+
+    assert [prompt.count(FACTS_LINE) for prompt in prompts] == [1, 1, 1]
+
+
+def test_prompts_that_put_no_example_question_lack_the_facts_line() -> None:
+    assert not [p for p in (GREETING_PROMPT, HOLD_PROMPT, WAIT_PROMPT) if FACTS_LINE in p]
+
+
+def test_the_again_line_admits_only_the_facts() -> None:
+    line = ASK_KINDS["again"]
+    text = ask_text("PPO", VIEW.example, "again", VIEW.idea("policy").explain, [])
+
+    assert "with nothing before it." not in line and "running example" in line
+    assert "again" not in UNEXAMPLED
+    assert line in text.splitlines() and EXAMPLE_LINE in text.splitlines()

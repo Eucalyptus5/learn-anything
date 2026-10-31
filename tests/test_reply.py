@@ -17,7 +17,7 @@ from tutor.lesson import (
     ScriptChunk,
 )
 from tutor.opening import ASK_KINDS
-from tutor.prompt import LESSON_PROMPT, NAME_IT, TONE, Message
+from tutor.prompt import FACTS_LINE, LESSON_PROMPT, NAME_IT, TONE, Message
 from tutor.reply import (
     AFTER_REVEAL_LINE,
     BRIDGED,
@@ -109,7 +109,7 @@ def test_unlabelled_text_loses_its_label_words_but_keeps_the_word_other() -> Non
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "524133c2c0156fc0abb3b6de9ea8684bc3b699d71f6ed2912213bb40880d09de"
+    assert digest == "d44e64da471ed02d075ecd9a2f587d6a2f14cc174d2028db419d9b4223202f2f"
 
 
 DIRECTIONS = (
@@ -611,3 +611,7 @@ def test_only_open_past_the_written_scenes_signals_more(
 
     assert direct(DIRECTED, DIRECTED_SCRIPTS, move, cursor, pending) == (played, ended)
     assert direct(DIRECTED, DIRECTED_SCRIPTS, move, cursor, pending, more=True) == (played, ended)
+
+
+def test_the_live_prompt_carries_the_facts_line() -> None:
+    assert LIVE_PROMPT.count(FACTS_LINE) == 1

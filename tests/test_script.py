@@ -13,6 +13,7 @@ from tests.test_planner import ROUTE_TOOL, SCENE_ONE, commit_args, routed, tool_
 from tests.test_session import LESSON
 from tutor.lesson import LessonPlan, Scene, ScriptChunk, Step
 from tutor.planner import named_paths
+from tutor.prompt import FACTS_LINE
 from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.script import (
     SCRIPT_PROMPT,
@@ -102,7 +103,7 @@ def rejections(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_the_prompt_and_tool_are_the_prototypes() -> None:
     assert (
         hashlib.sha256(SCRIPT_PROMPT.encode()).hexdigest()
-        == "652a0c62bd6ac2bdfb9dc457b0f691e3dbb06d5798d9b512e78e9c0715cb0fa6"
+        == "8f172f6f6771049dc10ed329f787d1d433316838588b495f16ee1c1996661b86"
     )
     tools = json.dumps(SCRIPT_TOOLS, sort_keys=True, separators=(",", ":")).encode()
     assert (
@@ -524,3 +525,7 @@ async def test_stand_ins_refuse_route_and_script_text() -> None:
     assert isinstance(refused, ToolFailure) and refused.code == "refused"
     assert "'the first thing'" in refused.detail
     assert fault is not None and "'answer in two'" in fault
+
+
+def test_the_script_prompt_carries_the_facts_line() -> None:
+    assert SCRIPT_PROMPT.count(FACTS_LINE) == 1

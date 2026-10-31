@@ -18,6 +18,13 @@ LENGTH = (
     "Length. Say as much as a person would say aloud in reply, and more only when the learner "
     "asks for depth."
 )
+FACTS_LINE = (
+    "Facts. Before any question you put, say in your own words the facts from the running "
+    "example, its people, things and numbers, that the question's answer needs; leave a fact out "
+    "only when the lines you are shown already have the tutor saying it. Never refer to a fact "
+    "the learner has not heard as if they had. The facts come before the question, never after "
+    "it, because what you say is cut off at the first sentence that ends in a question mark."
+)
 NAME_IT = (
     "Name a wrong or partly right answer plainly and kindly, saying what is missing or mistaken."
 )

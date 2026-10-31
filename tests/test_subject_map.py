@@ -17,6 +17,7 @@ from tutor import subject_map
 from tutor.lesson import Scene
 from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.subject_map import (
+    ANSWER_LINE,
     CATCH_UP_SUFFIX,
     MAP_CHECK_FORMAT,
     MAP_CHECK_PROMPT,
@@ -61,12 +62,12 @@ DRAFT_SCHEMAS = {
     MapRest: "158f84ae05805dd6a244eaf64210e09d1f20c37a9ab1f73a8e0b7deaf6ed895c",
 }
 POSITION = "see tutor/session.py:12"
-REVIEW_PROMPT_SHA = "fe0fb6a5ba6a83da6c49232f47c172b4f5484c62ee44945c04bb96f60cb23d57"
-REVIEW_FORMAT_SHA = "273b10f794ab5ced32542fb9be4835ae27ee2cf201921d1740c5750c38c2cce8"
+REVIEW_PROMPT_SHA = "73c015cbc17935d3ff8ea006811d774cf0d36a4105d271ba61d4fc7683c62895"
+REVIEW_FORMAT_SHA = "94f38231bb51b5b0bfd70dc7c76a8e7ef50e8b4c0ba686cd4248cb2301ac4857"
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
-CORE_PROMPT_SHA = "2ecc2654ff876868ecdf7dd5af6ccde4be18734c434c9b581ab495e4d890806c"
-REST_PROMPT_SHA = "904547eb0ccf815a67b31b80795e0950a6f68dcd00bef371e3e0646284280b75"
+CORE_PROMPT_SHA = "a2899483b04ee8a1546d3e7cbcf23fafbcc370272530309739ac8c55ca322d1d"
+REST_PROMPT_SHA = "50650d2b49ebf8d81408d84902a7d0047a0fcabc2a537c252bfbabc6ec056f58"
 CORE_TOOL_SHA = "85d6550d76c67943319ab3289ecc6740d9a829cf4a79a1276dc9d61a8c2502c0"
 REST_FORMAT_SHA = "87087b81995d6ecbadedd622caf4bd2db5405fb8ab87fe4df7d2326fd4f8657d"
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
@@ -733,3 +734,28 @@ def test_the_cache_key_text_covers_both_calls(monkeypatch: pytest.MonkeyPatch) -
             assert map_prompt_text() != before
 
     assert map_prompt_text() == before
+
+
+def test_a_restates_fault_fails_the_verdict() -> None:
+    def verdict(*categories: str) -> MapVerdict:
+        return MapVerdict.model_validate({"faults": [review_fault(c) for c in categories]})
+
+    assert not verdict("restates").passed()
+    assert not verdict("gives_away", "restates", "other").passed()
+    assert verdict("gives_away", "other").passed()
+
+
+def test_the_check_prompt_defines_restates() -> None:
+    lines = MAP_CHECK_PROMPT.splitlines()
+    core = next(p for p in MAP_CHECK_PROMPT.split("\n\n") if p.startswith("Check the core too"))
+    described = ReviewFault.model_fields["category"].description
+
+    assert [line for line in lines if line.startswith("- restates:")]
+    assert "restates" in core
+    assert described is not None and "restates:" in described
+
+
+def test_both_map_prompts_carry_the_answer_line() -> None:
+    assert ANSWER_LINE and ANSWER_LINE.isascii()
+    assert MAP_CORE_PROMPT.count(ANSWER_LINE) == 1
+    assert MAP_REST_PROMPT.count(ANSWER_LINE) == 1

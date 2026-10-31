@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from tutor.lesson import LessonPlan, Scene, ScriptChunk
 from tutor.planner import named_paths
-from tutor.prompt import TurnPrompt
+from tutor.prompt import FACTS_LINE, TurnPrompt
 from tutor.reasoning import ReasoningClient, TurnChunk
 from tutor.said import stand_ins
 from tutor.subject_map import CATCH_UP_SUFFIX
@@ -22,7 +22,7 @@ SCRIPT_ERROR = "script: error: "
 STRETCH_WORDS = 300
 _CALL_ERRORS = (APIError, TimeoutError, httpx2.ReadError, httpx2.RemoteProtocolError)
 
-SCRIPT_PROMPT = """
+SCRIPT_PROMPT = f"""
 You write the spoken script for one scene of a lesson that a tutor teaches aloud to one
 learner. Each step of the scene has a teach line, the idea the voice teaches, and a drawing that
 plays beside the learner while that idea is taught. You produce exactly one call to write_script
@@ -40,8 +40,9 @@ caption reads, or what colour or shape something is, and never says "you see", "
 of the screen. Teach only this step's idea and never get ahead of a later step's teach line. A
 step given without a teach line is taught from the idea its drawing stands for, under the same
 rules. A step that asks gets a second chunk, its question, placed just before the step's own
-chunk and marked question true. The question chunk may lead in with one short sentence and ends
-on the question, put in words close to the ask line. Every other chunk is marked question false.
+chunk and marked question true. The question chunk ends on the question, put in words close to
+the ask line. {FACTS_LINE} In a script, a fact that an earlier chunk of this scene says counts
+as already said. Every other chunk is marked question false.
 
 The step that asks is the step whose teach line and drawing are the answer to its question, and
 you are told them so you can hold them back. No chunk before the question, the question itself

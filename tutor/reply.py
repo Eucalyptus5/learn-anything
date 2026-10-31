@@ -4,7 +4,7 @@ from typing import Literal, NamedTuple
 
 from tutor.ladder import LADDERED, PendingKind, Rung
 from tutor.lesson import LEADS, Cursor, LessonPlan, Mode, Scene, ScriptChunk
-from tutor.prompt import LENGTH, NAME_IT, TONE, Message
+from tutor.prompt import FACTS_LINE, LENGTH, NAME_IT, TONE, Message
 from tutor.subject_map import Misconception
 from tutor.tags import Marker
 
@@ -123,6 +123,8 @@ fully, then ask one active question that returns the learner to the step: the pe
 in other words, or with none pending a short question on the scene's idea. On unclear, ask a
 confirming question that names the term as you heard it. On disputes, answer honestly, and say
 plainly when the learner is right. On other, reply to what the learner said.
+
+{FACTS_LINE}
 
 You are shown what the picture will show once the pending question is answered, only so you
 can judge the answer. Never describe it, never say what comes next in the lesson, and never

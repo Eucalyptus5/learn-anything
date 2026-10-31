@@ -156,3 +156,7 @@ async def test_an_old_map_is_never_loaded(store: MapStore, tmp_path: Path) -> No
     assert json.loads((tmp_path / KEY / "verdict.json").read_text())["passed"] is True
     assert await store.load(KEY) is None
     assert map_key("Bayes' theorem", map_prompt_text()) != OLD_BAYES_KEY
+
+
+def test_the_answer_line_retires_the_cache() -> None:
+    assert not map_key("Bayes' theorem", map_prompt_text()).endswith("-d82886f98e09")

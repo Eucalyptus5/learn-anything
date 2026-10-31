@@ -5,6 +5,7 @@ import re
 from tutor.lesson import LESSON_DONE
 from tutor.opening import FOLLOW_UP_LINE, INTRO_PROMPT, LEAD_PROMPT, PROBE_PROMPT
 from tutor.prompt import (
+    FACTS_LINE,
     LENGTH,
     LESSON_PROMPT,
     NAME_IT,
@@ -476,3 +477,9 @@ def test_the_length_guide_and_kept_lines() -> None:
     for label in LABELS:
         assert f"{label}:" in PROBE_PROMPT, label
     assert "Never say correct or incorrect" in " ".join(PROBE_PROMPT.split())
+
+
+def test_the_facts_line_is_one_ascii_paragraph() -> None:
+    assert FACTS_LINE and FACTS_LINE.isascii()
+    assert "\n\n" not in FACTS_LINE
+    assert "running example" in FACTS_LINE and "before" in FACTS_LINE

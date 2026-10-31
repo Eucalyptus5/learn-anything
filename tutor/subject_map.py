@@ -364,14 +364,15 @@ def catch_up_scene(view: MapView, idea_id: str) -> Scene:
 
 class ReviewFault(BaseModel):
     category: Literal[
-        "wrong_point", "gives_away", "off_example", "unclear", "register", "other"
+        "wrong_point", "gives_away", "off_example", "restates", "unclear", "register", "other"
     ] = Field(
         description=(
             "wrong_point: a wrong expected point or a wrong correction; gives_away: a question "
             "that gives away its own answer; off_example: a line other than a transfer question "
-            "that is not set in the running example; unclear: a question with no one best answer "
-            "a person who knows the idea would give, or a line a listener cannot follow; "
-            "register: a line not written for an adult; other: any other teaching fault"
+            "that is not set in the running example; restates: a question whose best answer only "
+            "restates a fact the running example already states; unclear: a question with no one "
+            "best answer a person who knows the idea would give, or a line a listener cannot "
+            "follow; register: a line not written for an adult; other: any other teaching fault"
         )
     )
     idea: str = Field(
@@ -402,7 +403,7 @@ class MapVerdict(BaseModel):
     )
 
     def passed(self) -> bool:
-        failing = ("wrong_point", "unclear", "register", "off_example")
+        failing = ("wrong_point", "unclear", "register", "off_example", "restates")
         return all(fault.category not in failing for fault in self.faults)
 
 
@@ -484,6 +485,8 @@ every teaching fault you find. Each fault takes one of these categories:
 - off_example: a line other than a transfer question that is not set in the running example,
   one that moves to another setting or speaks in general where the example's own people, things
   and numbers belong;
+- restates: a question whose best answer only restates a fact the running example already
+  states, so it can be answered by repeating the setting instead of using the idea;
 - unclear: a question that has no one best answer a person who knows the idea would give, or a
   line a listener cannot follow;
 - register: a line not written for an adult: an example set among toys, in a children's setting
@@ -491,10 +494,10 @@ every teaching fault you find. Each fault takes one of these categories:
   instead of saying only what is true and why;
 - other: any other fault that would mislead, confuse or fail a learner; say what it is.
 
-Check the core too, but only for off_example, unclear and register faults: read its questions
-with their expects, its expectations, and its beliefs with their corrections. Whether the core
-is correct is not yours to judge; list wrong_point and every other category only in the second
-part.
+Check the core too, but only for off_example, restates, unclear and register faults: read its
+questions with their expects, its expectations, and its beliefs with their corrections. Whether
+the core is correct is not yours to judge; list wrong_point and every other category only in the
+second part.
 
 Give each fault where it sits: the idea id (for a pair, its two idea ids), the field (core,
 recall, catch_up, pair or transfer) and the item. In the second part the item is as the version
@@ -622,7 +625,12 @@ MAP_CORE_TOOLS: list[dict[str, object]] = [
     }
 ]
 
-MAP_CORE_PROMPT = """
+ANSWER_LINE = (
+    "A question's best answer is never a fact the running example already states; it asks for "
+    "what follows from those facts, or why."
+)
+
+MAP_CORE_PROMPT = f"""
 You write the first part of the subject map for a spoken lesson. A voice tutor uses the map to
 find out what a learner already knows, to teach the subject idea by idea, and to check what they
 have learned. This part holds the running example, then the ideas, with their needs, threshold
@@ -666,8 +674,9 @@ Questions. Every question is spoken aloud by the tutor and answered aloud by the
 is short, under 250 characters, has no symbols to read out, no lists, no diagrams, and
 can be answered aloud. A question asks for what the running example makes definite, and has
 one best answer: the answer a person who knows the idea would give. It names the example's
-things and numbers and leaves the reasoning out, so the learner supplies it. Each question
-carries one to three expects: the short points that answer contains. For each idea write:
+things and numbers and leaves the reasoning out, so the learner supplies it. {ANSWER_LINE}
+Each question carries one to three expects: the short points that answer contains. For each idea
+write:
 - predict: describes a moment in the running example and asks what will happen there, before
   any teaching;
 - explain: asks the learner why something in the running example comes out as it does.
@@ -688,7 +697,7 @@ or base-rates.
 MAP_REST_FORMAT = response_format("write_map_rest", MapRest)
 
 MAP_REST_PROMPT = (
-    """
+    f"""
 You write the second part of the subject map for a spoken lesson. A voice tutor uses the map to
 find out what a learner already knows, to teach the subject idea by idea, and to check what they
 have learned. You are given the subject and the map's first part as JSON: its running example,
@@ -707,8 +716,9 @@ Questions. Every question is spoken aloud by the tutor and answered aloud by the
 so it is short, under 250 characters, has no symbols to read out, no lists, no diagrams, and
 can be answered aloud. A question asks for what the running example makes definite, and has
 one best answer: the answer a person who knows the idea would give. It names the example's
-things and numbers and leaves the reasoning out, so the learner supplies it. Each question
-carries one to three expects: the short points that answer contains. For each idea write:
+things and numbers and leaves the reasoning out, so the learner supplies it. {ANSWER_LINE}
+Each question carries one to three expects: the short points that answer contains. For each idea
+write:
 - recall: exactly two cued questions for later retrieval, each naming a cue (a person, thing or
   number from the running example) that points the learner at the idea without giving the
   answer.
