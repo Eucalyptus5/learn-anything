@@ -266,7 +266,8 @@ async def look(
         return _failed(f"the look result is over {LOOK_RESULT_MAX_BYTES} bytes", start)
     finally:
         # Each transport drops its descriptor from the selector now, so _stop may close the files.
-        if write is not None and not write.is_closing():
+        # A closing write transport still holding request bytes stays registered until they drain.
+        if write is not None and (not write.is_closing() or write.get_write_buffer_size() > 0):
             write.abort()
         if read is not None:
             read.close()

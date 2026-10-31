@@ -50,6 +50,9 @@ OUTER_BOUND_S = 30.0
 # Shorter than the outer bound, so a spawn held on the loop thread fails the test instead of the
 # outer bound abandoning the look task.
 SPAWN_HOLD_S = 5.0
+# More than the pipe takes in one write but leaving under the 64 KiB high-water mark, so drain()
+# returns with the rest of the request still in the write transport's buffer.
+UNREAD_REQUEST_BYTES = 100_000
 # macOS adds the first to every process, and a Python child coerces the C locale by setting the
 # second at startup (PEP 538); neither is inherited.
 ADDED_AT_START = {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"}
@@ -205,8 +208,11 @@ class Spawns:
         self.calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
         self.threads: list[int] = []
         self.children: list[subprocess.Popen[bytes]] = []
+        self.descriptors: set[int] = set()
         self.held: list[bool] = []
+        self.lost: list[Exception | None] = []
         self.spawned = threading.Event()
+        self.reading = asyncio.Event()
         real = subprocess.Popen
 
         def spy(*args: object, **kwargs: object) -> subprocess.Popen[bytes]:
@@ -214,15 +220,36 @@ class Spawns:
             self.threads.append(threading.get_ident())
             process = real(*args, **kwargs)
             self.children.append(process)
+            self.descriptors |= {process.stdin.fileno(), process.stdout.fileno()}
             self.spawned.set()
             if hold is not None:
                 self.held.append(hold.wait(timeout=SPAWN_HOLD_S))
             return process
 
+        spawns = self
+
+        class Reader(asyncio.StreamReader):
+            async def readline(self) -> bytes:
+                spawns.reading.set()
+                return await super().readline()
+
+        class Writing(asyncio.streams.FlowControlMixin):
+            def connection_lost(self, exc: Exception | None) -> None:
+                spawns.lost.append(exc)
+                super().connection_lost(exc)
+
         monkeypatch.setattr(subprocess, "Popen", spy)
+        monkeypatch.setattr(asyncio, "StreamReader", Reader)
+        monkeypatch.setattr(asyncio.streams, "FlowControlMixin", Writing)
 
     async def started(self) -> None:
         assert await asyncio.to_thread(self.spawned.wait, OUTER_BOUND_S)
+
+    async def waiting_on_the_result(self) -> None:
+        await self.reading.wait()
+
+    def registered(self) -> set[int]:
+        return self.descriptors & set(asyncio.get_running_loop()._selector.get_map())
 
 
 def open_descriptors() -> int:
@@ -317,11 +344,12 @@ async def test_a_look_leaves_no_descriptor_open(
         look(scene, samples=SAMPLES, config=config(tmp_path), command=BLOCKED)
     )
     async with asyncio.timeout(OUTER_BOUND_S):
-        await spawns.started()
+        await spawns.waiting_on_the_result()
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
     assert open_descriptors() == before
+    assert spawns.registered() == set()
 
 
 async def test_cancelling_a_look_stops_its_child_and_reraises(
@@ -332,12 +360,33 @@ async def test_cancelling_a_look_stops_its_child_and_reraises(
         look(tiny(), samples=SAMPLES, config=config(tmp_path), command=BLOCKED)
     )
     async with asyncio.timeout(OUTER_BOUND_S):
-        await spawns.started()
+        await spawns.waiting_on_the_result()
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
 
     assert spawns.children[0].returncode in (-signal.SIGTERM, -signal.SIGKILL)
+    assert spawns.registered() == set()
+
+
+async def test_a_look_that_times_out_with_its_request_unsent_leaves_no_stale_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Padded(LookRequest):
+        def model_dump_json(self, **kwargs: object) -> str:
+            return super().model_dump_json(**kwargs) + " " * UNREAD_REQUEST_BYTES
+
+    monkeypatch.setattr(look_module, "LookRequest", Padded)
+    spawns = Spawns(monkeypatch)
+
+    async with asyncio.timeout(OUTER_BOUND_S):
+        result = await look(
+            tiny(), samples=SAMPLES, config=config(tmp_path, timeout_s=0.5), command=BLOCKED
+        )
+
+    assert "timed out" in result.errors[0]
+    assert spawns.registered() == set()
+    assert len(spawns.lost) == 1
 
 
 def refusing(monkeypatch: pytest.MonkeyPatch, refused: signal.Signals) -> None:
@@ -368,12 +417,13 @@ async def test_a_refused_kill_never_replaces_a_cancellation(
     )
     with caplog.at_level(logging.WARNING, logger="look.child"):
         async with asyncio.timeout(OUTER_BOUND_S):
-            await spawns.started()
+            await spawns.waiting_on_the_result()
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
 
     assert children[0].returncode is not None
+    assert spawns.registered() == set()
     assert [
         (record.levelno, record.getMessage())
         for record in caplog.records
