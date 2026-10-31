@@ -12415,7 +12415,7 @@ async def test_a_silent_turn_while_scene_one_is_scripted_names_the_first_picture
     await p.close()
 
     assert silent == [WAITED]
-    assert "Awaited: picture. The first picture is being drawn." in s.reasoning.voiced[-1].user_text
+    assert "Awaited: picture. The next picture is being drawn." in s.reasoning.voiced[-1].user_text
     assert wait == "picture"
     assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
     assert pushes(s)[-1]["wait"] is None
@@ -12460,7 +12460,7 @@ async def test_a_go_on_to_the_prediction_while_scene_one_is_scripted_names_the_f
     assert asked == "predicting"
     assert "lead.phase from=predicting to=waiting" in s.lines.lines
     assert silent == [WAITED]
-    assert "Awaited: picture. The first picture is being drawn." in s.reasoning.voiced[-1].user_text
+    assert "Awaited: picture. The next picture is being drawn." in s.reasoning.voiced[-1].user_text
     assert wait == "picture"
     assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
 

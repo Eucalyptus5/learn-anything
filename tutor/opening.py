@@ -202,7 +202,7 @@ ASK_KINDS: dict[AskKind, str] = {
 }
 AWAITED: dict[Literal["start", "picture", "build"], str] = {
     "start": "Awaited: start. The tutor is working out where the lesson starts.",
-    "picture": "Awaited: picture. The first picture is being drawn.",
+    "picture": "Awaited: picture. The next picture is being drawn.",
     "build": "Awaited: build. A picture is taking longer than usual.",
 }
 LOST_ENDS_LINE = "This check ends on a lost reply: on lost, teach and ask nothing."
