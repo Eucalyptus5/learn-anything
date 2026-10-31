@@ -31,7 +31,7 @@ from tutor.scorer import (
 )
 from tutor.subject_map import main_chain, map_view
 
-SCORER_PROMPT_SHA = "58efcb99e9a529f250bde490104a9ab547475c49ad72a36e4d5f4598edc61e1d"
+SCORER_PROMPT_SHA = "7762d4fa3aa04ca8de9d37ccceddc014bb19c2d165df3bcf7059bc3acf175d22"
 SCORER_SCHEMA_SHA = "5b3829439d6a3246dc63a41c301c0f12ea31304a308e1dbfe090eb008c795eee"
 CALL = {"model": "muse", "effort": "high", "max_tokens": 5000, "timeout_s": 60.0}
 HANG_GUARD_S = 20.0
@@ -86,8 +86,14 @@ def test_score_input_gathers_the_prerequisites() -> None:
 def test_a_hinted_answer_carries_its_hint() -> None:
     given = score_input(view, "clip", clip.explain, "it caps the ratio", "Think of the cap.")
 
-    assert given.answer == f"{HINT_GIVEN}Think of the cap.\nit caps the ratio"
-    assert HINT_GIVEN == "Hint given: "
+    plain = score_input(view, "clip", clip.explain, "it caps the ratio")
+    hint, said = given.answer.split("\n")
+
+    assert hint == f"{HINT_GIVEN}Think of the cap."
+    assert said == plain.answer == "it caps the ratio"
+    flat = " ".join(SCORER_PROMPT.split())
+    assert f"A line that starts {HINT_GIVEN.strip()} is the tutor's hint" in flat
+    assert "a point only the hint names is not covered" in flat
 
 
 def test_status() -> None:

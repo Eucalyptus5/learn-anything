@@ -30,8 +30,8 @@ STRIP = re.compile(
     re.IGNORECASE,
 )
 SAY_BACK_LINE = (
-    "The answer was just given and they are going on: ask them, your own way, to explain it back "
-    "in their own words, and ask nothing else."
+    "If the learner asks to go on: the answer was just given, so ask them, your own way, to "
+    "explain it back in their own words, and ask nothing else."
 )
 RUNG_TEXT: dict[Rung, str] = {
     "pump": "ask them to say more about it, with no hint.",

@@ -174,7 +174,8 @@ marks: one mark per expect, in the order given.
 - missing: the answer does not say it, says something else, or contradicts it.
 Mark only what the answer says. Do not credit a point because the learner would probably know
 it, and do not credit a point the answer states and then takes back. An answer such as "I don't
-know" or "not yet" marks every expect missing.
+know" or "not yet" marks every expect missing. A line that starts Hint given: is the tutor's hint
+before the answer, not the learner's words, and a point only the hint names is not covered.
 
 misconception: the 0-based place in misconceptions of a belief the answer states or clearly
 relies on, or null. Only a belief the answer actually holds counts, not one it mentions in

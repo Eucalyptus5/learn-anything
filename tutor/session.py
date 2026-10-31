@@ -468,6 +468,7 @@ class TurnLoop:
         self._held_hint: tuple[str, asyncio.Queue[Item | None], asyncio.Task[str]] | None = None
         self._hinted: set[str] = set()
         self._hint_given: tuple[str, str] | None = None
+        self._answer_hint: tuple[str, str] | None = None
         self._voiced_ups: set[str] = set()
         self._waited: set[str] = set()
         self._wait_said: float | None = None
@@ -1153,6 +1154,7 @@ class TurnLoop:
         turn_id = f"turn-{self._dispatched}"
         self._transcript.learner(turn_id, text)
         if text not in LEADS:
+            self._answer_hint, self._hint_given = self._hint_given, None
             self._keep(self._visuals.push(LearnerText(turn_id=turn_id, text=text)), "learner-text")
             if self._captions is not None:
                 self._captions.add("learner", turn_id, text)
@@ -1290,6 +1292,10 @@ class TurnLoop:
 
     def _turn_done(self, turn: asyncio.Task[None]) -> None:
         self._turns.discard(turn)
+        # a turn cancelled before its try skips _stop_turn, which would leave a held hint running
+        drain = self._drains.pop(turn.get_name(), None)
+        if drain is not None:
+            self._discard(drain)
         if self._hold_called is not None:
             self._hold_called.set()
         self._go()
@@ -1806,11 +1812,16 @@ class TurnLoop:
         # _played is popped by _stop_turn before listening is sent, so the turn keeps its last chunk
         last: Played | None = None
         hint: asyncio.Task[str] | None = None
+        hinted: list[str] = []
 
         async def on_spoken(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
             nonlocal last
             await spoken(chunk, lead_ms, audio_ms)
             last = self._played[turn_id]
+            if hint is not None:
+                # kept as it plays, so a barge-in still leaves the scorer what was heard
+                hinted.append(chunk.text)
+                self._hint_given = (key, " ".join(hinted))
 
         try:
             feed: asyncio.Queue[Item | None] | Fill
@@ -1912,17 +1923,17 @@ class TurnLoop:
     async def _silence_pump(self, waiting: Waiting) -> None:
         await self._pump_pace(self._played_end - self._clock())
         turn_id = f"turn-{self._dispatched + 1}"
-        held: asyncio.Queue[Item | None] = asyncio.Queue()
+        held: asyncio.Queue[Item | None] = asyncio.Queue(SPOKEN_DEPTH)
         # the call starts at the question's end and is held, since its first word comes too late
         hint = asyncio.create_task(self._hint(turn_id, waiting, held), name=f"{turn_id}-hint")
         try:
             await self._pump_pace(self._played_end + HINT_AFTER_S - self._clock())
         except BaseException:
-            hint.cancel()
+            self._discard(hint)
             raise
         self._pump_timer = None
         if self._turns or self._hearing or self._closing:
-            hint.cancel()
+            self._discard(hint)
             return
         self._hinted.add(waiting.key)
         self._held_hint = (waiting.key, held, hint)
@@ -1943,10 +1954,21 @@ class TurnLoop:
                 turn_id, queue, said, "hint", waiting.key, question, again
             )
         except BaseException:
+            if queue.full():
+                queue.get_nowait()
             queue.put_nowait(None)
             raise
         await queue.put(None)
         return said
+
+    def _discard(self, task: asyncio.Task[Any]) -> None:
+        if task.cancel() or task.cancelled():
+            return
+        error = task.exception()
+        if error is not None:
+            logger.error(
+                "turn.reasoning_failed task=%s error=%s", task.get_name(), type(error).__name__
+            )
 
     async def _long_wait(self) -> None:
         since = max(self._clock(), self._played_end or 0.0)
@@ -2966,7 +2988,7 @@ class TurnLoop:
         self._pending = None
         self._enter("settling")
         start = self._clock()
-        given, self._hint_given = self._hint_given, None
+        given, self._answer_hint = self._answer_hint, None
         hint = given[1] if given is not None and given[0] == f"{ask.idea}:{ask.kind}" else None
         then = partial(self._confirmed, asked, start)
         self._score(ask.idea, question, scored, PROBE_RUNS, then, hint=hint)
@@ -3101,7 +3123,7 @@ class TurnLoop:
             history = self._transcript.history(before=turn_id)
             text = ask_text(self._cfg.subject, self._core.example, again, question, history)
             said = await self._voice(turn_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
-            told += said
+            told = f"{told} {said}" if told else said
         logger.info("question.asked turn_id=%s kind=%s key=%s", turn_id, kind, key or "none")
         return told
 

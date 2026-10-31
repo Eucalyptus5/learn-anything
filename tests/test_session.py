@@ -13019,7 +13019,7 @@ def voiced(label: str) -> list[str]:
 async def asked_sure(
     lead: MakeLead,
     state_dir: Path,
-    *answers: tuple[str, str | list[str]],
+    *answers: tuple[str | list[InputEvent], str | list[str]],
     scores: Sequence[list[TurnChunk]] = (),
     score_gates: Sequence[asyncio.Event | None] = (),
     **update: object,
@@ -13029,7 +13029,7 @@ async def asked_sure(
         state_dir,
         told(SECOND_ANSWER),
         told(SURE_WORDS),
-        *(told(text) for text, _ in answers),
+        *(told(text) if isinstance(text, str) else text for text, _ in answers),
         scores=[*SCORES, COVERED_BOTH, *scores],
         score_gates=[*[None] * (len(SCORES) + 1), *score_gates],
         routes=[check_route()] * 2,
@@ -13056,7 +13056,7 @@ async def asked_sure(
 async def checking(
     lead: MakeLead,
     state_dir: Path,
-    *answers: tuple[str, str | list[str]],
+    *answers: tuple[str | list[InputEvent], str | list[str]],
     scores: Sequence[list[TurnChunk]] = (),
     score_gates: Sequence[asyncio.Event | None] = (),
     **update: object,
@@ -13805,6 +13805,111 @@ async def test_a_hinted_probe_answer_is_scored_with_the_hint(
     assert scored["answer"] == f"{HINT_GIVEN}{asked_text('policy')}\n{FIRST_ANSWER}"
 
 
+HINT_CLUE = "Think of the ferry."
+
+
+async def test_an_answer_barging_in_mid_hint_is_scored_with_what_was_said(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path,
+        quick(FIRST_ANSWER),
+        replies=[LEAD_DELTAS, probe_reply("answered_right")],
+        clock=timeline,
+        pump_pace=timeline.pace,
+        speaker_for=lambda log: HeldOnSpeaker(log, HINT_CLUE),
+        voiced={
+            ASK_PROMPT: [
+                spoken_chunks([asked_text("policy")]),
+                spoken_chunks([f"{HINT_CLUE} ", "What does the policy choose?"]),
+            ]
+        },
+    )
+    await p.turn(0)
+    s = p.s
+    end = s.loop._played_end
+    assert end is not None
+    await timeline.sleeping(end)
+    timeline.advance(end)
+    await timeline.sleeping(end + HINT_AFTER_S)
+    timer = s.loop._pump_timer
+    assert timer is not None
+    timeline.advance(end + HINT_AFTER_S)
+    await asyncio.wait_for(timer, HANG_GUARD_S)
+    await asyncio.wait_for(s.speaker.held.wait(), HANG_GUARD_S)
+    hinting = turn_task("turn-3")
+    await turn_after(s.source, p.gates[1], "turn-4")
+    await asyncio.wait_for(s.reasoning.sided(SCORE_TOOL, 1), HANG_GUARD_S)
+    await p.close()
+
+    assert s.speaker.utterances[2] == [HINT_CLUE]
+    assert hinting.cancelled()
+    scored = json.loads(s.reasoning.side_prompts[SCORE_TOOL][0].user_text)
+    assert scored["answer"] == f"{HINT_GIVEN}{HINT_CLUE}\n{FIRST_ANSWER}"
+
+
+async def test_a_hint_followed_by_a_question_reaches_the_score_spaced(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        replies=[LEAD_DELTAS, probe_reply("answered_right")],
+        clock=timeline,
+        pump_pace=timeline.pace,
+        voiced={
+            ASK_PROMPT: [
+                spoken_chunks([asked_text("policy")]),
+                spoken_chunks([HINT_CLUE]),
+                spoken_chunks(["What does it carry?"]),
+            ]
+        },
+    )
+    await p.turn(0)
+    await fire_pump(p.s.loop, timeline, "turn-3")
+    await turn_after(p.s.source, p.gates[1], "turn-4")
+    await asyncio.wait_for(p.s.reasoning.sided(SCORE_TOOL, 1), HANG_GUARD_S)
+    await p.close()
+
+    assert p.s.speaker.utterances[2] == [HINT_CLUE, "What does it carry?"]
+    scored = json.loads(p.s.reasoning.side_prompts[SCORE_TOOL][0].user_text)
+    assert scored["answer"] == f"{HINT_GIVEN}{HINT_CLUE} What does it carry?\n{FIRST_ANSWER}"
+
+
+async def test_a_hint_reaches_only_the_answer_right_after_it(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path,
+        told("What is a policy anyway?"),
+        told(FIRST_ANSWER),
+        replies=[
+            LEAD_DELTAS,
+            probe_reply("side_question", "What does it choose?"),
+            probe_reply("answered_right"),
+        ],
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    await p.turn(0)
+    await fire_pump(p.s.loop, timeline, "turn-3")
+    hinted = p.s.loop._hint_given
+    await turn_after(p.s.source, p.gates[1], "turn-4")
+    await turn_after(p.s.source, p.gates[2], "turn-5")
+    await asyncio.wait_for(p.s.reasoning.sided(SCORE_TOOL, 1), HANG_GUARD_S)
+    await p.close()
+
+    assert hinted == ("policy:explain", asked_text("policy"))
+    assert "probe.label idea=policy label=side_question fast=False" in p.s.lines.lines
+    assert {item["answer"] for item in scored_items(p.s)} == {FIRST_ANSWER}
+
+
 async def test_silence_after_the_background_question_re_invites(
     lead: MakeLead, tmp_path: Path
 ) -> None:
@@ -13845,7 +13950,9 @@ async def test_the_greeting_follow_up_carries_its_own_kind(lead: MakeLead, tmp_p
     assert "question.asked turn_id=turn-1 kind=greeting key=none" in s.lines.lines
 
 
-async def test_the_pump_after_nine_silent_seconds(lead: MakeLead, tmp_path: Path) -> None:
+async def test_the_hint_turn_moves_nothing_and_reaches_no_prompt(
+    lead: MakeLead, tmp_path: Path
+) -> None:
     timeline = Timeline()
     p = await checking(
         lead,
@@ -13930,6 +14037,26 @@ async def test_a_pumped_answer_is_slow(lead: MakeLead, tmp_path: Path) -> None:
 
     assert p.s.speaker.utterances[2] == clauses(asked_text("policy"))
     assert "probe.label idea=policy label=answered_right fast=False" in p.s.lines.lines
+
+    checked = Timeline()
+    p = await checking(
+        lead,
+        tmp_path / "check",
+        ("two", "answered_wrong"),
+        (quick("three"), "answered_wrong"),
+        clock=checked,
+        pump_pace=checked.pace,
+    )
+    await answer(p, 0)
+    await fire_pump(p.s.loop, checked, "turn-12")
+    checked.advance(checked.now + 3.0)
+    await turn_after(p.s.source, p.gates[9], "turn-13")
+    await p.close()
+
+    assert "turn.pump key=clip:3" in p.s.lines.lines
+    assert p.s.lines.starting("answer.labelled key=clip:3")[-1] == (
+        "answer.labelled key=clip:3 kind=check label=answered_wrong fast=False"
+    )
 
 
 async def test_speech_cancels_the_pump(lead: MakeLead, tmp_path: Path) -> None:

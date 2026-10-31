@@ -192,7 +192,7 @@ def test_the_live_prompt_lets_a_directed_go_on_speak() -> None:
     assert "every label but one" not in " ".join(LIVE_PROMPT.split())
 
 
-def test_the_silence_pump_asks_for_a_first_thought() -> None:
+def test_the_hint_kind_points_at_the_running_example() -> None:
     hint = ASK_KINDS["hint"]
 
     assert "quiet since the pending question" in hint
@@ -209,6 +209,15 @@ def test_say_back_is_one_ascii_sentence() -> None:
     assert SAY_BACK_LINE.isascii() and SAY_BACK_LINE not in asked
     assert directed.splitlines()[6:8] == [AFTER_REVEAL_LINE, SAY_BACK_LINE]
     assert not hasattr(reply, "SAY_BACK")
+
+
+def test_an_explain_back_after_a_reveal_gets_no_say_back_direction() -> None:
+    revealed = Pending("after_reveal", "What next?", ["a"], [], None, {}, say_back=True)
+    text = live_text(SUBJECT, EXAMPLE, "The ratio", "open", revealed, HISTORY, "it caps the ratio")
+
+    backs = [line for line in text.splitlines() if "explain it back" in line]
+    assert backs == [SAY_BACK_LINE]
+    assert SAY_BACK_LINE.startswith("If the learner asks to go on: ")
 
 
 @pytest.mark.parametrize(
