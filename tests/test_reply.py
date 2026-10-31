@@ -111,7 +111,7 @@ def test_unlabelled_text_loses_its_label_words_but_keeps_the_word_other() -> Non
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "d263329fd62e25d8d0957e6af0416eeb25726ec26e94f5f919b5173707483ac7"
+    assert digest == "524133c2c0156fc0abb3b6de9ea8684bc3b699d71f6ed2912213bb40880d09de"
 
 
 DIRECTIONS = (
@@ -272,7 +272,11 @@ def test_only_go_on_is_bridged() -> None:
 def test_the_live_prompt_holds_the_policy() -> None:
     held = [
         "the reply to the confidence question",
-        "then ask the pending question again in your own words, with the same best answer",
+        (
+            "ask the pending question again in your own words, keeping its names and numbers, "
+            "with the same best answer"
+        ),
+        "Where the correction states the pending question's answer, leave that part out",
         "come back to this idea",
         "one active question",
         "when the pending question is a check or an explain_back",
