@@ -70,6 +70,7 @@ from tutor.motion.schema import Script
 from tutor.motion.theme import THEME
 from tutor.opening import (
     ASK_PROMPT,
+    AWAITED,
     FOLLOW_UP_LINE,
     GREETING_PROMPT,
     HOLD_PROMPT,
@@ -142,7 +143,7 @@ from tutor.tools.models import (
 from tutor.tools.provenance import TurnRegistry
 from tutor.transport import INBOUND_CAPACITY, Connection
 from tutor.visual_tools import VOICE_VISUAL_TOOLS
-from tutor.visuals import ABOUT_YOU, QUESTION, YOUR_PREDICTION, LessonCheckpoint
+from tutor.visuals import QUESTION, YOUR_PREDICTION, LessonCheckpoint
 
 HANG_GUARD_S = 20.0
 INTRO_CLAUSE = "Picture a robot learning to walk."
@@ -1440,6 +1441,58 @@ async def test_a_tool_round_does_not_glue_the_sentences_around_it(tmp_path: Path
         ["It lives there.", lead_in_sentence([result]), "Diagram incoming for the pool."]
     ]
     await loop.aclose()
+
+
+async def free_turn(
+    cfg: TurnLoopConfig, chunks: list[TurnChunk], follow_up: list[TurnChunk] | None = None
+) -> tuple[FakeSpeaker, FakeSearch, FakeReasoning, list[str]]:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    search = FakeSearch(log, found())
+    reasoning = FakeReasoning(log, chunks, speaker.received, follow_up=follow_up)
+    lines = Lines()
+    watched = logging.getLogger("tutor.session")
+    level = watched.level
+    watched.setLevel(logging.INFO)
+    watched.addHandler(lines)
+    try:
+        loop = TurnLoop(
+            cfg,
+            ScriptedSource([EndOfTurn(text=USER_TEXT), speaker.finished]),
+            search,
+            speaker,
+            LoggingTransport(log),
+            reasoning,
+            FakeRegistry(log),
+            FakeClock(),
+        )
+        await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+        await loop.aclose()
+    finally:
+        watched.removeHandler(lines)
+        watched.setLevel(level)
+    return speaker, search, reasoning, lines.starting("reply.cut")
+
+
+async def test_a_free_turn_stops_at_its_first_question(tmp_path: Path) -> None:
+    asked = spoken_chunks(["Right. Is it A?", " And B?"])
+    speaker, _, reasoning, cuts = await free_turn(concept_cfg(), asked)
+    assert speaker.utterances == [["Right.", "Is it A?"]]
+    assert cuts == ["reply.cut turn_id=turn-1 chars=7"]
+    assert reasoning.streams[0].cancels == 1
+
+    calling = [*asked, SEARCH_CALL, TurnChunk(kind="spoken", text=" Or C?")]
+    speaker, search, reasoning, cuts = await free_turn(config(tmp_path), calling)
+    assert speaker.utterances == [["Right.", "Is it A?"]]
+    assert cuts == ["reply.cut turn_id=turn-1 chars=13"]
+    assert search.calls == [(MODEL_QUERY, MODEL_GLOBS, tmp_path, SearchBudget())]
+    assert len(reasoning.prompts) == 1
+
+    follow_up = spoken_chunks(["Here. Is it A?", " And B?"])
+    speaker, _, reasoning, cuts = await free_turn(config(tmp_path), [SEARCH_CALL], follow_up)
+    assert speaker.utterances == [[lead_in_sentence([found()]), "Here.", "Is it A?"]]
+    assert cuts == ["reply.cut turn_id=turn-1 chars=7"]
+    assert reasoning.streams[1].cancels == 1
 
 
 async def test_a_payload_in_the_stream_never_reaches_the_speaker(
@@ -12297,7 +12350,7 @@ async def test_the_honest_wait_covers_scene_one(lead: MakeLead, tmp_path: Path) 
     assert after[0] == "picture"
     assert after[-1] is None
     assert "start" not in after
-    assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
+    assert s.speaker.utterances[-1][:2] == [WAITED, teach_text("clip", 1)]
 
     script_gate = asyncio.Event()
     p, route_gate = await waiting(
@@ -16207,16 +16260,14 @@ async def test_question_markers_open_their_cards(lead: MakeLead, tmp_path: Path)
         "probe.asked idea=policy kind=explain n=1",
         "probe.asked idea=policy kind=follow_up n=2",
     ]
-    assert cards(s)[:6] == [
-        (ABOUT_YOU, GREETED),
-        CLOSED,
+    assert cards(s)[:4] == [
         ("Question 1", asked_text("policy")),
         CLOSED,
         ("Question 2", asked_text("policy")),
         CLOSED,
     ]
-    assert cards(s)[6][0] == "Question 3"
-    assert [card["hint"] for card in shown_cards(s)] == [False, True, True, True]
+    assert cards(s)[4][0] == "Question 3"
+    assert [card["hint"] for card in shown_cards(s)] == [True, True, True]
     assert {card["lead_ms"] for card in shown_cards(s)} == {1800}
 
     p, clock = await retrieving(
@@ -16269,13 +16320,8 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
     await p.close()
 
     s = p.s
-    assert cards(s)[:4] == [
-        (ABOUT_YOU, GREETED),
-        CLOSED,
-        ("Question 1", asked_text("policy")),
-        CLOSED,
-    ]
-    assert cards(s)[4][0] == "Question 2" and len(cards(s)) == 5
+    assert cards(s)[:2] == [("Question 1", asked_text("policy")), CLOSED]
+    assert cards(s)[2][0] == "Question 2" and len(cards(s)) == 3
     assert s.lines.starting("probe.label idea=policy") == [
         "probe.label idea=policy label=side_question fast=False",
         "probe.label idea=policy label=unclear fast=False",
@@ -16303,8 +16349,6 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
     step = (QUESTION, "What happens next?")
     probed = ["advantage", "clip", "ratio", "baseline", "trust"]
     assert cards(s) == [
-        (ABOUT_YOU, GREETED),
-        CLOSED,
         *(
             card
             for n, idea in enumerate(probed, 1)
@@ -16502,26 +16546,142 @@ async def test_a_long_silence_in_a_wait_gets_a_second_wait_line(
     lead: MakeLead, tmp_path: Path
 ) -> None:
     timeline = Timeline()
-    p, _ = await waiting(lead, tmp_path, [SpeechStarted()], pump_pace=timeline.pace)
+    p, _ = await waiting(lead, tmp_path, [SpeechStarted()], clock=timeline, pump_pace=timeline.pace)
     s = p.s
+    phase = s.loop._phase
     waits = [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT)
     due = await long_wait_due(timeline)
-    assert due == pytest.approx(LONG_WAIT_S, abs=1.0)
-    timeline.advance(due - 1.0)
+    timeline.advance(LONG_WAIT_S - 1.0)
     early = s.loop._dispatched
-    timeline.advance(due)
+    timeline.advance(LONG_WAIT_S)
     await s.lines.until("turn.spoken turn_id=turn-10")
     later = [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT)
-    assert s.speaker.utterances[-1] == [WAITED]
-    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=start"] * 2
-
-    due = await long_wait_due(timeline)
-    timeline.advance(due - 1.0)
+    spoken = s.speaker.utterances[-1]
+    again = await long_wait_due(timeline)
+    timeline.advance(again - 1.0)
     await pull_past(s.source, p.gates[8])
-    timeline.advance(due + LONG_WAIT_S)
+    timeline.advance(again + LONG_WAIT_S)
     await p.close()
 
+    assert phase == "waiting"
+    assert due == LONG_WAIT_S
     assert early == 9
+    assert spoken == [WAITED]
     assert later == waits + 1
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=start"] * 2
+    assert again == 2 * LONG_WAIT_S
     assert s.loop._dispatched == 10
     assert [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT) == later
+
+
+async def test_a_build_hold_gets_a_wait_line_and_another_after_a_long_silence(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    build = asyncio.Event()
+    p, route_gate = await waiting(
+        lead,
+        tmp_path,
+        scripts=[scene_script(SCENE_ONE)],
+        build_gates=[build],
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    s = p.s
+    route_gate.set()
+    await s.lines.until("lead.wait_line kind=build")
+    start = timeline.now
+    due = await long_wait_due(timeline)
+    timeline.advance(due - 1.0)
+    early = s.lines.starting("lead.wait_line kind=build")
+    timeline.advance(due)
+    await s.lines.until("lead.wait_line kind=build", 2)
+    again = await long_wait_due(timeline)
+    build.set()
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    await p.close()
+
+    assert due == start + LONG_WAIT_S
+    assert early == ["lead.wait_line kind=build"]
+    assert again == due + LONG_WAIT_S
+    held = [prompt for prompt in s.reasoning.voiced if prompt.system == WAIT_PROMPT][-2:]
+    assert all(AWAITED["build"] in prompt.user_text for prompt in held)
+    assert s.speaker.utterances[-1][:3] == [WAITED, WAITED, teach_text("clip", 1)]
+
+
+async def test_the_opening_takes_no_long_wait(lead: MakeLead, tmp_path: Path) -> None:
+    await keep_small(tmp_path)
+    timeline = Timeline()
+    spoke = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead([stop], clock=timeline, pump_pace=timeline.pace, speaker_gate=spoke)
+
+    running = s.start()
+    await asyncio.wait_for(s.speaker.held.wait(), HANG_GUARD_S)
+    turn = turn_task("turn-1")
+    spoke.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    phase, timer, due = s.loop._phase, s.loop._pump_timer, timeline.due()
+    timeline.advance(2 * LONG_WAIT_S)
+    await s.close(stop, running)
+
+    assert phase == "opening"
+    assert (timer, due) == (None, [])
+    assert s.loop._dispatched == 1
+
+
+async def test_the_greeting_opens_no_card(lead: MakeLead, tmp_path: Path) -> None:
+    await keep_small(tmp_path)
+    stop = asyncio.Event()
+    s = lead([stop])
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    assert s.speaker.utterances[0][-1] == GREETED
+    assert cards(s) == []
+
+
+async def test_a_voice_call_stops_at_its_first_question(lead: MakeLead, tmp_path: Path) -> None:
+    await keep_small(tmp_path)
+    stop = asyncio.Event()
+    s = lead([stop], voiced={GREETING_PROMPT: [spoken_chunks(["Hi. Is it A?", " And B?"])]})
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    assert s.speaker.utterances[0] == ["Hi.", "Is it A?"]
+    assert "reply.cut turn_id=turn-1 chars=7" in s.lines.lines
+    (greeting,) = [
+        stream
+        for prompt, stream in zip(s.reasoning.voiced, s.reasoning.voiced_streams, strict=True)
+        if prompt.system == GREETING_PROMPT
+    ]
+    assert greeting.cancels == 1
+
+
+async def test_a_live_reply_stops_at_its_first_question(caplog: pytest.LogCaptureFixture) -> None:
+    answer = asyncio.Event()
+    stop = asyncio.Event()
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    reply = spoken_chunks(["answered_wrong\n", "Not quite. Is it A?", " And B?"])
+    reasoning = FakeReasoning(log, [], speaker.received, turns=[reply])
+    source = ScriptedSource([answer, EndOfTurn(text="two"), stop])
+    loop = split_loop(log, source, speaker, reasoning, page, pump_pace=unpumped)
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await opening_done(page)
+        await turn_after(source, answer, "turn-2")
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert speaker.utterances[1][:2] == ["Not quite.", "Is it A?"]
+    assert "And B?" not in " ".join(speaker.utterances[1])
+    assert "reply.cut turn_id=turn-2 chars=7" in session_messages(caplog)
+    assert reasoning.streams[0].cancels == 1

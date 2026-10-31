@@ -2,7 +2,6 @@ import asyncio
 import itertools
 import json
 import logging
-import re
 import time
 import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
@@ -139,7 +138,6 @@ from tutor.transcript import Transcript
 from tutor.transport import Connection
 from tutor.visual_tools import VOICE_VISUAL_TOOLS, dispatch_visual_tool
 from tutor.visuals import (
-    ABOUT_YOU,
     CLIENT_MESSAGE,
     QUESTION,
     YOUR_PREDICTION,
@@ -241,8 +239,6 @@ SINGLE_RUN_KINDS = ("predict", "sure", "after_reveal")
 OPEN_KINDS = ("explain_back", "after_reveal", "recall", "pair", "return")
 SILENCE_PUMP_S = 9.0
 LONG_WAIT_S = 90.0
-CARD_CHARS = 300
-SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 DRAFT_POSITION = "write no file path, symbol or line number; the scene is concept content only"
 
 
@@ -1863,7 +1859,12 @@ class TurnLoop:
             and waiting is not None
         ):
             self._pump_timer = asyncio.create_task(self._silence_pump(), name="silence-pump")
-        elif not self._closing and self._leads and self._wait() in ("start", "picture"):
+        elif (
+            not self._closing
+            and self._leads
+            and self._phase != "opening"
+            and self._wait() in ("start", "picture")
+        ):
             self._pump_timer = asyncio.create_task(self._long_wait(), name="long-wait")
 
     def _waiting(self) -> Waiting | None:
@@ -2098,26 +2099,49 @@ class TurnLoop:
         try:
             calls: list[TurnChunk] = []
             tags = TagSplitter()
+            content, heard, over = "", 0, False
             spoken, empties = False, 0
             while True:
                 stream = self._reasoning.start_turn(
                     prompt, tools=list(tools) or None, max_tokens=self._cfg.tool_round_max_tokens
                 )
-                async for chunk in stream:
-                    if chunk.kind == "spoken":
+                chunks = aiter(stream)
+                try:
+                    async for chunk in chunks:
+                        if chunk.kind == "tool_call":
+                            calls.append(chunk)
+                        if chunk.kind != "spoken":
+                            continue
                         spoken = spoken or bool(chunk.text)
-                        await _put_all(queue, tags.feed(chunk.text))
-                    elif chunk.kind == "tool_call":
-                        calls.append(chunk)
+                        content += chunk.text
+                        if over:
+                            continue
+                        limit, over = _question_cut(content)
+                        fresh, heard = content[heard:limit], limit
+                        await _put_all(queue, [*tags.feed(fresh), *(tags.finish() if over else [])])
+                        if over and not tools:
+                            break
+                    if over and not tools:
+                        await self._cut(turn_id, stream, chunks, len(content) - heard)
+                    elif over:
+                        # read to the end for its tool calls, none of its later text queued
+                        logger.info("reply.cut turn_id=%s chars=%d", turn_id, len(content) - heard)
+                except BaseException:
+                    await chunks.aclose()
+                    raise
                 if spoken or calls:
                     break
                 empties += 1
                 self._empty(turn_id, empties)
-            await _put_all(queue, tags.finish())
+            if not over:
+                await _put_all(queue, tags.finish())
             answerable = [call for call in calls if call.tool_call_id and call.tool_name]
             if len(answerable) != len(calls):
                 logger.warning("turn.tool_call_incomplete turn_id=%s", turn_id)
-            if answerable:
+            if answerable and over:
+                for call in answerable:
+                    await self._answer(turn_id, call, staged=False)
+            elif answerable:
                 await queue.put("\n")
                 await self._follow_up(turn_id, prompt, answerable, queue)
         except BaseException:
@@ -2142,15 +2166,30 @@ class TurnLoop:
             exchange.append(Message(role="tool", content=answer, tool_call_id=call.tool_call_id))
         tags = TagSplitter()
         follow_up = prompt.model_copy(update={"tool_exchange": exchange})
-        spoken, empties = False, 0
+        content, heard, over = "", 0, False
+        empties = 0
         while True:
             # The follow-up carries no tools, so the model cannot open a round this loop will
             # not serve.
-            async for chunk in self._reasoning.start_turn(follow_up):
-                if chunk.kind == "spoken":
-                    spoken = spoken or bool(chunk.text)
-                    await _put_all(queue, tags.feed(chunk.text))
-            if spoken:
+            stream = self._reasoning.start_turn(follow_up)
+            chunks = aiter(stream)
+            try:
+                async for chunk in chunks:
+                    if chunk.kind != "spoken":
+                        continue
+                    content += chunk.text
+                    limit, over = _question_cut(content)
+                    fresh, heard = content[heard:limit], limit
+                    await _put_all(queue, [*tags.feed(fresh), *(tags.finish() if over else [])])
+                    if over:
+                        break
+                if over:
+                    await self._cut(turn_id, stream, chunks, len(content) - heard)
+                    return
+            except BaseException:
+                await chunks.aclose()
+                raise
+            if content:
                 break
             empties += 1
             self._empty(turn_id, empties)
@@ -2497,7 +2536,7 @@ class TurnLoop:
         behind = False
         builder = self._builder
         if builder is not None and not builder.done():
-            shown = False
+            shown, said_at = False, None
             try:
                 while scene_id not in self._lesson.built and not builder.done():
                     if silence.fell.is_set() and self._behind(n):
@@ -2507,7 +2546,16 @@ class TurnLoop:
                         shown = True
                         self._holds += 1
                         self._publish()
-                    await self._build_waits.wait()
+                    if not shown or self._core is None:
+                        await self._build_waits.wait()
+                        continue
+                    if said_at is not None:
+                        due = max(said_at, self._played_end or 0.0) + LONG_WAIT_S
+                        if self._clock() < due:
+                            await self._built_or_due(due)
+                            continue
+                    said_at = self._clock()
+                    await self._build_line(turn_id, queue)
             finally:
                 if shown:
                     self._holds -= 1
@@ -2522,6 +2570,24 @@ class TurnLoop:
             outcome,
         )
         return outcome != "built"
+
+    async def _build_line(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
+        logger.info("lead.wait_line kind=build")
+        history = self._transcript.history(before=turn_id)
+        text = wait_text(self._cfg.subject, "build", self._core.example, history)
+        await self._voice(turn_id, TurnPrompt(system=WAIT_PROMPT, user_text=text), queue)
+
+    async def _built_or_due(self, due: float) -> None:
+        waits = [
+            asyncio.ensure_future(self._build_waits.wait()),
+            asyncio.ensure_future(self._pump_pace(due - self._clock())),
+        ]
+        try:
+            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for wait in waits:
+                wait.cancel()
+            await asyncio.gather(*waits, return_exceptions=True)
 
     async def _live(
         self,
@@ -2697,16 +2763,12 @@ class TurnLoop:
     async def _greet(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
         text = greeting_text(self._cfg.subject, self._core.example)
         said = await self._voice(turn_id, TurnPrompt(system=GREETING_PROMPT, user_text=text), queue)
-        said = await self._end_on_question(turn_id, queue, said, "greeting", None, None)
-        asked = SENTENCE_END.split(said.strip())[-1]
-        if len(asked) <= CARD_CHARS:
-            await queue.put(Card(ABOUT_YOU, asked))
+        await self._end_on_question(turn_id, queue, said, "greeting", None, None)
 
     async def _introduce(
         self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
     ) -> None:
         if self._reader is None:
-            self._close_card()
             self._background_answer = user_text
             history = self._transcript.history(before=turn_id)
             self._reader = self._keep(self._read(user_text, history), "lead-background")
@@ -3245,7 +3307,7 @@ class TurnLoop:
             self._lesson_changed.clear()
             await self._lesson_changed.wait()
 
-    async def _answer(self, turn_id: str, call: TurnChunk) -> str:
+    async def _answer(self, turn_id: str, call: TurnChunk, staged: bool = True) -> str:
         if call.tool_name in VISUAL_TOOL_NAMES:
             return await dispatch_visual_tool(call.tool_name, call.text, self._visuals)
         if call.tool_name != SEARCH_CODE:
@@ -3261,5 +3323,6 @@ class TurnLoop:
         self._registry.record(turn_id, result)
         self._results.setdefault(turn_id, []).append(result)
         logger.info("turn.search turn_id=%s ms=%d", turn_id, _elapsed_ms(start, self._clock()))
-        self._ground(turn_id, result)
+        if staged:
+            self._ground(turn_id, result)
         return result.model_dump_json()
