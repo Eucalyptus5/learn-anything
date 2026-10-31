@@ -1,3 +1,6 @@
+import ast
+from pathlib import Path
+
 from tutor.said import (
     FILLERS,
     FORMATS,
@@ -82,3 +85,70 @@ def test_closing_curly_quotes_end_a_question() -> None:
     assert asks('He said "is it A?\u201d')
     assert asks("is it A?\u2019")
     assert first_question_end("Is it A?\u201d Then B.") == 9
+
+
+def test_no_fixed_line_is_queued() -> None:
+    root = Path(__file__).resolve().parent.parent
+    exempt = {Path("tutor/lead_in.py")}
+
+    def fixed(node: ast.expr) -> bool:
+        if isinstance(node, ast.Constant):
+            return isinstance(node.value, str)
+        if isinstance(node, ast.JoinedStr):
+            return all(isinstance(part, ast.Constant) for part in node.values)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return fixed(node.left) and fixed(node.right)
+        return False
+
+    trees = {
+        path.relative_to(root): ast.parse(path.read_text(), str(path))
+        for path in sorted((root / "tutor").rglob("*.py"))
+    }
+    strs: dict[str, set[str]] = {}
+    for rel, tree in trees.items():
+        module = ".".join(rel.with_suffix("").parts)
+        strs[module] = set()
+        for stmt in tree.body:
+            if isinstance(stmt, ast.Assign) and fixed(stmt.value):
+                strs[module] |= {t.id for t in stmt.targets if isinstance(t, ast.Name)}
+            elif (
+                isinstance(stmt, ast.AnnAssign)
+                and isinstance(stmt.target, ast.Name)
+                and stmt.value
+                and fixed(stmt.value)
+            ):
+                strs[module].add(stmt.target.id)
+
+    found = []
+    for rel, tree in trees.items():
+        if rel in exempt:
+            continue
+        module = ".".join(rel.with_suffix("").parts)
+        bound = set(strs[module])
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module in strs:
+                bound |= {a.asname or a.name for a in node.names if a.name in strs[node.module]}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Attribute) and func.attr in ("put", "put_nowait"):
+                args = list(node.args)
+            elif isinstance(func, ast.Name) and func.id == "Piece":
+                args = node.args[1:2] + [k.value for k in node.keywords if k.arg == "text"]
+            else:
+                continue
+            for arg in args:
+                if isinstance(arg, ast.Constant):
+                    hit = isinstance(arg.value, str) and bool(arg.value.strip())
+                elif isinstance(arg, ast.JoinedStr):
+                    hit = any(
+                        isinstance(part, ast.Constant) and part.value.strip() for part in arg.values
+                    )
+                else:
+                    hit = isinstance(arg, ast.Name) and arg.id in bound
+                if hit:
+                    found.append((str(rel), arg.lineno, ast.unparse(arg)))
+    assert not found, "fixed lines queued as speech:\n" + "\n".join(
+        f"{f}:{n}: {src}" for f, n, src in sorted(found)
+    )
