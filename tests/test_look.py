@@ -5,7 +5,9 @@ import logging
 import os
 import re
 import signal
+import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -45,6 +47,9 @@ LOOK_PAGE = CLIENT_ROOT / "look.html"
 STAGE_PAGE = CLIENT_ROOT / "motion" / "page.mjs"
 LOOK_SOURCE = Path(look_module.__file__)
 OUTER_BOUND_S = 30.0
+# Shorter than the outer bound, so a spawn held on the loop thread fails the test instead of the
+# outer bound abandoning the look task.
+SPAWN_HOLD_S = 5.0
 # macOS adds the first to every process, and a Python child coerces the C locale by setting the
 # second at startup (PEP 538); neither is inherited.
 ADDED_AT_START = {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"}
@@ -193,30 +198,146 @@ async def test_a_child_that_never_answers_is_stopped_at_the_bound(tmp_path: Path
     assert "timed out" in result.errors[0]
 
 
-async def test_cancelling_a_look_stops_its_child_and_reraises(
+class Spawns:
+    def __init__(
+        self, monkeypatch: pytest.MonkeyPatch, hold: threading.Event | None = None
+    ) -> None:
+        self.calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+        self.threads: list[int] = []
+        self.children: list[subprocess.Popen[bytes]] = []
+        self.held: list[bool] = []
+        self.spawned = threading.Event()
+        real = subprocess.Popen
+
+        def spy(*args: object, **kwargs: object) -> subprocess.Popen[bytes]:
+            self.calls.append((args, kwargs))
+            self.threads.append(threading.get_ident())
+            process = real(*args, **kwargs)
+            self.children.append(process)
+            self.spawned.set()
+            if hold is not None:
+                self.held.append(hold.wait(timeout=SPAWN_HOLD_S))
+            return process
+
+        monkeypatch.setattr(subprocess, "Popen", spy)
+
+    async def started(self) -> None:
+        assert await asyncio.to_thread(self.spawned.wait, OUTER_BOUND_S)
+
+
+def open_descriptors() -> int:
+    return len(os.listdir("/dev/fd"))
+
+
+async def test_the_child_is_started_off_the_event_loop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    spawned = asyncio.Event()
-    children: list[asyncio.subprocess.Process] = []
-    real = asyncio.create_subprocess_exec
+    spawns = Spawns(monkeypatch)
+    scene = tiny()
 
-    async def spy(*args: object, **kwargs: object) -> asyncio.subprocess.Process:
-        process = await real(*args, **kwargs)
-        children.append(process)
-        spawned.set()
-        return process
+    await look(
+        scene,
+        samples=SAMPLES,
+        config=config(tmp_path),
+        command=child(tmp_path, canned_look(scene, ends())),
+    )
 
-    monkeypatch.setattr(look_module.asyncio, "create_subprocess_exec", spy)
+    assert len(spawns.threads) == 1
+    assert spawns.threads[0] != threading.get_ident()
+
+
+async def test_the_child_starts_exactly_as_asyncio_started_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spawns = Spawns(monkeypatch)
+    scene = tiny()
+    run = config(tmp_path)
+    command = child(tmp_path, canned_look(scene, ends()))
+
+    await look(scene, samples=SAMPLES, config=run, command=command)
+
+    assert spawns.calls == [
+        (
+            (command,),
+            {
+                "stdin": subprocess.PIPE,
+                "stdout": subprocess.PIPE,
+                "stderr": subprocess.DEVNULL,
+                "env": child_env(run.out),
+                "start_new_session": True,
+                "bufsize": 0,
+            },
+        )
+    ]
+
+
+async def test_a_look_cancelled_while_its_child_is_spawning_leaves_no_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = threading.Event()
+    spawns = Spawns(monkeypatch, hold=release)
     task = asyncio.create_task(
         look(tiny(), samples=SAMPLES, config=config(tmp_path), command=BLOCKED)
     )
     async with asyncio.timeout(OUTER_BOUND_S):
-        await spawned.wait()
+        await spawns.started()
+        task.cancel()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    assert spawns.held == [True]
+    process = spawns.children[0]
+    assert process.returncode in (-signal.SIGTERM, -signal.SIGKILL)
+    with pytest.raises(ProcessLookupError):
+        os.killpg(process.pid, 0)
+
+
+async def test_a_look_leaves_no_descriptor_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = tiny()
+    before = open_descriptors()
+
+    async with asyncio.timeout(OUTER_BOUND_S):
+        await look(
+            scene,
+            samples=SAMPLES,
+            config=config(tmp_path),
+            command=child(tmp_path, canned_look(scene, ends())),
+        )
+    assert open_descriptors() == before
+
+    async with asyncio.timeout(OUTER_BOUND_S):
+        await look(scene, samples=SAMPLES, config=config(tmp_path, timeout_s=0.05), command=BLOCKED)
+    assert open_descriptors() == before
+
+    spawns = Spawns(monkeypatch)
+    task = asyncio.create_task(
+        look(scene, samples=SAMPLES, config=config(tmp_path), command=BLOCKED)
+    )
+    async with asyncio.timeout(OUTER_BOUND_S):
+        await spawns.started()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert open_descriptors() == before
+
+
+async def test_cancelling_a_look_stops_its_child_and_reraises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spawns = Spawns(monkeypatch)
+    task = asyncio.create_task(
+        look(tiny(), samples=SAMPLES, config=config(tmp_path), command=BLOCKED)
+    )
+    async with asyncio.timeout(OUTER_BOUND_S):
+        await spawns.started()
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
 
-    assert children[0].returncode in (-signal.SIGTERM, -signal.SIGKILL)
+    assert spawns.children[0].returncode in (-signal.SIGTERM, -signal.SIGKILL)
 
 
 def refusing(monkeypatch: pytest.MonkeyPatch, refused: signal.Signals) -> None:
@@ -240,23 +361,14 @@ async def test_a_refused_kill_never_replaces_a_cancellation(
     refused: signal.Signals,
 ) -> None:
     refusing(monkeypatch, refused)
-    spawned = asyncio.Event()
-    children: list[asyncio.subprocess.Process] = []
-    real = asyncio.create_subprocess_exec
-
-    async def spy(*args: object, **kwargs: object) -> asyncio.subprocess.Process:
-        process = await real(*args, **kwargs)
-        children.append(process)
-        spawned.set()
-        return process
-
-    monkeypatch.setattr(look_module.asyncio, "create_subprocess_exec", spy)
+    spawns = Spawns(monkeypatch)
+    children = spawns.children
     task = asyncio.create_task(
         look(tiny(), samples=SAMPLES, config=config(tmp_path), command=BLOCKED)
     )
     with caplog.at_level(logging.WARNING, logger="look.child"):
         async with asyncio.timeout(OUTER_BOUND_S):
-            await spawned.wait()
+            await spawns.started()
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task

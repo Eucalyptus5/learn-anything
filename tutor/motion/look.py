@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import signal
+import subprocess
 import sys
 import time
 from collections.abc import Coroutine, Sequence
@@ -184,23 +185,43 @@ def unframe(buffer: bytes) -> tuple[list[dict[str, object]], bytes]:
     return [json.loads(part) for part in whole], rest
 
 
-async def _stop(process: asyncio.subprocess.Process) -> None:
+async def _stop(process: subprocess.Popen[bytes]) -> None:
+    process.stdin.close()
+    process.stdout.close()
     try:
         os.killpg(process.pid, signal.SIGTERM)
     except ProcessLookupError:
+        await asyncio.to_thread(process.wait)
         return
     except PermissionError:
         logger.warning("look.kill_refused pid=%d signal=SIGTERM", process.pid)
-    with contextlib.suppress(TimeoutError):
-        async with asyncio.timeout(STOP_GRACE_S):
-            await process.wait()
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        await asyncio.to_thread(process.wait, STOP_GRACE_S)
     try:
         os.killpg(process.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
     except PermissionError:
         logger.warning("look.kill_refused pid=%d signal=SIGKILL", process.pid)
-    await process.wait()
+    await asyncio.to_thread(process.wait)
+
+
+def _spawn(command: list[str], run: Path) -> subprocess.Popen[bytes]:
+    return subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=child_env(run),
+        start_new_session=True,
+        bufsize=0,
+    )
+
+
+async def _stop_spawned(spawn: asyncio.Future[subprocess.Popen[bytes]]) -> None:
+    await asyncio.wait([spawn])
+    if spawn.exception() is None:
+        await _stop(spawn.result())
 
 
 async def look(
@@ -212,30 +233,43 @@ async def look(
 ) -> LookResult:
     start = time.perf_counter()
     request = LookRequest(scene=scene, samples=samples, config=config).model_dump_json()
-    env = await asyncio.to_thread(child_env, config.out)
-    process = await asyncio.create_subprocess_exec(
-        *command,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-        env=env,
-        start_new_session=True,
-        limit=LOOK_RESULT_MAX_BYTES,
-    )
+    # Forking the tutor on the loop thread stalls the loop until the child execs.
+    spawn = asyncio.ensure_future(asyncio.to_thread(_spawn, list(command), config.out))
+    try:
+        process = await asyncio.shield(spawn)
+    except asyncio.CancelledError:
+        await asyncio.shield(_stop_spawned(spawn))
+        raise
+    loop = asyncio.get_running_loop()
+    read: asyncio.ReadTransport | None = None
+    write: asyncio.WriteTransport | None = None
     try:
         async with asyncio.timeout(config.timeout_s):
-            process.stdin.write(request.encode() + b"\n")
+            reader = asyncio.StreamReader(limit=LOOK_RESULT_MAX_BYTES)
+            read, _ = await loop.connect_read_pipe(
+                lambda: asyncio.StreamReaderProtocol(reader), process.stdout
+            )
+            write, protocol = await loop.connect_write_pipe(
+                asyncio.streams.FlowControlMixin, process.stdin
+            )
+            writer = asyncio.StreamWriter(write, protocol, None, loop)
+            writer.write(request.encode() + b"\n")
             # A child that dies before reading its request still ends in its exit code below.
             with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-                await process.stdin.drain()
-            process.stdin.close()
-            line = await process.stdout.readline()
-            code = await process.wait()
+                await writer.drain()
+            writer.close()
+            line = await reader.readline()
+            code = await asyncio.to_thread(process.wait)
     except TimeoutError:
         return _failed(f"the look check timed out after {config.timeout_s}s", start)
     except (ValueError, asyncio.LimitOverrunError):
         return _failed(f"the look result is over {LOOK_RESULT_MAX_BYTES} bytes", start)
     finally:
+        # Each transport drops its descriptor from the selector now, so _stop may close the files.
+        if write is not None and not write.is_closing():
+            write.abort()
+        if read is not None:
+            read.close()
         await asyncio.shield(_stop(process))
     if not line:
         return _failed(f"the look check ended without a result (exit {code})", start)
