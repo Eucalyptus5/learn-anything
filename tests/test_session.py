@@ -1494,6 +1494,15 @@ async def test_a_free_turn_stops_at_its_first_question(tmp_path: Path) -> None:
     assert cuts == ["reply.cut turn_id=turn-1 chars=7"]
     assert reasoning.streams[1].cancels == 1
 
+    asked = spoken_chunks(["Is it A?"])
+    speaker, search, reasoning, cuts = await free_turn(
+        config(tmp_path), [*asked, SEARCH_CALL], spoken_chunks(["Here. Is it B?"])
+    )
+    assert speaker.utterances == [["Is it A?"]]
+    assert cuts == []
+    assert search.calls == [(MODEL_QUERY, MODEL_GLOBS, tmp_path, SearchBudget())]
+    assert len(reasoning.prompts) == 1
+
 
 async def test_a_payload_in_the_stream_never_reaches_the_speaker(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -12912,7 +12921,9 @@ async def test_a_turn_past_the_written_scenes_holds_not_closes(
     assert s.loop._lesson.next_idea() == "ratio"
     assert s.voice()[-1].system == LIVE_PROMPT
     assert not [prompt for prompt in s.voice() if LESSON_DONE in prompt.system]
-    assert s.speaker.utterances[-1][-1] == teach_text("clip", 5)
+    assert [text for text in s.speaker.utterances[-1] if text != WAITED][-1] == teach_text(
+        "clip", 5
+    )
 
 
 async def test_a_later_prediction_is_recorded_when_the_director_moves_past_it(
@@ -14748,6 +14759,7 @@ async def catching_up(
     clip: Scene = SCENE_ONE,
     scripted: Sequence[Scene] = (),
     heard: Callable[[str], list[InputEvent]] = told,
+    pump_pace: Callable[[float], Awaitable[None]] = unpumped,
     **update: object,
 ) -> Probing:
     p = await committing(
@@ -14764,7 +14776,7 @@ async def catching_up(
             *(voiced(each[1]) for each in answers if isinstance(each, tuple)),
         ],
         fires=True,
-        pump_pace=unpumped,
+        pump_pace=pump_pace,
         **update,
     )
     s = p.s
@@ -14923,6 +14935,7 @@ BASELINE_RETURN = return_aside(VIEW, "baseline")
 
 
 async def test_a_held_catch_up_is_waited_for(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
     gate = asyncio.Event()
     p = await catching_up(
         lead,
@@ -14931,13 +14944,17 @@ async def test_a_held_catch_up_is_waited_for(lead: MakeLead, tmp_path: Path) -> 
         probed=BASELINE_WRONG,
         scores=[COVERED] * 3,
         catch_up_gates={"baseline-catch-up": gate},
+        clock=timeline,
+        pump_pace=timeline.pace,
     )
     s = p.s
     await s.lines.until("turn.spoken turn_id=turn-9")
     opening = list(s.speaker.utterances[-1])
+    line = "lead.wait_line kind=picture"
+    n = len(s.lines.starting(line))
     await pull_past(s.source, p.gates[7])
-    await s.lines.until("lead.wait kind=picture")
-    waiting = (turn_task("turn-10").done(), list(s.speaker.utterances[-1]))
+    spaced = await held_twice(s, timeline, line, n)
+    waiting = turn_task("turn-10").done()
     gate.set()
     await asyncio.wait_for(asyncio.wait([turn_task("turn-10")]), HANG_GUARD_S)
     await p.close()
@@ -14945,9 +14962,12 @@ async def test_a_held_catch_up_is_waited_for(lead: MakeLead, tmp_path: Path) -> 
     baseline = [teach_text("baseline-catch-up", n) for n in (1, 2, 3)]
     assert s.loop._report.held == ["ratio", "baseline"]
     assert opening == catch_up_said(1, 2, 3, lead=True)
-    assert waiting == (False, NUDGE)
+    assert not waiting
+    assert spaced == HELD_TWICE
     assert s.speaker.utterances[-1] == [
         *NUDGE,
+        WAITED,
+        WAITED,
         CATCH_UP_LEAD,
         *(text for chunk in baseline for text in clauses(chunk)),
         *clauses(aside_text(BASELINE_RETURN)),
@@ -16574,6 +16594,56 @@ async def test_a_long_silence_in_a_wait_gets_a_second_wait_line(
     assert [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT) == later
 
 
+HELD_TWICE = (LONG_WAIT_S, True, LONG_WAIT_S)
+
+
+async def held_twice(s: Lead, timeline: Timeline, line: str, n: int) -> tuple[float, bool, float]:
+    await s.lines.until(line, n + 1)
+    start = timeline.now
+    due = await long_wait_due(timeline)
+    timeline.advance(due - 1.0)
+    unwoken = timeline.due() == [due] and len(s.lines.starting(line)) == n + 1
+    timeline.advance(due)
+    await s.lines.until(line, n + 2)
+    again = await long_wait_due(timeline)
+    return due - start, unwoken, again - due
+
+
+async def test_a_script_hold_gets_a_wait_line_and_another_after_a_long_silence(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    ratio = asyncio.Event()
+    p = await teaching_from(
+        lead,
+        tmp_path,
+        told(EXPLAINED),
+        scores=[*SCORES, COVERED_BOTH],
+        fires=True,
+        scenes=[scene_reply(RATIO_SCENE)],
+        script_gates=[opened(), ratio],
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    s = p.s
+    line = "lead.wait_line kind=picture"
+    n = len(s.lines.starting(line))
+    await pull_past(s.source, p.gates[7])
+    spaced = await held_twice(s, timeline, line, n)
+    ratio.set()
+    await asyncio.wait_for(asyncio.wait([turn_task("turn-10")]), HANG_GUARD_S)
+    await p.close()
+
+    assert "script.waiting turn_id=turn-10 scene_id=ratio" in s.lines.lines
+    assert spaced == HELD_TWICE
+    played = s.speaker.utterances[-1]
+    assert played[played.index(teach_text("clip", 5)) + 1 :][:3] == [
+        WAITED,
+        WAITED,
+        teach_text("ratio", 1),
+    ]
+
+
 async def test_a_build_hold_gets_a_wait_line_and_another_after_a_long_silence(
     lead: MakeLead, tmp_path: Path
 ) -> None:
@@ -16589,21 +16659,12 @@ async def test_a_build_hold_gets_a_wait_line_and_another_after_a_long_silence(
     )
     s = p.s
     route_gate.set()
-    await s.lines.until("lead.wait_line kind=build")
-    start = timeline.now
-    due = await long_wait_due(timeline)
-    timeline.advance(due - 1.0)
-    early = s.lines.starting("lead.wait_line kind=build")
-    timeline.advance(due)
-    await s.lines.until("lead.wait_line kind=build", 2)
-    again = await long_wait_due(timeline)
+    spaced = await held_twice(s, timeline, "lead.wait_line kind=build", 0)
     build.set()
     await s.lines.until("turn.spoken turn_id=turn-10")
     await p.close()
 
-    assert due == start + LONG_WAIT_S
-    assert early == ["lead.wait_line kind=build"]
-    assert again == due + LONG_WAIT_S
+    assert spaced == HELD_TWICE
     held = [prompt for prompt in s.reasoning.voiced if prompt.system == WAIT_PROMPT][-2:]
     assert all(AWAITED["build"] in prompt.user_text for prompt in held)
     assert s.speaker.utterances[-1][:3] == [WAITED, WAITED, teach_text("clip", 1)]

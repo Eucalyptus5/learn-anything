@@ -465,6 +465,7 @@ class TurnLoop:
         self._window = SILENCE_WINDOW_MS
         self._pump_timer: asyncio.Task[None] | None = None
         self._waited: set[str] = set()
+        self._wait_said: float | None = None
         self._stopped: str | None = None
         self._start: str | None = None
         self._bracket: list[tuple[str, str]] | None = None
@@ -1141,6 +1142,7 @@ class TurnLoop:
 
     def _dispatch(self, text: str) -> None:
         self._stop_pump()
+        self._wait_said = None
         self._dispatched += 1
         turn_id = f"turn-{self._dispatched}"
         self._transcript.learner(turn_id, text)
@@ -2138,7 +2140,7 @@ class TurnLoop:
             answerable = [call for call in calls if call.tool_call_id and call.tool_name]
             if len(answerable) != len(calls):
                 logger.warning("turn.tool_call_incomplete turn_id=%s", turn_id)
-            if answerable and over:
+            if answerable and first_question_end(content) is not None:
                 for call in answerable:
                     await self._answer(turn_id, call, staged=False)
             elif answerable:
@@ -2282,6 +2284,7 @@ class TurnLoop:
                                 break
                         await queue.put(piece.cue)
                     await queue.put(" " + piece.text if said else piece.text)
+                    self._wait_said = None
                     said = True
                     if piece.question is not None:
                         await queue.put(piece.question)
@@ -2307,7 +2310,7 @@ class TurnLoop:
                     continue
                 if stopped is None and isinstance(ended, Missing) and ended.n > len(plan.scenes):
                     await queue.put(Flush())
-                    later = await self._later_for(ended.n, queue)
+                    later = await self._later_for(turn_id, ended.n, queue)
                     if later is not None and not await self._left_behind(turn_id, ended.n):
                         continue
                     stopped = ended.n
@@ -2315,7 +2318,7 @@ class TurnLoop:
                     scene_id = plan.scenes[ended.n - 1].id
                     await queue.put(Flush())
                     logger.info("script.waiting turn_id=%s scene_id=%s", turn_id, scene_id)
-                    script = await self._script_for(ended.n, queue)
+                    script = await self._script_for(turn_id, ended.n, queue)
                     if script is not None and not await self._left_behind(turn_id, ended.n):
                         continue
                     stopped = ended.n
@@ -2380,13 +2383,17 @@ class TurnLoop:
                 self._fire(due)
             if not self._catch_ups_due:
                 self._fire(self._built_due(route[: self._ended]))
-        if n >= 1 and self._drop_back is not None and await self._place(queue, self._drop_back):
+        if (
+            n >= 1
+            and self._drop_back is not None
+            and await self._place(turn_id, queue, self._drop_back)
+        ):
             return False
         if n >= 1:
             await self._insert_due(queue)
             return False
         if n == 0 and (idea := self._next_held()) is not None:
-            if not await self._held_script(idea, queue):
+            if not await self._held_script(turn_id, idea, queue):
                 return True
             self._catch_ups_due.remove(Due(idea, True, "held"))
             self._record.taught(idea, self._clock(), 0)
@@ -2421,7 +2428,7 @@ class TurnLoop:
         return None
 
     async def _place(
-        self, queue: asyncio.Queue[Item | None], drop: tuple[str, Scene | None]
+        self, turn_id: str, queue: asyncio.Queue[Item | None], drop: tuple[str, Scene | None]
     ) -> bool:
         silence: Silence | None = None
         shown = False
@@ -2438,7 +2445,7 @@ class TurnLoop:
                     shown = True
                     self._holds += 1
                     self._publish()
-                await self._script_waits.wait()
+                await self._held_wait(turn_id, queue, "picture", self._script_waits, shown)
                 drop = self._drop_back
         finally:
             if shown:
@@ -2481,7 +2488,9 @@ class TurnLoop:
         self._publish()
         await queue.put(f" {CATCH_UP_LEAD}")
 
-    async def _held_script(self, idea: str, queue: asyncio.Queue[Item | None]) -> bool:
+    async def _held_script(
+        self, turn_id: str, idea: str, queue: asyncio.Queue[Item | None]
+    ) -> bool:
         scene_id = idea + CATCH_UP_SUFFIX
         silence: Silence | None = None
         shown = False
@@ -2497,7 +2506,7 @@ class TurnLoop:
                     shown = True
                     self._holds += 1
                     self._publish()
-                await self._script_waits.wait()
+                await self._held_wait(turn_id, queue, "picture", self._script_waits, shown)
         finally:
             if shown:
                 self._holds -= 1
@@ -2536,7 +2545,7 @@ class TurnLoop:
         behind = False
         builder = self._builder
         if builder is not None and not builder.done():
-            shown, said_at = False, None
+            shown = False
             try:
                 while scene_id not in self._lesson.built and not builder.done():
                     if silence.fell.is_set() and self._behind(n):
@@ -2546,16 +2555,7 @@ class TurnLoop:
                         shown = True
                         self._holds += 1
                         self._publish()
-                    if not shown or self._core is None:
-                        await self._build_waits.wait()
-                        continue
-                    if said_at is not None:
-                        due = max(said_at, self._played_end or 0.0) + LONG_WAIT_S
-                        if self._clock() < due:
-                            await self._built_or_due(due)
-                            continue
-                    said_at = self._clock()
-                    await self._build_line(turn_id, queue)
+                    await self._held_wait(turn_id, queue, "build", self._build_waits, shown)
             finally:
                 if shown:
                     self._holds -= 1
@@ -2571,23 +2571,40 @@ class TurnLoop:
         )
         return outcome != "built"
 
-    async def _build_line(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
-        logger.info("lead.wait_line kind=build")
+    async def _held_wait(
+        self,
+        turn_id: str,
+        queue: asyncio.Queue[Item | None],
+        awaited: Literal["picture", "build"],
+        waits: asyncio.Event,
+        shown: bool,
+    ) -> None:
+        if not shown or self._core is None:
+            await waits.wait()
+            return
+        # one hold handing straight to the next shares the last wait line
+        if self._wait_said is not None:
+            due = max(self._wait_said, self._played_end or 0.0) + LONG_WAIT_S
+            if self._clock() < due:
+                await self._woken_or_due(waits, due)
+                return
+        self._wait_said = self._clock()
+        logger.info("lead.wait_line kind=%s", awaited)
         history = self._transcript.history(before=turn_id)
-        text = wait_text(self._cfg.subject, "build", self._core.example, history)
+        text = wait_text(self._cfg.subject, awaited, self._core.example, history)
         await self._voice(turn_id, TurnPrompt(system=WAIT_PROMPT, user_text=text), queue)
 
-    async def _built_or_due(self, due: float) -> None:
-        waits = [
-            asyncio.ensure_future(self._build_waits.wait()),
+    async def _woken_or_due(self, waits: asyncio.Event, due: float) -> None:
+        pending = [
+            asyncio.ensure_future(waits.wait()),
             asyncio.ensure_future(self._pump_pace(due - self._clock())),
         ]
         try:
-            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            for wait in waits:
+            for wait in pending:
                 wait.cancel()
-            await asyncio.gather(*waits, return_exceptions=True)
+            await asyncio.gather(*pending, return_exceptions=True)
 
     async def _live(
         self,
@@ -3094,7 +3111,7 @@ class TurnLoop:
         return label or "other", "".join(said)
 
     async def _script_for(
-        self, n: int, queue: asyncio.Queue[Item | None]
+        self, turn_id: str, n: int, queue: asyncio.Queue[Item | None]
     ) -> list[ScriptChunk] | None:
         silence: Silence | None = None
         shown = False
@@ -3118,13 +3135,15 @@ class TurnLoop:
                     shown = True
                     self._holds += 1
                     self._publish()
-                await self._script_waits.wait()
+                await self._held_wait(turn_id, queue, "picture", self._script_waits, shown)
         finally:
             if shown:
                 self._holds -= 1
                 self._publish()
 
-    async def _later_for(self, n: int, queue: asyncio.Queue[Item | None]) -> Scene | None:
+    async def _later_for(
+        self, turn_id: str, n: int, queue: asyncio.Queue[Item | None]
+    ) -> Scene | None:
         idea = self._lesson.next_idea()
         start = self._clock()
         silence: Silence | None = None
@@ -3143,7 +3162,7 @@ class TurnLoop:
                     shown = True
                     self._holds += 1
                     self._publish()
-                await self._script_waits.wait()
+                await self._held_wait(turn_id, queue, "picture", self._script_waits, shown)
         finally:
             if shown:
                 self._holds -= 1
