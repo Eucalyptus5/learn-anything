@@ -16913,9 +16913,13 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
 async def test_the_card_shows_the_question_as_spoken(lead: MakeLead, tmp_path: Path) -> None:
     long_ask = "Do " + "returns " * 36 + "add it up?"
     for name, asked, shown in (
-        ("spoken", RETURNS_ASKED, True),
-        ("long", long_ask, False),
-        ("wide", "Do the caf\u00e9 returns add up?", False),
+        ("spoken", RETURNS_ASKED, RETURNS_ASKED),
+        ("apostrophe", "What\u2019s the return?", "What's the return?"),
+        ("double", "\u201cDo returns add up?\u201d", '"Do returns add up?"'),
+        ("single", "Is \u2018the return\u2019 a sum?", "Is 'the return' a sum?"),
+        ("long", long_ask, None),
+        ("wide", "Do the caf\u00e9 returns add up?", None),
+        ("dash", "Do returns \u2014 all of them \u2014 add up?", None),
     ):
         p = await probing(
             lead,
@@ -16931,7 +16935,7 @@ async def test_the_card_shows_the_question_as_spoken(lead: MakeLead, tmp_path: P
         assert cards(s)[:2] == [("Question 1", asked_text("policy")), CLOSED]
         refused = s.lines.starting("card.refused")
         if shown:
-            assert cards(s)[2:] == [("Question 2", RETURNS_ASKED)]
+            assert cards(s)[2:] == [("Question 2", shown)]
             assert refused == []
         else:
             assert cards(s)[2:] == []

@@ -263,6 +263,7 @@ SURE_QUESTION = MapQuestion(
 )
 SENTENCE_END = re.compile(rf"[.!?][{QUOTES}]*\s+")
 CARD_CHARS = 300
+CARD_QUOTES = str.maketrans("\u2018\u2019\u201c\u201d", "''\"\"")
 
 
 def _last_sentence(text: str) -> str:
@@ -825,6 +826,7 @@ class TurnLoop:
         self._keep(self._visuals.push(card), "question-card")
 
     def _spoken_card(self, turn_id: str, label: str, text: str, hint: bool, lead_ms: int) -> None:
+        text = text.translate(CARD_QUOTES)
         if not text.isascii() or not 1 <= len(text) <= CARD_CHARS:
             logger.info("card.refused turn_id=%s", turn_id)
             return
