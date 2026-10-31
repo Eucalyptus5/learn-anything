@@ -221,6 +221,12 @@ class ReasoningClient:
             **injected,
         )
 
+    def warm(self) -> None:
+        # openai imports its resource modules and probes the platform on first use, which would
+        # otherwise land on the event loop inside the first turn
+        _ = self._client.chat.completions
+        self._client.platform_headers()
+
     def start_turn(
         self,
         prompt: TurnPrompt,

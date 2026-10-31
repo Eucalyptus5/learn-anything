@@ -361,6 +361,16 @@ async def test_client_reuses_one_http_client() -> None:
     assert http.is_closed is True
 
 
+async def test_warm_makes_no_request() -> None:
+    bodies: list[dict[str, object]] = []
+    client = ReasoningClient(_settings(), http_client=_mock_client(TWO_THEN_THREE, bodies))
+
+    client.warm()
+    await client.aclose()
+
+    assert bodies == []
+
+
 async def test_start_turn_arguments_override_settings() -> None:
     bodies: list[dict[str, object]] = []
     cfg = _settings(reasoning_effort="medium", reasoning_max_tokens=123)

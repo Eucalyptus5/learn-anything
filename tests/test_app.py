@@ -4,6 +4,8 @@ import logging
 import os
 import re
 import signal
+import subprocess
+import sys
 import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -85,21 +87,27 @@ class EndOfTurnSource:
 
 
 class FakeReasoningClient:
-    def __init__(self, cfg: Settings) -> None:
+    def __init__(self, cfg: Settings, events: list[tuple[str, int]] | None = None) -> None:
         self.cfg = cfg
         self.closed = False
+        self.events = [] if events is None else events
+
+    def warm(self) -> None:
+        self.events.append(("warm", threading.get_ident()))
 
     async def aclose(self) -> None:
         self.closed = True
 
 
 class ReadyFilter(logging.Filter):
-    def __init__(self, ready: threading.Event) -> None:
+    def __init__(self, ready: threading.Event, events: list[tuple[str, int]]) -> None:
         super().__init__()
         self._ready = ready
+        self._events = events
 
     def filter(self, record: logging.LogRecord) -> bool:
         if record.getMessage().startswith(READY_PREFIX):
+            self._events.append(("ready", threading.get_ident()))
             self._ready.set()
         return True
 
@@ -176,15 +184,16 @@ def serve_until_sigint(
     caplog.set_level(logging.INFO, logger="tutor.app")
     cfg = settings_for(tmp_path, SIGNALING_PORT="0", LOG_LEVEL="DEBUG")
     clients: list[FakeReasoningClient] = []
+    events: list[tuple[str, int]] = []
 
     def recording_client(cfg: Settings) -> FakeReasoningClient:
-        clients.append(FakeReasoningClient(cfg))
+        clients.append(FakeReasoningClient(cfg, events))
         return clients[-1]
 
     monkeypatch.setattr(app, "load_models", fake_models if models is None else lambda: models)
     monkeypatch.setattr(app, "ReasoningClient", recording_client)
     interrupter = Interrupter()
-    ready = ReadyFilter(interrupter.ready)
+    ready = ReadyFilter(interrupter.ready, events)
     logging.getLogger("tutor.app").addFilter(ready)
     interrupter.start()
     try:
@@ -209,6 +218,105 @@ def test_main_boots_from_injected_settings_and_shuts_down_on_sigint(
     (ready_line,) = [m for m in caplog.messages if m.startswith(READY_PREFIX)]
     assert READY_LINE.match(ready_line)
     assert not ready_line.endswith("port=0")
+
+
+def test_the_reasoning_client_is_warmed_off_the_loop_before_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _, clients = serve_until_sigint(tmp_path, monkeypatch, caplog)
+
+    (client,) = clients
+    assert [name for name, _ in client.events] == ["warm", "ready"]
+    (_, warm_thread), (_, loop_thread) = client.events
+    assert warm_thread != loop_thread
+
+
+FIRST_CALL_CHILD = f"""import asyncio
+import json
+import logging
+import os
+import signal
+import sys
+import threading
+
+import httpx2
+
+from tests.test_app import fake_models
+from tutor import app
+from tutor.config import Settings
+from tutor.prompt import TurnPrompt
+from tutor.reasoning import ReasoningClient
+
+FRAME = {{
+    "id": "c",
+    "object": "chat.completion.chunk",
+    "created": 0,
+    "model": "m",
+    "choices": [{{"index": 0, "delta": {{"content": "the pool"}}, "finish_reason": "stop"}}],
+}}
+BODY = "data: " + json.dumps(FRAME) + "\\n\\ndata: [DONE]\\n\\n"
+PROMPT = TurnPrompt(system="tutor", history=[], tool_context=[], user_text="go on")
+ready = threading.Event()
+at_ready = set()
+imported = None
+
+
+class Snapshot(logging.Filter):
+    def filter(self, record):
+        if record.getMessage().startswith({READY_PREFIX!r}):
+            at_ready.update(sys.modules)
+            ready.set()
+        return True
+
+
+def call_then_interrupt():
+    global imported
+    ready.wait()
+    try:
+        asyncio.run(first_call(cfg))
+        imported = sorted(set(sys.modules) - at_ready)
+    finally:
+        os.kill(os.getpid(), signal.SIGINT)
+
+
+def handle(request):
+    return httpx2.Response(200, headers={{"content-type": "text/event-stream"}}, content=BODY)
+
+
+async def first_call(cfg):
+    http = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
+    client = ReasoningClient(cfg, http_client=http)
+    chunks = [chunk async for chunk in client.start_turn(PROMPT)]
+    await client.aclose()
+    assert [chunk.text for chunk in chunks] == ["the pool"]
+
+
+cfg = Settings(
+    _env_file=None,
+    reasoning_api_base={FAKE_BASE!r},
+    reasoning_api_key={FAKE_KEY!r},
+    signaling_port=0,
+)
+app.load_models = fake_models
+logging.getLogger("tutor.app").addFilter(Snapshot())
+threading.Thread(target=call_then_interrupt, daemon=True).start()
+app.main(cfg)
+print(json.dumps(imported))
+"""
+
+
+def test_the_first_model_call_imports_nothing_after_ready() -> None:
+    run = subprocess.run(
+        [sys.executable, "-c", FIRST_CALL_CHILD],
+        cwd=Path(__file__).resolve().parent.parent,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert run.returncode == 0, run.stderr
+    assert json.loads(run.stdout.splitlines()[-1]) == []
 
 
 def test_shutdown_logs_the_peak_rss_once(

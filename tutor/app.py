@@ -171,8 +171,10 @@ async def _serve(cfg: Settings) -> None:
     loop = asyncio.get_running_loop()
     loop.add_signal_handler(signal.SIGINT, stop.set)
     loop.add_signal_handler(signal.SIGTERM, stop.set)
-    models = await asyncio.to_thread(load_models)
     reasoning = ReasoningClient(cfg)
+    models, _ = await asyncio.gather(
+        asyncio.to_thread(load_models), asyncio.to_thread(reasoning.warm)
+    )
     sessions = Sessions(cfg, models, reasoning)
     runner = web.AppRunner(signaling.create_app(on_connection=sessions.start))
     lag = asyncio.create_task(watch_loop_lag(), name="loop-lag")
