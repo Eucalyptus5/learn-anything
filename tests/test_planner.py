@@ -509,8 +509,8 @@ def test_the_route_and_scene_tools_are_the_measured_ones() -> None:
 
     assert ROUTE_TOOLS[0]["function"]["name"] == ROUTE_TOOL == "write_route"
     assert SCENE_TOOLS[0]["function"]["name"] == SCENE_TOOL == "write_scene"
-    assert sha(ROUTE_TOOLS) == "2c8f6151d49b41881f22f39923f5f9bcdc0e1b2c4c660dbf49c6cb4a267993c0"
-    assert sha(SCENE_TOOLS) == "ad2e65f86b729b57ae74c4f6f40307f9aa6ee5947ec80b47e89b2d266e8264e2"
+    assert sha(ROUTE_TOOLS) == "d276028de6fc084b05397a103ee6347ce73d9fa93469d1c8f6259d92f3a3e0f6"
+    assert sha(SCENE_TOOLS) == "87a78409b77a5972de68fa3262ff1c36c356ce8379ebf94bde37c262aaa9aa16"
 
 
 async def test_write_route_returns_a_commit() -> None:

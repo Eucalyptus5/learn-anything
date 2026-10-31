@@ -47,6 +47,7 @@ from tutor.subject_map import (
     map_view,
     prerequisites,
     rest_text,
+    stand_in_faults,
     write_map_core,
     write_map_rest,
 )
@@ -55,19 +56,19 @@ from tutor.visuals import SCENE_ID
 DRAFT_SCHEMAS = {
     Misconception: "3fa76fc9bcc74ff3237d814eb0262ea07ee50e7193af38e9b004cebd3cc3a638",
     CoreIdea: "9ecb82fbff7e8a20eeec079b76fca589a0c8213482ad3f0d470bdaf3fc0be59e",
-    MapCore: "9ca4979407808cdf0404c21df2900ed903841420cd18ae534c33650dbea28140",
-    RestIdea: "64afad8f6475abb2a89cee9179418c06a13d053c6a14ffff4a51b35d4b234318",
-    MapRest: "15473e88b84a255eab2d7f38493722cdf235223b93fc5187e19042dce713bb98",
+    MapCore: "1fdb8b878e123006064b2c819099ff71488eb2db2f11fef3936e64effa4ae672",
+    RestIdea: "ca7b1105f72e63a4ab07e5407f0ad6304657b1da6953fe9c60fba49393eb0ea9",
+    MapRest: "158f84ae05805dd6a244eaf64210e09d1f20c37a9ab1f73a8e0b7deaf6ed895c",
 }
 POSITION = "see tutor/session.py:12"
-REVIEW_PROMPT_SHA = "29ea89577a0cfccba7664dbe378153d5f321e35ec0d2b297feca057650507e79"
-REVIEW_FORMAT_SHA = "d16987011c6238f86bb47a3a9515be445f7d3d78365c388e00859701de3012bb"
+REVIEW_PROMPT_SHA = "fe0fb6a5ba6a83da6c49232f47c172b4f5484c62ee44945c04bb96f60cb23d57"
+REVIEW_FORMAT_SHA = "273b10f794ab5ced32542fb9be4835ae27ee2cf201921d1740c5750c38c2cce8"
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
-CORE_PROMPT_SHA = "1f54b5ddbb238de6d79ad11061b1b72c524716a418795016bb0860eda362620f"
-REST_PROMPT_SHA = "4b0e063cec2a24cae317ecbba353e29051cb5d231cfa64664880cebb67f343ca"
-CORE_TOOL_SHA = "3f62ca1a0670ec3bc190e5737d16c2475527b3e4c38275e670b2ab9dd7b98d07"
-REST_FORMAT_SHA = "d3c022ed324b768de137228f84c59ac718e74a97f63bdb35987ebdf65211445a"
+CORE_PROMPT_SHA = "2ecc2654ff876868ecdf7dd5af6ccde4be18734c434c9b581ab495e4d890806c"
+REST_PROMPT_SHA = "904547eb0ccf815a67b31b80795e0950a6f68dcd00bef371e3e0646284280b75"
+CORE_TOOL_SHA = "85d6550d76c67943319ab3289ecc6740d9a829cf4a79a1276dc9d61a8c2502c0"
+REST_FORMAT_SHA = "87087b81995d6ecbadedd622caf4bd2db5405fb8ab87fe4df7d2326fd4f8657d"
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
 
 view = map_view(small())
@@ -382,6 +383,7 @@ async def test_check_map_sends_the_review() -> None:
     m = small()
     stream = review()
     core = MapCore(
+        example=m.example,
         ideas=[
             CoreIdea.model_validate(i.model_dump(exclude={"recall", "catch_up"})) for i in m.ideas
         ],
@@ -403,10 +405,11 @@ async def test_check_map_sends_the_review() -> None:
 
 async def test_a_wrong_point_fails_the_verdict() -> None:
     assert (await checked(review())).passed()
-    kept = await checked(review("gives_away", "repeats_core", "other"))
+    kept = await checked(review("gives_away", "other"))
     assert kept.passed()
-    assert [fault.category for fault in kept.faults] == ["gives_away", "repeats_core", "other"]
+    assert [fault.category for fault in kept.faults] == ["gives_away", "other"]
     assert not (await checked(review("gives_away", "wrong_point", "other"))).passed()
+    assert not (await checked(review("gives_away", "off_example"))).passed()
 
 
 async def test_a_failed_check_is_a_string() -> None:
@@ -448,7 +451,7 @@ def test_the_map_prompts_are_the_drafts() -> None:
     assert hashlib.sha256(MAP_REST_PROMPT.encode()).hexdigest() == REST_PROMPT_SHA
 
 
-CLARITY = ("one best answer", "never states the method it asks about")
+CLARITY = ("one best answer", "leaves the reasoning out")
 REGISTER = ("written for an adult", "never toys, children's settings or farmyard puzzles")
 
 
@@ -495,13 +498,89 @@ def test_clarity_and_register_fail_the_verdict() -> None:
     assert not verdict("unclear").passed()
     assert not verdict("register").passed()
     assert verdict("gives_away").passed()
-    assert verdict("repeats_core").passed()
+    assert verdict("other").passed()
+    assert not verdict("off_example").passed()
     assert "unclear:" in MAP_CHECK_PROMPT
     assert "register:" in MAP_CHECK_PROMPT
     found = ReviewFault(
         category="unclear", idea="clip", field="core", item="explain", what="Two answers fit."
     )
     assert found.field == "core" and found.item == "explain"
+
+
+GONE = (
+    "a few sentences",
+    "what kind of answer it wants",
+    "never states the method",
+    "a case, a word, a number",
+    "special case",
+    "the numbers and the case",
+    "a described case",
+    "a parameter or a condition",
+    "fresh example",
+)
+
+
+def test_the_map_has_one_running_example() -> None:
+    data = small().model_dump(by_alias=True)
+    del data["example"]
+    with pytest.raises(ValidationError):
+        SubjectMap.model_validate(data)
+    with pytest.raises(ValidationError):
+        SubjectMap.model_validate({**data, "example": "x" * 601})
+    for model in (MapCore, MapView, SubjectMap):
+        assert next(iter(model.model_fields)) == "example"
+    parameters = MAP_CORE_TOOLS[0]["function"]["parameters"]
+    assert "example" in parameters["required"]
+    assert next(iter(parameters["properties"])) == "example"
+    assert core().example == small().example == map_view(small()).example
+    assert join_map(core(), rest()).example == small().example
+
+
+def test_the_map_prompts_drop_stand_ins_and_formats() -> None:
+    for phrase in GONE:
+        assert phrase not in map_prompt_text()
+        assert phrase not in MAP_CHECK_PROMPT
+    for prompt in (MAP_CORE_PROMPT, MAP_REST_PROMPT):
+        assert "can be answered aloud" in prompt
+        assert "running example" in prompt
+
+
+def test_off_example_fails_and_repeats_core_is_gone() -> None:
+    assert not MapVerdict.model_validate({"faults": [review_fault("off_example")]}).passed()
+    assert "off_example" in get_args(ReviewFault.model_fields["category"].annotation)
+    assert "repeats_core" not in json.dumps(MAP_CHECK_FORMAT)
+    assert "repeats_core" not in MAP_CHECK_PROMPT
+    assert "off_example:" in MAP_CHECK_PROMPT
+    assert "what kind of answer it wants" not in MAP_CHECK_PROMPT
+    with pytest.raises(ValidationError):
+        ReviewFault.model_validate(review_fault("repeats_core"))
+
+
+def test_stand_in_faults_name_where_each_hit_sits() -> None:
+    def placed(data: dict) -> None:
+        idea(data, "clip")["explain"]["text"] = "Say in a sentence why the first thing is clipped."
+        data["transfer"][0]["questions"][1]["expects"][0] = "The second piece, in one sentence."
+        data["pairs"][0]["question"]["text"] += " Answer in two words."
+
+    assert stand_in_faults(small()) == []
+    found = [(f.category, f.idea, f.field, f.item) for f in stand_in_faults(edited(placed))]
+    assert found == [
+        ("unclear", "clip", "core", "explain"),
+        ("unclear", "clip", "core", "explain"),
+        ("unclear", "advantage and returns", "pair", "Question"),
+        ("unclear", "policy", "transfer", "Question 2 Expects"),
+        ("unclear", "policy", "transfer", "Question 2 Expects"),
+    ]
+    phrases = [
+        "say in a sentence",
+        "the first thing",
+        "answer in two",
+        "the second piece",
+        "in one sentence",
+    ]
+    for phrase, hit in zip(phrases, stand_in_faults(edited(placed)), strict=True):
+        assert f'"{phrase}"' in hit.what
 
 
 def test_the_core_is_parsed_without_the_rest() -> None:

@@ -53,7 +53,7 @@ class Step(BaseModel):
         max_length=300,
         description=(
             "Required on every step, including a step that asks. One visible change to the "
-            "picture, with the numbers and the case."
+            "picture, with its numbers."
         ),
     )
     ask: str = Field(

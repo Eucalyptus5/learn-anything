@@ -23,6 +23,7 @@ from pydantic import ValidationError
 
 from tutor.config import settings
 from tutor.probe import PROBE_CAP_QUESTIONS, RESULTS, WEAK
+from tutor.said import fillers, says_back, stand_ins
 
 MARKER = "--learn-anything-live-session"
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,7 +37,6 @@ SHOT_S = 5.0
 QUIET_S = 5.0
 STOP_S = 5.0
 CONNECT_S = 60.0
-PHRASE = "that tells me where to start"
 COUNTS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 
 RECORDER = r"""
@@ -305,26 +305,29 @@ def _climb(events: list[Event]) -> list[str]:
     return faults
 
 
-def reply_check(messages: list[dict[str, Any]]) -> list[str]:
+def reply_check(messages: list[dict[str, Any]], counts: Path) -> list[str]:
     turns: dict[str, list[str]] = {}
-    learner: set[str] = set()
+    learner: dict[str, list[str]] = {}
     for message in messages:
         if message.get("type") == "caption":
             turns.setdefault(message["turn_id"], []).append(message["text"])
         elif message.get("type") == "transcript":
             turns.setdefault(message["turn_id"], [])
-            learner.add(message["turn_id"])
+            learner.setdefault(message["turn_id"], []).append(message["text"])
     faults = []
-    said = 0
+    hits: dict[str, dict[str, list[str]]] = {}
     for turn, captions in turns.items():
         text = " ".join(captions)
-        said += text.lower().count(PHRASE)
         if text.count("?") > 1:
             faults.append(f"turn {turn} holds {text.count('?')} questions")
         if turn in learner and not captions:
             faults.append(f"learner turn {turn} got no reply")
-    if said > 1:
-        faults.append(f"the phrase was said {said} times")
+        if captions:
+            heard = " ".join(learner.get(turn, []))
+            back = ["says back"] if says_back(text, heard) else []
+            hits[turn] = {"P3": stand_ins(text), "P5": [*fillers(text), *back]}
+    totals = {key: sum(len(found[key]) for found in hits.values()) for key in ("P3", "P5")}
+    counts.write_text(json.dumps({"n": len(hits), **totals, "turns": hits}, indent=2) + "\n")
     return faults
 
 
@@ -784,7 +787,9 @@ async def main() -> int:
         lines = log.read_text(errors="replace").splitlines()
         (out / "timeline.json").write_text(json.dumps(timeline(lines)._asdict(), indent=2) + "\n")
         (out / "probe_check.json").write_text(json.dumps(probe_check(lines), indent=2) + "\n")
-        replies = row_check(out / "channel.jsonl", reply_check)
+        replies = row_check(
+            out / "channel.jsonl", partial(reply_check, counts=out / "speech_counts.json")
+        )
         (out / "reply_check.json").write_text(json.dumps(replies, indent=2) + "\n")
         layout = row_check(out / "snaps.jsonl", layout_check)
         (out / "layout_check.json").write_text(json.dumps(layout, indent=2) + "\n")

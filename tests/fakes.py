@@ -246,7 +246,9 @@ def core() -> MapCore:
     data = small().model_dump(by_alias=True)
     for idea in data["ideas"]:
         del idea["recall"], idea["catch_up"]
-    return MapCore.model_validate({"ideas": data["ideas"], "terms": data["terms"]})
+    return MapCore.model_validate(
+        {"example": data["example"], "ideas": data["ideas"], "terms": data["terms"]}
+    )
 
 
 def rest() -> MapRest:

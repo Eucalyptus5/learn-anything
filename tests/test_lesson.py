@@ -149,7 +149,7 @@ def test_a_step_carries_an_ask_kind() -> None:
     schema = json.dumps(Step.model_json_schema(), sort_keys=True).encode()
     assert (
         hashlib.sha256(schema).hexdigest()
-        == "8499e536d721fe380a666f10263fa10654010e22c054ea7cc1b514733e553c7d"
+        == "1ad718cc2f93cd707d5dea09537ae38dd243156e01a8831e0224f1b7e73bcfca"
     )
     for wrong in [{"kind": "guess"}, {"expects": ["a", "b", "c", "d"]}, {"expects": [""]}]:
         with pytest.raises(ValidationError):

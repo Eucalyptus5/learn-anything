@@ -5,6 +5,7 @@ import json
 import re
 import types
 import wave
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -571,8 +572,8 @@ def _said(turn: str, text: str, kind: str = "caption") -> dict[str, object]:
     return {"t": 1.0, "dir": "in", "type": kind, "turn_id": turn, "text": text}
 
 
-def test_reply_check() -> None:
-    check = live_session.reply_check
+def test_reply_check(tmp_path: Path) -> None:
+    check = partial(live_session.reply_check, counts=tmp_path / "speech_counts.json")
     ack = {"t": 1.0, "dir": "out", "type": "lesson.ack", "cue_id": 1, "outcome": "fired"}
     t1 = [_said("t1", "What is a prior", "transcript"), _said("t1", "Good. What is a prior?")]
     assert check([*t1, ack]) == []
@@ -581,12 +582,41 @@ def test_reply_check() -> None:
     ]
     assert check([*t1, _said("t3", "no idea", "transcript")]) == ["learner turn t3 got no reply"]
     phrase = "That tells me where to start."
-    twice = [_said("t1", phrase), *t1, _said("t4", f"Right. {phrase}")]
-    assert check(twice) == ["the phrase was said 2 times"]
-    assert check([_said("t1", phrase), *t1]) == []
-    lower = [_said("t1", phrase), *t1, _said("t4", "Close, and that tells me where to start.")]
-    assert check(lower) == ["the phrase was said 2 times"]
+    assert check([_said("t1", phrase), *t1, _said("t4", f"Right. {phrase}")]) == []
     assert check([]) == []
+
+
+def test_reply_check_counts_stand_ins_and_filler(tmp_path: Path) -> None:
+    counts = tmp_path / "speech_counts.json"
+    said = [_said("t1", "That makes sense. What about the group of cases?")]
+
+    assert live_session.reply_check(said, counts) == []
+    assert json.loads(counts.read_text()) == {
+        "n": 1,
+        "P3": 1,
+        "P5": 1,
+        "turns": {"t1": {"P3": ["the group of cases"], "P5": ["that makes sense"]}},
+    }
+    assert not hasattr(live_session, "PHRASE")
+
+    heard = "I think about nine of the ten evenings were dry"
+    back = [
+        *said,
+        _said("t2", heard, "transcript"),
+        _said("t2", "So nine of the ten evenings were dry. Got it. How many were wet?"),
+        _said("t3", "Which day came first?"),
+    ]
+    assert live_session.reply_check(back, counts) == []
+    assert json.loads(counts.read_text()) == {
+        "n": 3,
+        "P3": 1,
+        "P5": 3,
+        "turns": {
+            "t1": {"P3": ["the group of cases"], "P5": ["that makes sense"]},
+            "t2": {"P3": [], "P5": ["got it", "says back"]},
+            "t3": {"P3": [], "P5": []},
+        },
+    }
 
 
 def _snap(elapsed: float, **over: object) -> dict[str, object]:
@@ -710,9 +740,10 @@ def test_still_times() -> None:
 def test_a_missing_run_file_is_a_fault(tmp_path: Path) -> None:
     check = live_session.row_check
     path = tmp_path / "channel.jsonl"
-    assert check(path, live_session.reply_check) == ["the run wrote no channel.jsonl"]
+    replies = partial(live_session.reply_check, counts=tmp_path / "speech_counts.json")
+    assert check(path, replies) == ["the run wrote no channel.jsonl"]
     path.write_text('{"type": "caption", "turn_id": "t1", "text": "Why? How?"}\n\n')
-    assert check(path, live_session.reply_check) == ["turn t1 holds 2 questions"]
+    assert check(path, replies) == ["turn t1 holds 2 questions"]
     path.write_text("")
     assert check(path, live_session.layout_check) == []
 

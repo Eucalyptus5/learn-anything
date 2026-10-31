@@ -1,4 +1,5 @@
 {
+  "example": "A warehouse robot named Rover stands at a junction and goes left with probability 0.7 and right with 0.3. One run earns rewards 1, 0 and 2 with gamma 0.5; turning right there returns 5 where the junction is worth 7 on average; the new policy gives that turn 0.2 where the old gave 0.3; and PPO clips the ratio with epsilon 0.2.",
   "ideas": [
     {
       "id": "policy",

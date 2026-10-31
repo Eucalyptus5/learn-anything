@@ -7,7 +7,7 @@ import pytest
 
 from tests.fakes import edited, small
 from tutor.map_cache import MapStore, map_key
-from tutor.subject_map import MapVerdict, ReviewFault, map_fault
+from tutor.subject_map import MapVerdict, ReviewFault, map_fault, map_prompt_text, stand_in_faults
 
 SUBJECT = "PPO"
 GIVES_AWAY = ReviewFault(
@@ -27,6 +27,7 @@ WRONG_POINT = ReviewFault(
 passed = MapVerdict(faults=[GIVES_AWAY])
 failed = MapVerdict(faults=[WRONG_POINT])
 KEY = map_key(SUBJECT, "p")
+OLD_BAYES_KEY = "00af80da7b3e1b30-5896b0a6dfc3"
 
 
 @pytest.fixture
@@ -125,3 +126,33 @@ async def test_disputes_append_in_order(store: MapStore, tmp_path: Path) -> None
         {"at": first.isoformat(), "idea": "clip", "text": "the clip is wrong"},
         {"at": second.isoformat(), "idea": None, "text": "that whole map is off"},
     ]
+
+
+async def test_a_stand_in_in_map_text_fails_the_verdict(store: MapStore, tmp_path: Path) -> None:
+    def grouped(data: dict) -> None:
+        data["ideas"][1]["recall"][0]["text"] = "What do the returns of the group of cases share?"
+
+    m = edited(grouped)
+    (found,) = stand_in_faults(m)
+    assert found.category == "unclear"
+    assert '"the group of cases"' in found.what
+    assert (found.idea, found.field, found.item) == (m.ideas[1].id, "recall", "Recall 1")
+
+    await store.keep(KEY, SUBJECT, m, MapVerdict(faults=[GIVES_AWAY, *stand_in_faults(m)]))
+
+    verdict = json.loads((tmp_path / KEY / "verdict.json").read_text())
+    assert verdict["passed"] is False
+    assert await store.load(KEY) is None
+
+
+async def test_an_old_map_is_never_loaded(store: MapStore, tmp_path: Path) -> None:
+    await store.keep(KEY, SUBJECT, small(), passed)
+    assert await store.load(KEY) == small()
+
+    old = json.loads(small().model_dump_json(by_alias=True))
+    del old["example"]
+    (tmp_path / KEY / "map.json").write_text(json.dumps(old))
+
+    assert json.loads((tmp_path / KEY / "verdict.json").read_text())["passed"] is True
+    assert await store.load(KEY) is None
+    assert map_key("Bayes' theorem", map_prompt_text()) != OLD_BAYES_KEY

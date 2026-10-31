@@ -123,6 +123,7 @@ from tutor.subject_map import (
     map_prompt_text,
     map_view,
     prerequisites,
+    stand_in_faults,
     write_map_core,
     write_map_rest,
 )
@@ -702,6 +703,9 @@ class TurnLoop:
         if isinstance(verdict, str):
             logger.warning("map.check_failed reason=%s", verdict.partition(":")[0])
             return
+        found = await asyncio.to_thread(stand_in_faults, m)
+        # model_copy skips the faults cap, which a long review plus stand-in hits can pass.
+        verdict = verdict.model_copy(update={"faults": [*verdict.faults, *found]})
         if self._store is not None:
             await self._store.keep(self._map_key, self._cfg.subject, m, verdict)
         logger.info(

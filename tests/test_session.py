@@ -10243,12 +10243,12 @@ async def test_each_page_wait_is_logged(lead: MakeLead) -> None:
 
 async def test_a_fresh_map_is_checked_and_kept(lead: MakeLead, tmp_path: Path) -> None:
     async def run_check(
-        name: str, review: list[TurnChunk] | None, line: str
+        name: str, review: list[TurnChunk] | None, line: str, body: str | None = None
     ) -> tuple[Lead, asyncio.Event, asyncio.Task[None]]:
         stop = asyncio.Event()
         side: dict[str, Sequence[list[TurnChunk] | BaseException]] = {
             MAP_CORE_TOOL: [core_call()],
-            REST_FORMAT: [rest_call()],
+            REST_FORMAT: [rest_call(body)],
         }
         if review is not None:
             side[REVIEW_FORMAT] = [review]
@@ -10278,6 +10278,18 @@ async def test_a_fresh_map_is_checked_and_kept(lead: MakeLead, tmp_path: Path) -
     assert (failing.kept() / "map.json").exists()
     assert failing.loop._map == small()
     assert failing.loop._view == map_view(small())
+
+    grouped = rest().model_dump(by_alias=True)
+    grouped["ideas"][0]["recall"][0]["text"] = "What does the group of cases share?"
+    flagged, stop, running = await run_check(
+        "stand-in", review_call(), "map.checked", json.dumps(grouped)
+    )
+    await flagged.close(stop, running)
+    verdict = json.loads((flagged.kept() / "verdict.json").read_text())
+    assert verdict["passed"] is False
+    assert [fault["category"] for fault in verdict["faults"]] == ["unclear"]
+    assert '"the group of cases"' in verdict["faults"][0]["what"]
+    assert flagged.lines.starting("map.checked")[0].startswith("map.checked passed=False faults=1")
 
     broken, stop, running = await run_check(
         "broken", [TurnChunk(kind="spoken", text="{")], "map.check_failed"
