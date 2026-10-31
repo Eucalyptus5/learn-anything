@@ -456,6 +456,8 @@ class TurnLoop:
         self._first_asked: float | None = None
         self._played_end: float | None = None
         self._lag: float | None = None
+        self._onset_turn: str | None = None
+        self._onset_question = False
         self._window = SILENCE_WINDOW_MS
         self._pump_timer: asyncio.Task[None] | None = None
         self._oriented = False
@@ -597,8 +599,13 @@ class TurnLoop:
             if isinstance(event, SpeechStarted):
                 self._hearing = True
                 self._stop_pump()
+                onset = "none"
                 if self._played_end is not None:
                     self._lag = self._clock() - self._played_end
+                    onset = str(int(self._lag * 1000))
+                asked = "true" if self._onset_question else "false"
+                logger.info("turn.onset ms=%s question=%s", onset, asked)
+                self._onset_question = False
                 self._interrupt()
             elif isinstance(event, PartialTranscript):
                 if self._cfg.speculative_reasoning and event.text:
@@ -1377,6 +1384,10 @@ class TurnLoop:
             # a pump turn leaves the clock on the question, so the answer after it is never fast
             if timed:
                 self._played_end = played.at + (lead_ms + audio_ms) / 1000
+                if turn_id != self._onset_turn:
+                    self._onset_turn, self._onset_question = turn_id, False
+            if chunk.text.rstrip().endswith("?"):
+                self._onset_question = True
             markers = self._due.get(turn_id, {}).pop(chunk.id, [])
             await self._send_cues(
                 turn_id,
@@ -1437,6 +1448,8 @@ class TurnLoop:
                     "tag.discarded turn_id=%s count=%d reason=barrier", turn_id, len(markers) - at
                 )
                 return
+            if isinstance(marker, Question | Aside | ProbeAsk):
+                self._onset_question = True
             if isinstance(marker, Question):
                 key = (marker.scene_id, marker.n)
                 self._lesson.asked.add(key)

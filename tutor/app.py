@@ -1,9 +1,11 @@
 import asyncio
 import logging
+import queue
 import resource
 import signal
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from logging.handlers import QueueHandler, QueueListener
 from pathlib import Path
 
 from aiohttp import web
@@ -116,7 +118,6 @@ class Sessions:
         task = asyncio.create_task(self._session(connection, request), name=name)
         self._tasks.add(task)
         task.add_done_callback(self._done)
-        logger.info("session.started name=%s live=%d", name, len(self._tasks))
         return task
 
     def _done(self, task: asyncio.Task[None]) -> None:
@@ -130,9 +131,21 @@ class Sessions:
 
     async def _session(self, connection: Connection, request: SessionRequest) -> None:
         captions = None
+        file_log = listener = forward = None
         if self._cfg.save_captions:
             stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
-            captions = CaptionLog(self._cfg.state_dir / "captions" / f"{stamp}.jsonl")
+            folder = self._cfg.state_dir / "captions"
+            await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
+            captions = CaptionLog(folder / f"{stamp}.jsonl")
+            file_log = logging.FileHandler(folder / f"{stamp}.log", encoding="utf-8", delay=True)
+            file_log.setFormatter(logging.Formatter(LOG_FORMAT))
+            records: queue.SimpleQueue[logging.LogRecord] = queue.SimpleQueue()
+            listener = QueueListener(records, file_log)
+            forward = QueueHandler(records)
+            listener.start()
+            logging.getLogger().addHandler(forward)
+        name = asyncio.current_task().get_name()
+        logger.info("session.started name=%s live=%d", name, len(self._tasks))
         try:
             vad = await asyncio.to_thread(SileroVad, VAD_MODEL)
             source = InputPath(connection, vad, self._models.recognizer)
@@ -157,6 +170,10 @@ class Sessions:
         finally:
             if captions is not None:
                 await captions.aclose()
+            if listener is not None:
+                logging.getLogger().removeHandler(forward)
+                await asyncio.to_thread(listener.stop)
+                await asyncio.to_thread(file_log.close)
 
     async def aclose(self) -> None:
         tasks = list(self._tasks)

@@ -5515,6 +5515,47 @@ async def test_the_played_end_comes_from_on_spoken(tmp_path: Path) -> None:
     assert loop._played_end == pytest.approx(5.0 + (300 + 900) / 1000)
 
 
+async def test_speech_onset_logs_its_lag(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log, timings=[(0, 1000)] * 4)
+    reasoning = FakeReasoning(
+        log, spoken_chunks(["Which way ", "does it drain?"]), speaker.received
+    )
+    clock = SetClock()
+    clock.now = 9.0
+
+    class Onsets(ScriptedSource):
+        async def events(self) -> AsyncIterator[InputEvent]:
+            yield SpeechStarted()
+            yield EndOfTurn(text=USER_TEXT)
+            await speaker.finished.wait()
+            clock.now = 12.5
+            yield SpeechStarted()
+            yield SpeechStarted()
+
+    loop = TurnLoop(
+        config(tmp_path),
+        Onsets([]),
+        FakeSearch(log, found()),
+        speaker,
+        LoggingTransport(log),
+        reasoning,
+        FakeRegistry(log),
+        clock,
+    )
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+        await loop.aclose()
+
+    assert speaker.utterances == [["Which way does it drain?"]]
+    assert [m for m in session_messages(caplog) if m.startswith("turn.onset ")] == [
+        "turn.onset ms=none question=false",
+        "turn.onset ms=2500 question=true",
+        "turn.onset ms=2500 question=false",
+    ]
+
+
 CUE_WATCH = "lesson-cue-watch"
 GRACE_S = 10.0
 

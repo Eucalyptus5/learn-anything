@@ -496,9 +496,19 @@ async def test_shutdown_cancels_a_live_session_and_closes_its_collaborators(
 
 
 def saved_captions(state: Path) -> list[dict[str, object]]:
-    (path,) = (state / "captions").iterdir()
+    (path,) = (state / "captions").glob("*.jsonl")
     assert re.fullmatch(r"\d{8}-\d{6}\.jsonl", path.name)
     return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def saved_log(state: Path) -> list[str]:
+    (path,) = (state / "captions").glob("*.log")
+    assert (state / "captions" / f"{path.stem}.jsonl").exists()
+    return path.read_text().splitlines()
+
+
+def log_listeners() -> list[threading.Thread]:
+    return [t for t in threading.enumerate() if t.name.endswith("(_monitor)")]
 
 
 async def test_a_session_saves_its_captions_when_asked(
@@ -554,6 +564,71 @@ async def test_a_session_cancelled_by_shutdown_still_closes_its_captions(
     assert [(row["who"], row["turn_id"], row["text"]) for row in rows] == [
         ("learner", "turn-1", USER_TEXT)
     ]
+
+
+async def test_a_session_saves_its_log_beside_its_captions(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, vads: list[RecordingVad]
+) -> None:
+    caplog.set_level(logging.INFO)
+    handlers = list(logging.getLogger().handlers)
+    state = tmp_path / "state"
+    cfg = settings_for(tmp_path, SAVE_CAPTIONS="1", STATE_DIR=str(state))
+    connection = FakeConnection(scripted_frames(len(CANONICAL)))
+    reasoning = FakeReasoning([], spoken_chunks(SPOKEN_DELTAS), asyncio.Event())
+    sessions = Sessions(cfg, fake_models(), reasoning, planned=False)
+
+    await asyncio.wait_for(sessions.start(connection, REQUEST), HANG_GUARD_S)
+
+    lines = saved_log(state)
+    assert any(
+        re.fullmatch(r"\S+ \S+ INFO tutor\.app session\.started name=session-1 live=1", line)
+        for line in lines
+    )
+    assert any(" tutor.session turn.onset ms=" in line for line in lines)
+    assert logging.getLogger().handlers == handlers
+    assert log_listeners() == []
+
+
+async def test_a_cancelled_session_still_closes_its_log(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, vads: list[RecordingVad]
+) -> None:
+    caplog.set_level(logging.INFO)
+    handlers = list(logging.getLogger().handlers)
+    state = tmp_path / "state"
+    cfg = settings_for(tmp_path, SAVE_CAPTIONS="1", STATE_DIR=str(state))
+    connection = FakeConnection(scripted_frames(len(CANONICAL)), hold=asyncio.Event())
+    reasoning = FakeReasoning(
+        [], spoken_chunks(SPOKEN_DELTAS), asyncio.Event(), gate=asyncio.Event()
+    )
+    sessions = Sessions(cfg, fake_models(), reasoning, planned=False)
+
+    task = sessions.start(connection, REQUEST)
+    await asyncio.wait_for(reasoning.started.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(reasoning.streams[0].held.wait(), HANG_GUARD_S)
+    assert len(logging.getLogger().handlers) == len(handlers) + 1
+    await asyncio.wait_for(sessions.aclose(), HANG_GUARD_S)
+
+    assert task.cancelled()
+    assert logging.getLogger().handlers == handlers
+    assert log_listeners() == []
+    assert any(" tutor.app session.audio dropped_frames=0" in line for line in saved_log(state))
+
+
+async def test_no_log_file_without_save_captions(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, vads: list[RecordingVad]
+) -> None:
+    caplog.set_level(logging.INFO)
+    handlers = list(logging.getLogger().handlers)
+    state = tmp_path / "state"
+    cfg = settings_for(tmp_path, STATE_DIR=str(state))
+    connection = FakeConnection(scripted_frames(len(CANONICAL)))
+    reasoning = FakeReasoning([], spoken_chunks(SPOKEN_DELTAS), asyncio.Event())
+    sessions = Sessions(cfg, fake_models(), reasoning, planned=False)
+
+    await asyncio.wait_for(sessions.start(connection, REQUEST), HANG_GUARD_S)
+
+    assert not (state / "captions").exists()
+    assert logging.getLogger().handlers == handlers
 
 
 async def test_a_failing_session_is_logged_by_type_only(
