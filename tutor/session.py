@@ -465,7 +465,9 @@ class TurnLoop:
         self._onset_question = False
         self._window = SILENCE_WINDOW_MS
         self._pump_timer: asyncio.Task[None] | None = None
-        self._held_hint: tuple[str, asyncio.Queue[Item | None], asyncio.Task[str]] | None = None
+        self._held_hint: (
+            tuple[str, asyncio.Queue[Item | None], asyncio.Task[str], asyncio.Future[str]] | None
+        ) = None
         self._hinted: set[str] = set()
         self._hint_given: tuple[str, str] | None = None
         self._answer_hint: tuple[str, str] | None = None
@@ -1826,9 +1828,10 @@ class TurnLoop:
         try:
             feed: asyncio.Queue[Item | None] | Fill
             if user_text == PUMP_TEXT:
-                key, feed, hint = self._held_hint
+                key, feed, hint, released = self._held_hint
                 self._held_hint = None
                 logger.info("turn.pump key=%s", key)
+                released.set_result(turn_id)
             elif lead:
                 feed = partial(self._lead, turn_id, user_text)
             elif split:
@@ -1922,10 +1925,12 @@ class TurnLoop:
 
     async def _silence_pump(self, waiting: Waiting) -> None:
         await self._pump_pace(self._played_end - self._clock())
-        turn_id = f"turn-{self._dispatched + 1}"
+        # its own id, so a hint dropped for the learner's turn never logs under that turn
+        call_id = f"hint-{self._dispatched + 1}"
         held: asyncio.Queue[Item | None] = asyncio.Queue(SPOKEN_DEPTH)
+        released: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         # the call starts at the question's end and is held, since its first word comes too late
-        hint = asyncio.create_task(self._hint(turn_id, waiting, held), name=f"{turn_id}-hint")
+        hint = asyncio.create_task(self._hint(call_id, waiting, held, released), name=call_id)
         try:
             await self._pump_pace(self._played_end + HINT_AFTER_S - self._clock())
         except BaseException:
@@ -1936,23 +1941,31 @@ class TurnLoop:
             self._discard(hint)
             return
         self._hinted.add(waiting.key)
-        self._held_hint = (waiting.key, held, hint)
-        self._drains[turn_id] = hint
+        self._held_hint = (waiting.key, held, hint, released)
+        self._drains[f"turn-{self._dispatched + 1}"] = hint
         self._dispatch(PUMP_TEXT)
 
-    async def _hint(self, turn_id: str, waiting: Waiting, queue: asyncio.Queue[Item | None]) -> str:
+    async def _hint(
+        self,
+        call_id: str,
+        waiting: Waiting,
+        queue: asyncio.Queue[Item | None],
+        released: asyncio.Future[str],
+    ) -> str:
         question = waiting.question
         kind: AskKind = "background_again" if question is None else "hint"
         try:
-            history = self._transcript.history(before=turn_id)
+            history = self._transcript.history(before=call_id)
             text = ask_text(
                 self._cfg.subject, self._core.example, kind, question, history, waiting.rung
             )
-            said = await self._voice(turn_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
+            said = await self._voice(call_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
             again: AskKind = "background_again" if question is None else "again"
             said = await self._end_on_question(
-                turn_id, queue, said, "hint", waiting.key, question, again
+                call_id, queue, said, "hint", waiting.key, question, again, asked=False
             )
+            turn_id = await released
+            logger.info("question.asked turn_id=%s kind=hint key=%s", turn_id, waiting.key)
         except BaseException:
             if queue.full():
                 queue.get_nowait()
@@ -3115,6 +3128,8 @@ class TurnLoop:
         key: str | None,
         question: MapQuestion | None,
         again: AskKind = "again",
+        *,
+        asked: bool = True,
     ) -> str:
         told, n = said, 0
         while not asks(said):
@@ -3124,7 +3139,8 @@ class TurnLoop:
             text = ask_text(self._cfg.subject, self._core.example, again, question, history)
             said = await self._voice(turn_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
             told = f"{told} {said}" if told else said
-        logger.info("question.asked turn_id=%s kind=%s key=%s", turn_id, kind, key or "none")
+        if asked:
+            logger.info("question.asked turn_id=%s kind=%s key=%s", turn_id, kind, key or "none")
         return told
 
     async def _cut(

@@ -13781,6 +13781,57 @@ async def test_the_hint_comes_at_twenty_seconds(lead: MakeLead, tmp_path: Path) 
 
     assert len(asked_kind(s, "hint")) == 1
     assert spoke == (True, 2, 2)
+    assert [line for line in s.lines.starting("question.asked") if "kind=hint" in line] == []
+    own = ("reply.followed", "reply.cut", "tag.dropped", "reply.retried")
+    assert [line for line in s.lines.starting(own) if "turn_id=turn-3" in line.split()] == []
+
+
+async def test_a_released_hint_logs_its_question_under_its_turn(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    p = await checking(
+        lead, tmp_path, ("two", "answered_wrong"), clock=timeline, pump_pace=timeline.pace
+    )
+    s = p.s
+    await answer(p, 0)
+    idea, n = s.loop._lesson.asking()
+    await fire_pump(s.loop, timeline, "turn-12")
+    await p.close()
+
+    asked = f"question.asked turn_id=turn-12 kind=hint key={idea}:{n}"
+    assert s.lines.lines.count(asked) == 1
+    assert s.lines.lines.index(asked) > s.lines.lines.index(f"turn.pump key={idea}:{n}")
+
+
+async def test_a_hint_followed_to_its_question_logs_under_its_call(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path,
+        clock=timeline,
+        pump_pace=timeline.pace,
+        voiced={
+            ASK_PROMPT: [
+                spoken_chunks([asked_text("policy")]),
+                spoken_chunks([HINT_CLUE]),
+                spoken_chunks(["What does it carry?"]),
+            ]
+        },
+    )
+    await p.turn(0)
+    await fire_pump(p.s.loop, timeline, "turn-3")
+    await p.close()
+
+    assert p.s.lines.starting("reply.followed turn_id=hint-3") == [
+        "reply.followed turn_id=hint-3 n=1"
+    ]
+    assert p.s.lines.starting("reply.followed turn_id=turn-3") == []
+    assert p.s.lines.starting("question.asked turn_id=turn-3") == [
+        "question.asked turn_id=turn-3 kind=hint key=policy:explain"
+    ]
 
 
 async def test_a_hinted_probe_answer_is_scored_with_the_hint(
