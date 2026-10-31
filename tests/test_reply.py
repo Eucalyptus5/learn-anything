@@ -109,7 +109,7 @@ def test_unlabelled_text_loses_its_label_words_but_keeps_the_word_other() -> Non
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "d44e64da471ed02d075ecd9a2f587d6a2f14cc174d2028db419d9b4223202f2f"
+    assert digest == "2dba7a684dbf0db94c53dc8d55fcf9de820dc2455e98602e9e6974a53091a0bc"
 
 
 DIRECTIONS = (
@@ -133,7 +133,11 @@ def test_live_text_for_a_check() -> None:
 
     text = live_text(SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one")
 
-    clue = "give one clue toward the part that is missing, then ask again."
+    clue = (
+        "point at one part of the running example that leads toward the part that is missing, "
+        "without stating that part, then put the pending question again whole, with the same "
+        "best answer."
+    )
     assert text == "\n".join(
         [
             "Subject: The clipped objective in PPO",
@@ -152,6 +156,37 @@ def test_live_text_for_a_check() -> None:
             *RECENT_LINES,
         ]
     )
+
+
+def test_a_partly_right_check_carries_the_pointing_hint() -> None:
+    pending = Pending(
+        "check",
+        "Why clip?",
+        ["a", "b"],
+        [],
+        None,
+        {"answered_partly": "hint", "answered_wrong": "hint", "not_yet": "hint"},
+    )
+
+    lines = live_text(SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one").splitlines()
+
+    assert f"If the answer is partly right: {RUNG_TEXT['hint']}" in lines
+
+
+def test_the_hint_rung_points_without_stating_the_missing_part() -> None:
+    hint = RUNG_TEXT["hint"]
+
+    assert "running example" in hint and "without" in hint and "same best answer" in hint
+    assert hint.isascii()
+
+
+def test_the_misconception_path_never_repeats_the_learner() -> None:
+    flat = " ".join(LIVE_PROMPT.split())
+    start = flat.index("When the answer states one of the listed misconceptions")
+    sentence = flat[start : flat.index(".", start)]
+
+    assert "name the belief, say" not in flat
+    assert "own words" in sentence
 
 
 def test_a_worked_reveal() -> None:

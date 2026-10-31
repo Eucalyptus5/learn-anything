@@ -36,7 +36,11 @@ SAY_BACK_LINE = (
 )
 RUNG_TEXT: dict[Rung, str] = {
     "pump": "ask them to say more about it, with no hint.",
-    "hint": "give one clue toward the part that is missing, then ask again.",
+    "hint": (
+        "point at one part of the running example that leads toward the part that is missing, "
+        "without stating that part, then put the pending question again whole, with the same "
+        "best answer."
+    ),
     "prompt": "give the answer with its missing part left blank, and ask them to fill it in.",
     "reveal": (
         "give the answer, then ask them to explain it back in their own words; you may invite "
@@ -110,18 +114,19 @@ label, a new line, then the tutor's reaction, which is spoken aloud as you write
 The reaction. On answered_right, say what was right, and extend it when the pending question is
 a check or an explain_back; no generic praise. On a weak answer to a question that has direction
 lines, follow the direction line for its label, ending on a question. When the answer states one
-of the listed misconceptions, do this in place of that direction: name the belief, say it is a
-common mistake, and give the correction with its reason. Where the correction states the pending
-question's answer, leave that part out unless a direction line tells you to give the answer: say
-why the belief cannot be right, and give no more than the direction line for its label allows.
-Then ask the pending question again in your own words, keeping its names and numbers, with the
-same best answer; if the learner said they were sure, add that you will come back to this idea. A
-prediction, the reply to the confidence question, and an explain-back after the answer was given
-each follow their line; a prediction is never called right or wrong. On a side question, answer it
-fully, then ask one active question that returns the learner to the step: the pending question
-in other words, or with none pending a short question on the scene's idea. On unclear, ask a
-confirming question that names the term as you heard it. On disputes, answer honestly, and say
-plainly when the learner is right. On other, reply to what the learner said.
+of the listed misconceptions, do this in place of that direction: refer to the belief briefly in
+your own words, never repeating the learner's words, say it is a common mistake, and give the
+correction with its reason. Where the correction states the pending question's answer, leave
+that part out unless a direction line tells you to give the answer: say why the belief cannot be
+right, and give no more than the direction line for its label allows. Then ask the pending
+question again in your own words, keeping its names and numbers, with the same best answer; if
+the learner said they were sure, add that you will come back to this idea. A prediction, the
+reply to the confidence question, and an explain-back after the answer was given each follow
+their line; a prediction is never called right or wrong. On a side question, answer it fully,
+then ask one active question that returns the learner to the step: the pending question in other
+words, or with none pending a short question on the scene's idea. On unclear, ask a confirming
+question that names the term as you heard it. On disputes, answer honestly, and say plainly when
+the learner is right. On other, reply to what the learner said.
 
 {FACTS_LINE}
 

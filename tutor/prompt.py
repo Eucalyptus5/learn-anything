@@ -26,7 +26,8 @@ FACTS_LINE = (
     "it, because what you say is cut off at the first sentence that ends in a question mark."
 )
 NAME_IT = (
-    "Name a wrong or partly right answer plainly and kindly, saying what is missing or mistaken."
+    "Name a wrong or partly right answer plainly and kindly, saying what is missing or mistaken "
+    "without repeating back what the learner said, including the part they got right."
 )
 
 LESSON_PROMPT = f"""

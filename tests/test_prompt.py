@@ -430,6 +430,12 @@ def test_only_the_lesson_voice_names_wrong_answers() -> None:
         assert NAME_IT not in prompt
 
 
+def test_naming_an_answer_never_repeats_it() -> None:
+    assert "without repeating" in NAME_IT
+    assert NAME_IT.isascii()
+    assert NAME_IT in LIVE_PROMPT and NAME_IT in LESSON_PROMPT
+
+
 def test_the_no_plan_voice_hints_before_telling() -> None:
     flat = " ".join(LESSON_PROMPT.split())
     assert "give one hint first" in flat and "explain it back" in flat
