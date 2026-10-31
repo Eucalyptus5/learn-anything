@@ -1,7 +1,8 @@
-from typing import Literal
+from typing import Literal, get_args
 
+from tutor.ladder import Rung
 from tutor.lesson import LEADS
-from tutor.probe import Ask
+from tutor.probe import RESULTS, Ask, Result
 from tutor.prompt import LENGTH, TONE, Message
 from tutor.reply import PREDICT_LINE, RECENT, SURE_PENDING_LINE
 from tutor.subject_map import MapCore, MapQuestion
@@ -47,12 +48,11 @@ The labels:
 disputes: the learner says the tutor or the lesson is wrong; react by answering honestly, and say plainly when they are right.
 other: anything else.
 
-After the label, write a new line, then the reply: answer what the learner said and show you
-noticed it, and ask nothing; any question comes from the tutor after you. While probe_over is
-false, never explain how any part of the subject works, even when asked: no mechanism, step,
-formula or part; say the lesson will get to it. Never say what comes next in the lesson. Write
-plain spoken English in ASCII only: no symbols, no markdown, no angle brackets, no tags, and no
-label name inside the reply.
+After the label, write a new line, then the reply: answer what the learner said and build on
+it without saying it back, and ask nothing. While probe_over is false, never explain how any
+part of the subject works, even when asked: no mechanism, step, formula or part; say the lesson
+will get to it. Never say what comes next in the lesson. Write plain spoken English in ASCII
+only: no symbols, no markdown, no angle brackets, no tags, and no label name inside the reply.
 
 {TONE} {LENGTH}
 """.strip()
@@ -85,29 +85,162 @@ answered_partly: the answer is partly right or incomplete.
 answered_wrong: the answer is wrong.
 not_yet: a question is pending and the learner says they do not know yet or have not met it.
 tell_me: the learner asks to be told the answer.
+lost: the learner says they do not follow the question or what is wanted, or asks for an example or plainer words; an attempt that also says they do not follow is lost.
 unclear: the learner's answer has a technical word that looks misheard; react by asking whether they said the word you think they meant.
 side_question: the learner asks a question of their own instead of answering.
 disputes: the learner says the tutor or the lesson is wrong; react by answering honestly, and say plainly when they are right.
 go_on: the learner acknowledges or comments without answering.
 other: anything else.
 
-After the label, write a new line, then the reply. The tutor asks the next question after you,
-so you ask none of your own except where this says so.
+After the label, write a new line, then the reply. The input gives the running example, and
+names for each answer label the question due next, or says to ask nothing.
 
 On answered_right, answered_partly, answered_wrong, not_yet and tell_me: give real content
-about the idea the pending question is on, built on what the learner said. Never say correct or
-incorrect, and never give away the pending question's answer. Ask nothing, unless the label is
-answered_partly and the input gives a line for a follow-up; then follow that line.
+about the idea the pending question is on, set in the running example and built on what the
+learner said without saying it back. Never say correct or incorrect, and never give away the
+pending question's answer. Then end on the question the input names for your label, in your own
+words and set in the running example, with the same best answer; where it says ask nothing, ask
+nothing. When the input gives a line for a follow-up, follow that line on answered_partly.
+
+On lost: teach the idea the pending question is on with the running example, then put the
+pending question again in plainer words, set in the example. When the input says a lost reply
+ends the check, teach and ask nothing.
 
 On unclear, the confirming question is the whole reply. On side_question, disputes, go_on and
-other, answer what the learner said and ask nothing, unless the pending question is a
-follow-up; then end by putting it again in your own words.
+other, answer what the learner said, then end by putting the pending question again in other
+words.
+
+You may invite the learner to take a moment to think before they answer, in your own words.
 
 Write plain spoken English in ASCII only: no symbols beyond ordinary sentence punctuation, no markdown, no angle brackets, no tags, and no label name inside the reply.
 End every question you ask with a question mark.
 
 {TONE} {LENGTH}
 """.strip()
+
+SPOKEN = (
+    "Write plain spoken English in ASCII only: no symbols beyond ordinary sentence punctuation, "
+    "no markdown, no angle brackets, no tags and no labels."
+)
+QUESTION_MARK = "End every question you ask with a question mark."
+
+GREETING_PROMPT = f"""
+You are the voice of a spoken lesson, opening it with one learner. You write the greeting, which
+is spoken aloud as you write it.
+
+Greet the learner and name the subject in natural spoken words, the way a person would say it,
+not as a title. Say that you will start with a few quick questions, so the lesson does not spend
+their time on what they already know, and that not yet is a fine and useful answer. End on one
+question with two parts: what brings them to the subject, and whether they have built or used
+anything like it. Never explain the subject, and do not set out the running example yet; the
+lesson comes to it.
+
+{SPOKEN}
+{QUESTION_MARK}
+
+{TONE}
+""".strip()
+
+HOLD_PROMPT = f"""
+You are the voice of a spoken lesson, talking aloud with one learner while the lesson is being
+prepared. You write what the tutor says now, which is spoken aloud as you write it.
+
+In one or two sentences, in your own words, let the learner know the lesson is being prepared and
+will start shortly. Never explain the subject, never say how the lesson is made, and ask nothing.
+
+{SPOKEN}
+
+{TONE}
+""".strip()
+
+WAIT_PROMPT = f"""
+You are the voice of a spoken lesson, talking aloud with one learner who is waiting. You write
+what the tutor says now, which is spoken aloud as you write it.
+
+The input names what is awaited: start, while the tutor works out where the lesson starts;
+picture, while the first picture is being drawn; or build, while a picture takes longer than
+usual. Say briefly, in your own words, what the learner is waiting for, and you may keep them
+with the running example. Never say how the lesson or the picture is made, never explain how the
+subject works, never give away an answer, and ask nothing.
+
+{SPOKEN}
+
+{TONE}
+""".strip()
+
+INTRO_PROMPT = f"""
+You are the voice of a spoken lesson, talking aloud with one learner who has just said what
+brings them to the subject. You write the introduction, which is spoken aloud as you write it.
+
+Do not open on what the learner said: no thanks, no saying it back. Speak two or three sentences
+that set up the running example, so the learner can picture its situation and its numbers. Never
+explain how the subject works: no mechanism, step, formula or part; the questions and the lesson
+come to that. Then put the first question in your own words, set in the running example, with the
+same best answer as the input gives it; never give its answer away. End on that question and ask
+no other. You may invite the learner to take a moment to think, in your own words.
+
+{SPOKEN}
+{QUESTION_MARK}
+
+{TONE}
+""".strip()
+
+ASK_PROMPT = f"""
+You are the voice of a spoken lesson, talking aloud with one learner. A question is due and no
+reply has put it yet. You write the turn that puts it, which is spoken aloud as you write it.
+
+The input gives the kind of turn with its line, the pending question and what a full answer
+covers, the running example and the recent conversation. Follow the kind's line, which wins
+where it differs from what follows. Put the pending question in your own words, set in the
+running example, with the same best answer; never give its answer away and never list what a
+full answer covers. End on that one question and ask no other. You may invite the learner to take
+a moment to think, in your own words.
+
+{SPOKEN}
+{QUESTION_MARK}
+
+{TONE} {LENGTH}
+""".strip()
+
+AskKind = Literal["probe", "predict", "aside", "again", "hint", "background_again"]
+ASK_KINDS: dict[AskKind, str] = {
+    "probe": (
+        "Kind: probe. This is one of a few quick questions before the lesson, to find out what "
+        "the learner already knows. Explain nothing about the idea."
+    ),
+    "predict": (
+        "Kind: predict. Ask the learner to predict the answer before the lesson shows it; any "
+        "try is welcome."
+    ),
+    "aside": (
+        "Kind: aside. The lesson steps off its main line for a moment; bring in the pending "
+        "question as a short aside."
+    ),
+    "again": (
+        "Kind: again. The last turn did not end on the pending question. Put only the pending "
+        "question, with nothing before it."
+    ),
+    "hint": (
+        "Kind: hint. The learner has been quiet since the pending question. Point at one part "
+        "of the running example that leads toward the answer, without giving it, then put the "
+        "pending question again."
+    ),
+    "background_again": (
+        "Kind: background_again. The learner has been quiet since being asked what brings them "
+        "to the subject and whether they have built or used anything like it. Invite that answer "
+        "again in other words; there is no pending map question and no running example yet."
+    ),
+}
+AWAITED: dict[Literal["start", "picture", "build"], str] = {
+    "start": "Awaited: start. The tutor is working out where the lesson starts.",
+    "picture": "Awaited: picture. The first picture is being drawn.",
+    "build": "Awaited: build. A picture is taking longer than usual.",
+}
+LOST_ENDS_LINE = "This check ends on a lost reply: on lost, teach and ask nothing."
+
+
+def _example(example: str) -> str:
+    return f"The running example: {example}"
 
 
 def _recent(history: list[Message]) -> list[str]:
@@ -120,6 +253,58 @@ def _recent(history: list[Message]) -> list[str]:
 
 def greeting(subject: str) -> str:
     return GREETING.format(subject=subject)
+
+
+def greeting_text(subject: str, example: str) -> str:
+    return "\n".join([f"Subject: {subject}", _example(example)])
+
+
+def hold_text(subject: str) -> str:
+    return f"Subject: {subject}"
+
+
+def wait_text(
+    subject: str,
+    awaited: Literal["start", "picture", "build"],
+    example: str,
+    history: list[Message],
+) -> str:
+    lines = [f"Subject: {subject}", _example(example), AWAITED[awaited]]
+    return "\n".join([*lines, "", *_recent(history)])
+
+
+def intro_text(subject: str, example: str, answer: str, question: MapQuestion) -> str:
+    lines = [
+        f"Subject: {subject}",
+        _example(example),
+        f"Asked what brings them to {subject}, the learner said: {answer}",
+        f"The first question: {question.text}",
+        "What a full answer covers, to keep the same best answer:",
+        *(f"- {expect}" for expect in question.expects),
+    ]
+    return "\n".join(lines)
+
+
+def ask_text(
+    subject: str,
+    example: str,
+    kind: AskKind,
+    question: MapQuestion | None,
+    history: list[Message],
+    rung: Rung | None = None,
+) -> str:
+    lines = [f"Subject: {subject}", ASK_KINDS[kind]]
+    if kind != "background_again":
+        lines.append(_example(example))
+    if question is not None:
+        lines += [
+            f"Pending question: {question.text}",
+            "What a full answer covers, to keep the same best answer:",
+            *(f"- {expect}" for expect in question.expects),
+        ]
+    if rung is not None:
+        lines.append(f"Help so far on this question: {rung}")
+    return "\n".join([*lines, "", *_recent(history)])
 
 
 def lead_text(subject: str, probe_over: bool, history: list[Message], learner: str) -> str:
@@ -141,14 +326,18 @@ def probe_text(
     view: MapCore,
     ask: Ask,
     question: MapQuestion,
+    due: dict[Result, MapQuestion | None],
     follow_up: bool,
-    first: bool,
+    ends_check: bool,
+    first_answer: str,
     history: list[Message],
     learner: str,
 ) -> str:
     idea = view.idea(ask.idea)
     lines = [
         f"Subject: {subject}",
+        _example(view.example),
+        f"Asked what brings them to {subject}, the learner said: {first_answer}",
         f"The pending question is on {idea.title} ({idea.id}): {question.text}",
         *(["The pending question is a follow-up."] if ask.kind == "follow_up" else []),
         "What a full answer covers:",
@@ -157,9 +346,17 @@ def probe_text(
         *(f"- {m.belief} In fact: {m.correction}" for m in idea.misconceptions),
         *([] if idea.misconceptions else ["- nothing listed"]),
         f"Terms of the subject: {', '.join(view.terms)}",
-        *([FOLLOW_UP_LINE] if follow_up else []),
-        *([FIRST_LINE] if first else []),
+        "The question due next, by label:",
     ]
+    for result in get_args(Result):
+        if result == "partial" and follow_up:
+            continue
+        labels = ", ".join(label for label, found in RESULTS.items() if found == result)
+        next_question = due[result]
+        lines.append(
+            f"- {labels}: {'ask nothing' if next_question is None else next_question.text}"
+        )
+    lines += [*([FOLLOW_UP_LINE] if follow_up else []), *([LOST_ENDS_LINE] if ends_check else [])]
     lines += ["", *_recent(history), "", f"The learner now says: {learner}"]
     return "\n".join(lines)
 

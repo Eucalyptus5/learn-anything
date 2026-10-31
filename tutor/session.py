@@ -50,6 +50,7 @@ from tutor.motion.builder import EMPTY_REPLY as EMPTY_REPLY_SCENE
 from tutor.motion.builder import NO_TOOL_CALL as NO_TOOL_CALL_SCENE
 from tutor.motion.builder import BuilderSettings, build_scene
 from tutor.opening import (
+    FIRST_LINE,
     HOLD,
     LEAD_PROMPT,
     ORIENT_PROMPT,
@@ -722,15 +723,14 @@ class TurnLoop:
             greeting(self._cfg.subject),
             answer,
             self._cfg.starting_from,
+            [(idea, self._core.idea(idea).title) for idea in self._probe.chain],
             model=self._cfg.planner_model,
             effort=self._cfg.planner_effort,
             max_tokens=self._cfg.scorer_max_tokens,
             timeout_s=self._cfg.scorer_timeout_s,
         )
-        if isinstance(found, str):
-            logger.warning("lead.background_failed reason=%s", found.partition(":")[0])
-            return
-        self._reading = found
+        if found is not None:
+            self._reading = found
 
     async def _until_valid[T](
         self, event: str, attempt: Callable[[str | None], Awaitable[T | ToolFailure]]
@@ -2668,18 +2668,24 @@ class TurnLoop:
         follow_up = partly is not None and partly.kind == "follow_up"
         first = self._probe.answers == 0 and not self._phrase_said
         history = self._transcript.history(before=turn_id)
+        due = {
+            result: None if move is None else self._probe.question(move)
+            for result, move in moves.items()
+        }
+        text = probe_text(
+            self._cfg.subject,
+            self._core,
+            ask,
+            question,
+            due,
+            follow_up,
+            False,
+            self._background_answer,
+            history,
+            user_text,
+        )
         prompt = TurnPrompt(
-            system=PROBE_PROMPT,
-            user_text=probe_text(
-                self._cfg.subject,
-                self._core,
-                ask,
-                question,
-                follow_up,
-                first,
-                history,
-                user_text,
-            ),
+            system=PROBE_PROMPT, user_text=f"{text}\n{FIRST_LINE}" if first else text
         )
         on_label = partial(self._probe_label, asked, question, user_text, fast)
         label, said = await self._reply(turn_id, prompt, queue, on_label)

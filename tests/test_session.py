@@ -125,6 +125,7 @@ from tutor.subject_map import (
     QuestionKind,
     ReviewFault,
     catch_up_scene,
+    main_chain,
     map_prompt_text,
     map_view,
     rest_text,
@@ -10008,6 +10009,8 @@ async def test_the_reply_to_the_greeting_is_the_background_answer(
     assert f"Question: {greeting('PPO')}" in read.user_text
     assert f"Answer: {GREETING_REPLY}" in read.user_text
     assert f"Starting from: {STARTING_FROM}" in read.user_text
+    chain = [line for line in read.user_text.splitlines() if line.startswith("- ")]
+    assert chain == [f"- {idea}: {VIEW.idea(idea).title}" for idea in main_chain(VIEW)]
     (reply,) = s.voice()
     assert reply.system == LEAD_PROMPT
     assert "probe_over: false" in reply.user_text
@@ -10832,7 +10835,8 @@ async def test_code_speaks_the_next_map_question(lead: MakeLead, tmp_path: Path)
         "It maps states to actions.",
         *clauses(asked_text("returns")),
     ]
-    assert sum(asked_text("returns") in prompt.user_text for prompt in s.voice()) == 0
+    due = f"- answered_right: {asked_text('returns')}"
+    assert [due in prompt.user_text.splitlines() for prompt in s.voice()] == [False, True]
     assert s.lines.starting("probe.asked") == [
         "probe.asked idea=policy kind=explain n=1",
         "probe.asked idea=returns kind=explain n=2",

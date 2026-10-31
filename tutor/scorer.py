@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from typing import Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -6,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from tutor.prompt import TurnPrompt
 from tutor.reasoning import ReasoningClient, ToolFailure, call_tool, untitled_schema
 from tutor.subject_map import MapCore, MapQuestion, Misconception, _fit
+
+logger = logging.getLogger(__name__)
 
 SCORE_ERROR = "score: error: "
 
@@ -255,6 +258,12 @@ class Background(BaseModel):
     built: bool = Field(
         description="True when the learner has built or used something related to the subject."
     )
+    reaches: str | None = Field(
+        default=None,
+        description=(
+            "The id of the highest main-chain idea the answer shows the learner using, if any."
+        ),
+    )
 
 
 BACKGROUND_TOOL = "read_background"
@@ -264,8 +273,8 @@ BACKGROUND_TOOLS: list[dict[str, object]] = [
         "function": {
             "name": BACKGROUND_TOOL,
             "description": (
-                "Hand over the learner's goal in their own words and whether they have built or "
-                "used related things."
+                "Hand over the learner's goal in their own words, whether they have built or "
+                "used related things, and the highest main-chain idea they show they use."
             ),
             "parameters": untitled_schema(Background),
         },
@@ -275,9 +284,10 @@ BACKGROUND_TOOLS: list[dict[str, object]] = [
 BACKGROUND_PROMPT = """
 You read a learner's first reply in a spoken lesson. The tutor asked what brings them to the
 subject; the reply is a speech recognizer's transcript, so it may hold misheard words, false
-starts and filler. You are given the subject, the question the tutor asked, the learner's answer
-and, when the learner said it earlier, where they are starting from. You produce exactly one
-call to read_background and no prose.
+starts and filler. You are given the subject, the question the tutor asked, the learner's answer,
+when the learner said it earlier, where they are starting from, and the subject's main chain of
+ideas, simplest first, each as its id and title. You produce exactly one call to read_background
+and no prose.
 
 goal: what the learner wants from the subject, in their own words, at most 300 characters. Keep
 their wording and drop only filler and false starts. When the reply names no goal, give the
@@ -285,6 +295,11 @@ subject as they would say it.
 
 built: true when the learner says they have built, used or worked with something related to
 the subject, else false.
+
+reaches: the id of the highest idea in the main chain that the answer shows the learner using,
+exactly as the chain gives it. Count an idea only when the answer uses it or plainly relies on
+it, not when it only names the subject or a word from a title. When the answer shows none of
+them, leave reaches out of the call entirely.
 """.strip()
 
 
@@ -294,15 +309,17 @@ async def read_background(
     question: str,
     answer: str,
     starting_from: str,
+    chain: list[tuple[str, str]],
     *,
     model: str,
     effort: str,
     max_tokens: int,
     timeout_s: float,
-) -> Background | str:
+) -> Background | None:
     lines = [f"Subject: {subject}", f"Question: {question}", f"Answer: {answer}"]
     if starting_from:
         lines.append(f"Starting from: {starting_from}")
+    lines += ["Main chain, simplest first:", *(f"- {idea}: {title}" for idea, title in chain)]
     body = await call_tool(
         reasoning,
         TurnPrompt(system=BACKGROUND_PROMPT, user_text="\n".join(lines)),
@@ -313,8 +330,89 @@ async def read_background(
         timeout_s=timeout_s,
     )
     if isinstance(body, ToolFailure):
-        return f"{body.code}: {body.detail}"
+        logger.warning("lead.background_failed reason=%s", body.code)
+        return None
     try:
-        return Background.model_validate(body)
-    except ValidationError as exc:
-        return f"refused: the background does not fit {BACKGROUND_TOOL}: {_fit(exc)}"
+        found = Background.model_validate(body)
+    except ValidationError:
+        logger.warning("lead.background_failed reason=refused")
+        return None
+    if found.reaches not in {idea for idea, _ in chain}:
+        return found.model_copy(update={"reaches": None})
+    return found
+
+
+class Verdict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    same: bool = Field(
+        description="True when the spoken question has the same best answer as the map question."
+    )
+    in_example: bool = Field(description="True when the spoken question is set in the example.")
+
+
+JUDGE_MAX_TOKENS = 5000
+JUDGE_TIMEOUT_S = 60.0
+JUDGE_TOOL = "judge_question"
+JUDGE_TOOLS: list[dict[str, object]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": JUDGE_TOOL,
+            "description": (
+                "Hand over whether the spoken question has the map question's best answer and "
+                "whether it is set in the running example."
+            ),
+            "parameters": untitled_schema(Verdict),
+        },
+    }
+]
+
+JUDGE_PROMPT = """
+You check one question a tutor spoke aloud in a lesson against the question the lesson planned.
+You are given the planned question, the points its best answer contains, the running example the
+lesson is set in, and the question as spoken. You produce exactly one call to judge_question and
+no prose.
+
+same: true when a learner who gave the planned question's best answer would also have answered
+the spoken question fully and well; the wording, the order and the setting may differ. False
+when the spoken question asks for something else, asks for more or less than those points, gives
+the answer away, or asks more than one thing.
+
+in_example: true when the spoken question is set in the running example, using its situation,
+names or numbers; false when it is abstract or set somewhere else.
+""".strip()
+
+
+async def judge(
+    reasoning: ReasoningClient,
+    question: str,
+    expects: list[str],
+    example: str,
+    spoken: str,
+    *,
+    model: str,
+    effort: str,
+) -> Verdict | None:
+    lines = [
+        f"Planned question: {question}",
+        "Its best answer contains:",
+        *(f"- {expect}" for expect in expects),
+        f"The running example: {example}",
+        f"Spoken question: {spoken}",
+    ]
+    body = await call_tool(
+        reasoning,
+        TurnPrompt(system=JUDGE_PROMPT, user_text="\n".join(lines)),
+        JUDGE_TOOLS,
+        model=model,
+        effort=effort,
+        max_tokens=JUDGE_MAX_TOKENS,
+        timeout_s=JUDGE_TIMEOUT_S,
+    )
+    if isinstance(body, ToolFailure):
+        return None
+    try:
+        return Verdict.model_validate(body)
+    except ValidationError:
+        return None

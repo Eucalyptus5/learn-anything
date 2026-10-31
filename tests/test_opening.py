@@ -1,25 +1,39 @@
+import re
+from typing import get_args
+
 from tests.fakes import small
 from tutor.lesson import GO_ON_TEXT, GREETING_TEXT, LEADS, OPENING_TEXT, PUMP_TEXT
 from tutor.opening import (
+    ASK_PROMPT,
     FIRST_LINE,
     FOLLOW_UP_LINE,
+    GREETING_PROMPT,
     HOLD,
+    HOLD_PROMPT,
+    INTRO_PROMPT,
     LEAD_PROMPT,
     ORIENT_PROMPT,
     PREDICT_LEAD,
     PROBE_BRIDGE,
     PROBE_PROMPT,
     WAIT_LINES,
+    WAIT_PROMPT,
+    AskKind,
+    ask_text,
     greeting,
+    greeting_text,
+    hold_text,
+    intro_text,
     lead_text,
     orient_text,
     prediction_text,
     probe_text,
+    wait_text,
 )
-from tutor.probe import Ask, ProbeState
+from tutor.probe import Ask, ProbeState, Result
 from tutor.prompt import LESSON_PROMPT, Message
 from tutor.reply import LIVE_PROMPT, PREDICT_LINE, SURE_PENDING_LINE
-from tutor.subject_map import map_view
+from tutor.subject_map import MapQuestion, map_view
 
 
 def test_the_opening_lines() -> None:
@@ -103,7 +117,10 @@ def test_the_probe_input() -> None:
     question = state.question(ask)
     history = [Message(role="assistant", content=question.text)]
 
-    text = probe_text("PPO", view, ask, question, False, False, history, "it picks actions")
+    nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
+    text = probe_text(
+        "PPO", view, ask, question, nothing, False, False, "", history, "it picks actions"
+    )
 
     policy = view.idea("policy")
     assert ask == Ask("policy", "explain")
@@ -124,12 +141,14 @@ def test_the_probe_input() -> None:
     assert FOLLOW_UP_LINE not in text and FIRST_LINE not in text
     assert "The pending question is a follow-up." not in text
 
-    lines = probe_text("PPO", view, ask, question, True, True, [], "x").splitlines()
-    assert FOLLOW_UP_LINE in lines and FIRST_LINE in lines
+    lines = probe_text("PPO", view, ask, question, nothing, True, False, "", [], "x").splitlines()
+    assert FOLLOW_UP_LINE in lines
     assert "that tells me where to start" in FIRST_LINE
 
     follow_up = Ask("policy", "follow_up")
-    asked = probe_text("PPO", view, follow_up, question, False, False, [], "x").splitlines()
+    asked = probe_text(
+        "PPO", view, follow_up, question, nothing, False, False, "", [], "x"
+    ).splitlines()
     assert "The pending question is a follow-up." in asked
     assert FIRST_LINE not in asked
 
@@ -192,3 +211,104 @@ def test_the_prediction_input_asks_sure() -> None:
     assert PREDICT_LINE in asked.splitlines()
     assert SURE_PENDING_LINE in sure.splitlines()
     assert PREDICT_LINE not in sure
+
+
+VIEW = map_view(small())
+EXAMPLE_LINE = f"The running example: {VIEW.example}"
+QUOTED = re.compile(r"[\"\u201c\u201d]")
+
+
+def test_every_view_built_input_holds_the_example() -> None:
+    question = VIEW.idea("policy").explain
+    history = [Message(role="assistant", content=question.text)]
+    kinds: tuple[AskKind, ...] = get_args(AskKind)
+    nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
+    built = [
+        greeting_text("PPO", VIEW.example),
+        *(wait_text("PPO", awaited, VIEW.example, history) for awaited in ("start", "picture")),
+        wait_text("PPO", "build", VIEW.example, []),
+        intro_text("PPO", VIEW.example, "I want to train a robot", question),
+        *(
+            ask_text("PPO", VIEW.example, kind, question, history, "hint")
+            for kind in kinds
+            if kind != "background_again"
+        ),
+        probe_text(
+            "PPO",
+            VIEW,
+            Ask("policy", "explain"),
+            question,
+            nothing,
+            False,
+            False,
+            "a robot",
+            history,
+            "it acts",
+        ),
+    ]
+
+    assert all(EXAMPLE_LINE in text.splitlines() for text in built)
+    again = ask_text("PPO", VIEW.example, "background_again", None, history)
+    assert "The running example" not in again and VIEW.example not in again
+    assert "PPO" in again and all(text.isascii() for text in [*built, again])
+    assert "The running example" not in hold_text("PPO") and "PPO" in hold_text("PPO")
+
+
+def test_the_probe_input_names_the_question_due_per_result() -> None:
+    state = ProbeState(VIEW)
+    ask = state.first(None)
+    state.asked(ask, 0.0)
+    question = state.question(ask)
+    returns, ratio = VIEW.idea("returns").explain, VIEW.idea("ratio").explain
+    due: dict[Result, MapQuestion | None] = {
+        "solid": returns,
+        "partial": None,
+        "wrong": ratio,
+        "not_yet": None,
+    }
+
+    text = probe_text("PPO", VIEW, ask, question, due, False, False, "a bot", [], "it acts")
+    ended = probe_text("PPO", VIEW, ask, question, due, False, True, "a bot", [], "it acts")
+
+    lines = text.splitlines()
+    assert f"- answered_right: {returns.text}" in lines
+    assert f"- answered_wrong: {ratio.text}" in lines
+    assert "- answered_partly: ask nothing" in lines
+    assert "- not_yet, tell_me: ask nothing" in lines
+    assert "Asked what brings them to PPO, the learner said: a bot" in lines
+    lost = [line for line in ended.splitlines() if line not in lines]
+    assert len(lost) == 1 and "lost" in lost[0] and "ask nothing" in lost[0]
+    assert not [line for line in lines if "lost" in line]
+
+
+def test_the_probe_prompt_has_lost_and_no_tutor_after_you() -> None:
+    labels = [line.split(":")[0] for line in PROBE_PROMPT.splitlines() if ":" in line]
+    assert "lost" in labels
+    prompts = (
+        PROBE_PROMPT,
+        LEAD_PROMPT,
+        GREETING_PROMPT,
+        HOLD_PROMPT,
+        WAIT_PROMPT,
+        INTRO_PROMPT,
+        ASK_PROMPT,
+    )
+    for prompt in prompts:
+        flat = " ".join(prompt.split())
+        assert "The tutor asks the next question after you" not in flat
+        assert "tutor after you" not in flat
+        assert "show you noticed it" not in flat
+        assert prompt.isascii()
+    line = "End every question you ask with a question mark."
+    for prompt in (PROBE_PROMPT, GREETING_PROMPT, INTRO_PROMPT, ASK_PROMPT):
+        assert prompt.splitlines().count(line) == 1
+    assert "build on it without saying it back" in " ".join(LEAD_PROMPT.split())
+
+
+def test_the_new_prompts_supply_no_sentence() -> None:
+    for prompt in (GREETING_PROMPT, HOLD_PROMPT, WAIT_PROMPT, INTRO_PROMPT, ASK_PROMPT):
+        assert QUOTED.search(prompt) is None
+    flat = " ".join(INTRO_PROMPT.split())
+    assert re.search(r"\d", flat) is None
+    assert re.search(r"\bwords\b", flat.replace("own words", "")) is None
+    assert "Do not end with a question" not in flat

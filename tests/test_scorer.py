@@ -8,6 +8,9 @@ from tutor.scorer import (
     BACKGROUND_PROMPT,
     BACKGROUND_TOOL,
     BACKGROUND_TOOLS,
+    JUDGE_PROMPT,
+    JUDGE_TOOL,
+    JUDGE_TOOLS,
     SCORE_TOOL,
     SCORE_TOOLS,
     SCORER_PROMPT,
@@ -16,14 +19,16 @@ from tutor.scorer import (
     ScoreInput,
     ScoreResult,
     TermHit,
+    Verdict,
     agree,
+    judge,
     read_background,
     result_fault,
     score,
     score_input,
     status_of,
 )
-from tutor.subject_map import map_view
+from tutor.subject_map import main_chain, map_view
 
 SCORER_PROMPT_SHA = "58efcb99e9a529f250bde490104a9ab547475c49ad72a36e4d5f4598edc61e1d"
 SCORER_SCHEMA_SHA = "5b3829439d6a3246dc63a41c301c0f12ea31304a308e1dbfe090eb008c795eee"
@@ -52,6 +57,13 @@ def scored_call(args: dict, hold: asyncio.Event | None = None) -> FakeStream:
 def background_call(args: dict) -> FakeStream:
     call = TurnChunk(
         kind="tool_call", text=json.dumps(args), tool_call_id="c", tool_name=BACKGROUND_TOOL
+    )
+    return FakeStream([call])
+
+
+def judge_call(args: dict) -> FakeStream:
+    call = TurnChunk(
+        kind="tool_call", text=json.dumps(args), tool_call_id="c", tool_name=JUDGE_TOOL
     )
     return FakeStream([call])
 
@@ -177,10 +189,10 @@ async def test_read_background() -> None:
     started = background_call(args)
 
     found = await read_background(
-        FakeWriter([plain]), "PPO", "What brings you here?", "I want to ship a bot", "", **CALL
+        FakeWriter([plain]), "PPO", "What brings you here?", "I want to ship a bot", "", [], **CALL
     )
     await read_background(
-        FakeWriter([started]), "PPO", "What brings you here?", "a bot", "some RL", **CALL
+        FakeWriter([started]), "PPO", "What brings you here?", "a bot", "some RL", [], **CALL
     )
     long = await read_background(
         FakeWriter([background_call({"goal": "g" * 301, "built": False})]),
@@ -188,6 +200,7 @@ async def test_read_background() -> None:
         "What brings you here?",
         "a bot",
         "",
+        [],
         **CALL,
     )
 
@@ -197,7 +210,49 @@ async def test_read_background() -> None:
     assert "I want to ship a bot" in plain.prompt.user_text
     assert "Starting from:" not in plain.prompt.user_text
     assert "\nStarting from: some RL" in started.prompt.user_text
-    assert isinstance(long, str)
+    assert long is None
+
+
+async def test_the_reading_reaches_an_idea_in_the_chain() -> None:
+    chain = [(idea, view.idea(idea).title) for idea in main_chain(view)]
+    reached = background_call({"goal": "ship a bot", "built": True, "reaches": "advantage"})
+    unknown = background_call({"goal": "ship a bot", "built": True, "reaches": "unknown-id"})
+    off_chain = background_call({"goal": "ship a bot", "built": True, "reaches": "ratio"})
+    asked = ("PPO", "What brings you here?", "I weigh returns against a baseline", "", chain)
+
+    found = await read_background(FakeWriter([reached]), *asked, **CALL)
+    lost = await read_background(FakeWriter([unknown]), *asked, **CALL)
+    branch = await read_background(FakeWriter([off_chain]), *asked, **CALL)
+
+    assert found is not None and found.reaches == "advantage"
+    assert lost is not None and lost.reaches is None
+    assert branch is not None and branch.reaches is None
+    lines = reached.prompt.user_text.splitlines()
+    assert [f"- {idea}: {title}" for idea, title in chain] == [
+        line for line in lines if line.startswith("- ")
+    ]
+    assert [idea for idea, _ in chain] == ["policy", "returns", "advantage", "clip", "ppo"]
+    assert "reaches" in BACKGROUND_PROMPT
+
+
+async def test_the_judge_returns_its_verdict() -> None:
+    question = clip.explain
+    spoken = "When Rover's new policy moves the turn from 0.3 to 0.2, what does clipping do?"
+    verdict = judge_call({"same": True, "in_example": False})
+    malformed = judge_call({"same": "maybe"})
+    asked = (question.text, list(question.expects), view.example, spoken)
+
+    found = await judge(FakeWriter([verdict]), *asked, model="muse", effort="minimal")
+    broken = await judge(FakeWriter([malformed]), *asked, model="muse", effort="minimal")
+
+    assert found == Verdict(same=True, in_example=False)
+    assert broken is None
+    assert verdict.prompt.system == JUDGE_PROMPT
+    assert verdict.request["tools"] == JUDGE_TOOLS
+    assert verdict.request["effort"] == "minimal"
+    text = verdict.prompt.user_text
+    assert question.text in text and spoken in text and view.example in text
+    assert all(expect in text for expect in question.expects)
 
 
 def test_the_scorer_schema_is_the_measured_one() -> None:
