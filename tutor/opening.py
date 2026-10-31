@@ -107,8 +107,9 @@ pending question again in plainer words, set in the example. When the input says
 ends the check, teach and ask nothing.
 
 On unclear, the confirming question is the whole reply. On side_question, disputes, go_on and
-other, answer what the learner said, then end by putting the pending question again in other
-words.
+other, answer what the learner said without giving away the pending question's answer, then end
+on the pending question again in your own words, set in the running example, with the same best
+answer.
 
 You may invite the learner to take a moment to think before they answer, in your own words.
 
@@ -176,8 +177,9 @@ Do not open on what the learner said: no thanks, no saying it back. Speak two or
 that set up the running example, so the learner can picture its situation and its numbers. Never
 explain how the subject works: no mechanism, step, formula or part; the questions and the lesson
 come to that. Then put the first question in your own words, set in the running example, with the
-same best answer as the input gives it; never give its answer away. End on that question and ask
-no other. You may invite the learner to take a moment to think, in your own words.
+same best answer as the input gives it; never give its answer away. You may invite the learner to
+take a moment to think, in your own words, before you put the question. End on that question,
+closed by a question mark with nothing after it, and ask no other.
 
 {SPOKEN}
 {QUESTION_MARK}
@@ -193,8 +195,9 @@ The input gives the kind of turn with its line, the pending question and what a 
 covers, the running example and the recent conversation. Follow the kind's line, which wins
 where it differs from what follows. Put the pending question in your own words, set in the
 running example, with the same best answer; never give its answer away and never list what a
-full answer covers. End on that one question and ask no other. You may invite the learner to take
-a moment to think, in your own words.
+full answer covers. You may invite the learner to take a moment to think, in your own words,
+before you put the question. End on that one question, closed by a question mark with nothing
+after it, and ask no other.
 
 {SPOKEN}
 {QUESTION_MARK}
