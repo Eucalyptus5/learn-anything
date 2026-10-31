@@ -13783,7 +13783,9 @@ async def test_the_hint_comes_at_twenty_seconds(lead: MakeLead, tmp_path: Path) 
     assert spoke == (True, 2, 2)
     assert [line for line in s.lines.starting("question.asked") if "kind=hint" in line] == []
     own = ("reply.followed", "reply.cut", "tag.dropped", "reply.retried")
-    assert [line for line in s.lines.starting(own) if "turn_id=turn-3" in line.split()] == []
+    assert [
+        line for line in s.lines.lines if line.startswith(own) and "turn_id=turn-3" in line.split()
+    ] == []
 
 
 async def test_a_released_hint_logs_its_question_under_its_turn(
