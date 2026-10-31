@@ -69,6 +69,7 @@ from tutor.motion.look import LookConfig
 from tutor.motion.schema import Script
 from tutor.motion.theme import THEME
 from tutor.opening import (
+    ASK_KINDS,
     ASK_PROMPT,
     AWAITED,
     FOLLOW_UP_LINE,
@@ -91,26 +92,17 @@ from tutor.reply import (
     LIVE_PROMPT,
     PREDICT_LINE,
     RUNG_TEXT,
-    SAY_BACK,
-    SILENCE_PUMP,
+    SAY_BACK_LINE,
     SURE_PENDING_LINE,
-    THINK_LINE,
 )
-from tutor.retrieval import (
-    CATCH_UP_LEAD,
-    PAIR_LEAD,
-    RECALL_LEAD,
-    Aside,
-    aside_text,
-    return_aside,
-)
-from tutor.scorer import BACKGROUND_TOOL, SCORE_TOOL, Background
+from tutor.retrieval import CATCH_UP_PROMPT, Aside, return_aside
+from tutor.scorer import BACKGROUND_TOOL, HINT_GIVEN, SCORE_TOOL, Background
 from tutor.script import SCRIPT_TOOL
 from tutor.session import (
     BAD_ARGUMENTS,
+    HINT_AFTER_S,
     LESSON_SYNC_TIMEOUT_S,
     LONG_WAIT_S,
-    SILENCE_PUMP_S,
     SPOKEN_DEPTH,
     TurnLoop,
     TurnLoopConfig,
@@ -150,12 +142,14 @@ INTRO_CLAUSE = "Picture a robot learning to walk."
 HELD = "The lesson will be ready shortly."
 GREETED = "What brings you to PPO, and have you built anything like it?"
 WAITED = "Nearly there."
+CAUGHT_UP = "Look at the same robot from another side."
 GREETING_SAID = f"Hi, today is PPO. {GREETED}"
 VOICED = {
     HOLD_PROMPT: [HELD],
     GREETING_PROMPT: ["Hi, today is PPO. ", GREETED],
     WAIT_PROMPT: [WAITED],
     ASK_PROMPT: ["Where does it start?"],
+    CATCH_UP_PROMPT: [CAUGHT_UP],
 }
 REST_FORMAT = typing.cast(dict, MAP_REST_FORMAT["json_schema"])["name"]
 REVIEW_FORMAT = typing.cast(dict, MAP_CHECK_FORMAT["json_schema"])["name"]
@@ -9934,7 +9928,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
         replies: list[list[str]] | None = None,
         state_dir: Path | None = None,
         pace: Callable[[float], Awaitable[None]] | None = None,
-        pump_pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        pump_pace: Callable[[float], Awaitable[None]] = unpumped,
         clock: Callable[[], float] | None = None,
         speaker_for: Callable[[list[tuple[str, object]]], FakeSpeaker] | None = None,
         scripts: Sequence[list[TurnChunk]] | None = None,
@@ -10708,9 +10702,10 @@ def quick(text: str) -> list[InputEvent]:
 
 
 class HeldOnSpeaker(FakeSpeaker):
-    def __init__(self, log: list[tuple[str, object]], text: str) -> None:
+    def __init__(self, log: list[tuple[str, object]], text: str, nth: int = 1) -> None:
         super().__init__(log)
         self._text = text
+        self._left = nth
         self.release = asyncio.Event()
 
     async def speak(
@@ -10719,6 +10714,8 @@ class HeldOnSpeaker(FakeSpeaker):
         async def held(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
             await on_spoken(chunk, lead_ms, audio_ms)
             if chunk.text == self._text:
+                self._left -= 1
+            if chunk.text == self._text and self._left == 0:
                 self.held.set()
                 await self.release.wait()
 
@@ -12652,7 +12649,7 @@ async def test_scene_one_opens_without_re_asking(lead: MakeLead, tmp_path: Path)
     assert cued(s.log, s.speaker)[0] == (scene_cue(1, "clip"), teach_text("clip", 1))
     opening = s.speaker.utterances[-1]
     assert opening[0] == teach_text("clip", 1)
-    assert opening[-2:] == [ask_text("clip", 5), THINK_LINE]
+    assert opening[-1] == ask_text("clip", 5)
     assert not [text for text in s.said() if ask_text("clip", 1) in text]
     assert s.loop._phase == "teaching"
 
@@ -13461,13 +13458,36 @@ async def test_go_on_after_a_reveal_asks_for_a_say_back_then_moves_on(
     await answer(p, 4)
     await p.close()
 
-    assert s.speaker.utterances[-2] == [SAY_BACK]
+    lives = [prompt.user_text for prompt in s.voice() if prompt.system == LIVE_PROMPT]
+    assert SAY_BACK_LINE in lives[-2].splitlines() and SAY_BACK_LINE not in lives[-1]
+    (said_back,) = asked_kind(s, "say_back")
+    assert f"Pending question: {state.question.text}" in said_back.user_text.splitlines()
+    assert s.speaker.utterances[-2] == clauses(state.question.text)
     assert [ask_text("clip", 3)] not in s.speaker.utterances[-2:]
     assert held == ("after_reveal", True, False, CHECK_ASK)
     assert s.lines.starting("reply.reveal_after_reasks") == []
     assert state.resolved
     assert s.speaker.utterances[-1][0] == teach_text("clip", 3)
     assert len(scored_items(s)) == len(SCORES) + 1 + 9
+
+
+async def test_go_on_after_a_reveal_directs_a_say_back(lead: MakeLead, tmp_path: Path) -> None:
+    turns = [*[("it shrinks", "answered_wrong")] * 3, ("go on", ["go_on\n", "Put it your way."])]
+    p = await checking(lead, tmp_path, *turns, scores=[MISSING] * 9)
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    await p.close()
+
+    live = [prompt for prompt in s.voice() if prompt.system == LIVE_PROMPT][-1]
+    assert SAY_BACK_LINE in live.user_text.splitlines()
+    assert len(asked_kind(s, "say_back")) == 1
+    question = s.loop._asks[CHECK_ASK].question.text
+    assert s.speaker.utterances[-1] == ["Put it your way.", *clauses(question)]
+    assert s.lines.starting("reply.followed turn_id=turn-14") == [
+        "reply.followed turn_id=turn-14 n=1"
+    ]
+    assert "question.asked turn_id=turn-14 kind=say_back key=clip:3" in s.lines.lines
 
 
 async def test_a_say_back_answer_is_scored_as_an_explain_back(
@@ -13488,7 +13508,7 @@ async def test_a_say_back_answer_is_scored_as_an_explain_back(
     items = await scored_to(s, 10)
     await p.close()
 
-    assert s.speaker.utterances[-2] == [SAY_BACK]
+    assert s.speaker.utterances[-2] == clauses(s.loop._asks[CHECK_ASK].question.text)
     assert s.loop._asks[CHECK_ASK].resolved
     assert items[-1]["answer"].endswith("Attempt 4: it caps the ratio")
     assert s.speaker.utterances[-1][:3] == [*NUDGE, teach_text("clip", 3)]
@@ -13683,95 +13703,195 @@ async def test_long_windows_follow_open_questions(
 
 
 async def fire_pump(loop: TurnLoop, timeline: Timeline, turn_id: str) -> None:
+    end = loop._played_end
+    assert end is not None
+    await timeline.sleeping(end)
+    timeline.advance(end)
+    await timeline.sleeping(end + HINT_AFTER_S)
     timer = loop._pump_timer
     assert timer is not None
-    timeline.advance(timeline.now + SILENCE_PUMP_S)
+    timeline.advance(end + HINT_AFTER_S)
     await asyncio.wait_for(timer, HANG_GUARD_S)
     await asyncio.wait_for(asyncio.wait([turn_task(turn_id)]), HANG_GUARD_S)
 
 
-async def test_the_pump_after_nine_silent_seconds(caplog: pytest.LogCaptureFixture) -> None:
+def asked_kind(s: Lead, kind: str) -> list[TurnPrompt]:
+    return [
+        prompt
+        for prompt in s.reasoning.voiced
+        if prompt.system == ASK_PROMPT and prompt.user_text.splitlines()[1] == ASK_KINDS[kind]
+    ]
+
+
+async def test_the_hint_comes_at_twenty_seconds(lead: MakeLead, tmp_path: Path) -> None:
     timeline = Timeline()
-    answer = asyncio.Event()
+    p = await checking(
+        lead, tmp_path, ("two", "answered_wrong"), clock=timeline, pump_pace=timeline.pace
+    )
+    s = p.s
+    await answer(p, 0)
+    state = s.loop._asks[s.loop._lesson.asking()]
+    end = s.loop._played_end
+    assert end is not None
+    await timeline.sleeping(end)
+    timeline.advance(end)
+    await timeline.sleeping(end + HINT_AFTER_S)
+    made = list(asked_kind(s, "hint"))
+    timer = s.loop._pump_timer
+    assert timer is not None
+    spoken = len(s.speaker.utterances)
+    timeline.advance(end + HINT_AFTER_S - 0.1)
+    await asyncio.wait([timer], timeout=0)
+    early = (s.loop._dispatched, len(s.speaker.utterances), timer.done())
+    timeline.advance(end + HINT_AFTER_S)
+    await asyncio.wait_for(timer, HANG_GUARD_S)
+    await asyncio.wait_for(asyncio.wait([turn_task("turn-12")]), HANG_GUARD_S)
+    hinted = list(s.speaker.utterances[-1])
+    timeline.advance(end + 60.0)
+    later = (s.loop._dispatched, s.loop._pump_timer, len(asked_kind(s, "hint")))
+    await p.close()
+
+    (call,) = made
+    lines = call.user_text.splitlines()
+    assert f"Pending question: {state.question.text}" in lines
+    assert "Help so far on this question: hint" in lines
+    assert early == (11, spoken, False)
+    assert hinted == clauses(state.question.text)
+    assert later == (12, None, 1)
+
+    timeline = Timeline()
+    p = await probing(
+        lead, tmp_path / "spoke", [SpeechStarted()], clock=timeline, pump_pace=timeline.pace
+    )
+    await p.turn(0)
+    s = p.s
+    end = s.loop._played_end
+    assert end is not None
+    await timeline.sleeping(end)
+    timeline.advance(end)
+    await timeline.sleeping(end + HINT_AFTER_S)
+    timer = s.loop._pump_timer
+    assert timer is not None
+    timeline.advance(end + 19.0)
+    await pull_past(s.source, p.gates[1])
+    timeline.advance(end + HINT_AFTER_S)
+    await asyncio.gather(timer, return_exceptions=True)
+    spoke = (timer.cancelled(), s.loop._dispatched, len(s.speaker.utterances))
+    await p.close()
+
+    assert len(asked_kind(s, "hint")) == 1
+    assert spoke == (True, 2, 2)
+
+
+async def test_a_hinted_probe_answer_is_scored_with_the_hint(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        replies=[LEAD_DELTAS, probe_reply("answered_right")],
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    await p.turn(0)
+    await fire_pump(p.s.loop, timeline, "turn-3")
+    await turn_after(p.s.source, p.gates[1], "turn-4")
+    await asyncio.wait_for(p.s.reasoning.sided(SCORE_TOOL, 1), HANG_GUARD_S)
+    await p.close()
+
+    scored = json.loads(p.s.reasoning.side_prompts[SCORE_TOOL][0].user_text)
+    assert scored["answer"] == f"{HINT_GIVEN}{asked_text('policy')}\n{FIRST_ANSWER}"
+
+
+async def test_silence_after_the_background_question_re_invites(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    p = await probing(lead, tmp_path, clock=timeline, pump_pace=timeline.pace)
+    s = p.s
+    await fire_pump(s.loop, timeline, "turn-2")
+    re_invited = list(s.speaker.utterances[1])
+    await turn_after(s.source, p.gates[0], "turn-3")
+    await p.close()
+
+    (call,) = asked_kind(s, "background_again")
+    assert "The running example" not in call.user_text
+    assert "Pending question" not in call.user_text
+    assert re_invited == VOICED[ASK_PROMPT]
+    assert "turn.pump key=background" in s.lines.lines
+    assert s.lines.starting("question.asked turn_id=turn-2") == [
+        "question.asked turn_id=turn-2 kind=hint key=background"
+    ]
+    assert asked_kind(s, "hint") == []
+
+
+async def test_the_greeting_follow_up_carries_its_own_kind(lead: MakeLead, tmp_path: Path) -> None:
+    await keep_small(tmp_path)
     stop = asyncio.Event()
-    script: list[InputEvent | asyncio.Event] = [answer, EndOfTurn(text="two"), stop]
-    log: list[tuple[str, object]] = []
-    speaker = FakeSpeaker(log)
-    page = FakePage(log)
-    reasoning = FakeReasoning(
-        log, [], speaker.received, turns=[spoken_chunks(["answered_wrong\nNot quite."])]
-    )
-    source = ScriptedSource(script)
-    loop = split_loop(
-        log, source, speaker, reasoning, page, clock=timeline, pump_pace=timeline.pace
-    )
+    s = lead([stop], voiced={GREETING_PROMPT: [spoken_chunks(["Hi, today is PPO."])]})
 
-    with caplog.at_level(logging.INFO, logger="tutor.session"):
-        running = asyncio.create_task(loop.run())
-        await opening_done(page)
-        await asyncio.wait_for(timeline.changed.wait(), HANG_GUARD_S)
-        state = loop._asks[("ratio", 2)]
-        before = (loop._lesson.position(), loop._lesson.asking(), state.kind, state.ladder.rung)
-        mark = len(log)
-        timer = loop._pump_timer
-        assert timer is not None
-        timeline.advance(SILENCE_PUMP_S - 0.1)
-        await asyncio.wait([timer], timeout=0)
-        early = (loop._dispatched, timer.done(), timeline.due())
-        timeline.advance(SILENCE_PUMP_S)
-        await asyncio.wait_for(timer, HANG_GUARD_S)
-        await asyncio.wait_for(asyncio.wait([turn_task("turn-2")]), HANG_GUARD_S)
-        after = (loop._lesson.position(), loop._lesson.asking(), state.kind, state.ladder.rung)
-        pumped = log[mark:]
-        timeline.advance(2 * SILENCE_PUMP_S)
-        second = (loop._dispatched, loop._pump_timer, timeline.due())
-        await turn_after(source, answer, "turn-3")
-        stop.set()
-        await asyncio.wait_for(running, HANG_GUARD_S)
-        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
 
-    assert early == (1, False, [SILENCE_PUMP_S])
-    assert speaker.utterances[1] == [SILENCE_PUMP]
+    (call,) = [prompt for prompt in s.reasoning.voiced if prompt.system == ASK_PROMPT]
+    lines = call.user_text.splitlines()
+    assert lines[1] == ASK_KINDS["greeting_again"]
+    assert "has been quiet" not in call.user_text
+    assert "The running example" not in call.user_text
+    assert s.speaker.utterances[0] == ["Hi, today is PPO.", *VOICED[ASK_PROMPT]]
+    assert "question.asked turn_id=turn-1 kind=greeting key=none" in s.lines.lines
+
+
+async def test_the_pump_after_nine_silent_seconds(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    p = await checking(
+        lead,
+        tmp_path,
+        ("two", "answered_wrong"),
+        ("three", "answered_wrong"),
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    s = p.s
+    await answer(p, 0)
+    key = s.loop._lesson.asking()
+    state = s.loop._asks[key]
+    before = (s.loop._lesson.position(), key, state.kind, state.ladder.rung)
+    mark = len(s.log)
+    await fire_pump(s.loop, timeline, "turn-12")
+    after = (s.loop._lesson.position(), s.loop._lesson.asking(), state.kind, state.ladder.rung)
+    pumped = s.log[mark:]
+    await turn_after(s.source, p.gates[9], "turn-13")
+    await p.close()
+
+    assert s.speaker.utterances[11] == clauses(state.question.text)
     assert sent(pumped, "lesson.cue") == []
-    assert sent(pumped, "transcript") == []
     assert after == before
-    assert second == (2, None, [])
-    assert "turn.pump key=ratio:2" in session_messages(caplog)
+    assert f"turn.pump key={key[0]}:{key[1]}" in s.lines.lines
     assert not [
         prompt
-        for _, prompt in reasoning.every
+        for _, prompt in s.reasoning.every
         if PUMP_TEXT in prompt.user_text or any(m.content == PUMP_TEXT for m in prompt.history)
     ]
-    assert speaker.utterances[2] == ["Not quite."]
+    assert s.speaker.utterances[12] == NUDGE
 
 
-async def test_a_pump_turn_logs_its_chunk(caplog: pytest.LogCaptureFixture) -> None:
+async def test_a_pump_turn_logs_its_chunk(lead: MakeLead, tmp_path: Path) -> None:
     timeline = Timeline()
-    stop = asyncio.Event()
-    log: list[tuple[str, object]] = []
-    speaker = FakeSpeaker(log)
-    page = FakePage(log)
-    reasoning = FakeReasoning(log, [], speaker.received)
-    source = ScriptedSource([stop])
-    loop = split_loop(
-        log, source, speaker, reasoning, page, clock=timeline, pump_pace=timeline.pace
-    )
+    p = await probing(lead, tmp_path, clock=timeline, pump_pace=timeline.pace)
+    await p.turn(0)
+    await fire_pump(p.s.loop, timeline, "turn-3")
+    await p.close()
 
-    with caplog.at_level(logging.INFO, logger="tutor.session"):
-        running = asyncio.create_task(loop.run())
-        await opening_done(page)
-        await timeline.sleeping(SILENCE_PUMP_S)
-        await fire_pump(loop, timeline, "turn-2")
-        stop.set()
-        await asyncio.wait_for(running, HANG_GUARD_S)
-        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
-
-    assert speaker.utterances[1] == [SILENCE_PUMP]
-    pumped = speaker.chunks[-1]
-    assert pumped.text == SILENCE_PUMP
-    assert [
-        line for line in session_messages(caplog) if line.startswith("chunk.played turn_id=turn-2 ")
-    ] == [f"chunk.played turn_id=turn-2 chunk_id={pumped.id} lead_ms=0 audio_ms=0"]
+    s = p.s
+    assert s.speaker.utterances[2] == clauses(asked_text("policy"))
+    pumped = s.speaker.chunks[-len(s.speaker.utterances[2]) :]
+    assert s.lines.starting("chunk.played turn_id=turn-3 ") == [
+        f"chunk.played turn_id=turn-3 chunk_id={chunk.id} lead_ms=0 audio_ms=0" for chunk in pumped
+    ]
 
 
 async def test_the_pump_holds_the_commit_prediction(lead: MakeLead, tmp_path: Path) -> None:
@@ -13779,52 +13899,20 @@ async def test_the_pump_holds_the_commit_prediction(lead: MakeLead, tmp_path: Pa
     p = await committing(lead, tmp_path, clock=timeline, pump_pace=timeline.pace, **gated_routes())
     s = p.s
     await trust_turn(p)
-    await timeline.sleeping(SILENCE_PUMP_S)
     voiced = len(s.voice())
     await fire_pump(s.loop, timeline, "turn-8")
     await p.close()
 
-    assert s.speaker.utterances[-1] == [SILENCE_PUMP]
+    state = s.loop._asks[("clip", 1)]
+    assert s.speaker.utterances[-1] == clauses(state.question.text)
     assert "turn.pump key=clip:1" in s.lines.lines
     assert s.loop._phase == "predicting"
     assert len(s.voice()) == voiced
-    state = s.loop._asks[("clip", 1)]
     assert (state.kind, state.attempts, state.scores) == ("predict", [], {})
     assert not [prompt for _, prompt in s.reasoning.every if PUMP_TEXT in prompt.user_text]
 
 
-async def test_a_pumped_answer_is_slow(
-    caplog: pytest.LogCaptureFixture, lead: MakeLead, tmp_path: Path
-) -> None:
-    timeline = Timeline()
-    answer = asyncio.Event()
-    stop = asyncio.Event()
-    log: list[tuple[str, object]] = []
-    speaker = FakeSpeaker(log)
-    page = FakePage(log, fires=True)
-    reasoning = FakeReasoning(
-        log, [], speaker.received, turns=[spoken_chunks(["answered_wrong\nNot quite."])]
-    )
-    source = ScriptedSource([answer, SpeechStarted(), EndOfTurn(text="two"), stop])
-    loop = split_loop(
-        log, source, speaker, reasoning, page, clock=timeline, pump_pace=timeline.pace
-    )
-    with caplog.at_level(logging.INFO, logger="tutor.session"):
-        running = asyncio.create_task(loop.run())
-        await opening_done(page)
-        await timeline.sleeping(SILENCE_PUMP_S)
-        await fire_pump(loop, timeline, "turn-2")
-        timeline.advance(timeline.now + 3.0)
-        await turn_after(source, answer, "turn-3")
-        stop.set()
-        await asyncio.wait_for(running, HANG_GUARD_S)
-        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
-
-    assert speaker.utterances[1] == [SILENCE_PUMP]
-    assert "answer.labelled key=ratio:2 kind=check label=answered_wrong fast=False" in (
-        session_messages(caplog)
-    )
-
+async def test_a_pumped_answer_is_slow(lead: MakeLead, tmp_path: Path) -> None:
     probed = Timeline()
     p = await probing(
         lead,
@@ -13835,45 +13923,47 @@ async def test_a_pumped_answer_is_slow(
         pump_pace=probed.pace,
     )
     await p.turn(0)
-    await probed.sleeping(SILENCE_PUMP_S)
     await fire_pump(p.s.loop, probed, "turn-3")
     probed.advance(probed.now + 3.0)
     await turn_after(p.s.source, p.gates[1], "turn-4")
     await p.close()
 
-    assert p.s.speaker.utterances[2] == [SILENCE_PUMP]
+    assert p.s.speaker.utterances[2] == clauses(asked_text("policy"))
     assert "probe.label idea=policy label=answered_right fast=False" in p.s.lines.lines
 
 
-async def test_speech_cancels_the_pump() -> None:
+async def test_speech_cancels_the_pump(lead: MakeLead, tmp_path: Path) -> None:
     timeline = Timeline()
-    heard = asyncio.Event()
-    stop = asyncio.Event()
-    log: list[tuple[str, object]] = []
-    speaker = FakeSpeaker(log)
-    page = FakePage(log)
-    reasoning = FakeReasoning(log, [], speaker.received)
-    source = ScriptedSource([heard, SpeechStarted(), stop])
-    loop = split_loop(
-        log, source, speaker, reasoning, page, clock=timeline, pump_pace=timeline.pace
+    gate = asyncio.Event()
+    p = await probing(
+        lead,
+        tmp_path,
+        [SpeechStarted()],
+        clock=timeline,
+        pump_pace=timeline.pace,
+        voiced_gates={ASK_PROMPT: [None, gate]},
     )
-
-    running = asyncio.create_task(loop.run())
-    await opening_done(page)
-    await timeline.sleeping(SILENCE_PUMP_S)
-    timer = loop._pump_timer
-    timeline.advance(5.0)
-    await pull_past(source, heard)
-    timeline.advance(SILENCE_PUMP_S)
+    await p.turn(0)
+    s = p.s
+    end = s.loop._played_end
+    assert end is not None
+    await timeline.sleeping(end)
+    timeline.advance(end)
+    await timeline.sleeping(end + HINT_AFTER_S)
+    timer = s.loop._pump_timer
     assert timer is not None
+    held = s.reasoning.voiced_streams[-1]
+    await asyncio.wait_for(held.held.wait(), HANG_GUARD_S)
+    timeline.advance(end + 5.0)
+    await pull_past(s.source, p.gates[1])
+    timeline.advance(end + HINT_AFTER_S)
     await asyncio.gather(timer, return_exceptions=True)
-    stop.set()
-    await asyncio.wait_for(running, HANG_GUARD_S)
-    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+    await p.close()
 
     assert timer.cancelled()
-    assert loop._dispatched == 1
-    assert len(speaker.utterances) == 1
+    assert held.closed and held.yielded == 0
+    assert s.loop._dispatched == 2
+    assert len(s.speaker.utterances) == 2
 
 
 async def test_no_pump_without_a_question() -> None:
@@ -13898,7 +13988,7 @@ async def test_no_pump_without_a_question() -> None:
     running = asyncio.create_task(loop.run())
     await opening_done(page)
     armed = (loop._pump_timer, timeline.due())
-    timeline.advance(SILENCE_PUMP_S)
+    timeline.advance(HINT_AFTER_S)
     stop.set()
     await asyncio.wait_for(running, HANG_GUARD_S)
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
@@ -13912,12 +14002,13 @@ async def test_the_pump_runs_in_the_probe(lead: MakeLead, tmp_path: Path) -> Non
     timeline = Timeline()
     p = await probing(lead, tmp_path, clock=timeline, pump_pace=timeline.pace)
     await p.turn(0)
-    await timeline.sleeping(SILENCE_PUMP_S)
     pending = p.s.loop._pending
     await fire_pump(p.s.loop, timeline, "turn-3")
     await p.close()
 
-    assert p.s.speaker.utterances[2] == [SILENCE_PUMP]
+    (call,) = asked_kind(p.s, "hint")
+    assert f"Pending question: {asked_text('policy')}" in call.user_text.splitlines()
+    assert p.s.speaker.utterances[2] == clauses(asked_text("policy"))
     assert "turn.pump key=policy:explain" in p.s.lines.lines
     assert p.s.loop._pending == pending and p.s.loop._phase == "probing"
 
@@ -13929,7 +14020,7 @@ async def test_a_silent_turn_arms_no_pump(lead: MakeLead, tmp_path: Path) -> Non
     await answer(p, 0)
     armed = (s.loop._pump_timer, timeline.due())
     dispatched = s.loop._dispatched
-    timeline.advance(timeline.now + SILENCE_PUMP_S)
+    timeline.advance(timeline.now + HINT_AFTER_S)
     await p.close()
 
     assert s.speaker.utterances[-1] == []
@@ -13944,20 +14035,23 @@ async def test_a_silent_turn_after_a_spoken_one_arms_none(lead: MakeLead, tmp_pa
     s = p.s
     asked_end = s.loop._played_end
     assert asked_end is not None
-    await timeline.sleeping(asked_end + SILENCE_PUMP_S)
+    await timeline.sleeping(asked_end)
+    timeline.advance(asked_end)
+    await timeline.sleeping(asked_end + HINT_AFTER_S)
     timer = s.loop._pump_timer
     assert timer is not None
-    timeline.advance(asked_end + SILENCE_PUMP_S - 1.0)
+    timeline.advance(asked_end + HINT_AFTER_S - 1.0)
     await answer(p, 0)
     armed = (s.loop._pump_timer, timeline.due())
     dispatched = s.loop._dispatched
-    timeline.advance(timeline.now + SILENCE_PUMP_S)
+    timeline.advance(timeline.now + HINT_AFTER_S)
     await p.close()
 
     assert timer.cancelled()
     assert armed == (None, [])
     assert s.loop._dispatched == dispatched
     assert not [line for line in s.lines.lines if line.startswith("turn.pump")]
+    assert len(asked_kind(s, "hint")) == 1
 
 
 async def test_an_empty_live_reply_is_asked_again(lead: MakeLead, tmp_path: Path) -> None:
@@ -14233,7 +14327,7 @@ RETRIEVAL_ROUTE = [
 ]
 BRIEF_PPO = lead_scene("ppo", {1: "predict", 3: "explain_back"}, 3)
 CLIP_RECALL = VIEW.idea("clip").recall[0]
-CLIP_ASIDE = aside_text(Aside("recall", "clip", CLIP_RECALL, None))
+CLIP_ASIDE = CLIP_RECALL.text
 GUESSED = score_call("missing", "missing")
 SURE_MISS = [
     TurnChunk(
@@ -14408,6 +14502,34 @@ async def test_a_due_idea_is_asked_before_the_next_scene(lead: MakeLead, tmp_pat
     assert s.loop._aside is None
 
 
+async def test_asides_are_voice_asked(lead: MakeLead, tmp_path: Path) -> None:
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        RECALLED,
+        scores=[*CLIP_TRUST_SCORES, *[COVERED] * 3],
+    )
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    asked = "Which part of the clip comes back to you first?"
+    s.reasoning._voiced[ASK_PROMPT] = deque([spoken_chunks([asked])])
+    clock.now = 400.0
+    await answer(p, 4)
+    boundary = list(s.speaker.utterances[-1])
+    aside = s.loop._aside
+    await answer(p, 5)
+    await p.close()
+
+    (call,) = asked_kind(s, "aside")
+    assert f"Pending question: {CLIP_RECALL.text}" in call.user_text.splitlines()
+    assert boundary == [*NUDGE, teach_text("trust", 3), asked]
+    assert aside is not None and aside[0] == Aside("recall", "clip", CLIP_RECALL, None)
+    assert "question.asked turn_id=turn-15 kind=recall key=clip:recall" in s.lines.lines
+
+
 async def test_an_aside_runs_the_ladder(lead: MakeLead, tmp_path: Path) -> None:
     p, clock = await retrieving(
         lead,
@@ -14460,8 +14582,10 @@ async def test_an_aside_after_its_reveal_asks_for_a_say_back(
 
     assert state is not None
     assert (state.kind, state.ladder.rung, state.said_back) == ("after_reveal", "reveal", True)
-    assert said_back == [SAY_BACK]
-    assert clauses(CLIP_ASIDE) not in s.speaker.utterances[-2:]
+    (asked_back,) = asked_kind(s, "say_back")
+    assert f"Pending question: {CLIP_RECALL.text}" in asked_back.user_text.splitlines()
+    assert said_back == clauses(CLIP_RECALL.text)
+    assert len(asked_kind(s, "aside")) == 1
     assert s.loop._aside is None
     assert state.resolved
     assert s.speaker.utterances[-1] == [ask_text("ppo", 1)]
@@ -14476,7 +14600,7 @@ async def test_an_aside_cut_off_is_picked_again(lead: MakeLead, tmp_path: Path) 
         [SpeechStarted()],
         ("go on", "go_on"),
         scores=CLIP_TRUST_SCORES,
-        speaker_for=lambda log: HeldOnSpeaker(log, RECALL_LEAD),
+        speaker_for=lambda log: HeldOnSpeaker(log, clauses(CLIP_ASIDE)[0]),
     )
     s = p.s
     speaker = typing.cast(HeldOnSpeaker, s.speaker)
@@ -14559,7 +14683,7 @@ async def test_a_pair_after_ten_minutes(lead: MakeLead, tmp_path: Path) -> None:
 
     pair = VIEW.pairs[1]
     assert picked(s)[-1] == "retrieval.picked ended=2 idea=clip kind=pair"
-    assert boundary[2:] == [teach_text("trust", 3), *clauses(f"{PAIR_LEAD} {pair.question.text}")]
+    assert boundary[2:] == [teach_text("trust", 3), *clauses(pair.question.text)]
     record = s.loop._record
     entry = record.answers[-1]
     assert (entry.ideas, entry.kind, entry.status) == (["clip", "trust"], "pair", "solid")
@@ -14605,7 +14729,7 @@ async def test_a_confident_wrong_prediction_goes_first(lead: MakeLead, tmp_path:
         "retrieval.picked ended=2 idea=none kind=none",
         "retrieval.picked ended=3 idea=trust kind=recall",
     ]
-    trust = aside_text(Aside("recall", "trust", VIEW.idea("trust").recall[0], None))
+    trust = VIEW.idea("trust").recall[0].text
     assert s.speaker.utterances[-1][-len(clauses(trust)) :] == clauses(trust)
 
 
@@ -14736,11 +14860,10 @@ async def test_a_barge_in_after_a_right_answer_plays_on(lead: MakeLead, tmp_path
         played = s.speaker.utterances[-1]
         assert cut == Cursor(scene=1, step=2)
         assert "Pending question: none." in s.voice()[-1].user_text.splitlines()
-        assert played[-4:] == [
+        assert played[-3:] == [
             teach_text("clip", 3),
             teach_text("clip", 4),
             ask_text("clip", 5),
-            THINK_LINE,
         ]
         assert ask_text("clip", 3) not in played
 
@@ -14790,14 +14913,12 @@ async def catching_up(
     return p
 
 
-def catch_up_said(*chunks: int, lead: bool = False) -> list[str]:
-    spoken = [CATCH_UP_LEAD] if lead else []
-    for n in chunks:
-        spoken.extend(RATIO_CHUNKS[n - 1])
-    return [*spoken, *clauses(aside_text(RATIO_RETURN))]
+def catch_up_said(*chunks: int) -> list[str]:
+    spoken = [text for n in chunks for text in RATIO_CHUNKS[n - 1]]
+    return [*spoken, *clauses(RATIO_RETURN.question.text)]
 
 
-SCENE_ONE_OPENED = [teach_text("clip", n) for n in range(1, 5)] + [ask_text("clip", 5), THINK_LINE]
+SCENE_ONE_OPENED = [teach_text("clip", n) for n in range(1, 5)] + [ask_text("clip", 5)]
 
 
 async def test_held_catch_ups_play_before_scene_one(lead: MakeLead, tmp_path: Path) -> None:
@@ -14814,7 +14935,7 @@ async def test_held_catch_ups_play_before_scene_one(lead: MakeLead, tmp_path: Pa
     await p.close()
 
     assert s.loop._report.held == ["ratio"]
-    assert opening == catch_up_said(1, 2, 3, lead=True)
+    assert opening == catch_up_said(1, 2, 3)
     assert cues == []
     assert "picture" not in waits
     assert ids == ["clip"]
@@ -14888,7 +15009,7 @@ async def test_a_barge_in_mid_held_catch_up_resumes_it(lead: MakeLead, tmp_path:
         tmp_path / "aside",
         [SpeechStarted()],
         ("go on", "go_on"),
-        speaker_for=lambda log: HeldOnSpeaker(log, clauses(aside_text(RATIO_RETURN))[0]),
+        speaker_for=lambda log: HeldOnSpeaker(log, clauses(RATIO_RETURN.question.text)[0], 2),
     )
     s = p.s
     speaker = typing.cast(HeldOnSpeaker, s.speaker)
@@ -14908,7 +15029,7 @@ async def test_a_backlogged_held_catch_up_resumes_at_the_cut(
 ) -> None:
     for at, held, pending, played in (
         (1.0, ("ratio", 0), False, catch_up_said(1, 2, 3)),
-        (13.0, None, True, clauses(aside_text(RATIO_RETURN))),
+        (13.0, None, True, clauses(RATIO_RETURN.question.text)),
     ):
         clock = SetClock()
         p = await catching_up(
@@ -14961,16 +15082,15 @@ async def test_a_held_catch_up_is_waited_for(lead: MakeLead, tmp_path: Path) -> 
 
     baseline = [teach_text("baseline-catch-up", n) for n in (1, 2, 3)]
     assert s.loop._report.held == ["ratio", "baseline"]
-    assert opening == catch_up_said(1, 2, 3, lead=True)
+    assert opening == catch_up_said(1, 2, 3)
     assert not waiting
     assert spaced == HELD_TWICE
     assert s.speaker.utterances[-1] == [
         *NUDGE,
         WAITED,
         WAITED,
-        CATCH_UP_LEAD,
         *(text for chunk in baseline for text in clauses(chunk)),
-        *clauses(aside_text(BASELINE_RETURN)),
+        *clauses(BASELINE_RETURN.question.text),
     ]
     assert s.loop._lesson.used == {"ratio", "baseline"}
     assert sent(s.log, "lesson.cue") == []
@@ -15008,12 +15128,9 @@ def explained_partly(idea: str) -> str:
 
 
 def caught_up(idea: str, *, steps: bool = False) -> list[str]:
-    if steps:
-        chunks = [step.teach for step in catch_up_scene(VIEW, idea).steps]
-    else:
-        chunks = [teach_text(f"{idea}{CATCH_UP_SUFFIX}", n) for n in (1, 2, 3)]
-    spoken = [text for chunk in chunks for text in clauses(chunk)]
-    return [CATCH_UP_LEAD, *spoken, *clauses(aside_text(return_aside(VIEW, idea)))]
+    chunks = [teach_text(f"{idea}{CATCH_UP_SUFFIX}", n) for n in (1, 2, 3)]
+    spoken = [text for chunk in ([CAUGHT_UP] if steps else chunks) for text in clauses(chunk)]
+    return [*spoken, *clauses(return_aside(VIEW, idea).question.text)]
 
 
 async def scripted_scene(s: Lead, scene_id: str) -> None:
@@ -15077,7 +15194,8 @@ async def test_a_reask_still_wrong_plays_at_the_scene_end(lead: MakeLead, tmp_pa
     await p.close()
 
     assert due == [Due("clip", False, "misconception")]
-    assert not [text for utterance in mid for text in utterance if text == CATCH_UP_LEAD]
+    opened = teach_text(f"clip{CATCH_UP_SUFFIX}", 1)
+    assert not [text for utterance in mid for text in utterance if text == opened]
     assert s.speaker.utterances[-1] == [*NUDGE, teach_text("clip", 5), *caught_up("clip")]
     assert s.lines.starting("catch_up.played") == [
         "catch_up.played idea=clip built=True scripted=True why=misconception"
@@ -15133,7 +15251,7 @@ async def test_a_weak_threshold_plays_and_goes_first(lead: MakeLead, tmp_path: P
     await turn_after(s.source, p.gates[9], "turn-12")
     await p.close()
 
-    recall = aside_text(Aside("recall", "ratio", VIEW.idea("ratio").recall[0], None))
+    recall = VIEW.idea("ratio").recall[0].text
     assert boundary == [*NUDGE, teach_text("clip", 5), *clauses(recall)]
     assert len(s.lines.starting(explained_partly("clip"))) == 1
     assert front == ["clip"]
@@ -15387,9 +15505,9 @@ async def test_an_unscripted_catch_up_waits_a_boundary(lead: MakeLead, tmp_path:
     assert played.endswith(" scripted=True why=prerequisite")
 
 
-async def test_an_unscripted_hold_true_catch_up_plays_from_its_steps(
+async def unscripted_catch_up(
     lead: MakeLead, tmp_path: Path
-) -> None:
+) -> tuple[Probing, list[str], list[str]]:
     gate = asyncio.Event()
     p, _ = await retrieving(
         lead,
@@ -15420,6 +15538,34 @@ async def test_an_unscripted_hold_true_catch_up_plays_from_its_steps(
     gate.set()
     await answer(p, 5)
     await p.close()
+    return p, caught, played
+
+
+async def test_an_unscripted_catch_up_is_taught_by_a_call(lead: MakeLead, tmp_path: Path) -> None:
+    p, caught, _ = await unscripted_catch_up(lead, tmp_path)
+    s = p.s
+
+    teach = [step.teach for step in catch_up_scene(VIEW, "trust").steps]
+    (call,) = [prompt for prompt in s.reasoning.voiced if prompt.system == CATCH_UP_PROMPT]
+    lines = call.user_text.splitlines()
+    assert len(teach) == 3
+    assert lines[-4:] == [
+        "The catch-up's steps, in order:",
+        *(f"{n}. {t}" for n, t in enumerate(teach, 1)),
+    ]
+    assert f"The running example: {VIEW.example}" in lines
+    said = [text for utterance in s.speaker.utterances for text in utterance]
+    assert not [text for text in said if any(text in clauses(step) for step in teach)]
+    assert caught[3 : 3 + len(clauses(CAUGHT_UP))] == clauses(CAUGHT_UP)
+    question = f"Pending question: {return_aside(VIEW, 'trust').question.text}"
+    assert [p for p in asked_kind(s, "aside") if question in p.user_text.splitlines()] != []
+
+
+async def test_an_unscripted_hold_true_catch_up_plays_from_its_steps(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p, caught, played = await unscripted_catch_up(lead, tmp_path)
+    s = p.s
 
     assert caught == [*NUDGE, teach_text("trust", 3), *caught_up("trust", steps=True)]
     assert played == ["catch_up.played idea=trust built=False scripted=False why=hold_back"]
@@ -16180,7 +16326,7 @@ async def test_a_partial_non_threshold_idea_is_repaired_and_retested(
         "ladder.rung key=ratio:2 rung=pump attempts=1"
     ]
     assert pumped == NUDGE
-    assert went_on == [*NUDGE, teach_text("ratio", 2), ask_text("ratio", 3), THINK_LINE]
+    assert went_on == [*NUDGE, teach_text("ratio", 2), ask_text("ratio", 3)]
     assert queued_at == ["catch_up.queued idea=ratio"]
     assert not VIEW.idea("ratio").threshold
     assert s.loop._record.ideas["ratio"].status == "partial"
@@ -16683,11 +16829,13 @@ async def test_the_opening_takes_no_long_wait(lead: MakeLead, tmp_path: Path) ->
     spoke.set()
     await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
     phase, timer, due = s.loop._phase, s.loop._pump_timer, timeline.due()
+    end = s.loop._played_end
     timeline.advance(2 * LONG_WAIT_S)
     await s.close(stop, running)
 
     assert phase == "opening"
-    assert (timer, due) == (None, [])
+    assert timer is not None and timer.get_name() == "silence-pump"
+    assert due == [end]
     assert s.loop._dispatched == 1
 
 

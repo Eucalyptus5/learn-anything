@@ -11,6 +11,7 @@ from tutor.subject_map import MapCore, MapQuestion, Misconception, _fit
 logger = logging.getLogger(__name__)
 
 SCORE_ERROR = "score: error: "
+HINT_GIVEN = "Hint given: "
 
 Mark = Literal["covered", "partial", "missing"]
 Status = Literal["solid", "partial", "wrong"]
@@ -79,7 +80,9 @@ class Scored(NamedTuple):
     results: list[ScoreResult]
 
 
-def score_input(view: MapCore, idea_id: str, question: MapQuestion, answer: str) -> ScoreInput:
+def score_input(
+    view: MapCore, idea_id: str, question: MapQuestion, answer: str, hint: str | None = None
+) -> ScoreInput:
     idea = view.idea(idea_id)
     prior = [PriorIdea(id=n, misconceptions=view.idea(n).misconceptions) for n in idea.needs]
     return ScoreInput(
@@ -88,7 +91,7 @@ def score_input(view: MapCore, idea_id: str, question: MapQuestion, answer: str)
         misconceptions=idea.misconceptions,
         prior=prior,
         terms=view.terms,
-        answer=answer,
+        answer=answer if hint is None else f"{HINT_GIVEN}{hint}\n{answer}",
     )
 
 

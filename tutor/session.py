@@ -24,6 +24,7 @@ from tutor.ladder import (
     AskState,
     Ladder,
     PendingKind,
+    Rung,
     Turn,
     turn_policy,
 )
@@ -96,8 +97,6 @@ from tutor.reply import (
     LIVE_PROMPT,
     REASKS,
     RELAXED,
-    SAY_BACK,
-    SILENCE_PUMP,
     STRIP,
     SURE_ASK,
     SURE_ASKED,
@@ -110,7 +109,7 @@ from tutor.reply import (
     read_label,
 )
 from tutor.reply import Pending as VoicePending
-from tutor.retrieval import CATCH_UP_LEAD, Aside, Retrieval, aside_text, return_aside
+from tutor.retrieval import CATCH_UP_PROMPT, Aside, Retrieval, catch_up_text, return_aside
 from tutor.said import asks, first_question_end
 from tutor.scorer import Background, Scored, read_background, score, score_input
 from tutor.script import write_script
@@ -187,6 +186,8 @@ class Pending(NamedTuple):
 class Waiting(NamedTuple):
     key: str
     long: bool
+    question: MapQuestion | None = None
+    rung: Rung | None = None
 
 
 class Held(NamedTuple):
@@ -237,7 +238,7 @@ PROBE_RUNS = 3
 ANSWER_RUNS = 3
 SINGLE_RUN_KINDS = ("predict", "sure", "after_reveal")
 OPEN_KINDS = ("explain_back", "after_reveal", "recall", "pair", "return")
-SILENCE_PUMP_S = 9.0
+HINT_AFTER_S = 20.0
 LONG_WAIT_S = 90.0
 DRAFT_POSITION = "write no file path, symbol or line number; the scene is concept content only"
 
@@ -405,7 +406,7 @@ class TurnLoop:
         self._captions = captions
         self._transcript = Transcript(cfg.history_turns)
         self._turns: set[asyncio.Task[None]] = set()
-        self._drains: dict[str, asyncio.Task[None]] = {}
+        self._drains: dict[str, asyncio.Task[Any]] = {}
         self._pumps: dict[str, asyncio.Task[None]] = {}
         self._stagers: dict[str, asyncio.Task[None]] = {}
         self._staging: dict[str, tuple[asyncio.Queue[Clause | None], asyncio.Event]] = {}
@@ -464,6 +465,10 @@ class TurnLoop:
         self._onset_question = False
         self._window = SILENCE_WINDOW_MS
         self._pump_timer: asyncio.Task[None] | None = None
+        self._held_hint: tuple[str, asyncio.Queue[Item | None], asyncio.Task[str]] | None = None
+        self._hinted: set[str] = set()
+        self._hint_given: tuple[str, str] | None = None
+        self._voiced_ups: set[str] = set()
         self._waited: set[str] = set()
         self._wait_said: float | None = None
         self._stopped: str | None = None
@@ -1045,8 +1050,9 @@ class TurnLoop:
         then: Callable[[Scored], None],
         *,
         confidence: str | None = None,
+        hint: str | None = None,
     ) -> None:
-        item = score_input(self._core, idea, question, answer)
+        item = score_input(self._core, idea, question, answer, hint)
         item.confidence_reply = confidence
 
         async def scoring() -> None:
@@ -1799,6 +1805,7 @@ class TurnLoop:
         spoken = self._spoken(turn_id, user_text != PUMP_TEXT)
         # _played is popped by _stop_turn before listening is sent, so the turn keeps its last chunk
         last: Played | None = None
+        hint: asyncio.Task[str] | None = None
 
         async def on_spoken(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
             nonlocal last
@@ -1808,11 +1815,9 @@ class TurnLoop:
         try:
             feed: asyncio.Queue[Item | None] | Fill
             if user_text == PUMP_TEXT:
-                waiting = self._waiting()
-                logger.info("turn.pump key=%s", "none" if waiting is None else waiting.key)
-                feed = asyncio.Queue(SPOKEN_DEPTH)
-                feed.put_nowait(SILENCE_PUMP)
-                feed.put_nowait(None)
+                key, feed, hint = self._held_hint
+                self._held_hint = None
+                logger.info("turn.pump key=%s", key)
             elif lead:
                 feed = partial(self._lead, turn_id, user_text)
             elif split:
@@ -1829,6 +1834,8 @@ class TurnLoop:
                 self._utterance(turn_id, feed), self._caption(turn_id), on_spoken
             )
             await self._await_drain(turn_id)
+            if hint is not None and hint.exception() is None:
+                self._hint_given = (key, hint.result())
         except asyncio.CancelledError:
             # The drain has to stop before the id is cleared, or a late record() finds no turn.
             await self._stop_turn(turn_id)
@@ -1854,13 +1861,18 @@ class TurnLoop:
         await self._visuals.push(self._state("listening", lead_ms=remaining))
         waiting = self._waiting()
         self._set_window(waiting)
+        if self._phase == "opening" and self._reader is None:
+            waiting = Waiting("background", False)
         if (
             last is not None
             and user_text != PUMP_TEXT
             and not self._closing
             and waiting is not None
         ):
-            self._pump_timer = asyncio.create_task(self._silence_pump(), name="silence-pump")
+            if waiting.key not in self._hinted and self._core is not None:
+                self._pump_timer = asyncio.create_task(
+                    self._silence_pump(waiting), name="silence-pump"
+                )
         elif (
             not self._closing
             and self._leads
@@ -1872,21 +1884,22 @@ class TurnLoop:
     def _waiting(self) -> Waiting | None:
         if self._phase == "probing" and self._pending is not None:
             ask = self._pending.ask
-            return Waiting(f"{ask.idea}:{ask.kind}", ask.kind in ("predict", "explain"))
+            long = ask.kind in ("predict", "explain")
+            return Waiting(f"{ask.idea}:{ask.kind}", long, self._probe.question(ask))
         if self._aside is not None:
             aside, state = self._aside
-            return Waiting(f"{aside.idea}:{aside.kind}", state.kind in OPEN_KINDS)
+            long = state.kind in OPEN_KINDS
+            return Waiting(f"{aside.idea}:{aside.kind}", long, state.question, state.ladder.rung)
         predicting = self._phase == "predicting"
         if not predicting and self._leads and self._phase != "teaching":
             return None
         key = (self._start, 1) if predicting else self._lesson.asking()
         if key not in self._lesson.asked or self._asks[key].resolved:
             return None
-        kind = self._asks[key].kind
+        state = self._asks[key]
         worked = not predicting and self._lesson.mode == "worked"
-        return Waiting(
-            f"{key[0]}:{key[1]}", kind in OPEN_KINDS or (kind == "predict" and not worked)
-        )
+        long = state.kind in OPEN_KINDS or (state.kind == "predict" and not worked)
+        return Waiting(f"{key[0]}:{key[1]}", long, state.question, state.ladder.rung)
 
     def _set_window(self, waiting: Waiting | None) -> None:
         ms = LONG_WINDOW_MS if waiting is not None and waiting.long else SILENCE_WINDOW_MS
@@ -1896,12 +1909,44 @@ class TurnLoop:
         self._source.set_end_window(ms)
         logger.info("turn.window ms=%d", ms)
 
-    async def _silence_pump(self) -> None:
-        await self._pump_pace(self._played_end + SILENCE_PUMP_S - self._clock())
+    async def _silence_pump(self, waiting: Waiting) -> None:
+        await self._pump_pace(self._played_end - self._clock())
+        turn_id = f"turn-{self._dispatched + 1}"
+        held: asyncio.Queue[Item | None] = asyncio.Queue()
+        # the call starts at the question's end and is held, since its first word comes too late
+        hint = asyncio.create_task(self._hint(turn_id, waiting, held), name=f"{turn_id}-hint")
+        try:
+            await self._pump_pace(self._played_end + HINT_AFTER_S - self._clock())
+        except BaseException:
+            hint.cancel()
+            raise
         self._pump_timer = None
         if self._turns or self._hearing or self._closing:
+            hint.cancel()
             return
+        self._hinted.add(waiting.key)
+        self._held_hint = (waiting.key, held, hint)
+        self._drains[turn_id] = hint
         self._dispatch(PUMP_TEXT)
+
+    async def _hint(self, turn_id: str, waiting: Waiting, queue: asyncio.Queue[Item | None]) -> str:
+        question = waiting.question
+        kind: AskKind = "background_again" if question is None else "hint"
+        try:
+            history = self._transcript.history(before=turn_id)
+            text = ask_text(
+                self._cfg.subject, self._core.example, kind, question, history, waiting.rung
+            )
+            said = await self._voice(turn_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
+            again: AskKind = "background_again" if question is None else "again"
+            said = await self._end_on_question(
+                turn_id, queue, said, "hint", waiting.key, question, again
+            )
+        except BaseException:
+            queue.put_nowait(None)
+            raise
+        await queue.put(None)
+        return said
 
     async def _long_wait(self) -> None:
         since = max(self._clock(), self._played_end or 0.0)
@@ -2229,11 +2274,16 @@ class TurnLoop:
                     if aside[0].kind == "return":
                         self._retest(aside[0].idea, aside[1])
                 elif turn.outcome == "reask":
-                    text = aside_text(aside[0])
-                    await queue.put(f" {text}" if said else text)
+                    question = aside[1].question
+                    said = await self._end_on_question(
+                        turn_id, queue, said, aside[0].kind, key, question
+                    )
                 elif turn.outcome == "say_back":
                     aside[1].said_back = True
-                    await queue.put(f" {SAY_BACK}" if said else SAY_BACK)
+                    question = aside[1].question
+                    said = await self._end_on_question(
+                        turn_id, queue, said, "say_back", key, question, "say_back"
+                    )
             elif resolved is not None:
                 chosen = "answered" if label in (*ANSWER_LABELS, "go_on") else "hold"
             elif asking is None:
@@ -2254,7 +2304,16 @@ class TurnLoop:
                     chosen = "hold"
                     if turn.outcome == "say_back":
                         self._asks[asking].said_back = True
-                        await queue.put(f" {SAY_BACK}" if said else SAY_BACK)
+                        question = self._asks[asking].question
+                        said = await self._end_on_question(
+                            turn_id,
+                            queue,
+                            said,
+                            "say_back",
+                            f"{asking[0]}:{asking[1]}",
+                            question,
+                            "say_back",
+                        )
                     elif turn.outcome == "ask_sure" and not SURE_ASKED.search(said):
                         await queue.put(f" {SURE_ASK}" if said else SURE_ASK)
                         logger.info("reply.sure_added turn_id=%s", turn_id)
@@ -2271,6 +2330,13 @@ class TurnLoop:
                 more = self._lesson.next_idea() is not None
                 pieces, ended = direct(plan, self._lesson.scripts, move, at, pending, more)
                 stopped: int | None = None
+                # a batch is one scene's, and only a scene's opening piece carries a scene cue
+                opens = next(
+                    (p.cue.n for p in pieces if p.cue is not None and p.cue.kind == "scene"),
+                    at.scene,
+                )
+                voiced = opens >= 1 and plan.scenes[opens - 1].id in self._voiced_ups
+                taught = False
                 for piece in pieces[queued:]:
                     if piece.cue is not None:
                         if piece.cue.kind == "scene":
@@ -2283,7 +2349,15 @@ class TurnLoop:
                                 stopped = piece.cue.n
                                 break
                         await queue.put(piece.cue)
-                    await queue.put(" " + piece.text if said else piece.text)
+                    if not voiced or piece.question is not None:
+                        await queue.put(" " + piece.text if said else piece.text)
+                    elif not taught:
+                        taught = True
+                        first = 1 if piece.cue.kind == "scene" else piece.cue.n
+                        steps = [step.teach for step in plan.scenes[opens - 1].steps[first - 1 :]]
+                        text = catch_up_text(self._cfg.subject, self._core.example, steps)
+                        prompt = TurnPrompt(system=CATCH_UP_PROMPT, user_text=text)
+                        await self._voice(turn_id, prompt, queue)
                     self._wait_said = None
                     said = True
                     if piece.question is not None:
@@ -2355,12 +2429,10 @@ class TurnLoop:
             self._caught.add(caught)
             self._record.taught(caught, now, self._ended)
         if caught is not None and caught not in self._returned:
-            aside = return_aside(self._view, caught)
-            await queue.put(f" {aside_text(aside)}")
-            await queue.put(aside)
+            await self._put_aside(turn_id, return_aside(self._view, caught), queue)
             return True
         if n == 0 and self._held is not None:
-            await self._play_held(*self._held, queue)
+            await self._play_held(turn_id, *self._held, queue)
             return True
         if n >= 1 and self._decided < self._ended:
             aside = self._retrieval.pick(self._record, self._ended, now)
@@ -2371,8 +2443,7 @@ class TurnLoop:
                 "none" if aside is None else aside.kind,
             )
             if aside is not None:
-                await queue.put(f" {aside_text(aside)}")
-                await queue.put(aside)
+                await self._put_aside(turn_id, aside, queue)
                 return True
             self._decided = self._ended
         if n >= 1 and self._stepped < self._ended:
@@ -2404,8 +2475,7 @@ class TurnLoop:
                 idea,
                 idea + CATCH_UP_SUFFIX in self._lesson.built,
             )
-            await queue.put(f" {CATCH_UP_LEAD}")
-            await self._play_held(idea, 0, queue)
+            await self._play_held(turn_id, idea, 0, queue)
             return True
         return False
 
@@ -2471,10 +2541,12 @@ class TurnLoop:
         self._catch_ups_due.remove(due)
         scene = catch_up_scene(self._view, due.idea)
         if not scripted:
+            # the steps hold the scene's place; the voice teaches them in one call at its cue
             self._lesson.scripts[scene_id] = [
                 ScriptChunk(step=k, question=False, text=step.teach)
                 for k, step in enumerate(scene.steps, start=1)
             ]
+            self._voiced_ups.add(scene_id)
         self._lesson.insert(due.idea, scene)
         self._retests[due.idea] = due.hold
         self._wake()
@@ -2486,7 +2558,6 @@ class TurnLoop:
             due.why,
         )
         self._publish()
-        await queue.put(f" {CATCH_UP_LEAD}")
 
     async def _held_script(
         self, turn_id: str, idea: str, queue: asyncio.Queue[Item | None]
@@ -2513,7 +2584,9 @@ class TurnLoop:
                 self._publish()
         return True
 
-    async def _play_held(self, idea: str, k: int, queue: asyncio.Queue[Item | None]) -> None:
+    async def _play_held(
+        self, turn_id: str, idea: str, k: int, queue: asyncio.Queue[Item | None]
+    ) -> None:
         self._held = (idea, k)
         self._held_marks = [(self._clock(), self._held)]
         script = self._lesson.scripts[idea + CATCH_UP_SUFFIX]
@@ -2521,8 +2594,16 @@ class TurnLoop:
         for n, text in enumerate(chunks[k:], start=k + 1):
             await queue.put(f" {text}")
             await queue.put(Held(idea, n))
-        aside = return_aside(self._view, idea)
-        await queue.put(f" {aside_text(aside)}")
+        await self._put_aside(turn_id, return_aside(self._view, idea), queue)
+
+    async def _put_aside(
+        self, turn_id: str, aside: Aside, queue: asyncio.Queue[Item | None]
+    ) -> None:
+        history = self._transcript.history(before=turn_id)
+        text = ask_text(self._cfg.subject, self._core.example, "aside", aside.question, history)
+        said = await self._voice(turn_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
+        key = f"{aside.idea}:{aside.kind}"
+        await self._end_on_question(turn_id, queue, said, aside.kind, key, aside.question)
         await queue.put(aside)
 
     async def _left_behind(self, turn_id: str, n: int) -> bool:
@@ -2641,6 +2722,7 @@ class TurnLoop:
                 misconceptions,
                 shows,
                 rungs if state.kind in LADDERED else {},
+                state.kind == "after_reveal" and not state.said_back,
             )
         mode = self._lesson.mode or "open"
         history = self._transcript.history(before=turn_id)
@@ -2651,7 +2733,8 @@ class TurnLoop:
                 self._cfg.subject, example, title, mode, pending, history, user_text
             ),
         )
-        bridged = () if pending is not None and "go_on" in pending.rungs else BRIDGED
+        directed = pending is not None and ("go_on" in pending.rungs or pending.say_back)
+        bridged = () if directed else BRIDGED
         tags = TagSplitter()
         content, heard, dropped = "", 0, 0
         said: list[str] = []
@@ -2780,7 +2863,7 @@ class TurnLoop:
     async def _greet(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
         text = greeting_text(self._cfg.subject, self._core.example)
         said = await self._voice(turn_id, TurnPrompt(system=GREETING_PROMPT, user_text=text), queue)
-        await self._end_on_question(turn_id, queue, said, "greeting", None, None)
+        await self._end_on_question(turn_id, queue, said, "greeting", None, None, "greeting_again")
 
     async def _introduce(
         self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
@@ -2883,7 +2966,10 @@ class TurnLoop:
         self._pending = None
         self._enter("settling")
         start = self._clock()
-        self._score(ask.idea, question, scored, PROBE_RUNS, partial(self._confirmed, asked, start))
+        given, self._hint_given = self._hint_given, None
+        hint = given[1] if given is not None and given[0] == f"{ask.idea}:{ask.kind}" else None
+        then = partial(self._confirmed, asked, start)
+        self._score(ask.idea, question, scored, PROBE_RUNS, then, hint=hint)
         self._stopping()
         return label
 
@@ -3006,17 +3092,18 @@ class TurnLoop:
         kind: str,
         key: str | None,
         question: MapQuestion | None,
+        again: AskKind = "again",
     ) -> str:
-        again: AskKind = "background_again" if question is None else "again"
-        n = 0
+        told, n = said, 0
         while not asks(said):
             n += 1
             logger.info("reply.followed turn_id=%s n=%d", turn_id, n)
             history = self._transcript.history(before=turn_id)
             text = ask_text(self._cfg.subject, self._core.example, again, question, history)
             said = await self._voice(turn_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
+            told += said
         logger.info("question.asked turn_id=%s kind=%s key=%s", turn_id, kind, key or "none")
-        return said
+        return told
 
     async def _cut(
         self, turn_id: str, stream: TurnStream, chunks: AsyncIterator[TurnChunk], dropped: int

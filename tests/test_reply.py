@@ -16,6 +16,7 @@ from tutor.lesson import (
     LessonPlan,
     ScriptChunk,
 )
+from tutor.opening import ASK_KINDS
 from tutor.prompt import LESSON_PROMPT, NAME_IT, TONE, Message
 from tutor.reply import (
     AFTER_REVEAL_LINE,
@@ -25,12 +26,9 @@ from tutor.reply import (
     PREDICT_LINE,
     REVEAL_WORKED,
     RUNG_TEXT,
-    SAY_BACK,
     SAY_BACK_LINE,
-    SILENCE_PUMP,
     STRIP,
     SURE_PENDING_LINE,
-    THINK_LINE,
     End,
     Missing,
     Move,
@@ -195,12 +193,22 @@ def test_the_live_prompt_lets_a_directed_go_on_speak() -> None:
 
 
 def test_the_silence_pump_asks_for_a_first_thought() -> None:
-    assert SILENCE_PUMP == "What's your first thought?"
+    hint = ASK_KINDS["hint"]
+
+    assert "quiet since the pending question" in hint
+    assert "one part of the running example" in hint and "without giving it" in hint
+    assert not hasattr(reply, "SILENCE_PUMP") and not hasattr(reply, "THINK_LINE")
 
 
 def test_say_back_is_one_ascii_sentence() -> None:
-    assert SAY_BACK == "Could you say that back to me in your own words?"
-    assert SAY_BACK.isascii()
+    revealed = Pending("after_reveal", "What next?", ["a"], [], None, {})
+    asked = live_text(SUBJECT, EXAMPLE, "The ratio", "open", revealed, HISTORY, "go on")
+    said = revealed._replace(say_back=True)
+    directed = live_text(SUBJECT, EXAMPLE, "The ratio", "open", said, HISTORY, "go on")
+
+    assert SAY_BACK_LINE.isascii() and SAY_BACK_LINE not in asked
+    assert directed.splitlines()[6:8] == [AFTER_REVEAL_LINE, SAY_BACK_LINE]
+    assert not hasattr(reply, "SAY_BACK")
 
 
 @pytest.mark.parametrize(
@@ -439,9 +447,7 @@ def taught(scene: int, pieces: str) -> list[Piece]:
     return spelled(TAUGHT, TAUGHT_SCRIPTS, scene, pieces)
 
 
-EXPLAIN_BACK = Piece(
-    None, f"{chunk('scene-3', 3, True, TAUGHT_SCRIPTS)} {THINK_LINE}", Question("scene-3", 3)
-)
+EXPLAIN_BACK = Piece(None, chunk("scene-3", 3, True, TAUGHT_SCRIPTS), Question("scene-3", 3))
 
 
 def test_answered_plays_to_the_next_question() -> None:
@@ -495,11 +501,12 @@ def test_go_on_reasks() -> None:
     assert played == (taught(1, "q(1.2)"), None)
 
 
-def test_an_explain_back_question_takes_time() -> None:
+def test_an_explain_back_question_is_the_scripts_own() -> None:
     answered = direct(TAUGHT, TAUGHT_SCRIPTS, "answered", Cursor(scene=3, step=1), 2)
     reasked = direct(TAUGHT, TAUGHT_SCRIPTS, "go_on", Cursor(scene=3, step=2), 3)
 
-    assert answered[0][-1].text.endswith(" Take a few seconds.")
+    assert answered[0][-1] == EXPLAIN_BACK
+    assert EXPLAIN_BACK.text == chunk("scene-3", 3, True, TAUGHT_SCRIPTS)
     assert reasked == ([EXPLAIN_BACK], None)
     assert direct(TAUGHT, TAUGHT_SCRIPTS, "go_on", Cursor(scene=3, step=1), 2) == (
         taught(3, "q(3.2)"),

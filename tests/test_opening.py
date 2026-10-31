@@ -5,6 +5,7 @@ from tests.fakes import small
 from tutor import opening
 from tutor.lesson import GO_ON_TEXT, GREETING_TEXT, LEADS, OPENING_TEXT, PUMP_TEXT
 from tutor.opening import (
+    ASK_KINDS,
     ASK_PROMPT,
     FOLLOW_UP_LINE,
     GREETING_PROMPT,
@@ -201,7 +202,7 @@ def test_every_view_built_input_holds_the_example() -> None:
         *(
             ask_text("PPO", VIEW.example, kind, question, history, "hint")
             for kind in kinds
-            if kind != "background_again"
+            if kind not in ("background_again", "greeting_again")
         ),
         probe_text(
             "PPO",
@@ -218,10 +219,20 @@ def test_every_view_built_input_holds_the_example() -> None:
     ]
 
     assert all(EXAMPLE_LINE in text.splitlines() for text in built)
-    again = ask_text("PPO", VIEW.example, "background_again", None, history)
-    assert "The running example" not in again and VIEW.example not in again
-    assert "PPO" in again and all(text.isascii() for text in [*built, again])
+    for kind in ("background_again", "greeting_again"):
+        again = ask_text("PPO", VIEW.example, kind, None, history)
+        assert "The running example" not in again and VIEW.example not in again
+        assert "PPO" in again and all(text.isascii() for text in [*built, again])
     assert "The running example" not in hold_text("PPO") and "PPO" in hold_text("PPO")
+
+
+def test_the_greeting_follow_up_says_the_greeting_never_asked() -> None:
+    text = ask_text("PPO", VIEW.example, "greeting_again", None, [])
+
+    assert ASK_KINDS["greeting_again"] in text.splitlines()
+    assert "quiet" not in text
+    assert "what brings the learner to the subject" in text
+    assert "Pending question" not in text
 
 
 def test_the_probe_input_names_the_question_due_per_result() -> None:

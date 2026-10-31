@@ -10,18 +10,15 @@ from tests.test_planner import (
     tool_call,
 )
 from tests.test_record import scored
+from tutor import retrieval as retrieval_module
 from tutor.lesson import LessonPlan
-from tutor.opening import QUESTION_MARK
+from tutor.opening import ASK_KINDS, QUESTION_MARK, ask_text
 from tutor.record import IdeaRecord, LearnerRecord
-from tutor.reply import THINK_LINE, live_text
+from tutor.reply import live_text
 from tutor.retrieval import (
     CATCH_UP_PROMPT,
-    PAIR_LEAD,
-    RECALL_LEAD,
-    RETURN_LEAD,
     Aside,
     Retrieval,
-    aside_text,
     catch_up_text,
     return_aside,
 )
@@ -189,13 +186,14 @@ def test_the_front_list_keeps_its_order() -> None:
 
 
 def test_aside_text() -> None:
-    question = view.idea("ratio").recall[0]
-    assert aside_text(recall("ratio")) == f"{RECALL_LEAD} {question.text}"
     pair = Aside("pair", "ratio", QUESTION, 0)
-    assert aside_text(pair) == f"{PAIR_LEAD} {QUESTION.text}"
-    explain = view.idea("ratio").explain
-    back = Aside("return", "ratio", explain, None)
-    assert aside_text(back) == f"{RETURN_LEAD} {explain.text} {THINK_LINE}"
+    back = Aside("return", "ratio", view.idea("ratio").explain, None)
+    for aside in (recall("ratio"), pair, back):
+        text = ask_text("PPO", view.example, "aside", aside.question, [])
+        assert ASK_KINDS["aside"] in text.splitlines()
+        assert f"Pending question: {aside.question.text}" in text.splitlines()
+    for gone in ("aside_text", "RECALL_LEAD", "PAIR_LEAD", "RETURN_LEAD", "CATCH_UP_LEAD"):
+        assert not hasattr(retrieval_module, gone)
 
 
 def test_the_return_aside() -> None:

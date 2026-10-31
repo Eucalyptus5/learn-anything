@@ -171,7 +171,9 @@ after it, and ask no other.
 {TONE} {LENGTH}
 """.strip()
 
-AskKind = Literal["probe", "predict", "aside", "again", "hint", "background_again"]
+AskKind = Literal[
+    "probe", "predict", "aside", "again", "hint", "background_again", "greeting_again", "say_back"
+]
 ASK_KINDS: dict[AskKind, str] = {
     "probe": (
         "Kind: probe. This is one of a few quick questions before the lesson, to find out what "
@@ -199,7 +201,19 @@ ASK_KINDS: dict[AskKind, str] = {
         "to the subject and whether they have built or used anything like it. Invite that answer "
         "again in other words; there is no pending map question and no running example yet."
     ),
+    "greeting_again": (
+        "Kind: greeting_again. The greeting did not end on its ask: what brings the learner to "
+        "the subject, and whether they have built or used anything like it. Put only that ask, as "
+        "one question with nothing before it; there is no pending map question and no running "
+        "example yet."
+    ),
+    "say_back": (
+        "Kind: say_back. The answer to the pending question was just given and the learner is "
+        "going on. Ask them, your own way, to explain it back in their own words; do not put the "
+        "pending question again."
+    ),
 }
+UNEXAMPLED: tuple[AskKind, ...] = ("background_again", "greeting_again")
 AWAITED: dict[Literal["start", "picture", "build"], str] = {
     "start": "Awaited: start. The tutor is working out where the lesson starts.",
     "picture": "Awaited: picture. The next picture is being drawn.",
@@ -259,7 +273,7 @@ def ask_text(
     rung: Rung | None = None,
 ) -> str:
     lines = [f"Subject: {subject}", ASK_KINDS[kind]]
-    if kind != "background_again":
+    if kind not in UNEXAMPLED:
         lines.append(_example(example))
     if question is not None:
         lines += [

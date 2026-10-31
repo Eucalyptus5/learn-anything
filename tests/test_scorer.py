@@ -8,6 +8,7 @@ from tutor.scorer import (
     BACKGROUND_PROMPT,
     BACKGROUND_TOOL,
     BACKGROUND_TOOLS,
+    HINT_GIVEN,
     JUDGE_PROMPT,
     JUDGE_TOOL,
     JUDGE_TOOLS,
@@ -80,6 +81,13 @@ def test_score_input_gathers_the_prerequisites() -> None:
     assert given.misconceptions == clip.misconceptions
     assert given.answer == "it caps the ratio"
     assert given.confidence_reply is None
+
+
+def test_a_hinted_answer_carries_its_hint() -> None:
+    given = score_input(view, "clip", clip.explain, "it caps the ratio", "Think of the cap.")
+
+    assert given.answer == f"{HINT_GIVEN}Think of the cap.\nit caps the ratio"
+    assert HINT_GIVEN == "Hint given: "
 
 
 def test_status() -> None:

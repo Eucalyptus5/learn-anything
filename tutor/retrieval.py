@@ -3,15 +3,10 @@ from typing import Literal, NamedTuple
 from tutor.opening import QUESTION_MARK, SPOKEN
 from tutor.prompt import TONE
 from tutor.record import IdeaRecord, LearnerRecord
-from tutor.reply import THINK_LINE
 from tutor.subject_map import MapQuestion, MapView
 
 RETRIEVE_AFTER_S = 180.0
 MIXED_EVERY_S = 600.0
-RECALL_LEAD = "Before we go on, a question on something from earlier."
-PAIR_LEAD = "Here is one that mixes two ideas."
-RETURN_LEAD = "Now let's see how that sits."
-CATCH_UP_LEAD = "Let's come at this from another angle."
 _STATUS_RANK = {"partial": 2, "solid": 3, "unknown": 4}
 
 CATCH_UP_PROMPT = f"""
@@ -102,12 +97,6 @@ class Retrieval:
 
 def return_aside(view: MapView, idea: str) -> Aside:
     return Aside("return", idea, view.idea(idea).explain, None)
-
-
-def aside_text(aside: Aside) -> str:
-    lead = {"recall": RECALL_LEAD, "pair": PAIR_LEAD, "return": RETURN_LEAD}[aside.kind]
-    text = f"{lead} {aside.question.text}"
-    return f"{text} {THINK_LINE}" if aside.kind == "return" else text
 
 
 def catch_up_text(subject: str, example: str, steps: list[str]) -> str:

@@ -29,9 +29,6 @@ STRIP = re.compile(
     + r")\b\s*:?",
     re.IGNORECASE,
 )
-THINK_LINE = "Take a few seconds."
-SILENCE_PUMP = "What's your first thought?"
-SAY_BACK = "Could you say that back to me in your own words?"
 SAY_BACK_LINE = (
     "The answer was just given and they are going on: ask them, your own way, to explain it back "
     "in their own words, and ask nothing else."
@@ -177,6 +174,7 @@ class Pending(NamedTuple):
     misconceptions: list[Misconception]
     shows: str | None
     rungs: dict[str, Rung]
+    say_back: bool = False
 
 
 def live_text(
@@ -210,6 +208,8 @@ def live_text(
                 lines.append(opening + text)
         else:
             lines.append(SINGLE_LINES[pending.kind])
+        if pending.say_back:
+            lines.append(SAY_BACK_LINE)
         if pending.shows is not None:
             lines.append(
                 f"What the picture will show once it is answered, for judging only: {pending.shows}"
@@ -232,10 +232,7 @@ def _cue(n: int, step: int, opened: bool) -> Marker:
 
 
 def _question(scene: Scene, script: list[ScriptChunk], step: int) -> Piece:
-    text = _pick(script, step, True)
-    if scene.steps[step - 1].kind == "explain_back":
-        text = f"{text} {THINK_LINE}"
-    return Piece(None, text, Question(scene.id, step))
+    return Piece(None, _pick(script, step, True), Question(scene.id, step))
 
 
 def _play_from(
