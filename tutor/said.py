@@ -17,7 +17,7 @@ FILLERS = (
     "got it",
 )
 SAY_BACK_WORDS = 6
-QUOTES = "\"'"
+QUOTES = "\"'\u201d\u2019"
 
 
 def _pattern(phrase: str) -> re.Pattern[str]:

@@ -62,7 +62,6 @@ AFTER_REVEAL_LINE = (
     "The answer was given; this is their explain-back. Say what it got right or missed, and ask "
     "nothing."
 )
-SLOW_LINE = "Sorry, that's taking me longer than it should."
 DIRECTIONS = (
     ("answered_partly", "If the answer is partly right: "),
     ("answered_wrong", "If the answer is wrong: "),

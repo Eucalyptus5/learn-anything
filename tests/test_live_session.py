@@ -1,6 +1,7 @@
 import argparse
 import base64
 import importlib.util
+import inspect
 import json
 import re
 import types
@@ -266,7 +267,7 @@ LEAD = _log(
         "10:05:00,500 INFO tutor.session probe.start idea=clip",
         "10:05:00,600 INFO tutor.session lead.wait kind=start",
         "10:05:01,000 INFO tutor.session commit.started start=clip why=rule",
-        "10:05:10,000 INFO tutor.session lead.orientation outcome=ended",
+        "10:05:10,000 INFO tutor.session lead.wait_line kind=start",
         (
             "10:05:30,400 INFO tutor.reasoning tool.call name=commit ms=29400 finish=tool_calls"
             " prompt_tokens=2000 completion_tokens=3000"
@@ -347,44 +348,42 @@ def test_probe_check_faults() -> None:
         "10:00:01,000 INFO tutor.reasoning strict.call name=map_core ms=900 finish=stop"
         " prompt_tokens=1 completion_tokens=1"
     )
-    cut = "10:01:00,000 INFO tutor.session lead.orientation outcome=cut"
     over = PROBE_CAP_QUESTIONS + 1
     past_cap = f"the probe asked {over} questions, past the cap of {PROBE_CAP_QUESTIONS}"
     stopped_over = (
         f"10:05:00,000 INFO tutor.session probe.stopped reason=cap questions={over} s=200"
     )
     edits = {
-        "the hold line waited on a model call": _before(LEAD, "tts.first_audio", early_call),
+        "the hold's first audio came after the map core": _without(LEAD, "words=9"),
         "the greeting came before the map": _before(
             _without(LEAD, "lead.greeting"), "map.result", greeting
         ),
         "the hold line played on a cached map": _swap(LEAD, "map.result", cached),
-        "the voice filled the map wait": _before(LEAD, "map.result", cut),
         past_cap: _swap(LEAD, "probe.stopped", stopped_over),
         "the probe never stopped": _without(LEAD, "probe.stopped"),
-        "a wait went uncovered": _without(LEAD, "lead.orientation"),
+        "a wait went uncovered": _without(LEAD, "lead.wait_line"),
         "scene one never played": _without(LEAD, "lesson.ack"),
     }
     for fault, lines in edits.items():
         assert live_session.probe_check(lines) == [fault], fault
-    strict_first = _before(LEAD, "tts.first_audio", early_strict)
-    assert live_session.probe_check(strict_first) == ["the hold line waited on a model call"]
+    assert live_session.probe_check(_before(LEAD, "tts.first_audio", early_call)) == []
+    assert live_session.probe_check(_before(LEAD, "tts.first_audio", early_strict)) == []
     asked_over = _before(
         LEAD,
         "probe.stopped",
         f"10:04:50,000 INFO tutor.session probe.asked idea=ratio kind=x n={over}",
     )
     assert live_session.probe_check(asked_over) == [past_cap]
-    map_wait_only = _without(_without(LEAD, "lead.orientation"), "lead.wait kind=start")
+    map_wait_only = _without(_without(LEAD, "lead.wait_line"), "lead.wait kind=start")
     assert live_session.probe_check(map_wait_only) == []
     late_wait = _before(
-        _without(LEAD, "lead.orientation"),
+        _without(LEAD, "lead.wait_line"),
         "lesson.ack",
         "10:05:50,900 INFO tutor.session lead.wait kind=picture",
     )
     assert "a wait went uncovered" in live_session.probe_check(late_wait)
     assert live_session.probe_check(LEAD[:1]) == [
-        "the hold line waited on a model call",
+        "the hold's first audio came after the map core",
         "the probe never stopped",
         "scene one never played",
     ]
@@ -401,7 +400,7 @@ def test_probe_check_refuses_a_session_that_never_started() -> None:
     assert live_session.probe_check(idle) == ["the session never started"]
     started = "10:00:20,000 INFO tutor.app session.started name=session-1 live=1"
     assert live_session.probe_check([*idle, *_log([started])]) == [
-        "the hold line waited on a model call",
+        "the hold's first audio came after the map core",
         "the probe never stopped",
         "scene one never played",
     ]
@@ -415,7 +414,7 @@ def test_a_cached_map_log_parses() -> None:
             "10:00:00,050 INFO tutor.session lead.greeting",
             "10:00:01,500 INFO tutor.speech tts.first_audio words=20 ms=1400",
         ]
-    ) + _without(LEAD[_at(LEAD, "probe.chain") :], "lead.orientation")
+    ) + _without(LEAD[_at(LEAD, "probe.chain") :], "lead.wait_line")
     got = live_session.timeline(lines)
     assert got.map_source == "cache"
     assert got.map_s == 0.0
@@ -428,12 +427,9 @@ def test_a_cached_map_log_parses() -> None:
 def test_answers_are_typed_in_order(tmp_path: Path) -> None:
     answers = ["a", "b"]
     line = live_session.reply_line
-    assert line(answers, 0, "What is a ratio?", None) == "a"
-    assert line(answers, 1, "", "start") == "b"
-    assert line(answers, 2, "That is the ratio.", None) == "go on"
-    assert line(answers, 2, "What do you think?", "picture") == "I'm not sure, tell me."
-    assert line(answers, 0, "Hold on while I map it.", "map") is None
-    assert line([], 0, "What is it?  ", None) == "I'm not sure, tell me."
+    assert line(answers, 0, False, None) == "a"
+    assert line(answers, 1, True, "start") == "b"
+    assert line(answers, 0, True, "map") is None
     parser = live_session.build_parser()
     session = ["--subject", "s", "--starting", "t", "--out", "o"]
     assert parser.parse_args([*session, "--answers", "a.txt"]).answers == Path("a.txt")
@@ -444,18 +440,28 @@ def test_answers_are_typed_in_order(tmp_path: Path) -> None:
     assert live_session.read_answers(None) == []
 
 
-def test_a_question_without_its_mark_gets_tell_me() -> None:
+def test_the_typed_learner_reads_the_log(tmp_path: Path) -> None:
+    asked = _log(
+        [
+            "10:01:40,000 INFO tutor.session question.asked turn_id=turn-3 kind=probe key=clip:x",
+            "10:01:41,000 INFO tutor.session turn.spoken turn_id=turn-3 ms=900",
+        ]
+    )
+    later = _log(["10:02:00,000 INFO tutor.session turn.spoken turn_id=turn-4 ms=700"])
     tell, go = "I'm not sure, tell me.", "go on"
-    cases = {
-        "What is the first thing you combine": tell,
-        "What is the first thing you combine  ": tell,
-        "Which count goes on top?": tell,
-        "Please hold tight while I prepare the lesson.": go,
-        "That is the whole trick!": go,
-        "": go,
-    }
-    for caption, want in cases.items():
-        assert live_session.reply_line([], 0, caption, None) == want, caption
+    line = live_session.reply_line
+    assert live_session.asked_last(asked)
+    assert not live_session.asked_last([*asked, *later])
+    assert not live_session.asked_last([])
+    assert line(["a"], 1, live_session.asked_last(asked), None) == tell
+    assert line(["a"], 1, live_session.asked_last([*asked, *later]), "picture") == go
+    assert live_session.server_lines(tmp_path) == []
+    (tmp_path / "server.log").write_text("\n".join(asked) + "\n")
+    assert live_session.server_lines(tmp_path) == asked
+    assert "caption" not in inspect.signature(line).parameters
+    late = _without(LEAD, "words=9")
+    assert "the hold's first audio came after the map core" in live_session.probe_check(late)
+    assert "the hold's first audio came after the map core" not in live_session.probe_check(LEAD)
 
 
 def test_the_snapshot_reads_the_chip_without_the_bar() -> None:

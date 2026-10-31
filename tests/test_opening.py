@@ -2,30 +2,24 @@ import re
 from typing import get_args
 
 from tests.fakes import small
+from tutor import opening
 from tutor.lesson import GO_ON_TEXT, GREETING_TEXT, LEADS, OPENING_TEXT, PUMP_TEXT
 from tutor.opening import (
     ASK_PROMPT,
-    FIRST_LINE,
     FOLLOW_UP_LINE,
     GREETING_PROMPT,
-    HOLD,
     HOLD_PROMPT,
     INTRO_PROMPT,
     LEAD_PROMPT,
-    ORIENT_PROMPT,
     PREDICT_LEAD,
-    PROBE_BRIDGE,
     PROBE_PROMPT,
-    WAIT_LINES,
     WAIT_PROMPT,
     AskKind,
     ask_text,
-    greeting,
     greeting_text,
     hold_text,
     intro_text,
     lead_text,
-    orient_text,
     prediction_text,
     probe_text,
     wait_text,
@@ -37,19 +31,10 @@ from tutor.subject_map import MapQuestion, map_view
 
 
 def test_the_opening_lines() -> None:
-    assert greeting("PPO") == (
-        "Hi! Today we're learning PPO. First, a few quick questions, so I don't spend your time "
-        "on what you already know. If you haven't met something yet, just say not yet; that's a "
-        "useful answer too. So, to start: what brings you to PPO, and have you built or used "
-        "anything like it?"
-    )
-    assert HOLD == "Please hold tight while I prepare the lesson."
-    assert PROBE_BRIDGE == "Let's begin with a question."
+    removed = ("GREETING", "HOLD", "PROBE_BRIDGE", "WAIT_LINES", "FIRST_LINE", "ORIENT_PROMPT")
+    assert not [name for name in removed if hasattr(opening, name)]
+    assert not hasattr(opening, "background_question")
     assert PREDICT_LEAD == "Here is where we'll start. First, a prediction."
-    assert WAIT_LINES == {
-        "start": "I'm still working out where to start. It won't be long.",
-        "picture": "I'm still preparing the first picture. It will be ready in a moment.",
-    }
     assert LEADS == (OPENING_TEXT, GREETING_TEXT, GO_ON_TEXT, PUMP_TEXT)
     assert len(set(LEADS)) == 4 and all(text.isascii() for text in LEADS)
 
@@ -62,13 +47,15 @@ def test_the_lead_prompt_labels_disputes_or_other() -> None:
 
 
 def test_lead_texts_stay_out_of_the_lead_history() -> None:
+    hold = "The lesson is nearly ready."
+    greeted = "Hi. What brings you to PPO, and have you built anything like it?"
     history = [
-        Message(role="assistant", content=HOLD),
+        Message(role="assistant", content=hold),
         Message(role="user", content="is it going to take long"),
         Message(role="assistant", content="Not long at all."),
         Message(role="user", content=GO_ON_TEXT),
         Message(role="user", content=GREETING_TEXT),
-        Message(role="assistant", content=greeting("PPO")),
+        Message(role="assistant", content=greeted),
         Message(role="user", content=OPENING_TEXT),
     ]
 
@@ -81,32 +68,16 @@ def test_lead_texts_stay_out_of_the_lead_history() -> None:
             "probe_over: false",
             "",
             "Recent conversation, oldest first:",
-            f"Tutor: {HOLD}",
+            f"Tutor: {hold}",
             "Learner: is it going to take long",
             "Tutor: Not long at all.",
-            f"Tutor: {greeting('PPO')}",
+            f"Tutor: {greeted}",
             "",
             "The learner now says: I trained a policy once",
         ]
     )
     assert over == held.replace("probe_over: false", "probe_over: true")
     assert not any(text in held for text in LEADS)
-
-
-def test_the_orientation_input() -> None:
-    answer = "I want to train a walking robot"
-    history = [
-        Message(role="user", content=GREETING_TEXT),
-        Message(role="assistant", content=greeting("PPO")),
-        Message(role="user", content=answer),
-    ]
-
-    text = orient_text("PPO", answer, history)
-
-    assert "Subject: PPO" in text
-    assert answer in text
-    assert GREETING_TEXT not in text
-    assert ORIENT_PROMPT.isascii()
 
 
 def test_the_probe_input() -> None:
@@ -138,23 +109,22 @@ def test_the_probe_input() -> None:
     transfer = [q.text for entry in small().transfer for q in entry.questions]
     assert not [t for t in transfer if t in text]
     assert text.endswith("The learner now says: it picks actions")
-    assert FOLLOW_UP_LINE not in text and FIRST_LINE not in text
+    assert FOLLOW_UP_LINE not in text
     assert "The pending question is a follow-up." not in text
 
     lines = probe_text("PPO", view, ask, question, nothing, True, False, "", [], "x").splitlines()
     assert FOLLOW_UP_LINE in lines
-    assert "that tells me where to start" in FIRST_LINE
 
     follow_up = Ask("policy", "follow_up")
     asked = probe_text(
         "PPO", view, follow_up, question, nothing, False, False, "", [], "x"
     ).splitlines()
     assert "The pending question is a follow-up." in asked
-    assert FIRST_LINE not in asked
 
-    systems = (PROBE_PROMPT, LEAD_PROMPT, ORIENT_PROMPT, LIVE_PROMPT, LESSON_PROMPT)
+    systems = (PROBE_PROMPT, LEAD_PROMPT, INTRO_PROMPT, LIVE_PROMPT, LESSON_PROMPT)
     assert not [system for system in systems if "where to start" in system]
-    assert PROBE_PROMPT.isascii() and FIRST_LINE.isascii() and FOLLOW_UP_LINE.isascii()
+    assert not [line for line in (text, *lines, *asked) if "where to start" in line]
+    assert PROBE_PROMPT.isascii() and FOLLOW_UP_LINE.isascii()
 
 
 def test_probe_questions_end_with_a_question_mark() -> None:

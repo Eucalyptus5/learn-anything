@@ -227,17 +227,14 @@ def probe_check(lines: Iterable[str]) -> list[str]:
     faults = []
     mapped = first("map.result")
     cached = _find(events, "map.result", source="cache") is not None
-    sound, call = first("tts.first_audio"), first("tool.call", "strict.call")
-    if not cached and (sound is None or (call is not None and call < sound)):
-        faults.append("the hold line waited on a model call")
+    sound = first("tts.first_audio")
+    if not cached and (sound is None or (mapped is not None and mapped < sound)):
+        faults.append("the hold's first audio came after the map core")
     greeting = first("lead.greeting")
     if greeting is not None and (mapped is None or mapped > greeting):
         faults.append("the greeting came before the map")
     if cached and "lead.hold" in names:
         faults.append("the hold line played on a cached map")
-    oriented = first("lead.orientation")
-    if oriented is not None and (mapped is None or oriented < mapped):
-        faults.append("the voice filled the map wait")
     asked = [
         int(event.fields["questions" if event.name == "probe.stopped" else "n"])
         for event in events
@@ -252,7 +249,7 @@ def probe_check(lines: Iterable[str]) -> list[str]:
     scene = _find(events, "lesson.ack", cue_id="1")
     before = events[: len(events) if scene is None else scene]
     waited = any(e.name == "lead.wait" and e.fields.get("kind") != "map" for e in before)
-    if waited and not any(e.name == "lead.orientation" for e in before):
+    if waited and not any(e.name == "lead.wait_line" for e in before):
         faults.append("a wait went uncovered")
     if _find(events, "lesson.ack", cue_id="1", outcome="fired") is None:
         faults.append("scene one never played")
@@ -388,13 +385,26 @@ def read_answers(path: Path | None) -> list[str]:
     return [line.strip() for line in path.read_text().splitlines() if line.strip()]
 
 
-def reply_line(answers: list[str], typed: int, caption: str, wait: str | None) -> str | None:
+def asked_last(lines: Iterable[str]) -> bool:
+    events = _events(lines)
+    spoken = [event.fields.get("turn_id") for event in events if event.name == "turn.spoken"]
+    return bool(spoken) and any(
+        event.name == "question.asked" and event.fields.get("turn_id") == spoken[-1]
+        for event in events
+    )
+
+
+def server_lines(out: Path) -> list[str]:
+    log = out / "server.log"
+    return log.read_text(errors="replace").splitlines() if log.exists() else []
+
+
+def reply_line(answers: list[str], typed: int, asked: bool, wait: str | None) -> str | None:
     if wait == "map":
         return None
     if typed < len(answers):
         return answers[typed]
-    text = caption.strip()
-    return "go on" if not text or text.endswith((".", "!")) else "I'm not sure, tell me."
+    return "I'm not sure, tell me." if asked else "go on"
 
 
 class Cdp:
@@ -628,7 +638,7 @@ async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
     await cdp.evaluate(fill)
     start = time.monotonic()
     append(out / "events.jsonl", {"t": time.time(), "event": "connect"})
-    last_live, quiet_since, spoke, turns, caption = None, None, False, 0, ""
+    last_live, quiet_since, spoke, turns = None, None, False, 0
     received, acks, last_shot = 0, 0, -SHOT_S
     code, seen = 0, ""
     while True:
@@ -652,8 +662,6 @@ async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
             append(out / "channel.jsonl", message)
             if message["dir"] == "in":
                 received += 1
-            if message.get("type") == "caption":
-                caption = message["text"]
             if message["dir"] == "out" and message.get("type") == "lesson.ack":
                 acks += 1
                 if message.get("cue_id") == 1 and args.expect_ack and not seen:
@@ -675,7 +683,8 @@ async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
             and quiet_since is not None
             and time.monotonic() - quiet_since > QUIET_S
             and turns < args.turns
-            and (line := reply_line(answers, turns, caption, wait)) is not None
+            and (line := reply_line(answers, turns, asked_last(server_lines(out)), wait))
+            is not None
         ):
             typed = (
                 "(() => { const s = document.getElementById('say');"

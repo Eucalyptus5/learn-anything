@@ -3,7 +3,7 @@ import json
 import re
 
 from tutor.lesson import LESSON_DONE
-from tutor.opening import FIRST_LINE, FOLLOW_UP_LINE, LEAD_PROMPT, ORIENT_PROMPT, PROBE_PROMPT
+from tutor.opening import FOLLOW_UP_LINE, INTRO_PROMPT, LEAD_PROMPT, PROBE_PROMPT
 from tutor.prompt import (
     LENGTH,
     LESSON_PROMPT,
@@ -417,7 +417,7 @@ def test_the_voice_prompt_says_it_speaks_only_without_a_plan_or_after_the_last_s
 
 
 def test_the_tone_rule_ends_every_voice_prompt() -> None:
-    for prompt in (LIVE_PROMPT, LESSON_PROMPT, ORIENT_PROMPT, LEAD_PROMPT, PROBE_PROMPT):
+    for prompt in (LIVE_PROMPT, LESSON_PROMPT, INTRO_PROMPT, LEAD_PROMPT, PROBE_PROMPT):
         assert TONE in prompt
     assert TONE.isascii()
     assert "never from praise" in TONE and "never in accuracy" in TONE
@@ -425,7 +425,7 @@ def test_the_tone_rule_ends_every_voice_prompt() -> None:
 
 def test_only_the_lesson_voice_names_wrong_answers() -> None:
     assert NAME_IT in LIVE_PROMPT and NAME_IT in LESSON_PROMPT
-    for prompt in (ORIENT_PROMPT, LEAD_PROMPT, PROBE_PROMPT):
+    for prompt in (INTRO_PROMPT, LEAD_PROMPT, PROBE_PROMPT):
         assert NAME_IT not in prompt
 
 
@@ -447,7 +447,6 @@ def test_no_reply_rule_counts_sentences() -> None:
     )
     rules = [
         LEAD_PROMPT,
-        ORIENT_PROMPT,
         PROBE_PROMPT,
         LIVE_PROMPT,
         LESSON_PROMPT,
@@ -456,7 +455,6 @@ def test_no_reply_rule_counts_sentences() -> None:
         PREDICT_LINE,
         SURE_PENDING_LINE,
         AFTER_REVEAL_LINE,
-        FIRST_LINE,
         FOLLOW_UP_LINE,
         LESSON_DONE,
     ]
@@ -469,8 +467,8 @@ def test_no_reply_rule_counts_sentences() -> None:
 def test_the_length_guide_and_kept_lines() -> None:
     for prompt in (LEAD_PROMPT, PROBE_PROMPT, LIVE_PROMPT, LESSON_PROMPT):
         assert prompt.endswith(LENGTH)
-    assert LENGTH not in ORIENT_PROMPT
-    assert "150 to 220 words" in " ".join(ORIENT_PROMPT.split())
+    assert LENGTH not in INTRO_PROMPT
+    assert "two or three sentences" in " ".join(INTRO_PROMPT.split())
     assert "ask nothing" in " ".join(LEAD_PROMPT.split())
     for prompt in (LIVE_PROMPT, LESSON_PROMPT):
         assert "common mistake" in " ".join(prompt.split())

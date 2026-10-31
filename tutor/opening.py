@@ -7,30 +7,8 @@ from tutor.prompt import LENGTH, TONE, Message
 from tutor.reply import PREDICT_LINE, RECENT, SURE_PENDING_LINE
 from tutor.subject_map import MapCore, MapQuestion
 
-
-def background_question(subject: str) -> str:
-    return f"What brings you to {subject}, and have you built or used anything like it?"
-
-
-GREETING = (
-    "Hi! Today we're learning {subject}. First, a few quick questions, so I don't spend your time "
-    "on what you already know. If you haven't met something yet, just say not yet; that's a "
-    "useful answer too. So, to start: " + background_question("{subject}").lower()
-)
-HOLD = "Please hold tight while I prepare the lesson."
-PROBE_BRIDGE = "Let's begin with a question."
 PREDICT_LEAD = "Here is where we'll start. First, a prediction."
-WAIT_LINES: dict[Literal["start", "picture"], str] = {
-    "start": "I'm still working out where to start. It won't be long.",
-    "picture": "I'm still preparing the first picture. It will be ready in a moment.",
-}
-
 REASKED: tuple[str, ...] = ("side_question", "disputes", "go_on", "other")
-FIRST_LINE = (
-    "This is the learner's first answer in the check. On answered_right, answered_partly, "
-    'answered_wrong, not_yet and tell_me, after your content about the idea, say "that tells '
-    'me where to start".'
-)
 FOLLOW_UP_LINE = (
     "On answered_partly, end on one follow-up question in your own words, aimed at one "
     "expectation the answer missed."
@@ -55,19 +33,6 @@ will get to it. Never say what comes next in the lesson. Write plain spoken Engl
 only: no symbols, no markdown, no angle brackets, no tags, and no label name inside the reply.
 
 {TONE} {LENGTH}
-""".strip()
-
-ORIENT_PROMPT = f"""
-You are the voice of a spoken lesson, talking aloud with one learner while the lesson is being
-prepared. You write a short orientation, which is spoken aloud as you write it.
-
-Open by noting what the learner said when asked what brings them to the subject. Then speak
-about 150 to 220 words on what problem the subject solves and why it matters. Never explain how
-it works: no mechanism, step, formula or part; the lesson will teach that. Do not end with a
-question. Write plain spoken English in ASCII only: no symbols, no markdown, no angle brackets,
-no tags and no labels.
-
-{TONE}
 """.strip()
 
 PROBE_PROMPT = f"""
@@ -255,10 +220,6 @@ def _recent(history: list[Message]) -> list[str]:
     ]
 
 
-def greeting(subject: str) -> str:
-    return GREETING.format(subject=subject)
-
-
 def greeting_text(subject: str, example: str) -> str:
     return "\n".join([f"Subject: {subject}", _example(example)])
 
@@ -315,14 +276,6 @@ def lead_text(subject: str, probe_over: bool, history: list[Message], learner: s
     lines = [f"Subject: {subject}", f"probe_over: {'true' if probe_over else 'false'}", ""]
     lines += [*_recent(history), "", f"The learner now says: {learner}"]
     return "\n".join(lines)
-
-
-def orient_text(subject: str, answer: str, history: list[Message]) -> str:
-    lines = [
-        f"Subject: {subject}",
-        f"Asked what brings them to {subject}, the learner said: {answer}",
-    ]
-    return "\n".join([*lines, "", *_recent(history)])
 
 
 def probe_text(

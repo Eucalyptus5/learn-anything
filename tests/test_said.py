@@ -76,3 +76,9 @@ def test_a_say_back_drops_punctuation_and_case() -> None:
     assert not says_back("The prior is the base rate.", "the prior is the base")
     assert not says_back("", learner)
     assert not says_back("the prior is the base rate before", "")
+
+
+def test_closing_curly_quotes_end_a_question() -> None:
+    assert asks('He said "is it A?\u201d')
+    assert asks("is it A?\u2019")
+    assert first_question_end("Is it A?\u201d Then B.") == 9
