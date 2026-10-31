@@ -187,6 +187,14 @@ def test_a_go_on_that_would_reveal_gets_its_own_direction() -> None:
     assert worked[told + 1] == "If the learner asks to go on: " + REVEAL_WORKED
 
 
+def test_a_lost_reply_is_labelled_and_the_word_lost_stays_in_speech() -> None:
+    assert read_label("lost\nThink of the robot.", False)[:2] == ("label", "lost")
+    assert read_label("Lost: think of the robot.", False)[:2] == ("label", "lost")
+    assert STRIP.sub("", "Think of it. lost: the robot") == "Think of it.  the robot"
+    kept = "You lost me there, and the robot lost its footing."
+    assert STRIP.sub("", kept) == kept
+
+
 def test_the_live_prompt_lets_a_directed_go_on_speak() -> None:
     assert "unless there is a direction line for going on" in LIVE_PROMPT
     assert "every label but one" not in " ".join(LIVE_PROMPT.split())
@@ -304,7 +312,7 @@ def test_the_live_prompt_holds_the_policy() -> None:
     ]
     flat = " ".join(LIVE_PROMPT.split())
 
-    assert all(label in LIVE_PROMPT for label in LABELS)
+    assert all(label in LIVE_PROMPT for label in LABELS if label != "lost")
     assert [phrase for phrase in held if " ".join(phrase.split()) not in flat] == []
     for gone in (
         "saying it is not quite right",

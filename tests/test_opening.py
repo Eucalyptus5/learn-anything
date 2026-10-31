@@ -12,7 +12,6 @@ from tutor.opening import (
     HOLD_PROMPT,
     INTRO_PROMPT,
     LEAD_PROMPT,
-    PREDICT_LEAD,
     PROBE_PROMPT,
     UNEXAMPLED,
     WAIT_PROMPT,
@@ -33,10 +32,17 @@ from tutor.subject_map import MapQuestion, map_view
 
 
 def test_the_opening_lines() -> None:
-    removed = ("GREETING", "HOLD", "PROBE_BRIDGE", "WAIT_LINES", "FIRST_LINE", "ORIENT_PROMPT")
+    removed = (
+        "GREETING",
+        "HOLD",
+        "PROBE_BRIDGE",
+        "PREDICT_LEAD",
+        "WAIT_LINES",
+        "FIRST_LINE",
+        "ORIENT_PROMPT",
+    )
     assert not [name for name in removed if hasattr(opening, name)]
     assert not hasattr(opening, "background_question")
-    assert PREDICT_LEAD == "Here is where we'll start. First, a prediction."
     assert LEADS == (OPENING_TEXT, GREETING_TEXT, GO_ON_TEXT, PUMP_TEXT)
     assert len(set(LEADS)) == 4 and all(text.isascii() for text in LEADS)
 
@@ -148,11 +154,14 @@ def test_probe_replies_may_use_sentence_punctuation() -> None:
     assert PROBE_PROMPT.isascii()
 
 
+SPOKEN_PREDICTION = "Before we look, what do you think happens to the robot's step size?"
+
+
 def test_the_prediction_input() -> None:
     question = map_view(small()).idea("clip").predict
     history = [
         Message(role="user", content=GO_ON_TEXT),
-        Message(role="assistant", content=f"{PREDICT_LEAD} {question.text}"),
+        Message(role="assistant", content=SPOKEN_PREDICTION),
     ]
 
     text = prediction_text("PPO", question, history, "it stops the ratio growing")
@@ -166,7 +175,7 @@ def test_the_prediction_input() -> None:
             PREDICT_LINE,
             "",
             "Recent conversation, oldest first:",
-            f"Tutor: {PREDICT_LEAD} {question.text}",
+            f"Tutor: {SPOKEN_PREDICTION}",
             "",
             "The learner now says: it stops the ratio growing",
         ]

@@ -2,6 +2,7 @@ import asyncio
 import itertools
 import json
 import logging
+import re
 import time
 import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
@@ -56,7 +57,6 @@ from tutor.opening import (
     HOLD_PROMPT,
     INTRO_PROMPT,
     LEAD_PROMPT,
-    PREDICT_LEAD,
     PROBE_PROMPT,
     REASKED,
     WAIT_PROMPT,
@@ -82,7 +82,15 @@ from tutor.planner import (
     write_route,
     write_scene,
 )
-from tutor.probe import FAST_S, PROBE_CAP_QUESTIONS, RESULTS, Ask, ProbeReport, ProbeState
+from tutor.probe import (
+    FAST_S,
+    LOST_STOP,
+    PROBE_CAP_QUESTIONS,
+    RESULTS,
+    Ask,
+    ProbeReport,
+    ProbeState,
+)
 from tutor.prompt import (
     SEARCH_CODE_TOOL,
     Message,
@@ -98,8 +106,6 @@ from tutor.reply import (
     REASKS,
     RELAXED,
     STRIP,
-    SURE_ASK,
-    SURE_ASKED,
     End,
     Missing,
     Move,
@@ -110,7 +116,7 @@ from tutor.reply import (
 )
 from tutor.reply import Pending as VoicePending
 from tutor.retrieval import CATCH_UP_PROMPT, Aside, Retrieval, catch_up_text, return_aside
-from tutor.said import asks, first_question_end
+from tutor.said import QUOTES, asks, first_question_end
 from tutor.scorer import Background, Scored, read_background, score, score_input
 from tutor.script import write_script
 from tutor.speech import Chunk, OnPlay, OnSpoken, Speaker
@@ -249,6 +255,20 @@ def _elapsed_ms(start: float, now: float) -> int:
 
 def _scene_reason(result: str) -> str:
     return next((token for prefix, token in SCENE_REASONS if result.startswith(prefix)), "rejected")
+
+
+SURE_QUESTION = MapQuestion(
+    text="Are you sure of that prediction, or is it a guess?",
+    expects=["asks whether they are sure or guessing"],
+)
+SENTENCE_END = re.compile(rf"[.!?][{QUOTES}]*\s+")
+CARD_CHARS = 300
+
+
+def _last_sentence(text: str) -> str:
+    text = text.strip()
+    ends = [found.end() for found in SENTENCE_END.finditer(text)]
+    return text[ends[-1] :] if ends else text
 
 
 def _question_cut(text: str) -> tuple[int, bool]:
@@ -475,6 +495,7 @@ class TurnLoop:
         self._waited: set[str] = set()
         self._wait_said: float | None = None
         self._stopped: str | None = None
+        self._questions_said: dict[str, str] = {}
         self._start: str | None = None
         self._bracket: list[tuple[str, str]] | None = None
         self._launched = False
@@ -803,6 +824,12 @@ class TurnLoop:
         card = QuestionCard(label=label, text=text, hint=hint, lead_ms=lead_ms)
         self._keep(self._visuals.push(card), "question-card")
 
+    def _spoken_card(self, turn_id: str, label: str, text: str, hint: bool, lead_ms: int) -> None:
+        if not text.isascii() or not 1 <= len(text) <= CARD_CHARS:
+            logger.info("card.refused turn_id=%s", turn_id)
+            return
+        self._open_card(label, text, hint, lead_ms)
+
     def _close_card(self) -> None:
         self._keep(self._visuals.push(QuestionCard()), "question-card")
 
@@ -831,10 +858,10 @@ class TurnLoop:
         return next((due.idea for due in self._catch_ups_due if due.why == "held"), None)
 
     def _first(self) -> Ask:
-        return self._probe.first(None if self._reading is None else self._reading.built)
+        return self._probe.first(None if self._reading is None else self._reading.reaches)
 
     def _ready(self) -> Ask | None:
-        if self._pending is not None:
+        if self._pending is not None or self._stopped is not None:
             return None
         if not self._probe.questions:
             return self._first()
@@ -902,6 +929,7 @@ class TurnLoop:
             self._reading,
             start,
             mode_for(self._probe.chain, start),
+            predicted=self._stopped != "lost",
             **self._plan_limits(),
         )
         commit = await self._until_valid(event, write)
@@ -956,7 +984,14 @@ class TurnLoop:
         if fault is None:
             depth = next(entry.depth for entry in commit.route if entry.idea == start)
             fault = await asyncio.to_thread(
-                scene_fault, commit.scene, self._view, depth, [], True, start in brief
+                scene_fault,
+                commit.scene,
+                self._view,
+                depth,
+                [],
+                True,
+                start in brief,
+                self._stopped != "lost",
             )
         return fault is None
 
@@ -1492,9 +1527,13 @@ class TurnLoop:
                 self._asking[key] = heard_at
                 if key not in self._asks:
                     self._asks[key] = self._ask_state(key)
-                predict = self._phase == "predicting" or self._step(key).kind == "predict"
-                label = YOUR_PREDICTION if predict else QUESTION
-                self._open_card(label, self._asks[key].question.text, False, lead_ms)
+                if self._phase == "predicting":
+                    text = self._questions_said.pop(turn_id)
+                    self._spoken_card(turn_id, YOUR_PREDICTION, text, False, lead_ms)
+                else:
+                    predict = self._step(key).kind == "predict"
+                    label = YOUR_PREDICTION if predict else QUESTION
+                    self._open_card(label, self._asks[key].question.text, False, lead_ms)
                 self._set_window(self._waiting())
                 continue
             if isinstance(marker, Aside):
@@ -1515,12 +1554,13 @@ class TurnLoop:
                 continue
             if isinstance(marker, ProbeAsk):
                 self._asked(marker.ask, heard_at)
-                text = self._probe.question(marker.ask).text
-                self._open_card(f"{QUESTION} {self._probe.questions}", text, True, lead_ms)
+                text = self._questions_said.pop(turn_id)
+                label = f"{QUESTION} {self._probe.questions}"
+                self._spoken_card(turn_id, label, text, True, lead_ms)
                 self._set_window(self._waiting())
                 continue
             if isinstance(marker, Card):
-                self._open_card(marker.label, marker.text, marker.hint, lead_ms)
+                self._spoken_card(turn_id, marker.label, marker.text, marker.hint, lead_ms)
                 continue
             if marker.kind == "step":
                 reason = self._lesson.step_tag(marker.n)
@@ -2349,9 +2389,10 @@ class TurnLoop:
                             question,
                             "say_back",
                         )
-                    elif turn.outcome == "ask_sure" and not SURE_ASKED.search(said):
-                        await queue.put(f" {SURE_ASK}" if said else SURE_ASK)
-                        logger.info("reply.sure_added turn_id=%s", turn_id)
+                    elif turn.outcome == "ask_sure":
+                        said = await self._end_on_question(
+                            turn_id, queue, said, "sure", f"{asking[0]}:{asking[1]}", SURE_QUESTION
+                        )
             if resolved is not None and chosen != "open":
                 inside = at.scene >= 1 and self._lesson.current().id == resolved[0]
                 pending = pending if inside else None
@@ -2917,16 +2958,22 @@ class TurnLoop:
         logger.info("lead.intro idea=%s", ask.idea)
         said = await self._voice(turn_id, TurnPrompt(system=INTRO_PROMPT, user_text=text), queue)
         key = f"{ask.idea}:{ask.kind}"
-        await self._end_on_question(turn_id, queue, said, "probe", key, question)
+        told = await self._end_on_question(turn_id, queue, said, "probe", key, question)
+        self._questions_said[turn_id] = _last_sentence(told)
         self._enter("probing")
         built = "none" if self._reading is None else str(self._reading.built).lower()
         logger.info("probe.chain ideas=%s built=%s", ",".join(self._probe.chain), built)
         await queue.put(ProbeAsk(ask))
 
-    async def _put_ask(self, turn_id: str, queue: asyncio.Queue[Item | None], ask: Ask) -> None:
-        await queue.put(f" {self._probe.question(ask).text}")
+    async def _put_ask(
+        self, turn_id: str, queue: asyncio.Queue[Item | None], ask: Ask, said: str = ""
+    ) -> None:
+        question = self._probe.question(ask)
+        key = f"{ask.idea}:{ask.kind}"
+        again: AskKind = "again" if said else "probe"
+        told = await self._end_on_question(turn_id, queue, said, "probe", key, question, again)
+        self._questions_said[turn_id] = _last_sentence(told)
         await queue.put(ProbeAsk(ask))
-        logger.info("question.asked turn_id=%s kind=probe key=%s:%s", turn_id, ask.idea, ask.kind)
 
     async def _probe_answer(
         self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
@@ -2951,27 +2998,29 @@ class TurnLoop:
             question,
             due,
             follow_up,
-            False,
+            self._probe.lost_answers + 1 >= LOST_STOP,
             self._background_answer,
             history,
             user_text,
         )
         prompt = TurnPrompt(system=PROBE_PROMPT, user_text=text)
         on_label = partial(self._probe_label, asked, question, user_text, fast)
-        label, _ = await self._reply(turn_id, prompt, queue, on_label)
-        if label in REASKED and ask.kind != "follow_up":
-            await queue.put(f" {question.text}")
+        label, said = await self._reply(turn_id, prompt, queue, on_label)
+        if label in (*REASKED, "lost") and self._pending is not None:
+            key = f"{ask.idea}:{ask.kind}"
+            told = await self._end_on_question(turn_id, queue, said, "probe", key, question)
+            await queue.put(Card(f"{QUESTION} {self._probe.questions}", _last_sentence(told), True))
+        elif label == "lost":
+            await self._settle(turn_id, queue, said)
         if label not in RESULTS:
             return
         move = moves[RESULTS[label]]
         if self._start is not None:
-            await self._predict(turn_id, queue)
+            await self._predict(turn_id, queue, said)
         elif move is None:
-            await self._settle(turn_id, queue)
-        elif move.kind == "follow_up":
-            await queue.put(ProbeAsk(move))
+            await self._settle(turn_id, queue, said)
         else:
-            await self._put_ask(turn_id, queue, move)
+            await self._put_ask(turn_id, queue, move, said)
 
     def _probe_label(
         self, asked: Pending, question: MapQuestion, text: str, fast: bool, label: str
@@ -2987,6 +3036,11 @@ class TurnLoop:
             self._dispute(text, ask.idea)
         if label == "unclear" and self._unclear is None:
             self._unclear = text
+        if label == "lost" and self._probe.lost(asked.index) >= LOST_STOP:
+            self._close_card()
+            self._pending = None
+            self._enter("settling")
+            self._stopping()
         if label not in RESULTS:
             return label
         answer = text if self._unclear is None else f"{self._unclear}\nConfirmation: {text}"
@@ -3008,14 +3062,16 @@ class TurnLoop:
         self._stopping()
         return label
 
-    async def _settle(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
+    async def _settle(
+        self, turn_id: str, queue: asyncio.Queue[Item | None], said: str = ""
+    ) -> None:
         ask = self._ready()
         if self._start is None and ask is None:
             await self._wait_line(turn_id, queue)
         if self._start is not None:
-            await self._predict(turn_id, queue)
+            await self._predict(turn_id, queue, said)
         elif ask is not None:
-            await self._put_ask(turn_id, queue, ask)
+            await self._put_ask(turn_id, queue, ask, said)
 
     async def _wait_line(
         self, turn_id: str, queue: asyncio.Queue[Item | None], again: bool = False
@@ -3029,11 +3085,22 @@ class TurnLoop:
         text = wait_text(self._cfg.subject, wait, self._core.example, history)
         await self._voice(turn_id, TurnPrompt(system=WAIT_PROMPT, user_text=text), queue)
 
-    async def _predict(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
-        await queue.put(f" {PREDICT_LEAD}")
-        await queue.put(f" {self._core.idea(self._start).predict.text}")
+    async def _predict(
+        self, turn_id: str, queue: asyncio.Queue[Item | None], said: str = ""
+    ) -> None:
+        if self._stopped == "lost":
+            # scene one asks the prediction once it has taught the example
+            self._enter("waiting")
+            self._publish()
+            await self._wait_tail(turn_id, queue, said)
+            return
+        question = self._core.idea(self._start).predict
+        key = f"{self._start}:1"
+        told = await self._end_on_question(
+            turn_id, queue, said, "predict", key, question, "predict"
+        )
+        self._questions_said[turn_id] = _last_sentence(told)
         await queue.put(Question(self._start, 1))
-        logger.info("question.asked turn_id=%s kind=predict key=%s:1", turn_id, self._start)
         self._enter("predicting")
 
     async def _prediction_answer(
@@ -3053,9 +3120,11 @@ class TurnLoop:
         turn = self._take(turn_id, f"{key[0]}:{key[1]}", state, label, user_text)
         if kind == "predict" and turn.outcome != "hold":
             self._lesson.predicted.add(self._start)
-        if turn.outcome == "ask_sure" and not SURE_ASKED.search(said):
-            await queue.put(f" {SURE_ASK}" if said else SURE_ASK)
-            logger.info("reply.sure_added turn_id=%s", turn_id)
+        if turn.outcome == "ask_sure":
+            sure_key = f"{key[0]}:{key[1]}"
+            said = await self._end_on_question(
+                turn_id, queue, said, "sure", sure_key, SURE_QUESTION
+            )
         if turn.outcome != "resolve":
             return
         self._enter("waiting")

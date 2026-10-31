@@ -42,10 +42,48 @@ def run(p: ProbeState, result: Result) -> list[Ask]:
     return asks
 
 
-def test_the_climb_starts_at_the_foundation() -> None:
+def test_the_climb_starts_where_the_reading_reaches() -> None:
     assert probe().first(None) == Ask("policy", "explain")
-    assert probe().first(False) == Ask("policy", "explain")
-    assert probe().first(True) == Ask("advantage", "explain")
+    assert probe().first("advantage") == Ask("advantage", "explain")
+    assert probe().first("ppo") == Ask("ppo", "explain")
+
+
+def test_the_second_lost_answer_stops_the_probe() -> None:
+    p = probe()
+    policy = ask(p, "policy")
+    assert p.lost(policy) == 1
+    assert p.stopped(1.0) is None
+    assert p.answers == 0
+    assert p.lost(policy) == 2
+    assert p.stopped(1.0) == "lost"
+    assert p.start(1.0) == "policy"
+    assert p.questions == 1
+    assert p.report().results == []
+    assert p.report().unsettled == ["policy", "ratio", "baseline", "trust"]
+
+
+def test_a_lost_stop_starts_from_confirmed_results() -> None:
+    p = probe()
+    policy = ask(p, "policy")
+    p.lost(policy)
+    p.answered(policy, "solid")
+    returns = ask(p, "returns", t=1.0)
+    assert p.lost(returns) == 2
+    assert p.stopped(2.0) == "lost"
+    assert p.start(2.0) is None
+    p.confirmed(policy, ok)
+    assert p.start(2.0) == "returns"
+    report = p.report()
+    assert report.results == [ProbeResult("policy", "solid", True, True)]
+    assert report.unsettled == ["returns", "ratio", "baseline", "trust"]
+
+
+def test_an_unheard_lost_answer_does_not_count() -> None:
+    p = probe()
+    p.lost(ask(p, "policy"))
+    p.unasked(0)
+    p.lost(ask(p, "policy", t=1.0))
+    assert p.stopped(2.0) is None
 
 
 def test_the_climb_moves_one_idea() -> None:

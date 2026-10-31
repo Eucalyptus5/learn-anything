@@ -18,13 +18,14 @@ LABELS = (
     "disputes",
     "go_on",
     "tell_me",
+    "lost",
     "other",
 )
 BRIDGED = ("go_on",)
 RELAXED = re.compile(r"\s*(?:label\s*:\s*)?(" + "|".join(LABELS) + r")\b\s*:?", re.IGNORECASE)
 STARTS = (*LABELS, *(f"label:{label}" for label in LABELS))
 STRIP = re.compile(
-    r"\blabel\s*:|\bother\s*:|\b(?:"
+    r"\blabel\s*:|\bother\s*:|\blost\s*:|\b(?:"
     + "|".join(label for label in LABELS if "_" in label)
     + r")\b\s*:?",
     re.IGNORECASE,
@@ -43,8 +44,6 @@ RUNG_TEXT: dict[Rung, str] = {
     ),
 }
 REVEAL_WORKED = "give the answer, then ask them to complete a sentence that states it."
-SURE_ASK = "Sure, or a guess?"
-SURE_ASKED = re.compile(r"sure,? or (just )?a guess", re.IGNORECASE)
 PREDICT_LINE = (
     "It is a prediction: any try at the question is a prediction, even one that picks none of the "
     "options offered or is phrased as a question. Take the prediction without judging it and "

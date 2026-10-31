@@ -7,7 +7,6 @@ from tutor.prompt import FACTS_LINE, LENGTH, TONE, Message
 from tutor.reply import PREDICT_LINE, RECENT, SURE_PENDING_LINE
 from tutor.subject_map import MapCore, MapQuestion
 
-PREDICT_LEAD = "Here is where we'll start. First, a prediction."
 REASKED: tuple[str, ...] = ("side_question", "disputes", "go_on", "other")
 FOLLOW_UP_LINE = (
     "On answered_partly, end on one follow-up question in your own words, aimed at one "

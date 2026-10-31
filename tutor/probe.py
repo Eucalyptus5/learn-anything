@@ -14,6 +14,7 @@ from tutor.subject_map import (
 PROBE_CAP_QUESTIONS = 5
 PROBE_CAP_S = 240.0
 FAST_S = 5.0
+LOST_STOP = 2
 
 Result = Literal["solid", "partial", "wrong", "not_yet"]
 RESULTS: dict[str, Result] = {
@@ -51,6 +52,7 @@ class _Record(NamedTuple):
     label: Result | None = None
     scored: Scored | None = None
     undone: bool = False
+    lost: int = 0
 
     @property
     def result(self) -> Result | None:
@@ -78,8 +80,12 @@ class ProbeState:
     def answers(self) -> int:
         return sum(r.result is not None for r in self._live())
 
-    def first(self, built: bool | None) -> Ask:
-        return self._ask(self.chain[(len(self.chain) - 1) // 2 if built else 0])
+    @property
+    def lost_answers(self) -> int:
+        return sum(r.lost for r in self._live())
+
+    def first(self, reaches: str | None) -> Ask:
+        return self._ask(self.chain[0] if reaches is None else reaches)
 
     def asked(self, ask: Ask, at: float) -> int:
         self._records.append(_Record(ask, at))
@@ -93,6 +99,11 @@ class ProbeState:
 
     def confirmed(self, index: int, scored: Scored) -> None:
         self._records[index] = self._records[index]._replace(scored=scored)
+
+    def lost(self, index: int) -> int:
+        record = self._records[index]
+        self._records[index] = record._replace(lost=record.lost + 1)
+        return self.lost_answers
 
     def follow_up_allowed(self, index: int, now: float) -> bool:
         follow_up = Ask(self._records[index].ask.idea, "follow_up")
@@ -143,14 +154,12 @@ class ProbeState:
         settled = self._settled()
         return self._bracketed(settled, self._highest_solid(settled))
 
-    def stopped(self, now: float) -> Literal["rule", "cap"] | None:
-        if self._rule():
-            return "rule"
-        if self._cap(now):
+    def stopped(self, now: float) -> Literal["rule", "cap", "lost"] | None:
+        stop = self._stop(self._cap(now))
+        if stop == "cap":
             # report() has no clock, so the time cap can only reach it through stopped().
             self._capped = True
-            return "cap"
-        return None
+        return stop
 
     def start(self, now: float) -> str | None:
         return self._start(self.stopped(now))
@@ -158,15 +167,15 @@ class ProbeState:
     def report(self) -> ProbeReport:
         settled = self._settled()
         capped = self._capped or len(self._live()) >= PROBE_CAP_QUESTIONS
-        stop = "rule" if self._rule() else "cap" if capped else None
+        stop = self._stop(capped)
         start = self._start(stop)
         unsettled = {
             idea
             for idea, r in self._latest().items()
             if r.scored is not None and not r.scored.agreed
         }
-        if stop == "cap":
-            if start is not None and start not in {r.ask.idea for r in self._live()}:
+        if stop in ("cap", "lost"):
+            if start is not None and start not in self._latest():
                 unsettled.add(start)
             open_branches = self._open_branches(settled, self._highest_solid(settled))
             unsettled.update(b for b in open_branches if b not in settled)
@@ -191,6 +200,13 @@ class ProbeState:
             unsettled=self._ordered(unsettled),
             held=self._ordered(held),
         )
+
+    def _stop(self, capped: bool) -> Literal["rule", "cap", "lost"] | None:
+        if self._rule():
+            return "rule"
+        if self.lost_answers >= LOST_STOP:
+            return "lost"
+        return "cap" if capped else None
 
     def _live(self) -> list[_Record]:
         return [r for r in self._records if not r.undone]
@@ -233,12 +249,13 @@ class ProbeState:
         h = self._highest_solid(settled)
         return self.bracket_settled() and all(b in settled for b in self._open_branches(settled, h))
 
-    def _start(self, stop: Literal["rule", "cap"] | None) -> str | None:
+    def _start(self, stop: Literal["rule", "cap", "lost"] | None) -> str | None:
         if stop is None:
             return None
         settled = self._settled()
-        if stop == "cap" and any(
-            r.ask.idea in self.chain and r.ask.idea not in settled for r in self._live()
+        if stop != "rule" and any(
+            r.ask.idea in self.chain and r.ask.idea not in settled and r.result is not None
+            for r in self._live()
         ):
             return None
         return self.chain[min(self._highest_solid(settled) + 1, len(self.chain) - 1)]
