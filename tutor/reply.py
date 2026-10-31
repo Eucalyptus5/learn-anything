@@ -32,13 +32,17 @@ STRIP = re.compile(
 THINK_LINE = "Take a few seconds."
 SILENCE_PUMP = "What's your first thought?"
 SAY_BACK = "Could you say that back to me in your own words?"
+SAY_BACK_LINE = (
+    "The answer was just given and they are going on: ask them, your own way, to explain it back "
+    "in their own words, and ask nothing else."
+)
 RUNG_TEXT: dict[Rung, str] = {
     "pump": "ask them to say more about it, with no hint.",
     "hint": "give one clue toward the part that is missing, then ask again.",
     "prompt": "give the answer with its missing part left blank, and ask them to fill it in.",
     "reveal": (
-        "give the answer, then ask them to explain it back in their own words, ending with: "
-        f"{THINK_LINE}"
+        "give the answer, then ask them to explain it back in their own words; you may invite "
+        "them to take a moment first."
     ),
 }
 REVEAL_WORKED = "give the answer, then ask them to complete a sentence that states it."
@@ -46,15 +50,17 @@ SURE_ASK = "Sure, or a guess?"
 SURE_ASKED = re.compile(r"sure,? or (just )?a guess", re.IGNORECASE)
 PREDICT_LINE = (
     "It is a prediction: any try at the question is a prediction, even one that picks none of the "
-    "options offered or is phrased as a question. Note what they predict without judging it, then "
-    f"ask: {SURE_ASK} Only if they make no try at all, say that is fine and ask nothing."
+    "options offered or is phrased as a question. Take the prediction without judging it and "
+    "without repeating it, then ask in your own words whether they are sure or guessing; that "
+    "question goes to predictions only. Only if they make no try at all, ask nothing."
 )
 SURE_PENDING_LINE = (
-    "They were asked whether they are sure or guessing; any reply settles it. Acknowledge it and "
-    "ask nothing."
+    "They were asked whether they are sure or guessing; any reply settles it. Go on without "
+    "acknowledging it, and ask nothing."
 )
 AFTER_REVEAL_LINE = (
-    "The answer was given; this is their explain-back. Acknowledge it and ask nothing."
+    "The answer was given; this is their explain-back. Say what it got right or missed, and ask "
+    "nothing."
 )
 SLOW_LINE = "Sorry, that's taking me longer than it should."
 DIRECTIONS = (
@@ -112,8 +118,8 @@ lines, follow the direction line for its label, ending on a question. When the a
 of the listed misconceptions, do this in place of that direction: name the belief, say it is a
 common mistake, give the correction with its reason, then ask the question again in a different
 form; if the learner said they were sure, add that you will come back to this idea. A
-prediction, the reply to Sure, or a guess?, and an explain-back after the answer was given each
-follow their line; a prediction is never called right or wrong. On a side question, answer it
+prediction, the reply to the confidence question, and an explain-back after the answer was given
+each follow their line; a prediction is never called right or wrong. On a side question, answer it
 fully, then ask one active question that returns the learner to the step: the pending question
 in other words, or with none pending a short question on the scene's idea. On unclear, ask a
 confirming question that names the term as you heard it. On disputes, answer honestly, and say
@@ -173,13 +179,17 @@ class Pending(NamedTuple):
 
 def live_text(
     subject: str,
+    example: str | None,
     title: str,
     mode: Mode,
     pending: Pending | None,
     history: list[Message],
     learner: str,
 ) -> str:
-    lines = [f"Subject: {subject}", f"Current scene: {title}", f"Mode: {mode}"]
+    lines = [f"Subject: {subject}"]
+    if example is not None:
+        lines.append(f"The running example: {example}")
+    lines += [f"Current scene: {title}", f"Mode: {mode}"]
     if pending is None:
         lines.append("Pending question: none.")
     else:

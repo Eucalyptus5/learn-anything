@@ -12,6 +12,8 @@ from tutor.lesson import LessonPlan, Scene, ScriptChunk
 from tutor.planner import named_paths
 from tutor.prompt import TurnPrompt
 from tutor.reasoning import ReasoningClient, TurnChunk
+from tutor.said import stand_ins
+from tutor.subject_map import CATCH_UP_SUFFIX
 
 logger = logging.getLogger(__name__)
 
@@ -28,9 +30,11 @@ and no prose.
 
 IT EXPLAINS THE TOPIC, AND THE ANIMATION GOES WITH IT. It doesnt explain the animation, the animation explains the topic.
 
-Write the chunks in playing order. Every step gets one chunk: two to four spoken sentences that
-teach that step's teach line, saying the idea, why it holds and what follows from it, while the
-drawing plays beside it. A chunk never says what appears, where anything sits, what a label or
+Write the chunks in playing order. Every step gets one chunk that teaches that step's teach
+line in your own words, saying the idea, why it holds and what follows from it, while the
+drawing plays beside it. Every chunk is set in the running example you are given, with its own
+people, things and numbers, never a placeholder for them, and never tells the learner how long
+or in what form to answer. A chunk never says what appears, where anything sits, what a label or
 caption reads, or what colour or shape something is, and never says "you see", "look at" or
 "here we have". Numbers and quantities are spoken as part of the explanation, never as a reading
 of the screen. Teach only this step's idea and never get ahead of a later step's teach line. A
@@ -49,6 +53,8 @@ were right, and it must also make sense if the question was skipped.
 The first chunk opens the scene. It may play straight after the end of the previous scene, so
 it can begin with a short turn from that scene, but it never repeats it. It never refers to an
 earlier session, as in "last time": the previous scene played moments ago in this same session.
+When the input says the scene is a catch-up, its first chunk opens the catch-up in your own words
+as another angle on the running example.
 
 The chunks are synthesized to audio. Write plain spoken English in ASCII only: no symbols, no
 equations in symbols, no markdown, no lists, no angle brackets. Say Greek letters and operators
@@ -167,6 +173,12 @@ def script_fault(scene: Scene, chunks: list[ScriptChunk]) -> str | None:
             return f"{name} does not end with a full stop, a question mark or an exclamation mark"
         if chunk.question and not text.endswith("?"):
             return f"{name} does not end with a question mark"
+        found = stand_ins(text)
+        if found:
+            return (
+                f"{name} says '{found[0]}'; name the running example's own people, things and "
+                "numbers, and never say how to shape an answer"
+            )
     for chunk in chunks:
         phrase = screen_phrase(chunk.text)
         if phrase is not None:
@@ -189,19 +201,27 @@ def script_fault(scene: Scene, chunks: list[ScriptChunk]) -> str | None:
 
 
 def script_prompt(
-    subject: str, starting_from: str, plan: LessonPlan, n: int, rejected: str | None
+    subject: str,
+    starting_from: str,
+    example: str | None,
+    plan: LessonPlan,
+    n: int,
+    rejected: str | None,
 ) -> TurnPrompt:
     scene = plan.scenes[n - 1]
     previous = plan.scenes[n - 2].title if n > 1 else "none; this scene opens the lesson"
     lines = [f"Subject: {subject}"]
     if starting_from:
         lines.append(f"Starting from: {starting_from}")
-    lines += [
-        f"Previous scene: {previous}",
-        f"This scene: {scene.title}",
-        f"As a whole it shows: {scene.show}",
-        "Its steps:",
-    ]
+    if example is not None:
+        lines.append(f"The running example: {example}")
+    lines += [f"Previous scene: {previous}", f"This scene: {scene.title}"]
+    if scene.id.endswith(CATCH_UP_SUFFIX):
+        lines.append(
+            "This scene is a catch-up: its first chunk opens the catch-up as another angle on "
+            "the running example."
+        )
+    lines += [f"As a whole it shows: {scene.show}", "Its steps:"]
     for k, step in enumerate(scene.steps, start=1):
         taught = bool(step.teach.strip())
         if taught:
@@ -286,6 +306,7 @@ async def write_script(
     reasoning: ReasoningClient,
     subject: str,
     starting_from: str,
+    example: str | None,
     plan: LessonPlan,
     n: int,
     *,
@@ -301,7 +322,7 @@ async def write_script(
         start = time.perf_counter()
         outcome = await _attempt(
             reasoning,
-            script_prompt(subject, starting_from, plan, n, rejected),
+            script_prompt(subject, starting_from, example, plan, n, rejected),
             scene,
             model=model,
             effort=effort,

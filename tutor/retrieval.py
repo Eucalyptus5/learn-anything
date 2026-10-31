@@ -1,5 +1,7 @@
 from typing import Literal, NamedTuple
 
+from tutor.opening import QUESTION_MARK, SPOKEN
+from tutor.prompt import TONE
 from tutor.record import IdeaRecord, LearnerRecord
 from tutor.reply import THINK_LINE
 from tutor.subject_map import MapQuestion, MapView
@@ -11,6 +13,23 @@ PAIR_LEAD = "Here is one that mixes two ideas."
 RETURN_LEAD = "Now let's see how that sits."
 CATCH_UP_LEAD = "Let's come at this from another angle."
 _STATUS_RANK = {"partial": 2, "solid": 3, "unknown": 4}
+
+CATCH_UP_PROMPT = f"""
+You are the voice of a spoken lesson, talking aloud with one learner who needs another go at one
+idea. You write the catch-up, which is spoken aloud as you write it.
+
+The input gives the subject, the running example and the catch-up's steps in order. Open the
+catch-up in your own words as another angle on the running example, without saying the learner
+got anything wrong. Then teach each step in turn in your own words, set in the running example
+with its own people, things and numbers: say the idea, why it holds and what follows from it.
+Never put a placeholder in place of the example's people, things or numbers, and never describe
+a picture or the screen. Do not end on a question; the lesson asks the learner next.
+
+{SPOKEN}
+{QUESTION_MARK}
+
+{TONE}
+""".strip()
 
 AsideKind = Literal["recall", "pair", "return"]
 
@@ -89,3 +108,13 @@ def aside_text(aside: Aside) -> str:
     lead = {"recall": RECALL_LEAD, "pair": PAIR_LEAD, "return": RETURN_LEAD}[aside.kind]
     text = f"{lead} {aside.question.text}"
     return f"{text} {THINK_LINE}" if aside.kind == "return" else text
+
+
+def catch_up_text(subject: str, example: str, steps: list[str]) -> str:
+    lines = [
+        f"Subject: {subject}",
+        f"The running example: {example}",
+        "The catch-up's steps, in order:",
+    ]
+    lines += [f"{n}. {step}" for n, step in enumerate(steps, start=1)]
+    return "\n".join(lines)

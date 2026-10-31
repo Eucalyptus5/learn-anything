@@ -23,7 +23,6 @@ from tutor.reply import (
     PREDICT_LINE,
     REVEAL_WORKED,
     RUNG_TEXT,
-    SURE_ASK,
     SURE_PENDING_LINE,
 )
 from tutor.tags import TAG_NAMES
@@ -475,7 +474,7 @@ def test_the_length_guide_and_kept_lines() -> None:
     assert "ask nothing" in " ".join(LEAD_PROMPT.split())
     for prompt in (LIVE_PROMPT, LESSON_PROMPT):
         assert "common mistake" in " ".join(prompt.split())
-    assert SURE_ASK in PREDICT_LINE
+    assert "sure or guessing" in PREDICT_LINE
     for label in LABELS:
         assert f"{label}:" in PROBE_PROMPT, label
     assert "Never say correct or incorrect" in " ".join(PROBE_PROMPT.split())

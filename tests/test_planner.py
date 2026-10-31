@@ -37,6 +37,7 @@ from tutor.probe import ProbeReport, ProbeResult
 from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.record import IdeaRecord, LearnerRecord
 from tutor.scorer import Background
+from tutor.script import SCRIPT_PROMPT, script_prompt
 from tutor.subject_map import MapQuestion, main_chain, map_view
 
 PIECES_RULE = (
@@ -106,6 +107,7 @@ def test_unknown_names_are_show_line_names_before_the_mark_in_first_seen_order()
 
 
 VIEW = map_view(small())
+EXAMPLE_LINE = f"The running example: {VIEW.example}"
 ERROR = "planner: error: "
 
 
@@ -135,8 +137,9 @@ def checked(
     taught: tuple[str, ...] = (),
     first: bool = False,
     unsettled: bool = False,
+    predicted: bool = True,
 ) -> str | None:
-    return scene_fault(s, VIEW, depth, taught, first, unsettled)
+    return scene_fault(s, VIEW, depth, taught, first, unsettled, predicted)
 
 
 def test_a_good_full_scene_passes() -> None:
@@ -412,8 +415,8 @@ def test_a_start_in_the_brief_set_is_brief() -> None:
 
 CALL = {"model": "muse", "effort": "high", "max_tokens": 16000, "timeout_s": 120.0}
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
-ROUTE_PROMPT_SHA = "a9a19ac88e233ef5859d73eaf8f3f8caa551acfcf12922cb034e46a39d76bd9e"
-SCENE_PROMPT_SHA = "606b33aae1bc04922206b1d7ffc5c5e9ef3c02057b8cef9ac7270673084aa2d1"
+ROUTE_PROMPT_SHA = "0c4cf266eedbea2cf5bdcb9d162d1ffec5f3456d8b555e24d8e682eaf86f8252"
+SCENE_PROMPT_SHA = "04ee12f802e8fa365153d4f78853f44410ef3ae17b458acc12d16cbb5af0de4d"
 REPORT = ProbeReport(
     results=[
         ProbeResult("advantage", "solid", True, True),
@@ -458,10 +461,11 @@ async def routed(
     fault: str | None = None,
     start: str = "clip",
     folder: bool = False,
+    predicted: bool = True,
 ) -> tuple[Commit | ToolFailure, FakeWriter]:
     writer = FakeWriter([stream])
     done = await write_route(
-        writer, "PPO", folder, VIEW, REPORT, reading, start, "open", fault, **CALL
+        writer, "PPO", folder, VIEW, REPORT, reading, start, "open", fault, predicted, **CALL
     )
     return done, writer
 
@@ -531,6 +535,7 @@ async def test_the_route_prompt() -> None:
     text = read.prompts[0].user_text
     assert text.split("\n") == [
         "Subject: PPO",
+        EXAMPLE_LINE,
         f"Map: {VIEW.model_dump_json(by_alias=True)}",
         "Probe results:",
         "- advantage: solid (confirmed)",
@@ -646,6 +651,7 @@ async def test_the_scene_prompt() -> None:
     so_far = (SCENE_ONE, BASELINE)
     assert text.split("\n") == [
         "Subject: PPO",
+        EXAMPLE_LINE,
         f"Map: {VIEW.model_dump_json(by_alias=True)}",
         f"Route: {json.dumps(entries(ADOPTED))}",
         "Mode: open",
@@ -658,3 +664,50 @@ async def test_the_scene_prompt() -> None:
     lines = baseline.prompts[0].user_text.split("\n")
     assert "Learner record:" in lines and "Last answers: none." in lines
     assert lines[-1] == "Next idea: baseline (depth brief; threshold no; unsettled no)"
+
+
+def test_route_and_scene_prompts_drop_cases_and_counts() -> None:
+    gone = (
+        "the numbers and the case",
+        "say which case",
+        "two-sentence",
+        "so the total grows when",
+        "Each scene stands alone",
+    )
+    for prompt in (ROUTE_PROMPT, SCENE_PROMPT):
+        flat = " ".join(prompt.split())
+        assert [phrase for phrase in gone if phrase in flat] == []
+        assert "running example" in flat
+    assert "two to four spoken sentences" not in " ".join(SCRIPT_PROMPT.split())
+    plan = LessonPlan(profile=PROFILE, scenes=[SCENE_ONE])
+    lines = script_prompt("PPO", "", VIEW.example, plan, 1, None).user_text.split("\n")
+    assert EXAMPLE_LINE in lines
+
+
+async def test_a_lost_stop_moves_the_prediction_off_step_one() -> None:
+    late = scene("clip", {2: ("predict", "clip"), 5: ("explain_back", "clip")}, steps=5)
+
+    assert checked(SCENE_ONE, first=True, predicted=False) == (
+        ERROR + "scene one asks its predict at step 1; the prediction is not yet asked, so it "
+        "must ask it at step 2 or later"
+    )
+    assert checked(late, first=True, predicted=False) is None
+    assert checked(late, first=True) == (
+        ERROR + "scene one asks its predict at step 2; it must ask it at step 1"
+    )
+    assert checked(SCENE_ONE, first=True) is None
+
+    unasked, writer = await routed(
+        tool_call(ROUTE_TOOL, commit_args(scene_one=late)), predicted=False
+    )
+    early, _ = await routed(tool_call(ROUTE_TOOL, commit_args()), predicted=False)
+    _, asked = await routed(tool_call(ROUTE_TOOL, commit_args()))
+
+    assert unasked == Commit(PROFILE, ROUTE, late)
+    assert isinstance(early, ToolFailure) and "not yet asked" in early.detail
+    lines = writer.prompts[0].user_text.split("\n")
+    assert f"Prediction not yet asked on clip: {VIEW.idea('clip').predict.text}" in lines
+    assert not any(line.startswith("Prediction already asked") for line in lines)
+    assert f"Prediction already asked on clip: {VIEW.idea('clip').predict.text}" in (
+        asked.prompts[0].user_text.split("\n")
+    )

@@ -1,17 +1,32 @@
 from tests.fakes import small
+from tests.test_planner import (
+    ROUTE_TOOL,
+    SCENE_TOOL,
+    TRUST,
+    commit_args,
+    draft,
+    routed,
+    scened,
+    tool_call,
+)
 from tests.test_record import scored
+from tutor.lesson import LessonPlan
+from tutor.opening import QUESTION_MARK
 from tutor.record import IdeaRecord, LearnerRecord
-from tutor.reply import THINK_LINE
+from tutor.reply import THINK_LINE, live_text
 from tutor.retrieval import (
+    CATCH_UP_PROMPT,
     PAIR_LEAD,
     RECALL_LEAD,
     RETURN_LEAD,
     Aside,
     Retrieval,
     aside_text,
+    catch_up_text,
     return_aside,
 )
-from tutor.subject_map import MapQuestion, Pair, map_view
+from tutor.script import script_prompt
+from tutor.subject_map import MapQuestion, Pair, catch_up_scene, map_view
 
 base = map_view(small())
 QUESTION = MapQuestion(text="Which one applies here, and why?", expects=["The one that fits."])
@@ -185,3 +200,27 @@ def test_aside_text() -> None:
 
 def test_the_return_aside() -> None:
     assert return_aside(view, "ratio") == Aside("return", "ratio", view.idea("ratio").explain, None)
+
+
+async def test_live_and_catch_up_inputs_hold_the_example() -> None:
+    line = f"The running example: {view.example}"
+    steps = [step.teach for step in catch_up_scene(view, "ratio").steps]
+
+    live = live_text("PPO", view.example, "The ratio", "open", None, [], "one")
+    caught = catch_up_text("PPO", view.example, steps)
+    _, route = await routed(tool_call(ROUTE_TOOL, commit_args()))
+    _, scene = await scened(tool_call(SCENE_TOOL, {"scene": draft(TRUST)}))
+    plan = LessonPlan(profile="", scenes=[catch_up_scene(view, "ratio")])
+    catch_up_script = script_prompt("PPO", "", view.example, plan, 1, None).user_text
+    plain_script = script_prompt(
+        "PPO", "", view.example, LessonPlan(profile="", scenes=[TRUST]), 1, None
+    ).user_text
+
+    for text in (live, caught, route.prompts[0].user_text, scene.prompts[0].user_text):
+        assert text.split("\n").count(line) == 1
+    assert caught.split("\n") == ["Subject: PPO", line, "The catch-up's steps, in order:"] + [
+        f"{n}. {teach}" for n, teach in enumerate(steps, start=1)
+    ]
+    assert CATCH_UP_PROMPT.isascii() and QUESTION_MARK in CATCH_UP_PROMPT
+    assert "first chunk opens the catch-up" in catch_up_script
+    assert "first chunk opens the catch-up" not in plain_script

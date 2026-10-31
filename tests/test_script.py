@@ -8,11 +8,12 @@ import httpx2
 import pytest
 from openai import APIError
 
-from tests.fakes import FakeStream, FakeWriter
+from tests.fakes import FakeStream, FakeWriter, small
+from tests.test_planner import ROUTE_TOOL, SCENE_ONE, commit_args, routed, tool_call
 from tests.test_session import LESSON
 from tutor.lesson import LessonPlan, Scene, ScriptChunk, Step
 from tutor.planner import named_paths
-from tutor.reasoning import TurnChunk
+from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.script import (
     SCRIPT_PROMPT,
     SCRIPT_TOOL,
@@ -26,6 +27,7 @@ from tutor.script import (
 )
 
 STARTING = "I know policy gradients"
+EXAMPLE = small().example
 GOOD = [
     {
         "step": 1,
@@ -88,7 +90,9 @@ def edited(index: int, text: str) -> list[ScriptChunk]:
 
 
 async def write(writer: FakeWriter, timeout_s: float = 30.0) -> list[ScriptChunk] | str:
-    return await write_script(writer, "PPO", STARTING, LESSON, 1, **SETTINGS, timeout_s=timeout_s)
+    return await write_script(
+        writer, "PPO", STARTING, EXAMPLE, LESSON, 1, **SETTINGS, timeout_s=timeout_s
+    )
 
 
 def rejections(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -98,7 +102,7 @@ def rejections(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_the_prompt_and_tool_are_the_prototypes() -> None:
     assert (
         hashlib.sha256(SCRIPT_PROMPT.encode()).hexdigest()
-        == "6e61ec113f79a9850ce075de2eac22f6aa2802d5b9e8a71c9595e2e3d4bddd12"
+        == "652a0c62bd6ac2bdfb9dc457b0f691e3dbb06d5798d9b512e78e9c0715cb0fa6"
     )
     tools = json.dumps(SCRIPT_TOOLS, sort_keys=True, separators=(",", ":")).encode()
     assert (
@@ -114,7 +118,7 @@ def test_the_prompt_carries_the_owner_rule_verbatim() -> None:
 
 
 def test_the_writer_input_carries_teach_before_the_drawing() -> None:
-    text = script_prompt("PPO", STARTING, TAUGHT, 1, None).user_text
+    text = script_prompt("PPO", STARTING, EXAMPLE, TAUGHT, 1, None).user_text
     assert text.split("Its steps:\n", 1)[1] == (
         "1. Teach: The ratio compares how likely the new policy makes an action.\n"
         "   Drawn meanwhile: The old and the new policy over three actions\n"
@@ -130,11 +134,12 @@ def test_the_writer_input_carries_teach_before_the_drawing() -> None:
 
 
 def test_the_writer_input_is_the_prototypes() -> None:
-    prompt = script_prompt("PPO", STARTING, LESSON, 1, None)
+    prompt = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None)
     assert prompt.system == SCRIPT_PROMPT
     assert prompt.user_text == (
         "Subject: PPO\n"
         "Starting from: I know policy gradients\n"
+        f"The running example: {EXAMPLE}\n"
         "Previous scene: none; this scene opens the lesson\n"
         "This scene: The ratio\n"
         "As a whole it shows: The probability ratio between the new and the old policy\n"
@@ -146,12 +151,16 @@ def test_the_writer_input_is_the_prototypes() -> None:
         "3. The ratio across all three actions\n"
         "Write the chunks in this order: step 1, question 2, step 2, step 3."
     )
-    second = script_prompt("PPO", STARTING, LESSON, 2, None).user_text.splitlines()
-    assert second[2] == "Previous scene: The ratio"
-    assert second[3] == "This scene: The clip"
+    second = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 2, None).user_text.splitlines()
+    assert second[3] == "Previous scene: The ratio"
+    assert second[4] == "This scene: The clip"
     assert second[-1] == "Write the chunks in this order: step 1, step 2, step 3."
-    bare = script_prompt("PPO", "", LESSON, 1, None).user_text.splitlines()
-    assert bare[:2] == ["Subject: PPO", "Previous scene: none; this scene opens the lesson"]
+    bare = script_prompt("PPO", "", EXAMPLE, LESSON, 1, None).user_text.splitlines()
+    assert bare[:3] == [
+        "Subject: PPO",
+        f"The running example: {EXAMPLE}",
+        "Previous scene: none; this scene opens the lesson",
+    ]
     assert not any(line.startswith("Starting from") for line in bare)
 
 
@@ -278,7 +287,7 @@ async def test_the_retry_carries_the_rejection_line(caplog: pytest.LogCaptureFix
         result = await write(writer)
     assert result == chunks(GOOD)
     first, second = writer.prompts
-    assert first == script_prompt("PPO", STARTING, LESSON, 1, None)
+    assert first == script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None)
     assert second.system == SCRIPT_PROMPT
     assert second.user_text == first.user_text + (
         f"\n\nYour previous call was rejected: {OUT_OF_ORDER}. "
@@ -502,3 +511,16 @@ def test_a_script_without_a_question_is_one_stretch() -> None:
         stretch(301, "the scene's start", "the scene's end", 300)
     )
     assert script_fault(scene, spoken(scene, {1: 270})) is None
+
+
+async def test_stand_ins_refuse_route_and_script_text() -> None:
+    steps = list(SCENE_ONE.steps)
+    steps[1] = steps[1].model_copy(update={"teach": "Start from the first thing the ratio does."})
+    stood = SCENE_ONE.model_copy(update={"steps": steps})
+
+    refused, _ = await routed(tool_call(ROUTE_TOOL, commit_args(scene_one=stood)))
+    fault = script_fault(LESSON.scenes[0], edited(0, "Answer in two words what the ratio is."))
+
+    assert isinstance(refused, ToolFailure) and refused.code == "refused"
+    assert "'the first thing'" in refused.detail
+    assert fault is not None and "'answer in two'" in fault

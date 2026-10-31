@@ -10,6 +10,7 @@ from tutor.lesson import Depth, LessonPlan, Mode, RouteEntry, Scene, Step
 from tutor.motion.catalogue import CATALOGUE, Catalogue
 from tutor.prompt import TurnPrompt
 from tutor.reasoning import ReasoningClient, ToolFailure, call_tool, untitled_schema
+from tutor.said import stand_ins
 from tutor.tools.citations import extract_positions
 
 if TYPE_CHECKING:
@@ -151,6 +152,7 @@ def scene_fault(
     taught: Collection[str],
     first: bool,
     unsettled: bool,
+    predicted: bool = True,
 ) -> str | None:
     if any(not step.teach.strip() for step in scene.steps):
         return TEACH_MISSING
@@ -160,6 +162,14 @@ def scene_fault(
     unknown = unknown_names(plan, PIECES)
     if unknown:
         return NAMES_REFUSED + ", ".join(unknown)
+    for n, step in enumerate(scene.steps, start=1):
+        for field, text in (("teach line", step.teach), ("ask", step.ask)):
+            found = stand_ins(text)
+            if found:
+                return (
+                    f"{_ERROR}step {n}'s {field} says '{found[0]}'; name the running example's "
+                    "own people, things and numbers, and never say how to shape an answer"
+                )
     idea = scene.id
     asks = [(n, step) for n, step in enumerate(scene.steps, start=1) if step.ask]
     fault = ask_fault(scene)
@@ -203,8 +213,13 @@ def scene_fault(
         )
     if depth != "brief" and not 4 <= count <= 5:
         return f"{_ERROR}a full scene has 4 or 5 steps; this one has {count}"
-    if first and key != 1:
+    if first and predicted and key != 1:
         return f"{_ERROR}scene one asks its predict at step {key}; it must ask it at step 1"
+    if first and not predicted and key == 1:
+        return (
+            f"{_ERROR}scene one asks its predict at step 1; the prediction is not yet asked, so "
+            "it must ask it at step 2 or later"
+        )
     if unsettled and not any(step.kind == "check" and step.idea == idea for _, step in asks):
         return f"{_ERROR}{idea} is unsettled, so the scene must hold a check on it"
     return None
@@ -295,11 +310,11 @@ write its first scene. A voice tutor teaches the lesson aloud, scene by scene, a
 per scene is drawn from your words alone. You produce exactly one call to write_route and no
 prose.
 
-You are given the subject, its map (each idea with its prerequisites in needs, its threshold
-flag, its expectations, misconceptions and questions, and the map's pairs), the probe's
-results, the learner's goal and background, the start idea, the mode, the brief ideas and the
-held ideas. Code chose the start, the mode and the brief and held ideas from the probe; follow
-them exactly.
+You are given the subject, the running example, the subject's map (each idea with its
+prerequisites in needs, its threshold flag, its expectations, misconceptions and questions, and
+the map's pairs), the probe's results, the learner's goal and background, the start idea, the
+mode, the brief ideas and the held ideas. Code chose the start, the mode and the brief and held
+ideas from the probe; follow them exactly.
 
 Profile. Write the learner in a few sentences: only what they said and what the probe showed.
 Invent no knowledge, gaps or preferences.
@@ -312,17 +327,21 @@ marked skip. Mark brief every brief idea; the start is brief when it is listed a
 full otherwise. Size the route to about 30 minutes of teaching, counting about 4 minutes for a
 full idea and 2.5 for a brief one; ideas beyond that may be brief.
 
-Scene one teaches the start idea, and only it. Its prediction was already asked: at the probe's
-end the tutor asked the learner the start idea's predict question from the map, and the learner
-answered it. Step 1 carries that question: its ask is the map's predict question text, its kind
-is predict, its idea is the start. Step 1's teach line teaches the answer to that prediction.
+Scene one teaches the start idea, and only it. The input says whether its prediction was
+already asked. When it was, at the probe's end the tutor asked the learner the start idea's
+predict question from the map, and the learner answered it. Step 1 carries that question: its
+ask is the map's predict question text, its kind is predict, its idea is the start. Step 1's
+teach line teaches the answer to that prediction. When the prediction is not yet asked, scene
+one first teaches the running example, and a later step, step 2 or after, carries the map's
+predict question as its ask, with kind predict and the start as its idea.
 
 Scenes. A scene has a heading under eight words, a show line saying what the picture must show
 as a whole, and its steps: 4 or 5 for a full idea, 3 for a brief one, and exactly 5 for a
 threshold idea taught in full, holding two worked examples. Each step has a teach line and a
 show line. The teach line is what the voice teaches while the step is drawn, written about the
 subject, never about the picture. The show line is the one visible change to the picture,
-written so that a builder who has only that scene can draw it, with the numbers and the case.
+written so that a builder who has only that scene can draw it, with the running example's
+numbers.
 Every step adds, moves or changes something on the canvas; no step only restates or keeps what
 is already there.
 
@@ -342,13 +361,15 @@ question's answer.
 
 Mode. In worked mode, teach with worked steps the learner follows, ask predictions as a choice
 between two or three spoken options, and make the explain-back a completion prompt the learner
-finishes, such as: so the total grows when... In open mode, ask open predictions, make
-checks "what would break if" questions, and ask for a two-sentence explain-back. Every question
-is spoken and answered aloud, so it is short and holds no formula the listener would have to
-see.
+finishes, set in the running example. In open mode, ask open predictions, make checks "what
+would break if" questions, and ask for an explain-back in the learner's own words. Every
+question is spoken and answered aloud, so it is short and holds no formula the listener would
+have to see.
 
-Each scene stands alone. Never refer to another scene or another picture, earlier or later;
-where an earlier number matters, repeat the number. Never put a scene number on the canvas.
+Every scene uses the running example and repeats the numbers it needs from it, never referring
+to another scene or another picture, earlier or later. Teach lines and asks name the example's
+own people, things and numbers, never a placeholder for them, and never tell the learner how
+long or in what form to answer. Never put a scene number on the canvas.
 Introduce every term and every piece of a formula in the scene that first uses it. Use the
 map's misconceptions where they would arise: a step can state a common belief, say plainly it
 is wrong, and give the reason.
@@ -366,9 +387,10 @@ way only: when nothing in the list suits a step, its show line begins needs:, na
 missing piece, then says the picture in plain words, as in needs: a phase-portrait block;
 paths spiralling in to one point.
 
-When a claim holds only in one case, such as one sign or one regime, say which case. All text
-is plain English in ASCII. Never write a file path, a line number or a name from source code:
-the tutor finds those by searching while it teaches, and the pictures show only the idea.
+When a claim holds only in one setting, such as one sign or one regime, name that setting from
+the running example. All text is plain English in ASCII. Never write a file path, a line number
+or a name from source code: the tutor finds those by searching while it teaches, and the
+pictures show only the idea.
 """.strip()
     + "\n\nPieces:\n"
     + PIECES
@@ -380,12 +402,12 @@ You write the next scene of a spoken lesson for one learner. A voice tutor teach
 aloud, scene by scene, and one picture per scene is drawn from your words alone. You produce
 exactly one call to write_scene and no prose.
 
-You are given the subject, its map (each idea with its prerequisites in needs, its threshold
-flag, its expectations, misconceptions and questions, and the map's pairs), the route (every
-idea in teaching order with its depth: full, brief or skip), the mode, the scenes taught so
-far, the learner record (each idea's status and the misconceptions seen so far), and the idea
-to teach next with its depth and whether it is a threshold idea and whether the probe left it
-unsettled.
+You are given the subject, the running example, the subject's map (each idea with its
+prerequisites in needs, its threshold flag, its expectations, misconceptions and questions, and
+the map's pairs), the route (every idea in teaching order with its depth: full, brief or skip),
+the mode, the scenes taught so far, the learner record (each idea's status and the
+misconceptions seen so far), and the idea to teach next with its depth and whether it is a
+threshold idea and whether the probe left it unsettled.
 
 The scene teaches the given idea, and only it, at the given depth. Build on the scenes so far
 and on what the record shows: where the record shows a misconception, address it where it would
@@ -404,7 +426,8 @@ as a whole, and its steps: 4 or 5 for a full idea, 3 for a brief one, and exactl
 threshold idea taught in full, holding two worked examples. Each step has a teach line and a
 show line. The teach line is what the voice teaches while the step is drawn, written about the
 subject, never about the picture. The show line is the one visible change to the picture,
-written so that a builder who has only that scene can draw it, with the numbers and the case.
+written so that a builder who has only that scene can draw it, with the running example's
+numbers.
 Every step adds, moves or changes something on the canvas; no step only restates or keeps what
 is already there. A teach line, a show line and an ask are each at most 300 characters.
 
@@ -424,13 +447,15 @@ question's answer.
 
 Mode. In worked mode, teach with worked steps the learner follows, ask predictions as a choice
 between two or three spoken options, and make the explain-back a completion prompt the learner
-finishes, such as: so the total grows when... In open mode, ask open predictions, make
-checks "what would break if" questions, and ask for a two-sentence explain-back. Every question
-is spoken and answered aloud, so it is short and holds no formula the listener would have to
-see.
+finishes, set in the running example. In open mode, ask open predictions, make checks "what
+would break if" questions, and ask for an explain-back in the learner's own words. Every
+question is spoken and answered aloud, so it is short and holds no formula the listener would
+have to see.
 
-Each scene stands alone. Never refer to another scene or another picture, earlier or later;
-where an earlier number matters, repeat the number. Never put a scene number on the canvas.
+Every scene uses the running example and repeats the numbers it needs from it, never referring
+to another scene or another picture, earlier or later. Teach lines and asks name the example's
+own people, things and numbers, never a placeholder for them, and never tell the learner how
+long or in what form to answer. Never put a scene number on the canvas.
 Introduce every term and every piece of a formula in the scene that first uses it, even when an
 earlier scene introduced it. Use the map's misconceptions where they would arise: a step can
 state a common belief, say plainly it is wrong, and give the reason.
@@ -448,9 +473,10 @@ way only: when nothing in the list suits a step, its show line begins needs:, na
 missing piece, then says the picture in plain words, as in needs: a phase-portrait block;
 paths spiralling in to one point.
 
-When a claim holds only in one case, such as one sign or one regime, say which case. All text
-is plain English in ASCII. Never write a file path, a line number or a name from source code:
-the tutor finds those by searching while it teaches, and the pictures show only the idea.
+When a claim holds only in one setting, such as one sign or one regime, name that setting from
+the running example. All text is plain English in ASCII. Never write a file path, a line number
+or a name from source code: the tutor finds those by searching while it teaches, and the
+pictures show only the idea.
 """.strip()
     + "\n\nPieces:\n"
     + PIECES
@@ -481,6 +507,7 @@ async def write_route(
     start: str,
     mode: Mode,
     fault: str | None,
+    predicted: bool = True,
     *,
     model: str,
     effort: str,
@@ -498,8 +525,10 @@ async def write_route(
         goal = built = "not read yet"
     else:
         goal, built = reading.goal, "yes" if reading.built else "no"
+    asked = "already asked" if predicted else "not yet asked"
     lines = [
         *_subject_lines(subject, folder),
+        f"The running example: {view.example}",
         f"Map: {view.model_dump_json(by_alias=True)}",
         f"Probe results:\n{results or 'none'}",
         f"Known from the probe: {', '.join(report.known) or 'none'}",
@@ -509,7 +538,7 @@ async def write_route(
         f"Mode: {mode}",
         f"Brief ideas: {', '.join(brief) or 'none'}",
         f"Held ideas: {', '.join(report.held) or 'none'}",
-        f"Prediction already asked on {start}: {view.idea(start).predict.text}",
+        f"Prediction {asked} on {start}: {view.idea(start).predict.text}",
     ]
     if fault is not None:
         lines.append(
@@ -535,7 +564,9 @@ async def write_route(
     found = route_fault(view, args.route, start, brief, None, None)
     if found is None:
         depth = next(entry.depth for entry in args.route if entry.idea == start)
-        found = await asyncio.to_thread(scene_fault, scene, view, depth, [], True, start in brief)
+        found = await asyncio.to_thread(
+            scene_fault, scene, view, depth, [], True, start in brief, predicted
+        )
     if found is not None:
         return ToolFailure("refused", found)
     return Commit(args.profile, args.route, scene)
@@ -571,6 +602,7 @@ async def write_scene(
     scenes = json.dumps([scene.model_dump(by_alias=True) for scene in plan.scenes])
     lines = [
         *_subject_lines(subject, folder),
+        f"The running example: {view.example}",
         f"Map: {view.model_dump_json(by_alias=True)}",
         f"Route: {json.dumps([entry.model_dump() for entry in route])}",
         f"Mode: {mode}",

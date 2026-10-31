@@ -5,6 +5,23 @@ from tutor.tools.models import SearchMatch, SearchResult
 
 _DEFINITION = re.compile(r"\s*(?:async\s+)?(?:def|class)\s+([A-Za-z_][A-Za-z0-9_]*)")
 
+LEAD_IN_PROMPT = """
+You are the voice of a spoken lesson, talking aloud with one learner about a folder of source
+code. A search has just run for the learner's question, and you write the lead-in to the answer,
+which is spoken aloud as you write it.
+
+The input lists the search's matches, each with its path, its line and, where the line defines
+one, its symbol. In your own words, say briefly where the search found what the learner asked
+about. Every path, line number and symbol you speak is one the input lists, said as written
+there; never name any other, and never guess at one. Name a file naturally rather than spelling
+out its whole path. When the input lists no matches, say plainly that nothing turned up. Do not
+explain the code yet and ask nothing; the answer follows.
+
+Write plain spoken English in ASCII only: no symbols beyond ordinary sentence punctuation, no
+markdown, no angle brackets, no tags and no labels. End every question you ask with a question
+mark.
+""".strip()
+
 
 def _symbol(text: str) -> str | None:
     found = _DEFINITION.match(text)
@@ -58,3 +75,14 @@ def lead_in_sentence(results: list[SearchResult]) -> str:
     else:
         listed = ", ".join(paths[:-1]) + f", and {paths[-1]}"
     return f"It shows up in {listed}."
+
+
+def lead_in_text(result: SearchResult) -> str:
+    if not result.matches:
+        return "Matches: none"
+    lines = ["Matches:"]
+    for match in result.matches:
+        symbol = _symbol(match.text)
+        where = f"- path {match.path}, line {match.line}"
+        lines.append(where if symbol is None else f"{where}, symbol {symbol}")
+    return "\n".join(lines)

@@ -2524,9 +2524,12 @@ class TurnLoop:
             )
         mode = self._lesson.mode or "open"
         history = self._transcript.history(before=turn_id)
+        example = None if self._core is None else self._core.example
         prompt = TurnPrompt(
             system=LIVE_PROMPT,
-            user_text=live_text(self._cfg.subject, title, mode, pending, history, user_text),
+            user_text=live_text(
+                self._cfg.subject, example, title, mode, pending, history, user_text
+            ),
         )
         bridged = () if pending is not None and "go_on" in pending.rungs else BRIDGED
         tags = TagSplitter()
@@ -3057,6 +3060,7 @@ class TurnLoop:
             self._reasoning,
             self._cfg.subject,
             self._cfg.starting_from,
+            None if self._core is None else self._core.example,
             plan,
             n,
             model=self._cfg.script_model,

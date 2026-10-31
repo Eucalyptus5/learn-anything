@@ -1219,6 +1219,8 @@ async def write_scripts(
             reasoning,
             subject,
             starting_from,
+            # fixture plans carry no map, so no running example
+            None,
             plan,
             n,
             model=fields["script_model"].default,

@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 import pytest
 
-from tutor.lead_in import lead_in_sentence, lead_in_stages
+from tutor.lead_in import LEAD_IN_PROMPT, lead_in_sentence, lead_in_stages, lead_in_text
 from tutor.tools.models import ContextLine, Position, SearchMatch, SearchResult
 from tutor.tools.provenance import TurnRegistry, extract_positions
 
@@ -270,3 +270,23 @@ def test_every_stage_verifies_clean_as_a_lead_in_chunk(shape: Shape) -> None:
 
 def test_stages_are_empty_for_an_empty_result() -> None:
     assert list(lead_in_stages(_empty_matches()[0])) == []
+
+
+def test_the_lead_in_input_holds_only_the_result() -> None:
+    result = _result(
+        SearchMatch(
+            path="src/pool.py",
+            line=11,
+            text="        conn = take()",
+            before=[ContextLine(line=10, text="    def borrow(self):")],
+        ),
+        SearchMatch(path="src/queue.py", line=4, text="async def acquire(timeout):"),
+    )
+
+    assert lead_in_text(result).split("\n") == [
+        "Matches:",
+        "- path src/pool.py, line 11",
+        "- path src/queue.py, line 4, symbol acquire",
+    ]
+    assert lead_in_text(_result()) == "Matches: none"
+    assert LEAD_IN_PROMPT.isascii()

@@ -2,6 +2,7 @@ import hashlib
 
 import pytest
 
+from tests.fakes import small
 from tests.test_lesson import ASKS_FIRST, DIRECTED, shaped
 from tests.test_session import LESSON, SCRIPTS
 from tutor import reply
@@ -15,7 +16,7 @@ from tutor.lesson import (
     LessonPlan,
     ScriptChunk,
 )
-from tutor.prompt import NAME_IT, TONE, Message
+from tutor.prompt import LESSON_PROMPT, NAME_IT, TONE, Message
 from tutor.reply import (
     AFTER_REVEAL_LINE,
     BRIDGED,
@@ -25,6 +26,7 @@ from tutor.reply import (
     REVEAL_WORKED,
     RUNG_TEXT,
     SAY_BACK,
+    SAY_BACK_LINE,
     SILENCE_PUMP,
     STRIP,
     SURE_PENDING_LINE,
@@ -43,6 +45,8 @@ from tutor.subject_map import Misconception
 from tutor.tags import Marker
 
 SUBJECT = "The clipped objective in PPO"
+EXAMPLE = small().example
+EXAMPLE_LINE = f"The running example: {EXAMPLE}"
 HISTORY = [
     Message(role="user", content=OPENING_TEXT),
     Message(role="assistant", content="Here are the old and the new policy over three actions."),
@@ -107,7 +111,7 @@ def test_unlabelled_text_loses_its_label_words_but_keeps_the_word_other() -> Non
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "ae81e8d0fbc65e232e6365d8044004314d3574e8da48a4e39ebc86a85ad9d964"
+    assert digest == "4c242fd6c5adc6afd19554de728a185c51649251921c889cf3823dc8fcac0386"
 
 
 DIRECTIONS = (
@@ -129,12 +133,13 @@ def test_live_text_for_a_check() -> None:
         {"answered_partly": "pump", "answered_wrong": "hint", "not_yet": "hint", "tell_me": "hint"},
     )
 
-    text = live_text(SUBJECT, "The ratio", "open", pending, HISTORY, "one")
+    text = live_text(SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one")
 
     clue = "give one clue toward the part that is missing, then ask again."
     assert text == "\n".join(
         [
             "Subject: The clipped objective in PPO",
+            EXAMPLE_LINE,
             "Current scene: The ratio",
             "Mode: open",
             "Pending question (check): Why clip?",
@@ -156,8 +161,10 @@ def test_a_worked_reveal() -> None:
         "explain_back", "Say why.", ["a"], [], None, dict.fromkeys(WEAK_RUNGS, "reveal")
     )
 
-    worked = live_text(SUBJECT, "The ratio", "worked", pending, HISTORY, "one").splitlines()
-    opened = live_text(SUBJECT, "The ratio", "open", pending, HISTORY, "one").splitlines()
+    worked = live_text(
+        SUBJECT, EXAMPLE, "The ratio", "worked", pending, HISTORY, "one"
+    ).splitlines()
+    opened = live_text(SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one").splitlines()
 
     assert [line for line in worked if line.startswith("If the")] == [
         direction + REVEAL_WORKED for direction in DIRECTIONS
@@ -171,8 +178,10 @@ def test_a_go_on_that_would_reveal_gets_its_own_direction() -> None:
     rungs: dict[str, Rung] = {**dict.fromkeys(WEAK_RUNGS, "hint"), "go_on": "reveal"}
     pending = Pending("check", "Why clip?", ["a"], [], None, rungs)
 
-    opened = live_text(SUBJECT, "The ratio", "open", pending, HISTORY, "one").splitlines()
-    worked = live_text(SUBJECT, "The ratio", "worked", pending, HISTORY, "one").splitlines()
+    opened = live_text(SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one").splitlines()
+    worked = live_text(
+        SUBJECT, EXAMPLE, "The ratio", "worked", pending, HISTORY, "one"
+    ).splitlines()
 
     told = opened.index(f"If the learner asks to be told: {RUNG_TEXT['hint']}")
     assert opened[told + 1] == "If the learner asks to go on: " + RUNG_TEXT["reveal"]
@@ -201,9 +210,9 @@ def test_say_back_is_one_ascii_sentence() -> None:
 def test_single_lines(kind: str, line: str) -> None:
     pending = Pending(kind, "What next?", ["a"], [], "shows", {})
 
-    lines = live_text(SUBJECT, "The ratio", "open", pending, HISTORY, "one").splitlines()
+    lines = live_text(SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one").splitlines()
 
-    assert lines[4:7] == [
+    assert lines[5:8] == [
         "A complete answer covers: a",
         line,
         "What the picture will show once it is answered, for judging only: shows",
@@ -212,20 +221,39 @@ def test_single_lines(kind: str, line: str) -> None:
 
 
 def test_the_predict_line_counts_every_try() -> None:
-    assert " ".join(PREDICT_LINE.split()) == (
+    flat = " ".join(PREDICT_LINE.split())
+
+    assert flat.startswith(
         "It is a prediction: any try at the question is a prediction, even one that picks none of "
-        "the options offered or is phrased as a question. Note what they predict without judging "
-        "it, then ask: Sure, or a guess? Only if they make no try at all, say that is fine and ask "
-        "nothing."
+        "the options offered or is phrased as a question."
     )
+    assert "without judging it" in flat
+    assert flat.endswith("Only if they make no try at all, ask nothing.")
+
+
+def test_lesson_lines_follow_the_rulings() -> None:
+    for line in (PREDICT_LINE, SURE_PENDING_LINE, AFTER_REVEAL_LINE, SAY_BACK_LINE):
+        assert line.isascii()
+    assert "Sure, or a guess?" not in PREDICT_LINE
+    assert "say that is fine" not in PREDICT_LINE
+    assert "sure or guessing" in PREDICT_LINE
+    assert "without acknowledging" in SURE_PENDING_LINE
+    assert "right or missed" in AFTER_REVEAL_LINE
+    assert "explain it back in their own words" in SAY_BACK_LINE
+    assert "Take a few seconds" not in RUNG_TEXT["reveal"]
+    assert "the reply to the confidence question" in " ".join(LIVE_PROMPT.split())
+    assert "noticing what the learner actually said" not in TONE
+    assert "without saying it back" in TONE
+    assert "one concrete example" in " ".join(LESSON_PROMPT.split())
 
 
 def test_nothing_pending() -> None:
-    text = live_text(SUBJECT, "none", "worked", None, HISTORY, "one")
+    text = live_text(SUBJECT, EXAMPLE, "none", "worked", None, HISTORY, "one")
 
     assert text == "\n".join(
         [
             "Subject: The clipped objective in PPO",
+            EXAMPLE_LINE,
             "Current scene: none",
             "Mode: worked",
             "Pending question: none.",
@@ -243,7 +271,7 @@ def test_only_go_on_is_bridged() -> None:
 
 def test_the_live_prompt_holds_the_policy() -> None:
     held = [
-        "Sure, or a guess?",
+        "the reply to the confidence question",
         "in a different form",
         "come back to this idea",
         "one active question",
@@ -308,9 +336,9 @@ def test_lead_texts_stay_out_of_the_live_history() -> None:
         Message(role="user", content=OPENING_TEXT),
     ]
 
-    text = live_text(SUBJECT, ratio.title, "open", None, history, "one")
+    text = live_text(SUBJECT, EXAMPLE, ratio.title, "open", None, history, "one")
 
-    assert text == live_text(SUBJECT, ratio.title, "open", None, HISTORY, "one")
+    assert text == live_text(SUBJECT, EXAMPLE, ratio.title, "open", None, HISTORY, "one")
     assert not any(lead in text for lead in LEADS)
 
 
