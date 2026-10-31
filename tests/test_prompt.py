@@ -446,6 +446,8 @@ def test_the_no_plan_voice_hints_before_telling() -> None:
 def test_the_no_plan_voice_refutes() -> None:
     flat = " ".join(LESSON_PROMPT.split())
     assert "say it is a common mistake" in flat and "in a different form" in flat
+    assert "never repeating the learner's words" in flat
+    assert "name the belief" not in flat
 
 
 def test_no_reply_rule_counts_sentences() -> None:
