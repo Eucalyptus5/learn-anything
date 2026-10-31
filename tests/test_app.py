@@ -660,6 +660,7 @@ async def test_the_app_wires_the_settings(tmp_path: Path) -> None:
         tmp_path,
         PLANNER_MODEL="plan-1",
         PLANNER_EFFORT="medium",
+        READING_EFFORT="low",
         PLANNER_MAX_TOKENS="9000",
         PLANNER_TIMEOUT_S="90",
         STATE_DIR=str(tmp_path / "kept"),
@@ -684,6 +685,7 @@ async def test_the_app_wires_the_settings(tmp_path: Path) -> None:
         loop._cfg.planner_max_tokens,
         loop._cfg.planner_timeout_s,
     ) == ("plan-1", "medium", 9000, 90.0)
+    assert loop._cfg.reading_effort == "low"
     assert loop._cfg.state_dir == tmp_path / "kept"
     assert (
         loop._cfg.map_max_tokens,

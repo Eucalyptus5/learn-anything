@@ -10074,6 +10074,35 @@ async def test_the_map_call_starts_at_connect(lead: MakeLead, tmp_path: Path) ->
     await timed.close(timed_stop, running)
 
 
+async def test_the_first_answer_is_read_at_its_own_effort(lead: MakeLead) -> None:
+    released = asyncio.Event()
+    greeted = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [greeted, EndOfTurn(text=GREETING_REPLY), stop],
+        side={MAP_CORE_TOOL: [core_call()], BACKGROUND_TOOL: [background_call()]},
+        gates={MAP_CORE_TOOL: [released]},
+        replies=[intro_reply("advantage")],
+        planner_effort="high",
+        reading_effort="low",
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    released.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await pull_past(s.source, greeted)
+    await asyncio.wait_for(s.reasoning.sided(BACKGROUND_TOOL, 1), HANG_GUARD_S)
+    await s.lines.until("turn.spoken turn_id=turn-3")
+    await s.close(stop, running)
+
+    cfg = s.loop._cfg
+    assert [request["effort"] for request in s.reasoning.side_requests[MAP_CORE_TOOL]] == ["high"]
+    assert s.reasoning.side_requests[BACKGROUND_TOOL] == [
+        {"model": cfg.planner_model, "effort": "low", "max_tokens": cfg.scorer_max_tokens}
+    ]
+
+
 async def test_a_cached_map_greets_without_the_hold(lead: MakeLead, tmp_path: Path) -> None:
     await keep_small(tmp_path)
     stop = asyncio.Event()

@@ -107,6 +107,7 @@ def test_filled_template_yields_defaults(tmp_path: Path) -> None:
     assert cfg.scene_timeout_s == 180.0
     assert cfg.planner_model == "muse-spark-1.3-contributor"
     assert cfg.planner_effort == "high"
+    assert cfg.reading_effort == "medium"
     assert cfg.planner_max_tokens == 22000
     assert cfg.planner_timeout_s == 300.0
     assert cfg.signaling_port == 8080
@@ -210,6 +211,16 @@ def test_the_planner_keeps_high_effort(tmp_path: Path) -> None:
 
     assert cfg.planner_effort == "high"
     assert "# PLANNER_EFFORT=high" in (REPO_ROOT / ".env.example").read_text().splitlines()
+
+
+def test_the_reading_effort_is_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    template = _filled_template(tmp_path)
+
+    assert Settings(_env_file=template).reading_effort == "medium"
+    assert "# READING_EFFORT=medium" in (REPO_ROOT / ".env.example").read_text().splitlines()
+    monkeypatch.setenv("READING_EFFORT", "low")
+    cfg = Settings(_env_file=template)
+    assert (cfg.reading_effort, cfg.planner_effort) == ("low", "high")
 
 
 def test_the_template_states_the_scene_timeout_default() -> None:

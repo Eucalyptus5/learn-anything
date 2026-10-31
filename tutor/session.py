@@ -359,6 +359,7 @@ class TurnLoopConfig(BaseModel):
     planned: bool = True
     planner_model: str = "muse-spark-1.3-contributor"
     planner_effort: str = "high"
+    reading_effort: str = "medium"
     planner_max_tokens: int = Field(default=22000, gt=0)
     planner_timeout_s: float = Field(default=300.0, gt=0)
     script_model: str = "muse-spark-1.3-contributor"
@@ -769,7 +770,7 @@ class TurnLoop:
             self._cfg.starting_from,
             [(idea, self._core.idea(idea).title) for idea in self._probe.chain],
             model=self._cfg.planner_model,
-            effort=self._cfg.planner_effort,
+            effort=self._cfg.reading_effort,
             max_tokens=self._cfg.scorer_max_tokens,
             timeout_s=self._cfg.scorer_timeout_s,
         )

@@ -75,6 +75,7 @@ def build_loop(
         planned=planned,
         planner_model=cfg.planner_model,
         planner_effort=cfg.planner_effort,
+        reading_effort=cfg.reading_effort,
         planner_max_tokens=cfg.planner_max_tokens,
         planner_timeout_s=cfg.planner_timeout_s,
         lesson=lesson,
