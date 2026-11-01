@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 SCORE_ERROR = "score: error: "
 HINT_GIVEN = "Hint given: "
+FILL_IN_ASKED = "Fill-in asked: "
 
 Mark = Literal["covered", "partial", "missing"]
 Status = Literal["solid", "partial", "wrong"]
@@ -81,10 +82,17 @@ class Scored(NamedTuple):
 
 
 def score_input(
-    view: MapCore, idea_id: str, question: MapQuestion, answer: str, hint: str | None = None
+    view: MapCore,
+    idea_id: str,
+    question: MapQuestion,
+    answer: str,
+    hint: str | None = None,
+    blank: str | None = None,
 ) -> ScoreInput:
     idea = view.idea(idea_id)
     prior = [PriorIdea(id=n, misconceptions=view.idea(n).misconceptions) for n in idea.needs]
+    if blank is not None:
+        answer = f"{FILL_IN_ASKED}{blank}\n{answer}"
     return ScoreInput(
         question=question.text,
         expects=question.expects,
@@ -129,7 +137,7 @@ def status_of(result: ScoreResult) -> Status:
         return "wrong"
     if all(mark == "covered" for mark in result.marks):
         return "solid"
-    if not any(mark == "covered" for mark in result.marks):
+    if all(mark == "missing" for mark in result.marks):
         return "wrong"
     return "partial"
 
@@ -176,6 +184,9 @@ Mark only what the answer says. Do not credit a point because the learner would 
 it, and do not credit a point the answer states and then takes back. An answer such as "I don't
 know" or "not yet" marks every expect missing. A line that starts Hint given: is the tutor's hint
 before the answer, not the learner's words, and a point only the hint names is not covered.
+A line that starts Fill-in asked: is the sentence the tutor asked the learner to complete, and
+the answer is the word or words that fill its blank; mark each expect against that sentence with
+the learner's blank filled in.
 
 misconception: the 0-based place in misconceptions of a belief the answer states or clearly
 relies on, or null. Only a belief the answer actually holds counts, not one it mentions in

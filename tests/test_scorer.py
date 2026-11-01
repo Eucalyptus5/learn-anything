@@ -8,6 +8,7 @@ from tutor.scorer import (
     BACKGROUND_PROMPT,
     BACKGROUND_TOOL,
     BACKGROUND_TOOLS,
+    FILL_IN_ASKED,
     HINT_GIVEN,
     JUDGE_PROMPT,
     JUDGE_TOOL,
@@ -31,7 +32,7 @@ from tutor.scorer import (
 )
 from tutor.subject_map import main_chain, map_view
 
-SCORER_PROMPT_SHA = "7762d4fa3aa04ca8de9d37ccceddc014bb19c2d165df3bcf7059bc3acf175d22"
+SCORER_PROMPT_SHA = "2c3bd9f28e3bb3715d1e492a3f47ba330d8754b15ddc9b085dfcbb2b16a9c219"
 SCORER_SCHEMA_SHA = "5b3829439d6a3246dc63a41c301c0f12ea31304a308e1dbfe090eb008c795eee"
 CALL = {"model": "muse", "effort": "high", "max_tokens": 5000, "timeout_s": 60.0}
 HANG_GUARD_S = 20.0
@@ -96,10 +97,32 @@ def test_a_hinted_answer_carries_its_hint() -> None:
     assert "a point only the hint names is not covered" in flat
 
 
+def test_a_filled_blank_is_scored_with_its_sentence() -> None:
+    sentence = "Her phone does not keep the full what schedule?"
+
+    filled = score_input(view, "clip", clip.explain, "the kitchen", blank=sentence)
+    hinted = score_input(
+        view, "clip", clip.explain, "the kitchen", hint="Look at Dallas.", blank=sentence
+    )
+    plain = score_input(view, "clip", clip.explain, "the kitchen", blank=None)
+
+    assert filled.answer == f"Fill-in asked: {sentence}\nthe kitchen"
+    assert FILL_IN_ASKED == "Fill-in asked: "
+    assert hinted.answer == f"Hint given: Look at Dallas.\nFill-in asked: {sentence}\nthe kitchen"
+    assert plain.answer == "the kitchen"
+
+
+def test_the_scorer_prompt_reads_a_fill_in() -> None:
+    assert "Fill-in asked" in SCORER_PROMPT
+    assert SCORER_PROMPT.isascii()
+
+
 def test_status() -> None:
     assert status_of(result(["covered", "covered"])) == "solid"
     assert status_of(result(["covered", "missing"])) == "partial"
-    assert status_of(result(["partial", "partial"])) == "wrong"
+    assert status_of(result(["partial", "partial"])) == "partial"
+    assert status_of(result(["partial", "missing"])) == "partial"
+    assert status_of(result(["missing", "missing"])) == "wrong"
     assert status_of(result(["covered", "covered"], misconception=0)) == "wrong"
     prior = PriorHit(idea="ratio", misconception=0)
     assert status_of(result(["covered"], prior=prior)) == "solid"
