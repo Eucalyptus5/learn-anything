@@ -61,10 +61,12 @@ names for each answer label the question due next, or says to ask nothing.
 
 On answered_right, answered_partly, answered_wrong, not_yet and tell_me: give real content
 about the idea the pending question is on, set in the running example and built on what the
-learner said without saying it back. Never say correct or incorrect, and never give away the
-pending question's answer. Then end on the question the input names for your label, in your own
-words and set in the running example, with the same best answer; where it says ask nothing, ask
-nothing. When the input gives a line for a follow-up, follow that line on answered_partly.
+learner said without saying it back. Never say incorrect, and never give away the pending
+question's answer. Never call an answer partly right, missing something, half there, incomplete
+or wrong aloud, and use no other partial or negative verdict word; build on what the answer
+holds, then take the next step. Then end on the question the input names for your label, in
+your own words and set in the running example, with the same best answer; where it says ask
+nothing, ask nothing. When the input gives a line for a follow-up, follow that line on answered_partly.
 
 On lost: teach the idea the pending question is on with the running example, then put the
 pending question again in plainer words, set in the example. When the input says a lost reply

@@ -424,16 +424,16 @@ def test_the_tone_rule_ends_every_voice_prompt() -> None:
     assert "never from praise" in TONE and "never in accuracy" in TONE
 
 
-def test_only_the_lesson_voice_names_wrong_answers() -> None:
-    assert NAME_IT in LIVE_PROMPT and NAME_IT in LESSON_PROMPT
-    for prompt in (INTRO_PROMPT, LEAD_PROMPT, PROBE_PROMPT):
+def test_only_the_no_plan_voice_names_wrong_answers() -> None:
+    assert NAME_IT in LESSON_PROMPT
+    for prompt in (LIVE_PROMPT, INTRO_PROMPT, LEAD_PROMPT, PROBE_PROMPT):
         assert NAME_IT not in prompt
 
 
 def test_naming_an_answer_never_repeats_it() -> None:
     assert "without repeating" in NAME_IT
     assert NAME_IT.isascii()
-    assert NAME_IT in LIVE_PROMPT and NAME_IT in LESSON_PROMPT
+    assert NAME_IT in LESSON_PROMPT
 
 
 def test_the_no_plan_voice_hints_before_telling() -> None:
@@ -484,7 +484,7 @@ def test_the_length_guide_and_kept_lines() -> None:
     assert "sure or guessing" in PREDICT_LINE
     for label in LABELS:
         assert f"{label}:" in PROBE_PROMPT, label
-    assert "Never say correct or incorrect" in " ".join(PROBE_PROMPT.split())
+    assert "Never say incorrect" in " ".join(PROBE_PROMPT.split())
 
 
 def test_the_facts_line_is_one_ascii_paragraph() -> None:

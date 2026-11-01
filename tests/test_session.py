@@ -94,6 +94,7 @@ from tutor.reply import (
     PREDICT_LINE,
     RUNG_TEXT,
     SAY_BACK_LINE,
+    SOLID_LINE,
     SURE_PENDING_LINE,
 )
 from tutor.retrieval import CATCH_UP_PROMPT, Aside, return_aside
@@ -13351,6 +13352,148 @@ async def test_a_right_answer_after_a_pump_skips_the_reveal(lead: MakeLead, tmp_
     assert pumped == "pump"
     assert s.loop._asks[CHECK_ASK].ladder.rung == "pump"
     assert s.speaker.utterances[-1][:3] == [*NUDGE, teach_text("clip", 3)]
+
+
+WEAK_TRY = ("it grows a bit", "answered_partly")
+HAD_IT = ["go_on\n", "You had it already."]
+
+
+def live_inputs(s: Lead) -> list[str]:
+    return [prompt.user_text for prompt in s.voice() if prompt.system == LIVE_PROMPT]
+
+
+async def test_a_weak_reply_plays_before_the_score(lead: MakeLead, tmp_path: Path) -> None:
+    held = asyncio.Event()
+    p = await checking(lead, tmp_path, WEAK_TRY, scores=[COVERED] * 3, score_gates=[held] * 3)
+    s = p.s
+    await answer(p, 0)
+    await s.lines.until("turn.spoken turn_id=turn-11")
+    first = s.speaker.utterances[-1][:1]
+    unscored = s.lines.starting("answer.scored idea=clip kind=check")
+    held.set()
+    await s.lines.until("answer.scored idea=clip kind=check")
+    await p.close()
+
+    assert first == NUDGE[:1]
+    assert unscored == []
+
+
+async def test_a_solid_score_overrules_a_weak_label(lead: MakeLead, tmp_path: Path) -> None:
+    landed = asyncio.Event()
+    p = await checking(
+        lead,
+        tmp_path,
+        WEAK_TRY,
+        ("ok", HAD_IT),
+        ("it grows by one each step", "answered_right"),
+        scores=[COVERED] * 3,
+        score_gates=[landed] * 3,
+    )
+    s = p.s
+    state = s.loop._asks[CHECK_ASK]
+    await answer(p, 0)
+    rung, open_before = state.ladder.rung, state.resolved
+    landed.set()
+    await s.lines.until("answer.overruled key=clip:3")
+    resolved = state.resolved
+    await answer(p, 1)
+    asking = s.loop._lesson.asking()
+    await answer(p, 2)
+    live = live_inputs(s)
+    await p.close()
+
+    assert (rung, open_before, resolved) == ("pump", False, True)
+    assert s.lines.starting("answer.overruled") == [
+        "answer.overruled key=clip:3 label=answered_partly status=solid"
+    ]
+    after = live[-2].split("Recent conversation")[0].splitlines()
+    assert SOLID_LINE in after and "Pending question: none." in after
+    assert [text for text in live if SOLID_LINE in text] == [live[-2]]
+    assert s.speaker.utterances[-2][:2] == ["You had it already.", teach_text("clip", 3)]
+    assert asking == ("clip", 5)
+
+
+async def test_a_solid_score_after_the_next_answer_still_resolves(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    landed, streaming = asyncio.Event(), asyncio.Event()
+    p = await checking(
+        lead,
+        tmp_path,
+        WEAK_TRY,
+        ("it grows some more", "answered_partly"),
+        ("ok", HAD_IT),
+        scores=[COVERED] * 3,
+        score_gates=[landed] * 3,
+    )
+    s = p.s
+    state = s.loop._asks[CHECK_ASK]
+    await answer(p, 0)
+    s.reasoning._voice_holds[len(s.reasoning.streams)] = streaming
+    s.reasoning.started.clear()
+    await pull_past(s.source, p.gates[9])
+    await asyncio.wait_for(s.reasoning.started.wait(), HANG_GUARD_S)
+    stream = s.reasoning.streams[-1]
+    await asyncio.wait_for(stream.held.wait(), HANG_GUARD_S)
+    landed.set()
+    await s.lines.until("answer.overruled key=clip:3")
+    mid_stream = not stream.closed
+    streaming.set()
+    await asyncio.wait_for(asyncio.wait([turn_task("turn-12")]), HANG_GUARD_S)
+    await s.lines.until("turn.spoken turn_id=turn-12")
+    second = s.speaker.utterances[-1]
+    resolved = state.resolved
+    await answer(p, 2)
+    live = live_inputs(s)
+    await p.close()
+
+    assert mid_stream and resolved
+    assert second == NUDGE
+    assert "it grows some more" in live[-2] and SOLID_LINE not in live[-2]
+    assert SOLID_LINE in live[-1].splitlines()
+    assert s.lines.starting("answer.overruled") == [
+        "answer.overruled key=clip:3 label=answered_partly status=solid"
+    ]
+    assert s.speaker.utterances[-1][:2] == ["You had it already.", teach_text("clip", 3)]
+
+
+async def test_the_score_never_reopens_a_right_label(lead: MakeLead, tmp_path: Path) -> None:
+    landed = asyncio.Event()
+    p = await checking(
+        lead,
+        tmp_path,
+        ("it grows", "answered_right"),
+        ("it grows by one each step", "answered_right"),
+        scores=[score_call("partial")] * 3,
+        score_gates=[landed] * 3,
+    )
+    s = p.s
+    state = s.loop._asks[CHECK_ASK]
+    await answer(p, 0)
+    landed.set()
+    await s.lines.until("answer.scored idea=clip kind=check status=partial")
+    await answer(p, 1)
+    live = live_inputs(s)
+    await p.close()
+
+    assert state.resolved and s.loop._lesson.asking() != CHECK_ASK
+    assert s.lines.starting("answer.overruled") == []
+    assert [text for text in live if SOLID_LINE in text] == []
+
+    partly = probe_reply("answered_partly", FOLLOW_UP)
+    p = await probing(
+        lead,
+        tmp_path / "probe",
+        told(FIRST_ANSWER),
+        replies=[LEAD_DELTAS, partly],
+        side={SCORE_TOOL: [COVERED] * 3},
+    )
+    await p.turn(0)
+    await p.turn(1)
+    await p.s.lines.until("probe.scored idea=policy status=solid")
+    await p.close()
+
+    assert p.s.lines.starting("answer.overruled") == []
 
 
 async def test_not_yet_reveals_on_the_second_turn(lead: MakeLead, tmp_path: Path) -> None:

@@ -4,7 +4,7 @@ from typing import Literal, NamedTuple
 
 from tutor.ladder import LADDERED, PendingKind, Rung
 from tutor.lesson import LEADS, Cursor, LessonPlan, Mode, Scene, ScriptChunk
-from tutor.prompt import FACTS_LINE, LENGTH, NAME_IT, TONE, Message
+from tutor.prompt import FACTS_LINE, LENGTH, TONE, Message
 from tutor.subject_map import Misconception
 from tutor.tags import Marker
 
@@ -67,6 +67,11 @@ FILL_IN_LINE = (
     "against that blank only: a right blank is answered_right even when the full answer has more, "
     "and the reaction then names nothing as missing."
 )
+SOLID_LINE = (
+    "The scorer found that the learner's earlier answer to the last question covers everything a "
+    "complete answer covers, so it stands as answered_right. Whatever the label, write a reaction "
+    "that says so in a few words of your own, then go on from what the learner says now."
+)
 DIRECTIONS = (
     ("answered_partly", "If the answer is partly right: "),
     ("answered_wrong", "If the answer is wrong: "),
@@ -116,22 +121,24 @@ On go_on, write the label and nothing else, unless there is a direction line for
 write the label, a new line, and the reaction that line directs. On every other label, write the
 label, a new line, then the tutor's reaction, which is spoken aloud as you write it.
 
-The reaction. On answered_right, say what was right, and extend it when the pending question is
-a check or an explain_back; no generic praise. On a weak answer to a question that has direction
-lines, follow the direction line for its label, ending on a question. When the answer states one
-of the listed misconceptions, do this in place of that direction: refer to the belief briefly in
-your own words, never repeating the learner's words, say it is a common mistake, and give the
-correction with its reason. Where the correction states the pending question's answer, leave
-that part out unless a direction line tells you to give the answer: say why the belief cannot be
-right, and give no more than the direction line for its label allows. Then ask the pending
-question again in your own words, keeping its names and numbers, with the same best answer; if
-the learner said they were sure, add that you will come back to this idea. A prediction, the
-reply to the confidence question, and an explain-back after the answer was given each follow
-their line; a prediction is never called right or wrong. On a side question, answer it fully,
-then ask one active question that returns the learner to the step: the pending question in other
-words, or with none pending a short question on the scene's idea. On unclear, ask a confirming
-question that names the term as you heard it. On disputes, answer honestly, and say plainly when
-the learner is right. On other, reply to what the learner said.
+The reaction. On answered_right, say what was right, and extend it when the pending question is a
+check or an explain_back; no generic praise. Never call an answer partly right, missing something,
+half there, incomplete or wrong aloud, and use no other partial or negative verdict word; build on
+what the answer holds, then take the next step. On a weak answer to a question that has direction
+lines, follow the direction line for its label, ending on a question. When the answer states one of
+the listed misconceptions, do this in place of that direction: refer to the belief briefly in your
+own words, never repeating the learner's words, say it is a common mistake, and give the correction
+with its reason. Where the correction states the pending question's answer, leave that part out
+unless a direction line tells you to give the answer: say why the belief cannot be right, and give
+no more than the direction line for its label allows. Then ask the pending question again in your
+own words, keeping its names and numbers, with the same best answer; if the learner said they were
+sure, add that you will come back to this idea. A prediction, the reply to the confidence question,
+and an explain-back after the answer was given each follow their line; a prediction is never called
+right or wrong. On a side question, answer it fully, then ask one active question that returns the
+learner to the step: the pending question in other words, or with none pending a short question on
+the scene's idea. On unclear, ask a confirming question that names the term as you heard it. On
+disputes, answer honestly, and say plainly when the learner is right. On other, reply to what the
+learner said.
 
 {FACTS_LINE}
 
@@ -142,7 +149,7 @@ tells you to give it. Write plain spoken English in ASCII only: no symbols, no m
 brackets, no tags, and no label name inside the reaction. Never name a scene number or a step
 number aloud. End every question you ask with a question mark.
 
-{TONE} {NAME_IT} {LENGTH}
+{TONE} {LENGTH}
 """.strip()
 
 
@@ -197,6 +204,7 @@ def live_text(
     pending: Pending | None,
     history: list[Message],
     learner: str,
+    solid: bool = False,
 ) -> str:
     lines = [f"Subject: {subject}"]
     if example is not None:
@@ -228,6 +236,8 @@ def live_text(
             lines.append(
                 f"What the picture will show once it is answered, for judging only: {pending.shows}"
             )
+    if solid:
+        lines.append(SOLID_LINE)
     said = [m for m in history if m.content not in LEADS]
     lines += ["", "Recent conversation, oldest first:"]
     lines += [

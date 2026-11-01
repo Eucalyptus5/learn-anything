@@ -322,3 +322,19 @@ def test_the_again_line_admits_only_the_facts() -> None:
     assert "with nothing before it." not in line and "running example" in line
     assert "again" not in UNEXAMPLED
     assert line in text.splitlines() and EXAMPLE_LINE in text.splitlines()
+
+
+def test_the_probe_never_says_partly() -> None:
+    flat = " ".join(PROBE_PROMPT.split())
+    sentences = re.split(r"(?<=[.?])\s+", flat)
+    verdicts = ("never", "partly", "missing", "half", "incomplete", "wrong")
+    bans = [
+        s.replace("partly right", "")
+        for s in sentences
+        if re.search(r"\bnever (say|call)\b", s, re.IGNORECASE)
+    ]
+
+    assert len([s for s in sentences if all(w in s.lower() for w in verdicts)]) == 1
+    assert "Never say correct or incorrect" not in flat
+    assert [s for s in bans if "incorrect" in s]
+    assert [s for s in bans if re.search(r"\b(right|correct)\b", s)] == []

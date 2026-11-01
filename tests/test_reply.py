@@ -1,4 +1,5 @@
 import hashlib
+import re
 
 import pytest
 
@@ -28,6 +29,7 @@ from tutor.reply import (
     REVEAL_WORKED,
     RUNG_TEXT,
     SAY_BACK_LINE,
+    SOLID_LINE,
     STRIP,
     SURE_PENDING_LINE,
     End,
@@ -107,10 +109,31 @@ def test_unlabelled_text_loses_its_label_words_but_keeps_the_word_other() -> Non
     assert spoken == " Sure.  fine, other things"
 
 
+VERDICTS = ("never", "partly", "missing", "half", "incomplete", "wrong")
+
+
+def verdict_sentences(prompt: str) -> list[str]:
+    flat = " ".join(prompt.split())
+    return [s for s in re.split(r"(?<=[.?])\s+", flat) if all(w in s.lower() for w in VERDICTS)]
+
+
+def test_the_live_voice_names_no_verdict() -> None:
+    (sentence,) = verdict_sentences(LIVE_PROMPT)
+    rest = sentence.replace("partly right", "")
+
+    assert re.search(r"\b(right|correct)\b", rest) is None
+    assert NAME_IT not in LIVE_PROMPT
+
+
+def test_the_solid_line_names_the_label() -> None:
+    assert SOLID_LINE.isascii()
+    assert "answered_right" in SOLID_LINE and "scorer" in SOLID_LINE
+
+
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "2dba7a684dbf0db94c53dc8d55fcf9de820dc2455e98602e9e6974a53091a0bc"
+    assert digest == "d794e1f5815c72f07cd91712703ca39b13b87e7f30507a968f1bab59d62720de"
 
 
 DIRECTIONS = (
@@ -374,7 +397,6 @@ def test_the_live_prompt_holds_the_policy() -> None:
         "or a direction line tells you to give it",
         "End every question you ask with a question mark.",
         TONE,
-        NAME_IT,
     ]
     flat = " ".join(LIVE_PROMPT.split())
 

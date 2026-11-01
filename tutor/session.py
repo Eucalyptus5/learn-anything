@@ -481,6 +481,7 @@ class TurnLoop:
         self._closing = False
         self._hearing = False
         self._asks: dict[tuple[str, int], AskState] = {}
+        self._overruled: tuple[str, int] | None = None
         self._asking: dict[tuple[str, int], float] = {}
         self._phase: Phase = "mapping"
         self._staged: OpeningStage | None = None
@@ -1690,7 +1691,7 @@ class TurnLoop:
             state.kind = turn.kind
         if turn.scored and self._core is not None:
             confidence = text if kind == "sure" else None
-            self._score_answer(key, state, kind, entry, confidence, judging)
+            self._score_answer(key, label, state, kind, entry, confidence, judging)
         return turn
 
     def _rung_asked(self, turn_id: str, key: str, state: AskState, turn: Turn, said: str) -> None:
@@ -1751,6 +1752,7 @@ class TurnLoop:
     def _score_answer(
         self,
         key: str,
+        label: str,
         state: AskState,
         kind: PendingKind,
         entry: Answered | None,
@@ -1805,6 +1807,8 @@ class TurnLoop:
             )
             if self._retrieval is not None:
                 self._adapt(state, index, scored, runs, stepped)
+            if scored.status == "solid" and kind in LADDERED and not state.resolved:
+                self._overrule(key, label, state)
 
         answer = state.answer_text()
         self._score(
@@ -1816,6 +1820,15 @@ class TurnLoop:
             confidence=confidence,
             blank=state.blank,
         )
+
+    def _overrule(self, key: str, label: str, state: AskState) -> None:
+        asked = next((at for at, each in self._asks.items() if each is state), None)
+        if asked is None:
+            return
+        state.resolved, state.blank = True, None
+        self._close_card()
+        self._overruled = asked
+        logger.info("answer.overruled key=%s label=%s status=solid", key, label)
 
     def _adapt(self, state: AskState, index: int, scored: Scored, runs: int, stepped: int) -> None:
         idea = state.ideas[0]
@@ -2398,7 +2411,11 @@ class TurnLoop:
                 resolved, asking = asking, None
             label, said, mode = "open", "", self._lesson.mode or "open"
             if user_text not in LEADS:
-                label, said = await self._live(turn_id, user_text, at, asking, aside, mode, queue)
+                solid = aside is None and resolved is not None and resolved == self._overruled
+                self._overruled = None
+                label, said = await self._live(
+                    turn_id, user_text, at, asking, aside, mode, queue, solid
+                )
             if label == "disputes":
                 self._dispute(user_text, self._in_play())
             chosen: Move
@@ -2430,6 +2447,9 @@ class TurnLoop:
                     said = await self._end_on_question(
                         turn_id, queue, said, "say_back", key, question, "say_back"
                     )
+            elif asking is not None and self._asks[asking].resolved:
+                # a score landed while this reply streamed; the next turn says it was enough
+                chosen = "hold"
             elif resolved is not None:
                 chosen = "answered" if label in (*ANSWER_LABELS, "go_on") else "hold"
             elif asking is None:
@@ -2845,6 +2865,7 @@ class TurnLoop:
         aside: tuple[Aside, AskState] | None,
         mode: Mode,
         queue: asyncio.Queue[Item | None],
+        solid: bool,
     ) -> tuple[str, str]:
         title = "none"
         if at.scene >= 1:
@@ -2880,10 +2901,10 @@ class TurnLoop:
         prompt = TurnPrompt(
             system=LIVE_PROMPT,
             user_text=live_text(
-                self._cfg.subject, example, title, mode, pending, history, user_text
+                self._cfg.subject, example, title, mode, pending, history, user_text, solid
             ),
         )
-        directed = pending is not None and ("go_on" in pending.rungs or pending.say_back)
+        directed = solid or (pending is not None and ("go_on" in pending.rungs or pending.say_back))
         bridged = () if directed else BRIDGED
         tags = TagSplitter()
         content, heard, dropped = "", 0, 0
