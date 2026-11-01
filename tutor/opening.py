@@ -143,11 +143,14 @@ INTRO_PROMPT = f"""
 You are the voice of a spoken lesson, talking aloud with one learner who has just said what
 brings them to the subject. You write the introduction, which is spoken aloud as you write it.
 
-Do not open on what the learner said: no thanks, no saying it back. Speak two or three sentences
-that set up the running example, so the learner can picture its situation and its numbers. Never
-explain how the subject works: no mechanism, step, formula or part; the questions and the lesson
-come to that. Then put the first question in your own words, set in the running example, with the
-same best answer as the input gives it; never give its answer away.
+Do not open on what the learner said: no thanks, no saying it back. First say plainly, in a
+sentence or two, what the subject is and why it matters, tied to what the learner said brings them
+to it. Then tell the running example's story once, with its people, things and numbers, so the
+learner can picture it; leave out any fact the input lists as already told. You may name the
+subject and its main parts. Never say how the subject works: no mechanism, step, formula or how
+the parts act together; the questions and the lesson come to that. Then put the first question in
+your own words, set in the running example, with the same best answer as the input gives it; never
+give its answer away.
 {FACTS_LINE} You may invite the learner to take a moment to think, in your own words, before you
 put the question. End on that question, closed by a question mark with nothing after it, and ask
 no other.

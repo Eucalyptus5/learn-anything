@@ -1,3 +1,4 @@
+import hashlib
 import re
 from typing import get_args
 
@@ -394,3 +395,34 @@ def test_the_wait_and_lead_prompts_never_retell() -> None:
     assert "keep them with the running example" not in " ".join(WAIT_PROMPT.split())
     for prompt in (WAIT_PROMPT, LEAD_PROMPT):
         assert "already told" in " ".join(prompt.split())
+
+
+def test_the_intro_sets_the_stage_in_order() -> None:
+    flat = " ".join(INTRO_PROMPT.split())
+    marks = ("what the subject is", "why it matters", "story", "first question")
+    places = [flat.find(mark) for mark in marks]
+
+    assert -1 not in places and places == sorted(places)
+    assert "once" in flat
+
+
+def test_the_intro_still_explains_no_mechanism() -> None:
+    flat = " ".join(INTRO_PROMPT.split())
+    sentences = re.split(r"(?<=[.?])\s+", flat)
+    (never,) = [s for s in sentences if s.startswith("Never say how")]
+
+    assert all(word in never for word in ("mechanism", "step", "formula"))
+    assert "two or three sentences" not in flat
+    assert QUOTED.search(INTRO_PROMPT) is None
+
+
+def test_the_greeting_and_probe_kind_are_unchanged() -> None:
+    def digest(text: str) -> str:
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    assert digest(GREETING_PROMPT) == (
+        "31c76d971c5accb9c662c49d67bc3ed1442b04e16eff255d6b8769197be3becd"
+    )
+    assert digest(ASK_KINDS["probe"]) == (
+        "9caa9abf436155440a6df4091d2f79ffe85d9d9f766441bbfab0da4246e09964"
+    )
