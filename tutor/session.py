@@ -1075,6 +1075,10 @@ class TurnLoop:
             logger.info("later.started idea=%s", idea)
             began = self._clock()
             event = f"later.attempt_failed idea={idea}"
+            reached = self._lesson.plan.scenes[: self._lesson.acked.scene]
+            built = [self._lesson.built[s.id] for s in reached if s.id in self._lesson.built]
+            names = [n for b in built for o in b.data.objects for n in (o.kind, o.pattern) if n]
+            shown = list(dict.fromkeys(names))
             write = partial(
                 write_scene,
                 self._reasoning,
@@ -1087,6 +1091,7 @@ class TurnLoop:
                 self._record,
                 self._report,
                 idea,
+                shown=shown,
                 **self._plan_limits(),
             )
             update = await self._until_valid(event, write)

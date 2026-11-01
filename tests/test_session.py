@@ -12989,6 +12989,50 @@ async def test_a_later_call_follows_each_written_scene(lead: MakeLead, tmp_path:
         assert re.fullmatch(r"later\.result idea=\w+ ms=\d+ attempts=1", line)
 
 
+def pieced(built: BuiltScene, *pieces: tuple[str, str | None]) -> BuiltScene:
+    first = built.data.objects[0]
+    objects = [
+        first.model_copy(update={"name": f"piece{n}", "kind": kind, "pattern": pattern})
+        for n, (kind, pattern) in enumerate(pieces)
+    ]
+    return built.model_copy(update={"data": built.data.model_copy(update={"objects": objects})})
+
+
+async def test_the_shown_pieces_come_from_reached_scenes(lead: MakeLead, tmp_path: Path) -> None:
+    ratio = asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path,
+        routes=[route_reply()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scenes=[scene_reply(RATIO_SCENE), scene_reply(BASELINE_SCENE)],
+        scene_gates=[ratio, asyncio.Event()],
+    )
+    s = p.s
+    await trust_turn(p)
+    await asyncio.wait_for(s.reasoning.sided(SCENE_TOOL, 1), HANG_GUARD_S)
+    await s.lines.until("scene.built scene_id=clip")
+    lesson = s.loop._lesson
+    lesson.built["clip"] = pieced(
+        lesson.built["clip"],
+        ("table", None),
+        ("bars", None),
+        ("bars", None),
+        ("prose", "curve_descent"),
+    )
+    lesson.built["ratio"] = pieced(lesson.built["clip"], ("timeline", None))
+    lesson.acked = Cursor(scene=1, step=1)
+    ratio.set()
+    await asyncio.wait_for(s.reasoning.sided(SCENE_TOOL, 2), HANG_GUARD_S)
+    await p.close()
+
+    assert [scene.id for scene in lesson.plan.scenes] == ["clip", "ratio"]
+    assert (
+        "Pieces already shown this lesson: table, bars, prose, curve_descent"
+        in (scene_inputs(s)[1])
+    )
+
+
 async def test_route_rows_fill_the_outline(lead: MakeLead, tmp_path: Path) -> None:
     revised = depth_of(LEAD_ROUTE, "baseline", "skip")
     gate = asyncio.Event()

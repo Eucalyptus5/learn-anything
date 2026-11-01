@@ -46,11 +46,10 @@ PIECES_RULE = (
     "number_line or curve_descent, and gives its numbers, as in stocks_and_flows: the tank starts "
     "at 84 of 120; inflow 9, outflow 6. A show line holds no code, no place on the board and no "
     "region; the builder lays the pieces out. A pattern is several pieces that arrive and move "
-    "together; name one where the scene is what its line describes. Prefer plain pieces: axes, "
-    "plot, point, vector, bars, box, label and math. A show line names a piece the list lacks in "
-    "one way only: when nothing in the list suits a step, its show line begins needs:, names the "
-    "missing piece, then says the picture in plain words, as in needs: a phase-portrait block; "
-    "paths spiralling in to one point."
+    "together; name one where the scene is what its line describes. A show line names a piece the "
+    "list lacks in one way only: when nothing in the list suits a step, its show line begins "
+    "needs:, names the missing piece, then says the picture in plain words, as in needs: a "
+    "phase-portrait block; paths spiralling in to one point."
 )
 
 
@@ -415,8 +414,8 @@ def test_a_start_in_the_brief_set_is_brief() -> None:
 
 CALL = {"model": "muse", "effort": "high", "max_tokens": 16000, "timeout_s": 120.0}
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
-ROUTE_PROMPT_SHA = "0c4cf266eedbea2cf5bdcb9d162d1ffec5f3456d8b555e24d8e682eaf86f8252"
-SCENE_PROMPT_SHA = "04ee12f802e8fa365153d4f78853f44410ef3ae17b458acc12d16cbb5af0de4d"
+ROUTE_PROMPT_SHA = "584cdc0ef4984c73c3bcd7a97309c00395d43e42f9ee1c2fd28fe90eb4ac78e2"
+SCENE_PROMPT_SHA = "a780ad49e4581e1cce52be94a5fd91d6445e49f30e454182d07ae8de7c1823a8"
 REPORT = ProbeReport(
     results=[
         ProbeResult("advantage", "solid", True, True),
@@ -476,6 +475,7 @@ async def scened(
     so_far: tuple[Scene, ...] = (SCENE_ONE, BASELINE),
     record: LearnerRecord | None = None,
     fault: str | None = None,
+    shown: tuple[str, ...] = (),
 ) -> tuple[SceneUpdate | ToolFailure, FakeWriter]:
     writer = FakeWriter([stream])
     plan = LessonPlan(profile=PROFILE, scenes=list(so_far))
@@ -491,6 +491,7 @@ async def scened(
         REPORT,
         idea,
         fault,
+        shown=list(shown),
         **CALL,
     )
     return done, writer
@@ -658,12 +659,27 @@ async def test_the_scene_prompt() -> None:
         f"Scenes so far: {json.dumps([s.model_dump(by_alias=True) for s in so_far])}",
         "Learner record:",
         *record.text(VIEW).split("\n"),
+        "Pieces already shown this lesson: none",
         "Next idea: trust (depth brief; threshold no; unsettled yes)",
     ]
     assert transferred(text) == []
     lines = baseline.prompts[0].user_text.split("\n")
     assert "Learner record:" in lines and "Last answers: none." in lines
     assert lines[-1] == "Next idea: baseline (depth brief; threshold no; unsettled no)"
+
+
+def test_no_prompt_prefers_bars() -> None:
+    for prompt in (ROUTE_PROMPT, SCENE_PROMPT):
+        assert "Prefer plain pieces" not in prompt
+    assert "already shown" in SCENE_PROMPT
+
+
+async def test_the_scene_input_lists_the_shown_pieces() -> None:
+    _, seen = await scened(tool_call(SCENE_TOOL, {"scene": draft(TRUST)}), shown=("table", "bars"))
+    _, fresh = await scened(tool_call(SCENE_TOOL, {"scene": draft(TRUST)}))
+
+    assert "Pieces already shown this lesson: table, bars" in seen.prompts[0].user_text.split("\n")
+    assert "Pieces already shown this lesson: none" in fresh.prompts[0].user_text.split("\n")
 
 
 def test_route_and_scene_prompts_drop_cases_and_counts() -> None:

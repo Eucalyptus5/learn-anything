@@ -381,11 +381,10 @@ line that adds a piece names it by its name in that list, written as listed, suc
 number_line or curve_descent, and gives its numbers, as in stocks_and_flows: the tank starts
 at 84 of 120; inflow 9, outflow 6. A show line holds no code, no place on the board and no
 region; the builder lays the pieces out. A pattern is several pieces that arrive and move
-together; name one where the scene is what its line describes. Prefer plain pieces: axes,
-plot, point, vector, bars, box, label and math. A show line names a piece the list lacks in one
-way only: when nothing in the list suits a step, its show line begins needs:, names the
-missing piece, then says the picture in plain words, as in needs: a phase-portrait block;
-paths spiralling in to one point.
+together; name one where the scene is what its line describes. A show line names a piece the
+list lacks in one way only: when nothing in the list suits a step, its show line begins needs:,
+names the missing piece, then says the picture in plain words, as in needs: a phase-portrait
+block; paths spiralling in to one point.
 
 When a claim holds only in one setting, such as one sign or one regime, name that setting from
 the running example. All text is plain English in ASCII. Never write a file path, a line number
@@ -406,8 +405,8 @@ You are given the subject, the running example, the subject's map (each idea wit
 prerequisites in needs, its threshold flag, its expectations, misconceptions and questions, and
 the map's pairs), the route (every idea in teaching order with its depth: full, brief or skip),
 the mode, the scenes taught so far, the learner record (each idea's status and the
-misconceptions seen so far), and the idea to teach next with its depth and whether it is a
-threshold idea and whether the probe left it unsettled.
+misconceptions seen so far), the pieces already shown this lesson, and the idea to teach next
+with its depth and whether it is a threshold idea and whether the probe left it unsettled.
 
 The scene teaches the given idea, and only it, at the given depth. Build on the scenes so far
 and on what the record shows: where the record shows a misconception, address it where it would
@@ -467,11 +466,12 @@ line that adds a piece names it by its name in that list, written as listed, suc
 number_line or curve_descent, and gives its numbers, as in stocks_and_flows: the tank starts
 at 84 of 120; inflow 9, outflow 6. A show line holds no code, no place on the board and no
 region; the builder lays the pieces out. A pattern is several pieces that arrive and move
-together; name one where the scene is what its line describes. Prefer plain pieces: axes,
-plot, point, vector, bars, box, label and math. A show line names a piece the list lacks in one
-way only: when nothing in the list suits a step, its show line begins needs:, names the
-missing piece, then says the picture in plain words, as in needs: a phase-portrait block;
-paths spiralling in to one point.
+together; name one where the scene is what its line describes. A show line names a piece the
+list lacks in one way only: when nothing in the list suits a step, its show line begins needs:,
+names the missing piece, then says the picture in plain words, as in needs: a phase-portrait
+block; paths spiralling in to one point.
+Pick each piece for what its step shows. Where two pieces suit a step equally well, pick the
+one not among the pieces already shown this lesson.
 
 When a claim holds only in one setting, such as one sign or one regime, name that setting from
 the running example. All text is plain English in ASCII. Never write a file path, a line number
@@ -585,6 +585,7 @@ async def write_scene(
     idea: str,
     fault: str | None,
     *,
+    shown: list[str],
     model: str,
     effort: str,
     max_tokens: int,
@@ -608,6 +609,7 @@ async def write_scene(
         f"Mode: {mode}",
         f"Scenes so far: {scenes}",
         f"Learner record:\n{record.text(view) or 'none'}",
+        f"Pieces already shown this lesson: {', '.join(shown) or 'none'}",
         f"Next idea: {idea} ({flags})",
     ]
     if fault is not None:
