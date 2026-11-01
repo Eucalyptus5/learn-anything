@@ -13844,6 +13844,7 @@ async def test_a_missed_confidence_ask_is_followed_up(lead: MakeLead, tmp_path: 
         [stop],
         state_dir=tmp_path / "greeting",
         verdicts={GREETING_QUESTION.text: [verdict_call(False, False)]},
+        voiced={ASK_PROMPT: [spoken_chunks(["Tell me a little about that."])]},
     )
     running = s.start()
     await s.lines.until("turn.spoken turn_id=turn-2")
@@ -13855,9 +13856,16 @@ async def test_a_missed_confidence_ask_is_followed_up(lead: MakeLead, tmp_path: 
         r"question\.judged key=none same=false example=false ms=\d+ late=false",
         judged_line(s, "none"),
     )
-    (again,) = [prompt for prompt in s.reasoning.voiced if prompt.system == ASK_PROMPT]
-    assert ASK_KINDS["greeting_again"] in again.user_text.splitlines()
+    asked = [prompt for prompt in s.reasoning.voiced if prompt.system == ASK_PROMPT]
+    assert len(asked) == 2
+    for again in asked:
+        assert ASK_KINDS["greeting_again"] in again.user_text.splitlines()
+    assert s.lines.starting("reply.followed turn_id=again-2") == [
+        "reply.followed turn_id=again-2 n=1"
+    ]
+    assert s.speaker.utterances[1] == ["Tell me a little about that.", *VOICED[ASK_PROMPT]]
     assert s.lines.starting("turn.pump") == ["turn.pump key=none"]
+    assert len(s.reasoning.side_prompts[JUDGE_TOOL]) == 1
 
 
 async def test_lesson_answers_are_scored_three_times(lead: MakeLead, tmp_path: Path) -> None:

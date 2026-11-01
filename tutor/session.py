@@ -6,6 +6,7 @@ import re
 import time
 import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -189,13 +190,13 @@ class Pending(NamedTuple):
     go_ons: int = 0
 
 
+@dataclass
 class Judging:
-    def __init__(self) -> None:
-        self.judged = False
-        self.drifted = False
-        self.taken = False
-        self.record: int | None = None
-        self.held: list[Callable[[], None]] = []
+    judged: bool = False
+    drifted: bool = False
+    taken: bool = False
+    record: int | None = None
+    held: list[Callable[[], None]] = field(default_factory=list)
 
 
 class Waiting(NamedTuple):
@@ -3121,7 +3122,7 @@ class TurnLoop:
             return label
         if judging is not None:
             judging.taken, judging.record = True, asked.index
-            # a verdict landing during the reply has already run its unask, with no record yet
+            # a verdict landing during the reply found no record to unask, so it is unasked here
             if judging.drifted:
                 self._probe.unasked(asked.index)
         answer = text if self._unclear is None else f"{self._unclear}\nConfirmation: {text}"
@@ -3292,16 +3293,13 @@ class TurnLoop:
         if asked:
             logger.info("question.asked turn_id=%s kind=%s key=%s", turn_id, kind, key or "none")
             if kind != "say_back":
-                self._judge(turn_id, kind, key or "none", question, told)
+                planned = GREETING_QUESTION if question is None else question
+                self._judge(turn_id, kind, key or "none", planned, told)
         return told
 
-    def _judge(
-        self, turn_id: str, kind: str, key: str, question: MapQuestion | None, told: str
-    ) -> None:
+    def _judge(self, turn_id: str, kind: str, key: str, question: MapQuestion, told: str) -> None:
         judging = Judging()
-        if kind == "greeting":
-            question = GREETING_QUESTION
-        elif kind not in ASKED_AGAIN:
+        if kind not in ASKED_AGAIN:
             self._judged[key] = judging
         work = self._judging(turn_id, kind, key, question, told, judging)
         self._keep(work, "judge")
@@ -3353,8 +3351,6 @@ class TurnLoop:
         held, judging.held = judging.held, []
         for apply in held:
             apply()
-        if failed and judging.record is not None:
-            self._go()
 
     async def _ask_again(self, turn_id: str, kind: str, key: str) -> None:
         turn = next((turn for turn in self._turns if turn.get_name() == turn_id), None)
@@ -3365,7 +3361,8 @@ class TurnLoop:
         call_id = f"again-{self._dispatched + 1}"
         held: asyncio.Queue[Item | None] = asyncio.Queue(SPOKEN_DEPTH)
         released: asyncio.Future[str] = asyncio.get_running_loop().create_future()
-        again = asyncio.create_task(self._again(call_id, kind, held, released), name=call_id)
+        work = self._again(call_id, kind, key, held, released)
+        again = asyncio.create_task(work, name=call_id)
         self._held_hint = (key, held, again, released)
         self._drains[f"turn-{self._dispatched + 1}"] = again
         self._dispatch(PUMP_TEXT)
@@ -3374,20 +3371,19 @@ class TurnLoop:
         self,
         call_id: str,
         kind: str,
+        key: str,
         queue: asyncio.Queue[Item | None],
         released: asyncio.Future[str],
     ) -> str:
-        greeting = kind == "greeting"
+        again: AskKind = "greeting_again" if kind == "greeting" else "again"
+        question = None if kind == "greeting" else SURE_QUESTION
         try:
             history = self._transcript.history(before=call_id)
-            text = ask_text(
-                self._cfg.subject,
-                self._core.example,
-                "greeting_again" if greeting else "again",
-                None if greeting else SURE_QUESTION,
-                history,
-            )
+            text = ask_text(self._cfg.subject, self._core.example, again, question, history)
             said = await self._voice(call_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
+            said = await self._end_on_question(
+                call_id, queue, said, kind, key, question, again, asked=False
+            )
             await released
         except BaseException:
             if queue.full():
