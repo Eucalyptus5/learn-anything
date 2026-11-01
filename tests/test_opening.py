@@ -27,7 +27,7 @@ from tutor.opening import (
     wait_text,
 )
 from tutor.probe import Ask, ProbeState, Result
-from tutor.prompt import FACTS_LINE, LESSON_PROMPT, Message
+from tutor.prompt import FACTS_LINE, LESSON_PROMPT, Message, Told
 from tutor.reply import LIVE_PROMPT, PREDICT_LINE, SURE_PENDING_LINE
 from tutor.subject_map import MapQuestion, map_view
 
@@ -68,8 +68,8 @@ def test_lead_texts_stay_out_of_the_lead_history() -> None:
         Message(role="user", content=OPENING_TEXT),
     ]
 
-    held = lead_text("PPO", False, history, "I trained a policy once", told=[])
-    over = lead_text("PPO", True, history, "I trained a policy once", told=[])
+    held = lead_text("PPO", False, history, "I trained a policy once", told=Told())
+    over = lead_text("PPO", True, history, "I trained a policy once", told=Told())
 
     assert held == "\n".join(
         [
@@ -100,7 +100,17 @@ def test_the_probe_input() -> None:
 
     nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
     text = probe_text(
-        "PPO", view, ask, question, nothing, False, False, "", history, "it picks actions", told=[]
+        "PPO",
+        view,
+        ask,
+        question,
+        nothing,
+        False,
+        False,
+        "",
+        history,
+        "it picks actions",
+        told=Told(),
     )
 
     policy = view.idea("policy")
@@ -123,13 +133,13 @@ def test_the_probe_input() -> None:
     assert "The pending question is a follow-up." not in text
 
     lines = probe_text(
-        "PPO", view, ask, question, nothing, True, False, "", [], "x", told=[]
+        "PPO", view, ask, question, nothing, True, False, "", [], "x", told=Told()
     ).splitlines()
     assert FOLLOW_UP_LINE in lines
 
     follow_up = Ask("policy", "follow_up")
     asked = probe_text(
-        "PPO", view, follow_up, question, nothing, False, False, "", [], "x", told=[]
+        "PPO", view, follow_up, question, nothing, False, False, "", [], "x", told=Told()
     ).splitlines()
     assert "The pending question is a follow-up." in asked
 
@@ -168,7 +178,7 @@ def test_the_prediction_input() -> None:
         Message(role="assistant", content=SPOKEN_PREDICTION),
     ]
 
-    text = prediction_text("PPO", question, history, "it stops the ratio growing", told=[])
+    text = prediction_text("PPO", question, history, "it stops the ratio growing", told=Told())
 
     assert text == "\n".join(
         [
@@ -191,8 +201,8 @@ def test_the_prediction_input() -> None:
 def test_the_prediction_input_asks_sure() -> None:
     question = map_view(small()).idea("clip").predict
 
-    asked = prediction_text("PPO", question, [], "it keeps growing", told=[])
-    sure = prediction_text("PPO", question, [], "pretty sure", sure=True, told=[])
+    asked = prediction_text("PPO", question, [], "it keeps growing", told=Told())
+    sure = prediction_text("PPO", question, [], "pretty sure", sure=True, told=Told())
 
     assert PREDICT_LINE in asked.splitlines()
     assert SURE_PENDING_LINE in sure.splitlines()
@@ -202,7 +212,9 @@ def test_the_prediction_input_asks_sure() -> None:
 def test_a_sure_reply_never_puts_the_prediction_again() -> None:
     question = map_view(small()).idea("clip").predict
 
-    sure = prediction_text("PPO", question, [], "ninety percent", sure=True, told=[]).splitlines()
+    sure = prediction_text(
+        "PPO", question, [], "ninety percent", sure=True, told=Told()
+    ).splitlines()
 
     assert f"Pending question: {question.text}" not in sure
     assert f"The prediction question, already answered: {question.text}" in sure
@@ -223,13 +235,13 @@ def test_every_view_built_input_holds_the_example() -> None:
     nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
     built = [
         *(
-            wait_text("PPO", awaited, VIEW.example, history, told=[])
+            wait_text("PPO", awaited, VIEW.example, history, told=Told())
             for awaited in ("start", "picture")
         ),
-        wait_text("PPO", "build", VIEW.example, [], told=[]),
-        intro_text("PPO", VIEW.example, "I want to train a robot", question, told=[]),
+        wait_text("PPO", "build", VIEW.example, [], told=Told()),
+        intro_text("PPO", VIEW.example, "I want to train a robot", question, told=Told()),
         *(
-            ask_text("PPO", VIEW.example, kind, question, history, "hint", told=[])
+            ask_text("PPO", VIEW.example, kind, question, history, "hint", told=Told())
             for kind in kinds
             if kind not in ("background_again", "greeting_again")
         ),
@@ -244,13 +256,13 @@ def test_every_view_built_input_holds_the_example() -> None:
             "a robot",
             history,
             "it acts",
-            told=[],
+            told=Told(),
         ),
     ]
 
     assert all(EXAMPLE_LINE in text.splitlines() for text in built)
     for kind in ("background_again", "greeting_again"):
-        again = ask_text("PPO", VIEW.example, kind, None, history, told=[])
+        again = ask_text("PPO", VIEW.example, kind, None, history, told=Told())
         assert "The running example" not in again and VIEW.example not in again
         assert "PPO" in again and all(text.isascii() for text in [*built, again])
     assert "The running example" not in hold_text("PPO") and "PPO" in hold_text("PPO")
@@ -262,7 +274,7 @@ def test_every_view_built_input_holds_the_example() -> None:
 
 
 def test_the_greeting_follow_up_says_the_greeting_never_asked() -> None:
-    text = ask_text("PPO", VIEW.example, "greeting_again", None, [], told=[])
+    text = ask_text("PPO", VIEW.example, "greeting_again", None, [], told=Told())
 
     assert ASK_KINDS["greeting_again"] in text.splitlines()
     assert "quiet" not in text
@@ -284,10 +296,10 @@ def test_the_probe_input_names_the_question_due_per_result() -> None:
     }
 
     text = probe_text(
-        "PPO", VIEW, ask, question, due, False, False, "a bot", [], "it acts", told=[]
+        "PPO", VIEW, ask, question, due, False, False, "a bot", [], "it acts", told=Told()
     )
     ended = probe_text(
-        "PPO", VIEW, ask, question, due, False, True, "a bot", [], "it acts", told=[]
+        "PPO", VIEW, ask, question, due, False, True, "a bot", [], "it acts", told=Told()
     )
 
     lines = text.splitlines()
@@ -346,7 +358,7 @@ def test_prompts_that_put_no_example_question_lack_the_facts_line() -> None:
 
 def test_the_again_line_admits_only_the_facts() -> None:
     line = ASK_KINDS["again"]
-    text = ask_text("PPO", VIEW.example, "again", VIEW.idea("policy").explain, [], told=[])
+    text = ask_text("PPO", VIEW.example, "again", VIEW.idea("policy").explain, [], told=Told())
 
     assert "with nothing before it." not in line and "running example" in line
     assert "again" not in UNEXAMPLED
@@ -369,7 +381,8 @@ def test_the_probe_never_says_partly() -> None:
     assert [s for s in bans if re.search(r"\b(right|correct)\b", s)] == []
 
 
-def told_inputs(told: list[str]) -> list[str]:
+def told_inputs(sentences: list[str]) -> list[str]:
+    told = Told(sentences=sentences)
     question = VIEW.idea("policy").explain
     history = [Message(role="assistant", content=question.text)]
     nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
@@ -403,7 +416,9 @@ def test_every_history_builder_renders_the_told_list() -> None:
     for text in told_inputs([]):
         assert "Already told this lesson: nothing yet." in text.splitlines()
     for kind in ("background_again", "greeting_again"):
-        again = ask_text("PPO", VIEW.example, kind, None, [], told=["Maya orders lunch."])
+        again = ask_text(
+            "PPO", VIEW.example, kind, None, [], told=Told(sentences=["Maya orders lunch."])
+        )
         assert "Already told this lesson" not in again and "Maya orders lunch." not in again
 
 
@@ -465,14 +480,15 @@ def test_the_greeting_and_probe_kind_are_unchanged() -> None:
 
 
 def test_again_says_a_told_number_only_when_needed() -> None:
-    told = ["Maya sells oat milk lattes at four dollars."]
+    told = Told(sentences=["Maya sells oat milk lattes at four dollars."])
     question = VIEW.idea("policy").explain
     text = " ".join(ask_text("PPO", VIEW.example, "again", question, [], told=told).split())
 
     assert "Put only the pending question" not in text
     assert "rather than as written" in ASK_KINDS["again"]
     assert "by what it is" not in text
-    assert "only when the question" in text and "never a made-up name" in text
+    assert "only when the answer to the question you are putting works on it" in text
+    assert "never a made-up name" in text
 
 
 def test_every_told_list_carries_the_told_number_rule() -> None:

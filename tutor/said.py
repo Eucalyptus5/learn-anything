@@ -330,9 +330,18 @@ def example_terms(example: str) -> list[str]:
     return terms
 
 
-def protagonist(example: str) -> str | None:
-    names = [term for term in example_terms(example) if _number(_tokens(term)) is None]
-    return names[0] if names else None
+def detail_terms(example: str, details: list[str], protagonist: str) -> list[str]:
+    named = protagonist.split()[-1].lower()
+    terms: list[str] = []
+    seen: list[str | tuple[Key, list[str]]] = []
+    for term in [*details, *example_terms(example)]:
+        number = _number(_tokens(term))
+        # a word term is told by its last word, so two sharing one are one term
+        same = term.split()[-1].lower() if number is None else number
+        if same != named and same not in seen:
+            seen.append(same)
+            terms.append(term)
+    return terms
 
 
 def told_terms(text: str, terms: list[str]) -> list[str]:

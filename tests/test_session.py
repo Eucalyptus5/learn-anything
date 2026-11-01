@@ -94,7 +94,7 @@ from tutor.opening import (
 )
 from tutor.planner import ROUTE_TOOL, SCENE_PROMPT, SCENE_TOOL, route_fault
 from tutor.probe import Ask
-from tutor.prompt import LESSON_PROMPT, SEARCH_CODE_TOOL, Message, TurnPrompt
+from tutor.prompt import LESSON_PROMPT, SEARCH_CODE_TOOL, Message, Told, TurnPrompt
 from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.reply import (
     AFTER_REVEAL_LINE,
@@ -108,6 +108,7 @@ from tutor.reply import (
     SURE_PENDING_LINE,
 )
 from tutor.retrieval import CATCH_UP_PROMPT, Aside, return_aside
+from tutor.said import example_terms
 from tutor.scorer import (
     BACKGROUND_TOOL,
     FILL_IN_ASKED,
@@ -8796,6 +8797,34 @@ async def test_a_script_sees_the_last_six_learner_lines() -> None:
     assert not [line for line in lines if any(lead in line for lead in LEADS)]
 
 
+async def test_a_script_retry_sees_details_told_after_the_attempt_began() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    unfit = [TurnChunk(kind="tool_call", text="{}", tool_call_id="c", tool_name=SCRIPT_TOOL)]
+    gate = asyncio.Event()
+    reasoning = FakeReasoning(
+        log, [], speaker.received, scripts=[unfit, script_call("ratio")], script_gates=[gate]
+    )
+    loop = split_loop(log, ScriptedSource([]), speaker, reasoning, FakePage(log), scripts={})
+    loop._landed(core())
+    told = "Rover reaches the junction."
+
+    attempt = asyncio.create_task(loop._script_attempt(LESSON, 1))
+    await asyncio.wait_for(reasoning.scripted(1), HANG_GUARD_S)
+    loop._tell("turn-1", told)
+    gate.set()
+
+    assert await asyncio.wait_for(attempt, HANG_GUARD_S)
+    first, retry = (prompt.user_text.splitlines() for prompt in reasoning.script_prompts)
+    assert "Already told this lesson: nothing yet." in first and f"- {told}" not in first
+    start = retry.index("Already told this lesson:")
+    assert retry[start + 1 : start + 4] == [
+        f"- {told}",
+        "Told details, never attached again: junction.",
+        "The protagonist is Rover, the one name of the example that may be said again.",
+    ]
+
+
 async def test_a_scene_scripted_before_the_builder_reaches_it_is_still_built() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
@@ -9906,8 +9935,14 @@ async def rest_fault(body: str) -> str:
     return found.detail
 
 
-async def keep_small(state_dir: Path, example: str | None = None) -> None:
-    kept = small() if example is None else edited(lambda data: data.update(example=example))
+async def keep_small(
+    state_dir: Path, example: str | None = None, protagonist: str = "Maya"
+) -> None:
+    if example is None:
+        kept = small()
+    else:
+        told = {"protagonist": protagonist, "details": example_terms(example)}
+        kept = edited(lambda data: data.update(example=example, **told))
     await MapStore(state_dir / "maps").keep(MAP_KEY, "PPO", kept, MapVerdict(faults=[]))
 
 
@@ -18248,7 +18283,9 @@ async def test_the_opening_is_voice_written(lead: MakeLead) -> None:
     (intro,) = s.voice()
     question = core().idea("advantage").explain
     assert intro.system == INTRO_PROMPT
-    assert intro.user_text == intro_text("PPO", core().example, GREETING_REPLY, question, told=[])
+    assert intro.user_text == intro_text(
+        "PPO", core().example, GREETING_REPLY, question, told=Told()
+    )
     assert s.speaker.utterances[1] == [INTRO_CLAUSE, *clauses(question.text)]
     assert "question.asked turn_id=turn-2 kind=probe key=advantage:explain" in s.lines.lines
     queued = " ".join(s.said())
@@ -18490,13 +18527,17 @@ async def test_the_told_list_lasts_the_lesson(lead: MakeLead, tmp_path: Path) ->
         assert prompt.user_text.splitlines().count(f"- {TOLD_INTRO}") == 1
     last = voice[12].user_text.splitlines()
     start = last.index("Already told this lesson:")
-    assert last[start + 1 : start + 3] == [f"- {TOLD_INTRO}", f"- {TOLD_DALLAS}"]
+    assert last[start + 1 : start + 5] == [
+        f"- {TOLD_INTRO}",
+        f"- {TOLD_DALLAS}",
+        "Told details, never attached again: Austin; four eight two; Dallas.",
+        "The protagonist is Maya, the one name of the example that may be said again.",
+    ]
     assert not [line for line in last if "came back" in line and line.startswith("- ")]
     assert p.s.lines.starting("example.told") == [
         "example.told turn_id=turn-2 n=1",
         "example.told turn_id=turn-2 n=2",
-        "example.told turn_id=turn-2 n=3",
-        "example.told turn_id=turn-4 n=4",
+        "example.told turn_id=turn-4 n=3",
     ]
     assert p.s.lines.starting("example.retold") == ["example.retold turn_id=turn-3 n=1"]
 
@@ -18519,10 +18560,7 @@ async def test_a_retold_term_is_logged(lead: MakeLead, tmp_path: Path) -> None:
         await p.turn(n)
     await p.close()
 
-    assert p.s.lines.starting("example.told") == [
-        "example.told turn_id=turn-2 n=1",
-        "example.told turn_id=turn-2 n=2",
-    ]
+    assert p.s.lines.starting("example.told") == ["example.told turn_id=turn-2 n=1"]
     assert p.s.lines.starting("example.retold") == ["example.retold turn_id=turn-3 n=1"]
 
 
@@ -18538,5 +18576,5 @@ async def test_a_cut_clause_tells_nothing(lead: MakeLead, tmp_path: Path) -> Non
 
     assert s.speaker.utterances[0] == ["Hi from Austin.", "Is it A?"]
     assert s.lines.starting("reply.cut turn_id=turn-1")
-    assert s.loop._told == ["Hi from Austin."]
+    assert s.loop._told.sentences == ["Hi from Austin."]
     assert s.lines.starting("example.told") == ["example.told turn_id=turn-1 n=1"]

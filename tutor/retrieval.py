@@ -1,7 +1,7 @@
 from typing import Literal, NamedTuple
 
 from tutor.opening import QUESTION_MARK, SPOKEN
-from tutor.prompt import TONE, answers_lines, told_lines
+from tutor.prompt import TONE, Told, answers_lines, told_lines
 from tutor.record import IdeaRecord, LearnerRecord
 from tutor.subject_map import MapQuestion, MapView
 
@@ -17,9 +17,9 @@ The input gives the subject, the running example and the catch-up's steps in ord
 catch-up in your own words as another angle on the running example, without saying the learner got
 anything wrong. Then teach each step in turn in your own words, set in the running example: say the
 idea, why it holds and what follows from it. Refer to a fact the input lists as already told this
-lesson briefly, saying a told number only when the step needs it and never a made-up name for it,
-never say its sentence again, and name again only the example's main character, never its other told
-names and places; the catch-up may bring numbers of the example not yet told. The input lists what
+lesson briefly, never saying a told number again or a made-up name for it, never say its sentence
+again, and name again only the example's protagonist, never its other told details; the catch-up
+may bring numbers of the example not yet told. The input lists what
 the learner has said, oldest first; build on those lines without saying them back, and never teach
 as new a point the learner has already made. The catch-up plays later than it was written, so it
 never tells the learner they were right and never echoes their words. Never put a placeholder in
@@ -106,7 +106,7 @@ def return_aside(view: MapView, idea: str) -> Aside:
 
 
 def catch_up_text(
-    subject: str, example: str, steps: list[str], *, told: list[str], answers: list[str]
+    subject: str, example: str, steps: list[str], *, told: Told, answers: list[str]
 ) -> str:
     lines = [
         f"Subject: {subject}",

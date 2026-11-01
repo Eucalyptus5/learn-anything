@@ -1,3 +1,4 @@
+from dataclasses import dataclass, field
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -22,12 +23,13 @@ LENGTH = (
 )
 FACTS_LINE = (
     "Facts. Under Already told this lesson, the input lists the sentences in which the tutor has "
-    "already told the learner the running example's facts, its people, places, things and "
-    "numbers. Never tell one of those facts again unless the learner asks for it, and never say "
-    "one of those sentences again, however reworded. Once told, a name, place or number is not "
-    "attached again: only the example's main character, the person or thing it follows, may be "
-    "named again, and a told fact is referred to briefly. A question set in the example rests on "
-    "its main character and situation, never on a recital of told details. "
+    "already told the learner the running example's facts, then the told details, its names, "
+    "places, setting details and numbers, and names the example's protagonist, the person or "
+    "thing it follows. Never tell one of those facts again unless the learner asks for it, and "
+    "never say one of those sentences again, however reworded. Once told, a detail is never "
+    "attached again: only the protagonist may be named again, and a told fact is referred to "
+    "briefly. A question set in the example rests on its protagonist and situation, never on a "
+    "recital of told details. "
     "Before any question you put, say in your own words only the facts its answer needs that are "
     "not on that list, and never refer to a fact the learner has not heard as if they had. The "
     "facts come before the question, never after it, because what you say is cut off at the first "
@@ -40,16 +42,31 @@ NAME_IT = (
 
 
 TOLD_NUMBERS = (
-    "A number in those sentences is told. Say it again only when the question or the point you "
-    "are making needs it, and then say the number itself, never a made-up name or label in its "
-    "place; where it is not needed, leave it out."
+    "A told number is said again only when the answer to the question you are putting works on "
+    "it, and then as the number itself, never a made-up name or label in its place, such as that "
+    "starting chance for a told rate; everywhere else, leave it out."
 )
 
 
-def told_lines(told: list[str]) -> list[str]:
-    if not told:
+@dataclass
+class Told:
+    sentences: list[str] = field(default_factory=list)
+    details: list[str] = field(default_factory=list)
+    protagonist: str = ""
+
+
+def told_lines(told: Told) -> list[str]:
+    if not told.sentences:
         return ["Already told this lesson: nothing yet."]
-    return ["Already told this lesson:", *(f"- {sentence}" for sentence in told), TOLD_NUMBERS]
+    lines = ["Already told this lesson:", *(f"- {sentence}" for sentence in told.sentences)]
+    if told.details:
+        lines.append(f"Told details, never attached again: {'; '.join(told.details)}.")
+    if told.protagonist:
+        lines.append(
+            f"The protagonist is {told.protagonist}, the one name of the example that may be "
+            "said again."
+        )
+    return [*lines, TOLD_NUMBERS]
 
 
 def answers_lines(answers: list[str]) -> list[str]:

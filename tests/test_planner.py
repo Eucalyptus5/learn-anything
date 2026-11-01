@@ -34,6 +34,7 @@ from tutor.planner import (
     write_scene,
 )
 from tutor.probe import ProbeReport, ProbeResult
+from tutor.prompt import Told
 from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.record import IdeaRecord, LearnerRecord
 from tutor.scorer import Background
@@ -697,7 +698,7 @@ def test_route_and_scene_prompts_drop_cases_and_counts() -> None:
     assert "two to four spoken sentences" not in " ".join(SCRIPT_PROMPT.split())
     plan = LessonPlan(profile=PROFILE, scenes=[SCENE_ONE])
     lines = script_prompt(
-        "PPO", "", VIEW.example, plan, 1, None, told=[], answers=[]
+        "PPO", "", VIEW.example, plan, 1, None, told=Told(), answers=[]
     ).user_text.split("\n")
     assert EXAMPLE_LINE in lines
 

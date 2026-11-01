@@ -95,6 +95,7 @@ from tutor.probe import (
 from tutor.prompt import (
     SEARCH_CODE_TOOL,
     Message,
+    Told,
     ToolCall,
     ToolCallFunction,
     TurnPrompt,
@@ -121,10 +122,9 @@ from tutor.retrieval import CATCH_UP_PROMPT, Aside, Retrieval, catch_up_text, re
 from tutor.said import (
     QUOTES,
     asks,
-    example_terms,
+    detail_terms,
     fillers,
     first_question_end,
-    protagonist,
     says_back,
     told_terms,
 )
@@ -528,9 +528,7 @@ class TurnLoop:
         self._questions_said: dict[str, str] = {}
         self._probe_said: dict[str, str] = {}
         self._terms: list[str] = []
-        self._protagonist: str | None = None
-        self._told_terms: set[str] = set()
-        self._told: list[str] = []
+        self._told = Told()
         self._judged: dict[str, Judging] = {}
         self._start: str | None = None
         self._bracket: list[tuple[str, str]] | None = None
@@ -720,8 +718,8 @@ class TurnLoop:
 
     def _landed(self, core: MapCore) -> None:
         self._core = core
-        self._terms = example_terms(core.example)
-        self._protagonist = protagonist(core.example)
+        self._terms = detail_terms(core.example, core.details, core.protagonist)
+        self._told.protagonist = core.protagonist
         self._probe = ProbeState(core)
         self._source.set_keyterms(list(core.terms))
         self._mapped.set()
@@ -2233,16 +2231,16 @@ class TurnLoop:
 
     def _tell(self, turn_id: str, sentence: str) -> None:
         said = told_terms(sentence, self._terms)
-        new = [term for term in said if term not in self._told_terms]
-        retold = [t for t in said if t in self._told_terms and t != self._protagonist]
+        new = [term for term in said if term not in self._told.details]
+        retold = [term for term in said if term in self._told.details]
         if retold:
             logger.info("example.retold turn_id=%s n=%d", turn_id, len(retold))
         if not new:
             return
-        self._told.append(sentence)
+        self._told.sentences.append(sentence)
         for term in new:
-            self._told_terms.add(term)
-            logger.info("example.told turn_id=%s n=%d", turn_id, len(self._told_terms))
+            self._told.details.append(term)
+            logger.info("example.told turn_id=%s n=%d", turn_id, len(self._told.details))
 
     def _check_said(self, turn_id: str, clause: str) -> None:
         if fillers(clause):
@@ -3709,7 +3707,7 @@ class TurnLoop:
             None if self._core is None else self._core.example,
             plan,
             n,
-            told=list(self._told),
+            told=self._told,
             answers=self._answers(),
             model=self._cfg.script_model,
             effort=self._cfg.script_effort,

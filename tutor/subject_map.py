@@ -38,6 +38,28 @@ Example = Annotated[
         ),
     ),
 ]
+Protagonist = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=60),
+    Field(
+        description=(
+            "The person or thing the running example follows, named outright, as the example "
+            "writes the name."
+        )
+    ),
+]
+Detail = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+Details = Annotated[
+    list[Detail],
+    Field(
+        min_length=1,
+        max_length=30,
+        description=(
+            "A JSON array of every name, place, setting detail and number the running example "
+            "tells, each a short phrase written as the example writes it, never a string."
+        ),
+    ),
+]
 
 
 class MapQuestion(BaseModel):
@@ -127,6 +149,8 @@ class MapCore(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     example: Example
+    protagonist: Protagonist
+    details: Details
     ideas: list[CoreIdea] = Field(
         min_length=6,
         max_length=12,
@@ -168,6 +192,8 @@ class SubjectMap(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     example: Example
+    protagonist: Protagonist
+    details: Details
     ideas: list[Idea] = Field(
         min_length=6,
         max_length=12,
@@ -284,15 +310,32 @@ def _graph_fault(ideas: Sequence[CoreIdea]) -> str | None:
     return None
 
 
+def _appears(phrase: str, text: str) -> bool:
+    words = r"\s+".join(re.escape(word) for word in phrase.split())
+    return re.search(rf"(?<!\w){words}(?!\w)", text, re.IGNORECASE) is not None
+
+
+def _example_fault(example: str, protagonist: str, details: list[str]) -> str | None:
+    if not _appears(protagonist, example):
+        return f"{MAP_ERROR}the protagonist {protagonist} is not in the example."
+    missing = [detail for detail in details if not _appears(detail, example)]
+    if missing:
+        return (
+            f"{MAP_ERROR}these details are not in the example, written as there: "
+            f"{'; '.join(missing)}."
+        )
+    return None
+
+
 def _core_fault(core: MapCore) -> str | None:
-    fault = _graph_fault(core.ideas)
+    fault = _example_fault(core.example, core.protagonist, core.details) or _graph_fault(core.ideas)
     if fault is None and named_paths(_core_texts(core.ideas, core.terms)):
         return f"{MAP_ERROR}the map names a source position."
     return fault
 
 
 def map_fault(m: SubjectMap) -> str | None:
-    fault = _graph_fault(m.ideas)
+    fault = _example_fault(m.example, m.protagonist, m.details) or _graph_fault(m.ideas)
     if fault is not None:
         return fault
     ids = [idea.id for idea in m.ideas]
@@ -582,6 +625,8 @@ async def check_map(
 ) -> MapVerdict | str:
     core = MapCore(
         example=m.example,
+        protagonist=m.protagonist,
+        details=m.details,
         ideas=[
             CoreIdea.model_validate(idea.model_dump(include=set(CoreIdea.model_fields)))
             for idea in m.ideas
@@ -616,7 +661,8 @@ MAP_CORE_TOOLS: list[dict[str, object]] = [
         "function": {
             "name": MAP_CORE_TOOL,
             "description": (
-                "Hand over the map's first part: the running example, then 6 to 12 ideas with "
+                "Hand over the map's first part: the running example with its protagonist and "
+                "details, then 6 to 12 ideas with "
                 "their needs, threshold flags, expectations, misconceptions and two diagnostic "
                 "questions, and the terms."
             ),
@@ -645,7 +691,11 @@ else from adult everyday life; never toys, children's settings or farmyard puzzl
 Running example. Write example first, before the ideas: one concrete setting from the subject,
 with named people or things and real numbers, at most 600 characters. The whole lesson is
 taught on it. Every question, expectation and correction of this part is set in it and names
-its people, things and numbers, never cases or conditions in general.
+its people, things and numbers, never cases or conditions in general. Then name its
+protagonist: the person or thing the example follows, named outright, written as the example
+writes the name. Then list its details: every name, place, setting detail and number the example
+tells, each a short phrase written as the example writes it, so the tutor can tell which of
+them the learner has already heard.
 
 Ideas. Break the subject into 6 to 12 ideas. Each idea is one thing a learner can understand or
 fail to understand on its own. Give each idea a short unique id (lowercase letters, digits and
@@ -689,9 +739,9 @@ are said aloud, so they hold no formula the listener would have to see. Never wr
 path, a line number or a name from source code.
 
 Format. The call's arguments are one JSON object. Fill every field of every idea, expectations
-included, for every idea. ideas and terms are JSON arrays, never strings holding JSON. An id is
-one to three short words joined by hyphens, at most 23 characters in all, such as light-capture
-or base-rates.
+included, for every idea. details, ideas and terms are JSON arrays, never strings holding JSON. An
+id is one to three short words joined by hyphens, at most 23 characters in all, such as
+light-capture or base-rates.
 """.strip()
 
 MAP_REST_FORMAT = response_format("write_map_rest", MapRest)
@@ -784,6 +834,8 @@ def join_map(core: MapCore, rest: MapRest) -> SubjectMap | str:
     joined = SubjectMap.model_validate(
         {
             "example": core.example,
+            "protagonist": core.protagonist,
+            "details": core.details,
             "ideas": [{**idea.model_dump(by_alias=True), **extra[idea.id]} for idea in core.ideas],
             "terms": core.terms,
             **rest.model_dump(by_alias=True, include={"pairs", "transfer"}),

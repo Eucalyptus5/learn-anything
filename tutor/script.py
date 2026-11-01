@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from tutor.lesson import LessonPlan, Scene, ScriptChunk
 from tutor.planner import named_paths
-from tutor.prompt import FACTS_LINE, TurnPrompt, answers_lines, told_lines
+from tutor.prompt import FACTS_LINE, Told, TurnPrompt, answers_lines, told_lines
 from tutor.reasoning import ReasoningClient, TurnChunk
 from tutor.said import stand_ins
 from tutor.subject_map import CATCH_UP_SUFFIX
@@ -34,11 +34,11 @@ Write the chunks in playing order. Every step gets one chunk that teaches that s
 your own words, saying the idea, why it holds and what follows from it, while the drawing plays
 beside it. Every chunk is set in the running example you are given, never with a placeholder for its
 people, things or numbers, and never tells the learner how long or in what form to answer; a fact of
-the example already told this lesson is referred to briefly, its numbers said only when the line
-needs them, and its other names and places are not attached again, so only the example's main
-character is named again. A chunk never says what appears, where anything sits, what a label or
-caption reads, or what colour or shape something is, and never says "you see", "look at" or "here we
-have". Numbers and quantities are spoken as part of the explanation, never as a reading of the
+the example already told this lesson is referred to briefly, its numbers said again only when a
+question's answer works on them, and its other told details are never attached again, so only the
+example's protagonist is named again. A chunk never says what appears, where anything sits, what a
+label or caption reads, or what colour or shape something is, and never says "you see", "look at" or
+"here we have". Numbers and quantities are spoken as part of the explanation, never as a reading of the
 screen. Teach only this step's idea and never get ahead of a later step's teach line. A step given
 without a teach line is taught from the idea its drawing stands for, under the same rules. A step
 that asks gets a second chunk, its question, placed just before the step's own chunk and marked
@@ -220,7 +220,7 @@ def script_prompt(
     n: int,
     rejected: str | None,
     *,
-    told: list[str],
+    told: Told,
     answers: list[str],
 ) -> TurnPrompt:
     scene = plan.scenes[n - 1]
@@ -327,7 +327,7 @@ async def write_script(
     plan: LessonPlan,
     n: int,
     *,
-    told: list[str],
+    told: Told,
     answers: list[str],
     model: str,
     effort: str,

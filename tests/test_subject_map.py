@@ -57,7 +57,7 @@ from tutor.visuals import SCENE_ID
 DRAFT_SCHEMAS = {
     Misconception: "3fa76fc9bcc74ff3237d814eb0262ea07ee50e7193af38e9b004cebd3cc3a638",
     CoreIdea: "9ecb82fbff7e8a20eeec079b76fca589a0c8213482ad3f0d470bdaf3fc0be59e",
-    MapCore: "1fdb8b878e123006064b2c819099ff71488eb2db2f11fef3936e64effa4ae672",
+    MapCore: "b901adbfd4b44e6d320ea53b983888846f6dbe0328552a6b9367b47ef63ac417",
     RestIdea: "ca7b1105f72e63a4ab07e5407f0ad6304657b1da6953fe9c60fba49393eb0ea9",
     MapRest: "158f84ae05805dd6a244eaf64210e09d1f20c37a9ab1f73a8e0b7deaf6ed895c",
 }
@@ -66,9 +66,9 @@ REVIEW_PROMPT_SHA = "73c015cbc17935d3ff8ea006811d774cf0d36a4105d271ba61d4fc7683c
 REVIEW_FORMAT_SHA = "94f38231bb51b5b0bfd70dc7c76a8e7ef50e8b4c0ba686cd4248cb2301ac4857"
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
-CORE_PROMPT_SHA = "a2899483b04ee8a1546d3e7cbcf23fafbcc370272530309739ac8c55ca322d1d"
+CORE_PROMPT_SHA = "03d9bafd70f07417f4f3c534e7f0beb4872413ba76f392b22bb3c54db7171f4c"
 REST_PROMPT_SHA = "50650d2b49ebf8d81408d84902a7d0047a0fcabc2a537c252bfbabc6ec056f58"
-CORE_TOOL_SHA = "85d6550d76c67943319ab3289ecc6740d9a829cf4a79a1276dc9d61a8c2502c0"
+CORE_TOOL_SHA = "0f5d3b2a03f8688202eb3392791c4d2ebe3664c15f693d003d915afdeff361e3"
 REST_FORMAT_SHA = "87087b81995d6ecbadedd622caf4bd2db5405fb8ab87fe4df7d2326fd4f8657d"
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
 
@@ -385,6 +385,8 @@ async def test_check_map_sends_the_review() -> None:
     stream = review()
     core = MapCore(
         example=m.example,
+        protagonist=m.protagonist,
+        details=m.details,
         ideas=[
             CoreIdea.model_validate(i.model_dump(exclude={"recall", "catch_up"})) for i in m.ideas
         ],
@@ -536,6 +538,33 @@ def test_the_map_has_one_running_example() -> None:
     assert next(iter(parameters["properties"])) == "example"
     assert core().example == small().example == map_view(small()).example
     assert join_map(core(), rest()).example == small().example
+
+
+async def test_a_map_whose_protagonist_is_not_in_its_example_is_refused() -> None:
+    found = fault(lambda data: data.update(protagonist="Sam"))
+    stray = core().model_dump(by_alias=True) | {"protagonist": "Sam"}
+    refused = await wrote_core(core_call(stray))
+
+    assert found == f"{MAP_ERROR}the protagonist Sam is not in the example."
+    assert refused.code == "refused" and refused.detail == found.removesuffix(".")
+    assert map_fault(edited(lambda data: data.update(protagonist="rover"))) is None
+
+
+async def test_a_detail_missing_from_the_example_is_refused() -> None:
+    def stray(data: dict) -> None:
+        data["details"] += ["the kitchen sill", "gamma 0.9"]
+
+    found = fault(stray)
+    carrying = core().model_dump(by_alias=True)
+    stray(carrying)
+    refused = await wrote_core(core_call(carrying))
+
+    assert found == (
+        f"{MAP_ERROR}these details are not in the example, written as there: "
+        "the kitchen sill; gamma 0.9."
+    )
+    assert refused.code == "refused" and refused.detail == found.removesuffix(".")
+    assert map_fault(edited(lambda data: data.update(details=["WAREHOUSE  robot"]))) is None
 
 
 def test_the_map_prompts_drop_stand_ins_and_formats() -> None:

@@ -13,7 +13,7 @@ from tests.test_planner import ROUTE_TOOL, SCENE_ONE, commit_args, routed, tool_
 from tests.test_session import LESSON
 from tutor.lesson import LessonPlan, Scene, ScriptChunk, Step
 from tutor.planner import named_paths
-from tutor.prompt import FACTS_LINE
+from tutor.prompt import FACTS_LINE, Told
 from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.script import (
     SCRIPT_PROMPT,
@@ -98,7 +98,7 @@ async def write(writer: FakeWriter, timeout_s: float = 30.0) -> list[ScriptChunk
         EXAMPLE,
         LESSON,
         1,
-        told=[],
+        told=Told(),
         answers=[],
         **SETTINGS,
         timeout_s=timeout_s,
@@ -112,7 +112,7 @@ def rejections(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_the_prompt_and_tool_are_the_prototypes() -> None:
     assert (
         hashlib.sha256(SCRIPT_PROMPT.encode()).hexdigest()
-        == "81cbe086e2bdeafae3bd23fcfa024b2270eaaa095d0bc39de59d9cc1bc937108"
+        == "062277543413c9eccc95234fcaad48c0d85ef003fa1eafcc2a5b2b582a8a1314"
     )
     tools = json.dumps(SCRIPT_TOOLS, sort_keys=True, separators=(",", ":")).encode()
     assert (
@@ -128,7 +128,9 @@ def test_the_prompt_carries_the_owner_rule_verbatim() -> None:
 
 
 def test_the_writer_input_carries_teach_before_the_drawing() -> None:
-    text = script_prompt("PPO", STARTING, EXAMPLE, TAUGHT, 1, None, told=[], answers=[]).user_text
+    text = script_prompt(
+        "PPO", STARTING, EXAMPLE, TAUGHT, 1, None, told=Told(), answers=[]
+    ).user_text
     assert text.split("Its steps:\n", 1)[1] == (
         "1. Teach: The ratio compares how likely the new policy makes an action.\n"
         "   Drawn meanwhile: The old and the new policy over three actions\n"
@@ -144,7 +146,7 @@ def test_the_writer_input_carries_teach_before_the_drawing() -> None:
 
 
 def test_the_writer_input_is_the_prototypes() -> None:
-    prompt = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None, told=[], answers=[])
+    prompt = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None, told=Told(), answers=[])
     assert prompt.system == SCRIPT_PROMPT
     assert prompt.user_text == (
         "Subject: PPO\n"
@@ -164,13 +166,13 @@ def test_the_writer_input_is_the_prototypes() -> None:
         "Write the chunks in this order: step 1, question 2, step 2, step 3."
     )
     second = script_prompt(
-        "PPO", STARTING, EXAMPLE, LESSON, 2, None, told=[], answers=[]
+        "PPO", STARTING, EXAMPLE, LESSON, 2, None, told=Told(), answers=[]
     ).user_text.splitlines()
     assert second[5] == "Previous scene: The ratio"
     assert second[6] == "This scene: The clip"
     assert second[-1] == "Write the chunks in this order: step 1, step 2, step 3."
     bare = script_prompt(
-        "PPO", "", EXAMPLE, LESSON, 1, None, told=[], answers=[]
+        "PPO", "", EXAMPLE, LESSON, 1, None, told=Told(), answers=[]
     ).user_text.splitlines()
     assert bare[:5] == [
         "Subject: PPO",
@@ -305,7 +307,9 @@ async def test_the_retry_carries_the_rejection_line(caplog: pytest.LogCaptureFix
         result = await write(writer)
     assert result == chunks(GOOD)
     first, second = writer.prompts
-    assert first == script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None, told=[], answers=[])
+    assert first == script_prompt(
+        "PPO", STARTING, EXAMPLE, LESSON, 1, None, told=Told(), answers=[]
+    )
     assert second.system == SCRIPT_PROMPT
     assert second.user_text == first.user_text + (
         f"\n\nYour previous call was rejected: {OUT_OF_ORDER}. "
@@ -551,9 +555,16 @@ def test_the_script_prompt_carries_the_facts_line() -> None:
 
 def test_the_script_reads_the_told_list() -> None:
     told = script_prompt(
-        "PPO", STARTING, EXAMPLE, LESSON, 1, None, told=["Maya orders lunch."], answers=[]
+        "PPO",
+        STARTING,
+        EXAMPLE,
+        LESSON,
+        1,
+        None,
+        told=Told(sentences=["Maya orders lunch."]),
+        answers=[],
     )
-    fresh = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None, told=[], answers=[])
+    fresh = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None, told=Told(), answers=[])
 
     lines = told.user_text.splitlines()
     assert "Already told this lesson:" in lines and "- Maya orders lunch." in lines
@@ -576,10 +587,10 @@ def test_the_script_input_lists_the_learner() -> None:
         LESSON,
         1,
         None,
-        told=[],
+        told=Told(),
         answers=["the server keeps the menu", "I dont know"],
     )
-    fresh = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None, told=[], answers=[])
+    fresh = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None, told=Told(), answers=[])
 
     lines = heard.user_text.splitlines()
     start = lines.index("What the learner has said, oldest first:")

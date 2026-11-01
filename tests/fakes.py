@@ -247,7 +247,7 @@ def core() -> MapCore:
     for idea in data["ideas"]:
         del idea["recall"], idea["catch_up"]
     return MapCore.model_validate(
-        {"example": data["example"], "ideas": data["ideas"], "terms": data["terms"]}
+        {key: data[key] for key in ("example", "protagonist", "details", "ideas", "terms")}
     )
 
 

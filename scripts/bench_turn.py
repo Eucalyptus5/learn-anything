@@ -62,7 +62,7 @@ from tutor.motion.language import parse_script
 from tutor.motion.schema import SceneData
 from tutor.motion.theme import THEME
 from tutor.planner import ROUTE_TOOL, SCENE_TOOL
-from tutor.prompt import TurnPrompt
+from tutor.prompt import Told, TurnPrompt
 from tutor.reasoning import ReasoningClient, TurnChunk, TurnStream
 from tutor.scorer import BACKGROUND_TOOL, SCORE_TOOL
 from tutor.script import SCRIPT_TOOL, write_script
@@ -1227,7 +1227,7 @@ async def write_scripts(
             effort=fields["script_effort"].default,
             max_tokens=fields["script_max_tokens"].default,
             timeout_s=SCRIPT_TIMEOUT_S,
-            told=[],
+            told=Told(),
             answers=[],
         )
         ms = int((time.perf_counter() - start) * 1000)

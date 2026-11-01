@@ -6,10 +6,10 @@ from tutor.said import (
     FORMATS,
     STAND_INS,
     asks,
+    detail_terms,
     example_terms,
     fillers,
     first_question_end,
-    protagonist,
     says_back,
     stand_ins,
     told_terms,
@@ -187,9 +187,32 @@ def test_a_sentence_opening_name_is_a_term() -> None:
         "Doctor Patel",
         "Maya",
     ]
-    assert protagonist("Doctor Patel's clinic sees Maya. Maya's test comes back.") == "Doctor Patel"
-    assert protagonist(example) == "Maya"
-    assert protagonist("It costs 3.50 now.") is None
+    assert "Maya" not in detail_terms(example, [], "Maya")
+    assert detail_terms("Doctor Patel's clinic sees Maya.", [], "Doctor Patel") == ["Maya"]
+    assert detail_terms("Doctor Patel's clinic sees Maya.", [], "Patel") == ["Maya"]
+
+
+BAYES = (
+    "Maya runs a downtown urgent care clinic where 2 in 100 walk-ins carry River flu. Doctor "
+    "Patel orders a rapid kit. Patient Sam just got a positive result."
+)
+
+
+def test_the_protagonist_comes_from_the_map() -> None:
+    terms = detail_terms(BAYES, ["Maya", "the clinic", "River flu", "2 in 100", "Sam"], "Sam")
+
+    assert told_terms("Sam waits for Patient Sam's result.", terms) == []
+    assert told_terms("Maya checks the clinic log.", terms) == ["Maya", "the clinic"]
+    assert terms.count("Maya") == 1 and "2 in 100" in terms and "Doctor Patel" in terms
+    assert told_terms("Two in a hundred carry it.", terms) == ["2 in 100"]
+
+
+def test_a_lowercase_map_detail_counts_as_told() -> None:
+    example = "Maria keeps a basil plant on the kitchen sill."
+    terms = detail_terms(example, ["the kitchen sill", "basil plant"], "Maria")
+
+    assert told_terms("It sits on the kitchen sill.", terms) == ["the kitchen sill"]
+    assert "the kitchen sill" not in example_terms(example)
 
 
 def test_digits_match_spoken_numbers() -> None:

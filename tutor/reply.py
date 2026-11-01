@@ -4,7 +4,7 @@ from typing import Literal, NamedTuple
 
 from tutor.ladder import LADDERED, PendingKind, Rung
 from tutor.lesson import LEADS, Cursor, LessonPlan, Mode, Scene, ScriptChunk
-from tutor.prompt import FACTS_LINE, LENGTH, TONE, Message, told_lines
+from tutor.prompt import FACTS_LINE, LENGTH, TONE, Message, Told, told_lines
 from tutor.subject_map import Misconception
 from tutor.tags import Marker
 
@@ -232,7 +232,7 @@ def live_text(
     learner: str,
     *,
     solid: bool = False,
-    told: list[str],
+    told: Told,
     clues: tuple[str, ...] = (),
 ) -> str:
     lines = [f"Subject: {subject}"]

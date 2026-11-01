@@ -10,9 +10,11 @@ from tutor.prompt import (
     LESSON_PROMPT,
     NAME_IT,
     SEARCH_CODE_TOOL,
+    TOLD_NUMBERS,
     TONE,
     TOOL_CONTEXT_BYTES,
     Message,
+    Told,
     ToolCall,
     ToolCallFunction,
     TurnPrompt,
@@ -505,8 +507,8 @@ def test_told_details_are_not_reattached() -> None:
     facts = " ".join(FACTS_LINE.split())
     probe = " ".join(PROBE_PROMPT.split())
 
-    assert "a name, place or number is not attached again" in facts
-    assert "only the example's main character" in facts and "may be named again" in facts
+    assert "a detail is never attached again" in facts
+    assert "only the protagonist may be named again" in facts
     assert "never say one of those sentences again" in facts
     assert "never on a recital of told details" in facts
     assert facts in probe
@@ -516,7 +518,7 @@ def test_told_details_are_not_reattached() -> None:
 
 
 def test_a_told_number_gets_no_invented_label() -> None:
-    lines = told_lines(["Maya sells oat milk lattes at four dollars."])
+    lines = told_lines(Told(sentences=["Maya sells oat milk lattes at four dollars."]))
     rule = " ".join(lines[-1].split())
     live = " ".join(LIVE_PROMPT.split())
     script = " ".join(SCRIPT_PROMPT.split())
@@ -525,12 +527,36 @@ def test_a_told_number_gets_no_invented_label() -> None:
         "Already told this lesson:",
         "- Maya sells oat milk lattes at four dollars.",
     ]
-    assert told_lines([]) == ["Already told this lesson: nothing yet."]
+    assert told_lines(Told()) == ["Already told this lesson: nothing yet."]
     for text in (rule, live, script):
         assert "by what it is" not in text and "never say the number again" not in text
-        assert "only when the question" in text and "never a made-up name" in text
-    assert "say the number itself" in rule and "leave it out" in rule and rule.isascii()
+        assert "never a made-up name" in text
+    assert "only when the question" in live and "only when the question" in script
+    assert "only when the answer to the question you are putting works on it" in rule
+    assert "as the number itself" in rule and "leave it out" in rule and rule.isascii()
+    assert "that starting chance" in rule
     assert "without its numbers" not in " ".join(FACTS_LINE.split())
+
+
+def test_told_lines_list_the_told_details_and_name_the_protagonist() -> None:
+    told = Told(
+        sentences=["Maya runs the clinic, where 2 in 100 walk-ins carry River flu."],
+        details=["Maya", "the clinic", "2 in 100"],
+        protagonist="Sam",
+    )
+
+    lines = told_lines(told)
+
+    assert lines == [
+        "Already told this lesson:",
+        "- Maya runs the clinic, where 2 in 100 walk-ins carry River flu.",
+        "Told details, never attached again: Maya; the clinic; 2 in 100.",
+        "The protagonist is Sam, the one name of the example that may be said again.",
+        TOLD_NUMBERS,
+    ]
+    assert told_lines(Told(protagonist="Sam")) == ["Already told this lesson: nothing yet."]
+    facts = " ".join(FACTS_LINE.split())
+    assert "only the protagonist" in facts and "never attached again" in facts
 
 
 def test_replies_open_on_the_next_idea() -> None:

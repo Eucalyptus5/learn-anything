@@ -3,7 +3,7 @@ from typing import Literal, get_args
 from tutor.ladder import Rung
 from tutor.lesson import LEADS
 from tutor.probe import RESULTS, Ask, Result
-from tutor.prompt import FACTS_LINE, LENGTH, TONE, Message, told_lines
+from tutor.prompt import FACTS_LINE, LENGTH, TONE, Message, Told, told_lines
 from tutor.reply import PREDICT_LINE, RECENT, SURE_PENDING_LINE
 from tutor.subject_map import MapCore, MapQuestion
 
@@ -283,14 +283,14 @@ def wait_text(
     example: str,
     history: list[Message],
     *,
-    told: list[str],
+    told: Told,
 ) -> str:
     lines = [f"Subject: {subject}", _example(example), *told_lines(told), AWAITED[awaited]]
     return "\n".join([*lines, "", *_recent(history)])
 
 
 def intro_text(
-    subject: str, example: str, answer: str, question: MapQuestion, *, told: list[str]
+    subject: str, example: str, answer: str, question: MapQuestion, *, told: Told
 ) -> str:
     lines = [
         f"Subject: {subject}",
@@ -312,7 +312,7 @@ def ask_text(
     history: list[Message],
     rung: Rung | None = None,
     *,
-    told: list[str],
+    told: Told,
     clues: tuple[str, ...] = (),
 ) -> str:
     lines = [f"Subject: {subject}", ASK_KINDS[kind]]
@@ -332,7 +332,7 @@ def ask_text(
 
 
 def lead_text(
-    subject: str, probe_over: bool, history: list[Message], learner: str, *, told: list[str]
+    subject: str, probe_over: bool, history: list[Message], learner: str, *, told: Told
 ) -> str:
     probe = f"probe_over: {'true' if probe_over else 'false'}"
     lines = [f"Subject: {subject}", probe, *told_lines(told), ""]
@@ -352,7 +352,7 @@ def probe_text(
     history: list[Message],
     learner: str,
     *,
-    told: list[str],
+    told: Told,
 ) -> str:
     idea = view.idea(ask.idea)
     lines = [
@@ -390,7 +390,7 @@ def prediction_text(
     learner: str,
     *,
     sure: bool = False,
-    told: list[str],
+    told: Told,
 ) -> str:
     asked = "The prediction question, already answered" if sure else "Pending question"
     lines = [

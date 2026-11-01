@@ -18,7 +18,7 @@ from tutor.lesson import (
     ScriptChunk,
 )
 from tutor.opening import ASK_KINDS
-from tutor.prompt import FACTS_LINE, LESSON_PROMPT, NAME_IT, TONE, Message
+from tutor.prompt import FACTS_LINE, LESSON_PROMPT, NAME_IT, TONE, Message, Told
 from tutor.reply import (
     AFTER_REVEAL_LINE,
     BRIDGED,
@@ -146,7 +146,7 @@ def test_a_refuted_misconception_is_not_a_verdict() -> None:
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "75f4406716a5fc54b966f4cb90a41016fb8c3191165bd8a543c8c57f35ad0d68"
+    assert digest == "d2f6c79399ee9766b1477883f5638516b920826c46f6fb7a1d344bbbddf0c68f"
 
 
 DIRECTIONS = (
@@ -168,7 +168,7 @@ def test_live_text_for_a_check() -> None:
         {"answered_partly": "pump", "answered_wrong": "hint", "not_yet": "hint", "tell_me": "hint"},
     )
 
-    text = live_text(SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one", told=[])
+    text = live_text(SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one", told=Told())
 
     clue = (
         "open straight on one new clue from the running example, with no comment on their "
@@ -211,7 +211,7 @@ def test_a_partly_right_check_carries_the_pointing_hint() -> None:
     )
 
     lines = live_text(
-        SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one", told=[]
+        SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one", told=Told()
     ).splitlines()
 
     assert f"If the answer is partly right: {RUNG_TEXT['hint']}" in lines
@@ -224,7 +224,7 @@ def test_only_a_hint_rung_lists_the_clues_already_given() -> None:
 
     def live(pending: Pending) -> list[str]:
         return live_text(
-            SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "x", told=[], clues=("C.",)
+            SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "x", told=Told(), clues=("C.",)
         ).splitlines()
 
     lines = live(hinted)
@@ -233,7 +233,7 @@ def test_only_a_hint_rung_lists_the_clues_already_given() -> None:
     assert lines[at + 1] == "- C."
     assert "Clues already given on this idea:" not in live(pumped)
     assert "Clues already given on this idea:" not in live_text(
-        SUBJECT, EXAMPLE, "The ratio", "open", hinted, HISTORY, "x", told=[]
+        SUBJECT, EXAMPLE, "The ratio", "open", hinted, HISTORY, "x", told=Told()
     )
 
 
@@ -255,7 +255,7 @@ def test_a_hint_rung_never_asks_for_the_pending_question() -> None:
         dict.fromkeys(WEAK_RUNGS, "hint"),
     )
 
-    text = live_text(SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "x", told=[])
+    text = live_text(SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "x", told=Told())
     whole = " ".join(f"{LIVE_PROMPT}\n{text}".split())
     parts = re.split(r"(?<=[.;?])\s+", whole)
     puts = [p for p in parts if re.search(r"\b(ask|put|end on) the pending question\b", p)]
@@ -294,7 +294,7 @@ def test_a_reveal_never_repeats_a_fill_in() -> None:
     rungs: dict[str, Rung] = dict.fromkeys(WEAK_RUNGS, "reveal")
     filled = Pending("check", "Why clip?", ["a"], [], None, rungs, blank="It keeps the what?")
 
-    opened = live_text(SUBJECT, EXAMPLE, "The ratio", "open", filled, HISTORY, "no", told=[])
+    opened = live_text(SUBJECT, EXAMPLE, "The ratio", "open", filled, HISTORY, "no", told=Told())
 
     assert "state the whole answer plainly" in flat and "any blank filled in" in flat
     assert "say why it holds" in flat
@@ -319,10 +319,10 @@ def test_a_worked_reveal() -> None:
     )
 
     worked = live_text(
-        SUBJECT, EXAMPLE, "The ratio", "worked", pending, HISTORY, "one", told=[]
+        SUBJECT, EXAMPLE, "The ratio", "worked", pending, HISTORY, "one", told=Told()
     ).splitlines()
     opened = live_text(
-        SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one", told=[]
+        SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one", told=Told()
     ).splitlines()
 
     assert [line for line in worked if line.startswith("If the")] == [
@@ -338,10 +338,10 @@ def test_a_go_on_that_would_reveal_gets_its_own_direction() -> None:
     pending = Pending("check", "Why clip?", ["a"], [], None, rungs)
 
     opened = live_text(
-        SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one", told=[]
+        SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one", told=Told()
     ).splitlines()
     worked = live_text(
-        SUBJECT, EXAMPLE, "The ratio", "worked", pending, HISTORY, "one", told=[]
+        SUBJECT, EXAMPLE, "The ratio", "worked", pending, HISTORY, "one", told=Told()
     ).splitlines()
 
     told = opened.index(f"If the learner asks to be told: {RUNG_TEXT['hint']}")
@@ -376,9 +376,11 @@ def test_the_hint_kind_gives_a_new_clue() -> None:
 
 def test_say_back_is_one_ascii_sentence() -> None:
     revealed = Pending("after_reveal", "What next?", ["a"], [], None, {})
-    asked = live_text(SUBJECT, EXAMPLE, "The ratio", "open", revealed, HISTORY, "go on", told=[])
+    asked = live_text(
+        SUBJECT, EXAMPLE, "The ratio", "open", revealed, HISTORY, "go on", told=Told()
+    )
     said = revealed._replace(say_back=True)
-    directed = live_text(SUBJECT, EXAMPLE, "The ratio", "open", said, HISTORY, "go on", told=[])
+    directed = live_text(SUBJECT, EXAMPLE, "The ratio", "open", said, HISTORY, "go on", told=Told())
 
     assert SAY_BACK_LINE.isascii() and SAY_BACK_LINE not in asked
     assert directed.splitlines()[7:9] == [AFTER_REVEAL_LINE, SAY_BACK_LINE]
@@ -388,7 +390,7 @@ def test_say_back_is_one_ascii_sentence() -> None:
 def test_an_explain_back_after_a_reveal_gets_no_say_back_direction() -> None:
     revealed = Pending("after_reveal", "What next?", ["a"], [], None, {}, say_back=True)
     text = live_text(
-        SUBJECT, EXAMPLE, "The ratio", "open", revealed, HISTORY, "it caps the ratio", told=[]
+        SUBJECT, EXAMPLE, "The ratio", "open", revealed, HISTORY, "it caps the ratio", told=Told()
     )
 
     backs = [line for line in text.splitlines() if "explain it back" in line]
@@ -404,7 +406,7 @@ def test_a_blank_carries_its_own_direction() -> None:
     filled = Pending("check", "Why clip?", ["a"], [], None, rungs, blank=BLANK)
 
     text = live_text(
-        SUBJECT, EXAMPLE, "The ratio", "worked", filled, HISTORY, "the latest", told=[]
+        SUBJECT, EXAMPLE, "The ratio", "worked", filled, HISTORY, "the latest", told=Told()
     )
     bare = live_text(
         SUBJECT,
@@ -414,7 +416,7 @@ def test_a_blank_carries_its_own_direction() -> None:
         filled._replace(blank=None),
         HISTORY,
         "the latest",
-        told=[],
+        told=Told(),
     )
 
     assert text.count(BLANK) == 1 and text.splitlines().count(FILL_IN_LINE) == 1
@@ -427,7 +429,7 @@ def test_after_a_reveal_a_blank_is_judged_alone() -> None:
     revealed = Pending("after_reveal", "What next?", ["a"], [], None, {}, blank=BLANK)
 
     text = live_text(
-        SUBJECT, EXAMPLE, "The ratio", "worked", revealed, HISTORY, "the latest", told=[]
+        SUBJECT, EXAMPLE, "The ratio", "worked", revealed, HISTORY, "the latest", told=Told()
     )
     bare = live_text(
         SUBJECT,
@@ -437,7 +439,7 @@ def test_after_a_reveal_a_blank_is_judged_alone() -> None:
         revealed._replace(blank=None),
         HISTORY,
         "it",
-        told=[],
+        told=Told(),
     )
 
     assert FILL_IN_LINE in text.splitlines() and BLANK in text
@@ -452,7 +454,7 @@ def test_single_lines(kind: str, line: str) -> None:
     pending = Pending(kind, "What next?", ["a"], [], "shows", {})
 
     lines = live_text(
-        SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one", told=[]
+        SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one", told=Told()
     ).splitlines()
 
     assert lines[6:9] == [
@@ -491,7 +493,7 @@ def test_lesson_lines_follow_the_rulings() -> None:
 
 
 def test_nothing_pending() -> None:
-    text = live_text(SUBJECT, EXAMPLE, "none", "worked", None, HISTORY, "one", told=[])
+    text = live_text(SUBJECT, EXAMPLE, "none", "worked", None, HISTORY, "one", told=Told())
 
     assert text == "\n".join(
         [
@@ -585,9 +587,11 @@ def test_lead_texts_stay_out_of_the_live_history() -> None:
         Message(role="user", content=OPENING_TEXT),
     ]
 
-    text = live_text(SUBJECT, EXAMPLE, ratio.title, "open", None, history, "one", told=[])
+    text = live_text(SUBJECT, EXAMPLE, ratio.title, "open", None, history, "one", told=Told())
 
-    assert text == live_text(SUBJECT, EXAMPLE, ratio.title, "open", None, HISTORY, "one", told=[])
+    assert text == live_text(
+        SUBJECT, EXAMPLE, ratio.title, "open", None, HISTORY, "one", told=Told()
+    )
     assert not any(lead in text for lead in LEADS)
 
 
@@ -845,8 +849,10 @@ def test_the_live_prompt_carries_the_facts_line() -> None:
 
 
 def test_the_live_input_and_re_ask_read_the_told_list() -> None:
-    told = live_text(SUBJECT, EXAMPLE, "The ratio", "open", None, HISTORY, "one", told=["A."])
-    fresh = live_text(SUBJECT, EXAMPLE, "The ratio", "open", None, HISTORY, "one", told=[])
+    told = live_text(
+        SUBJECT, EXAMPLE, "The ratio", "open", None, HISTORY, "one", told=Told(sentences=["A."])
+    )
+    fresh = live_text(SUBJECT, EXAMPLE, "The ratio", "open", None, HISTORY, "one", told=Told())
     flat = " ".join(LIVE_PROMPT.split())
     (again,) = [
         s for s in re.split(r"(?<=[.;])\s+", flat) if "ask the pending question again in" in s
