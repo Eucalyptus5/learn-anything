@@ -3440,7 +3440,9 @@ class TurnLoop:
         return told
 
     def _judge(self, turn_id: str, kind: str, key: str, question: MapQuestion, told: str) -> None:
-        judging = Judging()
+        earlier = self._judged.get(key)
+        # a hint or rung asks a narrower question, so only re-asking the map question clears a drift
+        judging = Judging(drifted=kind in HELPED and earlier is not None and earlier.drifted)
         if kind not in ASKED_AGAIN:
             self._judged[key] = judging
         work = self._judging(turn_id, kind, key, question, told, judging)

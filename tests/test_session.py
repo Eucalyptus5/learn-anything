@@ -15230,6 +15230,41 @@ async def test_a_hint_is_never_held_to_the_map_answer(lead: MakeLead, tmp_path: 
     assert len(asked_kind(s, "hint")) == 1
 
 
+async def test_a_hint_never_clears_an_earlier_drift(lead: MakeLead, tmp_path: Path) -> None:
+    policy = asked_text("policy")
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        replies=[LEAD_DELTAS, probe_reply("answered_right")],
+        verdicts={policy: [verdict_call(True, False), verdict_call(True, True)]},
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    await p.turn(0)
+    s = p.s
+    await s.lines.until("question.drifted")
+    await fire_pump(s.loop, timeline, "turn-3")
+    await s.lines.until("question.judged key=policy:explain", 2)
+    await turn_after(s.source, p.gates[1], "turn-4")
+    await s.lines.until("answer.voided")
+    await p.close()
+
+    assert "question.asked turn_id=turn-3 kind=hint key=policy:explain" in s.lines.lines
+    assert re.fullmatch(
+        r"question\.judged key=policy:explain same=true example=true ms=\d+ late=false",
+        s.lines.starting("question.judged key=policy:explain")[1],
+    )
+    assert s.lines.starting("question.drifted") == [
+        "question.drifted key=policy:explain idea=policy"
+    ]
+    assert "probe.label idea=policy label=answered_right fast=False" in s.lines.lines
+    assert s.lines.starting("answer.voided") == ["answer.voided key=policy:explain"]
+    assert s.lines.starting("probe.scored") == []
+    assert s.reasoning.side_prompts[SCORE_TOOL] == []
+
+
 async def test_a_pump_turn_logs_its_chunk(lead: MakeLead, tmp_path: Path) -> None:
     timeline = Timeline()
     p = await probing(lead, tmp_path, clock=timeline, pump_pace=timeline.pace)
