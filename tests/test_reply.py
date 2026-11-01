@@ -171,9 +171,10 @@ def test_live_text_for_a_check() -> None:
     text = live_text(SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one", told=[])
 
     clue = (
-        "point at one part of the running example that leads toward the part that is missing, "
-        "without stating that part, then put the pending question again whole, with the same "
-        "best answer."
+        "give one new clue from the running example that points toward the part that is missing, "
+        "one that neither what was already told nor the recent lines hold, without stating that "
+        "part and without retelling the setting; then end on one short question that follows "
+        "from that clue, and never put the pending question again."
     )
     assert text == "\n".join(
         [
@@ -213,10 +214,11 @@ def test_a_partly_right_check_carries_the_pointing_hint() -> None:
     assert f"If the answer is partly right: {RUNG_TEXT['hint']}" in lines
 
 
-def test_the_hint_rung_points_without_stating_the_missing_part() -> None:
-    hint = RUNG_TEXT["hint"]
+def test_the_hint_rung_gives_a_new_clue() -> None:
+    hint = RUNG_TEXT["hint"].lower()
 
-    assert "running example" in hint and "without" in hint and "same best answer" in hint
+    assert "new clue" in hint and "never put the pending question again" in hint
+    assert "again whole" not in hint
     assert hint.isascii()
 
 
@@ -279,11 +281,14 @@ def test_the_live_prompt_lets_a_directed_go_on_speak() -> None:
     assert "every label but one" not in " ".join(LIVE_PROMPT.split())
 
 
-def test_the_hint_kind_points_at_the_running_example() -> None:
-    hint = ASK_KINDS["hint"]
+def test_the_hint_kind_gives_a_new_clue() -> None:
+    hint = ASK_KINDS["hint"].lower()
+    again = ASK_KINDS["hint_again"].lower()
 
     assert "quiet since the pending question" in hint
-    assert "one part of the running example" in hint and "without giving it" in hint
+    assert "new clue" in hint and "never put the pending question again" in hint
+    assert "again whole" not in hint
+    assert "clue" in again and "pending question again" not in again
     assert not hasattr(reply, "SILENCE_PUMP") and not hasattr(reply, "THINK_LINE")
 
 

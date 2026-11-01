@@ -23,8 +23,20 @@ class Ladder:
         self._one_hint = one_hint
         self._cap = 1 if one_hint else 2
         self._reveal = False
+        self._hinted = False
+
+    @property
+    def hinted(self) -> bool:
+        return self._hinted
+
+    def hint_given(self) -> None:
+        self._hinted = True
 
     def next(self, label: str) -> Rung:
+        rung = self._climb(label)
+        return "prompt" if rung == "hint" and self._hinted else rung
+
+    def _climb(self, label: str) -> Rung:
         if self._reveal:
             return "reveal"
         if self.rung is None:
@@ -42,6 +54,8 @@ class Ladder:
                 self._cap = 1
         else:
             self.failed += 1
+        if rung == "hint":
+            self._hinted = True
         self.rung = rung
         return rung
 

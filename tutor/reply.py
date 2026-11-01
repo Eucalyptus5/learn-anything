@@ -37,9 +37,10 @@ SAY_BACK_LINE = (
 RUNG_TEXT: dict[Rung, str] = {
     "pump": "ask them to say more about it, with no hint.",
     "hint": (
-        "point at one part of the running example that leads toward the part that is missing, "
-        "without stating that part, then put the pending question again whole, with the same "
-        "best answer."
+        "give one new clue from the running example that points toward the part that is missing, "
+        "one that neither what was already told nor the recent lines hold, without stating that "
+        "part and without retelling the setting; then end on one short question that follows "
+        "from that clue, and never put the pending question again."
     ),
     "prompt": "give the answer with its missing part left blank, and ask them to fill it in.",
     "reveal": (

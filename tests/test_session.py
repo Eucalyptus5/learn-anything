@@ -13900,7 +13900,7 @@ async def test_a_drifted_rung_voids_its_answer(lead: MakeLead, tmp_path: Path) -
         tmp_path,
         ("no idea yet", "not_yet"),
         ("it grows", "answered_right"),
-        verdicts={step.ask: [verdict_call(False, True)]},
+        verdicts={step.ask: [verdict_call(True, False)]},
     )
     s = p.s
     await answer(p, 0)
@@ -13918,7 +13918,7 @@ async def test_a_drifted_rung_voids_its_answer(lead: MakeLead, tmp_path: Path) -
     ]
     assert f"Spoken question: {' '.join(NUDGE)}" in judged.user_text.splitlines()
     assert re.fullmatch(
-        r"question\.judged key=clip:3 same=false example=true ms=\d+ late=false",
+        r"question\.judged key=clip:3 same=true example=false ms=\d+ late=false",
         judged_line(s, "clip:3"),
     )
     assert s.lines.starting("question.drifted") == ["question.drifted key=clip:3 idea=clip"]
@@ -13943,7 +13943,7 @@ async def test_a_lesson_score_waits_for_its_verdict(
         ("it grows", "answered_right"),
         scores=[score_call("covered")] * 6,
         score_gates=[asyncio.Event()] * 3 + [None] * 3,
-        verdicts={step.ask: [verdict_call(same, True)]},
+        verdicts={step.ask: [verdict_call(True, same)]},
         verdict_gates={step.ask: [judged]},
     )
     s = p.s
@@ -13959,7 +13959,7 @@ async def test_a_lesson_score_waits_for_its_verdict(
     await p.close()
 
     assert re.fullmatch(
-        rf"question\.judged key=clip:3 same={str(same).lower()} example=true ms=\d+ late=true",
+        rf"question\.judged key=clip:3 same=true example={str(same).lower()} ms=\d+ late=true",
         judged_line(s, "clip:3"),
     )
     scored = s.lines.starting("answer.scored idea=clip kind=check")
@@ -14560,7 +14560,7 @@ def asked_kind(s: Lead, kind: str) -> list[TurnPrompt]:
 async def test_the_hint_comes_at_twenty_seconds(lead: MakeLead, tmp_path: Path) -> None:
     timeline = Timeline()
     p = await checking(
-        lead, tmp_path, ("two", "answered_wrong"), clock=timeline, pump_pace=timeline.pace
+        lead, tmp_path, ("two", "answered_partly"), clock=timeline, pump_pace=timeline.pace
     )
     s = p.s
     await answer(p, 0)
@@ -14588,7 +14588,7 @@ async def test_the_hint_comes_at_twenty_seconds(lead: MakeLead, tmp_path: Path) 
     (call,) = made
     lines = call.user_text.splitlines()
     assert f"Pending question: {state.question.text}" in lines
-    assert "Help so far on this question: hint" in lines
+    assert "Help so far on this question: pump" in lines
     assert early == (11, spoken, False)
     assert hinted == clauses(state.question.text)
     assert later == (12, None, 1)
@@ -14627,7 +14627,7 @@ async def test_a_released_hint_logs_its_question_under_its_turn(
 ) -> None:
     timeline = Timeline()
     p = await checking(
-        lead, tmp_path, ("two", "answered_wrong"), clock=timeline, pump_pace=timeline.pace
+        lead, tmp_path, ("two", "answered_partly"), clock=timeline, pump_pace=timeline.pace
     )
     s = p.s
     await answer(p, 0)
@@ -14844,7 +14844,7 @@ async def test_the_hint_turn_moves_nothing_and_reaches_no_prompt(
     p = await checking(
         lead,
         tmp_path,
-        ("two", "answered_wrong"),
+        ("two", "answered_partly"),
         ("three", "answered_wrong"),
         clock=timeline,
         pump_pace=timeline.pace,
@@ -14871,6 +14871,271 @@ async def test_the_hint_turn_moves_nothing_and_reaches_no_prompt(
         if PUMP_TEXT in prompt.user_text or any(m.content == PUMP_TEXT for m in prompt.history)
     ]
     assert s.speaker.utterances[12] == NUDGE
+
+
+def ask_kinds_after(s: Lead, mark: int) -> list[str]:
+    return [
+        prompt.user_text.splitlines()[1]
+        for prompt in s.reasoning.voiced[mark:]
+        if prompt.system == ASK_PROMPT
+    ]
+
+
+async def test_a_silence_hint_spends_the_rung(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    p = await checking(
+        lead, tmp_path, ("no idea", "not_yet"), clock=timeline, pump_pace=timeline.pace
+    )
+    s = p.s
+    state = s.loop._asks[CHECK_ASK]
+    await fire_pump(s.loop, timeline, "turn-11")
+    hinted = (state.ladder.hinted, state.ladder.rung)
+    await turn_after(s.source, p.gates[8], "turn-12")
+    await p.close()
+
+    assert len(asked_kind(s, "hint")) == 1
+    assert hinted == (True, None)
+    assert state.ladder.rung == "prompt"
+    assert s.lines.starting("ladder.rung key=clip:3") == [
+        "ladder.rung key=clip:3 rung=prompt attempts=1"
+    ]
+    live = [prompt for prompt in s.voice() if prompt.system == LIVE_PROMPT][-1]
+    assert f"If the learner says not yet: {RUNG_TEXT['prompt']}" in live.user_text.splitlines()
+
+
+async def test_a_hint_rung_arms_no_silence_hint(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    p = await checking(
+        lead, tmp_path, ("two", "answered_wrong"), clock=timeline, pump_pace=timeline.pace
+    )
+    s = p.s
+    await answer(p, 0)
+    rung = s.loop._asks[CHECK_ASK].ladder.rung
+    armed = (s.loop._pump_timer, timeline.due())
+    dispatched = s.loop._dispatched
+    timeline.advance(timeline.now + 60.0)
+    await p.close()
+
+    assert rung == "hint"
+    assert "clip:3" in s.loop._hinted
+    assert armed == (None, [])
+    assert s.loop._dispatched == dispatched
+    assert asked_kind(s, "hint") == []
+    assert not [line for line in s.lines.lines if line.startswith("turn.pump")]
+
+
+async def test_an_aside_hint_spends_its_ladder(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    p, _ = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        ("no idea", "not_yet"),
+        scores=[*CLIP_TRUST_SCORES, *[MISSING] * 3],
+        timeline=timeline,
+    )
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    timeline.now = 400.0
+    await answer(p, 4)
+    assert s.loop._aside is not None
+    aside, state = s.loop._aside
+    await fire_pump(s.loop, timeline, "turn-16")
+    hinted = state.ladder.hinted
+    await turn_after(s.source, p.gates[8 + 5], "turn-17")
+    await p.close()
+
+    assert aside.kind == "recall" and hinted
+    assert "turn.pump key=clip:recall" in s.lines.lines
+    assert state.ladder.rung == "prompt"
+    assert s.lines.starting("ladder.rung key=clip:recall") == [
+        "ladder.rung key=clip:recall rung=prompt attempts=1"
+    ]
+
+
+SPENT_FILL_IN = "Her phone keeps the full what?"
+
+
+async def test_a_spent_hint_gives_a_fill_in(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    filled = ["not_yet\n", f"She keeps the latest copy. {SPENT_FILL_IN}"]
+    p = await checking(lead, tmp_path, ("no idea", filled), clock=timeline, pump_pace=timeline.pace)
+    s = p.s
+    s.loop._lesson.mode = "open"
+    state = s.loop._asks[CHECK_ASK]
+    await fire_pump(s.loop, timeline, "turn-11")
+    await turn_after(s.source, p.gates[8], "turn-12")
+    await p.close()
+
+    assert (state.ladder.rung, state.blank) == ("prompt", SPENT_FILL_IN)
+
+
+async def test_a_hint_rung_without_a_question_is_followed_by_a_clue_question(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p = await checking(lead, tmp_path, ("two", ["answered_wrong\n", "Think about Dallas."]))
+    s = p.s
+    mark = len(s.reasoning.voiced)
+    await answer(p, 0)
+    await p.close()
+
+    state = s.loop._asks[CHECK_ASK]
+    assert state.ladder.rung == "hint"
+    assert ask_kinds_after(s, mark) == [ASK_KINDS["hint_again"]]
+    assert s.speaker.utterances[-1] == ["Think about Dallas.", *clauses(state.question.text)]
+    assert s.lines.starting("reply.followed turn_id=turn-11") == [
+        "reply.followed turn_id=turn-11 n=1"
+    ]
+    assert "question.asked turn_id=turn-11 kind=rung key=clip:3" in s.lines.lines
+
+
+async def test_a_hint_that_asks_nothing_is_followed_by_a_clue_question(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path,
+        clock=timeline,
+        pump_pace=timeline.pace,
+        voiced={
+            ASK_PROMPT: [
+                spoken_chunks([asked_text("policy")]),
+                spoken_chunks(["Think about Dallas."]),
+                spoken_chunks(["What does Dallas hold?"]),
+            ]
+        },
+    )
+    await p.turn(0)
+    mark = len(p.s.reasoning.voiced)
+    await fire_pump(p.s.loop, timeline, "turn-3")
+    await p.close()
+
+    assert ask_kinds_after(p.s, mark) == [ASK_KINDS["hint"], ASK_KINDS["hint_again"]]
+    assert p.s.speaker.utterances[2] == ["Think about Dallas.", "What does Dallas hold?"]
+    assert p.s.lines.starting("question.asked turn_id=turn-3") == [
+        "question.asked turn_id=turn-3 kind=hint key=policy:explain"
+    ]
+
+
+FOLLOW_UP_SAID = "What would her phone have to store?"
+
+
+async def test_a_follow_up_hint_works_on_the_follow_up(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        replies=[LEAD_DELTAS, probe_reply("answered_partly", FOLLOW_UP_SAID)],
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    await p.turn(0)
+    await p.turn(1)
+    await fire_pump(p.s.loop, timeline, "turn-4")
+    await p.close()
+
+    assert "probe.asked idea=policy kind=follow_up n=2" in p.s.lines.lines
+    (call,) = asked_kind(p.s, "hint")
+    lines = call.user_text.splitlines()
+    assert f"Pending question: {FOLLOW_UP_SAID}" in lines
+    at = lines.index("What a full answer covers, to keep the same best answer:")
+    expects = VIEW.idea("policy").explain.expects
+    assert lines[at + 1 : at + 1 + len(expects)] == [f"- {expect}" for expect in expects]
+    assert "turn.pump key=policy:follow_up" in p.s.lines.lines
+
+
+async def test_a_hint_is_never_held_to_the_map_answer(lead: MakeLead, tmp_path: Path) -> None:
+    policy = asked_text("policy")
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path / "hint",
+        told(FIRST_ANSWER),
+        replies=[LEAD_DELTAS, probe_reply("answered_right")],
+        verdicts={policy: [verdict_call(True, True), verdict_call(False, True)]},
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    await p.turn(0)
+    s = p.s
+    mark = len(s.reasoning.voiced)
+    await fire_pump(s.loop, timeline, "turn-3")
+    await s.lines.until("question.judged key=policy:explain", 2)
+    await turn_after(s.source, p.gates[1], "turn-4")
+    await asyncio.wait_for(s.reasoning.sided(SCORE_TOOL, 1), HANG_GUARD_S)
+    await p.close()
+
+    assert re.fullmatch(
+        r"question\.judged key=policy:explain same=false example=true ms=\d+ late=false",
+        judged_line(s, "policy:explain", "same=false"),
+    )
+    assert s.lines.starting("question.drifted") == []
+    assert s.lines.starting("answer.voided") == []
+    assert "probe.label idea=policy label=answered_right fast=False" in s.lines.lines
+    assert [c for c in asked_kind(s, "probe") if f"Pending question: {policy}" in c.user_text] == []
+    assert ASK_KINDS["probe"] not in ask_kinds_after(s, mark)
+
+    step = CHECK_SCENE.steps[CHECK_ASK[1] - 1]
+    p = await checking(
+        lead,
+        tmp_path / "rung",
+        ("two", "answered_wrong"),
+        ("three", "answered_wrong"),
+        ("it grows", "answered_right"),
+        verdicts={step.ask: [verdict_call(True, True), verdict_call(False, True)]},
+    )
+    s = p.s
+    await answer(p, 0)
+    await answer(p, 1)
+    await s.lines.until("question.judged key=clip:3", 2)
+    await answer(p, 2)
+    await p.close()
+
+    assert "ladder.rung key=clip:3 rung=prompt attempts=2" in s.lines.lines
+    assert "question.asked turn_id=turn-12 kind=rung key=clip:3" in s.lines.lines
+    assert re.fullmatch(
+        r"question\.judged key=clip:3 same=false example=true ms=\d+ late=false",
+        judged_line(s, "clip:3", "same=false"),
+    )
+    assert s.lines.starting("question.drifted") == []
+    assert s.lines.starting("answer.voided") == []
+    assert "answer.labelled key=clip:3 kind=check label=answered_right fast=False" in (
+        s.lines.lines
+    )
+
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path / "again",
+        told(FIRST_ANSWER),
+        replies=[LEAD_DELTAS, probe_reply("answered_right")],
+        verdicts={policy: [verdict_call(True, True), verdict_call(True, False)]},
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    await p.turn(0)
+    s = p.s
+    await fire_pump(s.loop, timeline, "turn-3")
+    await s.lines.until("question.drifted")
+    await turn_after(s.source, p.gates[1], "turn-4")
+    await s.lines.until("probe.asked idea=policy", 2)
+    await s.lines.until("turn.spoken turn_id=turn-5")
+    armed = (s.loop._pump_timer, timeline.due())
+    timeline.advance(timeline.now + 60.0)
+    await p.close()
+
+    assert s.lines.starting("question.drifted") == [
+        "question.drifted key=policy:explain idea=policy"
+    ]
+    assert "answer.voided key=policy:explain" in s.lines.lines
+    assert "question.asked turn_id=turn-5 kind=probe key=policy:explain" in s.lines.lines
+    assert "policy:explain" in s.loop._hinted
+    assert armed == (None, [])
+    assert len(asked_kind(s, "hint")) == 1
 
 
 async def test_a_pump_turn_logs_its_chunk(lead: MakeLead, tmp_path: Path) -> None:
@@ -14929,7 +15194,7 @@ async def test_a_pumped_answer_is_slow(lead: MakeLead, tmp_path: Path) -> None:
     p = await checking(
         lead,
         tmp_path / "check",
-        ("two", "answered_wrong"),
+        ("two", "answered_partly"),
         (quick("three"), "answered_wrong"),
         clock=checked,
         pump_pace=checked.pace,
@@ -15389,9 +15654,10 @@ async def retrieving(
     scene_gates: Sequence[asyncio.Event | None] = (),
     heard: Callable[[str], list[InputEvent]] = told,
     trust_reply: list[TurnChunk] | None = None,
+    timeline: Timeline | None = None,
     **update: object,
-) -> tuple[Probing, SetClock]:
-    clock = SetClock()
+) -> tuple[Probing, SetClock | Timeline]:
+    clock = SetClock() if timeline is None else timeline
     p = await committing(
         lead,
         state_dir,
@@ -15412,7 +15678,7 @@ async def retrieving(
         ],
         fires=True,
         clock=clock,
-        pump_pace=unpumped,
+        pump_pace=unpumped if timeline is None else timeline.pace,
         speaker_for=speaker_for,
         **update,
     )

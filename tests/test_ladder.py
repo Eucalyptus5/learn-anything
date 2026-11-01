@@ -82,6 +82,21 @@ def test_one_hint():
     assert climb(Ladder(one_hint=True), "not_yet", "not_yet") == ["hint", "reveal"]
 
 
+def test_a_spent_hint_is_skipped():
+    L = Ladder()
+    L.hint_given()
+    assert L.next("not_yet") == "prompt"
+    assert L.hinted
+    pumped = Ladder()
+    pumped.hint_given()
+    assert pumped.take("answered_partly") == "pump"
+    assert pumped.next("answered_partly") == "prompt"
+    fresh = Ladder()
+    assert not fresh.hinted
+    assert fresh.take("answered_wrong") == "hint"
+    assert fresh.hinted
+
+
 def test_turn_policy_rows():
     L = Ladder()
     assert turn_policy("predict", "answered_wrong", L) == Turn("ask_sure", None, "sure", False)

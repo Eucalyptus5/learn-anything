@@ -178,7 +178,15 @@ after it, and ask no other.
 """.strip()
 
 AskKind = Literal[
-    "probe", "predict", "aside", "again", "hint", "background_again", "greeting_again", "say_back"
+    "probe",
+    "predict",
+    "aside",
+    "again",
+    "hint",
+    "background_again",
+    "greeting_again",
+    "say_back",
+    "hint_again",
 ]
 ASK_KINDS: dict[AskKind, str] = {
     "probe": (
@@ -199,9 +207,11 @@ ASK_KINDS: dict[AskKind, str] = {
         "the recent lines do not hold."
     ),
     "hint": (
-        "Kind: hint. The learner has been quiet since the pending question. Point at one part "
-        "of the running example that leads toward the answer, without giving it, then put the "
-        "pending question again."
+        "Kind: hint. The learner has been quiet since the pending question. Give one new clue "
+        "from the running example that points toward the part of the answer still missing, one "
+        "that neither what was already told nor the recent lines hold, without giving the answer "
+        "and without retelling the setting. Then end on one short question that follows from that "
+        "clue. Never put the pending question again."
     ),
     "background_again": (
         "Kind: background_again. The learner has been quiet since being asked what brings them "
@@ -218,6 +228,11 @@ ASK_KINDS: dict[AskKind, str] = {
         "Kind: say_back. The answer to the pending question was just given and the learner is "
         "going on. Ask them, your own way, to explain it back in their own words; do not put the "
         "pending question again."
+    ),
+    "hint_again": (
+        "Kind: hint_again. The tutor just gave a clue toward the pending question but asked "
+        "nothing. Put one short question that follows from that clue, with nothing before it; "
+        "never put the pending question itself."
     ),
 }
 UNEXAMPLED: tuple[AskKind, ...] = ("background_again", "greeting_again")
