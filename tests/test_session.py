@@ -89,6 +89,7 @@ from tutor.prompt import LESSON_PROMPT, SEARCH_CODE_TOOL, Message, TurnPrompt
 from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.reply import (
     DIRECTIONS,
+    FILL_IN_LINE,
     LIVE_PROMPT,
     PREDICT_LINE,
     RUNG_TEXT,
@@ -96,7 +97,15 @@ from tutor.reply import (
     SURE_PENDING_LINE,
 )
 from tutor.retrieval import CATCH_UP_PROMPT, Aside, return_aside
-from tutor.scorer import BACKGROUND_TOOL, HINT_GIVEN, JUDGE_TOOL, SCORE_TOOL, Background, Verdict
+from tutor.scorer import (
+    BACKGROUND_TOOL,
+    FILL_IN_ASKED,
+    HINT_GIVEN,
+    JUDGE_TOOL,
+    SCORE_TOOL,
+    Background,
+    Verdict,
+)
 from tutor.script import SCRIPT_TOOL
 from tutor.session import (
     BAD_ARGUMENTS,
@@ -13933,6 +13942,67 @@ async def test_an_after_reveal_answer_scores_once(lead: MakeLead, tmp_path: Path
         r"answer\.scored idea=clip kind=after_reveal status=solid agreed=True runs=1 ms=\d+", line
     )
     assert s.loop._record.ideas["clip"].status == "partial"
+
+
+FILL_IN = "Her phone keeps only the full what?"
+FILLED = [f"She keeps the latest copy. {FILL_IN}"]
+NOT_YET_THEN_FILLED = (
+    ("no idea", "not_yet"),
+    ("it keeps some", ["answered_partly\n", *FILLED]),
+    ("the full history", "answered_right"),
+)
+
+
+async def filled_in(lead: MakeLead, state_dir: Path, mode: str) -> tuple[Probing, list[object]]:
+    p = await checking(lead, state_dir, *NOT_YET_THEN_FILLED)
+    p.s.loop._lesson.mode = mode
+    state = p.s.loop._asks[CHECK_ASK]
+    blanks = []
+    for k in range(3):
+        await answer(p, k)
+        blanks.append(state.blank)
+    return p, blanks
+
+
+async def test_a_fill_in_is_recorded_as_the_blank(lead: MakeLead, tmp_path: Path) -> None:
+    p, blanks = await filled_in(lead, tmp_path / "worked", "worked")
+    worked = [prompt.user_text for prompt in p.s.voice() if prompt.system == LIVE_PROMPT]
+    rungs = p.s.lines.starting("ladder.rung key=clip:3")
+    await p.close()
+    p, open_blanks = await filled_in(lead, tmp_path / "open", "open")
+    opened = [prompt.user_text for prompt in p.s.voice() if prompt.system == LIVE_PROMPT]
+    await p.close()
+    wrong = ("it shrinks", "answered_wrong")
+    p = await checking(
+        lead, tmp_path / "prompt", wrong, ("it shrinks", ["answered_wrong\n", *FILLED])
+    )
+    prompted = []
+    for k in range(2):
+        await answer(p, k)
+        prompted.append((p.s.loop._asks[CHECK_ASK].ladder.rung, p.s.loop._asks[CHECK_ASK].blank))
+    await p.close()
+
+    assert [line.split()[2] for line in rungs] == ["rung=hint", "rung=reveal"]
+    assert blanks[:2] == [None, FILL_IN]
+    assert FILL_IN_LINE not in worked[-2] and FILL_IN_LINE in worked[-1].splitlines()
+    assert FILL_IN in worked[-1].split("Recent conversation")[0]
+    assert open_blanks[:2] == [None, None]
+    assert not [text for text in opened if FILL_IN_LINE in text]
+    assert prompted == [("hint", None), ("prompt", FILL_IN)]
+
+
+async def test_a_right_blank_counts_right(lead: MakeLead, tmp_path: Path) -> None:
+    p, blanks = await filled_in(lead, tmp_path, "worked")
+    items = await scored_to(p.s, 7)
+    state = p.s.loop._asks[CHECK_ASK]
+    await p.close()
+
+    assert blanks == [None, FILL_IN, None]
+    assert state.resolved and state.kind == "after_reveal"
+    answers = [str(item["answer"]) for item in items]
+    assert answers[-1].splitlines()[0] == f"{FILL_IN_ASKED}{FILL_IN}"
+    assert answers[-1].splitlines()[-1] == "Attempt 3: the full history"
+    assert not [text for text in answers[:-1] if FILL_IN_ASKED in text]
 
 
 async def test_unclear_waits_for_confirmation(lead: MakeLead, tmp_path: Path) -> None:

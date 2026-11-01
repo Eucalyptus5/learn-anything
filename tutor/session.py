@@ -1112,8 +1112,9 @@ class TurnLoop:
         *,
         confidence: str | None = None,
         hint: str | None = None,
+        blank: str | None = None,
     ) -> None:
-        item = score_input(self._core, idea, question, answer, hint)
+        item = score_input(self._core, idea, question, answer, hint, blank)
         item.confidence_reply = confidence
 
         async def scoring() -> None:
@@ -1698,6 +1699,10 @@ class TurnLoop:
         logger.info("question.asked turn_id=%s kind=rung key=%s", turn_id, key)
         self._judge(turn_id, "rung", key, state.question, said)
 
+    def _blank(self, state: AskState, turn: Turn, said: str, mode: Mode) -> None:
+        filled = turn.rung == "prompt" or (turn.rung == "reveal" and mode == "worked")
+        state.blank = _last_sentence(said) if filled and asks(said) else None
+
     def _set_mode(self, mode: Mode | None) -> None:
         if mode == self._lesson.mode:
             return
@@ -1802,7 +1807,15 @@ class TurnLoop:
                 self._adapt(state, index, scored, runs, stepped)
 
         answer = state.answer_text()
-        self._score(state.ideas[0], state.question, answer, runs, landed, confidence=confidence)
+        self._score(
+            state.ideas[0],
+            state.question,
+            answer,
+            runs,
+            landed,
+            confidence=confidence,
+            blank=state.blank,
+        )
 
     def _adapt(self, state: AskState, index: int, scored: Scored, runs: int, stepped: int) -> None:
         idea = state.ideas[0]
@@ -2383,9 +2396,9 @@ class TurnLoop:
             resolved = None
             if asking is not None and self._asks[asking].resolved:
                 resolved, asking = asking, None
-            label, said = "open", ""
+            label, said, mode = "open", "", self._lesson.mode or "open"
             if user_text not in LEADS:
-                label, said = await self._live(turn_id, user_text, at, asking, aside, queue)
+                label, said = await self._live(turn_id, user_text, at, asking, aside, mode, queue)
             if label == "disputes":
                 self._dispute(user_text, self._in_play())
             chosen: Move
@@ -2400,6 +2413,7 @@ class TurnLoop:
                 key = f"{aside[0].idea}:{aside[0].kind}"
                 turn = self._take(turn_id, key, aside[1], label, user_text)
                 self._rung_asked(turn_id, key, aside[1], turn, said)
+                self._blank(aside[1], turn, said, mode)
                 chosen = "go_on" if turn.outcome == "resolve" else "hold"
                 if turn.outcome == "resolve":
                     self._aside, self._held_marks = None, []
@@ -2425,6 +2439,7 @@ class TurnLoop:
                 key = f"{asking[0]}:{asking[1]}"
                 turn = self._take(turn_id, key, self._asks[asking], label, user_text)
                 self._rung_asked(turn_id, key, self._asks[asking], turn, said)
+                self._blank(self._asks[asking], turn, said, mode)
                 if kind == "predict" and turn.outcome != "hold":
                     self._lesson.predicted.add(asking[0])
                 if turn.outcome == "resolve":
@@ -2828,6 +2843,7 @@ class TurnLoop:
         at: Cursor,
         asking: tuple[str, int] | None,
         aside: tuple[Aside, AskState] | None,
+        mode: Mode,
         queue: asyncio.Queue[Item | None],
     ) -> tuple[str, str]:
         title = "none"
@@ -2857,8 +2873,8 @@ class TurnLoop:
                 shows,
                 rungs if state.kind in LADDERED else {},
                 state.kind == "after_reveal" and not state.said_back,
+                state.blank,
             )
-        mode = self._lesson.mode or "open"
         history = self._transcript.history(before=turn_id)
         example = None if self._core is None else self._core.example
         prompt = TurnPrompt(

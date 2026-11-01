@@ -62,6 +62,11 @@ AFTER_REVEAL_LINE = (
     "The answer was given; this is their explain-back. Say what it got right or missed, and ask "
     "nothing."
 )
+FILL_IN_LINE = (
+    "The learner was last asked to fill in the blank in the sentence shown. Judge the answer "
+    "against that blank only: a right blank is answered_right even when the full answer has more, "
+    "and the reaction then names nothing as missing."
+)
 DIRECTIONS = (
     ("answered_partly", "If the answer is partly right: "),
     ("answered_wrong", "If the answer is wrong: "),
@@ -181,6 +186,7 @@ class Pending(NamedTuple):
     shows: str | None
     rungs: dict[str, Rung]
     say_back: bool = False
+    blank: str | None = None
 
 
 def live_text(
@@ -216,6 +222,8 @@ def live_text(
             lines.append(SINGLE_LINES[pending.kind])
         if pending.say_back:
             lines.append(SAY_BACK_LINE)
+        if pending.blank is not None:
+            lines += [f"The sentence with the blank: {pending.blank}", FILL_IN_LINE]
         if pending.shows is not None:
             lines.append(
                 f"What the picture will show once it is answered, for judging only: {pending.shows}"

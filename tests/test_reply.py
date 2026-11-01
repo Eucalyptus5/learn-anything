@@ -21,6 +21,7 @@ from tutor.prompt import FACTS_LINE, LESSON_PROMPT, NAME_IT, TONE, Message
 from tutor.reply import (
     AFTER_REVEAL_LINE,
     BRIDGED,
+    FILL_IN_LINE,
     LABELS,
     LIVE_PROMPT,
     PREDICT_LINE,
@@ -261,6 +262,36 @@ def test_an_explain_back_after_a_reveal_gets_no_say_back_direction() -> None:
     backs = [line for line in text.splitlines() if "explain it back" in line]
     assert backs == [SAY_BACK_LINE]
     assert SAY_BACK_LINE.startswith("If the learner asks to go on: ")
+
+
+BLANK = "Her phone keeps only the what?"
+
+
+def test_a_blank_carries_its_own_direction() -> None:
+    rungs: dict[str, Rung] = dict.fromkeys(WEAK_RUNGS, "reveal")
+    filled = Pending("check", "Why clip?", ["a"], [], None, rungs, blank=BLANK)
+
+    text = live_text(SUBJECT, EXAMPLE, "The ratio", "worked", filled, HISTORY, "the latest")
+    bare = live_text(
+        SUBJECT, EXAMPLE, "The ratio", "worked", filled._replace(blank=None), HISTORY, "the latest"
+    )
+
+    assert text.count(BLANK) == 1 and text.splitlines().count(FILL_IN_LINE) == 1
+    assert BLANK not in bare and FILL_IN_LINE not in bare
+    assert FILL_IN_LINE.isascii() and "answered_right" in FILL_IN_LINE
+    assert "nothing" in FILL_IN_LINE and "missing" in FILL_IN_LINE
+
+
+def test_after_a_reveal_a_blank_is_judged_alone() -> None:
+    revealed = Pending("after_reveal", "What next?", ["a"], [], None, {}, blank=BLANK)
+
+    text = live_text(SUBJECT, EXAMPLE, "The ratio", "worked", revealed, HISTORY, "the latest")
+    bare = live_text(
+        SUBJECT, EXAMPLE, "The ratio", "worked", revealed._replace(blank=None), HISTORY, "it"
+    )
+
+    assert FILL_IN_LINE in text.splitlines() and BLANK in text
+    assert AFTER_REVEAL_LINE in bare.splitlines() and FILL_IN_LINE not in bare
 
 
 @pytest.mark.parametrize(

@@ -95,6 +95,7 @@ class AskState:
     reasks: int = 0
     resolved: bool = False
     said_back: bool = False
+    blank: str | None = None
 
     def answer_text(self) -> str:
         if len(self.attempts) == 1:
