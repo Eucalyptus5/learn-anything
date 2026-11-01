@@ -8,7 +8,6 @@ from tutor.scorer import (
     BACKGROUND_PROMPT,
     BACKGROUND_TOOL,
     BACKGROUND_TOOLS,
-    FILL_IN_ASKED,
     HINT_GIVEN,
     JUDGE_PROMPT,
     JUDGE_TOOL,
@@ -107,7 +106,6 @@ def test_a_filled_blank_is_scored_with_its_sentence() -> None:
     plain = score_input(view, "clip", clip.explain, "the kitchen", blank=None)
 
     assert filled.answer == f"Fill-in asked: {sentence}\nthe kitchen"
-    assert FILL_IN_ASKED == "Fill-in asked: "
     assert hinted.answer == f"Hint given: Look at Dallas.\nFill-in asked: {sentence}\nthe kitchen"
     assert plain.answer == "the kitchen"
 

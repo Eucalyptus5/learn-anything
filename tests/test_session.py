@@ -13480,10 +13480,12 @@ async def test_the_score_never_reopens_a_right_label(lead: MakeLead, tmp_path: P
     assert s.lines.starting("answer.overruled") == []
     assert [text for text in live if SOLID_LINE in text] == []
 
+
+async def test_a_solid_probe_score_is_not_an_overrule(lead: MakeLead, tmp_path: Path) -> None:
     partly = probe_reply("answered_partly", FOLLOW_UP)
     p = await probing(
         lead,
-        tmp_path / "probe",
+        tmp_path,
         told(FIRST_ANSWER),
         replies=[LEAD_DELTAS, partly],
         side={SCORE_TOOL: [COVERED] * 3},
@@ -13494,6 +13496,44 @@ async def test_the_score_never_reopens_a_right_label(lead: MakeLead, tmp_path: P
     await p.close()
 
     assert p.s.lines.starting("answer.overruled") == []
+
+
+async def test_a_solid_score_overrules_a_weak_aside(lead: MakeLead, tmp_path: Path) -> None:
+    landed = asyncio.Event()
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        RECALLED_PARTLY,
+        ("ok", "".join(HAD_IT)),
+        scores=[*CLIP_TRUST_SCORES, *[COVERED] * 3],
+        score_gates=[*[None] * len(CLIP_TRUST_SCORES), *[landed] * 3],
+    )
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    clock.now = 400.0
+    await answer(p, 4)
+    await answer(p, 5)
+    aside = s.loop._aside
+    open_before = aside is not None and not aside[1].resolved
+    landed.set()
+    await s.lines.until("answer.overruled key=clip:recall")
+    resolved = aside is not None and aside[1].resolved
+    await answer(p, 6)
+    live = live_inputs(s)
+    await p.close()
+
+    assert open_before and resolved
+    assert s.lines.starting("answer.overruled") == [
+        "answer.overruled key=clip:recall label=answered_partly status=solid"
+    ]
+    after = live[-1].split("Recent conversation")[0].splitlines()
+    assert SOLID_LINE in after and "Pending question: none." in after
+    assert [text for text in live if SOLID_LINE in text] == [live[-1]]
+    assert s.loop._aside is None
+    assert s.speaker.utterances[-1] == ["You had it already.", ask_text("ppo", 1)]
 
 
 async def test_not_yet_reveals_on_the_second_turn(lead: MakeLead, tmp_path: Path) -> None:

@@ -481,7 +481,7 @@ class TurnLoop:
         self._closing = False
         self._hearing = False
         self._asks: dict[tuple[str, int], AskState] = {}
-        self._overruled: tuple[str, int] | None = None
+        self._overruled: AskState | None = None
         self._asking: dict[tuple[str, int], float] = {}
         self._phase: Phase = "mapping"
         self._staged: OpeningStage | None = None
@@ -1822,12 +1822,12 @@ class TurnLoop:
         )
 
     def _overrule(self, key: str, label: str, state: AskState) -> None:
-        asked = next((at for at, each in self._asks.items() if each is state), None)
-        if asked is None:
+        aside = self._aside is not None and self._aside[1] is state
+        if not aside and all(each is not state for each in self._asks.values()):
             return
         state.resolved, state.blank = True, None
         self._close_card()
-        self._overruled = asked
+        self._overruled = state
         logger.info("answer.overruled key=%s label=%s status=solid", key, label)
 
     def _adapt(self, state: AskState, index: int, scored: Scored, runs: int, stepped: int) -> None:
@@ -2022,6 +2022,8 @@ class TurnLoop:
             return Waiting(f"{ask.idea}:{ask.kind}", long, self._probe.question(ask))
         if self._aside is not None:
             aside, state = self._aside
+            if state.resolved:
+                return None
             long = state.kind in OPEN_KINDS
             return Waiting(f"{aside.idea}:{aside.kind}", long, state.question, state.ladder.rung)
         predicting = self._phase == "predicting"
@@ -2409,12 +2411,19 @@ class TurnLoop:
             resolved = None
             if asking is not None and self._asks[asking].resolved:
                 resolved, asking = asking, None
+            ended = aside is not None and aside[1].resolved
             label, said, mode = "open", "", self._lesson.mode or "open"
             if user_text not in LEADS:
-                solid = aside is None and resolved is not None and resolved == self._overruled
-                self._overruled = None
+                overruled, self._overruled = self._overruled, None
+                held = None
+                if ended:
+                    held = aside[1]
+                elif aside is None and resolved is not None:
+                    held = self._asks[resolved]
+                solid = held is not None and overruled is held
+                live = (None, None) if ended else (asking, aside)
                 label, said = await self._live(
-                    turn_id, user_text, at, asking, aside, mode, queue, solid
+                    turn_id, user_text, at, *live, mode, queue, solid=solid
                 )
             if label == "disputes":
                 self._dispute(user_text, self._in_play())
@@ -2427,26 +2436,35 @@ class TurnLoop:
                     self._decided = self._ended
                 if aside[0].kind == "return":
                     self._returned.setdefault(aside[0].idea, aside[1])
-                key = f"{aside[0].idea}:{aside[0].kind}"
-                turn = self._take(turn_id, key, aside[1], label, user_text)
-                self._rung_asked(turn_id, key, aside[1], turn, said)
-                self._blank(aside[1], turn, said, mode)
-                chosen = "go_on" if turn.outcome == "resolve" else "hold"
-                if turn.outcome == "resolve":
+                if ended:
+                    chosen = "go_on" if label in (*ANSWER_LABELS, "go_on") else "hold"
                     self._aside, self._held_marks = None, []
                     if aside[0].kind == "return":
                         self._retest(aside[0].idea, aside[1])
-                elif turn.outcome == "reask":
-                    question = aside[1].question
-                    said = await self._end_on_question(
-                        turn_id, queue, said, aside[0].kind, key, question
-                    )
-                elif turn.outcome == "say_back":
-                    aside[1].said_back = True
-                    question = aside[1].question
-                    said = await self._end_on_question(
-                        turn_id, queue, said, "say_back", key, question, "say_back"
-                    )
+                elif aside[1].resolved:
+                    # a score landed while this reply streamed; the next turn says it was enough
+                    chosen = "hold"
+                else:
+                    key = f"{aside[0].idea}:{aside[0].kind}"
+                    turn = self._take(turn_id, key, aside[1], label, user_text)
+                    self._rung_asked(turn_id, key, aside[1], turn, said)
+                    self._blank(aside[1], turn, said, mode)
+                    chosen = "go_on" if turn.outcome == "resolve" else "hold"
+                    if turn.outcome == "resolve":
+                        self._aside, self._held_marks = None, []
+                        if aside[0].kind == "return":
+                            self._retest(aside[0].idea, aside[1])
+                    elif turn.outcome == "reask":
+                        question = aside[1].question
+                        said = await self._end_on_question(
+                            turn_id, queue, said, aside[0].kind, key, question
+                        )
+                    elif turn.outcome == "say_back":
+                        aside[1].said_back = True
+                        question = aside[1].question
+                        said = await self._end_on_question(
+                            turn_id, queue, said, "say_back", key, question, "say_back"
+                        )
             elif asking is not None and self._asks[asking].resolved:
                 # a score landed while this reply streamed; the next turn says it was enough
                 chosen = "hold"
@@ -2865,6 +2883,7 @@ class TurnLoop:
         aside: tuple[Aside, AskState] | None,
         mode: Mode,
         queue: asyncio.Queue[Item | None],
+        *,
         solid: bool,
     ) -> tuple[str, str]:
         title = "none"
@@ -2901,7 +2920,7 @@ class TurnLoop:
         prompt = TurnPrompt(
             system=LIVE_PROMPT,
             user_text=live_text(
-                self._cfg.subject, example, title, mode, pending, history, user_text, solid
+                self._cfg.subject, example, title, mode, pending, history, user_text, solid=solid
             ),
         )
         directed = solid or (pending is not None and ("go_on" in pending.rungs or pending.say_back))

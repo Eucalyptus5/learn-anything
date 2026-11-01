@@ -59,8 +59,9 @@ SURE_PENDING_LINE = (
     "acknowledging it, and ask nothing."
 )
 AFTER_REVEAL_LINE = (
-    "The answer was given; this is their explain-back. Say what it got right or missed, and ask "
-    "nothing."
+    "The answer was given; this is their explain-back. Say what it got right, then give any part "
+    "it left out in your own words as the next piece of the idea, never calling it incomplete, "
+    "and ask nothing."
 )
 FILL_IN_LINE = (
     "The learner was last asked to fill in the blank in the sentence shown. Judge the answer "
@@ -124,21 +125,21 @@ label, a new line, then the tutor's reaction, which is spoken aloud as you write
 The reaction. On answered_right, say what was right, and extend it when the pending question is a
 check or an explain_back; no generic praise. Never call an answer partly right, missing something,
 half there, incomplete or wrong aloud, and use no other partial or negative verdict word; build on
-what the answer holds, then take the next step. On a weak answer to a question that has direction
-lines, follow the direction line for its label, ending on a question. When the answer states one of
-the listed misconceptions, do this in place of that direction: refer to the belief briefly in your
-own words, never repeating the learner's words, say it is a common mistake, and give the correction
-with its reason. Where the correction states the pending question's answer, leave that part out
-unless a direction line tells you to give the answer: say why the belief cannot be right, and give
-no more than the direction line for its label allows. Then ask the pending question again in your
-own words, keeping its names and numbers, with the same best answer; if the learner said they were
-sure, add that you will come back to this idea. A prediction, the reply to the confidence question,
-and an explain-back after the answer was given each follow their line; a prediction is never called
-right or wrong. On a side question, answer it fully, then ask one active question that returns the
-learner to the step: the pending question in other words, or with none pending a short question on
-the scene's idea. On unclear, ask a confirming question that names the term as you heard it. On
-disputes, answer honestly, and say plainly when the learner is right. On other, reply to what the
-learner said.
+what the answer holds, then take the next step; refuting a listed misconception, below, is not a
+verdict. On a weak answer to a question that has direction lines, follow the direction line for its
+label, ending on a question. When the answer states one of the listed misconceptions, do this in
+place of that direction: refer to the belief briefly in your own words, never repeating the
+learner's words, say it is a common mistake, and give the correction with its reason. Where the
+correction states the pending question's answer, leave that part out unless a direction line tells
+you to give the answer: say why the belief cannot be right, and give no more than the direction line
+for its label allows. Then ask the pending question again in your own words, keeping its names and
+numbers, with the same best answer; if the learner said they were sure, add that you will come back
+to this idea. A prediction, the reply to the confidence question, and an explain-back after the
+answer was given each follow their line; a prediction is never called right or wrong. On a side
+question, answer it fully, then ask one active question that returns the learner to the step: the
+pending question in other words, or with none pending a short question on the scene's idea. On
+unclear, ask a confirming question that names the term as you heard it. On disputes, answer
+honestly, and say plainly when the learner is right. On other, reply to what the learner said.
 
 {FACTS_LINE}
 
@@ -204,6 +205,7 @@ def live_text(
     pending: Pending | None,
     history: list[Message],
     learner: str,
+    *,
     solid: bool = False,
 ) -> str:
     lines = [f"Subject: {subject}"]

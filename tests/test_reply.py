@@ -130,10 +130,23 @@ def test_the_solid_line_names_the_label() -> None:
     assert "answered_right" in SOLID_LINE and "scorer" in SOLID_LINE
 
 
+def test_the_after_reveal_line_names_nothing_missing() -> None:
+    assert AFTER_REVEAL_LINE.isascii()
+    assert "missed" not in AFTER_REVEAL_LINE and "missing" not in AFTER_REVEAL_LINE
+    assert "got right" in AFTER_REVEAL_LINE and "left out" in AFTER_REVEAL_LINE
+    assert AFTER_REVEAL_LINE.endswith("and ask nothing.")
+
+
+def test_a_refuted_misconception_is_not_a_verdict() -> None:
+    (sentence,) = verdict_sentences(LIVE_PROMPT)
+
+    assert "refuting a listed misconception" in sentence and "is not a verdict" in sentence
+
+
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "d794e1f5815c72f07cd91712703ca39b13b87e7f30507a968f1bab59d62720de"
+    assert digest == "371be6aca84c350a5925c5a351be59e89610a4a4989507885a83185aa0775e22"
 
 
 DIRECTIONS = (
@@ -352,7 +365,7 @@ def test_lesson_lines_follow_the_rulings() -> None:
     assert "say that is fine" not in PREDICT_LINE
     assert "sure or guessing" in PREDICT_LINE
     assert "without acknowledging" in SURE_PENDING_LINE
-    assert "right or missed" in AFTER_REVEAL_LINE
+    assert "got right" in AFTER_REVEAL_LINE
     assert "explain it back in their own words" in SAY_BACK_LINE
     assert "Take a few seconds" not in RUNG_TEXT["reveal"]
     assert "the reply to the confidence question" in " ".join(LIVE_PROMPT.split())
