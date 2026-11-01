@@ -1070,15 +1070,19 @@ class TurnLoop:
         need, scene = self._drop_back
         return need if scene is None else None
 
+    def _shown_attempt[T](
+        self, write: Callable[..., Awaitable[T]], fault: str | None
+    ) -> Awaitable[T]:
+        reached = self._lesson.plan.scenes[: self._lesson.acked.scene]
+        built = [self._lesson.built[s.id] for s in reached if s.id in self._lesson.built]
+        names = [n for b in built for o in b.data.objects for n in (o.kind, o.pattern) if n]
+        return write(fault, shown=list(dict.fromkeys(names)))
+
     async def _write_later(self) -> None:
         while (idea := self._later_idea()) is not None:
             logger.info("later.started idea=%s", idea)
             began = self._clock()
             event = f"later.attempt_failed idea={idea}"
-            reached = self._lesson.plan.scenes[: self._lesson.acked.scene]
-            built = [self._lesson.built[s.id] for s in reached if s.id in self._lesson.built]
-            names = [n for b in built for o in b.data.objects for n in (o.kind, o.pattern) if n]
-            shown = list(dict.fromkeys(names))
             write = partial(
                 write_scene,
                 self._reasoning,
@@ -1091,10 +1095,9 @@ class TurnLoop:
                 self._record,
                 self._report,
                 idea,
-                shown=shown,
                 **self._plan_limits(),
             )
-            update = await self._until_valid(event, write)
+            update = await self._until_valid(event, partial(self._shown_attempt, write))
             logger.info(
                 "later.result idea=%s ms=%d attempts=%d",
                 idea,

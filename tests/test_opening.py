@@ -403,7 +403,7 @@ def test_the_intro_sets_the_stage_in_order() -> None:
     places = [flat.find(mark) for mark in marks]
 
     assert -1 not in places and places == sorted(places)
-    assert "once" in flat
+    assert "story once" in flat
 
 
 def test_the_intro_still_explains_no_mechanism() -> None:

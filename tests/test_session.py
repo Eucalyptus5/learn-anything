@@ -8787,7 +8787,6 @@ async def test_a_script_sees_the_last_six_learner_lines() -> None:
     (prompt,) = reasoning.script_prompts
     lines = prompt.user_text.splitlines()
     start = lines.index("What the learner has said, oldest first:")
-    assert SCRIPT_ANSWERS == 6
     assert lines[start + 1 : start + 8] == [
         *(f"- {text}" for text in heard[2:]),
         "Previous scene: none; this scene opens the lesson",
@@ -13020,7 +13019,7 @@ async def test_the_shown_pieces_come_from_reached_scenes(lead: MakeLead, tmp_pat
         ("bars", None),
         ("prose", "curve_descent"),
     )
-    lesson.built["ratio"] = pieced(lesson.built["clip"], ("timeline", None))
+    lesson.built["ratio"] = pieced(built_scene("ratio"), ("timeline", None))
     lesson.acked = Cursor(scene=1, step=1)
     ratio.set()
     await asyncio.wait_for(s.reasoning.sided(SCENE_TOOL, 2), HANG_GUARD_S)
@@ -13028,9 +13027,35 @@ async def test_the_shown_pieces_come_from_reached_scenes(lead: MakeLead, tmp_pat
 
     assert [scene.id for scene in lesson.plan.scenes] == ["clip", "ratio"]
     assert (
-        "Pieces already shown this lesson: table, bars, prose, curve_descent"
-        in (scene_inputs(s)[1])
+        "Pieces already shown this lesson: table, bars, prose, curve_descent" in scene_inputs(s)[1]
     )
+
+
+async def test_a_retried_scene_sees_pieces_shown_since(lead: MakeLead, tmp_path: Path) -> None:
+    refused = asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path,
+        routes=[route_reply()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scenes=[scene_reply(LONG_RATIO), scene_reply(RATIO_SCENE)],
+        scene_gates=[refused, asyncio.Event()],
+    )
+    s = p.s
+    await trust_turn(p)
+    await asyncio.wait_for(s.reasoning.sided(SCENE_TOOL, 1), HANG_GUARD_S)
+    await s.lines.until("scene.built scene_id=clip")
+    lesson = s.loop._lesson
+    lesson.built["clip"] = pieced(lesson.built["clip"], ("table", None), ("prose", "curve_descent"))
+    lesson.acked = Cursor(scene=1, step=1)
+    refused.set()
+    await asyncio.wait_for(s.reasoning.sided(SCENE_TOOL, 2), HANG_GUARD_S)
+    await p.close()
+
+    first, retry = scene_inputs(s)
+    assert "later.attempt_failed idea=ratio attempt=1 reason=refused" in s.lines.lines
+    assert "Pieces already shown this lesson: none" in first
+    assert "Pieces already shown this lesson: table, prose, curve_descent" in retry
 
 
 async def test_route_rows_fill_the_outline(lead: MakeLead, tmp_path: Path) -> None:
