@@ -14,6 +14,9 @@ class Transcript:
         self._order.append(turn_id)
         self._learner[turn_id] = text
 
+    def learner_lines(self) -> list[str]:
+        return [self._learner[turn_id] for turn_id in self._order]
+
     def tutor(self, turn_id: str, clause: str) -> None:
         self._tutor.setdefault(turn_id, []).append(clause)
 

@@ -1228,6 +1228,7 @@ async def write_scripts(
             max_tokens=fields["script_max_tokens"].default,
             timeout_s=SCRIPT_TIMEOUT_S,
             told=[],
+            answers=[],
         )
         ms = int((time.perf_counter() - start) * 1000)
         attempts = reasoning.calls["script"] - calls

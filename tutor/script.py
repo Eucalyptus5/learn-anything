@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from tutor.lesson import LessonPlan, Scene, ScriptChunk
 from tutor.planner import named_paths
-from tutor.prompt import FACTS_LINE, TurnPrompt, told_lines
+from tutor.prompt import FACTS_LINE, TurnPrompt, answers_lines, told_lines
 from tutor.reasoning import ReasoningClient, TurnChunk
 from tutor.said import stand_ins
 from tutor.subject_map import CATCH_UP_SUFFIX
@@ -51,6 +51,10 @@ included, may state, hint at or work out the answer, or give the numbers that an
 step's own chunk, after the question, teaches the answer. It plays after the learner has
 answered and the tutor has already said whether they were right, so it never says whether they
 were right, and it must also make sense if the question was skipped.
+
+The input lists what the learner has said so far, oldest first. Build on those lines without
+saying them back: never quote or restate the learner's words, and never teach or ask as new a
+point the learner has already made; take it as known and carry on from it.
 
 The first chunk opens the scene. It may play straight after the end of the previous scene, so
 it can begin with a short turn from that scene, but it never repeats it. It never refers to an
@@ -212,6 +216,7 @@ def script_prompt(
     rejected: str | None,
     *,
     told: list[str],
+    answers: list[str],
 ) -> TurnPrompt:
     scene = plan.scenes[n - 1]
     previous = plan.scenes[n - 2].title if n > 1 else "none; this scene opens the lesson"
@@ -221,6 +226,7 @@ def script_prompt(
     if example is not None:
         lines.append(f"The running example: {example}")
     lines += told_lines(told)
+    lines += answers_lines(answers)
     lines += [f"Previous scene: {previous}", f"This scene: {scene.title}"]
     if scene.id.endswith(CATCH_UP_SUFFIX):
         lines.append(
@@ -317,6 +323,7 @@ async def write_script(
     n: int,
     *,
     told: list[str],
+    answers: list[str],
     model: str,
     effort: str,
     max_tokens: int,
@@ -329,7 +336,9 @@ async def write_script(
         start = time.perf_counter()
         outcome = await _attempt(
             reasoning,
-            script_prompt(subject, starting_from, example, plan, n, rejected, told=told),
+            script_prompt(
+                subject, starting_from, example, plan, n, rejected, told=told, answers=answers
+            ),
             scene,
             model=model,
             effort=effort,

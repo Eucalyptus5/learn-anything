@@ -123,6 +123,7 @@ from tutor.session import (
     HINT_AFTER_S,
     LESSON_SYNC_TIMEOUT_S,
     LONG_WAIT_S,
+    SCRIPT_ANSWERS,
     SPOKEN_DEPTH,
     SURE_QUESTION,
     TurnLoop,
@@ -8772,6 +8773,28 @@ async def test_the_scripter_writes_scene_one_then_scene_two_one_at_a_time() -> N
     assert speaker.utterances[0] == PREPARED_OPENING
 
 
+async def test_a_script_sees_the_last_six_learner_lines() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    reasoning = FakeReasoning(log, [], speaker.received, scripts=[script_call("ratio")])
+    loop = split_loop(log, ScriptedSource([]), speaker, reasoning, FakePage(log), scripts={})
+    heard = [f"the server keeps menu {n}" for n in range(8)]
+    for n, text in enumerate([heard[0], GO_ON_TEXT, *heard[1:5], GO_ON_TEXT, *heard[5:]]):
+        loop._transcript.learner(f"turn-{n + 1}", text)
+
+    assert await loop._script_attempt(LESSON, 1)
+
+    (prompt,) = reasoning.script_prompts
+    lines = prompt.user_text.splitlines()
+    start = lines.index("What the learner has said, oldest first:")
+    assert SCRIPT_ANSWERS == 6
+    assert lines[start + 1 : start + 8] == [
+        *(f"- {text}" for text in heard[2:]),
+        "Previous scene: none; this scene opens the lesson",
+    ]
+    assert not [line for line in lines if any(lead in line for lead in LEADS)]
+
+
 async def test_a_scene_scripted_before_the_builder_reaches_it_is_still_built() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
@@ -16834,6 +16857,11 @@ async def test_an_unscripted_catch_up_is_taught_by_a_call(lead: MakeLead, tmp_pa
         *(f"{n}. {t}" for n, t in enumerate(teach, 1)),
     ]
     assert f"The running example: {VIEW.example}" in lines
+    heard = [f"- {text}" for text in s.loop._transcript.learner_lines() if text not in LEADS]
+    start = lines.index("What the learner has said, oldest first:")
+    listed = lines[start + 1 : lines.index("The catch-up's steps, in order:")]
+    at = heard.index(listed[-1]) + 1
+    assert listed == heard[max(at - SCRIPT_ANSWERS, 0) : at] and len(listed) == SCRIPT_ANSWERS
     said = [text for utterance in s.speaker.utterances for text in utterance]
     assert not [text for text in said if any(text in clauses(step) for step in teach)]
     assert caught[3 : 3 + len(clauses(CAUGHT_UP))] == clauses(CAUGHT_UP)

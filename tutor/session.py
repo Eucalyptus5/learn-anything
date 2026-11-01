@@ -248,6 +248,7 @@ SCENE_REASONS = (
 )
 RETRY_FIRST_S = 2.0
 RETRY_CAP_S = 60.0
+SCRIPT_ANSWERS = 6
 RAISED_CODES = ("timeout", "call")
 PROBE_RUNS = 3
 ANSWER_RUNS = 3
@@ -2584,7 +2585,11 @@ class TurnLoop:
                         first = 1 if piece.cue.kind == "scene" else piece.cue.n
                         steps = [step.teach for step in plan.scenes[opens - 1].steps[first - 1 :]]
                         text = catch_up_text(
-                            self._cfg.subject, self._core.example, steps, told=self._told
+                            self._cfg.subject,
+                            self._core.example,
+                            steps,
+                            told=self._told,
+                            answers=self._answers(),
                         )
                         prompt = TurnPrompt(system=CATCH_UP_PROMPT, user_text=text)
                         await self._voice(turn_id, prompt, queue)
@@ -3726,6 +3731,10 @@ class TurnLoop:
                 "script.attempt_failed scene_id=%s attempt=%d reason=refused", scene_id, attempt
             )
 
+    def _answers(self) -> list[str]:
+        heard = [text for text in self._transcript.learner_lines() if text not in LEADS]
+        return heard[-SCRIPT_ANSWERS:]
+
     async def _script_attempt(self, plan: LessonPlan, n: int) -> bool:
         script = await write_script(
             self._reasoning,
@@ -3735,6 +3744,7 @@ class TurnLoop:
             plan,
             n,
             told=list(self._told),
+            answers=self._answers(),
             model=self._cfg.script_model,
             effort=self._cfg.script_effort,
             max_tokens=self._cfg.script_max_tokens,

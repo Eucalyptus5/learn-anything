@@ -63,3 +63,12 @@ def test_a_second_learner_text_for_the_same_turn_is_ignored() -> None:
 def test_the_transcript_has_no_head_or_tail() -> None:
     assert not hasattr(Transcript(10), "head")
     assert not hasattr(Transcript(10), "tail")
+
+
+def test_learner_lines_run_in_dispatch_order_and_keep_the_first_text_of_a_turn() -> None:
+    t = Transcript(1)
+    t.learner("turn-1", "one")
+    t.learner("turn-2", "two")
+    t.learner("turn-1", "again")
+    t.learner("turn-3", "three")
+    assert t.learner_lines() == ["one", "two", "three"]

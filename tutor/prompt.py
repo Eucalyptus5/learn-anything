@@ -39,6 +39,12 @@ def told_lines(told: list[str]) -> list[str]:
     return ["Already told this lesson:", *(f"- {sentence}" for sentence in told)]
 
 
+def answers_lines(answers: list[str]) -> list[str]:
+    if not answers:
+        return ["What the learner has said: nothing yet."]
+    return ["What the learner has said, oldest first:", *(f"- {line}" for line in answers)]
+
+
 LESSON_PROMPT = f"""
 You are a tutor in a spoken, hands-free lesson on one subject for one learner.
 Planned scenes are narrated without you, so you speak in two cases only: when there is no lesson
