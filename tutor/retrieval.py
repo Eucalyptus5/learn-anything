@@ -21,7 +21,8 @@ lesson briefly, saying a told number only when the step needs it and never a mad
 never say its sentence again, and name again only the example's main character, never its other told
 names and places; the catch-up may bring numbers of the example not yet told. The input lists what
 the learner has said, oldest first; build on those lines without saying them back, and never teach
-as new a point the learner has already made. Never put a placeholder in place of the example's
+as new a point the learner has already made. The catch-up plays later than it was written, so it
+never tells the learner they were right and never echoes their words. Never put a placeholder in place of the example's
 people, things or numbers, and never describe a picture or the screen. Do not end on a question; the
 lesson asks the learner next.
 

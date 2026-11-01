@@ -35,7 +35,8 @@ def test_patterns_on_the_evidence() -> None:
     assert fillers("Got it, thanks.") == ["got it"]
     learner = "I think the test is wrong most of the time"
     assert says_back("So the test is wrong most of the time, you say.", learner)
-    assert not says_back("So the test is wrong most often, you say.", learner)
+    assert says_back("So the test is wrong most often, you say.", learner)
+    assert not says_back("Most results it gives are right.", learner)
 
 
 def test_the_lists_are_the_spec() -> None:
@@ -84,7 +85,7 @@ def test_the_question_marks() -> None:
 def test_a_say_back_drops_punctuation_and_case() -> None:
     learner = "Well, the prior is the base rate - before any test."
     assert says_back("Right: THE PRIOR IS THE BASE RATE before testing.", learner)
-    assert not says_back("The prior is the base rate.", "the prior is the base")
+    assert not says_back("The prior is the base rate.", "the prior is")
     assert not says_back("", learner)
     assert not says_back("the prior is the base rate before", "")
 
@@ -236,3 +237,31 @@ def test_told_terms_match_phrases() -> None:
     ]
     assert told_terms("Her order was four eighty two.", terms) == []
     assert told_terms("She is a Dallasite.", terms) == []
+
+
+def test_reassurance_is_a_filler() -> None:
+    for line in (
+        "Guessing is a perfectly fine place to start with this plant.",
+        "That hesitation makes sense here in Maria's kitchen.",
+        "That guessing feeling is normal here and it is useful.",
+        "Those guessy moments are good to notice, and staying with it helps.",
+        "That willingness to guess is exactly what helps here.",
+        "Staying with this is just fine, and taking a moment with the commuters helps.",
+    ):
+        assert fillers(line), line
+    assert fillers("Sunlight gives the leaf its energy.") == []
+    assert fillers("Take a guess at how many, since a rough count helps you see the share.") == []
+    assert fillers("Maya feels unsure when the result comes back.") == []
+
+
+def test_a_paraphrase_is_a_say_back() -> None:
+    m18 = "Maybe it depends on how common the thing is to begin with?"
+    m64 = "Higher price pushes some to other morning drinks."
+    m59 = "Water soaks soil and travels up roots to the twenty leaves, I think."
+    instinct = "That instinct about how common it is to begin with is exactly what Bayes builds on"
+    assert says_back(instinct, m18)
+    assert says_back("You are right that how common it is to begin with matters.", m18)
+    assert says_back("That move to other morning drinks fits what happens at her cart.", m64)
+    assert says_back("You have the water moving up into the leaves where the work happens.", m59)
+    assert not says_back("At the higher sign, fewer cups sell each morning.", m64)
+    assert not says_back("Bayes begins from how common Lyme is among clinic adults.", m18)

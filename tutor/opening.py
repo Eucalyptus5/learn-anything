@@ -26,7 +26,7 @@ disputes: the learner says the tutor or the lesson is wrong; react by answering 
 other: anything else.
 
 After the label, write a new line, then the reply: answer what the learner said and build on it
-without saying it back, and ask nothing. While probe_over is false, never explain how any part of
+without saying it back or paraphrasing it, and ask nothing. While probe_over is false, never explain how any part of
 the subject works, even when asked: no mechanism, step, formula or part; say the lesson will get to
 it. Never say what comes next in the lesson. Never tell again a fact of the running example that the
 input lists as already told this lesson. Write plain spoken English in ASCII only: no symbols, no
@@ -62,7 +62,9 @@ names for each answer label the question due next, or says to ask nothing.
 
 On answered_right, answered_partly, answered_wrong, not_yet and tell_me: give real content about the
 idea the pending question is on, in the running example's situation and built on what the learner
-said without saying it back. Never say incorrect, and never give away the pending question's answer.
+said without saying it back. Open straight on that content: never restate or paraphrase what the
+learner said, and never reassure them about guessing, hesitation or not knowing. Never say
+incorrect, and never give away the pending question's answer.
 Never call an answer partly right, missing something, half there, incomplete or wrong aloud, and use
 no other partial or negative verdict word; build on what the answer holds, then take the next step.
 Then end on the question the input names for your label, in your own words, about the running
@@ -211,8 +213,9 @@ ASK_KINDS: dict[AskKind, str] = {
         "answer needs that the recent lines do not hold."
     ),
     "hint": (
-        "Kind: hint. The learner has been quiet since the pending question. Give one new clue "
-        "from the running example that points toward the part of the answer still missing, one "
+        "Kind: hint. The learner has been quiet since the pending question. Open straight on one "
+        "new clue from the running example, with no comment on their guessing or not knowing: a "
+        "clue that points toward the part of the answer still missing, one "
         "that neither what was already told nor the recent lines hold, without giving the answer "
         "and without retelling the setting. Then end on one short question that follows from that "
         "clue. Never put the pending question again. Never give again a clue listed under clues "

@@ -37,8 +37,9 @@ SAY_BACK_LINE = (
 RUNG_TEXT: dict[Rung, str] = {
     "pump": "ask them to say more about it, with no hint.",
     "hint": (
-        "give one new clue from the running example that points toward the part that is missing, "
-        "one that neither what was already told nor the recent lines hold, without stating that "
+        "open straight on one new clue from the running example, with no comment on their "
+        "guessing or not knowing: a clue that points toward the part that is missing, one that "
+        "neither what was already told nor the recent lines hold, without stating that "
         "part and without retelling the setting; then end on one short question that follows "
         "from that clue, and never put the pending question again, even after correcting a "
         "listed misconception."
@@ -140,7 +141,9 @@ On go_on, write the label and nothing else, unless there is a direction line for
 write the label, a new line, and the reaction that line directs. On every other label, write the
 label, a new line, then the tutor's reaction, which is spoken aloud as you write it.
 
-The reaction. On answered_right, say what was right, and extend it when the pending question is a
+The reaction. Open straight on the next idea, clue or step: never restate or paraphrase what the
+learner said, and never reassure them about guessing, hesitation or not knowing. On answered_right,
+say what was right, and extend it when the pending question is a
 check or an explain_back; no generic praise. Never call an answer partly right, missing something,
 half there, incomplete or wrong aloud, and use no other partial or negative verdict word; build on
 what the answer holds, then take the next step; refuting a listed misconception, below, is not a

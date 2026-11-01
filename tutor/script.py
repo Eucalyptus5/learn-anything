@@ -56,7 +56,9 @@ were right, and it must also make sense if the question was skipped.
 
 The input lists what the learner has said so far, oldest first. Build on those lines without
 saying them back: never quote or restate the learner's words, and never teach or ask as new a
-point the learner has already made; take it as known and carry on from it.
+point the learner has already made; take it as known and carry on from it. A chunk plays later
+than it was written, after answers you have not seen, so every chunk opens straight on the step's
+idea: it never tells the learner they were right and never echoes their words.
 
 The first chunk opens the scene. It may play straight after the end of the previous scene, so
 it can begin with a short turn from that scene, but it never repeats it. It never refers to an

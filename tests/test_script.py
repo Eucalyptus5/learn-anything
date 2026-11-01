@@ -112,7 +112,7 @@ def rejections(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_the_prompt_and_tool_are_the_prototypes() -> None:
     assert (
         hashlib.sha256(SCRIPT_PROMPT.encode()).hexdigest()
-        == "3f9a60fcf434cf6395fe1afd97a4192752a1271797c51840998480d48381ee90"
+        == "81cbe086e2bdeafae3bd23fcfa024b2270eaaa095d0bc39de59d9cc1bc937108"
     )
     tools = json.dumps(SCRIPT_TOOLS, sort_keys=True, separators=(",", ":")).encode()
     assert (
@@ -591,3 +591,12 @@ def test_the_script_prompt_builds_on_the_learner() -> None:
     flat = " ".join(SCRIPT_PROMPT.split())
     assert "without saying them back" in flat
     assert "already made" in flat
+
+
+def test_a_script_never_opens_on_the_learner() -> None:
+    flat = " ".join(SCRIPT_PROMPT.split())
+
+    assert "plays later than it was written" in flat
+    assert "never tells the learner they were right" in flat
+    assert "never echoes their words" in flat
+    assert "opens straight on the step's idea" in flat

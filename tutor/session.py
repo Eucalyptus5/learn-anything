@@ -105,6 +105,7 @@ from tutor.reply import (
     BRIDGED,
     LIVE_PROMPT,
     REASKS,
+    RECENT,
     RELAXED,
     STRIP,
     End,
@@ -117,7 +118,16 @@ from tutor.reply import (
 )
 from tutor.reply import Pending as VoicePending
 from tutor.retrieval import CATCH_UP_PROMPT, Aside, Retrieval, catch_up_text, return_aside
-from tutor.said import QUOTES, asks, example_terms, first_question_end, protagonist, told_terms
+from tutor.said import (
+    QUOTES,
+    asks,
+    example_terms,
+    fillers,
+    first_question_end,
+    protagonist,
+    says_back,
+    told_terms,
+)
 from tutor.scorer import Background, Scored, judge, read_background, score, score_input
 from tutor.script import write_script
 from tutor.speech import Chunk, OnPlay, OnSpoken, Speaker
@@ -2240,6 +2250,7 @@ class TurnLoop:
                 self._due[turn_id][chunk.id] = clause.markers
             self._transcript.tutor(turn_id, clause.text)
             self._tell(turn_id, clause.text)
+            self._check_said(turn_id, clause.text)
             yield chunk
 
     def _tell(self, turn_id: str, sentence: str) -> None:
@@ -2254,6 +2265,13 @@ class TurnLoop:
         for term in new:
             self._told_terms.add(term)
             logger.info("example.told turn_id=%s n=%d", turn_id, len(self._told_terms))
+
+    def _check_said(self, turn_id: str, clause: str) -> None:
+        if fillers(clause):
+            logger.info("said.filler turn_id=%s", turn_id)
+        heard = [line for line in self._transcript.learner_lines() if line not in LEADS]
+        if any(says_back(clause, line) for line in heard[-RECENT:]):
+            logger.info("said.say_back turn_id=%s", turn_id)
 
     def _ground(self, turn_id: str, result: SearchResult) -> None:
         staging = self._staging.get(turn_id)

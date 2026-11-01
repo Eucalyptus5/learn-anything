@@ -433,7 +433,7 @@ def test_the_greeting_and_probe_kind_are_unchanged() -> None:
         return hashlib.sha256(text.encode()).hexdigest()
 
     assert digest(GREETING_PROMPT) == (
-        "31c76d971c5accb9c662c49d67bc3ed1442b04e16eff255d6b8769197be3becd"
+        "44f5163d3c95e5e46051b6051a8c9829999f9448b891fb64761c82a65ef22d09"
     )
     assert digest(ASK_KINDS["probe"]) == (
         "9caa9abf436155440a6df4091d2f79ffe85d9d9f766441bbfab0da4246e09964"

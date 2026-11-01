@@ -146,7 +146,7 @@ def test_a_refuted_misconception_is_not_a_verdict() -> None:
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "b09467e6a31c4d4449eb0872ce6467d8ae130d6d4681e9b808365a3a64688a86"
+    assert digest == "75f4406716a5fc54b966f4cb90a41016fb8c3191165bd8a543c8c57f35ad0d68"
 
 
 DIRECTIONS = (
@@ -171,8 +171,9 @@ def test_live_text_for_a_check() -> None:
     text = live_text(SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one", told=[])
 
     clue = (
-        "give one new clue from the running example that points toward the part that is missing, "
-        "one that neither what was already told nor the recent lines hold, without stating that "
+        "open straight on one new clue from the running example, with no comment on their "
+        "guessing or not knowing: a clue that points toward the part that is missing, one that "
+        "neither what was already told nor the recent lines hold, without stating that "
         "part and without retelling the setting; then end on one short question that follows "
         "from that clue, and never put the pending question again, even after correcting a "
         "listed misconception."

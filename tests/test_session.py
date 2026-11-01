@@ -13811,6 +13811,25 @@ def followed_up_sure(s: Lead, turn_id: str, key: str) -> None:
     assert f"question.asked turn_id={turn_id} kind=sure key={key}" in s.lines.lines
 
 
+async def test_a_filler_clause_is_logged(lead: MakeLead, tmp_path: Path) -> None:
+    s = await predicting(
+        lead, tmp_path, ["not_yet\n", "Guessing is a perfectly fine place to start."]
+    )
+
+    assert s.speaker.utterances[-1][0] == "Guessing is a perfectly fine place to start."
+    assert "said.filler turn_id=turn-13" in s.lines.lines
+    assert s.lines.starting("said.say_back") == []
+
+
+async def test_a_say_back_clause_is_logged(lead: MakeLead, tmp_path: Path) -> None:
+    echo = "That instinct about how common it is to begin with is what Bayes builds on."
+    s = await predicting(lead, tmp_path, ["not_yet\n", echo])
+
+    assert "said.say_back turn_id=turn-13" in s.lines.lines
+    assert s.lines.starting("said.filler") == []
+    assert not [line for line in s.lines.lines if "instinct" in line]
+
+
 async def test_a_tried_prediction_whose_reaction_skips_the_sure_question_is_followed_up(
     lead: MakeLead, tmp_path: Path
 ) -> None:

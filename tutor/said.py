@@ -16,7 +16,24 @@ FILLERS = (
     "I hear you",
     "got it",
 )
-SAY_BACK_WORDS = 6
+SAY_BACK_WORDS = 4
+SHARED_WORDS = 2
+DOUBTS = r"guess\w*|hesitat\w*|unsure|not sure|not knowing|uncertain\w*"
+COMFORTS = (
+    r"fine|okay|alright|normal|natural|makes sense|place to start|useful|helps|good to notice"
+)
+REASSURANCE = re.compile(
+    rf"(?:^|[.!?]\s+)(?:(?:that|this|those|these|your)\s+(?:\w+\s+){{0,2}})?(?:{DOUBTS})\b"
+    rf"[^.!?]*?\b(?:{COMFORTS})\b"
+    rf"|\b(?:fine|okay|alright|normal|natural)\s+(?:to guess|to be unsure|not to know)\b"
+    rf"|\bis\s+(?:just|perfectly|completely|totally)\s+(?:fine|okay|alright)\b",
+    re.IGNORECASE,
+)
+CREDITS = re.compile(
+    r"^\W*(?:so\s+)?you\s+(?:already\s+|just\s+)?"
+    r"(?:have|are|picked|said|mean|noticed|spotted|caught)\b",
+    re.IGNORECASE,
+)
 QUOTES = "\"'\u201d\u2019"
 NUMBERS = (
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
@@ -85,20 +102,36 @@ def stand_ins(text: str) -> list[str]:
 
 
 def fillers(text: str) -> list[str]:
-    return _hits(FILLER_PATTERNS, text)
+    found = [
+        (match.start(), match.group().strip(" .!?").lower()) for match in REASSURANCE.finditer(text)
+    ]
+    hits = [
+        (match.start(), phrase)
+        for phrase, pattern in FILLER_PATTERNS
+        for match in pattern.finditer(text)
+    ]
+    return [phrase for _, phrase in sorted(hits + found)]
 
 
 def _words(text: str) -> list[str]:
     return re.sub(r"[^\w\s]", "", text.lower()).split()
 
 
+def _content(words: list[str]) -> set[str]:
+    return {word.removesuffix("s") for word in words if word not in OPENERS}
+
+
 def says_back(text: str, learner: str) -> bool:
-    said = _words(text)
+    said, heard = _words(text), _words(learner)
     runs = {tuple(said[k : k + SAY_BACK_WORDS]) for k in range(len(said) - SAY_BACK_WORDS + 1)}
-    heard = _words(learner)
-    return any(
-        tuple(heard[k : k + SAY_BACK_WORDS]) in runs for k in range(len(heard) - SAY_BACK_WORDS + 1)
-    )
+    if any(
+        run in runs and _content(list(run))
+        for run in (
+            tuple(heard[k : k + SAY_BACK_WORDS]) for k in range(len(heard) - SAY_BACK_WORDS + 1)
+        )
+    ):
+        return True
+    return bool(CREDITS.match(text)) and len(_content(said) & _content(heard)) >= SHARED_WORDS
 
 
 def _tokens(text: str) -> list[Token]:

@@ -3,7 +3,7 @@ import json
 import re
 
 from tutor.lesson import LESSON_DONE
-from tutor.opening import FOLLOW_UP_LINE, INTRO_PROMPT, LEAD_PROMPT, PROBE_PROMPT
+from tutor.opening import ASK_KINDS, FOLLOW_UP_LINE, INTRO_PROMPT, LEAD_PROMPT, PROBE_PROMPT
 from tutor.prompt import (
     FACTS_LINE,
     LENGTH,
@@ -531,3 +531,17 @@ def test_a_told_number_gets_no_invented_label() -> None:
         assert "only when the question" in text and "never a made-up name" in text
     assert "say the number itself" in rule and "leave it out" in rule and rule.isascii()
     assert "without its numbers" not in " ".join(FACTS_LINE.split())
+
+
+def test_replies_open_on_the_next_idea() -> None:
+    tone = " ".join(TONE.split())
+    assert "open every reply straight on the next idea, clue or step" in tone
+    assert "never restating or paraphrasing what the learner said" in tone
+    assert "no reassurance about guessing, hesitation or not knowing" in tone
+    assert "normal and useful" not in tone
+    for prompt in (LIVE_PROMPT, PROBE_PROMPT):
+        flat = " ".join(prompt.split())
+        assert "never restate or paraphrase what the learner said" in flat
+        assert "never reassure them about guessing, hesitation or not knowing" in flat
+    for rule in (RUNG_TEXT["hint"], ASK_KINDS["hint"]):
+        assert "with no comment on their guessing or not knowing" in " ".join(rule.split())
