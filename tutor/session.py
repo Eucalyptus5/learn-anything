@@ -498,7 +498,8 @@ class TurnLoop:
         self._core: MapCore | None = None
         self._reading: Background | None = None
         self._reader: asyncio.Task[None] | None = None
-        self._hold_called: asyncio.Event | None = None
+        self._greeting_called: asyncio.Event | None = None
+        self._mapped = asyncio.Event()
         self._attempts: dict[str, int] = {}
         self._probe: ProbeState | None = None
         self._record = LearnerRecord()
@@ -714,10 +715,7 @@ class TurnLoop:
             self._go()
             return
         self._publish()
-        if self._dispatched == 0 and not self._hearing:
-            logger.info("lead.hold")
-            self._hold_called = asyncio.Event()
-            self._dispatch(GO_ON_TEXT)
+        self._go()
         self._keep(self._write_map(), "lead-map")
 
     def _landed(self, core: MapCore) -> None:
@@ -726,6 +724,7 @@ class TurnLoop:
         self._protagonist = protagonist(core.example)
         self._probe = ProbeState(core)
         self._source.set_keyterms(list(core.terms))
+        self._mapped.set()
 
     def _map_limits(self) -> dict[str, Any]:
         return {
@@ -736,9 +735,9 @@ class TurnLoop:
         }
 
     async def _write_map(self) -> None:
-        # the hold's call goes out first, so its audio is not queued behind the core's
-        if self._hold_called is not None:
-            await self._hold_called.wait()
+        # the greeting's call goes out first, so its audio is not queued behind the core's
+        if self._greeting_called is not None:
+            await self._greeting_called.wait()
         start = self._clock()
         subject, folder = self._cfg.subject, self._cfg.root is not None
         event = "map.attempt_failed call=core"
@@ -752,7 +751,6 @@ class TurnLoop:
             self._attempts[event],
         )
         self._publish()
-        self._go()
         start = self._clock()
         event = "map.attempt_failed call=rest"
         joined = await self._until_valid(
@@ -871,9 +869,10 @@ class TurnLoop:
     def _go(self) -> None:
         if self._turns or self._hearing or self._closing:
             return
-        if self._phase == "mapping" and self._core is not None:
+        if self._phase == "mapping" and self._leads:
             self._enter("opening")
             logger.info("lead.greeting")
+            self._greeting_called = asyncio.Event()
             self._dispatch(GREETING_TEXT)
         elif self._phase == "settling" and (self._start is not None or self._ready() is not None):
             self._dispatch(GO_ON_TEXT)
@@ -887,6 +886,11 @@ class TurnLoop:
         if scene is None:
             return False
         return scene.id in self._lesson.scripts
+
+    @property
+    def _example(self) -> str:
+        # the greeting's follow-ups and judge run before the map lands; a seeded lesson has none
+        return "" if self._core is None else self._core.example
 
     def _first(self) -> Ask:
         return self._probe.first(None if self._reading is None else self._reading.reaches)
@@ -1385,8 +1389,8 @@ class TurnLoop:
         drain = self._drains.pop(turn.get_name(), None)
         if drain is not None:
             self._discard(drain)
-        if self._hold_called is not None:
-            self._hold_called.set()
+        if self._greeting_called is not None:
+            self._greeting_called.set()
         self._go()
         if turn.cancelled():
             return
@@ -2028,7 +2032,7 @@ class TurnLoop:
             and not self._closing
             and waiting is not None
         ):
-            if waiting.key not in self._hinted and self._core is not None:
+            if waiting.key not in self._hinted and self._leads:
                 self._pump_timer = asyncio.create_task(
                     self._silence_pump(waiting), name="silence-pump"
                 )
@@ -2113,7 +2117,7 @@ class TurnLoop:
             history = self._transcript.history(before=call_id)
             text = ask_text(
                 self._cfg.subject,
-                self._core.example,
+                self._example,
                 kind,
                 question,
                 history,
@@ -3020,11 +3024,6 @@ class TurnLoop:
         try:
             if user_text == GREETING_TEXT:
                 await self._greet(turn_id, queue)
-            elif user_text == GO_ON_TEXT and self._phase == "mapping":
-                prompt = TurnPrompt(system=HOLD_PROMPT, user_text=hold_text(self._cfg.subject))
-                if self._hold_called is not None:
-                    self._hold_called.set()
-                await self._voice(turn_id, prompt, queue)
             elif user_text == GO_ON_TEXT and self._phase == "waiting":
                 await self._wait_line(turn_id, queue, again=True)
             elif user_text == GO_ON_TEXT and self._start is not None:
@@ -3065,19 +3064,27 @@ class TurnLoop:
         await queue.put(None)
 
     async def _greet(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
-        text = greeting_text(self._cfg.subject, self._core.example)
+        text = greeting_text(self._cfg.subject, self._cfg.starting_from)
+        self._greeting_called.set()
         said = await self._voice(turn_id, TurnPrompt(system=GREETING_PROMPT, user_text=text), queue)
         await self._end_on_question(turn_id, queue, said, "greeting", None, None, "greeting_again")
 
     async def _introduce(
         self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
     ) -> None:
+        first = not self._background_answer
+        self._background_answer = user_text if first else f"{self._background_answer} {user_text}"
+        if self._core is None:
+            if first:
+                logger.info("lead.hold")
+                prompt = TurnPrompt(system=HOLD_PROMPT, user_text=hold_text(self._cfg.subject))
+                await self._voice(turn_id, prompt, queue)
+            logger.info("lead.map_wait turn_id=%s", turn_id)
+            await self._mapped.wait()
         if self._reader is None:
-            self._background_answer = user_text
             history = self._transcript.history(before=turn_id)
-            self._reader = self._keep(self._read(user_text, history), "lead-background")
-        else:
-            self._background_answer = f"{self._background_answer} {user_text}"
+            reading = self._read(self._background_answer, history)
+            self._reader = self._keep(reading, "lead-background")
         # a barge-in cancels this turn, never the reading the next opening turn waits on
         await asyncio.wait([self._reader])
         ask = self._first()
@@ -3379,7 +3386,7 @@ class TurnLoop:
             logger.info("reply.followed turn_id=%s n=%d", turn_id, n)
             history = self._transcript.history(before=turn_id)
             text = ask_text(
-                self._cfg.subject, self._core.example, again, question, history, told=self._told
+                self._cfg.subject, self._example, again, question, history, told=self._told
             )
             said = await self._voice(turn_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
             told = f"{told} {said}" if told else said
@@ -3413,7 +3420,7 @@ class TurnLoop:
             self._reasoning,
             question.text,
             question.expects,
-            self._core.example,
+            self._example,
             told,
             model=self._cfg.planner_model,
             effort=JUDGE_EFFORT,
@@ -3476,7 +3483,7 @@ class TurnLoop:
         try:
             history = self._transcript.history(before=call_id)
             text = ask_text(
-                self._cfg.subject, self._core.example, again, question, history, told=self._told
+                self._cfg.subject, self._example, again, question, history, told=self._told
             )
             said = await self._voice(call_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
             said = await self._end_on_question(

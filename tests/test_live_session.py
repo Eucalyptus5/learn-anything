@@ -247,15 +247,15 @@ def _log(rows: list[str]) -> list[str]:
 LEAD = _log(
     [
         "10:00:00,000 INFO tutor.app session.started name=session-1 live=1",
-        "10:00:00,010 INFO tutor.session lead.hold",
+        "10:00:00,010 INFO tutor.session lead.greeting",
         "10:00:00,020 INFO tutor.session lead.wait kind=map",
         "10:00:02,100 INFO tutor.speech tts.first_audio words=9 ms=2050",
+        "10:00:20,000 INFO tutor.session lead.hold",
         (
             "10:01:34,900 INFO tutor.reasoning strict.call name=map_core ms=94800 finish=stop"
             " prompt_tokens=900 completion_tokens=4000"
         ),
         "10:01:35,000 INFO tutor.session map.result source=fresh ms=95000 attempts=1",
-        "10:01:35,400 INFO tutor.session lead.greeting",
         "10:01:36,000 INFO tutor.speech tts.first_audio words=20 ms=600",
         "10:01:39,900 INFO tutor.session probe.chain ideas=clip,ratio,trust,bias built=none",
         "10:01:40,000 INFO tutor.session probe.asked idea=clip kind=recall n=1",
@@ -316,7 +316,7 @@ def test_the_timeline_of_a_lead_session() -> None:
         first_sound_s=2.1,
         cue_one_acked="fired",
         scene_one_s=351.0,
-        greeting_s=95.4,
+        greeting_s=0.0,
         map_s=95.0,
         map_source="fresh",
         probe_questions=5,
@@ -342,7 +342,6 @@ def test_probe_check_faults() -> None:
         "10:00:01,000 INFO tutor.reasoning tool.call name=probe ms=900 finish=stop"
         " prompt_tokens=1 completion_tokens=1"
     )
-    greeting = "10:01:35,400 INFO tutor.session lead.greeting"
     cached = "10:00:00,040 INFO tutor.session map.result source=cache ms=40"
     early_strict = (
         "10:00:01,000 INFO tutor.reasoning strict.call name=map_core ms=900 finish=stop"
@@ -354,10 +353,7 @@ def test_probe_check_faults() -> None:
         f"10:05:00,000 INFO tutor.session probe.stopped reason=cap questions={over} s=200"
     )
     edits = {
-        "the hold's first audio came after the map core": _without(LEAD, "words=9"),
-        "the greeting came before the map": _before(
-            _without(LEAD, "lead.greeting"), "map.result", greeting
-        ),
+        "the greeting's first audio came after the map core": _without(LEAD, "words=9"),
         "the hold line played on a cached map": _swap(LEAD, "map.result", cached),
         past_cap: _swap(LEAD, "probe.stopped", stopped_over),
         "the probe never stopped": _without(LEAD, "probe.stopped"),
@@ -383,7 +379,7 @@ def test_probe_check_faults() -> None:
     )
     assert "a wait went uncovered" in live_session.probe_check(late_wait)
     assert live_session.probe_check(LEAD[:1]) == [
-        "the hold's first audio came after the map core",
+        "the greeting's first audio came after the map core",
         "the probe never stopped",
         "scene one never played",
     ]
@@ -400,7 +396,7 @@ def test_probe_check_refuses_a_session_that_never_started() -> None:
     assert live_session.probe_check(idle) == ["the session never started"]
     started = "10:00:20,000 INFO tutor.app session.started name=session-1 live=1"
     assert live_session.probe_check([*idle, *_log([started])]) == [
-        "the hold's first audio came after the map core",
+        "the greeting's first audio came after the map core",
         "the probe never stopped",
         "scene one never played",
     ]
@@ -460,8 +456,10 @@ def test_the_typed_learner_reads_the_log(tmp_path: Path) -> None:
     assert live_session.server_lines(tmp_path) == asked
     assert "caption" not in inspect.signature(line).parameters
     late = _without(LEAD, "words=9")
-    assert "the hold's first audio came after the map core" in live_session.probe_check(late)
-    assert "the hold's first audio came after the map core" not in live_session.probe_check(LEAD)
+    assert "the greeting's first audio came after the map core" in live_session.probe_check(late)
+    assert "the greeting's first audio came after the map core" not in live_session.probe_check(
+        LEAD
+    )
 
 
 def test_the_snapshot_reads_the_chip_without_the_bar() -> None:

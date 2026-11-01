@@ -23,10 +23,11 @@ from tutor.cost import TurnUsage, UsageLedger
 from tutor.input_path import EndOfTurn, SpeechStarted
 from tutor.lesson import OPENING_TEXT, Cursor, LessonState, ScriptChunk, Step
 from tutor.motion.builder import BUILDER_TOOLS, build_scene, builder_settings
-from tutor.opening import HOLD_PROMPT
+from tutor.opening import GREETING_PROMPT
 from tutor.prompt import Message, TurnPrompt
 from tutor.reasoning import TurnChunk
 from tutor.reply import LIVE_PROMPT
+from tutor.scorer import JUDGE_TOOL
 from tutor.script import SCRIPT_PROMPT, SCRIPT_TOOL
 from tutor.signaling import SessionRequest
 from tutor.subject_map import MAP_CORE_TOOL, MAP_CORE_TOOLS, MAP_REST_FORMAT
@@ -1336,7 +1337,7 @@ class HeardSynth(bench_turn.SilentSynth):
         yield from super().stream(text, stop)
 
 
-async def test_connect_times_the_hold_line_and_the_map(
+async def test_connect_times_the_greeting_and_the_map(
     capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
 ) -> None:
     landed = TurnChunk(
@@ -1345,14 +1346,13 @@ async def test_connect_times_the_hold_line_and_the_map(
         tool_call_id="call-core",
         tool_name=MAP_CORE_TOOL,
     )
-    held = "The lesson will be ready shortly."
     greeted = "Hi. What brings you to PPO?"
     inner = ScriptedReasoning(
         [
-            ScriptedStream(_spoken(held)),
+            ScriptedStream(_spoken(greeted)),
+            ScriptedStream(_spoken("")),
             ScriptedStream([landed]),
             ScriptedStream(_spoken(strict(rest())), finish_reason="stop"),
-            ScriptedStream(_spoken(greeted)),
         ]
     )
     heard = HeardSynth()
@@ -1361,20 +1361,22 @@ async def test_connect_times_the_hold_line_and_the_map(
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         sample, _ = await bench_turn.connect_sample(CFG, models, inner, REQUEST, HANG_GUARD_S)
 
-    assert inner.tools[:2] == [None, MAP_CORE_TOOL]
-    assert inner.prompts[0].system == HOLD_PROMPT
+    assert inner.tools[:3] == [None, JUDGE_TOOL, MAP_CORE_TOOL]
+    assert inner.prompts[0].system == GREETING_PROMPT
     assert sample.first_audio_frame_ms is not None and sample.map_ms is not None
     assert sample.map_source == "fresh"
-    assert heard.texts[0] == held
+    assert " ".join(heard.texts[:2]) == greeted
     missing = bench_turn.ConnectSample(first_audio_frame_ms=None, map_ms=None, map_source=None)
 
     bench_turn.report_connect(CFG, [sample, missing], 420.0)
 
     lines = capsys.readouterr().out.splitlines()
     assert any("empty map store" in line and "simulated page" in line for line in lines)
-    hold = "connect to first outbound synthesized audio frame (the hold line on a fresh map): "
-    (held,) = [line for line in lines if line.startswith(hold)]
-    assert held.startswith(f"{hold}observed 1 missing 1 median={sample.first_audio_frame_ms}ms")
+    greeting = "connect to first outbound synthesized audio frame (the greeting on a fresh map): "
+    (greeted_line,) = [line for line in lines if line.startswith(greeting)]
+    assert greeted_line.startswith(
+        f"{greeting}observed 1 missing 1 median={sample.first_audio_frame_ms}ms"
+    )
     (mapped,) = [line for line in lines if line.startswith("connect to map.result: ")]
     assert mapped.startswith(
         f"connect to map.result: observed 1 missing 1 median={sample.map_ms}ms"

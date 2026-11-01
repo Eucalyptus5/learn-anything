@@ -264,8 +264,11 @@ def _recent(history: list[Message]) -> list[str]:
     ]
 
 
-def greeting_text(subject: str, example: str) -> str:
-    return "\n".join([f"Subject: {subject}", _example(example)])
+def greeting_text(subject: str, starting_from: str) -> str:
+    lines = [f"Subject: {subject}"]
+    if starting_from:
+        lines.append(f"Starting from: {starting_from}")
+    return "\n".join(lines)
 
 
 def hold_text(subject: str) -> str:

@@ -222,7 +222,6 @@ def test_every_view_built_input_holds_the_example() -> None:
     kinds: tuple[AskKind, ...] = get_args(AskKind)
     nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
     built = [
-        greeting_text("PPO", VIEW.example),
         *(
             wait_text("PPO", awaited, VIEW.example, history, told=[])
             for awaited in ("start", "picture")
@@ -255,6 +254,11 @@ def test_every_view_built_input_holds_the_example() -> None:
         assert "The running example" not in again and VIEW.example not in again
         assert "PPO" in again and all(text.isascii() for text in [*built, again])
     assert "The running example" not in hold_text("PPO") and "PPO" in hold_text("PPO")
+    assert greeting_text("PPO", "") == "Subject: PPO"
+    assert greeting_text("PPO", "I know bandits").splitlines() == [
+        "Subject: PPO",
+        "Starting from: I know bandits",
+    ]
 
 
 def test_the_greeting_follow_up_says_the_greeting_never_asked() -> None:

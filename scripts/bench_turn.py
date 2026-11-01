@@ -8,7 +8,7 @@ process RSS and swap. ``--plan`` hands the loop a fixed lesson and ``--stub-scen
 every scene build with a stub; ``--scenarios`` writes every scene's script once, seeds each case
 at its target, runs it through the split reply and reads the tags of the reply rebuilt from the
 captions and cues on the wire, writing it and the scripts to ``--out``; ``--connect`` times
-connect to the first audio frame, the hold line on a fresh map, and to the map core landing, on
+connect to the first audio frame, the greeting on a fresh map, and to the map core landing, on
 the real map call and voice. The page is simulated.
 """
 
@@ -1508,7 +1508,7 @@ def report_connect(cfg: Settings, samples: list[ConnectSample], bound_s: float) 
     print(
         "connect: each sample is a fresh loop on an empty map store, the real map call, the voice "
         "and Pocket TTS, with t0 taken immediately before the loop's task is created. First audio "
-        "is the first non-silent frame leaving the outbound track, the hold line on a fresh map; "
+        "is the first non-silent frame leaving the outbound track, the greeting on a fresh map; "
         "map is the map.result line, the map core landing. Excluded: model loading before t0, "
         "browser output and the rest of the map, the probe and the lesson after it; a simulated "
         "page answers the lesson messages. A sample that reaches the bound is kept with its nulls."
@@ -1521,7 +1521,7 @@ def report_connect(cfg: Settings, samples: list[ConnectSample], bound_s: float) 
     )
     print(
         connect_series(
-            "connect to first outbound synthesized audio frame (the hold line on a fresh map)",
+            "connect to first outbound synthesized audio frame (the greeting on a fresh map)",
             [s.first_audio_frame_ms for s in samples],
         )
     )

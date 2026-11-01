@@ -229,10 +229,7 @@ def probe_check(lines: Iterable[str]) -> list[str]:
     cached = _find(events, "map.result", source="cache") is not None
     sound = first("tts.first_audio")
     if not cached and (sound is None or (mapped is not None and mapped < sound)):
-        faults.append("the hold's first audio came after the map core")
-    greeting = first("lead.greeting")
-    if greeting is not None and (mapped is None or mapped > greeting):
-        faults.append("the greeting came before the map")
+        faults.append("the greeting's first audio came after the map core")
     if cached and "lead.hold" in names:
         faults.append("the hold line played on a cached map")
     asked = [
