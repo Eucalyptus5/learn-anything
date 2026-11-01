@@ -96,10 +96,11 @@ from tutor.reply import (
     SURE_PENDING_LINE,
 )
 from tutor.retrieval import CATCH_UP_PROMPT, Aside, return_aside
-from tutor.scorer import BACKGROUND_TOOL, HINT_GIVEN, SCORE_TOOL, Background
+from tutor.scorer import BACKGROUND_TOOL, HINT_GIVEN, JUDGE_TOOL, SCORE_TOOL, Background, Verdict
 from tutor.script import SCRIPT_TOOL
 from tutor.session import (
     BAD_ARGUMENTS,
+    GREETING_QUESTION,
     HINT_AFTER_S,
     LESSON_SYNC_TIMEOUT_S,
     LONG_WAIT_S,
@@ -162,6 +163,7 @@ SIDE_CALLS = (
     SCORE_TOOL,
     ROUTE_TOOL,
     SCENE_TOOL,
+    JUDGE_TOOL,
 )
 TICK_S = 0.25
 SYSTEM = "you tutor an engineer through a codebase"
@@ -727,8 +729,12 @@ class FakeReasoning:
         voice_holds: dict[int, asyncio.Event] | None = None,
         voiced: dict[str, Sequence[list[TurnChunk]]] | None = None,
         voiced_gates: dict[str, Sequence[asyncio.Event | None]] | None = None,
+        verdicts: dict[str, Sequence[list[TurnChunk]]] | None = None,
+        verdict_gates: dict[str, Sequence[asyncio.Event | None]] | None = None,
     ) -> None:
         self._log = log
+        self._verdicts = {planned: deque(queued) for planned, queued in (verdicts or {}).items()}
+        self._verdict_gates = {planned: deque(g) for planned, g in (verdict_gates or {}).items()}
         self._voiced = {system: deque(queued) for system, queued in (voiced or {}).items()}
         self._voiced_gates = {system: deque(g) for system, g in (voiced_gates or {}).items()}
         self.voiced: list[TurnPrompt] = []
@@ -886,8 +892,15 @@ class FakeReasoning:
         )
         self._log.append(("side", name))
         queued = self._side.get(name)
-        reply = queued.popleft() if queued else None
         gates = self._side_gates.get(name)
+        if name == JUDGE_TOOL:
+            (planned,) = [
+                line.removeprefix("Planned question: ")
+                for line in prompt.user_text.splitlines()
+                if line.startswith("Planned question: ")
+            ]
+            queued, gates = self._verdicts.get(planned), self._verdict_gates.get(planned)
+        reply = queued.popleft() if queued else None
         gate = gates.popleft() if gates else None
         raises = reply if isinstance(reply, BaseException) else None
         if reply is None and name == BACKGROUND_TOOL:
@@ -9942,6 +9955,8 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
         voice_holds: dict[int, asyncio.Event] | None = None,
         voiced: dict[str, Sequence[list[TurnChunk]]] | None = None,
         voiced_gates: dict[str, Sequence[asyncio.Event | None]] | None = None,
+        verdicts: dict[str, Sequence[list[TurnChunk]]] | None = None,
+        verdict_gates: dict[str, Sequence[asyncio.Event | None]] | None = None,
         **update: object,
     ) -> Lead:
         log: list[tuple[str, object]] = []
@@ -9965,6 +9980,8 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
             voice_holds=voice_holds,
             voiced=voiced,
             voiced_gates=voiced_gates,
+            verdicts=verdicts,
+            verdict_gates=verdict_gates,
         )
         made.append(reasoning)
         lines = Lines()
@@ -13516,6 +13533,206 @@ async def test_a_commit_prediction_whose_reaction_skips_the_sure_question_is_fol
     assert s.loop._phase == "predicting"
     assert s.loop._asks[("clip", 1)].kind == "sure"
     followed_up_sure(s, "turn-8", "clip:1")
+
+
+def verdict_call(same: bool, in_example: bool) -> list[TurnChunk]:
+    text = Verdict(same=same, in_example=in_example).model_dump_json()
+    return [TurnChunk(kind="tool_call", text=text, tool_call_id="call-judge", tool_name=JUDGE_TOOL)]
+
+
+def judged_line(s: Lead, key: str) -> str:
+    (line,) = s.lines.starting(f"question.judged key={key} ")
+    return line
+
+
+async def test_a_drifted_probe_question_is_asked_again(lead: MakeLead, tmp_path: Path) -> None:
+    policy = asked_text("policy")
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        replies=[LEAD_DELTAS, probe_reply("answered_right")],
+        verdicts={policy: [verdict_call(False, True)]},
+    )
+    await p.turn(0)
+    s = p.s
+    await s.lines.until("question.drifted")
+    await p.turn(1)
+    await s.lines.until("probe.asked idea=policy", 2)
+    await s.lines.until("turn.spoken turn_id=turn-4")
+    await p.close()
+
+    assert re.fullmatch(
+        r"question\.judged key=policy:explain same=false example=true ms=\d+ late=false",
+        judged_line(s, "policy:explain"),
+    )
+    assert s.lines.starting("question.drifted") == [
+        "question.drifted key=policy:explain idea=policy"
+    ]
+    spoken = s.reasoning.side_prompts[JUDGE_TOOL][1].user_text.partition("Spoken question: ")[2]
+    assert "The lesson will get there." in spoken and spoken.endswith(policy)
+    assert s.speaker.utterances[2] == REACTION_CLAUSES
+    (replied,) = [prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT]
+    for labels in ("answered_right", "answered_partly", "answered_wrong", "not_yet, tell_me"):
+        assert f"- {labels}: ask nothing" in replied.user_text.splitlines()
+    assert "answer.voided key=policy:explain" in s.lines.lines
+    assert s.reasoning.side_prompts[SCORE_TOOL] == []
+    asked = [prompt for prompt in s.reasoning.voiced if prompt.system == ASK_PROMPT][-1]
+    assert ASK_KINDS["probe"] in asked.user_text.splitlines()
+    assert f"Pending question: {policy}" in asked.user_text.splitlines()
+    assert "question.asked turn_id=turn-4 kind=probe key=policy:explain" in s.lines.lines
+    assert s.speaker.utterances[3] == clauses(policy)
+    assert s.lines.starting("probe.asked") == ["probe.asked idea=policy kind=explain n=1"] * 2
+    assert s.loop._probe.questions == 1
+    assert s.loop._pending is not None and s.loop._pending.ask == Ask("policy", "explain")
+
+
+async def late_verdict(lead: MakeLead, state_dir: Path, same: bool) -> Lead:
+    advantage = asked_text("advantage")
+    judged, scored = asyncio.Event(), asyncio.Event()
+    p = await probing(
+        lead,
+        state_dir,
+        told(FIRST_ANSWER),
+        side={SCORE_TOOL: [score_call("covered")] * 3},
+        gates={SCORE_TOOL: [scored] * 3},
+        replies=[LEAD_DELTAS, probe_reply("answered_right")],
+        verdicts={advantage: [verdict_call(same, True)]},
+        verdict_gates={advantage: [judged]},
+        built=True,
+    )
+    await p.turn(0)
+    await p.turn(1)
+    s = p.s
+    await asyncio.wait_for(s.reasoning.sided(SCORE_TOOL, 3), HANG_GUARD_S)
+    assert "probe.label idea=advantage label=answered_right fast=False" in s.lines.lines
+    judged.set()
+    await s.lines.until("question.judged key=advantage:explain")
+    scored.set()
+    await s.lines.until("probe.scored" if same else "answer.voided")
+    await p.close()
+    return s
+
+
+async def test_a_late_verdict_voids_the_score(lead: MakeLead, tmp_path: Path) -> None:
+    s = await late_verdict(lead, tmp_path, False)
+
+    assert re.fullmatch(
+        r"question\.judged key=advantage:explain same=false example=true ms=\d+ late=true",
+        judged_line(s, "advantage:explain"),
+    )
+    assert "question.drifted key=advantage:explain idea=advantage" in s.lines.lines
+    assert s.lines.starting("answer.voided") == ["answer.voided key=advantage:explain"]
+    assert s.lines.starting("probe.scored") == []
+    assert "advantage" not in s.loop._record.ideas
+    assert s.loop._probe.report().results == []
+
+    s = await late_verdict(lead, tmp_path / "pass", True)
+
+    assert re.fullmatch(
+        r"question\.judged key=advantage:explain same=true example=true ms=\d+ late=true",
+        judged_line(s, "advantage:explain"),
+    )
+    assert s.lines.starting("question.drifted") == []
+    assert s.lines.starting("answer.voided") == []
+    assert s.loop._record.ideas["advantage"].status == "solid"
+    assert [r.idea for r in s.loop._probe.report().results] == ["advantage"]
+
+
+async def test_the_judge_runs_off_the_audio_path(lead: MakeLead, tmp_path: Path) -> None:
+    policy = asked_text("policy")
+    judged = asyncio.Event()
+    p = await probing(
+        lead,
+        tmp_path,
+        quick(FIRST_ANSWER),
+        speaker_for=lambda log: HeldOnSpeaker(log, clauses(policy)[-1]),
+        verdicts={
+            GREETING_QUESTION.text: [verdict_call(True, False)],
+            policy: [verdict_call(True, True)],
+        },
+        verdict_gates={policy: [judged]},
+    )
+    s = p.s
+    await pull_past(s.source, p.gates[0])
+    speaker = typing.cast(HeldOnSpeaker, s.speaker)
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(s.reasoning.sided(JUDGE_TOOL, 2), HANG_GUARD_S)
+    (judging,) = [
+        task for task in s.loop._background if task.get_name() == "judge" and not task.done()
+    ]
+    assert s.speaker.utterances[1][-1] == clauses(policy)[-1]
+    assert s.lines.starting("question.judged key=policy:explain") == []
+    await turn_after(s.source, p.gates[1], "turn-3")
+    assert s.speaker.utterances[2]
+    assert judging in s.loop._background and not judging.done()
+    judged.set()
+    await asyncio.wait_for(asyncio.wait([judging]), HANG_GUARD_S)
+    await p.close()
+
+    assert not judging.cancelled() and judging.exception() is None
+    assert re.fullmatch(
+        r"question\.judged key=policy:explain same=true example=true ms=\d+ late=false",
+        judged_line(s, "policy:explain"),
+    )
+
+
+async def test_a_missed_confidence_ask_is_followed_up(lead: MakeLead, tmp_path: Path) -> None:
+    p = await committing(
+        lead,
+        tmp_path,
+        told(SECOND_ANSWER),
+        routes=[check_route()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scripts=[scene_script(CHECK_SCENE)],
+        replies=[WRONG_PREDICTION],
+        verdicts={SURE_QUESTION.text: [verdict_call(False, False)]},
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    with line_seen("script.written scene_id=clip", "tutor.script") as written:
+        await trust_turn(p)
+        await asyncio.wait_for(written.wait(), HANG_GUARD_S)
+    await p.turn(6)
+    await s.lines.until("turn.spoken turn_id=turn-9")
+    await p.close()
+
+    assert "question.asked turn_id=turn-8 kind=sure key=clip:1" in s.lines.lines
+    assert re.fullmatch(
+        r"question\.judged key=clip:1 same=false example=false ms=\d+ late=false",
+        judged_line(s, "clip:1"),
+    )
+    (asked,) = sure_follow_ups(s)
+    assert ASK_KINDS["again"] in asked.user_text.splitlines()
+    assert "turn.pump key=clip:1" in s.lines.lines
+    assert s.speaker.utterances[-1] == [SURE_QUESTION.text]
+    sure = [
+        prompt
+        for prompt in s.reasoning.side_prompts[JUDGE_TOOL]
+        if f"Planned question: {SURE_QUESTION.text}" in prompt.user_text.splitlines()
+    ]
+    assert len(sure) == 1
+
+    await keep_small(tmp_path / "greeting")
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        state_dir=tmp_path / "greeting",
+        verdicts={GREETING_QUESTION.text: [verdict_call(False, False)]},
+    )
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(stop, running)
+
+    (greeted,) = s.reasoning.side_prompts[JUDGE_TOOL]
+    assert f"Spoken question: {' '.join(s.speaker.utterances[0])}" in greeted.user_text
+    assert re.fullmatch(
+        r"question\.judged key=none same=false example=false ms=\d+ late=false",
+        judged_line(s, "none"),
+    )
+    (again,) = [prompt for prompt in s.reasoning.voiced if prompt.system == ASK_PROMPT]
+    assert ASK_KINDS["greeting_again"] in again.user_text.splitlines()
+    assert s.lines.starting("turn.pump") == ["turn.pump key=none"]
 
 
 async def test_lesson_answers_are_scored_three_times(lead: MakeLead, tmp_path: Path) -> None:

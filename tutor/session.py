@@ -117,7 +117,7 @@ from tutor.reply import (
 from tutor.reply import Pending as VoicePending
 from tutor.retrieval import CATCH_UP_PROMPT, Aside, Retrieval, catch_up_text, return_aside
 from tutor.said import QUOTES, asks, first_question_end
-from tutor.scorer import Background, Scored, read_background, score, score_input
+from tutor.scorer import Background, Scored, judge, read_background, score, score_input
 from tutor.script import write_script
 from tutor.speech import Chunk, OnPlay, OnSpoken, Speaker
 from tutor.subject_map import (
@@ -189,6 +189,13 @@ class Pending(NamedTuple):
     go_ons: int = 0
 
 
+class Judging:
+    def __init__(self) -> None:
+        self.drifted = False
+        self.taken = False
+        self.record: int | None = None
+
+
 class Waiting(NamedTuple):
     key: str
     long: bool
@@ -246,6 +253,8 @@ SINGLE_RUN_KINDS = ("predict", "sure", "after_reveal")
 OPEN_KINDS = ("explain_back", "after_reveal", "recall", "pair", "return")
 HINT_AFTER_S = 20.0
 LONG_WAIT_S = 90.0
+JUDGE_EFFORT = "minimal"
+ASKED_AGAIN = ("greeting", "sure")
 DRAFT_POSITION = "write no file path, symbol or line number; the scene is concept content only"
 
 
@@ -260,6 +269,13 @@ def _scene_reason(result: str) -> str:
 SURE_QUESTION = MapQuestion(
     text="Are you sure of that prediction, or is it a guess?",
     expects=["asks whether they are sure or guessing"],
+)
+GREETING_QUESTION = MapQuestion(
+    text="What brings you to the subject, and have you built or used anything like it?",
+    expects=[
+        "asks what brings them to the subject",
+        "asks whether they have built or used anything like it",
+    ],
 )
 SENTENCE_END = re.compile(rf"[.!?][{QUOTES}]*\s+")
 CARD_CHARS = 300
@@ -498,6 +514,7 @@ class TurnLoop:
         self._wait_said: float | None = None
         self._stopped: str | None = None
         self._questions_said: dict[str, str] = {}
+        self._judged: dict[str, Judging] = {}
         self._start: str | None = None
         self._bracket: list[tuple[str, str]] | None = None
         self._launched = False
@@ -1110,7 +1127,13 @@ class TurnLoop:
 
         self._keep(scoring(), "score")
 
-    def _confirmed(self, asked: Pending, start: float, scored: Scored) -> None:
+    def _confirmed(
+        self, asked: Pending, start: float, judging: Judging | None, scored: Scored
+    ) -> None:
+        if judging is not None and judging.drifted:
+            logger.info("answer.voided key=%s:%s", asked.ask.idea, asked.ask.kind)
+            self._go()
+            return
         logger.info(
             "probe.scored idea=%s status=%s agreed=%s ms=%d",
             asked.ask.idea,
@@ -1633,8 +1656,11 @@ class TurnLoop:
         if label == "unclear" and state.held is None:
             state.held = text
         entry = None
+        judging = self._judged.get(key)
         if label in ANSWER_LABELS:
             state.reasks = 0
+            if judging is not None:
+                judging.taken = True
             if kind != "sure":
                 held = state.held
                 state.attempts.append(text if held is None else f"{held}\nConfirmation: {text}")
@@ -1655,7 +1681,8 @@ class TurnLoop:
         if turn.kind is not None:
             state.kind = turn.kind
         if turn.scored and self._core is not None:
-            self._score_answer(key, state, kind, entry, text if kind == "sure" else None)
+            confidence = text if kind == "sure" else None
+            self._score_answer(key, state, kind, entry, confidence, judging)
         return turn
 
     def _set_mode(self, mode: Mode | None) -> None:
@@ -1710,12 +1737,19 @@ class TurnLoop:
         kind: PendingKind,
         entry: Answered | None,
         confidence: str | None,
+        judging: Judging | None,
     ) -> None:
+        if judging is not None and judging.drifted:
+            logger.info("answer.voided key=%s", key)
+            return
         at, index, scene = self._clock(), len(state.attempts) - 1, self._ended
         stepped = self._stepped
         runs = 1 if kind in SINGLE_RUN_KINDS else ANSWER_RUNS
 
         def landed(scored: Scored) -> None:
+            if judging is not None and judging.drifted:
+                logger.info("answer.voided key=%s", key)
+                return
             state.scores[index] = scored
             for idea in state.ideas:
                 self._record.apply(
@@ -2009,6 +2043,8 @@ class TurnLoop:
             )
             turn_id = await released
             logger.info("question.asked turn_id=%s kind=hint key=%s", turn_id, waiting.key)
+            if question is not None:
+                self._judge(turn_id, "hint", waiting.key, question, said)
         except BaseException:
             if queue.full():
                 queue.get_nowait()
@@ -2442,6 +2478,7 @@ class TurnLoop:
                     if piece.question is not None:
                         await queue.put(piece.question)
                         asked = piece.question
+                        self._judged.pop(f"{asked.scene_id}:{asked.n}", None)
                         logger.info(
                             "question.asked turn_id=%s kind=%s key=%s:%d",
                             turn_id,
@@ -2986,12 +3023,16 @@ class TurnLoop:
         fast = self._lag is not None and self._lag <= FAST_S
         self._lag = None
         question = self._probe.question(ask)
+        key = f"{ask.idea}:{ask.kind}"
+        judging = self._judged.get(key)
+        drifted = judging is not None and judging.drifted
         moves = self._probe.moves(asked.index, self._clock())
         partly = moves["partial"]
-        follow_up = partly is not None and partly.kind == "follow_up"
+        follow_up = not drifted and partly is not None and partly.kind == "follow_up"
         history = self._transcript.history(before=turn_id)
+        # a drifted ask is asked again on its own turn, so this reply asks nothing
         due = {
-            result: None if move is None else self._probe.question(move)
+            result: None if move is None or drifted else self._probe.question(move)
             for result, move in moves.items()
         }
         text = probe_text(
@@ -3007,15 +3048,14 @@ class TurnLoop:
             user_text,
         )
         prompt = TurnPrompt(system=PROBE_PROMPT, user_text=text)
-        on_label = partial(self._probe_label, asked, question, user_text, fast)
+        on_label = partial(self._probe_label, asked, question, user_text, fast, judging, drifted)
         label, said = await self._reply(turn_id, prompt, queue, on_label)
         if label in (*REASKED, "lost") and self._pending is not None:
-            key = f"{ask.idea}:{ask.kind}"
             told = await self._end_on_question(turn_id, queue, said, "probe", key, question)
             await queue.put(Card(f"{QUESTION} {self._probe.questions}", _last_sentence(told), True))
         elif label == "lost":
             await self._settle(turn_id, queue, said)
-        if label not in RESULTS:
+        if label not in RESULTS or drifted:
             return
         move = moves[RESULTS[label]]
         if self._start is not None:
@@ -3026,7 +3066,14 @@ class TurnLoop:
             await self._put_ask(turn_id, queue, move, said)
 
     def _probe_label(
-        self, asked: Pending, question: MapQuestion, text: str, fast: bool, label: str
+        self,
+        asked: Pending,
+        question: MapQuestion,
+        text: str,
+        fast: bool,
+        judging: Judging | None,
+        drifted: bool,
+        label: str,
     ) -> str:
         ask = asked.ask
         logger.info("probe.label idea=%s label=%s fast=%s", ask.idea, label, fast)
@@ -3046,6 +3093,20 @@ class TurnLoop:
             self._stopping()
         if label not in RESULTS:
             return label
+        if drifted:
+            logger.info("answer.voided key=%s:%s", ask.idea, ask.kind)
+            self._probe.unasked(asked.index)
+            self._close_card()
+            self._pending, self._unclear = None, None
+            if not self._probe.questions:
+                self._first_asked = None
+            self._enter("settling")
+            return label
+        if judging is not None:
+            judging.taken, judging.record = True, asked.index
+            # a verdict landing during the reply has already run its unask, with no record yet
+            if judging.drifted:
+                self._probe.unasked(asked.index)
         answer = text if self._unclear is None else f"{self._unclear}\nConfirmation: {text}"
         scored = answer
         if ask.kind == "follow_up":
@@ -3060,7 +3121,7 @@ class TurnLoop:
         start = self._clock()
         given, self._answer_hint = self._answer_hint, None
         hint = given[1] if given is not None and given[0] == f"{ask.idea}:{ask.kind}" else None
-        then = partial(self._confirmed, asked, start)
+        then = partial(self._confirmed, asked, start, judging)
         self._score(ask.idea, question, scored, PROBE_RUNS, then, hint=hint)
         self._stopping()
         return label
@@ -3213,7 +3274,106 @@ class TurnLoop:
             told = f"{told} {said}" if told else said
         if asked:
             logger.info("question.asked turn_id=%s kind=%s key=%s", turn_id, kind, key or "none")
+            if kind != "say_back":
+                self._judge(turn_id, kind, key or "none", question, told)
         return told
+
+    def _judge(
+        self, turn_id: str, kind: str, key: str, question: MapQuestion | None, told: str
+    ) -> None:
+        judging = Judging()
+        if kind == "greeting":
+            question = GREETING_QUESTION
+        elif kind not in ASKED_AGAIN:
+            self._judged[key] = judging
+        work = self._judging(turn_id, kind, key, question, told, judging)
+        self._keep(work, "judge")
+
+    async def _judging(
+        self,
+        turn_id: str,
+        kind: str,
+        key: str,
+        question: MapQuestion,
+        told: str,
+        judging: Judging,
+    ) -> None:
+        start = self._clock()
+        verdict = await judge(
+            self._reasoning,
+            question.text,
+            question.expects,
+            self._core.example,
+            told,
+            model=self._cfg.planner_model,
+            effort=JUDGE_EFFORT,
+        )
+        again = kind in ASKED_AGAIN
+        late = turn_id != f"turn-{self._dispatched}" if again else judging.taken
+        logger.info(
+            "question.judged key=%s same=%s example=%s ms=%d late=%s",
+            key,
+            "none" if verdict is None else str(verdict.same).lower(),
+            "none" if verdict is None else str(verdict.in_example).lower(),
+            _elapsed_ms(start, self._clock()),
+            str(late).lower(),
+        )
+        # the greeting and the confidence question are never set in the example
+        if verdict is None or (verdict.same and (again or verdict.in_example)):
+            return
+        if again:
+            await self._ask_again(turn_id, kind, key)
+            return
+        judging.drifted = True
+        scene, _, n = key.partition(":")
+        state = self._asks.get((scene, int(n))) if n.isdigit() else None
+        logger.info(
+            "question.drifted key=%s idea=%s", key, scene if state is None else state.ideas[0]
+        )
+        if judging.record is not None:
+            self._probe.unasked(judging.record)
+            self._go()
+
+    async def _ask_again(self, turn_id: str, kind: str, key: str) -> None:
+        turn = next((turn for turn in self._turns if turn.get_name() == turn_id), None)
+        if turn is not None:
+            await asyncio.wait([turn])
+        if turn_id != f"turn-{self._dispatched}" or self._turns or self._hearing or self._closing:
+            return
+        call_id = f"again-{self._dispatched + 1}"
+        held: asyncio.Queue[Item | None] = asyncio.Queue(SPOKEN_DEPTH)
+        released: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        again = asyncio.create_task(self._again(call_id, kind, held, released), name=call_id)
+        self._held_hint = (key, held, again, released)
+        self._drains[f"turn-{self._dispatched + 1}"] = again
+        self._dispatch(PUMP_TEXT)
+
+    async def _again(
+        self,
+        call_id: str,
+        kind: str,
+        queue: asyncio.Queue[Item | None],
+        released: asyncio.Future[str],
+    ) -> str:
+        greeting = kind == "greeting"
+        try:
+            history = self._transcript.history(before=call_id)
+            text = ask_text(
+                self._cfg.subject,
+                self._core.example,
+                "greeting_again" if greeting else "again",
+                None if greeting else SURE_QUESTION,
+                history,
+            )
+            said = await self._voice(call_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
+            await released
+        except BaseException:
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait(None)
+            raise
+        await queue.put(None)
+        return said
 
     async def _cut(
         self, turn_id: str, stream: TurnStream, chunks: AsyncIterator[TurnChunk], dropped: int
