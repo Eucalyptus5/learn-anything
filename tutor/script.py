@@ -42,8 +42,9 @@ Teach only this step's idea and never get ahead of a later step's teach line. A 
 without a teach line is taught from the idea its drawing stands for, under the same rules. A
 step that asks gets a second chunk, its question, placed just before the step's own chunk and
 marked question true. The question chunk ends on the question, put in words close to the ask
-line. {FACTS_LINE} In a script, a fact that an earlier chunk of this scene says counts as
-already told. Every other chunk is marked question false.
+line, naming any number already told by what it is. {FACTS_LINE} In a script, a fact that an
+earlier chunk of this scene says counts as already told. Every other chunk is marked question
+false.
 
 The step that asks is the step whose teach line and drawing are the answer to its question, and
 you are told them so you can hold them back. No chunk before the question, the question itself
@@ -184,7 +185,7 @@ def script_fault(scene: Scene, chunks: list[ScriptChunk]) -> str | None:
         if found:
             return (
                 f"{name} says '{found[0]}'; name the running example's own people, things and "
-                "numbers, and never say how to shape an answer"
+                "numbers, a told number by what it is, and never say how to shape an answer"
             )
     for chunk in chunks:
         phrase = screen_phrase(chunk.text)

@@ -205,9 +205,9 @@ ASK_KINDS: dict[AskKind, str] = {
         "question as a short aside."
     ),
     "again": (
-        "Kind: again. The last turn did not end on the pending question. Put only the pending "
-        "question, with nothing before it but the running example's facts its answer needs that "
-        "the recent lines do not hold."
+        "Kind: again. The last turn did not end on the pending question. Put it now in your own "
+        "words rather than as written, with nothing before it but the running example's facts its "
+        "answer needs that the recent lines do not hold."
     ),
     "hint": (
         "Kind: hint. The learner has been quiet since the pending question. Give one new clue "

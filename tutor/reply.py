@@ -40,7 +40,8 @@ RUNG_TEXT: dict[Rung, str] = {
         "give one new clue from the running example that points toward the part that is missing, "
         "one that neither what was already told nor the recent lines hold, without stating that "
         "part and without retelling the setting; then end on one short question that follows "
-        "from that clue, and never put the pending question again."
+        "from that clue, and never put the pending question again, even after correcting a "
+        "listed misconception."
     ),
     "prompt": "give the answer with its missing part left blank, and ask them to fill it in.",
     "reveal": (
@@ -133,9 +134,11 @@ place of that direction: refer to the belief briefly in your own words, never re
 learner's words, say it is a common mistake, and give the correction with its reason. Where the
 correction states the pending question's answer, leave that part out unless a direction line tells
 you to give the answer: say why the belief cannot be right, and give no more than the direction line
-for its label allows. Then ask the pending question again in your own words, keeping its names and
-leaving out numbers already told, with the same best answer; if the learner said they were sure, add
-that you will come back to this idea. A prediction, the reply to the confidence question, and an
+for its label allows. Then, unless the direction line for its label says never to put the pending
+question again, ask the pending question again in your own words, keeping its names and naming any
+number already told by what it is, with the same best answer; where that line says so, end instead
+on the one short question it asks for. If the learner said they were sure, add that you will come
+back to this idea. A prediction, the reply to the confidence question, and an
 explain-back after the answer was given each follow their line; a prediction is never called right
 or wrong. On a side question, answer it fully, then ask one active question that returns the learner
 to the step: the pending question in other words, or with none pending a short question on the

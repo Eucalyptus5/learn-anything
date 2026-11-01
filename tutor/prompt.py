@@ -33,10 +33,18 @@ NAME_IT = (
 )
 
 
+TOLD_NUMBERS = (
+    "A number in those sentences is told: whenever you come back to it, in a question or anywhere "
+    "else, name it by what it is, such as her usual price or the share the test clears, and never "
+    "say the number again unless the learner asks for it, even where a question in this input "
+    "holds it. A question that names a told number this way is still one a newcomer could answer."
+)
+
+
 def told_lines(told: list[str]) -> list[str]:
     if not told:
         return ["Already told this lesson: nothing yet."]
-    return ["Already told this lesson:", *(f"- {sentence}" for sentence in told)]
+    return ["Already told this lesson:", *(f"- {sentence}" for sentence in told), TOLD_NUMBERS]
 
 
 def answers_lines(answers: list[str]) -> list[str]:

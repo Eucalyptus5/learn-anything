@@ -426,3 +426,20 @@ def test_the_greeting_and_probe_kind_are_unchanged() -> None:
     assert digest(ASK_KINDS["probe"]) == (
         "9caa9abf436155440a6df4091d2f79ffe85d9d9f766441bbfab0da4246e09964"
     )
+
+
+def test_again_names_told_numbers_by_what_they_are() -> None:
+    told = ["Maya sells oat milk lattes at four dollars."]
+    question = VIEW.idea("policy").explain
+    text = " ".join(ask_text("PPO", VIEW.example, "again", question, [], told=told).split())
+
+    assert "Put only the pending question" not in text
+    assert "rather than as written" in ASK_KINDS["again"]
+    assert "name it by what it is" in text and "never say the number again" in text
+
+
+def test_every_told_list_holds_back_its_numbers() -> None:
+    for text in told_inputs(["Maya orders lunch for twelve dollars."]):
+        assert "never say the number again" in text
+    for text in told_inputs([]):
+        assert "never say the number again" not in text

@@ -16,6 +16,7 @@ from tutor.prompt import (
     ToolCall,
     ToolCallFunction,
     TurnPrompt,
+    told_lines,
 )
 from tutor.reply import (
     AFTER_REVEAL_LINE,
@@ -497,3 +498,17 @@ def test_the_facts_line_reads_the_told_list() -> None:
     assert FACTS_LINE.isascii() and "\n\n" not in FACTS_LINE
     assert "Already told" in FACTS_LINE and "numbers" in FACTS_LINE
     assert "the lines you are shown" not in FACTS_LINE
+
+
+def test_told_numbers_are_named_not_said_again() -> None:
+    lines = told_lines(["Maya sells oat milk lattes at four dollars."])
+    rule = " ".join(lines[-1].split())
+
+    assert lines[:2] == [
+        "Already told this lesson:",
+        "- Maya sells oat milk lattes at four dollars.",
+    ]
+    assert "name it by what it is" in rule and "never say the number again" in rule
+    assert "even where a question in this input holds it" in rule
+    assert "newcomer could answer" in rule and rule.isascii()
+    assert told_lines([]) == ["Already told this lesson: nothing yet."]

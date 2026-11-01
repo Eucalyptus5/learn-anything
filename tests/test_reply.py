@@ -146,7 +146,7 @@ def test_a_refuted_misconception_is_not_a_verdict() -> None:
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "0e399b89e55a5fe746f29508439ba5e95cf010ce288a1471f368445ac9e61561"
+    assert digest == "5496291dff61f41aa1b0b9cb31655e9b3f986f456c9f4036f365ed9f0b5d9ee0"
 
 
 DIRECTIONS = (
@@ -174,7 +174,8 @@ def test_live_text_for_a_check() -> None:
         "give one new clue from the running example that points toward the part that is missing, "
         "one that neither what was already told nor the recent lines hold, without stating that "
         "part and without retelling the setting; then end on one short question that follows "
-        "from that clue, and never put the pending question again."
+        "from that clue, and never put the pending question again, even after correcting a "
+        "listed misconception."
     )
     assert text == "\n".join(
         [
@@ -220,6 +221,33 @@ def test_the_hint_rung_gives_a_new_clue() -> None:
     assert "new clue" in hint and "never put the pending question again" in hint
     assert "again whole" not in hint
     assert hint.isascii()
+
+
+def test_a_hint_rung_never_asks_for_the_pending_question() -> None:
+    pending = Pending(
+        "check",
+        "Why clip?",
+        ["a"],
+        [Misconception(belief="x", correction="y")],
+        None,
+        dict.fromkeys(WEAK_RUNGS, "hint"),
+    )
+
+    text = live_text(SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "x", told=[])
+    whole = " ".join(f"{LIVE_PROMPT}\n{text}".split())
+    parts = re.split(r"(?<=[.;?])\s+", whole)
+    puts = [p for p in parts if re.search(r"\b(ask|put|end on) the pending question\b", p)]
+
+    assert puts and [p for p in puts if not re.search(r"\b(never|unless)\b", p)] == []
+    assert "end on one short question that follows from that clue" in RUNG_TEXT["hint"]
+    assert "misconception" in RUNG_TEXT["hint"]
+
+
+def test_a_misconception_reask_names_told_numbers_by_what_they_are() -> None:
+    flat = " ".join(LIVE_PROMPT.split())
+
+    assert "naming any number already told by what it is" in flat
+    assert "leaving out numbers already told" not in flat
 
 
 def test_the_misconception_path_never_repeats_the_learner() -> None:
@@ -435,8 +463,8 @@ def test_the_live_prompt_holds_the_policy() -> None:
     held = [
         "the reply to the confidence question",
         (
-            "ask the pending question again in your own words, keeping its names and leaving out "
-            "numbers already told, with the same best answer"
+            "ask the pending question again in your own words, keeping its names and naming any "
+            "number already told by what it is, with the same best answer"
         ),
         "Where the correction states the pending question's answer, leave that part out",
         "come back to this idea",
@@ -765,7 +793,9 @@ def test_the_live_input_and_re_ask_read_the_told_list() -> None:
     told = live_text(SUBJECT, EXAMPLE, "The ratio", "open", None, HISTORY, "one", told=["A."])
     fresh = live_text(SUBJECT, EXAMPLE, "The ratio", "open", None, HISTORY, "one", told=[])
     flat = " ".join(LIVE_PROMPT.split())
-    (again,) = [s for s in re.split(r"(?<=[.;])\s+", flat) if s.startswith("Then ask the pending")]
+    (again,) = [
+        s for s in re.split(r"(?<=[.;])\s+", flat) if "ask the pending question again in" in s
+    ]
 
     assert "Already told this lesson:" in told.splitlines() and "- A." in told.splitlines()
     assert "Already told this lesson: nothing yet." in fresh.splitlines()
