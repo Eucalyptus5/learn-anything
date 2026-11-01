@@ -415,11 +415,31 @@ def test_the_wait_and_lead_prompts_never_retell() -> None:
 
 def test_the_intro_sets_the_stage_in_order() -> None:
     flat = " ".join(INTRO_PROMPT.split())
-    marks = ("what the subject is", "why it matters", "story", "first question")
+    marks = ("Do not open on", "Tie the introduction to", "story once", "first question")
     places = [flat.find(mark) for mark in marks]
 
     assert -1 not in places and places == sorted(places)
-    assert "story once" in flat
+
+
+def test_the_greeting_says_what_and_why_first() -> None:
+    flat = " ".join(GREETING_PROMPT.split())
+    marks = ("what the subject is", "why it matters", "End on one question")
+    places = [flat.find(mark) for mark in marks]
+    sentences = re.split(r"(?<=[.?])\s+", flat)
+    (never,) = [s for s in sentences if s.startswith("Never say how")]
+
+    assert -1 not in places and places == sorted(places)
+    assert all(word in never for word in ("mechanism", "step", "formula"))
+    assert "Never explain the subject" not in flat
+    assert "without saying it back" in flat
+
+
+def test_the_intro_does_not_repeat_what_and_why() -> None:
+    flat = " ".join(INTRO_PROMPT.split())
+
+    assert "story once" in flat and "first question" in flat
+    assert "what the subject is" not in flat and "why it matters" not in flat
+    assert "The greeting has already told the learner" in flat
 
 
 def test_the_intro_still_explains_no_mechanism() -> None:
@@ -437,7 +457,7 @@ def test_the_greeting_and_probe_kind_are_unchanged() -> None:
         return hashlib.sha256(text.encode()).hexdigest()
 
     assert digest(GREETING_PROMPT) == (
-        "44f5163d3c95e5e46051b6051a8c9829999f9448b891fb64761c82a65ef22d09"
+        "3e0cc4f9a445138cd937a57222c7916c02bc212ed2f4618ecf0a5132004fe591"
     )
     assert digest(ASK_KINDS["probe"]) == (
         "9caa9abf436155440a6df4091d2f79ffe85d9d9f766441bbfab0da4246e09964"

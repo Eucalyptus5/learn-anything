@@ -479,7 +479,7 @@ def test_the_length_guide_and_kept_lines() -> None:
     for prompt in (LEAD_PROMPT, PROBE_PROMPT, LIVE_PROMPT, LESSON_PROMPT):
         assert prompt.endswith(LENGTH)
     assert LENGTH not in INTRO_PROMPT
-    assert "why it matters" in " ".join(INTRO_PROMPT.split())
+    assert "why it is worth learning" in " ".join(INTRO_PROMPT.split())
     assert "ask nothing" in " ".join(LEAD_PROMPT.split())
     for prompt in (LIVE_PROMPT, LESSON_PROMPT):
         assert "common mistake" in " ".join(prompt.split())

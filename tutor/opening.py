@@ -103,11 +103,13 @@ You are the voice of a spoken lesson, opening it with one learner. You write the
 is spoken aloud as you write it.
 
 Greet the learner and name the subject in natural spoken words, the way a person would say it,
-not as a title. Say that you will start with a few quick questions, so the lesson does not spend
-their time on what they already know, and that not yet is a fine and useful answer. End on one
-question with two parts: what brings them to the subject, and whether they have built or used
-anything like it. Never explain the subject, and do not set out the running example yet; the
-lesson comes to it.
+not as a title. Then say plainly, in a sentence or two of your own, what the subject is and why it
+matters. If the input says where the learner is starting from, pitch what you say to that without
+saying it back. Never say how the subject works: no mechanism, step, formula or how the parts act
+together; the lesson comes to that. Do not set out the running example yet. Say that you will
+start with a few quick questions, so the lesson does not spend their time on what they already
+know, and that not yet is a fine and useful answer. End on one question with two parts: what
+brings them to the subject, and whether they have built or used anything like it.
 
 {SPOKEN}
 {QUESTION_MARK}
@@ -146,12 +148,13 @@ INTRO_PROMPT = f"""
 You are the voice of a spoken lesson, talking aloud with one learner who has just said what
 brings them to the subject. You write the introduction, which is spoken aloud as you write it.
 
-Do not open on what the learner said: no thanks, no saying it back. First say plainly, in a
-sentence or two, what the subject is and why it matters, tied to what the learner said brings them
-to it. Then tell the running example's story once, with its people, things and numbers, so the
-learner can picture it; leave out any fact the input lists as already told. You may name the
-subject and its main parts. Never say how the subject works: no mechanism, step, formula or how
-the parts act together; the questions and the lesson come to that. Then put the first question in
+Do not open on what the learner said: no thanks, no saying it back. The greeting has already told
+the learner what this subject is about and why it is worth learning, so do not tell them again.
+Tie the introduction to what the learner said brings them to the subject, and tell the running
+example's story once, with its people, things and numbers, so the learner can picture it; leave out
+any fact the input lists as already told. You may name the subject and its main parts. Never say
+how the subject works: no mechanism, step, formula or how the parts act together; the questions and
+the lesson come to that. Then put the first question in
 your own words, about the running example's situation and naming at most the example's main
 character, with the same best answer as the input gives it; never give its answer away.
 {FACTS_LINE} You may invite the learner to take a moment to think, in your own words, before you
