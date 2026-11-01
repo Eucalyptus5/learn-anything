@@ -191,9 +191,11 @@ class Pending(NamedTuple):
 
 class Judging:
     def __init__(self) -> None:
+        self.judged = False
         self.drifted = False
         self.taken = False
         self.record: int | None = None
+        self.held: list[Callable[[], None]] = []
 
 
 class Waiting(NamedTuple):
@@ -1130,6 +1132,10 @@ class TurnLoop:
     def _confirmed(
         self, asked: Pending, start: float, judging: Judging | None, scored: Scored
     ) -> None:
+        if judging is not None and not judging.judged:
+            logger.info("answer.held key=%s:%s", asked.ask.idea, asked.ask.kind)
+            judging.held.append(partial(self._confirmed, asked, start, judging, scored))
+            return
         if judging is not None and judging.drifted:
             logger.info("answer.voided key=%s:%s", asked.ask.idea, asked.ask.kind)
             self._go()
@@ -1685,6 +1691,12 @@ class TurnLoop:
             self._score_answer(key, state, kind, entry, confidence, judging)
         return turn
 
+    def _rung_asked(self, turn_id: str, key: str, state: AskState, turn: Turn, said: str) -> None:
+        if turn.rung is None or not asks(said):
+            return
+        logger.info("question.asked turn_id=%s kind=rung key=%s", turn_id, key)
+        self._judge(turn_id, "rung", key, state.question, said)
+
     def _set_mode(self, mode: Mode | None) -> None:
         if mode == self._lesson.mode:
             return
@@ -1747,6 +1759,10 @@ class TurnLoop:
         runs = 1 if kind in SINGLE_RUN_KINDS else ANSWER_RUNS
 
         def landed(scored: Scored) -> None:
+            if judging is not None and not judging.judged:
+                logger.info("answer.held key=%s", key)
+                judging.held.append(partial(landed, scored))
+                return
             if judging is not None and judging.drifted:
                 logger.info("answer.voided key=%s", key)
                 return
@@ -2382,6 +2398,7 @@ class TurnLoop:
                     self._returned.setdefault(aside[0].idea, aside[1])
                 key = f"{aside[0].idea}:{aside[0].kind}"
                 turn = self._take(turn_id, key, aside[1], label, user_text)
+                self._rung_asked(turn_id, key, aside[1], turn, said)
                 chosen = "go_on" if turn.outcome == "resolve" else "hold"
                 if turn.outcome == "resolve":
                     self._aside, self._held_marks = None, []
@@ -2404,9 +2421,9 @@ class TurnLoop:
                 chosen = "go_on" if label in (*ANSWER_LABELS, "go_on") else "hold"
             else:
                 kind = self._asks[asking].kind
-                turn = self._take(
-                    turn_id, f"{asking[0]}:{asking[1]}", self._asks[asking], label, user_text
-                )
+                key = f"{asking[0]}:{asking[1]}"
+                turn = self._take(turn_id, key, self._asks[asking], label, user_text)
+                self._rung_asked(turn_id, key, self._asks[asking], turn, said)
                 if kind == "predict" and turn.outcome != "hold":
                     self._lesson.predicted.add(asking[0])
                 if turn.outcome == "resolve":
@@ -3318,20 +3335,25 @@ class TurnLoop:
             _elapsed_ms(start, self._clock()),
             str(late).lower(),
         )
+        judging.judged = True
         # the greeting and the confidence question are never set in the example
-        if verdict is None or (verdict.same and (again or verdict.in_example)):
-            return
-        if again:
+        failed = verdict is not None and not (verdict.same and (again or verdict.in_example))
+        if failed and again:
             await self._ask_again(turn_id, kind, key)
             return
-        judging.drifted = True
-        scene, _, n = key.partition(":")
-        state = self._asks.get((scene, int(n))) if n.isdigit() else None
-        logger.info(
-            "question.drifted key=%s idea=%s", key, scene if state is None else state.ideas[0]
-        )
-        if judging.record is not None:
+        if failed:
+            judging.drifted = True
+            scene, _, n = key.partition(":")
+            state = self._asks.get((scene, int(n))) if n.isdigit() else None
+            logger.info(
+                "question.drifted key=%s idea=%s", key, scene if state is None else state.ideas[0]
+            )
+        if failed and judging.record is not None:
             self._probe.unasked(judging.record)
+        held, judging.held = judging.held, []
+        for apply in held:
+            apply()
+        if failed and judging.record is not None:
             self._go()
 
     async def _ask_again(self, turn_id: str, kind: str, key: str) -> None:

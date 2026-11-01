@@ -906,6 +906,8 @@ class FakeReasoning:
         if reply is None and name == BACKGROUND_TOOL:
             # an unscripted reading fails at once, so the introduction never waits on it
             chunks = [TurnChunk(kind="spoken", text="")]
+        elif reply is None and name == JUDGE_TOOL:
+            chunks = verdict_call(True, True)
         elif reply is None:
             chunks, gate = [TurnChunk(kind="spoken", text="")], asyncio.Event()
         else:
@@ -13540,8 +13542,8 @@ def verdict_call(same: bool, in_example: bool) -> list[TurnChunk]:
     return [TurnChunk(kind="tool_call", text=text, tool_call_id="call-judge", tool_name=JUDGE_TOOL)]
 
 
-def judged_line(s: Lead, key: str) -> str:
-    (line,) = s.lines.starting(f"question.judged key={key} ")
+def judged_line(s: Lead, key: str, same: str = "") -> str:
+    (line,) = [line for line in s.lines.starting(f"question.judged key={key} ") if same in line]
     return line
 
 
@@ -13564,7 +13566,7 @@ async def test_a_drifted_probe_question_is_asked_again(lead: MakeLead, tmp_path:
 
     assert re.fullmatch(
         r"question\.judged key=policy:explain same=false example=true ms=\d+ late=false",
-        judged_line(s, "policy:explain"),
+        judged_line(s, "policy:explain", "same=false"),
     )
     assert s.lines.starting("question.drifted") == [
         "question.drifted key=policy:explain idea=policy"
@@ -13587,7 +13589,7 @@ async def test_a_drifted_probe_question_is_asked_again(lead: MakeLead, tmp_path:
     assert s.loop._pending is not None and s.loop._pending.ask == Ask("policy", "explain")
 
 
-async def late_verdict(lead: MakeLead, state_dir: Path, same: bool) -> Lead:
+async def late_verdict(lead: MakeLead, state_dir: Path, same: bool, score_first: bool) -> Lead:
     advantage = asked_text("advantage")
     judged, scored = asyncio.Event(), asyncio.Event()
     p = await probing(
@@ -13606,16 +13608,26 @@ async def late_verdict(lead: MakeLead, state_dir: Path, same: bool) -> Lead:
     s = p.s
     await asyncio.wait_for(s.reasoning.sided(SCORE_TOOL, 3), HANG_GUARD_S)
     assert "probe.label idea=advantage label=answered_right fast=False" in s.lines.lines
-    judged.set()
-    await s.lines.until("question.judged key=advantage:explain")
-    scored.set()
+    if score_first:
+        scored.set()
+        await s.lines.until("answer.held key=advantage:explain")
+        assert s.lines.starting("probe.scored") == []
+        assert "advantage" not in s.loop._record.ideas
+        judged.set()
+    else:
+        judged.set()
+        await s.lines.until("question.judged key=advantage:explain")
+        scored.set()
     await s.lines.until("probe.scored" if same else "answer.voided")
     await p.close()
     return s
 
 
-async def test_a_late_verdict_voids_the_score(lead: MakeLead, tmp_path: Path) -> None:
-    s = await late_verdict(lead, tmp_path, False)
+@pytest.mark.parametrize("score_first", [False, True])
+async def test_a_late_verdict_voids_the_score(
+    lead: MakeLead, tmp_path: Path, score_first: bool
+) -> None:
+    s = await late_verdict(lead, tmp_path, False, score_first)
 
     assert re.fullmatch(
         r"question\.judged key=advantage:explain same=false example=true ms=\d+ late=true",
@@ -13627,7 +13639,7 @@ async def test_a_late_verdict_voids_the_score(lead: MakeLead, tmp_path: Path) ->
     assert "advantage" not in s.loop._record.ideas
     assert s.loop._probe.report().results == []
 
-    s = await late_verdict(lead, tmp_path / "pass", True)
+    s = await late_verdict(lead, tmp_path / "pass", True, score_first)
 
     assert re.fullmatch(
         r"question\.judged key=advantage:explain same=true example=true ms=\d+ late=true",
@@ -13635,6 +13647,7 @@ async def test_a_late_verdict_voids_the_score(lead: MakeLead, tmp_path: Path) ->
     )
     assert s.lines.starting("question.drifted") == []
     assert s.lines.starting("answer.voided") == []
+    assert len(s.lines.starting("probe.scored idea=advantage")) == 1
     assert s.loop._record.ideas["advantage"].status == "solid"
     assert [r.idea for r in s.loop._probe.report().results] == ["advantage"]
 
@@ -13649,7 +13662,7 @@ async def test_the_judge_runs_off_the_audio_path(lead: MakeLead, tmp_path: Path)
         speaker_for=lambda log: HeldOnSpeaker(log, clauses(policy)[-1]),
         verdicts={
             GREETING_QUESTION.text: [verdict_call(True, False)],
-            policy: [verdict_call(True, True)],
+            policy: [verdict_call(True, True), verdict_call(False, False)],
         },
         verdict_gates={policy: [judged]},
     )
@@ -13673,8 +13686,45 @@ async def test_the_judge_runs_off_the_audio_path(lead: MakeLead, tmp_path: Path)
     assert not judging.cancelled() and judging.exception() is None
     assert re.fullmatch(
         r"question\.judged key=policy:explain same=true example=true ms=\d+ late=false",
-        judged_line(s, "policy:explain"),
+        judged_line(s, "policy:explain", "same=true"),
     )
+
+
+async def test_a_drifted_rung_voids_its_answer(lead: MakeLead, tmp_path: Path) -> None:
+    step = CHECK_SCENE.steps[CHECK_ASK[1] - 1]
+    p = await checking(
+        lead,
+        tmp_path,
+        ("no idea yet", "not_yet"),
+        ("it grows", "answered_right"),
+        verdicts={step.ask: [verdict_call(False, True)]},
+    )
+    s = p.s
+    await answer(p, 0)
+    await s.lines.until("question.drifted")
+    await answer(p, 1)
+    await s.lines.until("answer.voided")
+    await p.close()
+
+    assert s.speaker.utterances[-2] == NUDGE
+    assert "question.asked turn_id=turn-11 kind=rung key=clip:3" in s.lines.lines
+    (judged,) = [
+        prompt
+        for prompt in s.reasoning.side_prompts[JUDGE_TOOL]
+        if f"Planned question: {step.ask}" in prompt.user_text.splitlines()
+    ]
+    assert f"Spoken question: {' '.join(NUDGE)}" in judged.user_text.splitlines()
+    assert re.fullmatch(
+        r"question\.judged key=clip:3 same=false example=true ms=\d+ late=false",
+        judged_line(s, "clip:3"),
+    )
+    assert s.lines.starting("question.drifted") == ["question.drifted key=clip:3 idea=clip"]
+    assert "answer.labelled key=clip:3 kind=check label=answered_right fast=False" in (
+        s.lines.lines
+    )
+    assert s.lines.starting("answer.voided") == ["answer.voided key=clip:3"]
+    assert "it grows" not in [item["answer"] for item in scored_items(s)]
+    assert s.lines.starting("question.asked turn_id=turn-12 kind=rung") == []
 
 
 async def test_a_missed_confidence_ask_is_followed_up(lead: MakeLead, tmp_path: Path) -> None:
@@ -13700,7 +13750,7 @@ async def test_a_missed_confidence_ask_is_followed_up(lead: MakeLead, tmp_path: 
     assert "question.asked turn_id=turn-8 kind=sure key=clip:1" in s.lines.lines
     assert re.fullmatch(
         r"question\.judged key=clip:1 same=false example=false ms=\d+ late=false",
-        judged_line(s, "clip:1"),
+        judged_line(s, "clip:1", "same=false"),
     )
     (asked,) = sure_follow_ups(s)
     assert ASK_KINDS["again"] in asked.user_text.splitlines()
