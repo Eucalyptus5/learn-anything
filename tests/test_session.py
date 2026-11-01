@@ -13727,6 +13727,81 @@ async def test_a_drifted_rung_voids_its_answer(lead: MakeLead, tmp_path: Path) -
     assert s.lines.starting("question.asked turn_id=turn-12 kind=rung") == []
 
 
+@pytest.mark.parametrize("same", [False, True])
+async def test_a_lesson_score_waits_for_its_verdict(
+    lead: MakeLead, tmp_path: Path, same: bool
+) -> None:
+    step = CHECK_SCENE.steps[CHECK_ASK[1] - 1]
+    judged = asyncio.Event()
+    p = await checking(
+        lead,
+        tmp_path,
+        ("no idea yet", "not_yet"),
+        ("it grows", "answered_right"),
+        scores=[score_call("covered")] * 6,
+        score_gates=[asyncio.Event()] * 3 + [None] * 3,
+        verdicts={step.ask: [verdict_call(same, True)]},
+        verdict_gates={step.ask: [judged]},
+    )
+    s = p.s
+    await answer(p, 0)
+    await answer(p, 1)
+    await s.lines.until("answer.held key=clip:3")
+    state = s.loop._asks[CHECK_ASK]
+    asked = s.loop._record.ideas["clip"].last_asked
+    assert s.lines.starting("answer.scored idea=clip kind=check") == []
+    assert state.scores == {}
+    judged.set()
+    await s.lines.until("answer.scored idea=clip kind=check" if same else "answer.voided")
+    await p.close()
+
+    assert re.fullmatch(
+        rf"question\.judged key=clip:3 same={str(same).lower()} example=true ms=\d+ late=true",
+        judged_line(s, "clip:3"),
+    )
+    scored = s.lines.starting("answer.scored idea=clip kind=check")
+    if same:
+        assert len(scored) == 1 and s.lines.starting("answer.voided") == []
+        assert list(state.scores) == [1]
+        assert s.loop._record.ideas["clip"].last_asked != asked
+    else:
+        assert scored == [] and s.lines.starting("answer.voided") == ["answer.voided key=clip:3"]
+        assert state.scores == {}
+        assert s.loop._record.ideas["clip"].last_asked == asked
+
+
+async def test_an_aside_rung_is_judged_on_its_reply(lead: MakeLead, tmp_path: Path) -> None:
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        ("between zero and one", "answered_wrong"),
+        scores=[*CLIP_TRUST_SCORES, *[MISSING] * 3],
+    )
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    clock.now = 400.0
+    await answer(p, 4)
+    await answer(p, 5)
+    await s.lines.until("question.judged key=clip:recall", 2)
+    await p.close()
+
+    assert s.speaker.utterances[-1] == NUDGE
+    assert s.lines.starting("question.asked turn_id=turn-16") == [
+        "question.asked turn_id=turn-16 kind=rung key=clip:recall"
+    ]
+    _, rung = [
+        prompt
+        for prompt in s.reasoning.side_prompts[JUDGE_TOOL]
+        if f"Planned question: {CLIP_RECALL.text}" in prompt.user_text.splitlines()
+    ]
+    assert f"Spoken question: {' '.join(NUDGE)}" in rung.user_text.splitlines()
+    for expect in CLIP_RECALL.expects:
+        assert f"- {expect}" in rung.user_text.splitlines()
+
+
 async def test_a_missed_confidence_ask_is_followed_up(lead: MakeLead, tmp_path: Path) -> None:
     p = await committing(
         lead,
