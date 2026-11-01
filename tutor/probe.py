@@ -15,6 +15,7 @@ PROBE_CAP_QUESTIONS = 5
 PROBE_CAP_S = 240.0
 FAST_S = 5.0
 LOST_STOP = 2
+PUTS = 2
 
 Result = Literal["solid", "partial", "wrong", "not_yet"]
 RESULTS: dict[str, Result] = {
@@ -53,6 +54,7 @@ class _Record(NamedTuple):
     scored: Scored | None = None
     undone: bool = False
     lost: int = 0
+    puts: int = 1
 
     @property
     def result(self) -> Result | None:
@@ -94,6 +96,16 @@ class ProbeState:
     def unasked(self, index: int) -> None:
         self._records[index] = self._records[index]._replace(undone=True)
 
+    def unheard(self, index: int) -> None:
+        self._records[index] = self._records[index]._replace(undone=True, puts=0)
+
+    def reasked(self, index: int) -> None:
+        record = self._records[index]
+        self._records[index] = record._replace(puts=record.puts + 1)
+
+    def spent(self, idea: str) -> bool:
+        return sum(r.puts for r in self._records if r.ask.idea == idea) >= PUTS
+
     def answered(self, index: int, result: Result) -> None:
         self._records[index] = self._records[index]._replace(label=result)
 
@@ -106,8 +118,7 @@ class ProbeState:
         return self.lost_answers
 
     def follow_up_allowed(self, index: int, now: float) -> bool:
-        follow_up = Ask(self._records[index].ask.idea, "follow_up")
-        return not self._cap(now) and all(r.ask != follow_up for r in self._live())
+        return not self._cap(now) and not self.spent(self._records[index].ask.idea)
 
     def moves(self, index: int, now: float) -> dict[Result, Ask | None]:
         moves: dict[Result, Ask | None] = {}

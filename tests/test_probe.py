@@ -133,6 +133,30 @@ def test_partial_gets_one_follow_up() -> None:
     assert p.questions == 2
 
 
+def test_an_idea_is_put_at_most_twice() -> None:
+    p = probe()
+    first = ask(p, "advantage", "partial")
+    assert not p.spent("advantage")
+    p.reasked(first)
+    assert p.spent("advantage")
+    assert not p.follow_up_allowed(first, 1.0)
+    assert p.moves(first, 1.0)["partial"] == Ask("returns", "explain")
+    p = probe()
+    p.unasked(ask(p, "policy"))
+    assert not p.spent("policy")
+    again = ask(p, "policy", "partial", t=1.0)
+    assert p.spent("policy")
+    assert not p.follow_up_allowed(again, 1.0)
+
+
+def test_an_unheard_ask_is_not_a_put() -> None:
+    p = probe()
+    p.unheard(ask(p, "advantage"))
+    first = ask(p, "advantage", "partial", t=1.0)
+    assert not p.spent("advantage")
+    assert p.follow_up_allowed(first, 1.0)
+
+
 def test_labels_bracket() -> None:
     p = probe()
     ask(p, "advantage", "solid")

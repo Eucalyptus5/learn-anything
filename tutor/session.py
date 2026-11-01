@@ -86,6 +86,7 @@ from tutor.probe import (
     FAST_S,
     LOST_STOP,
     PROBE_CAP_QUESTIONS,
+    PUTS,
     RESULTS,
     Ask,
     ProbeReport,
@@ -186,7 +187,6 @@ class Pending(NamedTuple):
     index: int
     ask: Ask
     at: float
-    go_ons: int = 0
 
 
 @dataclass
@@ -1206,6 +1206,13 @@ class TurnLoop:
             return "picture"
         return None
 
+    def _wait_voiced(self) -> Literal["start", "picture"] | None:
+        wait = self._wait()
+        # once the probe has begun, a start line would close a turn whose question is still open
+        if wait == "picture" or (wait == "start" and self._phase not in ("probing", "settling")):
+            return wait
+        return None
+
     def _wake(self) -> None:
         self._lesson_changed.set()
         self._scripts_changed.set()
@@ -1340,7 +1347,7 @@ class TurnLoop:
             if self._held is None:
                 self._held_marks = []
         if self._pending is not None and self._pending.at > self._clock():
-            self._probe.unasked(self._pending.index)
+            self._probe.unheard(self._pending.index)
             self._pending = None
             if not self._probe.questions:
                 self._first_asked = None
@@ -2042,7 +2049,7 @@ class TurnLoop:
             not self._closing
             and self._leads
             and self._phase != "opening"
-            and self._wait() in ("start", "picture")
+            and self._wait_voiced() is not None
         ):
             self._pump_timer = asyncio.create_task(self._long_wait(), name="long-wait")
 
@@ -2154,12 +2161,7 @@ class TurnLoop:
         since = max(self._clock(), self._played_end or 0.0)
         await self._pump_pace(since + LONG_WAIT_S - self._clock())
         self._pump_timer = None
-        if (
-            self._turns
-            or self._hearing
-            or self._closing
-            or self._wait() not in ("start", "picture")
-        ):
+        if self._turns or self._hearing or self._closing or self._wait_voiced() is None:
             return
         self._dispatch(GO_ON_TEXT)
 
@@ -3179,7 +3181,9 @@ class TurnLoop:
         self._lag = None
         question = self._probe.question(ask)
         key = f"{ask.idea}:{ask.kind}"
-        judging = self._judged.get(key)
+        spent = self._probe.spent(ask.idea)
+        # a question put twice is never voided into a third asking
+        judging = None if spent else self._judged.get(key)
         drifted = judging is not None and judging.drifted
         moves = self._probe.moves(asked.index, self._clock())
         partly = moves["partial"]
@@ -3197,7 +3201,7 @@ class TurnLoop:
             question,
             due,
             follow_up,
-            self._probe.lost_answers + 1 >= LOST_STOP,
+            spent or self._probe.lost_answers + 1 >= LOST_STOP,
             self._background_answer,
             history,
             user_text,
@@ -3236,11 +3240,6 @@ class TurnLoop:
     ) -> str:
         ask = asked.ask
         logger.info("probe.label idea=%s label=%s fast=%s", ask.idea, label, fast)
-        if label == "go_on" and asked.go_ons + 1 < REASKS:
-            self._pending = asked._replace(go_ons=asked.go_ons + 1)
-        elif label == "go_on":
-            logger.info("probe.reasks_as_tell_me idea=%s n=%d", ask.idea, REASKS)
-            label = "tell_me"
         if label == "disputes":
             self._dispute(text, ask.idea)
         if label == "unclear" and self._unclear is None:
@@ -3250,6 +3249,15 @@ class TurnLoop:
             self._pending = None
             self._enter("settling")
             self._stopping()
+            return label
+        spoken = label
+        if label in (*REASKED, "lost") and self._probe.spent(ask.idea):
+            logger.info("probe.reasks_as_tell_me idea=%s n=%d", ask.idea, PUTS)
+            # a lost reply has already taught and asks nothing, so only a re-ask is overruled
+            spoken = "lost" if label == "lost" else "tell_me"
+            label = "tell_me"
+        elif label in (*REASKED, "lost"):
+            self._probe.reasked(asked.index)
         if label not in RESULTS:
             return label
         if drifted:
@@ -3283,7 +3291,7 @@ class TurnLoop:
         then = partial(self._confirmed, asked, start, judging)
         self._score(ask.idea, question, scored, PROBE_RUNS, then, hint=hint)
         self._stopping()
-        return label
+        return spoken
 
     async def _settle(
         self, turn_id: str, queue: asyncio.Queue[Item | None], said: str = ""
@@ -3299,8 +3307,8 @@ class TurnLoop:
     async def _wait_line(
         self, turn_id: str, queue: asyncio.Queue[Item | None], again: bool = False
     ) -> None:
-        wait = self._wait()
-        if wait not in ("start", "picture") or (wait in self._waited and not again):
+        wait = self._wait_voiced()
+        if wait is None or (wait in self._waited and not again):
             return
         self._waited.add(wait)
         logger.info("lead.wait_line kind=%s", wait)
