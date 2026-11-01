@@ -34,6 +34,12 @@ CREDITS = re.compile(
     r"(?:have|are|picked|said|mean|noticed|spotted|caught)\b",
     re.IGNORECASE,
 )
+VOUCHES = re.compile(
+    r"^\W*(?:so\s+)?you\s+(?:are|'re)\s+"
+    r"(?:picking|pointing|putting|tying|linking|connecting|holding|picturing)\b"
+    r"|\byou\s+already\s+(?:have|hold|see|said|named)\b",
+    re.IGNORECASE,
+)
 QUOTES = "\"'\u201d\u2019"
 NUMBERS = (
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
@@ -118,7 +124,7 @@ def _words(text: str) -> list[str]:
 
 
 def _content(words: list[str]) -> set[str]:
-    return {word.removesuffix("s") for word in words if word not in OPENERS}
+    return {word.removesuffix("s").removesuffix("e") for word in words if word not in OPENERS}
 
 
 def says_back(text: str, learner: str) -> bool:
@@ -130,6 +136,9 @@ def says_back(text: str, learner: str) -> bool:
             tuple(heard[k : k + SAY_BACK_WORDS]) for k in range(len(heard) - SAY_BACK_WORDS + 1)
         )
     ):
+        return True
+    vouch = VOUCHES.search(text)
+    if vouch and _content(_words(text[vouch.start() :])) & _content(heard):
         return True
     return bool(CREDITS.match(text)) and len(_content(said) & _content(heard)) >= SHARED_WORDS
 
@@ -289,7 +298,7 @@ def _name(word: str, opens: bool) -> str | None:
 
 def example_terms(example: str) -> list[str]:
     tokens = _tokens(example)
-    found: list[tuple[int, str, object]] = []
+    found: list[tuple[int, str, str | tuple[str, Key, list[str]]]] = []
     covered: set[int] = set()
     for first, end, key in _phrases(tokens):
         covered |= set(range(first, end))
@@ -313,7 +322,7 @@ def example_terms(example: str) -> list[str]:
     if run:
         found.append((len(tokens) - len(run), " ".join(run), " ".join(run).lower()))
     terms: list[str] = []
-    seen: list[object] = []
+    seen: list[str | tuple[str, Key, list[str]]] = []
     for _, term, same in sorted(found, key=lambda entry: entry[0]):
         if same not in seen:
             seen.append(same)

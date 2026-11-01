@@ -2937,6 +2937,7 @@ class TurnLoop:
                 user_text,
                 solid=solid,
                 told=self._told,
+                clues=() if state is None else tuple(self._clues.get(state.ideas[0], ())),
             ),
         )
         directed = solid or (pending is not None and ("go_on" in pending.rungs or pending.say_back))

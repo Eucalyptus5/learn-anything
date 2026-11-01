@@ -15187,6 +15187,37 @@ async def test_a_hint_sees_the_clues_already_given(lead: MakeLead, tmp_path: Pat
     assert "Never give again a clue listed under clues already given" in ASK_KINDS["hint"]
 
 
+async def test_a_hint_rung_sees_the_clues_already_given(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    p = await checking(
+        lead,
+        tmp_path,
+        ("it grows", "answered_right"),
+        ("no idea", "not_yet"),
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    s = p.s
+    await fire_pump(s.loop, timeline, "turn-11")
+    first = s.said()[-1]
+    await turn_after(s.source, p.gates[8], "turn-12")
+    asked = s.loop._lesson.asking()
+    await turn_after(s.source, p.gates[9], "turn-13")
+    await p.close()
+
+    (live,) = [
+        prompt
+        for prompt in s.voice()
+        if prompt.system == LIVE_PROMPT and prompt.user_text.endswith("says: no idea")
+    ]
+    lines = live.user_text.split("Recent conversation")[0].splitlines()
+    assert asked == ("clip", 5)
+    assert f"If the learner says not yet: {RUNG_TEXT['hint']}" in lines
+    at = lines.index("Clues already given on this idea:")
+    assert lines[at + 1] == f"- {first}"
+    assert "never give again a clue listed under clues already given" in RUNG_TEXT["hint"]
+
+
 async def test_a_hint_rung_arms_no_silence_hint(lead: MakeLead, tmp_path: Path) -> None:
     timeline = Timeline()
     p = await checking(

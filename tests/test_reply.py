@@ -176,7 +176,8 @@ def test_live_text_for_a_check() -> None:
         "neither what was already told nor the recent lines hold, without stating that "
         "part and without retelling the setting; then end on one short question that follows "
         "from that clue, and never put the pending question again, even after correcting a "
-        "listed misconception."
+        "listed misconception; never give again a clue listed under clues already given on this "
+        "idea, nor put again a question one of them asked."
     )
     assert text == "\n".join(
         [
@@ -214,6 +215,26 @@ def test_a_partly_right_check_carries_the_pointing_hint() -> None:
     ).splitlines()
 
     assert f"If the answer is partly right: {RUNG_TEXT['hint']}" in lines
+
+
+def test_only_a_hint_rung_lists_the_clues_already_given() -> None:
+    rungs: dict[str, Rung] = {"answered_partly": "pump", "not_yet": "hint"}
+    hinted = Pending("check", "Why clip?", ["a"], [], None, rungs)
+    pumped = hinted._replace(rungs={"answered_partly": "pump", "not_yet": "prompt"})
+
+    def live(pending: Pending) -> list[str]:
+        return live_text(
+            SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "x", told=[], clues=("C.",)
+        ).splitlines()
+
+    lines = live(hinted)
+    at = lines.index("Clues already given on this idea:")
+    assert lines[at - 1] == f"If the learner says not yet: {RUNG_TEXT['hint']}"
+    assert lines[at + 1] == "- C."
+    assert "Clues already given on this idea:" not in live(pumped)
+    assert "Clues already given on this idea:" not in live_text(
+        SUBJECT, EXAMPLE, "The ratio", "open", hinted, HISTORY, "x", told=[]
+    )
 
 
 def test_the_hint_rung_gives_a_new_clue() -> None:

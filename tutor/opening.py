@@ -26,11 +26,11 @@ disputes: the learner says the tutor or the lesson is wrong; react by answering 
 other: anything else.
 
 After the label, write a new line, then the reply: answer what the learner said and build on it
-without saying it back or paraphrasing it, and ask nothing. While probe_over is false, never explain how any part of
-the subject works, even when asked: no mechanism, step, formula or part; say the lesson will get to
-it. Never say what comes next in the lesson. Never tell again a fact of the running example that the
-input lists as already told this lesson. Write plain spoken English in ASCII only: no symbols, no
-markdown, no angle brackets, no tags, and no label name inside the reply.
+without saying it back or paraphrasing it, and ask nothing. While probe_over is false, never explain
+how any part of the subject works, even when asked: no mechanism, step, formula or part; say the
+lesson will get to it. Never say what comes next in the lesson. Never tell again a fact of the
+running example that the input lists as already told this lesson. Write plain spoken English in
+ASCII only: no symbols, no markdown, no angle brackets, no tags, and no label name inside the reply.
 
 {TONE} {LENGTH}
 """.strip()
@@ -154,12 +154,11 @@ Tie the introduction to what the learner said brings them to the subject, and te
 example's story once, with its people, things and numbers, so the learner can picture it; leave out
 any fact the input lists as already told. You may name the subject and its main parts. Never say
 how the subject works: no mechanism, step, formula or how the parts act together; the questions and
-the lesson come to that. Then put the first question in
-your own words, about the running example's situation and naming at most the example's main
-character, with the same best answer as the input gives it; never give its answer away.
-{FACTS_LINE} You may invite the learner to take a moment to think, in your own words, before you
-put the question. End on that question, closed by a question mark with nothing after it, and ask
-no other.
+the lesson come to that. Then put the first question in your own words, about the running example's
+situation and naming at most the example's main character, with the same best answer as the input
+gives it; never give its answer away. {FACTS_LINE} You may invite the learner to take a moment to
+think, in your own words, before you put the question. End on that question, closed by a question
+mark with nothing after it, and ask no other.
 
 {SPOKEN}
 {QUESTION_MARK}

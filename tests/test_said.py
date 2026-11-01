@@ -263,5 +263,16 @@ def test_a_paraphrase_is_a_say_back() -> None:
     assert says_back("You are right that how common it is to begin with matters.", m18)
     assert says_back("That move to other morning drinks fits what happens at her cart.", m64)
     assert says_back("You have the water moving up into the leaves where the work happens.", m59)
+    sun = "Sun gives energy while chlorophyll catches it"
+    picking = (
+        "You are picking out how those two work together, the light coming in and the green "
+        "pigment ready to catch it, and one without the other leaves the food making stuck."
+    )
+    assert says_back(picking, sun)
+    assert says_back("you already have the water arriving where the light is at work", m59)
+    assert not says_back("You are picturing the stem bending toward the window by noon.", m59)
+    assert not says_back("Once the sun is up you already have light on every leaf.", m59)
+    assert not says_back("The water is in, and you already see the stem lean.", m59)
+    assert not says_back("You can see the water rise up the stem by noon.", m59)
     assert not says_back("At the higher sign, fewer cups sell each morning.", m64)
     assert not says_back("Bayes begins from how common Lyme is among clinic adults.", m18)

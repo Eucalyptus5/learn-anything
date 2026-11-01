@@ -42,7 +42,8 @@ RUNG_TEXT: dict[Rung, str] = {
         "neither what was already told nor the recent lines hold, without stating that "
         "part and without retelling the setting; then end on one short question that follows "
         "from that clue, and never put the pending question again, even after correcting a "
-        "listed misconception."
+        "listed misconception; never give again a clue listed under clues already given on this "
+        "idea, nor put again a question one of them asked."
     ),
     "prompt": (
         "give the answer with its missing part left blank, so the blank stands in for the missing "
@@ -232,6 +233,7 @@ def live_text(
     *,
     solid: bool = False,
     told: list[str],
+    clues: tuple[str, ...] = (),
 ) -> str:
     lines = [f"Subject: {subject}"]
     if example is not None:
@@ -258,6 +260,8 @@ def live_text(
                 filled = mode == "worked" or pending.blank is not None
                 text = REVEAL_WORKED if rung == "reveal" and filled else RUNG_TEXT[rung]
                 lines.append(opening + text)
+            if clues and "hint" in pending.rungs.values():
+                lines += ["Clues already given on this idea:", *(f"- {clue}" for clue in clues)]
         else:
             lines.append(SINGLE_LINES[pending.kind])
         if pending.say_back:
