@@ -380,8 +380,8 @@ no prose.
 
 same: true when a learner who gave the planned question's best answer would also have answered
 the spoken question fully and well; the wording, the order and the setting may differ. False
-when the spoken question asks for something else, asks for more or less than those points, gives
-the answer away, or asks more than one thing.
+when the spoken question asks for something else, asks for more or less than those points, or
+asks more than one thing.
 
 in_example: true when the spoken question is set in the running example, using its situation,
 names or numbers; false when it is abstract or set somewhere else.

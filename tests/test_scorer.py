@@ -269,6 +269,14 @@ async def test_the_judge_returns_its_verdict() -> None:
     assert all(expect in text for expect in question.expects)
 
 
+def test_the_judge_lets_a_question_state_its_answer() -> None:
+    assert "gives the answer away" not in JUDGE_PROMPT
+    assert "answer away" not in JUDGE_PROMPT
+    assert "asks more than one thing" in JUDGE_PROMPT
+    assert "asks for more or less than those points" in JUDGE_PROMPT
+    assert JUDGE_PROMPT.isascii()
+
+
 def test_the_scorer_schema_is_the_measured_one() -> None:
     both = {"input": ScoreInput.model_json_schema(), "result": ScoreResult.model_json_schema()}
     text = json.dumps(both, sort_keys=True)
