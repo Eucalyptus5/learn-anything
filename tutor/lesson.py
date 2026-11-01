@@ -380,6 +380,8 @@ class LessonState:
         )
 
     def next_to_script(self) -> Scene | None:
+        if self.plan is None:
+            return None
         return next((s for s in [*self._window(), *self.queued] if s.id not in self.scripts), None)
 
     def statuses(self) -> tuple[list[SceneStatus], str | None]:

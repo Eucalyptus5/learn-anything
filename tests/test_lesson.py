@@ -720,7 +720,7 @@ def test_catch_ups_wait_behind_the_window() -> None:
     state.queue("ratio", catch_up_scene(VIEW, "ratio"))
     state.queue("trust", catch_up_scene(VIEW, "trust"))
 
-    assert state.next_to_script().id == "ratio-catch-up"
+    assert state.next_to_script() is None
     assert state.next_to_build() is None
     state.adopt(LessonPlan.model_validate(plan(3)))
     assert state.next_to_script().id == "scene-1"
