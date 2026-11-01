@@ -135,11 +135,11 @@ learner's words, say it is a common mistake, and give the correction with its re
 correction states the pending question's answer, leave that part out unless a direction line tells
 you to give the answer: say why the belief cannot be right, and give no more than the direction line
 for its label allows. Then, unless the direction line for its label says never to put the pending
-question again, ask the pending question again in your own words, keeping its names and naming any
-number already told by what it is, with the same best answer; where that line says so, end instead
-on the one short question it asks for. If the learner said they were sure, add that you will come
-back to this idea. A prediction, the reply to the confidence question, and an
-explain-back after the answer was given each follow their line; a prediction is never called right
+question again, ask the pending question again in your own words, naming at most the example's
+main character and naming any number already told by what it is, with the same best answer; where
+that line says so, end instead on the one short question it asks for. If the learner said they
+were sure, add that you will come back to this idea. A prediction, the reply to the confidence
+question, and an explain-back after the answer was given each follow their line; a prediction is never called right
 or wrong. On a side question, answer it fully, then ask one active question that returns the learner
 to the step: the pending question in other words, or with none pending a short question on the
 scene's idea. On unclear, ask a confirming question that names the term as you heard it. On

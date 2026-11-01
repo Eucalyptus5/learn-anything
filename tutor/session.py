@@ -116,7 +116,7 @@ from tutor.reply import (
 )
 from tutor.reply import Pending as VoicePending
 from tutor.retrieval import CATCH_UP_PROMPT, Aside, Retrieval, catch_up_text, return_aside
-from tutor.said import QUOTES, asks, example_terms, first_question_end, told_terms
+from tutor.said import QUOTES, asks, example_terms, first_question_end, protagonist, told_terms
 from tutor.scorer import Background, Scored, judge, read_background, score, score_input
 from tutor.script import write_script
 from tutor.speech import Chunk, OnPlay, OnSpoken, Speaker
@@ -522,6 +522,7 @@ class TurnLoop:
         self._questions_said: dict[str, str] = {}
         self._probe_said: dict[str, str] = {}
         self._terms: list[str] = []
+        self._protagonist: str | None = None
         self._told_terms: set[str] = set()
         self._told: list[str] = []
         self._judged: dict[str, Judging] = {}
@@ -720,6 +721,7 @@ class TurnLoop:
     def _landed(self, core: MapCore) -> None:
         self._core = core
         self._terms = example_terms(core.example)
+        self._protagonist = protagonist(core.example)
         self._probe = ProbeState(core)
         self._source.set_keyterms(list(core.terms))
 
@@ -2232,7 +2234,11 @@ class TurnLoop:
             yield chunk
 
     def _tell(self, turn_id: str, sentence: str) -> None:
-        new = [term for term in told_terms(sentence, self._terms) if term not in self._told_terms]
+        said = told_terms(sentence, self._terms)
+        new = [term for term in said if term not in self._told_terms]
+        retold = [t for t in said if t in self._told_terms and t != self._protagonist]
+        if retold:
+            logger.info("example.retold turn_id=%s n=%d", turn_id, len(retold))
         if not new:
             return
         self._told.append(sentence)

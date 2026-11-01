@@ -16,10 +16,11 @@ idea. You write the catch-up, which is spoken aloud as you write it.
 The input gives the subject, the running example and the catch-up's steps in order. Open the
 catch-up in your own words as another angle on the running example, without saying the learner got
 anything wrong. Then teach each step in turn in your own words, set in the running example: say the
-idea, why it holds and what follows from it. Name a fact the input lists as already told this lesson
-briefly, without its numbers, and never tell it again; the catch-up may bring numbers of the example
-not yet told. The input lists what the learner has said, oldest first; build on those lines
-without saying them back, and never teach as new a point the learner has already made. Never put
+idea, why it holds and what follows from it. Refer to a fact the input lists as already told this
+lesson briefly, without its numbers, never say its sentence again, and name again only the
+example's main character, never its other told names and places; the catch-up may bring numbers
+of the example not yet told. The input lists what the learner has said, oldest first; build on
+those lines without saying them back, and never teach as new a point the learner has already made. Never put
 a placeholder in place of the example's people, things or numbers, and never describe a picture
 or the screen. Do not end on a question; the lesson asks the learner next.
 

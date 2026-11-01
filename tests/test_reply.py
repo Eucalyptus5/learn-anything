@@ -146,7 +146,7 @@ def test_a_refuted_misconception_is_not_a_verdict() -> None:
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "5496291dff61f41aa1b0b9cb31655e9b3f986f456c9f4036f365ed9f0b5d9ee0"
+    assert digest == "6d384b0b011fd2d5f407902c926af3d9b3561a9f63e9fa1c239569a2f9bb0664"
 
 
 DIRECTIONS = (
@@ -463,8 +463,8 @@ def test_the_live_prompt_holds_the_policy() -> None:
     held = [
         "the reply to the confidence question",
         (
-            "ask the pending question again in your own words, keeping its names and naming any "
-            "number already told by what it is, with the same best answer"
+            "ask the pending question again in your own words, naming at most the example's main "
+            "character and naming any number already told by what it is, with the same best answer"
         ),
         "Where the correction states the pending question's answer, leave that part out",
         "come back to this idea",

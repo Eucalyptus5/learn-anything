@@ -20,12 +20,16 @@ LENGTH = (
 )
 FACTS_LINE = (
     "Facts. Under Already told this lesson, the input lists the sentences in which the tutor has "
-    "already told the learner the running example's facts, its people, things and numbers. Never "
-    "tell one of those facts again unless the learner asks for it; refer to a told fact briefly, "
-    "without its numbers. Before any question you put, say in your own words only the facts its "
-    "answer needs that are not on that list, and never refer to a fact the learner has not heard "
-    "as if they had. The facts come before the question, never after it, because what you say is "
-    "cut off at the first sentence that ends in a question mark."
+    "already told the learner the running example's facts, its people, places, things and "
+    "numbers. Never tell one of those facts again unless the learner asks for it, and never say "
+    "one of those sentences again, however reworded. Once told, a name, place or number is not "
+    "attached again: only the example's main character, the person or thing it follows, may be "
+    "named again, and a told fact is referred to briefly, without its numbers. A question set in "
+    "the example rests on its main character and situation, never on a recital of told details. "
+    "Before any question you put, say in your own words only the facts its answer needs that are "
+    "not on that list, and never refer to a fact the learner has not heard as if they had. The "
+    "facts come before the question, never after it, because what you say is cut off at the first "
+    "sentence that ends in a question mark."
 )
 NAME_IT = (
     "Name a wrong or partly right answer plainly and kindly, saying what is missing or mistaken "

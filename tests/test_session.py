@@ -18388,8 +18388,35 @@ async def test_the_told_list_lasts_the_lesson(lead: MakeLead, tmp_path: Path) ->
     assert p.s.lines.starting("example.told") == [
         "example.told turn_id=turn-2 n=1",
         "example.told turn_id=turn-2 n=2",
-        "example.told turn_id=turn-4 n=3",
+        "example.told turn_id=turn-2 n=3",
+        "example.told turn_id=turn-4 n=4",
     ]
+    assert p.s.lines.starting("example.retold") == ["example.retold turn_id=turn-3 n=1"]
+
+
+async def test_a_retold_term_is_logged(lead: MakeLead, tmp_path: Path) -> None:
+    replies = [
+        ["Maya in Austin placed an order. ", asked_text("advantage")],
+        telling("The order leaves Austin."),
+        telling("Maya waits for it."),
+        probe_reply("answered_right"),
+    ]
+    p = await probing(
+        lead,
+        tmp_path,
+        *(told(f"answer {n}") for n in range(3)),
+        replies=replies,
+        example=QUICK_BITE,
+    )
+    for n in range(4):
+        await p.turn(n)
+    await p.close()
+
+    assert p.s.lines.starting("example.told") == [
+        "example.told turn_id=turn-2 n=1",
+        "example.told turn_id=turn-2 n=2",
+    ]
+    assert p.s.lines.starting("example.retold") == ["example.retold turn_id=turn-3 n=1"]
 
 
 async def test_a_cut_clause_tells_nothing(lead: MakeLead, tmp_path: Path) -> None:

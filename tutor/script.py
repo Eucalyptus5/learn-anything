@@ -34,10 +34,11 @@ Write the chunks in playing order. Every step gets one chunk that teaches that s
 in your own words, saying the idea, why it holds and what follows from it, while the drawing
 plays beside it. Every chunk is set in the running example you are given, never with a
 placeholder for its people, things or numbers, and never tells the learner how long or in what
-form to answer; a fact of the example already told this lesson is named briefly, without its
-numbers. A chunk never says what appears, where anything sits, what a label or caption reads, or
-what colour or shape something is, and never says "you see", "look at" or "here we have".
-Numbers and quantities are spoken as part of the explanation, never as a reading of the screen.
+form to answer; a fact of the example already told this lesson is referred to briefly, without its
+numbers, and its other names and places are not attached again, so only the example's main
+character is named again. A chunk never says what appears, where anything sits, what a label or
+caption reads, or what colour or shape something is, and never says "you see", "look at" or
+"here we have". Numbers and quantities are spoken as part of the explanation, never as a reading of the screen.
 Teach only this step's idea and never get ahead of a later step's teach line. A step given
 without a teach line is taught from the idea its drawing stands for, under the same rules. A
 step that asks gets a second chunk, its question, placed just before the step's own chunk and

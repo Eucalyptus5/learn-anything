@@ -21,10 +21,33 @@ QUOTES = "\"'\u201d\u2019"
 NUMBERS = (
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
     "fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty "
-    "ninety hundred thousand million billion"
+    "ninety"
 )
-NUMBER_WORDS = frozenset(NUMBERS.split())
+UNITS, TENS = NUMBERS.split()[:20], NUMBERS.split()[20:]
+SCALES = {"hundred": 100, "thousand": 1000, "million": 10**6, "billion": 10**9}
+VALUES = {word: n for n, word in enumerate(UNITS)} | {
+    word: 20 + 10 * n for n, word in enumerate(TENS)
+}
+NUMBER_WORDS = frozenset(VALUES) | frozenset(SCALES)
+JOINERS = frozenset({"in", "of", "out"})
+SMALL = 100
+UNIT_WORDS = 3
+OPENER_WORDS = (
+    "a an the this that these those it its he she they we you his her their our my your "
+    "there here then now when whenever while after before at in on by for from to with "
+    "without of as if but and or so yet because each every all some most many much few both "
+    "either neither next last first today tonight tomorrow yesterday later soon once still "
+    "also even only just what which who whom whose why how where no not any another other "
+    "such since until during over under about around between across through inside outside "
+    "behind near along among against toward towards instead meanwhile however suddenly "
+    "finally again out up down off is are was were be been has have had do does did can "
+    "could will would should may might must let one more less half than very too imagine "
+    "picture suppose consider say"
+)
+OPENERS = frozenset(OPENER_WORDS.split())
 TOKEN = re.compile(r"\d+(?:[.,]\d+)*|[A-Za-z]+(?:['-][A-Za-z]+)*")
+Token = tuple[str, str]
+Key = tuple[int | str, ...]
 
 
 def _pattern(phrase: str) -> re.Pattern[str]:
@@ -78,33 +101,216 @@ def says_back(text: str, learner: str) -> bool:
     )
 
 
-def _kind(word: str) -> str | None:
-    if word[0].isdigit() or all(part in NUMBER_WORDS for part in word.lower().split("-")):
-        return "number"
-    if word[0].isupper() and word.split("'")[0] != "I":
-        return "name"
-    return None
+def _tokens(text: str) -> list[Token]:
+    found: list[Token] = []
+    end = 0
+    for token in TOKEN.finditer(text):
+        found.append((token.group(), text[end : token.start()]))
+        end = token.end()
+    return found
+
+
+def _numeric(word: str) -> bool:
+    return word[0].isdigit() or all(part in NUMBER_WORDS for part in word.lower().split("-"))
+
+
+def _starts(tokens: list[Token], k: int) -> bool:
+    word = tokens[k][0].lower()
+    if _numeric(word):
+        return True
+    return (
+        word == "a"
+        and k + 1 < len(tokens)
+        and not tokens[k + 1][1].strip()
+        and tokens[k + 1][0].lower() in SCALES
+    )
+
+
+def _joins(tokens: list[Token], k: int, last: str) -> bool:
+    word, after = tokens[k][0].lower(), tokens[k + 1][0].lower() if k + 1 < len(tokens) else ""
+    if word in JOINERS:
+        return True
+    if word == "and":
+        return last in SCALES and after in VALUES
+    return word == "point" and _numeric(last) and bool(after) and _numeric(after)
+
+
+def _key(words: list[str]) -> Key:
+    key: list[int | str] = []
+    total = chunk = 0
+    last: str | None = None
+
+    def close() -> None:
+        nonlocal total, chunk, last
+        if last is not None:
+            key.append(total + chunk)
+        total = chunk = 0
+        last = None
+
+    for word in (part for whole in words for part in whole.lower().split("-")):
+        if word in ("a", "and"):
+            continue
+        if word == "point":
+            close()
+        elif word in JOINERS:
+            close()
+            key.append(word)
+        elif word[0].isdigit():
+            close()
+            whole, _, frac = word.replace(",", "").partition(".")
+            if frac:
+                key += [int(whole), int(frac)]
+            else:
+                chunk, last = int(whole), "digits"
+        elif word == "hundred":
+            if last in ("unit", "teen", "tens", "digits") and 0 < chunk < 100:
+                chunk *= 100
+            else:
+                close()
+                chunk = 100
+            last = "hundred"
+        elif word in SCALES:
+            if last is not None and chunk > 0:
+                total, chunk = total + chunk * SCALES[word], 0
+            else:
+                close()
+                total = SCALES[word]
+            last = "big"
+        else:
+            value = VALUES[word]
+            kind = "unit" if value < 10 else "teen" if value < 20 else "tens"
+            after_tens = kind == "unit" and last == "tens" and chunk % 10 == 0
+            if after_tens or (last in ("hundred", "big") and chunk % 100 == 0):
+                chunk += value
+            else:
+                close()
+                chunk = value
+            last = kind
+    close()
+    return tuple(key)
+
+
+def _phrases(tokens: list[Token]) -> list[tuple[int, int, Key]]:
+    found: list[tuple[int, int, Key]] = []
+    k = 0
+    while k < len(tokens):
+        if not _starts(tokens, k):
+            k += 1
+            continue
+        first = end = k
+        while True:
+            end += 2 if tokens[end][0].lower() == "a" else 1
+            ahead = end
+            while (
+                ahead < len(tokens)
+                and not tokens[ahead][1].strip()
+                and _joins(tokens, ahead, tokens[ahead - 1][0].lower())
+            ):
+                ahead += 1
+            if ahead < len(tokens) and not tokens[ahead][1].strip() and _starts(tokens, ahead):
+                end = ahead
+            else:
+                break
+        found.append((first, end, _key([word for word, _ in tokens[first:end]])))
+        k = end
+    return found
+
+
+def _plain(tokens: list[Token], k: int) -> str | None:
+    if k >= len(tokens) or tokens[k][1].strip():
+        return None
+    word = tokens[k][0]
+    if not word.isalpha() or not word.islower() or word in OPENERS or _numeric(word):
+        return None
+    return word.removesuffix("s")
+
+
+def _units(tokens: list[Token], end: int) -> list[str]:
+    found: list[str] = []
+    while len(found) < UNIT_WORDS and (word := _plain(tokens, end + len(found))) is not None:
+        found.append(word)
+    return found
+
+
+def _number(tokens: list[Token]) -> tuple[Key, list[str]] | None:
+    phrases = _phrases(tokens)
+    if not phrases or phrases[0][0] != 0:
+        return None
+    _, end, key = phrases[0]
+    return key, _units(tokens, end)
+
+
+def _lone(key: Key, words: list[str]) -> bool:
+    if len(words) != 1 or len(key) != 1:
+        return False
+    return words[0].lower() in SCALES or (isinstance(key[0], int) and key[0] < SMALL)
+
+
+def _name(word: str, opens: bool) -> str | None:
+    if _numeric(word) or not word[0].isupper() or word.split("'")[0] == "I":
+        return None
+    if opens and word.lower() in OPENERS:
+        return None
+    return word.removesuffix("'s")
 
 
 def example_terms(example: str) -> list[str]:
-    runs: list[tuple[str | None, bool, list[str]]] = []
-    end = 0
-    for token in TOKEN.finditer(example):
-        gap, end = example[end : token.start()], token.end()
-        kind = _kind(token.group())
-        if runs and kind is not None and runs[-1][0] == kind and not gap.strip():
-            runs[-1][2].append(token.group())
-        else:
-            opens = not runs or any(mark in gap for mark in ".?!")
-            runs.append((kind, opens, [token.group()]))
+    tokens = _tokens(example)
+    found: list[tuple[int, str, object]] = []
+    covered: set[int] = set()
+    for first, end, key in _phrases(tokens):
+        covered |= set(range(first, end))
+        words = [word for word, _ in tokens[first:end]]
+        units: list[str] = []
+        if _lone(key, words):
+            units = _units(tokens, end)
+            if not units:
+                continue
+            words += [word for word, _ in tokens[end : end + len(units)]]
+        found.append((first, " ".join(words), ("#", key, units)))
+    run: list[str] = []
+    for k, (word, gap) in enumerate(tokens):
+        opens = k == 0 or any(mark in gap for mark in ".?!")
+        name = None if k in covered else _name(word, opens)
+        if run and (name is None or gap.strip() or tokens[k - 1][0].endswith("'s")):
+            found.append((k - len(run), " ".join(run), " ".join(run).lower()))
+            run = []
+        if name is not None:
+            run.append(name)
+    if run:
+        found.append((len(tokens) - len(run), " ".join(run), " ".join(run).lower()))
     terms: list[str] = []
-    for kind, opens, words in runs:
-        term = " ".join(words)
-        named = kind == "number" or (kind == "name" and not opens)
-        if named and term.lower() not in (known.lower() for known in terms):
+    seen: list[object] = []
+    for _, term, same in sorted(found, key=lambda entry: entry[0]):
+        if same not in seen:
+            seen.append(same)
             terms.append(term)
     return terms
 
 
+def protagonist(example: str) -> str | None:
+    names = [term for term in example_terms(example) if _number(_tokens(term)) is None]
+    return names[0] if names else None
+
+
 def told_terms(text: str, terms: list[str]) -> list[str]:
-    return [term for term in terms if _pattern(term).search(text)]
+    tokens = _tokens(text)
+    said = [(key, _plain(tokens, end)) for _, end, key in _phrases(tokens)]
+    found = []
+    for term in terms:
+        number = _number(_tokens(term))
+        if number is None:
+            if _pattern(term.split()[-1]).search(text):
+                found.append(term)
+            continue
+        want, units = number
+        size = len(want)
+        for key, after in said:
+            if units:
+                hit = key[-size:] == want and after in units
+            else:
+                hit = any(key[k : k + size] == want for k in range(len(key) - size + 1))
+            if hit:
+                found.append(term)
+                break
+    return found

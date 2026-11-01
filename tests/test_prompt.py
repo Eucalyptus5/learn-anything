@@ -500,6 +500,20 @@ def test_the_facts_line_reads_the_told_list() -> None:
     assert "the lines you are shown" not in FACTS_LINE
 
 
+def test_told_details_are_not_reattached() -> None:
+    facts = " ".join(FACTS_LINE.split())
+    probe = " ".join(PROBE_PROMPT.split())
+
+    assert "a name, place or number is not attached again" in facts
+    assert "only the example's main character" in facts and "may be named again" in facts
+    assert "never say one of those sentences again" in facts
+    assert "never on a recital of told details" in facts
+    assert facts in probe
+    rest = probe.replace(facts, "")
+    assert "set in the running example" not in rest and "set in the example" not in rest
+    assert rest.count("naming at most the example's main character") == 3
+
+
 def test_told_numbers_are_named_not_said_again() -> None:
     lines = told_lines(["Maya sells oat milk lattes at four dollars."])
     rule = " ".join(lines[-1].split())

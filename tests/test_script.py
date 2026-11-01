@@ -112,7 +112,7 @@ def rejections(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_the_prompt_and_tool_are_the_prototypes() -> None:
     assert (
         hashlib.sha256(SCRIPT_PROMPT.encode()).hexdigest()
-        == "7220c389f6efa6e4010ab6b6f89367b6dc9c17b474ed42f1b8f4784cc2cc2617"
+        == "b0765ea26ca1397e69be42ad710b82340f43b017ee47adbbeaba7ce084a4afd5"
     )
     tools = json.dumps(SCRIPT_TOOLS, sort_keys=True, separators=(",", ":")).encode()
     assert (

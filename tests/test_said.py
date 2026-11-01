@@ -9,6 +9,7 @@ from tutor.said import (
     example_terms,
     fillers,
     first_question_end,
+    protagonist,
     says_back,
     stand_ins,
     told_terms,
@@ -162,11 +163,68 @@ def test_no_fixed_line_is_queued() -> None:
 
 
 def test_the_example_terms() -> None:
-    terms = ["Austin", "twelve", "four eight two", "QuickBite", "Dallas"]
+    terms = [
+        "Maya",
+        "Austin",
+        "twelve dollar turkey sandwich",
+        "four eight two",
+        "QuickBite",
+        "Dallas",
+    ]
 
     assert example_terms(QUICK_BITE) == terms
-    assert example_terms(f"{QUICK_BITE} The cashier hands Maya the receipt.") == [*terms, "Maya"]
+    assert example_terms(f"{QUICK_BITE} The cashier hands Maya the receipt.") == terms
     assert example_terms("It costs 3.50 now.") == ["3.50"]
+
+
+def test_a_sentence_opening_name_is_a_term() -> None:
+    example = "Maya in Austin orders a twelve dollar sandwich. The order goes to Dallas."
+    terms = example_terms(example)
+
+    assert {"Maya", "Austin", "Dallas"} <= set(terms) and "The" not in terms
+    assert example_terms("Doctor Patel's clinic sees Maya. Maya's test comes back.") == [
+        "Doctor Patel",
+        "Maya",
+    ]
+    assert protagonist("Doctor Patel's clinic sees Maya. Maya's test comes back.") == "Doctor Patel"
+    assert protagonist(example) == "Maya"
+    assert protagonist("It costs 3.50 now.") is None
+
+
+def test_digits_match_spoken_numbers() -> None:
+    terms = example_terms("Maya sells 200 lattes at 3.50 each.")
+
+    assert told_terms("She sells two hundred lattes.", terms) == ["200"]
+    assert told_terms("Each one costs three fifty.", terms) == ["3.50"]
+    assert told_terms("Each one costs three point five zero.", terms) == []
+    assert told_terms("She sells two hundred and twenty.", terms) == []
+    assert told_terms("Maya", terms) == ["Maya"]
+    spoken = example_terms("Maya sells two hundred lattes a day.")
+    assert told_terms("Today she sold 200.", spoken) == ["two hundred"]
+    assert told_terms("Picture 1 in 100.", example_terms("One in a hundred has it.")) == [
+        "One in a hundred"
+    ]
+
+
+def test_small_number_words_do_not_over_match() -> None:
+    terms = example_terms("One in a hundred adults has it.")
+
+    assert terms == ["One in a hundred"]
+    assert told_terms("One of them came back.", terms) == []
+    assert told_terms("Only one in a hundred adults has it.", terms) == ["One in a hundred"]
+    priced = example_terms("Maya raises her price to five dollars.")
+    assert priced == ["Maya", "five dollars"]
+    assert told_terms("Two of them pay five.", priced) == []
+    assert told_terms("Now it is 5 dollars.", priced) == ["five dollars"]
+    assert told_terms("A five dollar latte.", priced) == ["five dollars"]
+    leaves = example_terms("Her plant has twenty broad green leaves and Patient Maya waits.")
+    assert leaves == ["twenty broad green leaves", "Patient Maya"]
+    assert told_terms("All twenty leaves and Maya.", leaves) == [
+        "twenty broad green leaves",
+        "Patient Maya",
+    ]
+    assert told_terms("Twenty of them.", leaves) == []
+    assert example_terms("She has one of them.") == []
 
 
 def test_told_terms_match_phrases() -> None:

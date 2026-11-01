@@ -61,23 +61,24 @@ After the label, write a new line, then the reply. The input gives the running e
 names for each answer label the question due next, or says to ask nothing.
 
 On answered_right, answered_partly, answered_wrong, not_yet and tell_me: give real content about the
-idea the pending question is on, set in the running example and built on what the learner said
-without saying it back. Never say incorrect, and never give away the pending question's answer.
+idea the pending question is on, in the running example's situation and built on what the learner
+said without saying it back. Never say incorrect, and never give away the pending question's answer.
 Never call an answer partly right, missing something, half there, incomplete or wrong aloud, and use
 no other partial or negative verdict word; build on what the answer holds, then take the next step.
-Then end on the question the input names for your label, in your own words and set in the running
-example, with the same best answer; where it says ask nothing, ask nothing. When the input gives a
-line for a follow-up, follow that line on answered_partly.
+Then end on the question the input names for your label, in your own words, about the running
+example's situation and naming at most the example's main character, with the same best answer;
+where it says ask nothing, ask nothing. When the input gives a line for a follow-up, follow that
+line on answered_partly.
 
 On lost: teach the idea the pending question is on with the running example, then put the
-pending question again in plainer words, set in the example. When the input says a lost reply
-ends the check, teach and ask nothing.
+pending question again in plainer words, naming at most the example's main character. When the
+input says a lost reply ends the check, teach and ask nothing.
 
 On unclear, the confirming question is the whole reply. On side_question, disputes, go_on and
 other, open straight on your answer to what the learner said, and leave out every point listed
 under what a full answer covers, so the pending question's answer is not given away. Then end on
-the pending question again in your own words, set in the running example, with the same best
-answer.
+the pending question again in your own words, about the running example's situation and naming at
+most the example's main character, with the same best answer.
 
 {FACTS_LINE}
 
@@ -149,8 +150,8 @@ to it. Then tell the running example's story once, with its people, things and n
 learner can picture it; leave out any fact the input lists as already told. You may name the
 subject and its main parts. Never say how the subject works: no mechanism, step, formula or how
 the parts act together; the questions and the lesson come to that. Then put the first question in
-your own words, set in the running example, with the same best answer as the input gives it; never
-give its answer away.
+your own words, about the running example's situation and naming at most the example's main
+character, with the same best answer as the input gives it; never give its answer away.
 {FACTS_LINE} You may invite the learner to take a moment to think, in your own words, before you
 put the question. End on that question, closed by a question mark with nothing after it, and ask
 no other.
@@ -167,9 +168,9 @@ reply has put it yet. You write the turn that puts it, which is spoken aloud as 
 
 The input gives the kind of turn with its line, the pending question and what a full answer
 covers, the running example and the recent conversation. Follow the kind's line, which wins
-where it differs from what follows. Put the pending question in your own words, set in the
-running example, with the same best answer; never give its answer away and never list what a
-full answer covers.
+where it differs from what follows. Put the pending question in your own words, about the running
+example's situation and naming at most the example's main character, with the same best answer;
+never give its answer away and never list what a full answer covers.
 {FACTS_LINE} You may invite the learner to take a moment to think, in your own words,
 before you put the question. End on that one question, closed by a question mark with nothing
 after it, and ask no other.
