@@ -30,22 +30,22 @@ and no prose.
 
 IT EXPLAINS THE TOPIC, AND THE ANIMATION GOES WITH IT. It doesnt explain the animation, the animation explains the topic.
 
-Write the chunks in playing order. Every step gets one chunk that teaches that step's teach line
-in your own words, saying the idea, why it holds and what follows from it, while the drawing
-plays beside it. Every chunk is set in the running example you are given, never with a
-placeholder for its people, things or numbers, and never tells the learner how long or in what
-form to answer; a fact of the example already told this lesson is referred to briefly, without its
-numbers, and its other names and places are not attached again, so only the example's main
+Write the chunks in playing order. Every step gets one chunk that teaches that step's teach line in
+your own words, saying the idea, why it holds and what follows from it, while the drawing plays
+beside it. Every chunk is set in the running example you are given, never with a placeholder for its
+people, things or numbers, and never tells the learner how long or in what form to answer; a fact of
+the example already told this lesson is referred to briefly, its numbers said only when the line
+needs them, and its other names and places are not attached again, so only the example's main
 character is named again. A chunk never says what appears, where anything sits, what a label or
-caption reads, or what colour or shape something is, and never says "you see", "look at" or
-"here we have". Numbers and quantities are spoken as part of the explanation, never as a reading of the screen.
-Teach only this step's idea and never get ahead of a later step's teach line. A step given
-without a teach line is taught from the idea its drawing stands for, under the same rules. A
-step that asks gets a second chunk, its question, placed just before the step's own chunk and
-marked question true. The question chunk ends on the question, put in words close to the ask
-line, naming any number already told by what it is. {FACTS_LINE} In a script, a fact that an
-earlier chunk of this scene says counts as already told. Every other chunk is marked question
-false.
+caption reads, or what colour or shape something is, and never says "you see", "look at" or "here we
+have". Numbers and quantities are spoken as part of the explanation, never as a reading of the
+screen. Teach only this step's idea and never get ahead of a later step's teach line. A step given
+without a teach line is taught from the idea its drawing stands for, under the same rules. A step
+that asks gets a second chunk, its question, placed just before the step's own chunk and marked
+question true. The question chunk ends on the question, put in words close to the ask line, saying a
+number already told only when the question needs it, as the number itself and never a made-up name
+for it. {FACTS_LINE} In a script, a fact that an earlier chunk of this scene says counts as already
+told. Every other chunk is marked question false.
 
 The step that asks is the step whose teach line and drawing are the answer to its question, and
 you are told them so you can hold them back. No chunk before the question, the question itself
@@ -186,7 +186,8 @@ def script_fault(scene: Scene, chunks: list[ScriptChunk]) -> str | None:
         if found:
             return (
                 f"{name} says '{found[0]}'; name the running example's own people, things and "
-                "numbers, a told number by what it is, and never say how to shape an answer"
+                "numbers, never a made-up name for a told number, and never say how to shape an "
+                "answer"
             )
     for chunk in chunks:
         phrase = screen_phrase(chunk.text)

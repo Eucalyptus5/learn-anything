@@ -146,7 +146,7 @@ def test_a_refuted_misconception_is_not_a_verdict() -> None:
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "6d384b0b011fd2d5f407902c926af3d9b3561a9f63e9fa1c239569a2f9bb0664"
+    assert digest == "b09467e6a31c4d4449eb0872ce6467d8ae130d6d4681e9b808365a3a64688a86"
 
 
 DIRECTIONS = (
@@ -243,11 +243,11 @@ def test_a_hint_rung_never_asks_for_the_pending_question() -> None:
     assert "misconception" in RUNG_TEXT["hint"]
 
 
-def test_a_misconception_reask_names_told_numbers_by_what_they_are() -> None:
+def test_a_misconception_reask_says_a_told_number_only_when_needed() -> None:
     flat = " ".join(LIVE_PROMPT.split())
 
-    assert "naming any number already told by what it is" in flat
-    assert "leaving out numbers already told" not in flat
+    assert "saying a number already told only when the question needs it" in flat
+    assert "never a made-up name for it" in flat and "by what it is" not in flat
 
 
 def test_the_misconception_path_never_repeats_the_learner() -> None:
@@ -464,7 +464,8 @@ def test_the_live_prompt_holds_the_policy() -> None:
         "the reply to the confidence question",
         (
             "ask the pending question again in your own words, naming at most the example's main "
-            "character and naming any number already told by what it is, with the same best answer"
+            "character and saying a number already told only when the question needs it, as the "
+            "number itself and never a made-up name for it, with the same best answer"
         ),
         "Where the correction states the pending question's answer, leave that part out",
         "come back to this idea",

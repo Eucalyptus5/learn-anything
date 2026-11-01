@@ -428,18 +428,19 @@ def test_the_greeting_and_probe_kind_are_unchanged() -> None:
     )
 
 
-def test_again_names_told_numbers_by_what_they_are() -> None:
+def test_again_says_a_told_number_only_when_needed() -> None:
     told = ["Maya sells oat milk lattes at four dollars."]
     question = VIEW.idea("policy").explain
     text = " ".join(ask_text("PPO", VIEW.example, "again", question, [], told=told).split())
 
     assert "Put only the pending question" not in text
     assert "rather than as written" in ASK_KINDS["again"]
-    assert "name it by what it is" in text and "never say the number again" in text
+    assert "by what it is" not in text
+    assert "only when the question" in text and "never a made-up name" in text
 
 
-def test_every_told_list_holds_back_its_numbers() -> None:
+def test_every_told_list_carries_the_told_number_rule() -> None:
     for text in told_inputs(["Maya orders lunch for twelve dollars."]):
-        assert "never say the number again" in text
+        assert "never a made-up name or label in its place" in text
     for text in told_inputs([]):
-        assert "never say the number again" not in text
+        assert "never a made-up name or label in its place" not in text

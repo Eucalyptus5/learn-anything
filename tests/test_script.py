@@ -112,7 +112,7 @@ def rejections(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_the_prompt_and_tool_are_the_prototypes() -> None:
     assert (
         hashlib.sha256(SCRIPT_PROMPT.encode()).hexdigest()
-        == "b0765ea26ca1397e69be42ad710b82340f43b017ee47adbbeaba7ce084a4afd5"
+        == "3f9a60fcf434cf6395fe1afd97a4192752a1271797c51840998480d48381ee90"
     )
     tools = json.dumps(SCRIPT_TOOLS, sort_keys=True, separators=(",", ":")).encode()
     assert (
@@ -542,7 +542,7 @@ async def test_stand_ins_refuse_route_and_script_text() -> None:
     assert isinstance(refused, ToolFailure) and refused.code == "refused"
     assert "'the first thing'" in refused.detail
     assert fault is not None and "'answer in two'" in fault
-    assert "a told number by what it is" in fault
+    assert "never a made-up name for a told number" in fault and "by what it is" not in fault
 
 
 def test_the_script_prompt_carries_the_facts_line() -> None:
@@ -561,10 +561,11 @@ def test_the_script_reads_the_told_list() -> None:
     assert "with its own people, things and numbers" not in " ".join(SCRIPT_PROMPT.split())
 
 
-def test_a_script_question_names_told_numbers_by_what_they_are() -> None:
+def test_a_script_question_says_a_told_number_only_when_needed() -> None:
     flat = " ".join(SCRIPT_PROMPT.split())
 
-    assert "close to the ask line, naming any number already told by what it is" in flat
+    assert "close to the ask line, saying a number already told only when the question" in flat
+    assert "never a made-up name for it" in flat and "by what it is" not in flat
 
 
 def test_the_script_input_lists_the_learner() -> None:

@@ -27,6 +27,7 @@ from tutor.reply import (
     RUNG_TEXT,
     SURE_PENDING_LINE,
 )
+from tutor.script import SCRIPT_PROMPT
 from tutor.tags import TAG_NAMES
 from tutor.tools.models import SearchMatch, SearchResult
 from tutor.tools.search import search
@@ -514,15 +515,19 @@ def test_told_details_are_not_reattached() -> None:
     assert rest.count("naming at most the example's main character") == 3
 
 
-def test_told_numbers_are_named_not_said_again() -> None:
+def test_a_told_number_gets_no_invented_label() -> None:
     lines = told_lines(["Maya sells oat milk lattes at four dollars."])
     rule = " ".join(lines[-1].split())
+    live = " ".join(LIVE_PROMPT.split())
+    script = " ".join(SCRIPT_PROMPT.split())
 
     assert lines[:2] == [
         "Already told this lesson:",
         "- Maya sells oat milk lattes at four dollars.",
     ]
-    assert "name it by what it is" in rule and "never say the number again" in rule
-    assert "even where a question in this input holds it" in rule
-    assert "newcomer could answer" in rule and rule.isascii()
     assert told_lines([]) == ["Already told this lesson: nothing yet."]
+    for text in (rule, live, script):
+        assert "by what it is" not in text and "never say the number again" not in text
+        assert "only when the question" in text and "never a made-up name" in text
+    assert "say the number itself" in rule and "leave it out" in rule and rule.isascii()
+    assert "without its numbers" not in " ".join(FACTS_LINE.split())
