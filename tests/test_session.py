@@ -97,6 +97,7 @@ from tutor.probe import Ask
 from tutor.prompt import LESSON_PROMPT, SEARCH_CODE_TOOL, Message, TurnPrompt
 from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.reply import (
+    AFTER_REVEAL_LINE,
     DIRECTIONS,
     FILL_IN_LINE,
     LIVE_PROMPT,
@@ -14304,6 +14305,23 @@ async def filled_in(lead: MakeLead, state_dir: Path, mode: str) -> tuple[Probing
     return p, blanks
 
 
+WRONG_THEN_FILLED = (
+    ("it shrinks", "answered_wrong"),
+    ("it shrinks", ["answered_wrong\n", *FILLED]),
+    ("the full history", "answered_right"),
+)
+
+
+async def prompted_in(lead: MakeLead, state_dir: Path) -> tuple[Probing, list[object]]:
+    p = await checking(lead, state_dir, *WRONG_THEN_FILLED)
+    state = p.s.loop._asks[CHECK_ASK]
+    blanks = []
+    for k in range(3):
+        await answer(p, k)
+        blanks.append((state.ladder.rung, state.blank))
+    return p, blanks
+
+
 async def test_a_fill_in_is_recorded_as_the_blank(lead: MakeLead, tmp_path: Path) -> None:
     p, blanks = await filled_in(lead, tmp_path / "worked", "worked")
     worked = [prompt.user_text for prompt in p.s.voice() if prompt.system == LIVE_PROMPT]
@@ -14312,37 +14330,55 @@ async def test_a_fill_in_is_recorded_as_the_blank(lead: MakeLead, tmp_path: Path
     p, open_blanks = await filled_in(lead, tmp_path / "open", "open")
     opened = [prompt.user_text for prompt in p.s.voice() if prompt.system == LIVE_PROMPT]
     await p.close()
-    wrong = ("it shrinks", "answered_wrong")
-    p = await checking(
-        lead, tmp_path / "prompt", wrong, ("it shrinks", ["answered_wrong\n", *FILLED])
-    )
-    prompted = []
-    for k in range(2):
-        await answer(p, k)
-        prompted.append((p.s.loop._asks[CHECK_ASK].ladder.rung, p.s.loop._asks[CHECK_ASK].blank))
+    p, prompted = await prompted_in(lead, tmp_path / "prompt")
+    inputs = [prompt.user_text for prompt in p.s.voice() if prompt.system == LIVE_PROMPT]
     await p.close()
 
     assert [line.split()[2] for line in rungs] == ["rung=hint", "rung=reveal"]
-    assert blanks[:2] == [None, FILL_IN]
-    assert FILL_IN_LINE not in worked[-2] and FILL_IN_LINE in worked[-1].splitlines()
-    assert FILL_IN in worked[-1].split("Recent conversation")[0]
-    assert open_blanks[:2] == [None, None]
-    assert not [text for text in opened if FILL_IN_LINE in text]
-    assert prompted == [("hint", None), ("prompt", FILL_IN)]
+    assert blanks[:2] == [None, None] and open_blanks[:2] == [None, None]
+    assert not [text for text in [*worked, *opened] if FILL_IN_LINE in text]
+    assert prompted[:2] == [("hint", None), ("prompt", FILL_IN)]
+    assert FILL_IN_LINE not in inputs[-2] and FILL_IN_LINE in inputs[-1].splitlines()
+    assert FILL_IN in inputs[-1].split("Recent conversation")[0]
 
 
 async def test_a_right_blank_counts_right(lead: MakeLead, tmp_path: Path) -> None:
-    p, blanks = await filled_in(lead, tmp_path, "worked")
+    p, blanks = await prompted_in(lead, tmp_path)
     items = await scored_to(p.s, 7)
     state = p.s.loop._asks[CHECK_ASK]
     await p.close()
 
-    assert blanks == [None, FILL_IN, None]
-    assert state.resolved and state.kind == "after_reveal"
+    assert [blank for _, blank in blanks] == [None, FILL_IN, None]
+    assert state.resolved and state.kind == "check"
     answers = [str(item["answer"]) for item in items]
-    assert answers[-1].splitlines()[0] == f"{FILL_IN_ASKED}{FILL_IN}"
-    assert answers[-1].splitlines()[-1] == "Attempt 3: the full history"
-    assert not [text for text in answers[:-1] if FILL_IN_ASKED in text]
+    final = [text for text in answers if text.endswith("Attempt 3: the full history")]
+    assert final and {text.splitlines()[0] for text in final} == {f"{FILL_IN_ASKED}{FILL_IN}"}
+    assert not [text for text in answers if text not in final and FILL_IN_ASKED in text]
+
+
+async def test_an_unsure_after_a_reveal_is_not_reasked(lead: MakeLead, tmp_path: Path) -> None:
+    unsure = (NOT_SURE, ["not_yet\n", "It keeps the latest copy because each save replaces it."])
+    p = await checking(lead, tmp_path, *NOT_YET_THEN_FILLED[:2], unsure)
+    p.s.loop._lesson.mode = "worked"
+    state = p.s.loop._asks[CHECK_ASK]
+    for k in range(2):
+        await answer(p, k)
+    revealed = (state.ladder.rung, state.kind, state.blank)
+    mark = len(p.s.reasoning.voiced)
+    await answer(p, 2)
+    await p.close()
+
+    live = [prompt for prompt in p.s.voice() if prompt.system == LIVE_PROMPT][-1].user_text
+    assert revealed == ("reveal", "after_reveal", None)
+    assert AFTER_REVEAL_LINE in live.splitlines()
+    assert FILL_IN not in live.split("Recent conversation")[0]
+    assert FILL_IN_LINE not in live
+    assert not [
+        prompt
+        for prompt in p.s.reasoning.voiced[mark:]
+        if prompt.system == ASK_PROMPT and FILL_IN in prompt.user_text.split("Recent")[0]
+    ]
+    assert state.resolved
 
 
 async def test_unclear_waits_for_confirmation(lead: MakeLead, tmp_path: Path) -> None:
@@ -15049,6 +15085,28 @@ async def test_a_silence_hint_spends_the_rung(lead: MakeLead, tmp_path: Path) ->
     assert f"If the learner says not yet: {RUNG_TEXT['prompt']}" in live.user_text.splitlines()
 
 
+async def test_a_hint_sees_the_clues_already_given(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    p = await checking(
+        lead, tmp_path, ("it grows", "answered_right"), clock=timeline, pump_pace=timeline.pace
+    )
+    s = p.s
+    await fire_pump(s.loop, timeline, "turn-11")
+    first = s.said()[-1]
+    await turn_after(s.source, p.gates[8], "turn-12")
+    asked = s.loop._lesson.asking()
+    await fire_pump(s.loop, timeline, "turn-13")
+    await p.close()
+
+    early, late = asked_kind(s, "hint")
+    assert asked == ("clip", 5)
+    assert "Clues already given on this idea:" not in early.user_text
+    lines = late.user_text.split("Recent conversation")[0].splitlines()
+    at = lines.index("Clues already given on this idea:")
+    assert lines[at + 1] == f"- {first}"
+    assert "Never give again a clue listed under clues already given" in ASK_KINDS["hint"]
+
+
 async def test_a_hint_rung_arms_no_silence_hint(lead: MakeLead, tmp_path: Path) -> None:
     timeline = Timeline()
     p = await checking(
@@ -15719,6 +15777,43 @@ async def test_an_empty_prediction_reply_is_asked_again(lead: MakeLead, tmp_path
     )
     assert SURE_PENDING_LINE in s.voice()[-1].user_text.splitlines()
     assert "lead.phase from=predicting to=waiting" in s.lines.lines
+
+
+NOT_SURE = "I'm not sure, I'd only be guessing."
+
+
+async def test_a_not_sure_prediction_is_not_reasked(lead: MakeLead, tmp_path: Path) -> None:
+    p = await committing(
+        lead,
+        tmp_path,
+        told(NOT_SURE),
+        routes=[check_route()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scripts=[scene_script(CHECK_SCENE)],
+        replies=[["not_yet\n", "The ratio starts at one."]],
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    with line_seen("script.written scene_id=clip", "tutor.script") as written:
+        await trust_turn(p)
+        await asyncio.wait_for(written.wait(), HANG_GUARD_S)
+    await p.turn(6)
+    await p.close()
+
+    reacted = [
+        prompt for prompt in s.voice() if f"The learner now says: {NOT_SURE}" in prompt.user_text
+    ]
+    (reaction,) = reacted
+    flat = " ".join(PREDICT_LINE.split())
+    assert PREDICT_LINE in reaction.user_text.splitlines()
+    assert "never put the prediction question again" in flat
+    assert "the lesson goes on and teaches" in flat
+    later = s.voice()[s.voice().index(reaction) + 1 :]
+    assert not [prompt for prompt in later if f"Pending question: {PREDICT}" in prompt.user_text]
+    assert len([line for line in s.lines.lines if "kind=predict key=clip:1" in line]) == 1
+    assert "answer.labelled key=clip:1 kind=predict label=not_yet fast=False" in s.lines.lines
+    assert "lead.phase from=predicting to=waiting" in s.lines.lines
+    assert s.loop._asks[("clip", 1)].resolved
 
 
 async def test_a_reply_that_raises_is_not_asked_again(caplog: pytest.LogCaptureFixture) -> None:

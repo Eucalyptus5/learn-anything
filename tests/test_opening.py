@@ -199,6 +199,18 @@ def test_the_prediction_input_asks_sure() -> None:
     assert PREDICT_LINE not in sure
 
 
+def test_a_sure_reply_never_puts_the_prediction_again() -> None:
+    question = map_view(small()).idea("clip").predict
+
+    sure = prediction_text("PPO", question, [], "ninety percent", sure=True, told=[]).splitlines()
+
+    assert f"Pending question: {question.text}" not in sure
+    assert f"The prediction question, already answered: {question.text}" in sure
+    flat = " ".join(SURE_PENDING_LINE.split())
+    assert "even one that repeats or changes the prediction" in flat
+    assert "never judge, correct or put the prediction question again" in flat
+
+
 VIEW = map_view(small())
 EXAMPLE_LINE = f"The running example: {VIEW.example}"
 QUOTED = re.compile(r"[\"\u201c\u201d]")

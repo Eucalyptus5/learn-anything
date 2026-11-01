@@ -203,6 +203,7 @@ class Waiting(NamedTuple):
     long: bool
     question: MapQuestion | None = None
     ladder: Ladder | None = None
+    idea: str | None = None
 
 
 class Held(NamedTuple):
@@ -513,6 +514,7 @@ class TurnLoop:
             tuple[str, asyncio.Queue[Item | None], asyncio.Task[str], asyncio.Future[str]] | None
         ) = None
         self._hinted: set[str] = set()
+        self._clues: dict[str, list[str]] = {}
         self._hint_given: tuple[str, str] | None = None
         self._answer_hint: tuple[str, str] | None = None
         self._voiced_ups: set[str] = set()
@@ -1730,17 +1732,18 @@ class TurnLoop:
         said: str,
     ) -> str:
         if turn.rung == "hint" and not asks(said):
-            return await self._end_on_question(
+            said = await self._end_on_question(
                 turn_id, queue, said, "rung", key, state.question, "hint_again"
             )
-        if turn.rung is not None and asks(said):
+        elif turn.rung is not None and asks(said):
             logger.info("question.asked turn_id=%s kind=rung key=%s", turn_id, key)
             self._judge(turn_id, "rung", key, state.question, said)
+        if turn.rung == "hint":
+            self._clues.setdefault(state.ideas[0], []).append(said)
         return said
 
-    def _blank(self, state: AskState, turn: Turn, said: str, mode: Mode) -> None:
-        filled = turn.rung == "prompt" or (turn.rung == "reveal" and mode == "worked")
-        state.blank = _last_sentence(said) if filled and asks(said) else None
+    def _blank(self, state: AskState, turn: Turn, said: str) -> None:
+        state.blank = _last_sentence(said) if turn.rung == "prompt" and asks(said) else None
 
     def _set_mode(self, mode: Mode | None) -> None:
         if mode == self._lesson.mode:
@@ -2061,13 +2064,14 @@ class TurnLoop:
             question = self._probe.question(ask)
             if ask.kind == "follow_up":
                 question = question.model_copy(update={"text": self._probe_said[key]})
-            return Waiting(key, long, question)
+            return Waiting(key, long, question, idea=ask.idea)
         if self._aside is not None:
             aside, state = self._aside
             if state.resolved:
                 return None
             long = state.kind in OPEN_KINDS
-            return Waiting(f"{aside.idea}:{aside.kind}", long, state.question, state.ladder)
+            key = f"{aside.idea}:{aside.kind}"
+            return Waiting(key, long, state.question, state.ladder, aside.idea)
         predicting = self._phase == "predicting"
         if not predicting and self._leads and self._phase != "teaching":
             return None
@@ -2077,7 +2081,7 @@ class TurnLoop:
         state = self._asks[key]
         worked = not predicting and self._lesson.mode == "worked"
         long = state.kind in OPEN_KINDS or (state.kind == "predict" and not worked)
-        return Waiting(f"{key[0]}:{key[1]}", long, state.question, state.ladder)
+        return Waiting(f"{key[0]}:{key[1]}", long, state.question, state.ladder, state.ideas[0])
 
     def _set_window(self, waiting: Waiting | None) -> None:
         ms = LONG_WINDOW_MS if waiting is not None and waiting.long else SILENCE_WINDOW_MS
@@ -2120,6 +2124,7 @@ class TurnLoop:
     ) -> str:
         question = waiting.question
         kind: AskKind = "background_again" if question is None else "hint"
+        clues = [] if waiting.idea is None else self._clues.setdefault(waiting.idea, [])
         try:
             history = self._transcript.history(before=call_id)
             text = ask_text(
@@ -2130,6 +2135,7 @@ class TurnLoop:
                 history,
                 None if waiting.ladder is None else waiting.ladder.rung,
                 told=self._told,
+                clues=tuple(clues),
             )
             said = await self._voice(call_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
             again: AskKind = "background_again" if question is None else "hint_again"
@@ -2137,6 +2143,7 @@ class TurnLoop:
                 call_id, queue, said, "hint", waiting.key, question, again, asked=False
             )
             turn_id = await released
+            clues.append(said)
             logger.info("question.asked turn_id=%s kind=hint key=%s", turn_id, waiting.key)
             if question is not None:
                 self._judge(turn_id, "hint", waiting.key, question, said)
@@ -2507,7 +2514,7 @@ class TurnLoop:
                     key = f"{aside[0].idea}:{aside[0].kind}"
                     turn = self._take(turn_id, key, aside[1], label, user_text)
                     said = await self._rung_asked(turn_id, queue, key, aside[1], turn, said)
-                    self._blank(aside[1], turn, said, mode)
+                    self._blank(aside[1], turn, said)
                     chosen = "go_on" if turn.outcome == "resolve" else "hold"
                     if turn.outcome == "resolve":
                         self._aside, self._held_marks = None, []
@@ -2536,7 +2543,7 @@ class TurnLoop:
                 key = f"{asking[0]}:{asking[1]}"
                 turn = self._take(turn_id, key, self._asks[asking], label, user_text)
                 said = await self._rung_asked(turn_id, queue, key, self._asks[asking], turn, said)
-                self._blank(self._asks[asking], turn, said, mode)
+                self._blank(self._asks[asking], turn, said)
                 if kind == "predict" and turn.outcome != "hold":
                     self._lesson.predicted.add(asking[0])
                 if turn.outcome == "resolve":

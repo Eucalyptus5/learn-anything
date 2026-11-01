@@ -43,27 +43,43 @@ RUNG_TEXT: dict[Rung, str] = {
         "from that clue, and never put the pending question again, even after correcting a "
         "listed misconception."
     ),
-    "prompt": "give the answer with its missing part left blank, and ask them to fill it in.",
+    "prompt": (
+        "give the answer with its missing part left blank, so the blank stands in for the missing "
+        "part itself; never say the missing part aloud, before the blank or after it, and ask "
+        "them to fill in the blank."
+    ),
     "reveal": (
         "give the answer, then ask them to explain it back in their own words; you may invite "
         "them to take a moment first."
     ),
 }
-REVEAL_WORKED = "give the answer, then ask them to complete a sentence that states it."
+REVEAL_WORKED = (
+    "state the whole answer plainly in your own words, with any blank filled in, and say why it "
+    "holds; never ask them to fill in or complete a sentence that states it, and never put the "
+    "same fill-in again; then end on one short question that asks them to use the answer for the "
+    "next small step in the running example, not to restate it."
+)
 PREDICT_LINE = (
     "It is a prediction: any try at the question is a prediction, even one that picks none of the "
     "options offered or is phrased as a question. Take the prediction without judging it and "
     "without repeating it, then ask in your own words whether they are sure or guessing; that "
-    "question goes to predictions only. Only if they make no try at all, ask nothing."
+    "question goes to predictions only. A reply that only says they are not sure or would be "
+    "guessing, with no guess in it, is no try: the lesson goes on and teaches the answer, so "
+    "never put the prediction question again, in any words; say one plain point from the "
+    "running example that the answer builds on, without giving the answer. Only if they make no "
+    "try at all, ask nothing."
 )
 SURE_PENDING_LINE = (
-    "They were asked whether they are sure or guessing; any reply settles it. Go on without "
-    "acknowledging it, and ask nothing."
+    "They were asked whether they are sure or guessing; any reply settles it, even one that "
+    "repeats or changes the prediction. Go on without acknowledging it, never judge, correct or "
+    "put the prediction question again, and ask nothing."
 )
 AFTER_REVEAL_LINE = (
-    "The answer was given; this is their explain-back. Say what it got right, then give any part "
-    "it left out in your own words as the next piece of the idea, never calling it incomplete, "
-    "and ask nothing."
+    "The answer was given; this is the learner's reply after it. Say what it got right, then give "
+    "any part it left out in your own words as the next piece of the idea, never calling it "
+    "incomplete. If they say they are not sure, are guessing or do not know, give the reason the "
+    "answer holds in other words, and never put again the question that followed the answer; "
+    "then go on, and ask nothing."
 )
 FILL_IN_LINE = (
     "The learner was last asked to fill in the blank in the sentence shown. Judge the answer "
@@ -222,7 +238,10 @@ def live_text(
     if pending is None:
         lines.append("Pending question: none.")
     else:
-        lines.append(f"Pending question ({pending.kind}): {pending.question}")
+        if pending.kind == "sure":
+            lines.append(f"The prediction question, already answered: {pending.question}")
+        else:
+            lines.append(f"Pending question ({pending.kind}): {pending.question}")
         lines.append(f"A complete answer covers: {'; '.join(pending.expects)}")
         lines += [
             f"Misconception {k}: {m.belief} Correction: {m.correction}"
@@ -233,7 +252,8 @@ def live_text(
                 if label not in pending.rungs:
                     continue
                 rung = pending.rungs[label]
-                text = REVEAL_WORKED if rung == "reveal" and mode == "worked" else RUNG_TEXT[rung]
+                filled = mode == "worked" or pending.blank is not None
+                text = REVEAL_WORKED if rung == "reveal" and filled else RUNG_TEXT[rung]
                 lines.append(opening + text)
         else:
             lines.append(SINGLE_LINES[pending.kind])

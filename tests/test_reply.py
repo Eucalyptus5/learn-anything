@@ -259,6 +259,38 @@ def test_the_misconception_path_never_repeats_the_learner() -> None:
     assert "own words" in sentence
 
 
+def test_the_prompt_rung_never_says_the_blank() -> None:
+    flat = " ".join(RUNG_TEXT["prompt"].split())
+
+    assert "the blank stands in for the missing part itself" in flat
+    assert "never say the missing part aloud, before the blank or after it" in flat
+    assert "fill in the blank" in flat
+
+
+def test_a_reveal_never_repeats_a_fill_in() -> None:
+    flat = " ".join(REVEAL_WORKED.split())
+    rungs: dict[str, Rung] = dict.fromkeys(WEAK_RUNGS, "reveal")
+    filled = Pending("check", "Why clip?", ["a"], [], None, rungs, blank="It keeps the what?")
+
+    opened = live_text(SUBJECT, EXAMPLE, "The ratio", "open", filled, HISTORY, "no", told=[])
+
+    assert "state the whole answer plainly" in flat and "any blank filled in" in flat
+    assert "say why it holds" in flat
+    assert "never ask them to fill in or complete a sentence that states it" in flat
+    assert "never put the same fill-in again" in flat
+    assert "use the answer for the next small step" in flat and "not to restate it" in flat
+    assert [line for line in opened.splitlines() if line.startswith("If the")] == [
+        direction + REVEAL_WORKED for direction in DIRECTIONS
+    ]
+
+
+def test_an_unsure_reply_after_a_reveal_gets_the_reason_not_the_question() -> None:
+    flat = " ".join(AFTER_REVEAL_LINE.split())
+
+    assert "not sure" in flat and "give the reason the answer holds in other words" in flat
+    assert "never put again the question that followed the answer" in flat
+
+
 def test_a_worked_reveal() -> None:
     pending = Pending(
         "explain_back", "Say why.", ["a"], [], None, dict.fromkeys(WEAK_RUNGS, "reveal")

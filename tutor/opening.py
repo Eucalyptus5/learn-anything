@@ -215,7 +215,8 @@ ASK_KINDS: dict[AskKind, str] = {
         "from the running example that points toward the part of the answer still missing, one "
         "that neither what was already told nor the recent lines hold, without giving the answer "
         "and without retelling the setting. Then end on one short question that follows from that "
-        "clue. Never put the pending question again."
+        "clue. Never put the pending question again. Never give again a clue listed under clues "
+        "already given on this idea, nor put again a question one of them asked."
     ),
     "background_again": (
         "Kind: background_again. The learner has been quiet since being asked what brings them "
@@ -304,10 +305,13 @@ def ask_text(
     rung: Rung | None = None,
     *,
     told: list[str],
+    clues: tuple[str, ...] = (),
 ) -> str:
     lines = [f"Subject: {subject}", ASK_KINDS[kind]]
     if kind not in UNEXAMPLED:
         lines += [_example(example), *told_lines(told)]
+    if clues:
+        lines += ["Clues already given on this idea:", *(f"- {clue}" for clue in clues)]
     if question is not None:
         lines += [
             f"Pending question: {question.text}",
@@ -380,10 +384,11 @@ def prediction_text(
     sure: bool = False,
     told: list[str],
 ) -> str:
+    asked = "The prediction question, already answered" if sure else "Pending question"
     lines = [
         f"Subject: {subject}",
         *told_lines(told),
-        f"Pending question: {question.text}",
+        f"{asked}: {question.text}",
         "What a full answer covers, for judging only:",
         *(f"- {expect}" for expect in question.expects),
         SURE_PENDING_LINE if sure else PREDICT_LINE,
