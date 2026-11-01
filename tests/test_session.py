@@ -14906,7 +14906,7 @@ async def test_a_silence_hint_spends_the_rung(lead: MakeLead, tmp_path: Path) ->
 async def test_a_hint_rung_arms_no_silence_hint(lead: MakeLead, tmp_path: Path) -> None:
     timeline = Timeline()
     p = await checking(
-        lead, tmp_path, ("two", "answered_wrong"), clock=timeline, pump_pace=timeline.pace
+        lead, tmp_path, ("no idea", "not_yet"), clock=timeline, pump_pace=timeline.pace
     )
     s = p.s
     await answer(p, 0)
