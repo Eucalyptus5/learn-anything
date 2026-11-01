@@ -6,10 +6,17 @@ from tutor.said import (
     FORMATS,
     STAND_INS,
     asks,
+    example_terms,
     fillers,
     first_question_end,
     says_back,
     stand_ins,
+    told_terms,
+)
+
+QUICK_BITE = (
+    "Maya in Austin orders a twelve dollar turkey sandwich, order four eight two, from the "
+    "QuickBite server in Dallas."
 )
 
 
@@ -152,3 +159,22 @@ def test_no_fixed_line_is_queued() -> None:
     assert not found, "fixed lines queued as speech:\n" + "\n".join(
         f"{f}:{n}: {src}" for f, n, src in sorted(found)
     )
+
+
+def test_the_example_terms() -> None:
+    terms = ["Austin", "twelve", "four eight two", "QuickBite", "Dallas"]
+
+    assert example_terms(QUICK_BITE) == terms
+    assert example_terms(f"{QUICK_BITE} The cashier hands Maya the receipt.") == [*terms, "Maya"]
+    assert example_terms("It costs 3.50 now.") == ["3.50"]
+
+
+def test_told_terms_match_phrases() -> None:
+    terms = example_terms(QUICK_BITE)
+
+    assert told_terms("Her order, four eight two, went to dallas.", terms) == [
+        "four eight two",
+        "Dallas",
+    ]
+    assert told_terms("Her order was four eighty two.", terms) == []
+    assert told_terms("She is a Dallasite.", terms) == []

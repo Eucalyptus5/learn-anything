@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from tutor.lesson import LessonPlan, Scene, ScriptChunk
 from tutor.planner import named_paths
-from tutor.prompt import FACTS_LINE, TurnPrompt
+from tutor.prompt import FACTS_LINE, TurnPrompt, told_lines
 from tutor.reasoning import ReasoningClient, TurnChunk
 from tutor.said import stand_ins
 from tutor.subject_map import CATCH_UP_SUFFIX
@@ -30,19 +30,20 @@ and no prose.
 
 IT EXPLAINS THE TOPIC, AND THE ANIMATION GOES WITH IT. It doesnt explain the animation, the animation explains the topic.
 
-Write the chunks in playing order. Every step gets one chunk that teaches that step's teach
-line in your own words, saying the idea, why it holds and what follows from it, while the
-drawing plays beside it. Every chunk is set in the running example you are given, with its own
-people, things and numbers, never a placeholder for them, and never tells the learner how long
-or in what form to answer. A chunk never says what appears, where anything sits, what a label or
-caption reads, or what colour or shape something is, and never says "you see", "look at" or
-"here we have". Numbers and quantities are spoken as part of the explanation, never as a reading
-of the screen. Teach only this step's idea and never get ahead of a later step's teach line. A
-step given without a teach line is taught from the idea its drawing stands for, under the same
-rules. A step that asks gets a second chunk, its question, placed just before the step's own
-chunk and marked question true. The question chunk ends on the question, put in words close to
-the ask line. {FACTS_LINE} In a script, a fact that an earlier chunk of this scene says counts
-as already said. Every other chunk is marked question false.
+Write the chunks in playing order. Every step gets one chunk that teaches that step's teach line
+in your own words, saying the idea, why it holds and what follows from it, while the drawing
+plays beside it. Every chunk is set in the running example you are given, never with a
+placeholder for its people, things or numbers, and never tells the learner how long or in what
+form to answer; a fact of the example already told this lesson is named briefly, without its
+numbers. A chunk never says what appears, where anything sits, what a label or caption reads, or
+what colour or shape something is, and never says "you see", "look at" or "here we have".
+Numbers and quantities are spoken as part of the explanation, never as a reading of the screen.
+Teach only this step's idea and never get ahead of a later step's teach line. A step given
+without a teach line is taught from the idea its drawing stands for, under the same rules. A
+step that asks gets a second chunk, its question, placed just before the step's own chunk and
+marked question true. The question chunk ends on the question, put in words close to the ask
+line. {FACTS_LINE} In a script, a fact that an earlier chunk of this scene says counts as
+already told. Every other chunk is marked question false.
 
 The step that asks is the step whose teach line and drawing are the answer to its question, and
 you are told them so you can hold them back. No chunk before the question, the question itself
@@ -55,7 +56,8 @@ The first chunk opens the scene. It may play straight after the end of the previ
 it can begin with a short turn from that scene, but it never repeats it. It never refers to an
 earlier session, as in "last time": the previous scene played moments ago in this same session.
 When the input says the scene is a catch-up, its first chunk opens the catch-up in your own words
-as another angle on the running example.
+as another angle on the running example, and the catch-up may bring numbers of the example not
+yet told.
 
 The chunks are synthesized to audio. Write plain spoken English in ASCII only: no symbols, no
 equations in symbols, no markdown, no lists, no angle brackets. Say Greek letters and operators
@@ -208,6 +210,8 @@ def script_prompt(
     plan: LessonPlan,
     n: int,
     rejected: str | None,
+    *,
+    told: list[str],
 ) -> TurnPrompt:
     scene = plan.scenes[n - 1]
     previous = plan.scenes[n - 2].title if n > 1 else "none; this scene opens the lesson"
@@ -216,6 +220,7 @@ def script_prompt(
         lines.append(f"Starting from: {starting_from}")
     if example is not None:
         lines.append(f"The running example: {example}")
+    lines += told_lines(told)
     lines += [f"Previous scene: {previous}", f"This scene: {scene.title}"]
     if scene.id.endswith(CATCH_UP_SUFFIX):
         lines.append(
@@ -311,6 +316,7 @@ async def write_script(
     plan: LessonPlan,
     n: int,
     *,
+    told: list[str],
     model: str,
     effort: str,
     max_tokens: int,
@@ -323,7 +329,7 @@ async def write_script(
         start = time.perf_counter()
         outcome = await _attempt(
             reasoning,
-            script_prompt(subject, starting_from, example, plan, n, rejected),
+            script_prompt(subject, starting_from, example, plan, n, rejected, told=told),
             scene,
             model=model,
             effort=effort,

@@ -3,7 +3,7 @@ from typing import Literal, get_args
 from tutor.ladder import Rung
 from tutor.lesson import LEADS
 from tutor.probe import RESULTS, Ask, Result
-from tutor.prompt import FACTS_LINE, LENGTH, TONE, Message
+from tutor.prompt import FACTS_LINE, LENGTH, TONE, Message, told_lines
 from tutor.reply import PREDICT_LINE, RECENT, SURE_PENDING_LINE
 from tutor.subject_map import MapCore, MapQuestion
 
@@ -25,11 +25,12 @@ The labels:
 disputes: the learner says the tutor or the lesson is wrong; react by answering honestly, and say plainly when they are right.
 other: anything else.
 
-After the label, write a new line, then the reply: answer what the learner said and build on
-it without saying it back, and ask nothing. While probe_over is false, never explain how any
-part of the subject works, even when asked: no mechanism, step, formula or part; say the lesson
-will get to it. Never say what comes next in the lesson. Write plain spoken English in ASCII
-only: no symbols, no markdown, no angle brackets, no tags, and no label name inside the reply.
+After the label, write a new line, then the reply: answer what the learner said and build on it
+without saying it back, and ask nothing. While probe_over is false, never explain how any part of
+the subject works, even when asked: no mechanism, step, formula or part; say the lesson will get to
+it. Never say what comes next in the lesson. Never tell again a fact of the running example that the
+input lists as already told this lesson. Write plain spoken English in ASCII only: no symbols, no
+markdown, no angle brackets, no tags, and no label name inside the reply.
 
 {TONE} {LENGTH}
 """.strip()
@@ -127,11 +128,11 @@ WAIT_PROMPT = f"""
 You are the voice of a spoken lesson, talking aloud with one learner who is waiting. You write
 what the tutor says now, which is spoken aloud as you write it.
 
-The input names what is awaited: start, while the tutor works out where the lesson starts;
-picture, while the next picture is being drawn; or build, while a picture takes longer than
-usual. Say briefly, in your own words, what the learner is waiting for, and you may keep them
-with the running example. Never say how the lesson or the picture is made, never explain how the
-subject works, never give away an answer, and ask nothing.
+The input names what is awaited: start, while the tutor works out where the lesson starts; picture,
+while the next picture is being drawn; or build, while a picture takes longer than usual. Say
+briefly, in your own words, what the learner is waiting for. Never tell again a fact of the running
+example that the input lists as already told this lesson. Never say how the lesson or the picture is
+made, never explain how the subject works, never give away an answer, and ask nothing.
 
 {SPOKEN}
 
@@ -253,15 +254,20 @@ def wait_text(
     awaited: Literal["start", "picture", "build"],
     example: str,
     history: list[Message],
+    *,
+    told: list[str],
 ) -> str:
-    lines = [f"Subject: {subject}", _example(example), AWAITED[awaited]]
+    lines = [f"Subject: {subject}", _example(example), *told_lines(told), AWAITED[awaited]]
     return "\n".join([*lines, "", *_recent(history)])
 
 
-def intro_text(subject: str, example: str, answer: str, question: MapQuestion) -> str:
+def intro_text(
+    subject: str, example: str, answer: str, question: MapQuestion, *, told: list[str]
+) -> str:
     lines = [
         f"Subject: {subject}",
         _example(example),
+        *told_lines(told),
         f"Asked what brings them to {subject}, the learner said: {answer}",
         f"The first question: {question.text}",
         "What a full answer covers, to keep the same best answer:",
@@ -277,10 +283,12 @@ def ask_text(
     question: MapQuestion | None,
     history: list[Message],
     rung: Rung | None = None,
+    *,
+    told: list[str],
 ) -> str:
     lines = [f"Subject: {subject}", ASK_KINDS[kind]]
     if kind not in UNEXAMPLED:
-        lines.append(_example(example))
+        lines += [_example(example), *told_lines(told)]
     if question is not None:
         lines += [
             f"Pending question: {question.text}",
@@ -292,8 +300,11 @@ def ask_text(
     return "\n".join([*lines, "", *_recent(history)])
 
 
-def lead_text(subject: str, probe_over: bool, history: list[Message], learner: str) -> str:
-    lines = [f"Subject: {subject}", f"probe_over: {'true' if probe_over else 'false'}", ""]
+def lead_text(
+    subject: str, probe_over: bool, history: list[Message], learner: str, *, told: list[str]
+) -> str:
+    probe = f"probe_over: {'true' if probe_over else 'false'}"
+    lines = [f"Subject: {subject}", probe, *told_lines(told), ""]
     lines += [*_recent(history), "", f"The learner now says: {learner}"]
     return "\n".join(lines)
 
@@ -309,11 +320,14 @@ def probe_text(
     first_answer: str,
     history: list[Message],
     learner: str,
+    *,
+    told: list[str],
 ) -> str:
     idea = view.idea(ask.idea)
     lines = [
         f"Subject: {subject}",
         _example(view.example),
+        *told_lines(told),
         f"Asked what brings them to {subject}, the learner said: {first_answer}",
         f"The pending question is on {idea.title} ({idea.id}): {question.text}",
         *(["The pending question is a follow-up."] if ask.kind == "follow_up" else []),
@@ -345,9 +359,11 @@ def prediction_text(
     learner: str,
     *,
     sure: bool = False,
+    told: list[str],
 ) -> str:
     lines = [
         f"Subject: {subject}",
+        *told_lines(told),
         f"Pending question: {question.text}",
         "What a full answer covers, for judging only:",
         *(f"- {expect}" for expect in question.expects),

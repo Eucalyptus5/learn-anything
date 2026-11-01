@@ -680,7 +680,7 @@ def test_route_and_scene_prompts_drop_cases_and_counts() -> None:
         assert "running example" in flat
     assert "two to four spoken sentences" not in " ".join(SCRIPT_PROMPT.split())
     plan = LessonPlan(profile=PROFILE, scenes=[SCENE_ONE])
-    lines = script_prompt("PPO", "", VIEW.example, plan, 1, None).user_text.split("\n")
+    lines = script_prompt("PPO", "", VIEW.example, plan, 1, None, told=[]).user_text.split("\n")
     assert EXAMPLE_LINE in lines
 
 

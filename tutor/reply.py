@@ -4,7 +4,7 @@ from typing import Literal, NamedTuple
 
 from tutor.ladder import LADDERED, PendingKind, Rung
 from tutor.lesson import LEADS, Cursor, LessonPlan, Mode, Scene, ScriptChunk
-from tutor.prompt import FACTS_LINE, LENGTH, TONE, Message
+from tutor.prompt import FACTS_LINE, LENGTH, TONE, Message, told_lines
 from tutor.subject_map import Misconception
 from tutor.tags import Marker
 
@@ -133,13 +133,14 @@ learner's words, say it is a common mistake, and give the correction with its re
 correction states the pending question's answer, leave that part out unless a direction line tells
 you to give the answer: say why the belief cannot be right, and give no more than the direction line
 for its label allows. Then ask the pending question again in your own words, keeping its names and
-numbers, with the same best answer; if the learner said they were sure, add that you will come back
-to this idea. A prediction, the reply to the confidence question, and an explain-back after the
-answer was given each follow their line; a prediction is never called right or wrong. On a side
-question, answer it fully, then ask one active question that returns the learner to the step: the
-pending question in other words, or with none pending a short question on the scene's idea. On
-unclear, ask a confirming question that names the term as you heard it. On disputes, answer
-honestly, and say plainly when the learner is right. On other, reply to what the learner said.
+leaving out numbers already told, with the same best answer; if the learner said they were sure, add
+that you will come back to this idea. A prediction, the reply to the confidence question, and an
+explain-back after the answer was given each follow their line; a prediction is never called right
+or wrong. On a side question, answer it fully, then ask one active question that returns the learner
+to the step: the pending question in other words, or with none pending a short question on the
+scene's idea. On unclear, ask a confirming question that names the term as you heard it. On
+disputes, answer honestly, and say plainly when the learner is right. On other, reply to what the
+learner said.
 
 {FACTS_LINE}
 
@@ -207,10 +208,12 @@ def live_text(
     learner: str,
     *,
     solid: bool = False,
+    told: list[str],
 ) -> str:
     lines = [f"Subject: {subject}"]
     if example is not None:
         lines.append(f"The running example: {example}")
+    lines += told_lines(told)
     lines += [f"Current scene: {title}", f"Mode: {mode}"]
     if pending is None:
         lines.append("Pending question: none.")

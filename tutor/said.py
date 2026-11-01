@@ -18,6 +18,13 @@ FILLERS = (
 )
 SAY_BACK_WORDS = 6
 QUOTES = "\"'\u201d\u2019"
+NUMBERS = (
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+    "fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty "
+    "ninety hundred thousand million billion"
+)
+NUMBER_WORDS = frozenset(NUMBERS.split())
+TOKEN = re.compile(r"\d+(?:[.,]\d+)*|[A-Za-z]+(?:['-][A-Za-z]+)*")
 
 
 def _pattern(phrase: str) -> re.Pattern[str]:
@@ -69,3 +76,35 @@ def says_back(text: str, learner: str) -> bool:
     return any(
         tuple(heard[k : k + SAY_BACK_WORDS]) in runs for k in range(len(heard) - SAY_BACK_WORDS + 1)
     )
+
+
+def _kind(word: str) -> str | None:
+    if word[0].isdigit() or all(part in NUMBER_WORDS for part in word.lower().split("-")):
+        return "number"
+    if word[0].isupper() and word.split("'")[0] != "I":
+        return "name"
+    return None
+
+
+def example_terms(example: str) -> list[str]:
+    runs: list[tuple[str | None, bool, list[str]]] = []
+    end = 0
+    for token in TOKEN.finditer(example):
+        gap, end = example[end : token.start()], token.end()
+        kind = _kind(token.group())
+        if runs and kind is not None and runs[-1][0] == kind and not gap.strip():
+            runs[-1][2].append(token.group())
+        else:
+            opens = not runs or any(mark in gap for mark in ".?!")
+            runs.append((kind, opens, [token.group()]))
+    terms: list[str] = []
+    for kind, opens, words in runs:
+        term = " ".join(words)
+        named = kind == "number" or (kind == "name" and not opens)
+        if named and term.lower() not in (known.lower() for known in terms):
+            terms.append(term)
+    return terms
+
+
+def told_terms(text: str, terms: list[str]) -> list[str]:
+    return [term for term in terms if _pattern(term).search(text)]

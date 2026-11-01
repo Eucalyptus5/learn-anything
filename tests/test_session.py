@@ -22,7 +22,16 @@ from openai import APIError
 from pydantic import ValidationError
 
 from tests.fakes import FakeStream as WriterStream
-from tests.fakes import FakeWriter, core, local_peer, numbered_frames, rest, small, strict
+from tests.fakes import (
+    FakeWriter,
+    core,
+    edited,
+    local_peer,
+    numbered_frames,
+    rest,
+    small,
+    strict,
+)
 from tests.motion_fakes import CARDS, DESCENT, descent_data
 from tests.test_input_path import HeldRecognizer
 from tests.test_transport import FakeChannel
@@ -9873,8 +9882,9 @@ async def rest_fault(body: str) -> str:
     return found.detail
 
 
-async def keep_small(state_dir: Path) -> None:
-    await MapStore(state_dir / "maps").keep(MAP_KEY, "PPO", small(), MapVerdict(faults=[]))
+async def keep_small(state_dir: Path, example: str | None = None) -> None:
+    kept = small() if example is None else edited(lambda data: data.update(example=example))
+    await MapStore(state_dir / "maps").keep(MAP_KEY, "PPO", kept, MapVerdict(faults=[]))
 
 
 class Lines(logging.Handler):
@@ -10811,9 +10821,10 @@ async def probing(
     *turns: list[InputEvent],
     built: bool = False,
     reaches: str | None = "advantage",
+    example: str | None = None,
     **update: object,
 ) -> Probing:
-    await keep_small(state_dir)
+    await keep_small(state_dir, example)
     events = [told(GREETING_REPLY), *turns]
     gates = [asyncio.Event() for _ in events]
     stop = asyncio.Event()
@@ -17730,7 +17741,9 @@ async def test_the_opening_is_voice_written(lead: MakeLead) -> None:
     (intro,) = s.voice()
     question = core().idea("advantage").explain
     assert intro.system == INTRO_PROMPT
-    assert intro.user_text == intro_text("PPO", core().example, GREETING_REPLY, question)
+    assert intro.user_text == intro_text(
+        "PPO", core().example, GREETING_REPLY, question, told=["Hi, today is PPO."]
+    )
     assert s.speaker.utterances[2] == [INTRO_CLAUSE, *clauses(question.text)]
     assert "question.asked turn_id=turn-3 kind=probe key=advantage:explain" in s.lines.lines
     queued = " ".join(s.said())
@@ -17931,3 +17944,67 @@ async def test_a_live_reply_stops_at_its_first_question(caplog: pytest.LogCaptur
     assert "And B?" not in " ".join(speaker.utterances[1])
     assert "reply.cut turn_id=turn-2 chars=7" in session_messages(caplog)
     assert reasoning.streams[0].cancels == 1
+
+
+QUICK_BITE = (
+    "Maya in Austin orders a twelve dollar turkey sandwich, order four eight two, from the "
+    "QuickBite server in Dallas."
+)
+TOLD_INTRO = "Maya in Austin placed order four eight two."
+TOLD_DALLAS = "The server sits in Dallas."
+
+
+def telling(sentence: str) -> list[str]:
+    return ["answered_wrong\n", f"{sentence} ", *probe_reply("answered_wrong")[1:]]
+
+
+async def test_the_told_list_lasts_the_lesson(lead: MakeLead, tmp_path: Path) -> None:
+    replies = [
+        [f"{TOLD_INTRO} ", asked_text("advantage")],
+        telling("Order four eight two came back."),
+        telling(TOLD_DALLAS),
+        probe_reply("answered_wrong"),
+        probe_reply("answered_wrong"),
+        probe_reply("answered_right"),
+    ]
+    p = await probing(
+        lead,
+        tmp_path,
+        *(told(f"answer {n}") for n in range(12)),
+        replies=replies,
+        example=QUICK_BITE,
+    )
+    for n in range(13):
+        await p.turn(n)
+    await p.close()
+
+    voice = p.s.voice()
+    assert len(voice) == 13
+    assert "Already told this lesson: nothing yet." in voice[0].user_text.splitlines()
+    for prompt in voice[1:]:
+        assert prompt.user_text.splitlines().count(f"- {TOLD_INTRO}") == 1
+    last = voice[12].user_text.splitlines()
+    start = last.index("Already told this lesson:")
+    assert last[start + 1 : start + 3] == [f"- {TOLD_INTRO}", f"- {TOLD_DALLAS}"]
+    assert not [line for line in last if "came back" in line and line.startswith("- ")]
+    assert p.s.lines.starting("example.told") == [
+        "example.told turn_id=turn-2 n=1",
+        "example.told turn_id=turn-2 n=2",
+        "example.told turn_id=turn-4 n=3",
+    ]
+
+
+async def test_a_cut_clause_tells_nothing(lead: MakeLead, tmp_path: Path) -> None:
+    await keep_small(tmp_path, QUICK_BITE)
+    stop = asyncio.Event()
+    greeting = spoken_chunks(["Hi from Austin. Is it A?", " QuickBite is in Dallas."])
+    s = lead([stop], voiced={GREETING_PROMPT: [greeting]})
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    assert s.speaker.utterances[0] == ["Hi from Austin.", "Is it A?"]
+    assert s.lines.starting("reply.cut turn_id=turn-1")
+    assert s.loop._told == ["Hi from Austin."]
+    assert s.lines.starting("example.told") == ["example.told turn_id=turn-1 n=1"]

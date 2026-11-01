@@ -19,16 +19,25 @@ LENGTH = (
     "asks for depth."
 )
 FACTS_LINE = (
-    "Facts. Before any question you put, say in your own words the facts from the running "
-    "example, its people, things and numbers, that the question's answer needs; leave a fact out "
-    "only when the lines you are shown already have the tutor saying it. Never refer to a fact "
-    "the learner has not heard as if they had. The facts come before the question, never after "
-    "it, because what you say is cut off at the first sentence that ends in a question mark."
+    "Facts. Under Already told this lesson, the input lists the sentences in which the tutor has "
+    "already told the learner the running example's facts, its people, things and numbers. Never "
+    "tell one of those facts again unless the learner asks for it; refer to a told fact briefly, "
+    "without its numbers. Before any question you put, say in your own words only the facts its "
+    "answer needs that are not on that list, and never refer to a fact the learner has not heard "
+    "as if they had. The facts come before the question, never after it, because what you say is "
+    "cut off at the first sentence that ends in a question mark."
 )
 NAME_IT = (
     "Name a wrong or partly right answer plainly and kindly, saying what is missing or mistaken "
     "without repeating back what the learner said, including the part they got right."
 )
+
+
+def told_lines(told: list[str]) -> list[str]:
+    if not told:
+        return ["Already told this lesson: nothing yet."]
+    return ["Already told this lesson:", *(f"- {sentence}" for sentence in told)]
+
 
 LESSON_PROMPT = f"""
 You are a tutor in a spoken, hands-free lesson on one subject for one learner.

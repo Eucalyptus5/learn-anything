@@ -117,7 +117,7 @@ from tutor.reply import (
 )
 from tutor.reply import Pending as VoicePending
 from tutor.retrieval import CATCH_UP_PROMPT, Aside, Retrieval, catch_up_text, return_aside
-from tutor.said import QUOTES, asks, first_question_end
+from tutor.said import QUOTES, asks, example_terms, first_question_end, told_terms
 from tutor.scorer import Background, Scored, judge, read_background, score, score_input
 from tutor.script import write_script
 from tutor.speech import Chunk, OnPlay, OnSpoken, Speaker
@@ -518,6 +518,9 @@ class TurnLoop:
         self._wait_said: float | None = None
         self._stopped: str | None = None
         self._questions_said: dict[str, str] = {}
+        self._terms: list[str] = []
+        self._told_terms: set[str] = set()
+        self._told: list[str] = []
         self._judged: dict[str, Judging] = {}
         self._start: str | None = None
         self._bracket: list[tuple[str, str]] | None = None
@@ -713,6 +716,7 @@ class TurnLoop:
 
     def _landed(self, core: MapCore) -> None:
         self._core = core
+        self._terms = example_terms(core.example)
         self._probe = ProbeState(core)
         self._source.set_keyterms(list(core.terms))
 
@@ -2079,7 +2083,13 @@ class TurnLoop:
         try:
             history = self._transcript.history(before=call_id)
             text = ask_text(
-                self._cfg.subject, self._core.example, kind, question, history, waiting.rung
+                self._cfg.subject,
+                self._core.example,
+                kind,
+                question,
+                history,
+                waiting.rung,
+                told=self._told,
             )
             said = await self._voice(call_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
             again: AskKind = "background_again" if question is None else "again"
@@ -2187,7 +2197,17 @@ class TurnLoop:
             if clause.markers:
                 self._due[turn_id][chunk.id] = clause.markers
             self._transcript.tutor(turn_id, clause.text)
+            self._tell(turn_id, clause.text)
             yield chunk
+
+    def _tell(self, turn_id: str, sentence: str) -> None:
+        new = [term for term in told_terms(sentence, self._terms) if term not in self._told_terms]
+        if not new:
+            return
+        self._told.append(sentence)
+        for term in new:
+            self._told_terms.add(term)
+            logger.info("example.told turn_id=%s n=%d", turn_id, len(self._told_terms))
 
     def _ground(self, turn_id: str, result: SearchResult) -> None:
         staging = self._staging.get(turn_id)
@@ -2541,7 +2561,9 @@ class TurnLoop:
                         taught = True
                         first = 1 if piece.cue.kind == "scene" else piece.cue.n
                         steps = [step.teach for step in plan.scenes[opens - 1].steps[first - 1 :]]
-                        text = catch_up_text(self._cfg.subject, self._core.example, steps)
+                        text = catch_up_text(
+                            self._cfg.subject, self._core.example, steps, told=self._told
+                        )
                         prompt = TurnPrompt(system=CATCH_UP_PROMPT, user_text=text)
                         await self._voice(turn_id, prompt, queue)
                     self._wait_said = None
@@ -2787,7 +2809,9 @@ class TurnLoop:
         self, turn_id: str, aside: Aside, queue: asyncio.Queue[Item | None]
     ) -> None:
         history = self._transcript.history(before=turn_id)
-        text = ask_text(self._cfg.subject, self._core.example, "aside", aside.question, history)
+        text = ask_text(
+            self._cfg.subject, self._core.example, "aside", aside.question, history, told=self._told
+        )
         said = await self._voice(turn_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
         key = f"{aside.idea}:{aside.kind}"
         await self._end_on_question(turn_id, queue, said, aside.kind, key, aside.question)
@@ -2859,7 +2883,7 @@ class TurnLoop:
         self._wait_said = self._clock()
         logger.info("lead.wait_line kind=%s", awaited)
         history = self._transcript.history(before=turn_id)
-        text = wait_text(self._cfg.subject, awaited, self._core.example, history)
+        text = wait_text(self._cfg.subject, awaited, self._core.example, history, told=self._told)
         await self._voice(turn_id, TurnPrompt(system=WAIT_PROMPT, user_text=text), queue)
 
     async def _woken_or_due(self, waits: asyncio.Event, due: float) -> None:
@@ -2920,7 +2944,15 @@ class TurnLoop:
         prompt = TurnPrompt(
             system=LIVE_PROMPT,
             user_text=live_text(
-                self._cfg.subject, example, title, mode, pending, history, user_text, solid=solid
+                self._cfg.subject,
+                example,
+                title,
+                mode,
+                pending,
+                history,
+                user_text,
+                solid=solid,
+                told=self._told,
             ),
         )
         directed = solid or (pending is not None and ("go_on" in pending.rungs or pending.say_back))
@@ -3034,7 +3066,9 @@ class TurnLoop:
                 probe_over = self._phase not in ("mapping", "opening", "probing", "settling")
                 prompt = TurnPrompt(
                     system=LEAD_PROMPT,
-                    user_text=lead_text(self._cfg.subject, probe_over, history, user_text),
+                    user_text=lead_text(
+                        self._cfg.subject, probe_over, history, user_text, told=self._told
+                    ),
                 )
                 label, said = await self._reply(turn_id, prompt, queue)
                 if label == "disputes":
@@ -3068,7 +3102,13 @@ class TurnLoop:
         await asyncio.wait([self._reader])
         ask = self._first()
         question = self._probe.question(ask)
-        text = intro_text(self._cfg.subject, self._core.example, self._background_answer, question)
+        text = intro_text(
+            self._cfg.subject,
+            self._core.example,
+            self._background_answer,
+            question,
+            told=self._told,
+        )
         logger.info("lead.intro idea=%s", ask.idea)
         said = await self._voice(turn_id, TurnPrompt(system=INTRO_PROMPT, user_text=text), queue)
         key = f"{ask.idea}:{ask.kind}"
@@ -3120,6 +3160,7 @@ class TurnLoop:
             self._background_answer,
             history,
             user_text,
+            told=self._told,
         )
         prompt = TurnPrompt(system=PROBE_PROMPT, user_text=text)
         on_label = partial(self._probe_label, asked, question, user_text, fast, judging, drifted)
@@ -3220,7 +3261,7 @@ class TurnLoop:
         self._waited.add(wait)
         logger.info("lead.wait_line kind=%s", wait)
         history = self._transcript.history(before=turn_id)
-        text = wait_text(self._cfg.subject, wait, self._core.example, history)
+        text = wait_text(self._cfg.subject, wait, self._core.example, history, told=self._told)
         await self._voice(turn_id, TurnPrompt(system=WAIT_PROMPT, user_text=text), queue)
 
     async def _predict(
@@ -3248,7 +3289,12 @@ class TurnLoop:
         state = self._asks[key]
         history = self._transcript.history(before=turn_id)
         text = prediction_text(
-            self._cfg.subject, state.question, history, user_text, sure=state.kind == "sure"
+            self._cfg.subject,
+            state.question,
+            history,
+            user_text,
+            sure=state.kind == "sure",
+            told=self._told,
         )
         prompt = TurnPrompt(system=LIVE_PROMPT, user_text=text)
         label, said = await self._reply(turn_id, prompt, queue)
@@ -3343,7 +3389,9 @@ class TurnLoop:
             n += 1
             logger.info("reply.followed turn_id=%s n=%d", turn_id, n)
             history = self._transcript.history(before=turn_id)
-            text = ask_text(self._cfg.subject, self._core.example, again, question, history)
+            text = ask_text(
+                self._cfg.subject, self._core.example, again, question, history, told=self._told
+            )
             said = await self._voice(turn_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
             told = f"{told} {said}" if told else said
         if asked:
@@ -3435,7 +3483,9 @@ class TurnLoop:
         question = None if kind == "greeting" else SURE_QUESTION
         try:
             history = self._transcript.history(before=call_id)
-            text = ask_text(self._cfg.subject, self._core.example, again, question, history)
+            text = ask_text(
+                self._cfg.subject, self._core.example, again, question, history, told=self._told
+            )
             said = await self._voice(call_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
             said = await self._end_on_question(
                 call_id, queue, said, kind, key, question, again, asked=False
@@ -3658,6 +3708,7 @@ class TurnLoop:
             None if self._core is None else self._core.example,
             plan,
             n,
+            told=list(self._told),
             model=self._cfg.script_model,
             effort=self._cfg.script_effort,
             max_tokens=self._cfg.script_max_tokens,

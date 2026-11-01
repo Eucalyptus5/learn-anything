@@ -189,7 +189,7 @@ def test_aside_text() -> None:
     pair = Aside("pair", "ratio", QUESTION, 0)
     back = Aside("return", "ratio", view.idea("ratio").explain, None)
     for aside in (recall("ratio"), pair, back):
-        text = ask_text("PPO", view.example, "aside", aside.question, [])
+        text = ask_text("PPO", view.example, "aside", aside.question, [], told=[])
         assert ASK_KINDS["aside"] in text.splitlines()
         assert f"Pending question: {aside.question.text}" in text.splitlines()
     for gone in ("aside_text", "RECALL_LEAD", "PAIR_LEAD", "RETURN_LEAD", "CATCH_UP_LEAD"):
@@ -204,21 +204,36 @@ async def test_live_and_catch_up_inputs_hold_the_example() -> None:
     line = f"The running example: {view.example}"
     steps = [step.teach for step in catch_up_scene(view, "ratio").steps]
 
-    live = live_text("PPO", view.example, "The ratio", "open", None, [], "one")
-    caught = catch_up_text("PPO", view.example, steps)
+    live = live_text("PPO", view.example, "The ratio", "open", None, [], "one", told=[])
+    caught = catch_up_text("PPO", view.example, steps, told=[])
     _, route = await routed(tool_call(ROUTE_TOOL, commit_args()))
     _, scene = await scened(tool_call(SCENE_TOOL, {"scene": draft(TRUST)}))
     plan = LessonPlan(profile="", scenes=[catch_up_scene(view, "ratio")])
-    catch_up_script = script_prompt("PPO", "", view.example, plan, 1, None).user_text
+    catch_up_script = script_prompt("PPO", "", view.example, plan, 1, None, told=[]).user_text
     plain_script = script_prompt(
-        "PPO", "", view.example, LessonPlan(profile="", scenes=[TRUST]), 1, None
+        "PPO", "", view.example, LessonPlan(profile="", scenes=[TRUST]), 1, None, told=[]
     ).user_text
 
     for text in (live, caught, route.prompts[0].user_text, scene.prompts[0].user_text):
         assert text.split("\n").count(line) == 1
-    assert caught.split("\n") == ["Subject: PPO", line, "The catch-up's steps, in order:"] + [
-        f"{n}. {teach}" for n, teach in enumerate(steps, start=1)
-    ]
+    assert caught.split("\n") == [
+        "Subject: PPO",
+        line,
+        "Already told this lesson: nothing yet.",
+        "The catch-up's steps, in order:",
+    ] + [f"{n}. {teach}" for n, teach in enumerate(steps, start=1)]
     assert CATCH_UP_PROMPT.isascii() and QUESTION_MARK in CATCH_UP_PROMPT
     assert "first chunk opens the catch-up" in catch_up_script
     assert "first chunk opens the catch-up" not in plain_script
+
+
+def test_the_catch_up_reads_the_told_list() -> None:
+    told = catch_up_text("PPO", view.example, ["One step."], told=["Maya orders lunch."])
+    fresh = catch_up_text("PPO", view.example, ["One step."], told=[])
+    flat = " ".join(CATCH_UP_PROMPT.split())
+
+    lines = told.splitlines()
+    assert "Already told this lesson:" in lines and "- Maya orders lunch." in lines
+    assert "Already told this lesson: nothing yet." in fresh.splitlines()
+    assert "with its own people, things and numbers" not in flat
+    assert "already told" in flat

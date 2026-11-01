@@ -92,7 +92,7 @@ def edited(index: int, text: str) -> list[ScriptChunk]:
 
 async def write(writer: FakeWriter, timeout_s: float = 30.0) -> list[ScriptChunk] | str:
     return await write_script(
-        writer, "PPO", STARTING, EXAMPLE, LESSON, 1, **SETTINGS, timeout_s=timeout_s
+        writer, "PPO", STARTING, EXAMPLE, LESSON, 1, told=[], **SETTINGS, timeout_s=timeout_s
     )
 
 
@@ -103,7 +103,7 @@ def rejections(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_the_prompt_and_tool_are_the_prototypes() -> None:
     assert (
         hashlib.sha256(SCRIPT_PROMPT.encode()).hexdigest()
-        == "8f172f6f6771049dc10ed329f787d1d433316838588b495f16ee1c1996661b86"
+        == "1cd349fa04c38cf91db0144a017c508edecb3d1a46e662969835f7e4366d6ccb"
     )
     tools = json.dumps(SCRIPT_TOOLS, sort_keys=True, separators=(",", ":")).encode()
     assert (
@@ -119,7 +119,7 @@ def test_the_prompt_carries_the_owner_rule_verbatim() -> None:
 
 
 def test_the_writer_input_carries_teach_before_the_drawing() -> None:
-    text = script_prompt("PPO", STARTING, EXAMPLE, TAUGHT, 1, None).user_text
+    text = script_prompt("PPO", STARTING, EXAMPLE, TAUGHT, 1, None, told=[]).user_text
     assert text.split("Its steps:\n", 1)[1] == (
         "1. Teach: The ratio compares how likely the new policy makes an action.\n"
         "   Drawn meanwhile: The old and the new policy over three actions\n"
@@ -135,12 +135,13 @@ def test_the_writer_input_carries_teach_before_the_drawing() -> None:
 
 
 def test_the_writer_input_is_the_prototypes() -> None:
-    prompt = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None)
+    prompt = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None, told=[])
     assert prompt.system == SCRIPT_PROMPT
     assert prompt.user_text == (
         "Subject: PPO\n"
         "Starting from: I know policy gradients\n"
         f"The running example: {EXAMPLE}\n"
+        "Already told this lesson: nothing yet.\n"
         "Previous scene: none; this scene opens the lesson\n"
         "This scene: The ratio\n"
         "As a whole it shows: The probability ratio between the new and the old policy\n"
@@ -152,14 +153,17 @@ def test_the_writer_input_is_the_prototypes() -> None:
         "3. The ratio across all three actions\n"
         "Write the chunks in this order: step 1, question 2, step 2, step 3."
     )
-    second = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 2, None).user_text.splitlines()
-    assert second[3] == "Previous scene: The ratio"
-    assert second[4] == "This scene: The clip"
+    second = script_prompt(
+        "PPO", STARTING, EXAMPLE, LESSON, 2, None, told=[]
+    ).user_text.splitlines()
+    assert second[4] == "Previous scene: The ratio"
+    assert second[5] == "This scene: The clip"
     assert second[-1] == "Write the chunks in this order: step 1, step 2, step 3."
-    bare = script_prompt("PPO", "", EXAMPLE, LESSON, 1, None).user_text.splitlines()
-    assert bare[:3] == [
+    bare = script_prompt("PPO", "", EXAMPLE, LESSON, 1, None, told=[]).user_text.splitlines()
+    assert bare[:4] == [
         "Subject: PPO",
         f"The running example: {EXAMPLE}",
+        "Already told this lesson: nothing yet.",
         "Previous scene: none; this scene opens the lesson",
     ]
     assert not any(line.startswith("Starting from") for line in bare)
@@ -288,7 +292,7 @@ async def test_the_retry_carries_the_rejection_line(caplog: pytest.LogCaptureFix
         result = await write(writer)
     assert result == chunks(GOOD)
     first, second = writer.prompts
-    assert first == script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None)
+    assert first == script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None, told=[])
     assert second.system == SCRIPT_PROMPT
     assert second.user_text == first.user_text + (
         f"\n\nYour previous call was rejected: {OUT_OF_ORDER}. "
@@ -529,3 +533,13 @@ async def test_stand_ins_refuse_route_and_script_text() -> None:
 
 def test_the_script_prompt_carries_the_facts_line() -> None:
     assert SCRIPT_PROMPT.count(FACTS_LINE) == 1
+
+
+def test_the_script_reads_the_told_list() -> None:
+    told = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None, told=["Maya orders lunch."])
+    fresh = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None, told=[])
+
+    lines = told.user_text.splitlines()
+    assert "Already told this lesson:" in lines and "- Maya orders lunch." in lines
+    assert "Already told this lesson: nothing yet." in fresh.user_text.splitlines()
+    assert "with its own people, things and numbers" not in " ".join(SCRIPT_PROMPT.split())

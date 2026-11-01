@@ -1,7 +1,7 @@
 from typing import Literal, NamedTuple
 
 from tutor.opening import QUESTION_MARK, SPOKEN
-from tutor.prompt import TONE
+from tutor.prompt import TONE, told_lines
 from tutor.record import IdeaRecord, LearnerRecord
 from tutor.subject_map import MapQuestion, MapView
 
@@ -14,11 +14,12 @@ You are the voice of a spoken lesson, talking aloud with one learner who needs a
 idea. You write the catch-up, which is spoken aloud as you write it.
 
 The input gives the subject, the running example and the catch-up's steps in order. Open the
-catch-up in your own words as another angle on the running example, without saying the learner
-got anything wrong. Then teach each step in turn in your own words, set in the running example
-with its own people, things and numbers: say the idea, why it holds and what follows from it.
-Never put a placeholder in place of the example's people, things or numbers, and never describe
-a picture or the screen. Do not end on a question; the lesson asks the learner next.
+catch-up in your own words as another angle on the running example, without saying the learner got
+anything wrong. Then teach each step in turn in your own words, set in the running example: say the
+idea, why it holds and what follows from it. Name a fact the input lists as already told this lesson
+briefly, without its numbers, and never tell it again; the catch-up may bring numbers of the example
+not yet told. Never put a placeholder in place of the example's people, things or numbers, and never
+describe a picture or the screen. Do not end on a question; the lesson asks the learner next.
 
 {SPOKEN}
 {QUESTION_MARK}
@@ -99,10 +100,11 @@ def return_aside(view: MapView, idea: str) -> Aside:
     return Aside("return", idea, view.idea(idea).explain, None)
 
 
-def catch_up_text(subject: str, example: str, steps: list[str]) -> str:
+def catch_up_text(subject: str, example: str, steps: list[str], *, told: list[str]) -> str:
     lines = [
         f"Subject: {subject}",
         f"The running example: {example}",
+        *told_lines(told),
         "The catch-up's steps, in order:",
     ]
     lines += [f"{n}. {step}" for n, step in enumerate(steps, start=1)]

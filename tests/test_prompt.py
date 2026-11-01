@@ -491,3 +491,9 @@ def test_the_facts_line_is_one_ascii_paragraph() -> None:
     assert FACTS_LINE and FACTS_LINE.isascii()
     assert "\n\n" not in FACTS_LINE
     assert "running example" in FACTS_LINE and "before" in FACTS_LINE
+
+
+def test_the_facts_line_reads_the_told_list() -> None:
+    assert FACTS_LINE.isascii() and "\n\n" not in FACTS_LINE
+    assert "Already told" in FACTS_LINE and "numbers" in FACTS_LINE
+    assert "the lines you are shown" not in FACTS_LINE
