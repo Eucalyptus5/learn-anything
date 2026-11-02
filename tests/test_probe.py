@@ -78,6 +78,21 @@ def test_the_reading_places_the_questions_after_the_first() -> None:
     assert p.next_ask(1.0) == Ask("returns", "explain")
 
 
+def test_the_placed_idea_one_above_the_highest_solid_is_asked_next() -> None:
+    p = probe()
+    p.placed = "returns"
+    policy = ask(p, "policy")
+    assert p.moves(policy, 1.0)["solid"] == Ask("returns", "explain")
+    p = probe()
+    p.placed = "clip"
+    ask(p, "policy", "solid")
+    ask(p, "returns", "solid")
+    advantage = ask(p, "advantage")
+    assert p.moves(advantage, 1.0)["solid"] == Ask("clip", "explain")
+    p.answered(advantage, "solid")
+    assert p.next_ask(1.0) == Ask("clip", "explain")
+
+
 def test_the_second_lost_answer_stops_the_probe() -> None:
     p = probe()
     policy = ask(p, "policy")

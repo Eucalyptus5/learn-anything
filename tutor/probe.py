@@ -151,7 +151,7 @@ class ProbeState:
             asked
             and self.placed is not None
             and self.placed not in asked
-            and self.chain.index(self.placed) > h + 1
+            and self.chain.index(self.placed) > h
             and not WEAK & set(results.values())
         ):
             return self._ask(self.placed)
