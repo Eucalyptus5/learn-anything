@@ -35,7 +35,7 @@ SESSION = {"subject": "PPO", "folder": "", "starting_from": "I know policy gradi
 FOREIGN_ORIGINS = {
     "null": lambda host: {"Origin": "null"},
     "foreign-host": lambda host: {"Origin": "http://evil.example"},
-    "wrong-port": lambda host: {"Origin": str(host.with_port(host.port + 1))},
+    "wrong-port": lambda host: {"Origin": str(host.with_port(host.port ^ 1))},
     "rebound-host": lambda host: {
         "Origin": f"http://evil.example:{host.port}",
         "Host": f"evil.example:{host.port}",
@@ -540,6 +540,15 @@ async def test_an_offer_from_a_foreign_origin_is_rejected(
     finally:
         await pc.close()
         await client.close()
+
+
+def test_the_wrong_port_origin_is_a_valid_other_port() -> None:
+    for host in (URL("http://127.0.0.1:65535"), URL("http://127.0.0.1:8000")):
+        origin = URL(FOREIGN_ORIGINS["wrong-port"](host)["Origin"])
+
+        assert origin.host == host.host
+        assert 0 <= origin.port <= 65535
+        assert origin.port != host.port
 
 
 async def test_a_foreign_origin_is_rejected_before_the_body_is_read(client: TestClient) -> None:
