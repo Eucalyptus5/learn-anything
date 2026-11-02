@@ -124,6 +124,7 @@ from tutor.session import (
     HINT_AFTER_S,
     LESSON_SYNC_TIMEOUT_S,
     LONG_WAIT_S,
+    QUIET_TEXT,
     SCRIPT_ANSWERS,
     SPOKEN_DEPTH,
     SURE_QUESTION,
@@ -15306,8 +15307,8 @@ async def test_the_hint_comes_at_twenty_seconds(lead: MakeLead, tmp_path: Path) 
     await asyncio.wait_for(timer, HANG_GUARD_S)
     await asyncio.wait_for(asyncio.wait([turn_task("turn-12")]), HANG_GUARD_S)
     hinted = list(s.speaker.utterances[-1])
-    timeline.advance(end + 60.0)
-    later = (s.loop._dispatched, s.loop._pump_timer, len(asked_kind(s, "hint")))
+    quiet = s.loop._pump_timer
+    later = (s.loop._dispatched, quiet and quiet.get_name(), len(asked_kind(s, "hint")))
     await p.close()
 
     (call,) = made
@@ -15316,7 +15317,7 @@ async def test_the_hint_comes_at_twenty_seconds(lead: MakeLead, tmp_path: Path) 
     assert "Help so far on this question: pump" in lines
     assert early == (11, spoken, False)
     assert hinted == clauses(state.question.text)
-    assert later == (12, None, 1)
+    assert later == (12, "quiet-pump", 1)
 
     timeline = Timeline()
     p = await probing(
@@ -15689,17 +15690,150 @@ async def test_a_hint_rung_arms_no_silence_hint(lead: MakeLead, tmp_path: Path) 
     s = p.s
     await answer(p, 0)
     rung = s.loop._asks[CHECK_ASK].ladder.rung
-    armed = (s.loop._pump_timer, timeline.due())
-    dispatched = s.loop._dispatched
-    timeline.advance(timeline.now + 60.0)
+    armed = s.loop._pump_timer
     await p.close()
 
     assert rung == "hint"
     assert "clip:3" in s.loop._hinted
-    assert armed == (None, [])
-    assert s.loop._dispatched == dispatched
+    assert armed is not None and armed.get_name() == "quiet-pump"
     assert asked_kind(s, "hint") == []
     assert not [line for line in s.lines.lines if line.startswith("turn.pump")]
+
+
+async def fire_quiet(loop: TurnLoop, timeline: Timeline, turn_id: str) -> float:
+    async def armed() -> None:
+        while not timeline.due():
+            timeline.changed.clear()
+            await timeline.changed.wait()
+
+    await asyncio.wait_for(armed(), HANG_GUARD_S)
+    (due,) = timeline.due()
+    timer = loop._pump_timer
+    assert timer is not None and timer.get_name() == "quiet-pump"
+    timeline.advance(due)
+    await asyncio.wait_for(timer, HANG_GUARD_S)
+    await asyncio.wait_for(asyncio.wait([turn_task(turn_id)]), HANG_GUARD_S)
+    return due
+
+
+def quiet_prompts(s: Lead) -> list[TurnPrompt]:
+    return [
+        prompt
+        for prompt in s.voice()
+        if prompt.system == LIVE_PROMPT and prompt.user_text.endswith(f"says: {QUIET_TEXT}")
+    ]
+
+
+async def release(p: Probing) -> None:
+    for gate in p.gates:
+        gate.set()
+    await p.close()
+
+
+async def test_a_second_silence_after_the_hint_plays_a_due_catch_up(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    p = await checking(lead, tmp_path, clock=timeline, pump_pace=timeline.pace)
+    s = p.s
+    state = s.loop._asks[CHECK_ASK]
+    await fire_pump(s.loop, timeline, "turn-11")
+    scene_id = f"clip{CATCH_UP_SUFFIX}"
+    s.loop._lesson.built[scene_id] = built_scene(scene_id)
+    s.loop._lesson.scripts[scene_id] = [
+        ScriptChunk(step=n, question=False, text=teach_text(scene_id, n)) for n in (1, 2, 3)
+    ]
+    s.loop._catch_ups_due.append(Due("clip", False, "drop_back"))
+    scored = len(s.reasoning.side_prompts[SCORE_TOOL])
+    await fire_quiet(s.loop, timeline, "turn-12")
+    plan = [scene.id for scene in s.loop._lesson.plan.scenes]
+    await release(p)
+
+    assert "turn.pump key=clip:3 kind=catch_up" in s.lines.lines
+    assert s.lines.starting("catch_up.played") == [
+        "catch_up.played idea=clip built=True scripted=True why=drop_back"
+    ]
+    assert plan[:2] == ["clip", scene_id]
+    assert state.resolved
+    assert s.speaker.utterances[11][:3] == [teach_text(scene_id, n) for n in (1, 2, 3)]
+    assert quiet_prompts(s) == []
+    assert len(asked_kind(s, "hint")) == 1
+    assert len(s.reasoning.side_prompts[SCORE_TOOL]) == scored
+
+
+async def test_a_second_silence_after_the_hint_moves_the_ladder_on(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    p = await checking(
+        lead, tmp_path, ([], "answered_wrong"), clock=timeline, pump_pace=timeline.pace
+    )
+    s = p.s
+    state = s.loop._asks[CHECK_ASK]
+    await fire_pump(s.loop, timeline, "turn-11")
+    hinted_at = timeline.now
+    scored = len(s.reasoning.side_prompts[SCORE_TOOL])
+    due = await fire_quiet(s.loop, timeline, "turn-12")
+    await release(p)
+
+    assert due - hinted_at >= HINT_AFTER_S
+    assert "turn.pump key=clip:3 kind=not_yet" in s.lines.lines
+    assert state.ladder.rung == "prompt"
+    assert state.attempts == []
+    assert s.lines.starting("ladder.rung key=clip:3") == [
+        "ladder.rung key=clip:3 rung=prompt attempts=1"
+    ]
+    (live,) = quiet_prompts(s)
+    lines = live.user_text.splitlines()
+    assert f"If the learner says not yet: {RUNG_TEXT['prompt']}" in lines
+    assert not [
+        line for line in lines if line.startswith(("If the answer is", "If the learner asks"))
+    ]
+    assert s.speaker.utterances[11] == NUDGE
+    assert len(asked_kind(s, "hint")) == 1
+    assert len(s.reasoning.side_prompts[SCORE_TOOL]) == scored
+
+
+async def test_a_silence_never_repeats_the_spent_hint(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    p = await checking(
+        lead,
+        tmp_path,
+        ([], "answered_wrong"),
+        ([], "answered_wrong"),
+        ([], "go_on"),
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    s = p.s
+    state = s.loop._asks[CHECK_ASK]
+    await fire_pump(s.loop, timeline, "turn-11")
+    mark = len(s.reasoning.voiced)
+    rungs = []
+    for n in (12, 13, 14):
+        await fire_quiet(s.loop, timeline, f"turn-{n}")
+        rungs.append((state.kind, state.ladder.rung, state.resolved))
+    asking = s.loop._lesson.asking()
+    armed = s.loop._pump_timer
+    await release(p)
+
+    assert rungs == [
+        ("check", "prompt", False),
+        ("after_reveal", "reveal", False),
+        ("after_reveal", "reveal", True),
+    ]
+    assert s.lines.starting("turn.pump key=clip:3") == [
+        "turn.pump key=clip:3",
+        *["turn.pump key=clip:3 kind=not_yet"] * 3,
+    ]
+    assert s.lines.starting("question.asked turn_id=turn-11") == [
+        "question.asked turn_id=turn-11 kind=hint key=clip:3"
+    ]
+    assert len(asked_kind(s, "hint")) == 1
+    assert ask_kinds_after(s, mark) == []
+    assert [RUNG_TEXT["hint"] in prompt.user_text for prompt in quiet_prompts(s)] == [False] * 3
+    assert asking == ("clip", 5)
+    assert armed is not None and armed.get_name() == "silence-pump"
 
 
 async def test_an_aside_hint_spends_its_ladder(lead: MakeLead, tmp_path: Path) -> None:

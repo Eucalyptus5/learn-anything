@@ -268,6 +268,7 @@ ANSWER_RUNS = 3
 SINGLE_RUN_KINDS = ("predict", "sure", "after_reveal")
 OPEN_KINDS = ("explain_back", "after_reveal", "recall", "pair", "return")
 HINT_AFTER_S = 20.0
+QUIET_TEXT = "(nothing; they have stayed quiet since the tutor's last line)"
 LONG_WAIT_S = 90.0
 JUDGE_EFFORT = "minimal"
 ASKED_AGAIN = ("greeting", "sure")
@@ -1713,7 +1714,7 @@ class TurnLoop:
             state.reasks = 0
             if judging is not None:
                 judging.taken = True
-            if kind != "sure":
+            if kind != "sure" and text != PUMP_TEXT:
                 held = state.held
                 state.attempts.append(text if held is None else f"{held}\nConfirmation: {text}")
                 state.held = None
@@ -1732,7 +1733,7 @@ class TurnLoop:
             )
         if turn.kind is not None:
             state.kind = turn.kind
-        if turn.scored and self._core is not None:
+        if turn.scored and self._core is not None and text != PUMP_TEXT:
             confidence = text if kind == "sure" else None
             self._score_answer(key, label, state, kind, entry, confidence, judging)
         return turn
@@ -1983,6 +1984,8 @@ class TurnLoop:
 
     async def _turn(self, turn_id: str, user_text: str) -> None:
         start = self._clock()
+        # PUMP_TEXT with no held hint is a silence after a spent hint, and it moves the lesson
+        pumped = user_text == PUMP_TEXT and self._held_hint is not None
         await self._settled.wait()
         lead = self._leads and self._phase != "teaching"
         self._barriers[turn_id] = self._barrier
@@ -1990,7 +1993,7 @@ class TurnLoop:
         grounded = await self._claim(turn_id, user_text)
         self._visuals.set_grounding(self._registry, turn_id)
         await self._visuals.push(self._state("thinking"))
-        spoken = self._spoken(turn_id, user_text != PUMP_TEXT)
+        spoken = self._spoken(turn_id, not pumped)
         # _played is popped by _stop_turn before listening is sent, so the turn keeps its last chunk
         last: Played | None = None
         hint: asyncio.Task[str] | None = None
@@ -2007,7 +2010,7 @@ class TurnLoop:
 
         try:
             feed: asyncio.Queue[Item | None] | Fill
-            if user_text == PUMP_TEXT:
+            if pumped:
                 key, feed, hint, released = self._held_hint
                 self._held_hint = None
                 logger.info("turn.pump key=%s", key)
@@ -2059,10 +2062,15 @@ class TurnLoop:
             waiting = Waiting("background", False)
         if (
             last is not None
-            and user_text != PUMP_TEXT
             and not self._closing
+            and self._leads
+            and self._phase == "teaching"
             and waiting is not None
+            and waiting.key in self._hinted
         ):
+            end = last.at + (last.lead_ms + last.audio_ms) / 1000
+            self._pump_timer = asyncio.create_task(self._quiet_pump(end), name="quiet-pump")
+        elif last is not None and not pumped and not self._closing and waiting is not None:
             if waiting.key not in self._hinted and self._leads:
                 self._pump_timer = asyncio.create_task(
                     self._silence_pump(waiting), name="silence-pump"
@@ -2132,6 +2140,13 @@ class TurnLoop:
             waiting.ladder.hint_given()
         self._held_hint = (waiting.key, held, hint, released)
         self._drains[f"turn-{self._dispatched + 1}"] = hint
+        self._dispatch(PUMP_TEXT)
+
+    async def _quiet_pump(self, end: float) -> None:
+        await self._pump_pace(end + HINT_AFTER_S - self._clock())
+        self._pump_timer = None
+        if self._turns or self._hearing or self._closing or not self._splitting():
+            return
         self._dispatch(PUMP_TEXT)
 
     async def _hint(
@@ -2556,6 +2571,9 @@ class TurnLoop:
                 label, said = await self._live(
                     turn_id, user_text, at, *live, mode, queue, solid=solid
                 )
+            elif user_text == PUMP_TEXT:
+                live = (None, None) if ended else (asking, aside)
+                label, said = await self._quiet(turn_id, at, *live, mode, queue)
             if label == "disputes":
                 self._dispute(user_text, self._in_play())
             chosen: Move
@@ -2738,6 +2756,34 @@ class TurnLoop:
             queue.put_nowait(None)
             raise
         await queue.put(None)
+
+    async def _quiet(
+        self,
+        turn_id: str,
+        at: Cursor,
+        asking: tuple[str, int] | None,
+        aside: tuple[Aside, AskState] | None,
+        mode: Mode,
+        queue: asyncio.Queue[Item | None],
+    ) -> tuple[str, str]:
+        if aside is not None:
+            key = f"{aside[0].idea}:{aside[0].kind}"
+        elif asking is not None:
+            key = f"{asking[0]}:{asking[1]}"
+        else:
+            return "go_on", ""
+        scripts = self._lesson.scripts
+        if aside is None and any(d.idea + CATCH_UP_SUFFIX in scripts for d in self._catch_ups_due):
+            logger.info("turn.pump key=%s kind=catch_up", key)
+            self._asks[asking].resolved = True
+            self._close_card()
+            await self._insert_due(queue)
+            return "open", ""
+        logger.info("turn.pump key=%s kind=not_yet", key)
+        _, said = await self._live(
+            turn_id, QUIET_TEXT, at, asking, aside, mode, queue, solid=False, quiet=True
+        )
+        return "not_yet", said
 
     async def _boundary(self, turn_id: str, n: int, queue: asyncio.Queue[Item | None]) -> bool:
         if self._retrieval is None or n == 0:
@@ -2964,6 +3010,7 @@ class TurnLoop:
         queue: asyncio.Queue[Item | None],
         *,
         solid: bool,
+        quiet: bool = False,
     ) -> tuple[str, str]:
         title = "none"
         if at.scene >= 1:
@@ -2981,8 +3028,10 @@ class TurnLoop:
             misconceptions = (
                 [] if self._core is None else self._core.idea(state.ideas[0]).misconceptions
             )
-            rungs = {label: state.ladder.next(label) for label in WEAK}
-            if state.reasks >= REASKS:
+            # a silence is taken as not yet, so its reaction follows that direction alone
+            labels = ("not_yet",) if quiet else WEAK
+            rungs = {label: state.ladder.next(label) for label in labels}
+            if state.reasks >= REASKS and not quiet:
                 rungs["go_on"] = "reveal"
             pending = VoicePending(
                 state.kind,
@@ -3012,7 +3061,7 @@ class TurnLoop:
             ),
         )
         directed = solid or (pending is not None and ("go_on" in pending.rungs or pending.say_back))
-        bridged = () if directed else BRIDGED
+        bridged = () if directed or quiet else BRIDGED
         tags = TagSplitter()
         content, heard, dropped, trimmed, again = "", 0, 0, False, False
         said: list[str] = []
