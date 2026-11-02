@@ -564,13 +564,21 @@ def test_a_told_number_alone_puts_nothing_again() -> None:
     assert not puts_again("What does six dollars ask of each person?", [pending])
 
 
-def test_a_stated_answer_shares_a_word_with_the_points() -> None:
+def test_a_stated_answer_shares_two_words_with_one_point() -> None:
     points = ["the light is stored in sugar", "sugar carries it to the fruit"]
+    ripens = [
+        "the energy from light is stored in sugars",
+        "sugars carry that energy to the fruit so it ripens",
+    ]
 
     assert states("Ruby packs the caught light into sugar.", points)
     assert not states("What carries the light into the fruit?", points)
     assert not states("Ruby waits on the balcony.", points)
     assert states("It is held between zero point eight and one point two.", ["0.8 and 1.2."])
+    assert not states("Think about the fruit for a second.", ripens)
+    assert not states("The light hits the fruit.", points)
+    assert states("It sits below the line.", ["Below."])
+    assert not states("It is there now, under the old shed.", ["it is there now"])
 
 
 RUBY = (

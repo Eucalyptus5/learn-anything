@@ -8517,8 +8517,10 @@ async def test_unclear_holds() -> None:
     assert loop._lesson.pending() == 2
 
 
-# a reveal states the answer, so it shares a word with what a complete answer covers
+# a reveal states the answer, so it shares two words with one point a complete answer covers,
+# or all of a one-word point such as "it grows"
 REVEALED = "The ratio grows past its cap."
+AGREED = "Where both policies agree, the ratio is one."
 
 
 async def test_three_go_ons_at_a_question_reveal_and_hold(
@@ -8527,7 +8529,7 @@ async def test_three_go_ons_at_a_question_reveal_and_hold(
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
     page = FakePage(log)
-    labels = [spoken_chunks([label]) for label in ("go_on", "go_on", f"go_on\n{REVEALED}")]
+    labels = [spoken_chunks([label]) for label in ("go_on", "go_on", f"go_on\n{AGREED}")]
     reasoning = FakeReasoning(log, [], speaker.received, turns=labels)
     gates = [asyncio.Event() for _ in labels]
     stop = asyncio.Event()
@@ -8548,7 +8550,7 @@ async def test_three_go_ons_at_a_question_reveal_and_hold(
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
     asked = said("ratio", 2, True)
-    assert speaker.utterances[1:] == [asked, asked, [REVEALED]]
+    assert speaker.utterances[1:] == [asked, asked, [AGREED]]
     assert sent(log[marks[2] :], "lesson.cue") == []
     state = loop._asks[("ratio", 2)]
     assert (state.ladder.rung, state.kind) == ("reveal", "after_reveal")

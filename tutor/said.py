@@ -24,6 +24,7 @@ SAY_BACK_WORDS = 4
 SHARED_WORDS = 2
 PUT_RUN = 5
 PUT_SHARED = 2
+STATED_WORDS = 2
 EMPTY_WORDS = frozenset({"them", "him", "me", "us", "into", "onto"})
 ORDER_WORDS = frozenset({"before", "after"})
 DOUBTS = r"guess\w*|hesitat\w*|unsure|not sure|not knowing|uncertain\w*"
@@ -283,10 +284,12 @@ def _numbers(text: str) -> set[Key]:
 def states(sentence: str, points: Sequence[str]) -> bool:
     if asks(sentence):
         return False
-    joined = " ".join(points)
-    return bool(_content(_words(sentence)) & _content(_words(joined))) or bool(
-        _numbers(sentence) & _numbers(joined)
-    )
+    mine = _content(_words(sentence))
+    for point in points:
+        theirs = _content(_words(point))
+        if theirs and len(mine & theirs) >= min(STATED_WORDS, len(theirs)):
+            return True
+    return bool(_numbers(sentence) & _numbers(" ".join(points)))
 
 
 def _tokens(text: str) -> list[Token]:
