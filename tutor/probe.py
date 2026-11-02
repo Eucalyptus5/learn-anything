@@ -56,10 +56,18 @@ class _Record(NamedTuple):
     undone: bool = False
     lost: int = 0
     puts: int = 1
+    quiet: bool = False
 
     @property
     def result(self) -> Result | None:
         return self.scored.status if self.scored is not None else self.label
+
+    @property
+    def settled(self) -> Result | None:
+        # a silence after a spent hint is never scored, so its not_yet stands as settled
+        if self.scored is not None:
+            return self.scored.status
+        return self.label if self.quiet else None
 
 
 class ProbeState:
@@ -90,7 +98,7 @@ class ProbeState:
 
     @property
     def not_sure(self) -> bool:
-        labels = [r.label for r in self._live() if r.label is not None]
+        labels = [r.label for r in self._live() if r.label is not None and not r.quiet]
         run = labels[-NOT_SURE_STOP:]
         return len(run) == NOT_SURE_STOP and all(label == "not_yet" for label in run)
 
@@ -116,6 +124,9 @@ class ProbeState:
 
     def answered(self, index: int, result: Result) -> None:
         self._records[index] = self._records[index]._replace(label=result)
+
+    def passed(self, index: int) -> None:
+        self._records[index] = self._records[index]._replace(label="not_yet", quiet=True)
 
     def confirmed(self, index: int, scored: Scored) -> None:
         self._records[index] = self._records[index]._replace(scored=scored)
@@ -255,7 +266,7 @@ class ProbeState:
         return {idea: r.result for idea, r in self._latest().items() if r.result is not None}
 
     def _settled(self) -> dict[str, Result]:
-        return {idea: r.scored.status for idea, r in self._latest().items() if r.scored is not None}
+        return {idea: r.settled for idea, r in self._latest().items() if r.settled is not None}
 
     def _highest_solid(self, results: dict[str, Result]) -> int:
         solid = [i for i, idea in enumerate(self.chain) if results.get(idea) == "solid"]
@@ -280,7 +291,7 @@ class ProbeState:
     def _start(self, stop: Literal["rule", "cap", "lost"] | None) -> str | None:
         if stop is None:
             return None
-        if any(r.label is not None and r.scored is None for r in self._live()):
+        if any(r.label is not None and r.settled is None for r in self._live()):
             return None
         settled = self._settled()
         return self.chain[min(self._highest_solid(settled) + 1, len(self.chain) - 1)]

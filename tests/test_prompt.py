@@ -5,6 +5,7 @@ import re
 from tutor.lesson import LESSON_DONE
 from tutor.opening import ASK_KINDS, FOLLOW_UP_LINE, INTRO_PROMPT, LEAD_PROMPT, PROBE_PROMPT
 from tutor.prompt import (
+    CUT_REASONS,
     FACTS_LINE,
     LENGTH,
     LESSON_PROMPT,
@@ -18,6 +19,7 @@ from tutor.prompt import (
     ToolCall,
     ToolCallFunction,
     TurnPrompt,
+    cut_line,
     told_lines,
 )
 from tutor.reply import (
@@ -571,3 +573,13 @@ def test_replies_open_on_the_next_idea() -> None:
         assert "never reassure them about guessing, hesitation or not knowing" in flat
     for rule in (RUNG_TEXT["hint"], ASK_KINDS["hint"]):
         assert "with no comment on their guessing or not knowing" in " ".join(rule.split())
+
+
+def test_a_cut_line_says_what_was_cut_and_why() -> None:
+    line = cut_line(["put_again", "filler", "put_again"])
+
+    assert line.startswith("Your last try was cut before it was spoken, because ")
+    assert line.count(CUT_REASONS["put_again"]) == 1
+    assert CUT_REASONS["filler"] in line and CUT_REASONS["say_back"] not in line
+    assert all(reason.isascii() for reason in CUT_REASONS.values())
+    assert set(CUT_REASONS) == {"filler", "say_back", "put_again", "no_answer"}

@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -39,6 +40,21 @@ NAME_IT = (
     "Name a wrong or partly right answer plainly and kindly, saying what is missing or mistaken "
     "without repeating back what the learner said, including the part they got right."
 )
+
+CUT_REASONS = {
+    "filler": "it reassured the learner or leaned on a stock phrase",
+    "say_back": "it said the learner's own words back to them",
+    "put_again": "it put again a question already put on this question",
+    "no_answer": "it never stated the answer plainly, which this reply must do before any question",
+}
+
+
+def cut_line(kinds: Sequence[str]) -> str:
+    reasons = "; ".join(CUT_REASONS[kind] for kind in dict.fromkeys(kinds))
+    return (
+        f"Your last try was cut before it was spoken, because {reasons}. Write the reply afresh "
+        "without that."
+    )
 
 
 TOLD_NUMBERS = (

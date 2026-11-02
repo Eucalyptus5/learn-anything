@@ -4,7 +4,7 @@ from tutor.ladder import Rung
 from tutor.lesson import LEADS
 from tutor.probe import RESULTS, Ask, Result
 from tutor.prompt import FACTS_LINE, LENGTH, TONE, Message, Told, told_lines
-from tutor.reply import PREDICT_LINE, RECENT, SURE_PENDING_LINE
+from tutor.reply import PREDICT_LINE, QUIET_TEXT, RECENT, SURE_PENDING_LINE
 from tutor.subject_map import MapCore, MapQuestion
 
 REASKED: tuple[str, ...] = ("side_question", "disputes", "go_on", "other")
@@ -248,7 +248,8 @@ ASK_KINDS: dict[AskKind, str] = {
         "that neither what was already told nor the recent lines hold, without giving the answer "
         "and without retelling the setting. Then end on one short question that follows from that "
         "clue. Never put the pending question again. Never give again a clue listed under clues "
-        "already given on this idea, nor put again a question one of them asked."
+        "already given on this idea, nor put again a question one of them asked or one listed as "
+        "already put on this question."
     ),
     "background_again": (
         "Kind: background_again. The learner has been quiet since being asked what brings them "
@@ -271,13 +272,17 @@ ASK_KINDS: dict[AskKind, str] = {
         "pending question again."
     ),
     "hint_again": (
-        "Kind: hint_again. The tutor just gave a clue toward the pending question but asked "
-        "nothing. Put one short question that follows from that clue, with nothing before it; "
-        "never put the pending question itself."
+        "Kind: hint_again. The tutor just gave a clue but asked nothing. Put one short question "
+        "that follows from that clue, with nothing before it; never put the pending question "
+        "itself, nor any question listed as already put on this question."
     ),
 }
 UNEXAMPLED: tuple[AskKind, ...] = ("greeting_again",)
 LOST_ENDS_LINE = "This check ends on a lost reply: on lost, teach and ask nothing."
+QUIET_INTRO_LINE = (
+    "The learner said nothing to that: tie the introduction to no answer of theirs, and make no "
+    "comment on their quiet."
+)
 
 
 def _example(example: str) -> str:
@@ -340,6 +345,7 @@ def intro_text(
         _example(example),
         *told_lines(told),
         f"Asked what brings them to {subject}, the learner said: {answer}",
+        *([QUIET_INTRO_LINE] if answer == QUIET_TEXT else []),
         f"The first question: {question.text}",
         "What a full answer covers, to keep the same best answer:",
         *(f"- {expect}" for expect in question.expects),
@@ -357,13 +363,16 @@ def ask_text(
     *,
     told: Told,
     clues: tuple[str, ...] = (),
+    puts: tuple[str, ...] = (),
 ) -> str:
     lines = [f"Subject: {subject}", ASK_KINDS[kind]]
     # the greeting's silence can come before the map, which holds the example
-    if kind not in UNEXAMPLED and (example or kind != "background_again"):
+    if kind not in UNEXAMPLED and (example or kind not in ("background_again", "hint_again")):
         lines += [_example(example), *told_lines(told)]
     if clues:
         lines += ["Clues already given on this idea:", *(f"- {clue}" for clue in clues)]
+    if puts:
+        lines += ["Questions already put on this question:", *(f"- {put}" for put in puts)]
     if question is not None:
         lines += [
             f"Pending question: {question.text}",

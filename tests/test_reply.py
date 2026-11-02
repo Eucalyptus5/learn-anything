@@ -26,6 +26,8 @@ from tutor.reply import (
     LABELS,
     LIVE_PROMPT,
     PREDICT_LINE,
+    QUIET_LINE,
+    QUIET_TEXT,
     REVEAL_WORKED,
     RUNG_TEXT,
     SAY_BACK_LINE,
@@ -175,9 +177,10 @@ def test_live_text_for_a_check() -> None:
         "guessing or not knowing: a clue that points toward the part that is missing, one that "
         "neither what was already told nor the recent lines hold, without stating that "
         "part and without retelling the setting; then end on one short question that follows "
-        "from that clue, and never put the pending question again, even after correcting a "
-        "listed misconception; never give again a clue listed under clues already given on this "
-        "idea, nor put again a question one of them asked."
+        "from that clue; never give again a clue listed under clues already given on this idea, "
+        "nor put again a question one of them asked; never put the pending question again, nor "
+        "any question listed as already put on this question, in any words, even after correcting "
+        "a listed misconception."
     )
     assert text == "\n".join(
         [
@@ -217,24 +220,80 @@ def test_a_partly_right_check_carries_the_pointing_hint() -> None:
     assert f"If the answer is partly right: {RUNG_TEXT['hint']}" in lines
 
 
-def test_only_a_hint_rung_lists_the_clues_already_given() -> None:
+def test_every_rung_lists_the_clues_and_questions_already_given() -> None:
     rungs: dict[str, Rung] = {"answered_partly": "pump", "not_yet": "hint"}
     hinted = Pending("check", "Why clip?", ["a"], [], None, rungs)
-    pumped = hinted._replace(rungs={"answered_partly": "pump", "not_yet": "prompt"})
+    prompted = hinted._replace(rungs={"answered_partly": "pump", "not_yet": "prompt"})
+    revealed = hinted._replace(rungs=dict.fromkeys(WEAK_RUNGS, "reveal"))
+    after = Pending("after_reveal", "Why clip?", ["a"], [], None, {})
+    predicted = Pending("predict", "What next?", ["a"], [], None, {})
 
-    def live(pending: Pending) -> list[str]:
+    def live(pending: Pending, clues: tuple[str, ...] = ("C.",)) -> list[str]:
         return live_text(
-            SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "x", told=Told(), clues=("C.",)
+            SUBJECT,
+            EXAMPLE,
+            "The ratio",
+            "open",
+            pending,
+            HISTORY,
+            "x",
+            told=Told(),
+            clues=clues,
+            puts=("Why clip?",),
         ).splitlines()
 
     lines = live(hinted)
     at = lines.index("Clues already given on this idea:")
     assert lines[at - 1] == f"If the learner says not yet: {RUNG_TEXT['hint']}"
-    assert lines[at + 1] == "- C."
-    assert "Clues already given on this idea:" not in live(pumped)
+    assert lines[at + 1 : at + 4] == [
+        "- C.",
+        "Questions already put on this question:",
+        "- Why clip?",
+    ]
+    for pending in (prompted, revealed, after):
+        shown = live(pending)
+        at = shown.index("Clues already given on this idea:")
+        assert shown[at + 1 : at + 4] == [
+            "- C.",
+            "Questions already put on this question:",
+            "- Why clip?",
+        ]
+    assert "Clues already given on this idea:" not in live(prompted, ())
+    assert "Questions already put on this question:" in live(prompted, ())
+    assert "Questions already put on this question:" not in live(predicted)
     assert "Clues already given on this idea:" not in live_text(
         SUBJECT, EXAMPLE, "The ratio", "open", hinted, HISTORY, "x", told=Told()
     )
+
+
+def test_no_rung_puts_the_pending_question_again() -> None:
+    rule = "never put the pending question again, nor any question listed as already put"
+    for text in (*RUNG_TEXT.values(), REVEAL_WORKED, AFTER_REVEAL_LINE):
+        flat = " ".join(text.split())
+        if text != RUNG_TEXT["pump"]:
+            assert rule in flat, text
+    assert AFTER_REVEAL_LINE.endswith("and ask nothing.")
+    assert "every point a complete answer covers" in RUNG_TEXT["reveal"]
+    assert "state the answer plainly" in RUNG_TEXT["reveal"]
+
+
+def test_the_quiet_line_comes_only_for_a_silence() -> None:
+    pending = Pending("check", "Why clip?", ["a"], [], None, {"not_yet": "prompt"})
+    after = Pending("after_reveal", "Why clip?", ["a"], [], None, {})
+
+    def live(pending: Pending | None, learner: str) -> list[str]:
+        return live_text(
+            SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, learner, told=Told()
+        ).splitlines()
+
+    quiet = live(pending, QUIET_TEXT)
+    assert (
+        quiet[quiet.index(f"If the learner says not yet: {RUNG_TEXT['prompt']}") + 1] == QUIET_LINE
+    )
+    assert QUIET_LINE in live(after, QUIET_TEXT)
+    assert QUIET_LINE not in live(pending, "no idea")
+    assert QUIET_LINE not in live(None, QUIET_TEXT)
+    assert "The label is not_yet" in QUIET_LINE and "no comment on their quiet" in QUIET_LINE
 
 
 def test_the_hint_rung_gives_a_new_clue() -> None:

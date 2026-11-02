@@ -170,6 +170,32 @@ def test_a_voided_not_sure_does_not_count() -> None:
     assert p.next_ask(2.0) is not None
 
 
+def test_a_passed_silence_never_counts_toward_not_sure() -> None:
+    p = probe()
+    p.passed(ask(p, "policy"))
+    assert p.next_ask(1.0) == Ask("ratio", "explain")
+    ask(p, "ratio", "not_yet", t=1.0)
+    assert not p.not_sure
+    assert p.stopped(2.0) is None
+    p.passed(ask(p, "baseline", t=2.0))
+    assert not p.not_sure
+    ask(p, "trust", "not_yet", t=3.0)
+    assert p.not_sure
+
+
+def test_a_passed_silence_is_settled_without_a_score() -> None:
+    p = probe()
+    p.passed(ask(p, "policy"))
+    returns = ask(p, "returns", "not_yet", t=1.0)
+    advantage = ask(p, "advantage", "not_yet", t=2.0)
+    assert p.stopped(3.0) == "lost"
+    assert p.start(3.0) is None
+    p.confirmed(returns, weak)
+    p.confirmed(advantage, weak)
+    assert p.start(3.0) == "policy"
+    assert ProbeResult("policy", "not_yet", False, False) in p.report().results
+
+
 def test_the_climb_moves_one_idea() -> None:
     p = probe()
     ask(p, "policy", "solid")

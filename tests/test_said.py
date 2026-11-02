@@ -10,9 +10,12 @@ from tutor.said import (
     example_terms,
     fillers,
     first_question_end,
+    puts_again,
     says_back,
     screen_talk,
+    sentences,
     stand_ins,
+    states,
     told_terms,
 )
 
@@ -367,3 +370,147 @@ def test_screen_talk_catches_looking_at_and_side_by_side() -> None:
         "When you look at the numbers, a rare condition leaves few true alarms to find."
     )
     assert not screen_talk("You are weighing one tiny source against one enormous source.")
+
+
+HOLDBACK_HINT = (
+    "Maya watches some folks glance over and then hang onto their cash for something later in "
+    "their day instead. What does that little holdback tell you about what a cup is worth to them?"
+)
+RETURN_ASK = (
+    "Just as a quick aside, picture Maya noticing the ones who keep walking, take a second to sit "
+    "with that, why do you think they pass by without buying?"
+)
+PUT_AGAIN = {
+    "M11": (
+        "Cut a thousand into blocks of a hundred, how many blocks would you have?",
+        (
+            "Maya could wonder how many hundreds can be sliced out of a thousand. How many would that "
+            "be?"
+        ),
+    ),
+    "M20": (
+        (
+            "Let us stay with Ruby a moment in that warm dark, what is still missing for her to make "
+            "fresh food?"
+        ),
+        (
+            "Inside Ruby warmth just stirs the tiny working parts to move a bit faster but it does not "
+            "supply the building energy that light gives. With all that stirring and still no light "
+            "energy coming in, what is still missing for making fresh food?"
+        ),
+    ),
+    "M24": (
+        (
+            "Ruby is holding that caught light ready to send onward, what loaded food carries it "
+            "toward her fruit?"
+        ),
+        (
+            "Inside Ruby the light she catches does not stay as light, it gets locked away inside the "
+            "fresh food she sends on toward her fruit. What is that loaded food carrying the power "
+            "onward?"
+        ),
+    ),
+    "M38": (
+        (
+            "That holdback is telling you how they weigh a cup against keeping the money. For Maya, "
+            "what does that choice say about what a cup is worth to them?"
+        ),
+        HOLDBACK_HINT,
+    ),
+    "M39": (
+        "What do you think that choice tells her about what a cup is worth to them?",
+        HOLDBACK_HINT,
+    ),
+    "M41": (
+        "When Maya raises the price to six dollars, why would fewer than 200 still want one?",
+        (
+            "Maya is still watching that split between handing over the money and walking on, and that "
+            "split is the clue to demand. When she moves from four dollars to six dollars, why do "
+            "fewer than 200 still want one?"
+        ),
+    ),
+    "M45": (
+        "What is the drink worth to the ones who keep walking compared with handing it over?",
+        RETURN_ASK,
+    ),
+}
+FRESH_HINTS = (
+    (
+        (
+            "With all that stirring and still no light energy coming in, what is still missing for "
+            "making fresh food?"
+        ),
+        (
+            "Ruby sits warm from house heat while staying in the dark. Will that warmth alone ripen "
+            "fruit?"
+        ),
+    ),
+    (
+        "What sets those buyers apart from the ones who keep walking?",
+        "Maya moves to six dollars and fewer want one. Can you finish why fewer want one?",
+    ),
+    (
+        (
+            "What does holding onto it for lunch say about how she values a cup against keeping those "
+            "dollars?"
+        ),
+        RETURN_ASK,
+    ),
+    (
+        "What would she get if she added that up across all ten lines?",
+        (
+            "Imagine one thousand people in the same spot as Maya. About how many of them actually "
+            "have it, would you say about ten, or about one hundred, or about five hundred?"
+        ),
+    ),
+    (
+        "What is one price change you have noticed lately?",
+        (
+            "What brings you to this idea, and have you ever sold anything yourself or watched a price "
+            "change and wondered about it?"
+        ),
+    ),
+)
+
+
+def test_each_recorded_repeat_puts_the_question_again() -> None:
+    for fault, (reply, earlier) in PUT_AGAIN.items():
+        (question,) = [part for part in sentences(reply) if asks(part)]
+        assert puts_again(question, [earlier]), fault
+        assert puts_again(question, ["Why do they pass by?", earlier]), fault
+
+
+def test_a_recorded_fresh_hint_question_is_no_repeat() -> None:
+    for question, pending in FRESH_HINTS:
+        assert not puts_again(question, [pending]), question
+
+
+def test_a_statement_never_puts_a_question_again() -> None:
+    for fault, (reply, earlier) in PUT_AGAIN.items():
+        assert not puts_again(reply.rstrip("?") + ".", [earlier]), fault
+    assert not puts_again("What is that loaded food carrying the power onward?", [])
+
+
+def test_a_short_question_is_put_with_the_sentence_before_it() -> None:
+    hint = PUT_AGAIN["M11"][1]
+    alone = hint.split(". ")[1]
+
+    assert puts_again(PUT_AGAIN["M11"][0], [hint])
+    assert not puts_again(PUT_AGAIN["M11"][0], [alone])
+
+
+def test_a_told_number_alone_puts_nothing_again() -> None:
+    pending = (
+        "When she moves from four dollars to six dollars, why do fewer than 200 still want one?"
+    )
+
+    assert not puts_again("What does six dollars ask of each person?", [pending])
+
+
+def test_a_stated_answer_shares_a_word_with_the_points() -> None:
+    points = ["the light is stored in sugar", "sugar carries it to the fruit"]
+
+    assert states("Ruby packs the caught light into sugar.", points)
+    assert not states("What carries the light into the fruit?", points)
+    assert not states("Ruby waits on the balcony.", points)
+    assert states("It is held between zero point eight and one point two.", ["0.8 and 1.2."])

@@ -16,6 +16,7 @@ from tutor.opening import (
     INTRO_PROMPT,
     LEAD_PROMPT,
     PROBE_PROMPT,
+    QUIET_INTRO_LINE,
     SPENT_LINE,
     UNEXAMPLED,
     WAIT_PROMPT,
@@ -31,7 +32,7 @@ from tutor.opening import (
 )
 from tutor.probe import Ask, ProbeState, Result
 from tutor.prompt import FACTS_LINE, LESSON_PROMPT, Message, Told
-from tutor.reply import LIVE_PROMPT, PREDICT_LINE, SURE_PENDING_LINE
+from tutor.reply import LIVE_PROMPT, PREDICT_LINE, QUIET_TEXT, SURE_PENDING_LINE
 from tutor.subject_map import MapQuestion, map_view
 
 
@@ -652,3 +653,38 @@ def test_the_wait_input_names_the_coming_idea_and_earlier_lines() -> None:
     assert "never teach an idea the input lists as taught after it" in flat
     alone = wait_text("PPO", VIEW.example, [], told=Told(), waited=[])
     assert "comes to next" not in alone and "teaches these after it" not in alone
+
+
+def test_the_quiet_intro_line_comes_only_for_a_silence() -> None:
+    question = VIEW.idea("policy").explain
+
+    def intro(answer: str) -> list[str]:
+        return intro_text("PPO", VIEW.example, answer, question, told=Told()).splitlines()
+
+    quiet = intro(QUIET_TEXT)
+    assert quiet[
+        quiet.index(f"Asked what brings them to PPO, the learner said: {QUIET_TEXT}") + 1
+    ] == (QUIET_INTRO_LINE)
+    assert QUIET_INTRO_LINE not in intro("I build robots")
+    assert "no comment on their quiet" in QUIET_INTRO_LINE
+
+
+def test_a_hint_sees_the_questions_already_put() -> None:
+    question = VIEW.idea("policy").explain
+    puts = ("Why does Rover pick left?",)
+    lines = ask_text("PPO", VIEW.example, "hint", question, [], told=Told(), puts=puts).splitlines()
+    plain = ask_text("PPO", VIEW.example, "hint", question, [], told=Told()).splitlines()
+
+    at = lines.index("Questions already put on this question:")
+    assert lines[at + 1] == "- Why does Rover pick left?"
+    assert "Questions already put on this question:" not in plain
+    for kind in ("hint", "hint_again"):
+        assert "already put on this question" in " ".join(ASK_KINDS[kind].split())
+
+
+def test_the_question_only_follow_up_needs_no_pending_question() -> None:
+    unmapped = ask_text("PPO", "", "hint_again", None, [], told=Told()).splitlines()
+    line = " ".join(ASK_KINDS["hint_again"].split())
+
+    assert "The running example" not in " ".join(unmapped)
+    assert "Put one short question" in line and "with nothing before it" in line

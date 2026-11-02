@@ -34,6 +34,10 @@ SAY_BACK_LINE = (
     "If the learner asks to go on: the answer was just given, so ask them, your own way, to "
     "explain it back in their own words, and ask nothing else."
 )
+NO_PUT_AGAIN = (
+    "never put the pending question again, nor any question listed as already put on this "
+    "question, in any words"
+)
 RUNG_TEXT: dict[Rung, str] = {
     "pump": "ask them to say more about it, with no hint.",
     "hint": (
@@ -41,25 +45,26 @@ RUNG_TEXT: dict[Rung, str] = {
         "guessing or not knowing: a clue that points toward the part that is missing, one that "
         "neither what was already told nor the recent lines hold, without stating that "
         "part and without retelling the setting; then end on one short question that follows "
-        "from that clue, and never put the pending question again, even after correcting a "
-        "listed misconception; never give again a clue listed under clues already given on this "
-        "idea, nor put again a question one of them asked."
+        "from that clue; never give again a clue listed under clues already given on this idea, "
+        f"nor put again a question one of them asked; {NO_PUT_AGAIN}, even after correcting a "
+        "listed misconception."
     ),
     "prompt": (
         "give the answer with its missing part left blank, so the blank stands in for the missing "
         "part itself; never say the missing part aloud, before the blank or after it, and ask "
-        "them to fill in the blank."
+        f"them to fill in the blank; {NO_PUT_AGAIN}."
     ),
     "reveal": (
-        "give the answer, then ask them to explain it back in their own words; you may invite "
-        "them to take a moment first."
+        "state the answer plainly in your own words, every point a complete answer covers, then "
+        "ask them to explain it back in their own words; you may invite them to take a moment "
+        f"first; {NO_PUT_AGAIN}."
     ),
 }
 REVEAL_WORKED = (
     "state the whole answer plainly in your own words, with any blank filled in, and say why it "
     "holds; never ask them to fill in or complete a sentence that states it, and never put the "
     "same fill-in again; then end on one short question that asks them to use the answer for the "
-    "next small step in the running example, not to restate it."
+    f"next small step in the running example, not to restate it; {NO_PUT_AGAIN}."
 )
 PREDICT_LINE = (
     "It is a prediction: any try at the question is a prediction, even one that picks none of the "
@@ -83,12 +88,18 @@ AFTER_REVEAL_LINE = (
     "any part it left out in your own words as the next piece of the idea, never calling it "
     "incomplete. If they say they are not sure, are guessing or do not know, give the reason the "
     "answer holds in other words, and never put again the question that followed the answer; "
-    "then go on, and ask nothing."
+    f"{NO_PUT_AGAIN}; then go on, and ask nothing."
 )
 FILL_IN_LINE = (
     "The learner was last asked to fill in the blank in the sentence shown. Judge the answer "
     "against that blank only: a right blank is answered_right even when the full answer has more, "
     "and the reaction then names nothing as missing."
+)
+QUIET_TEXT = "(nothing; they have stayed quiet since the tutor's last line)"
+QUIET_LINE = (
+    "The learner said nothing: they have stayed quiet since the tutor's last line. The label is "
+    "not_yet, and the reaction makes the move the direction for not yet gives, with no comment on "
+    "their quiet."
 )
 SOLID_LINE = (
     "The scorer found that the learner's earlier answer to the last question covers everything a "
@@ -236,6 +247,7 @@ def live_text(
     solid: bool = False,
     told: Told,
     clues: tuple[str, ...] = (),
+    puts: tuple[str, ...] = (),
 ) -> str:
     lines = [f"Subject: {subject}"]
     if example is not None:
@@ -262,10 +274,18 @@ def live_text(
                 filled = mode == "worked" or pending.blank is not None
                 text = REVEAL_WORKED if rung == "reveal" and filled else RUNG_TEXT[rung]
                 lines.append(opening + text)
-            if clues and "hint" in pending.rungs.values():
-                lines += ["Clues already given on this idea:", *(f"- {clue}" for clue in clues)]
         else:
             lines.append(SINGLE_LINES[pending.kind])
+        if pending.kind in (*LADDERED, "after_reveal"):
+            if clues:
+                lines += ["Clues already given on this idea:", *(f"- {clue}" for clue in clues)]
+            if puts:
+                lines += [
+                    "Questions already put on this question:",
+                    *(f"- {question}" for question in puts),
+                ]
+        if learner == QUIET_TEXT:
+            lines.append(QUIET_LINE)
         if pending.say_back:
             lines.append(SAY_BACK_LINE)
         if pending.blank is not None:

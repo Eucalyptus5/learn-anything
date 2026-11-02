@@ -1,4 +1,6 @@
+import itertools
 import re
+from collections.abc import Sequence
 
 STAND_INS = (
     "the first thing",
@@ -20,6 +22,9 @@ FILLERS = (
 )
 SAY_BACK_WORDS = 4
 SHARED_WORDS = 2
+PUT_RUN = 5
+PUT_SHARED = 2
+EMPTY_WORDS = frozenset({"them", "him", "me", "us", "into", "onto"})
 DOUBTS = r"guess\w*|hesitat\w*|unsure|not sure|not knowing|uncertain\w*"
 COMFORTS = (
     r"fine|okay|alright|normal|natural|makes sense|place to start|useful|helps|good to notice"
@@ -55,6 +60,7 @@ SCREEN_TALK = re.compile(
     re.IGNORECASE,
 )
 QUOTES = "\"'\u201d\u2019"
+SENTENCE_END = re.compile(rf"[.!?][{QUOTES}]*\s+")
 NUMBERS = (
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
     "fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty "
@@ -105,6 +111,11 @@ def _hits(patterns: list[tuple[str, re.Pattern[str]]], text: str) -> list[str]:
 
 def asks(text: str) -> bool:
     return text.rstrip().rstrip(QUOTES).rstrip().endswith("?")
+
+
+def sentences(text: str) -> list[str]:
+    ends = [0, *(found.end() for found in SENTENCE_END.finditer(text)), len(text)]
+    return [text[a:b] for a, b in itertools.pairwise(ends) if b > a]
 
 
 def first_question_end(text: str) -> int | None:
@@ -178,6 +189,68 @@ def says_back(text: str, learner: str) -> bool:
     if vouch and _content(_words(text[vouch.start() :])) & _content(heard):
         return True
     return bool(CREDITS.match(text)) and len(_content(said) & _content(heard)) >= SHARED_WORDS
+
+
+def _names(text: str) -> set[str]:
+    tokens = _tokens(text)
+    found = [
+        name.lower()
+        for k, (word, gap) in enumerate(tokens)
+        if (name := _name(word, k == 0 or any(mark in gap for mark in ".?!"))) is not None
+    ]
+    return _content(found)
+
+
+def _key_words(text: str) -> set[str]:
+    return _content(_words(text)) - _names(text) - EMPTY_WORDS
+
+
+def _questions(text: str) -> list[str]:
+    parts = [part.strip() for part in sentences(text)]
+    found: list[str] = []
+    for k, part in enumerate(parts):
+        if not asks(part):
+            continue
+        # a question such as "how many would that be?" is put by the sentence before it
+        if k and len(_key_words(part)) < PUT_SHARED:
+            part = f"{parts[k - 1]} {part}"
+        found.append(part)
+    return found
+
+
+def puts_again(sentence: str, asked: Sequence[str]) -> bool:
+    if not asks(sentence):
+        return False
+    said, names = _words(sentence), _names(sentence)
+    details = _details(said)
+    mine = _key_words(sentence)
+    for question in (question for text in asked for question in _questions(text)):
+        heard = _words(question)
+        runs = {tuple(heard[k : k + PUT_RUN]) for k in range(len(heard) - PUT_RUN + 1)}
+        if any(
+            tuple(said[k : k + PUT_RUN]) in runs
+            and _content([said[j] for j in range(k, k + PUT_RUN) if j not in details]) - names
+            for k in range(len(said) - PUT_RUN + 1)
+        ):
+            return True
+        theirs = _key_words(question)
+        shared = mine & theirs
+        if len(shared) >= PUT_SHARED and 2 * len(shared) >= len(theirs):
+            return True
+    return False
+
+
+def _numbers(text: str) -> set[Key]:
+    return {key for _, _, key in _phrases(_tokens(text))}
+
+
+def states(sentence: str, points: Sequence[str]) -> bool:
+    if asks(sentence):
+        return False
+    joined = " ".join(points)
+    return bool(_content(_words(sentence)) & _content(_words(joined))) or bool(
+        _numbers(sentence) & _numbers(joined)
+    )
 
 
 def _tokens(text: str) -> list[Token]:
