@@ -11,6 +11,7 @@ from tutor.said import (
     fillers,
     first_question_end,
     puts_again,
+    retold,
     says_back,
     screen_talk,
     sentences,
@@ -523,3 +524,145 @@ def test_a_stated_answer_shares_a_word_with_the_points() -> None:
     assert not states("What carries the light into the fruit?", points)
     assert not states("Ruby waits on the balcony.", points)
     assert states("It is held between zero point eight and one point two.", ["0.8 and 1.2."])
+
+
+RUBY = (
+    "Maya tends a cherry tomato plant named Ruby in a large pot on her sunny Lisbon balcony. "
+    "Ruby gets six hours of direct sun each day and Maya gives her half a liter of water each "
+    "morning. Ruby's leaves take in carbon dioxide from the balcony air and release oxygen while "
+    "making sugars that ripen ten red tomatoes."
+)
+RUBY_DETAILS = [
+    "Maya",
+    "cherry tomato plant",
+    "Ruby",
+    "large pot",
+    "sunny Lisbon balcony",
+    "six hours of direct sun",
+    "each day",
+    "half a liter of water",
+    "each morning",
+    "Ruby's leaves",
+    "carbon dioxide",
+    "balcony air",
+    "oxygen",
+    "sugars",
+    "ten red tomatoes",
+]
+RUBY_TECHNICAL = ["photosynthesis", "chlorophyll", "carbon dioxide", "oxygen", "sugar", "leaf"]
+RUBY_TOLD = (
+    "Picture Maya on her sunny Lisbon balcony with a cherry tomato plant named Ruby in a large "
+    "pot. She gives Ruby half a liter of water each morning and Ruby spends six hours in direct "
+    "sun each day and holds ten red tomatoes."
+)
+LATTE = (
+    "Maya runs a coffee cart outside Riverside Station selling oat lattes for four dollars. On "
+    "rainy Monday mornings about two hundred commuters want an oat latte at that price but she "
+    "can brew only one hundred twenty before the eight o clock rush ends."
+)
+LATTE_DETAILS = [
+    "Maya",
+    "coffee cart",
+    "Riverside Station",
+    "oat lattes",
+    "an oat latte",
+    "four dollars",
+    "rainy Monday mornings",
+    "two hundred commuters",
+    "one hundred twenty",
+    "eight o clock rush",
+]
+LATTE_TOLD = (
+    "On rainy Monday mornings about two hundred commuters are hurrying through in the rush "
+    "before eight o clock, and Maya can brew only about one hundred twenty drinks before that "
+    "rush is over. Picture Maya with her small coffee cart, where she sells oat lattes for four "
+    "dollars."
+)
+
+
+def told_in(text: str, terms: list[str]) -> list[str]:
+    return [term for term in terms if term in told_terms(text, terms)]
+
+
+def test_the_recorded_re_attachments_are_retold() -> None:
+    told = told_in(RUBY_TOLD, detail_terms(RUBY, RUBY_DETAILS, "Ruby", RUBY_TECHNICAL))
+    m23 = "Six hours of light gives Ruby light energy that is stored in what to ripen what?"
+    m27 = (
+        "Without sun energy Ruby cannot turn half a liter of water and balcony air into sugars, "
+        "because the building work needs driving power and water and air alone have no push "
+        "behind them, so the process stalls."
+    )
+    m28 = (
+        "Energy from the sun ends up stored in sugars that ripen Ruby ten red tomatoes, which "
+        "means each bite of ripe fruit carries sunshine forward in edible form."
+    )
+
+    assert retold(m27, told) == ["half a liter of water"]
+    assert retold(m28, told) == ["ten red tomatoes"]
+    expects = ["Ruby stores the light energy in sugars.", "The sugars ripen her tomatoes."]
+    assert retold(m23, told, expects) == ["six hours of direct sun"]
+    assert retold("Picture Maya out on the sunny Lisbon balcony again.", told) == [
+        "Maya",
+        "sunny Lisbon balcony",
+        "Lisbon",
+    ]
+
+
+def test_a_common_word_of_a_told_detail_and_the_subject_vocabulary_are_not_retold() -> None:
+    terms = detail_terms(RUBY, RUBY_DETAILS, "Ruby", RUBY_TECHNICAL)
+    told = told_in(RUBY_TOLD, terms)
+
+    assert {"oxygen", "sugars", "carbon dioxide"}.isdisjoint(terms)
+    for sentence in (
+        "So what could Ruby make from drink and air if that packed light energy were missing.",
+        (
+            "Ruby holds water inside leaves to stay firm and to keep tiny openings on the surface "
+            "open to the outside air."
+        ),
+        (
+            "Ruby pulls in air through tiny openings and lets out oxygen while building food "
+            "inside green leaves."
+        ),
+        "When supply runs short on hot bright days, leaves lose more than they gain and go limp.",
+    ):
+        assert retold(sentence, [*told, "balcony air"]) == [], sentence
+    assert told_terms("Doctor Patel calls back.", ["Doctor Patel"]) == ["Doctor Patel"]
+    assert told_terms("Out on the balcony she waits.", ["sunny Lisbon balcony"]) == []
+
+
+def test_the_protagonist_is_never_retold() -> None:
+    terms = detail_terms(RUBY, RUBY_DETAILS, "Ruby", RUBY_TECHNICAL)
+
+    assert "Ruby" not in terms
+    assert retold("Ruby still needs bright light to ripen anything.", terms) == []
+
+
+def test_a_told_number_worked_with_another_number_is_kept() -> None:
+    told = told_in(LATTE_TOLD, detail_terms(LATTE, LATTE_DETAILS, "Maya"))
+    m46 = "When she moves from four dollars to six dollars, why do fewer than 200 still want one?"
+    rainy = (
+        "For Maya on a rainy Monday morning, why would fewer than 200 still want one when it goes "
+        "from four dollars to six dollars?"
+    )
+
+    assert {"four dollars", "two hundred", "rainy Monday mornings", "Monday"} <= set(told)
+    assert retold(m46, told) == []
+    assert (
+        retold("When Maya raises the price to six dollars, why would fewer than 200?", told) == []
+    )
+    assert retold(rainy, told) == ["rainy Monday mornings", "Monday"]
+    assert retold("Why do fewer than 200 still want one?", told) == ["two hundred"]
+    assert retold("It is still four dollars.", told) == ["four dollars"]
+
+
+def test_a_question_whose_answer_needs_the_told_number_keeps_it() -> None:
+    told = told_in(LATTE_TOLD, detail_terms(LATTE, LATTE_DETAILS, "Maya"))
+    asked = "What is different about the cup for the ones who keep moving at four dollars?"
+    needs = ["They do not value an oat latte enough to pay four dollars."]
+    fewer = ["Fewer than two hundred still want one", "Higher price is more than many will pay"]
+
+    assert retold(asked, told, needs) == []
+    assert retold(asked, told) == ["four dollars"]
+    assert retold(asked, told, fewer) == ["four dollars"]
+    assert retold("Why do fewer than 200 still want one?", told, fewer) == []
+    assert retold("She still charges four dollars.", told, needs) == ["four dollars"]

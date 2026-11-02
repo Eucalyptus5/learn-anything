@@ -443,18 +443,50 @@ def example_terms(example: str) -> list[str]:
     return terms
 
 
-def detail_terms(example: str, details: list[str], protagonist: str) -> list[str]:
+def _phrase(text: str) -> list[str]:
+    return [word.removesuffix("s") for word in _words(text)]
+
+
+def _said_as(term: str) -> tuple[str, ...]:
+    last = term.split()[-1]
+    # a name is told by its last word; a common detail by the whole of it, since its last word
+    # alone is often everyday or subject vocabulary, such as air or leaves
+    return tuple(_phrase(last if last[0].isupper() else term))
+
+
+def number_term(term: str) -> bool:
+    return _number(_tokens(term)) is not None
+
+
+def detail_terms(
+    example: str, details: list[str], protagonist: str, technical: Sequence[str] = ()
+) -> list[str]:
     named = protagonist.split()[-1].lower()
+    # a map detail that is one of the subject's technical words is taught, not told
+    taught = {tuple(_phrase(term)) for term in technical}
     terms: list[str] = []
-    seen: list[str | tuple[Key, list[str]]] = []
+    seen: list[tuple[str, ...] | tuple[Key, list[str]]] = []
     for term in [*details, *example_terms(example)]:
         number = _number(_tokens(term))
-        # a word term is told by its last word, so two sharing one are one term
-        same = term.split()[-1].lower() if number is None else number
-        if same != named and same not in seen:
+        if number is None and (term.split()[-1].lower() == named or tuple(_phrase(term)) in taught):
+            continue
+        same = _said_as(term) if number is None else number
+        if same not in seen:
             seen.append(same)
             terms.append(term)
     return terms
+
+
+def _says_number(want: Key, units: list[str], key: Key, after: str | None) -> bool:
+    size = len(want)
+    if units:
+        return key[-size:] == want and after in units
+    return any(key[k : k + size] == want for k in range(len(key) - size + 1))
+
+
+def _says_word(term: str, text: str) -> bool:
+    want, said = _said_as(term), _phrase(text)
+    return any(tuple(said[k : k + len(want)]) == want for k in range(len(said) - len(want) + 1))
 
 
 def told_terms(text: str, terms: list[str]) -> list[str]:
@@ -464,17 +496,31 @@ def told_terms(text: str, terms: list[str]) -> list[str]:
     for term in terms:
         number = _number(_tokens(term))
         if number is None:
-            if _pattern(term.split()[-1]).search(text):
+            if _says_word(term, text):
                 found.append(term)
-            continue
-        want, units = number
-        size = len(want)
-        for key, after in said:
-            if units:
-                hit = key[-size:] == want and after in units
-            else:
-                hit = any(key[k : k + size] == want for k in range(len(key) - size + 1))
-            if hit:
-                found.append(term)
-                break
+        elif any(_says_number(*number, key, after) for key, after in said):
+            found.append(term)
+    return found
+
+
+def retold(sentence: str, told: list[str], expects: Sequence[str] = ()) -> list[str]:
+    tokens = _tokens(sentence)
+    said: list[tuple[Key, str | None, bool]] = []
+    for first, end, key in _phrases(tokens):
+        # a lone small number with no unit after it is a pronoun, as in "still want one"
+        pronoun = _lone(key, [word for word, _ in tokens[first:end]]) and not _units(tokens, end)
+        said.append((key, _plain(tokens, end), not pronoun))
+    needed = {key for point in expects for key in _numbers(point)} if asks(sentence) else set()
+    found = []
+    for term in told_terms(sentence, told):
+        number = _number(_tokens(term))
+        if number is not None:
+            hit = {key for key, after, _ in said if _says_number(*number, key, after)}
+            # a told number is kept where the sentence works it with another number, or where
+            # the pending question's answer needs it
+            if any(counts and key not in hit for key, _, counts in said) or any(
+                _says_number(number[0], [], key, None) for key in needed
+            ):
+                continue
+        found.append(term)
     return found

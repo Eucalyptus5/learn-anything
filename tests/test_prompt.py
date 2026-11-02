@@ -534,7 +534,7 @@ def test_a_told_number_gets_no_invented_label() -> None:
         assert "by what it is" not in text and "never say the number again" not in text
         assert "never a made-up name" in text
     assert "only when the question" in live and "only when the question" in script
-    assert "only when the answer to the question you are putting works on it" in rule
+    assert "only when the question you are putting needs it or the sentence works with it" in rule
     assert "as the number itself" in rule and "leave it out" in rule and rule.isascii()
     assert "that starting chance" in rule
     assert "without its numbers" not in " ".join(FACTS_LINE.split())
@@ -552,13 +552,36 @@ def test_told_lines_list_the_told_details_and_name_the_protagonist() -> None:
     assert lines == [
         "Already told this lesson:",
         "- Maya runs the clinic, where 2 in 100 walk-ins carry River flu.",
-        "Told details, never attached again: Maya; the clinic; 2 in 100.",
+        "Told details, never attached again: Maya; the clinic.",
         "The protagonist is Sam, the one name of the example that may be said again.",
-        TOLD_NUMBERS,
+        f"Told numbers: 2 in 100. {TOLD_NUMBERS}",
     ]
     assert told_lines(Told(protagonist="Sam")) == ["Already told this lesson: nothing yet."]
     facts = " ".join(FACTS_LINE.split())
     assert "only the protagonist" in facts and "never attached again" in facts
+
+
+def test_told_numbers_stand_apart_with_their_own_rule() -> None:
+    told = Told(
+        sentences=["Only one in one hundred adults her age in Austin have this condition."],
+        details=["One in one hundred", "Austin", "ninety percent"],
+        protagonist="Maya",
+    )
+
+    lines = told_lines(told)
+    numbers = lines[-1]
+
+    assert "Told details, never attached again: Austin." in lines
+    assert numbers.startswith("Told numbers: One in one hundred; ninety percent. ")
+    assert "never attached again" not in numbers
+    flat = " ".join(numbers.split())
+    assert "only when the question you are putting needs it or the sentence works with it" in flat
+    assert "as the number itself, never a made-up name or label in its place" in flat
+    assert "otherwise, leave it out" in flat and flat.isascii()
+    only = told_lines(
+        Told(sentences=["Ruby holds ten red tomatoes."], details=["ten red tomatoes"])
+    )
+    assert [line for line in only if "never attached again" in line] == []
 
 
 def test_replies_open_on_the_next_idea() -> None:
@@ -582,4 +605,5 @@ def test_a_cut_line_says_what_was_cut_and_why() -> None:
     assert line.count(CUT_REASONS["put_again"]) == 1
     assert CUT_REASONS["filler"] in line and CUT_REASONS["say_back"] not in line
     assert all(reason.isascii() for reason in CUT_REASONS.values())
-    assert set(CUT_REASONS) == {"filler", "say_back", "put_again", "no_answer"}
+    assert set(CUT_REASONS) == {"filler", "say_back", "put_again", "no_answer", "retold"}
+    assert "already told" in cut_line(["retold"])

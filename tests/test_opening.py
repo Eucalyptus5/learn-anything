@@ -629,7 +629,7 @@ def test_again_says_a_told_number_only_when_needed() -> None:
     assert "Put only the pending question" not in text
     assert "rather than as written" in ASK_KINDS["again"]
     assert "by what it is" not in text
-    assert "only when the answer to the question you are putting works on it" in text
+    assert "only when the question you are putting needs it or the sentence works with it" in text
     assert "never a made-up name" in text
 
 

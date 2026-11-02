@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from tutor.said import number_term
 from tutor.tools.models import SearchResult
 
 MAX_GLOBS = 6
@@ -46,6 +47,7 @@ CUT_REASONS = {
     "say_back": "it said the learner's own words back to them",
     "put_again": "it put again a question already put on this question",
     "no_answer": "it never stated the answer plainly, which this reply must do before any question",
+    "retold": "it attached again a detail of the running example that was already told",
 }
 
 
@@ -58,9 +60,9 @@ def cut_line(kinds: Sequence[str]) -> str:
 
 
 TOLD_NUMBERS = (
-    "A told number is said again only when the answer to the question you are putting works on "
-    "it, and then as the number itself, never a made-up name or label in its place, such as that "
-    "starting chance for a told rate; everywhere else, leave it out."
+    "A told number is said again only when the question you are putting needs it or the sentence "
+    "works with it, and then as the number itself, never a made-up name or label in its place, "
+    "such as that starting chance for a told rate; otherwise, leave it out."
 )
 
 
@@ -75,13 +77,17 @@ def told_lines(told: Told) -> list[str]:
     if not told.sentences:
         return ["Already told this lesson: nothing yet."]
     lines = ["Already told this lesson:", *(f"- {sentence}" for sentence in told.sentences)]
-    if told.details:
-        lines.append(f"Told details, never attached again: {'; '.join(told.details)}.")
+    numbers = [detail for detail in told.details if number_term(detail)]
+    details = [detail for detail in told.details if not number_term(detail)]
+    if details:
+        lines.append(f"Told details, never attached again: {'; '.join(details)}.")
     if told.protagonist:
         lines.append(
             f"The protagonist is {told.protagonist}, the one name of the example that may be "
             "said again."
         )
+    if numbers:
+        return [*lines, f"Told numbers: {'; '.join(numbers)}. {TOLD_NUMBERS}"]
     return [*lines, TOLD_NUMBERS]
 
 
