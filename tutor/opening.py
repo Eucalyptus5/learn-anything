@@ -9,6 +9,7 @@ from tutor.subject_map import MapCore, MapQuestion
 
 REASKED: tuple[str, ...] = ("side_question", "disputes", "go_on", "other")
 CHECK_ENDS = "the check ends on this answer"
+DRIFTED_ENDS = "ask nothing, and give no part of its answer, as it is put again later"
 SPENT_LINE = (
     "The pending question has been put twice and is not put again. On side_question and "
     "disputes, answer the learner in one short sentence first. Then, on side_question, disputes, "
@@ -239,8 +240,12 @@ ASK_KINDS: dict[AskKind, str] = {
     ),
     "background_again": (
         "Kind: background_again. The learner has been quiet since being asked what brings them "
-        "to the subject and whether they have built or used anything like it. Invite that answer "
-        "again in other words; there is no pending map question and no running example yet."
+        "to the subject and whether they have built or used anything like it. Never put that ask "
+        "again, in any words, and make no comment on their quiet. Open straight on an easy way "
+        "into an answer: one or two concrete kinds of answer a learner could give about the "
+        "subject, set in the running example when the input gives one, then end on one short "
+        "question about one of them that a single sentence answers. There is no pending map "
+        "question."
     ),
     "greeting_again": (
         "Kind: greeting_again. The greeting did not end on its ask: what brings the learner to "
@@ -259,7 +264,7 @@ ASK_KINDS: dict[AskKind, str] = {
         "never put the pending question itself."
     ),
 }
-UNEXAMPLED: tuple[AskKind, ...] = ("background_again", "greeting_again")
+UNEXAMPLED: tuple[AskKind, ...] = ("greeting_again",)
 LOST_ENDS_LINE = "This check ends on a lost reply: on lost, teach and ask nothing."
 
 
@@ -325,7 +330,8 @@ def ask_text(
     clues: tuple[str, ...] = (),
 ) -> str:
     lines = [f"Subject: {subject}", ASK_KINDS[kind]]
-    if kind not in UNEXAMPLED:
+    # the greeting's silence can come before the map, which holds the example
+    if kind not in UNEXAMPLED and (example or kind != "background_again"):
         lines += [_example(example), *told_lines(told)]
     if clues:
         lines += ["Clues already given on this idea:", *(f"- {clue}" for clue in clues)]
@@ -386,7 +392,7 @@ def probe_text(
             continue
         labels = ", ".join(label for label, found in RESULTS.items() if found == result)
         next_question = due[result]
-        ends = "ask nothing" if drifted else CHECK_ENDS
+        ends = DRIFTED_ENDS if drifted and result != "not_yet" else CHECK_ENDS
         lines.append(f"- {labels}: {ends if next_question is None else next_question.text}")
     lines += [
         *([FOLLOW_UP_LINE] if follow_up else []),

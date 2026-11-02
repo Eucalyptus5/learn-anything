@@ -9,6 +9,7 @@ from tutor.opening import (
     ASK_KINDS,
     ASK_PROMPT,
     CHECK_ENDS,
+    DRIFTED_ENDS,
     FOLLOW_UP_LINE,
     GREETING_PROMPT,
     HOLD_PROMPT,
@@ -242,7 +243,7 @@ def test_every_view_built_input_holds_the_example() -> None:
         *(
             ask_text("PPO", VIEW.example, kind, question, history, "hint", told=Told())
             for kind in kinds
-            if kind not in ("background_again", "greeting_again")
+            if kind != "greeting_again"
         ),
         probe_text(
             "PPO",
@@ -260,10 +261,12 @@ def test_every_view_built_input_holds_the_example() -> None:
     ]
 
     assert all(EXAMPLE_LINE in text.splitlines() for text in built)
-    for kind in ("background_again", "greeting_again"):
-        again = ask_text("PPO", VIEW.example, kind, None, history, told=Told())
+    for example in (VIEW.example, ""):
+        again = ask_text("PPO", example, "greeting_again", None, history, told=Told())
         assert "The running example" not in again and VIEW.example not in again
         assert "PPO" in again and all(text.isascii() for text in [*built, again])
+    unmapped = ask_text("PPO", "", "background_again", None, history, told=Told())
+    assert "The running example" not in unmapped
     assert "The running example" not in hold_text("PPO") and "PPO" in hold_text("PPO")
     assert greeting_text("PPO", "") == "Subject: PPO"
     assert greeting_text("PPO", "I know bandits").splitlines() == [
@@ -335,7 +338,9 @@ def test_the_probe_input_says_when_the_question_is_spent() -> None:
     assert "side_question" in line and "disputes" in line and "tell_me" in line
     assert "short" in line and "not put again" in line
     assert f"- not_yet, tell_me: {CHECK_ENDS}" in fresh
-    assert "- not_yet, tell_me: ask nothing" in drifted
+    assert f"- not_yet, tell_me: {CHECK_ENDS}" in drifted
+    assert f"- answered_wrong: {VIEW.idea('returns').explain.text}" in drifted
+    assert DRIFTED_ENDS.startswith("ask nothing") and "no part of its answer" in DRIFTED_ENDS
     assert CHECK_ENDS in PROBE_PROMPT and "not put again" in PROBE_PROMPT
     assert SPENT_LINE.isascii() and PROBE_PROMPT.isascii()
 
@@ -442,11 +447,10 @@ def test_every_history_builder_renders_the_told_list() -> None:
         assert "Already told this lesson:" in lines and "- Maya orders lunch." in lines
     for text in told_inputs([]):
         assert "Already told this lesson: nothing yet." in text.splitlines()
-    for kind in ("background_again", "greeting_again"):
-        again = ask_text(
-            "PPO", VIEW.example, kind, None, [], told=Told(sentences=["Maya orders lunch."])
-        )
-        assert "Already told this lesson" not in again and "Maya orders lunch." not in again
+    again = ask_text(
+        "PPO", VIEW.example, "greeting_again", None, [], told=Told(sentences=["Maya orders lunch."])
+    )
+    assert "Already told this lesson" not in again and "Maya orders lunch." not in again
 
 
 def test_the_wait_and_lead_prompts_never_retell() -> None:
@@ -565,3 +569,18 @@ def test_the_wait_input_lists_lines_already_said_in_this_wait() -> None:
         "PPO", VIEW.example, [], told=Told(), waited=[]
     )
     assert "Never say again a line the input lists as already said" in " ".join(WAIT_PROMPT.split())
+
+
+def test_the_background_hint_never_asks_the_greeting_again() -> None:
+    line = " ".join(ASK_KINDS["background_again"].split())
+    mapped = ask_text(
+        "PPO", VIEW.example, "background_again", None, [], told=Told(sentences=["Maya waits."])
+    ).splitlines()
+    unmapped = ask_text("PPO", "", "background_again", None, [], told=Told())
+
+    assert "in other words" not in line
+    assert "Never put that ask again, in any words" in line
+    assert "easy way into an answer" in line and "concrete" in line
+    assert "background_again" not in UNEXAMPLED and "greeting_again" in UNEXAMPLED
+    assert EXAMPLE_LINE in mapped and "- Maya waits." in mapped
+    assert "The running example" not in unmapped and "Already told" not in unmapped

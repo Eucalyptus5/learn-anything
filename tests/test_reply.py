@@ -476,6 +476,18 @@ def test_the_predict_line_counts_every_try() -> None:
     assert flat.endswith("Only if they make no try at all, ask nothing.")
 
 
+def test_the_sure_line_never_puts_the_prediction_again() -> None:
+    flat = " ".join(PREDICT_LINE.split())
+    pending = Pending("predict", "What next?", ["a"], [], "shows", {})
+    text = live_text(SUBJECT, EXAMPLE, "The ratio", "open", pending, HISTORY, "one", told=Told())
+
+    (sure,) = [s for s in flat.split(". ") if s.startswith("Whatever label")]
+    assert "wrong or partly right included" in sure
+    assert "the only question you ask" in sure
+    assert "never put the prediction question again, in any words" in sure
+    assert PREDICT_LINE in text.splitlines()
+
+
 def test_lesson_lines_follow_the_rulings() -> None:
     for line in (PREDICT_LINE, SURE_PENDING_LINE, AFTER_REVEAL_LINE, SAY_BACK_LINE):
         assert line.isascii()

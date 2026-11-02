@@ -3268,9 +3268,12 @@ class TurnLoop:
         partly = moves["partial"]
         follow_up = not drifted and partly is not None and partly.kind == "follow_up"
         history = self._transcript.history(before=turn_id)
-        # a drifted ask is asked again on its own turn, so this reply asks nothing
+        # a drifted ask is asked again on its own turn, so this reply asks nothing; not knowing
+        # answers the planned question however it was worded, so drift never voids it
         due = {
-            result: None if move is None or drifted else self._probe.question(move)
+            result: None
+            if move is None or (drifted and result != "not_yet")
+            else self._probe.question(move)
             for result, move in moves.items()
         }
         text = probe_text(
@@ -3299,7 +3302,7 @@ class TurnLoop:
             )
         elif label == "lost":
             await self._settle(turn_id, queue, said)
-        if label not in RESULTS or drifted:
+        if label not in RESULTS or (drifted and RESULTS[label] != "not_yet"):
             return
         move = moves[RESULTS[label]]
         if self._start is not None:
@@ -3341,6 +3344,9 @@ class TurnLoop:
             self._probe.reasked(asked.index)
         if label not in RESULTS:
             return label
+        if judging is not None and RESULTS[label] == "not_yet":
+            judging.taken = True
+            judging, drifted = None, False
         if drifted:
             logger.info("answer.voided key=%s:%s", ask.idea, ask.kind)
             self._probe.unasked(asked.index)
@@ -3878,6 +3884,16 @@ class TurnLoop:
         heard = [text for text in self._transcript.learner_lines() if text not in LEADS]
         return heard[-SCRIPT_ANSWERS:]
 
+    def _done(self) -> list[str]:
+        if self._core is None:
+            return []
+        solid = {r.idea for r in self._probe.report().results if r.result == "solid"}
+        return [
+            f"{idea.title}: {idea.explain.text}"
+            for idea in self._core.ideas
+            if idea.id in solid or self._probe.spent(idea.id)
+        ]
+
     async def _script_attempt(self, plan: LessonPlan, n: int) -> bool:
         script = await write_script(
             self._reasoning,
@@ -3888,6 +3904,7 @@ class TurnLoop:
             n,
             told=self._told,
             answers=self._answers(),
+            done=self._done(),
             model=self._cfg.script_model,
             effort=self._cfg.script_effort,
             max_tokens=self._cfg.script_max_tokens,

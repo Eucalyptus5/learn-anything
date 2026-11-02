@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 SCRIPT_TOOL = "write_script"
 SCRIPT_ERROR = "script: error: "
 STRETCH_WORDS = 300
+DONE_HEADING = "Questions already done with, never to be put again:"
 _CALL_ERRORS = (APIError, TimeoutError, httpx2.ReadError, httpx2.RemoteProtocolError)
 
 SCRIPT_PROMPT = f"""
@@ -56,7 +57,11 @@ were right, and it must also make sense if the question was skipped.
 
 The input lists what the learner has said so far, oldest first. Build on those lines without
 saying them back: never quote or restate the learner's words, and never teach or ask as new a
-point the learner has already made; take it as known and carry on from it. A chunk plays later
+point the learner has already made; take it as known and carry on from it. The input may list
+questions already done with: put twice already, or answered by the learner. A script never puts a
+listed question again, in any words, nor asks again for the idea it asks for; when a step's ask
+line would, its question chunk asks instead one short question that has the learner use that idea
+for the next small step in the running example. A chunk plays later
 than it was written, after answers you have not seen, so every chunk opens straight on the step's
 idea: it never tells the learner they were right and never echoes their words.
 
@@ -222,6 +227,7 @@ def script_prompt(
     *,
     told: Told,
     answers: list[str],
+    done: list[str] | None = None,
 ) -> TurnPrompt:
     scene = plan.scenes[n - 1]
     previous = plan.scenes[n - 2].title if n > 1 else "none; this scene opens the lesson"
@@ -232,6 +238,8 @@ def script_prompt(
         lines.append(f"The running example: {example}")
     lines += told_lines(told)
     lines += answers_lines(answers)
+    if done:
+        lines += [DONE_HEADING, *(f"- {question}" for question in done)]
     lines += [f"Previous scene: {previous}", f"This scene: {scene.title}"]
     if scene.id.endswith(CATCH_UP_SUFFIX):
         lines.append(
@@ -329,6 +337,7 @@ async def write_script(
     *,
     told: Told,
     answers: list[str],
+    done: list[str] | None = None,
     model: str,
     effort: str,
     max_tokens: int,
@@ -342,7 +351,15 @@ async def write_script(
         outcome = await _attempt(
             reasoning,
             script_prompt(
-                subject, starting_from, example, plan, n, rejected, told=told, answers=answers
+                subject,
+                starting_from,
+                example,
+                plan,
+                n,
+                rejected,
+                told=told,
+                answers=answers,
+                done=done,
             ),
             scene,
             model=model,

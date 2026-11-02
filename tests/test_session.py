@@ -80,6 +80,7 @@ from tutor.motion.theme import THEME
 from tutor.opening import (
     ASK_KINDS,
     ASK_PROMPT,
+    DRIFTED_ENDS,
     FOLLOW_UP_LINE,
     GREETING_PROMPT,
     HOLD_PROMPT,
@@ -117,7 +118,7 @@ from tutor.scorer import (
     Background,
     Verdict,
 )
-from tutor.script import SCRIPT_TOOL
+from tutor.script import DONE_HEADING, SCRIPT_TOOL
 from tutor.session import (
     BAD_ARGUMENTS,
     GREETING_QUESTION,
@@ -14556,8 +14557,8 @@ async def test_a_drifted_probe_question_is_asked_again(lead: MakeLead, tmp_path:
     assert "The lesson will get there." in spoken and spoken.endswith(policy)
     assert s.speaker.utterances[2] == REACTION_CLAUSES
     (replied,) = [prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT]
-    for labels in ("answered_right", "answered_partly", "answered_wrong", "not_yet, tell_me"):
-        assert f"- {labels}: ask nothing" in replied.user_text.splitlines()
+    for labels in ("answered_right", "answered_partly", "answered_wrong"):
+        assert f"- {labels}: {DRIFTED_ENDS}" in replied.user_text.splitlines()
     assert "answer.voided key=policy:explain" in s.lines.lines
     assert s.reasoning.side_prompts[SCORE_TOOL] == []
     asked = [prompt for prompt in s.reasoning.voiced if prompt.system == ASK_PROMPT][-1]
@@ -14568,6 +14569,39 @@ async def test_a_drifted_probe_question_is_asked_again(lead: MakeLead, tmp_path:
     assert s.lines.starting("probe.asked") == ["probe.asked idea=policy kind=explain n=1"] * 2
     assert s.loop._probe.questions == 1
     assert s.loop._pending is not None and s.loop._pending.ask == Ask("policy", "explain")
+
+
+async def test_a_taught_drifted_question_is_not_asked_again(lead: MakeLead, tmp_path: Path) -> None:
+    policy = asked_text("policy")
+    p = await probing(
+        lead,
+        tmp_path,
+        told(NOT_SURE),
+        side={SCORE_TOOL: [score_call("missing")] * 3},
+        replies=[LEAD_DELTAS, probe_reply("not_yet")],
+        verdicts={policy: [verdict_call(False, True)]},
+    )
+    await p.turn(0)
+    s = p.s
+    await s.lines.until("question.drifted")
+    await p.turn(1)
+    await s.lines.until("probe.asked", 2)
+    await asyncio.wait_for(s.reasoning.sided(SCORE_TOOL, 3), HANG_GUARD_S)
+    await p.close()
+
+    (replied,) = [prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT]
+    (unsure,) = [line for line in replied.user_text.splitlines() if line.startswith("- not_yet")]
+    assert unsure != "- not_yet, tell_me: ask nothing"
+    assert policy not in unsure
+    assert "- answered_wrong: ask nothing" not in replied.user_text.splitlines()
+    assert s.lines.starting("answer.voided") == []
+    assert probe_asked_keys(s).count("policy:explain") == 1
+    assert [line.split()[1] for line in s.lines.starting("probe.asked")] == [
+        "idea=policy",
+        "idea=ratio",
+    ]
+    assert [r.idea for r in s.loop._probe.report().results] == ["policy"]
+    assert [item["answer"] for item in scored_items(s)] == [NOT_SURE] * 3
 
 
 async def late_verdict(lead: MakeLead, state_dir: Path, same: bool, score_first: bool) -> Lead:
@@ -15622,7 +15656,7 @@ async def test_silence_after_the_background_question_re_invites(
     await p.close()
 
     (call,) = asked_kind(s, "background_again")
-    assert "The running example" not in call.user_text
+    assert f"The running example: {VIEW.example}" in call.user_text.splitlines()
     assert "Pending question" not in call.user_text
     assert re_invited == VOICED[ASK_PROMPT]
     assert "turn.pump key=background" in s.lines.lines
@@ -19249,3 +19283,28 @@ async def test_a_cut_clause_tells_nothing(lead: MakeLead, tmp_path: Path) -> Non
     assert s.lines.starting("reply.cut turn_id=turn-1")
     assert s.loop._told.sentences == ["Hi from Austin."]
     assert s.lines.starting("example.told") == ["example.told turn_id=turn-1 n=1"]
+
+
+async def test_the_script_input_names_the_ideas_done_with(lead: MakeLead, tmp_path: Path) -> None:
+    p = await committing(
+        lead,
+        tmp_path,
+        routes=[check_route()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scripts=[scene_script(CHECK_SCENE)],
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    with line_seen("script.written scene_id=clip", "tutor.script") as written:
+        await trust_turn(p)
+        await asyncio.wait_for(written.wait(), HANG_GUARD_S)
+    await p.close()
+
+    (prompt,) = s.reasoning.script_prompts
+    lines = prompt.user_text.splitlines()
+    (previous,) = [n for n, line in enumerate(lines) if line.startswith("Previous scene: ")]
+    done = lines[lines.index(DONE_HEADING) + 1 : previous]
+    solid = [r.idea for r in s.loop._probe.report().results if r.result == "solid"]
+    assert solid and done == [
+        f"- {idea.title}: {idea.explain.text}" for idea in VIEW.ideas if idea.id in solid
+    ]

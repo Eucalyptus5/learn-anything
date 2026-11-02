@@ -16,6 +16,7 @@ from tutor.planner import named_paths
 from tutor.prompt import FACTS_LINE, Told
 from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.script import (
+    DONE_HEADING,
     SCRIPT_PROMPT,
     SCRIPT_TOOL,
     SCRIPT_TOOLS,
@@ -112,7 +113,7 @@ def rejections(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_the_prompt_and_tool_are_the_prototypes() -> None:
     assert (
         hashlib.sha256(SCRIPT_PROMPT.encode()).hexdigest()
-        == "062277543413c9eccc95234fcaad48c0d85ef003fa1eafcc2a5b2b582a8a1314"
+        == "2d93b12601233158eafb45ccea98139ac13a405e2e153cebf048e404f4dff95e"
     )
     tools = json.dumps(SCRIPT_TOOLS, sort_keys=True, separators=(",", ":")).encode()
     assert (
@@ -611,3 +612,19 @@ def test_a_script_never_opens_on_the_learner() -> None:
     assert "never tells the learner they were right" in flat
     assert "never echoes their words" in flat
     assert "opens straight on the step's idea" in flat
+
+
+def test_a_script_never_puts_a_spent_idea_again() -> None:
+    done = ["The ratio: What does the ratio compare?"]
+    lines = script_prompt(
+        "PPO", STARTING, EXAMPLE, LESSON, 1, None, told=Told(), answers=[], done=done
+    ).user_text.splitlines()
+    fresh = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None, told=Told(), answers=[])
+    flat = " ".join(SCRIPT_PROMPT.split())
+
+    start = lines.index(DONE_HEADING)
+    assert lines[start + 1] == "- The ratio: What does the ratio compare?"
+    assert start < lines.index("This scene: The ratio")
+    assert DONE_HEADING not in fresh.user_text
+    assert "never puts a listed question again, in any words" in flat
+    assert "use that idea for the next small step" in flat
