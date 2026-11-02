@@ -11,6 +11,7 @@ from tutor.said import (
     fillers,
     first_question_end,
     says_back,
+    screen_talk,
     stand_ins,
     told_terms,
 )
@@ -299,3 +300,16 @@ def test_a_paraphrase_is_a_say_back() -> None:
     assert not says_back("You can see the water rise up the stem by noon.", m59)
     assert not says_back("At the higher sign, fewer cups sell each morning.", m64)
     assert not says_back("Bayes begins from how common Lyme is among clinic adults.", m18)
+
+
+def test_screen_talk_is_caught() -> None:
+    assert screen_talk("You are waiting on a picture and a picture is coming into view now.")
+    assert screen_talk("Look at the screen with me.")
+    assert screen_talk("Stay with the cart while it draws.")
+    assert screen_talk("Hang with me while it comes into place.")
+    assert screen_talk("The next picture is taking a little longer.")
+    assert not screen_talk(
+        "Picture Maya's plant on the sill: its leaves turn toward the sun, and each leaf catches "
+        "the light to make sugar for the stem."
+    )
+    assert not screen_talk("She draws a red ball, and the screening test comes back positive.")

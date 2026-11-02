@@ -80,7 +80,6 @@ from tutor.motion.theme import THEME
 from tutor.opening import (
     ASK_KINDS,
     ASK_PROMPT,
-    AWAITED,
     FOLLOW_UP_LINE,
     GREETING_PROMPT,
     HOLD_PROMPT,
@@ -12744,8 +12743,7 @@ async def test_the_honest_wait_covers_scene_one(lead: MakeLead, tmp_path: Path) 
     assert s.speaker.utterances[7] == [*PREDICTION_CLAUSES, WAITED]
     assert s.speaker.utterances[8] == LEAD_CLAUSES
     assert [prompt.system for prompt in s.voice()][6:] == [LIVE_PROMPT, LEAD_PROMPT]
-    (waited,) = [prompt for prompt in s.reasoning.voiced if prompt.system == WAIT_PROMPT]
-    assert "Awaited: start. The tutor is working out where the lesson starts." in waited.user_text
+    assert "lead.wait_line kind=start" in s.lines.lines
     assert f"Pending question: {PREDICT}" in s.voice()[6].user_text
     assert s.loop._phase == "waiting"
     assert s.loop._lesson.predicted == {"clip"}
@@ -12818,7 +12816,7 @@ async def test_a_silent_turn_while_scene_one_is_scripted_names_the_first_picture
     await p.close()
 
     assert silent == [WAITED]
-    assert "Awaited: picture. The next picture is being drawn." in s.reasoning.voiced[-1].user_text
+    assert s.lines.starting("lead.wait_line")[-1] == "lead.wait_line kind=picture"
     assert wait == "picture"
     assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
     assert pushes(s)[-1]["wait"] is None
@@ -12863,7 +12861,7 @@ async def test_a_go_on_to_the_prediction_while_scene_one_is_scripted_names_the_f
     assert asked == "predicting"
     assert "lead.phase from=predicting to=waiting" in s.lines.lines
     assert silent == [WAITED]
-    assert "Awaited: picture. The next picture is being drawn." in s.reasoning.voiced[-1].user_text
+    assert s.lines.starting("lead.wait_line")[-1] == "lead.wait_line kind=picture"
     assert wait == "picture"
     assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
 
@@ -12990,6 +12988,30 @@ async def test_an_orientation_empty_twice_ends_as_today(lead: MakeLead, tmp_path
     ]
     assert s.speaker.utterances[7] == [*PREDICTION_CLAUSES, WAITED]
     assert s.speaker.utterances[8] == LEAD_CLAUSES
+
+
+async def test_a_wait_line_about_the_screen_is_refused_before_speech(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    screen = spoken_chunks(["Stay with me, the picture ", "is coming into view now."])
+    p, _ = await waiting(lead, tmp_path, voiced={WAIT_PROMPT: [screen, spoken_chunks([WAITED])]})
+    await p.close()
+
+    s = p.s
+    assert [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT) == 2
+    assert s.lines.starting("said.screen") == ["said.screen turn_id=turn-8"]
+    assert s.speaker.utterances[7] == [*PREDICTION_CLAUSES, WAITED]
+    assert not [text for text in s.said() if "picture" in text]
+
+    taught = "The robot leans its weight forward. "
+    tail = spoken_chunks([taught, "Look at the ", "screen while it draws."])
+    p, _ = await waiting(lead, tmp_path / "tail", voiced={WAIT_PROMPT: [tail]})
+    await p.close()
+
+    s = p.s
+    assert [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT) == 1
+    assert s.lines.starting("said.screen") == ["said.screen turn_id=turn-8"]
+    assert " ".join(s.speaker.utterances[7]).endswith(taught.strip())
 
 
 async def test_a_reply_before_an_orientation_is_spoken_while_it_runs(
@@ -18403,8 +18425,10 @@ async def test_a_build_hold_gets_a_wait_line_and_another_after_a_long_silence(
     await p.close()
 
     assert spaced == HELD_TWICE
-    held = [prompt for prompt in s.reasoning.voiced if prompt.system == WAIT_PROMPT][-2:]
-    assert all(AWAITED["build"] in prompt.user_text for prompt in held)
+    first, second = [prompt for prompt in s.reasoning.voiced if prompt.system == WAIT_PROMPT][-2:]
+    assert s.lines.starting("lead.wait_line")[-2:] == ["lead.wait_line kind=build"] * 2
+    assert f"- {WAITED}" not in first.user_text
+    assert f"- {WAITED}" in second.user_text
     assert s.speaker.utterances[-1][:3] == [WAITED, WAITED, teach_text("clip", 1)]
 
 

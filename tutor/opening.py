@@ -130,14 +130,16 @@ will start shortly. Never explain the subject, never say how the lesson is made,
 """.strip()
 
 WAIT_PROMPT = f"""
-You are the voice of a spoken lesson, talking aloud with one learner who is waiting. You write
+You are the voice of a spoken lesson, talking aloud with one learner between questions. You write
 what the tutor says now, which is spoken aloud as you write it.
 
-The input names what is awaited: start, while the tutor works out where the lesson starts; picture,
-while the next picture is being drawn; or build, while a picture takes longer than usual. Say
-briefly, in your own words, what the learner is waiting for. Never tell again a fact of the running
-example that the input lists as already told this lesson. Never say how the lesson or the picture is
-made, never explain how the subject works, never give away an answer, and ask nothing.
+Carry the lesson on in words from the running example: in one or two sentences, in your own words,
+add one new step or clue in the example's story that builds on the recent conversation and gives
+the learner something to think about. Never mention the screen, a picture, a drawing, waiting or
+loading, and never say how the lesson is made. Never say again a line the input lists as already
+said in this stretch, and never tell again a fact of the running example that the input lists as
+already told this lesson. Never give away the answer to a question the learner has been asked, and
+ask nothing.
 
 {SPOKEN}
 
@@ -246,11 +248,6 @@ ASK_KINDS: dict[AskKind, str] = {
     ),
 }
 UNEXAMPLED: tuple[AskKind, ...] = ("background_again", "greeting_again")
-AWAITED: dict[Literal["start", "picture", "build"], str] = {
-    "start": "Awaited: start. The tutor is working out where the lesson starts.",
-    "picture": "Awaited: picture. The next picture is being drawn.",
-    "build": "Awaited: build. A picture is taking longer than usual.",
-}
 LOST_ENDS_LINE = "This check ends on a lost reply: on lost, teach and ask nothing."
 
 
@@ -278,14 +275,14 @@ def hold_text(subject: str) -> str:
 
 
 def wait_text(
-    subject: str,
-    awaited: Literal["start", "picture", "build"],
-    example: str,
-    history: list[Message],
-    *,
-    told: Told,
+    subject: str, example: str, history: list[Message], *, told: Told, waited: list[str]
 ) -> str:
-    lines = [f"Subject: {subject}", _example(example), *told_lines(told), AWAITED[awaited]]
+    lines = [f"Subject: {subject}", _example(example), *told_lines(told)]
+    if waited:
+        lines += [
+            "Already said in this stretch, oldest first; never say one again:",
+            *(f"- {line}" for line in waited),
+        ]
     return "\n".join([*lines, "", *_recent(history)])
 
 

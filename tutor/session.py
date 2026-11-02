@@ -126,6 +126,7 @@ from tutor.said import (
     fillers,
     first_question_end,
     says_back,
+    screen_talk,
     told_terms,
 )
 from tutor.scorer import Background, Scored, judge, read_background, score, score_input
@@ -524,6 +525,7 @@ class TurnLoop:
         self._voiced_ups: set[str] = set()
         self._waited: set[str] = set()
         self._wait_said: float | None = None
+        self._wait_lines: list[str] = []
         self._stopped: str | None = None
         self._questions_said: dict[str, str] = {}
         self._probe_said: dict[str, str] = {}
@@ -1237,6 +1239,8 @@ class TurnLoop:
         wait = self._wait()
         if wait is not None and wait != self._published_wait:
             logger.info("lead.wait kind=%s", wait)
+        if wait != self._published_wait:
+            self._wait_lines = []
         self._published_wait = wait
         self._keep(
             self._visuals.push(LessonStatePush(scenes=scenes, current=current, wait=wait)),
@@ -2865,8 +2869,7 @@ class TurnLoop:
         self._wait_said = self._clock()
         logger.info("lead.wait_line kind=%s", awaited)
         history = self._transcript.history(before=turn_id)
-        text = wait_text(self._cfg.subject, awaited, self._core.example, history, told=self._told)
-        await self._voice(turn_id, TurnPrompt(system=WAIT_PROMPT, user_text=text), queue)
+        await self._say_wait(turn_id, queue, history)
 
     async def _woken_or_due(self, waits: asyncio.Event, due: float) -> None:
         pending = [
@@ -3256,8 +3259,17 @@ class TurnLoop:
         self._waited.add(wait)
         logger.info("lead.wait_line kind=%s", wait)
         history = self._transcript.history(before=turn_id)
-        text = wait_text(self._cfg.subject, wait, self._core.example, history, told=self._told)
-        await self._voice(turn_id, TurnPrompt(system=WAIT_PROMPT, user_text=text), queue)
+        await self._say_wait(turn_id, queue, history)
+
+    async def _say_wait(
+        self, turn_id: str, queue: asyncio.Queue[Item | None], history: list[Message]
+    ) -> None:
+        text = wait_text(
+            self._cfg.subject, self._core.example, history, told=self._told, waited=self._wait_lines
+        )
+        prompt = TurnPrompt(system=WAIT_PROMPT, user_text=text)
+        said = await self._voice(turn_id, prompt, queue, screened=True)
+        self._wait_lines.append(said.strip())
 
     async def _predict(
         self, turn_id: str, queue: asyncio.Queue[Item | None], said: str = ""
@@ -3317,14 +3329,19 @@ class TurnLoop:
         await self._wait_line(turn_id, queue, again=not said)
 
     async def _voice(
-        self, turn_id: str, prompt: TurnPrompt, queue: asyncio.Queue[Item | None]
+        self,
+        turn_id: str,
+        prompt: TurnPrompt,
+        queue: asyncio.Queue[Item | None],
+        *,
+        screened: bool = False,
     ) -> str:
         said: list[str] = []
         empties = 0
         await queue.put(Flush())
         while True:
             tags = TagSplitter()
-            content, heard, over = "", 0, False
+            content, heard, over, refused = "", 0, False, False
             stream = self._reasoning.start_turn(prompt)
             chunks = aiter(stream)
             try:
@@ -3333,22 +3350,37 @@ class TurnLoop:
                         continue
                     content += chunk.text
                     limit, over = _question_cut(content)
-                    fresh, heard = content[heard:limit], limit
+                    if screened and not over:
+                        # a screened line is checked a whole sentence at a time, before it is queued
+                        ends = [found.end() for found in SENTENCE_END.finditer(content, heard)]
+                        limit = ends[-1] if ends else heard
+                    fresh = content[heard:limit]
+                    if screened and screen_talk(fresh):
+                        refused = True
+                        break
+                    heard = limit
                     items = [*tags.feed(fresh), *(tags.finish() if over else [])]
                     said += await self._put_voiced(turn_id, items, queue)
                     if over:
                         break
-                if over:
-                    await self._cut(turn_id, stream, chunks, len(content) - heard)
+                tail = content[heard:]
+                if over or refused:
+                    await self._cut(turn_id, stream, chunks, len(tail))
+                elif screened and screen_talk(tail):
+                    refused = True
                 else:
-                    said += await self._put_voiced(turn_id, tags.finish(), queue)
+                    items = [*tags.feed(tail), *tags.finish()]
+                    said += await self._put_voiced(turn_id, items, queue)
             except BaseException:
                 await chunks.aclose()
                 raise
+            if refused:
+                logger.info("said.screen turn_id=%s", turn_id)
             if "".join(said).strip():
                 return "".join(said)
-            empties += 1
-            self._empty(turn_id, empties)
+            if not refused:
+                empties += 1
+                self._empty(turn_id, empties)
 
     async def _put_voiced(
         self, turn_id: str, items: list[str | RawTag], queue: asyncio.Queue[Item | None]

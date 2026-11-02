@@ -40,6 +40,16 @@ VOUCHES = re.compile(
     r"|\byou\s+already\s+(?:have|hold|see|said|named)\b",
     re.IGNORECASE,
 )
+SCREEN_TALK = re.compile(
+    r"\b(?:a|the|this|that|next|first|our|your|another)\s+(?:\w+\s+)?"
+    r"(?:pictures?|drawings?|diagrams?|animations?|visuals?)\b"
+    r"|\b(?:look|looking|see|watch|on|onto|at|across)\s+(?:\w+\s+){0,2}screens?\b"
+    r"|\b(?:while|as)\s+(?:it|this|that)\s+(?:draws|loads|is\s+(?:drawing|loading))\b"
+    r"|\b(?:still|is|finish(?:es|ed)?)\s+loading\b"
+    r"|\b(?:comes?|coming)\s+into\s+(?:view|place)\b"
+    r"|\byou\s+(?:are|'re)\s+waiting\b|\bwhile\s+you\s+wait\b",
+    re.IGNORECASE,
+)
 QUOTES = "\"'\u201d\u2019"
 NUMBERS = (
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
@@ -121,6 +131,10 @@ def fillers(text: str) -> list[str]:
 
 def _words(text: str) -> list[str]:
     return re.sub(r"[^\w\s]", "", text.lower()).split()
+
+
+def screen_talk(text: str) -> list[str]:
+    return [match.group().lower() for match in SCREEN_TALK.finditer(text)]
 
 
 def _content(words: list[str]) -> set[str]:

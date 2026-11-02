@@ -234,11 +234,8 @@ def test_every_view_built_input_holds_the_example() -> None:
     kinds: tuple[AskKind, ...] = get_args(AskKind)
     nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
     built = [
-        *(
-            wait_text("PPO", awaited, VIEW.example, history, told=Told())
-            for awaited in ("start", "picture")
-        ),
-        wait_text("PPO", "build", VIEW.example, [], told=Told()),
+        wait_text("PPO", VIEW.example, history, told=Told(), waited=[]),
+        wait_text("PPO", VIEW.example, [], told=Told(), waited=["The robot leans forward."]),
         intro_text("PPO", VIEW.example, "I want to train a robot", question, told=Told()),
         *(
             ask_text("PPO", VIEW.example, kind, question, history, "hint", told=Told())
@@ -403,7 +400,7 @@ def told_inputs(sentences: list[str]) -> list[str]:
             told=told,
         ),
         lead_text("PPO", True, history, "it acts", told=told),
-        wait_text("PPO", "picture", VIEW.example, history, told=told),
+        wait_text("PPO", VIEW.example, history, told=told, waited=[]),
         prediction_text("PPO", VIEW.idea("clip").predict, history, "it grows", told=told),
         intro_text("PPO", VIEW.example, "I want to train a robot", question, told=told),
     ]
@@ -496,3 +493,30 @@ def test_every_told_list_carries_the_told_number_rule() -> None:
         assert "never a made-up name or label in its place" in text
     for text in told_inputs([]):
         assert "never a made-up name or label in its place" not in text
+
+
+def test_the_wait_input_promises_no_picture() -> None:
+    history = [Message(role="assistant", content="The robot lifts one leg.")]
+    text = wait_text("PPO", VIEW.example, history, told=Told(), waited=[]).lower()
+    flat = " ".join(WAIT_PROMPT.split())
+
+    assert not [
+        word for word in ("awaited", "picture", "drawn", "drawing", "build") if word in text
+    ]
+    assert "Awaited" not in flat
+    assert "what the learner is waiting for" not in flat
+    assert "Carry the lesson on in words from the running example" in flat
+    assert "Never mention the screen, a picture, a drawing, waiting or loading" in flat
+
+
+def test_the_wait_input_lists_lines_already_said_in_this_wait() -> None:
+    waited = ["The robot leans its weight forward.", "One foot slides on the wet floor."]
+    text = wait_text("PPO", VIEW.example, [], told=Told(), waited=waited)
+    lines = text.splitlines()
+    head = lines.index("Already said in this stretch, oldest first; never say one again:")
+
+    assert lines[head + 1 : head + 3] == [f"- {line}" for line in waited]
+    assert "Already said in this stretch" not in wait_text(
+        "PPO", VIEW.example, [], told=Told(), waited=[]
+    )
+    assert "Never say again a line the input lists as already said" in " ".join(WAIT_PROMPT.split())
