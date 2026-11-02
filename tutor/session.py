@@ -831,9 +831,11 @@ class TurnLoop:
             logger.info("probe.placed idea=%s", found.reaches or "none")
 
     async def _until_valid[T](
-        self, event: str, attempt: Callable[[str | None], Awaitable[T | ToolFailure]]
+        self,
+        event: str,
+        attempt: Callable[[str | None], Awaitable[T | ToolFailure]],
+        fault: str | None = None,
     ) -> T:
-        fault: str | None = None
         backoff = RETRY_FIRST_S
         n = 0
         while True:
@@ -962,9 +964,12 @@ class TurnLoop:
         for start, why in self._bracket:
             self._routes[start] = self._route(start, why, report)
 
-    def _route(self, start: str, why: str, report: ProbeReport) -> asyncio.Task[Commit]:
+    def _route(
+        self, start: str, why: str, report: ProbeReport, fault: str | None = None
+    ) -> asyncio.Task[Commit]:
         logger.info("commit.started start=%s why=%s", start, why)
-        return asyncio.create_task(self._write_route(start, report), name=f"commit-{start}")
+        write = self._write_route(start, report, fault)
+        return asyncio.create_task(write, name=f"commit-{start}")
 
     def _plan_limits(self) -> dict[str, Any]:
         return {
@@ -974,7 +979,7 @@ class TurnLoop:
             "timeout_s": self._cfg.planner_timeout_s,
         }
 
-    async def _write_route(self, start: str, report: ProbeReport) -> Commit:
+    async def _write_route(self, start: str, report: ProbeReport, fault: str | None) -> Commit:
         await asyncio.wait([self._reader])
         began = self._clock()
         event = f"commit.attempt_failed start={start}"
@@ -991,7 +996,7 @@ class TurnLoop:
             predicted=self._stopped != "lost",
             **self._plan_limits(),
         )
-        commit = await self._until_valid(event, write)
+        commit = await self._until_valid(event, write, fault)
         logger.info(
             "commit.result start=%s ms=%d attempts=%d",
             start,
@@ -1025,19 +1030,17 @@ class TurnLoop:
             task.cancel()
             logger.info("commit.dropped start=%s", other)
         await asyncio.gather(*dropped.values(), return_exceptions=True)
-        commit: Commit | None = None
-        if kept is not None:
+        if kept is None:
+            self._routes[start] = self._route(start, "fresh", report)
+        else:
             logger.info("commit.kept start=%s", start)
             self._routes[start] = kept
-            found = await kept
-            if await self._fits(start, report, found):
-                commit = found
-        if commit is None:
-            self._routes[start] = self._route(start, "fresh", report)
-            commit = await self._routes[start]
-        self._adopt_route(start, commit)
+            fault = await self._unfit(start, report, await kept)
+            if fault is not None:
+                self._routes[start] = self._route(start, "mended", report, fault)
+        self._adopt_route(start, await self._routes[start])
 
-    async def _fits(self, start: str, report: ProbeReport, commit: Commit) -> bool:
+    async def _unfit(self, start: str, report: ProbeReport, commit: Commit) -> str | None:
         brief = _brief(report, start, main_chain(self._view)[-1])
         fault = route_fault(self._view, commit.route, start, brief, None, None)
         if fault is None:
@@ -1054,7 +1057,7 @@ class TurnLoop:
             )
         if fault is not None:
             logger.info("route.unfit start=%s reason=%s", start, _unfit_reason(fault))
-        return fault is None
+        return fault
 
     def _held_skipped(self, route: list[RouteEntry]) -> list[RouteEntry]:
         held = set(self._report.held)

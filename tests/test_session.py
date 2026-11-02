@@ -12654,7 +12654,7 @@ async def test_a_kept_call_meets_the_commit_report(lead: MakeLead, tmp_path: Pat
     p.last.set()
     await p.turn(5)
     confirm.set()
-    await s.lines.until("commit.started start=clip why=fresh")
+    await s.lines.until("commit.started start=clip why=mended")
     await p.close()
 
     assert "probe.start idea=clip" in s.lines.lines
@@ -12662,7 +12662,7 @@ async def test_a_kept_call_meets_the_commit_report(lead: MakeLead, tmp_path: Pat
     assert s.lines.starting("commit.started") == [
         "commit.started start=clip why=label",
         "commit.started start=advantage why=down",
-        "commit.started start=clip why=fresh",
+        "commit.started start=clip why=mended",
     ]
     assert s.loop._lesson.plan is None
     assert not s.lines.starting("commit.adopted")
@@ -12685,12 +12685,48 @@ async def test_an_unfit_kept_route_logs_why(lead: MakeLead, tmp_path: Path) -> N
     p.last.set()
     await p.turn(5)
     confirm.set()
-    await s.lines.until("commit.started start=clip why=fresh")
+    await s.lines.until("commit.started start=clip why=mended")
     await p.close()
 
     assert s.lines.starting("route.unfit") == ["route.unfit start=clip reason=brief"]
 
 
+async def test_an_unfit_kept_route_is_reasked_with_its_fault(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    confirm = asyncio.Event()
+    split = [COVERED] * 6 + [COVERED, MISSING, MISSING] + [COVERED] * 6
+    p = await committing(
+        lead,
+        tmp_path,
+        scores=split,
+        score_gates=[confirm] * 6,
+        routes=[route_reply(), route_reply(), route_reply(MENDED_ROUTE, BRIEF_CLIP)],
+        route_gates=[None, asyncio.Event(), None],
+        replies=[],
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    p.last.set()
+    await p.turn(5)
+    confirm.set()
+    await s.lines.until("commit.adopted start=clip")
+    await p.close()
+
+    kept, mended = [prompt.user_text for prompt in routes_of(s, "clip")]
+    (asked,) = [line for line in mended.splitlines() if "previous call was rejected" in line]
+    assert "previous call was rejected" not in kept
+    assert "clip is in the brief set, so the route must teach it brief, not full" in asked
+    assert len(s.reasoning.side_prompts[ROUTE_TOOL]) == 3
+    assert s.lines.starting("commit.started start=clip") == [
+        "commit.started start=clip why=label",
+        "commit.started start=clip why=mended",
+    ]
+    assert s.loop._lesson.route[0] == RouteEntry(idea="clip", depth="brief")
+
+
+MENDED_ROUTE = depth_of(LEAD_ROUTE, "clip", "brief")
+BRIEF_CLIP = lead_scene("clip", {1: "predict", 2: "check", 3: "explain_back"}, 3)
 CLIP_WRONG = [COVERED] * 6 + [MISSING] * 6 + [COVERED] * 3
 BASELINE_WRONG = [COVERED] * 6 + [MISSING] * 9
 
@@ -12774,6 +12810,57 @@ async def test_scene_one_script_starts_before_a_catch_up_script(
             *((catch_ups[idea].title, SCENE_ONE.title) for idea in catch_ups),
         ]
     )
+
+
+async def test_scene_one_script_starts_at_the_route_with_nothing_ahead_of_it(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    route = asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path,
+        scores=BASELINE_WRONG,
+        routes=[route_reply()] * 2,
+        route_gates=[route, asyncio.Event()],
+        scripts=[scene_script(SCENE_ONE)],
+        script_gates=[asyncio.Event()],
+    )
+    s = p.s
+    await trust_turn(p)
+    await s.lines.until("catch_up.queued idea=baseline")
+    before = list(s.reasoning.script_prompts)
+    route.set()
+    await s.lines.until("commit.adopted start=clip")
+    await asyncio.wait_for(s.reasoning.scripted(1), HANG_GUARD_S)
+    scripting = set(s.loop._lesson.scripting)
+    await p.close()
+
+    assert before == []
+    assert queued(s) == ["ratio-catch-up", "baseline-catch-up"]
+    assert script_heads(s) == [(SCENE_ONE.title, "none; this scene opens the lesson")]
+    assert scripting == {"clip"}
+
+
+async def test_no_scene_script_before_the_last_probe_answer(lead: MakeLead, tmp_path: Path) -> None:
+    p = await committing(
+        lead,
+        tmp_path,
+        routes=[route_reply()] * 2,
+        route_gates=[None, asyncio.Event()],
+        scripts=[scene_script(SCENE_ONE)],
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    before = list(s.reasoning.script_prompts)
+    p.last.set()
+    await p.turn(5)
+    await s.lines.until("commit.adopted start=clip")
+    await asyncio.wait_for(s.reasoning.scripted(1), HANG_GUARD_S)
+    await p.close()
+
+    assert before == []
+    assert not s.lines.starting("route.unfit")
+    assert script_heads(s)[0] == (SCENE_ONE.title, "none; this scene opens the lesson")
 
 
 async def test_a_catch_up_builds_behind_the_window(lead: MakeLead, tmp_path: Path) -> None:
