@@ -552,17 +552,23 @@ def retold(sentence: str, told: list[str], expects: Sequence[str] = ()) -> list[
         # a lone small number with no unit after it is a pronoun, as in "still want one"
         pronoun = _lone(key, [word for word, _ in tokens[first:end]]) and not _units(tokens, end)
         said.append((key, _plain(tokens, end), not pronoun))
-    needed = {key for point in expects for key in _numbers(point)}
+    needed: list[tuple[Key, str | None]] = []
+    for point in expects:
+        point_tokens = _tokens(point)
+        needed += [(key, _plain(point_tokens, end)) for _, end, key in _phrases(point_tokens)]
+    question = asks(sentence)
     found = []
     for term in told_terms(sentence, told):
         number = _number(_tokens(term))
         if number is not None:
-            hit = {key for key, after, _ in said if _says_number(*number, key, after)}
-            # a told number is kept where the sentence works it with another number, or where
-            # the answer the sentence states or asks for carries it
-            if any(counts and key not in hit for key, _, counts in said) or any(
-                _says_number(number[0], [], key, None) for key in needed
-            ):
+            hit = [(key, after) for key, after, _ in said if _says_number(*number, key, after)]
+            keys, kinds = {key for key, _ in hit}, {after for _, after in hit}
+            # a statement keeps a told number beside any other number, and a question only beside a
+            # number of its own unit word, said or in the answer
+            beside = [after for key, after, counts in said if counts and key not in keys]
+            if question:
+                beside = [after for after in [*beside, *(a for _, a in needed)] if after in kinds]
+            if beside or any(_says_number(number[0], [], key, None) for key, _ in needed):
                 continue
         found.append(term)
     return found

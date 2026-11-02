@@ -684,22 +684,38 @@ def test_the_protagonist_is_never_retold() -> None:
     assert retold("Ruby still needs bright light to ripen anything.", terms) == []
 
 
-def test_a_told_number_worked_with_another_number_is_kept() -> None:
+def test_a_told_number_in_a_question_stays_only_beside_a_number_of_its_kind() -> None:
     told = told_in(LATTE_TOLD, detail_terms(LATTE, LATTE_DETAILS, "Maya"))
     m46 = "When she moves from four dollars to six dollars, why do fewer than 200 still want one?"
+    raised = "When Maya raises the price to six dollars, why would fewer than 200 still want one?"
     rainy = (
         "For Maya on a rainy Monday morning, why would fewer than 200 still want one when it goes "
         "from four dollars to six dollars?"
     )
+    pays = ["They do not value an oat latte enough to pay four dollars."]
 
     assert {"four dollars", "two hundred", "rainy Monday mornings", "Monday"} <= set(told)
-    assert retold(m46, told) == []
-    assert (
-        retold("When Maya raises the price to six dollars, why would fewer than 200?", told) == []
-    )
-    assert retold(rainy, told) == ["rainy Monday mornings", "Monday"]
+    assert retold(m46, told) == ["two hundred"]
+    assert retold(raised, told) == ["two hundred"]
+    assert retold(rainy, told) == ["rainy Monday mornings", "Monday", "two hundred"]
+    assert retold(m46, told, pays) == ["two hundred"]
+    assert retold("From four dollars to six dollars, fewer than 200 still want one.", told) == []
     assert retold("Why do fewer than 200 still want one?", told) == ["two hundred"]
     assert retold("It is still four dollars.", told) == ["four dollars"]
+
+
+def test_a_question_whose_answer_worked_from_its_kind_keeps_the_number() -> None:
+    clip = "Rover the warehouse robot learns with PPO, which clips the ratio with epsilon 0.2."
+    told = told_in(clip, detail_terms(clip, ["warehouse robot", "0.2"], "Rover", ["PPO"]))
+    held = "Between which two numbers is the ratio held when epsilon is 0.2?"
+    raised = (
+        "If epsilon is raised from 0.2 to 0.5, will each PPO update move the policy more or less?"
+    )
+
+    assert "0.2" in told
+    assert retold(held, told, ["0.8 and 1.2."]) == []
+    assert retold(raised, told) == []
+    assert retold("Why is it held near 0.2?", told, ["The cap keeps updates small."]) == ["0.2"]
 
 
 def test_a_question_whose_answer_needs_the_told_number_keeps_it() -> None:
