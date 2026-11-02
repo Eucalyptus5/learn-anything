@@ -540,6 +540,7 @@ class TurnLoop:
             tuple[str, asyncio.Queue[Item | None], asyncio.Task[str], asyncio.Future[str]] | None
         ) = None
         self._hinted: set[str] = set()
+        self._done_questions: list[str] = []
         self._clues: dict[str, list[str]] = {}
         self._hint_given: tuple[str, str] | None = None
         self._answer_hint: tuple[str, str] | None = None
@@ -1716,6 +1717,10 @@ class TurnLoop:
         if turn.outcome == "resolve":
             state.resolved = True
             self._close_card()
+        if turn.rung == "reveal" or (
+            turn.outcome == "resolve" and kind in LADDERED and label == "answered_right"
+        ):
+            self._question_done(state)
         if label == "unclear" and state.held is None:
             state.held = text
         entry = None
@@ -1900,6 +1905,7 @@ class TurnLoop:
             return
         state.resolved, state.blank = True, None
         self._close_card()
+        self._question_done(state)
         self._overruled = state
         logger.info("answer.overruled key=%s label=%s status=solid", key, label)
 
@@ -2076,7 +2082,7 @@ class TurnLoop:
             last is not None
             and not self._closing
             and self._leads
-            and self._phase == "teaching"
+            and self._phase in ("teaching", "probing", "opening")
             and waiting is not None
             and waiting.key in self._hinted
         ):
@@ -2157,7 +2163,9 @@ class TurnLoop:
     async def _quiet_pump(self, end: float) -> None:
         await self._pump_pace(end + HINT_AFTER_S - self._clock())
         self._pump_timer = None
-        if self._turns or self._hearing or self._closing or not self._splitting():
+        if self._turns or self._hearing or self._closing:
+            return
+        if self._phase == "teaching" and not self._splitting():
             return
         self._dispatch(PUMP_TEXT)
 
@@ -3181,10 +3189,17 @@ class TurnLoop:
                     await self._wait_line(turn_id, queue, again=True)
                 else:
                     await self._put_ask(turn_id, queue, ask)
+            elif user_text == PUMP_TEXT and self._phase == "probing" and self._pending is not None:
+                ask = self._pending.ask
+                logger.info("turn.pump key=%s:%s kind=not_yet", ask.idea, ask.kind)
+                await self._probe_answer(turn_id, QUIET_TEXT, queue)
             elif self._phase == "probing" and self._pending is not None:
                 await self._probe_answer(turn_id, user_text, queue)
             elif self._phase == "predicting":
                 await self._prediction_answer(turn_id, user_text, queue)
+            elif user_text == PUMP_TEXT and self._phase == "opening":
+                logger.info("turn.pump key=background kind=no_answer")
+                await self._introduce(turn_id, QUIET_TEXT, queue)
             elif self._phase == "opening":
                 await self._introduce(turn_id, user_text, queue)
             else:
@@ -3217,7 +3232,9 @@ class TurnLoop:
             holding=self._phase == "waiting",
         )
         prompt = TurnPrompt(system=LEAD_PROMPT, user_text=text)
-        label, said = await self._reply(turn_id, prompt, queue, screened=True)
+        # go_on means "carry on" only while holding; anywhere else it would leave silence
+        refuse = () if self._phase == "waiting" else ("go_on",)
+        label, said = await self._reply(turn_id, prompt, queue, screened=True, refuse=refuse)
         if label == "disputes":
             self._dispute(user_text, self._in_play())
         return label, said
@@ -3426,18 +3443,23 @@ class TurnLoop:
 
     def _coming(self) -> tuple[str | None, tuple[str, ...]]:
         titles = {idea.id: idea.title for idea in self._core.ideas}
-        if self._lesson.route is not None:
-            order = [entry.idea for entry in self._lesson.route if entry.depth != "skip"]
-        elif self._lesson.plan is not None:
-            order = [scene.id for scene in self._lesson.plan.scenes]
-        else:
-            order = []
-        scene = self._lesson.current()
-        coming = self._start if scene is None else scene.id
-        if coming not in titles:
+        lesson = self._lesson
+        scenes = [] if lesson.plan is None else lesson.plan.scenes
+        written = {scene.id for scene in scenes}
+        route = [] if lesson.route is None else lesson.route
+        # a hold waits for the first scene not yet cued, so the cued one is already playing
+        order = [
+            scene.id.removesuffix(CATCH_UP_SUFFIX) for scene in scenes[lesson.position().scene :]
+        ]
+        order += [e.idea for e in route if e.depth != "skip" and e.idea not in written]
+        if lesson.plan is None:
+            order = order[order.index(self._start) :] if self._start in order else [self._start]
+        if not order or order[0] not in titles:
             return None, ()
-        later = order[order.index(coming) + 1 :] if coming in order else []
-        return titles[coming], tuple(titles[idea] for idea in later if idea in titles)
+        coming, later = order[0], dict.fromkeys(order[1:])
+        return titles[coming], tuple(
+            titles[idea] for idea in later if idea in titles and idea != coming
+        )
 
     async def _say_wait(
         self, turn_id: str, queue: asyncio.Queue[Item | None], history: list[Message]
@@ -3696,10 +3718,11 @@ class TurnLoop:
         *,
         spent: bool = False,
         screened: bool = False,
+        refuse: tuple[str, ...] = (),
     ) -> tuple[str, str]:
         tags = TagSplitter()
         content, spoken, dropped, trimmed, again, empties = "", 0, 0, False, False, 0
-        refused = False
+        refused = mislabelled = False
         said: list[str] = []
         status, label, end = "wait", None, 0
 
@@ -3714,22 +3737,26 @@ class TurnLoop:
                 label = on_label(label)
 
         async def speak(ended: bool) -> bool:
-            nonlocal spoken, dropped, trimmed, refused
+            nonlocal spoken, dropped, trimmed, refused, mislabelled
             text = content
             if status == "label":
                 # A colon after the label can arrive in a later delta than the label itself.
                 found = RELAXED.match(content)
                 text = content[end if found is None else found.end() :].lstrip()
+            if label in refuse:
+                mislabelled, dropped = True, len(text)
+                return True
             limit, over = _question_cut(text)
             if not ended and not over:
                 limit = _whole(text, spoken)
+            begun = spoken
             if status == "label":
                 fresh, spoken = text[spoken:limit], limit
             else:
                 fresh, spoken = STRIP.sub("", content[spoken:limit]), limit
             dropped = len(text) - limit if over else 0
             if screened and screen_talk(fresh):
-                refused, dropped = True, len(text) - limit + len(fresh)
+                refused, dropped = True, len(text) - begun
                 return True
             kept = self._uncut(turn_id, fresh)
             trimmed = trimmed or kept != fresh
@@ -3777,15 +3804,19 @@ class TurnLoop:
                 raise
             if refused:
                 logger.info("said.screen turn_id=%s", turn_id)
+            if mislabelled:
+                logger.info("reply.refused turn_id=%s label=%s", turn_id, label)
             # a spent question's reply is the turn's one teaching line, so an empty one is asked again
             taught = spent and label == "tell_me"
-            if "".join(said).strip() or not (trimmed or taught or refused):
+            if "".join(said).strip() or not (trimmed or taught or refused or mislabelled):
                 return label or "other", "".join(said)
-            if not trimmed and not refused:
+            if not trimmed and not refused and not mislabelled:
                 empties += 1
                 self._empty(turn_id, empties)
-            tags, content, spoken, dropped, trimmed, again = TagSplitter(), "", 0, 0, False, True
-            refused = False
+            # a refused label is read afresh, where any other retry keeps the first call's label
+            again, label = not mislabelled, None if mislabelled else label
+            tags, content, spoken, dropped, trimmed = TagSplitter(), "", 0, 0, False
+            refused = mislabelled = False
             status, end = "wait", 0
 
     async def _script_for(
@@ -3898,15 +3929,20 @@ class TurnLoop:
         heard = [text for text in self._transcript.learner_lines() if text not in LEADS]
         return heard[-SCRIPT_ANSWERS:]
 
+    def _question_done(self, state: AskState) -> None:
+        if state.question.text not in self._done_questions:
+            self._done_questions.append(state.question.text)
+
     def _done(self) -> list[str]:
         if self._core is None:
             return []
         solid = {r.idea for r in self._probe.report().results if r.result == "solid"}
-        return [
+        probed = [
             f"{idea.title}: {idea.explain.text}"
             for idea in self._core.ideas
             if idea.id in solid or self._probe.spent(idea.id)
         ]
+        return [*probed, *self._done_questions]
 
     async def _script_attempt(self, plan: LessonPlan, n: int) -> bool:
         script = await write_script(

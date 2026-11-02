@@ -12018,7 +12018,7 @@ async def test_a_probe_key_gets_one_hint(lead: MakeLead, tmp_path: Path) -> None
     timer = s.loop._pump_timer
     await p.close()
 
-    assert timer is None
+    assert timer is not None and timer.get_name() == "quiet-pump"
     assert len(asked_kind(s, "hint")) == 1
     assert s.lines.starting("question.asked turn_id=turn-4") == [
         "question.asked turn_id=turn-4 kind=probe key=policy:explain"
@@ -12046,16 +12046,28 @@ async def test_the_wait_line_is_never_voiced_mid_probe(lead: MakeLead, tmp_path:
     timer = p.s.loop._pump_timer
     await p.close()
 
-    assert timer is None
+    assert timer is not None and timer.get_name() == "quiet-pump"
     assert p.s.lines.starting("lead.wait_line") == []
 
 
 async def test_a_lead_reply_is_spoken_whole(lead: MakeLead, tmp_path: Path) -> None:
-    s = await settled_reply(lead, tmp_path, ["go_on\n", *LEAD_DELTAS[1:], " Then we start."])
+    s = await settled_reply(lead, tmp_path, [*LEAD_DELTAS, " Then we start."])
 
     assert s.speaker.utterances[5] == [*LEAD_CLAUSES, "Then we start."]
     assert s.lines.starting("reply.discarded") == []
     assert len(s.lines.starting("probe.label")) == len(TOP_ANSWERS)
+
+
+async def test_a_go_on_lead_label_outside_the_wait_is_asked_again(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    s = await settled_reply(lead, tmp_path, GO_ON_DELTAS, LEAD_DELTAS)
+
+    first, second = [prompt for prompt in s.voice() if prompt.system == LEAD_PROMPT]
+    assert first == second
+    assert "holding: false" in first.user_text.splitlines()
+    assert s.lines.starting("reply.refused") == ["reply.refused turn_id=turn-6 label=go_on"]
+    assert s.speaker.utterances[5] == LEAD_CLAUSES
 
 
 async def cut_after_the_reply(
@@ -13512,6 +13524,22 @@ async def test_a_go_on_wait_line_is_screen_checked(lead: MakeLead, tmp_path: Pat
     assert not [text for text in s.said() if "looking" in text]
 
 
+async def test_reply_cut_counts_chars_after_tags_are_stripped(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    screen = ["You are looking at two piles ", "on the screen, other: side by side. "]
+    p, _ = await waiting(lead, tmp_path, told(LATER_WORDS), replies=[screen, LEAD_DELTAS])
+    s = p.s
+    await p.turn(8)
+    await p.close()
+
+    assert s.lines.starting("said.screen") == ["said.screen turn_id=turn-10"]
+    assert s.lines.starting("reply.cut turn_id=turn-10") == [
+        f"reply.cut turn_id=turn-10 chars={len(''.join(screen))}"
+    ]
+    assert s.speaker.utterances[9] == LEAD_CLAUSES
+
+
 async def test_go_on_wait_lines_get_the_coming_scene_idea(lead: MakeLead, tmp_path: Path) -> None:
     p, _ = await scripting_one(
         lead, tmp_path, told(GO_ON_WORDS), told(GO_ON_WORDS), replies=[GO_ON_DELTAS] * 2
@@ -13536,6 +13564,27 @@ async def test_go_on_wait_lines_get_the_coming_scene_idea(lead: MakeLead, tmp_pa
     assert f"- {WAITED}" not in waits[1]
     assert waits[2].count(f"- {WAITED}") == 1
     assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 3
+
+
+async def test_a_mid_lesson_hold_names_the_scene_it_waits_for(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p = await checking(lead, tmp_path)
+    s = p.s
+    lesson = s.loop._lesson
+    playing = (lesson.position().scene, lesson.current().id)
+    ahead = s.loop._coming()
+    lesson.insert("advantage", catch_up_scene(s.loop._view, "advantage"))
+    caught = s.loop._coming()
+    await p.close()
+
+    titles = {idea.id: idea.title for idea in VIEW.ideas}
+    assert playing == (1, "clip")
+    assert ahead == (titles["ratio"], tuple(titles[i] for i in ("baseline", "trust", "ppo")))
+    assert caught == (
+        titles["advantage"],
+        tuple(titles[i] for i in ("ratio", "baseline", "trust", "ppo")),
+    )
 
 
 async def test_a_reply_before_an_orientation_is_spoken_while_it_runs(
@@ -16057,6 +16106,74 @@ async def test_a_silence_never_repeats_the_spent_hint(lead: MakeLead, tmp_path: 
     assert armed is not None and armed.get_name() == "silence-pump"
 
 
+async def test_a_silence_after_a_spent_probe_hint_moves_the_probe_on(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    order = ["policy", "returns", "advantage", "ratio", "baseline", "trust", "clip", "ppo"]
+    route = [RouteEntry(idea=idea, depth="brief") for idea in order]
+    scene = lead_scene("policy", {1: "check", 2: "predict", 5: "explain_back"}, 5)
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path,
+        told(NOT_SURE),
+        replies=[LEAD_DELTAS, probe_reply("not_yet", RETURNS_ASKED), probe_reply("not_yet")],
+        side={ROUTE_TOOL: [route_reply(route, scene)] * 2, SCORE_TOOL: [MISSING] * 6},
+        scripts=[scene_script(scene)],
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    s = p.s
+    await p.turn(0)
+    await fire_pump(s.loop, timeline, "turn-3")
+    await fire_quiet(s.loop, timeline, "turn-4")
+    moved = s.lines.starting("question.asked turn_id=turn-4")
+    await turn_after(s.source, p.gates[1], "turn-5")
+    await s.lines.until("probe.stopped")
+    await p.close()
+
+    quiet, _ = [prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT]
+    assert quiet.user_text.endswith(f"says: {QUIET_TEXT}")
+    assert "turn.pump key=policy:explain kind=not_yet" in s.lines.lines
+    assert "probe.label idea=policy label=not_yet fast=False" in s.lines.lines
+    assert moved == ["question.asked turn_id=turn-4 kind=probe key=ratio:explain"]
+    assert s.speaker.utterances[3] == reply_clauses(RETURNS_ASKED)
+    (stopped,) = s.lines.starting("probe.stopped")
+    assert stopped.startswith("probe.stopped reason=lost questions=2 s=")
+    assert stopped.endswith(" why=not_sure")
+    assert len(asked_kind(s, "hint")) == 1
+
+
+async def test_a_silence_after_the_spent_background_hint_starts_the_introduction(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path,
+        side={BACKGROUND_TOOL: [background_call()]},
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    s = p.s
+    await fire_pump(s.loop, timeline, "turn-2")
+    await fire_quiet(s.loop, timeline, "turn-3")
+    phase = s.loop._phase
+    await release(p)
+
+    (intro,) = [prompt for prompt in s.voice() if prompt.system == INTRO_PROMPT]
+    subject = s.loop._cfg.subject
+    assert (
+        f"Asked what brings them to {subject}, the learner said: {QUIET_TEXT}"
+        in intro.user_text.splitlines()
+    )
+    assert "turn.pump key=background kind=no_answer" in s.lines.lines
+    assert s.speaker.utterances[2] == intro_said("policy")
+    assert "probe.asked idea=policy kind=explain n=1" in s.lines.lines
+    assert phase == "probing"
+    assert len(asked_kind(s, "background_again")) == 1
+
+
 async def test_an_aside_hint_spends_its_ladder(lead: MakeLead, tmp_path: Path) -> None:
     timeline = Timeline()
     p, _ = await retrieving(
@@ -16257,8 +16374,7 @@ async def test_a_hint_is_never_held_to_the_map_answer(lead: MakeLead, tmp_path: 
     await turn_after(s.source, p.gates[1], "turn-4")
     await s.lines.until("probe.asked idea=policy", 2)
     await s.lines.until("turn.spoken turn_id=turn-5")
-    armed = (s.loop._pump_timer, timeline.due())
-    timeline.advance(timeline.now + 60.0)
+    armed = s.loop._pump_timer
     await p.close()
 
     assert s.lines.starting("question.drifted") == [
@@ -16267,7 +16383,7 @@ async def test_a_hint_is_never_held_to_the_map_answer(lead: MakeLead, tmp_path: 
     assert "answer.voided key=policy:explain" in s.lines.lines
     assert "question.asked turn_id=turn-5 kind=probe key=policy:explain" in s.lines.lines
     assert "policy:explain" in s.loop._hinted
-    assert armed == (None, [])
+    assert armed is not None and armed.get_name() == "quiet-pump"
     assert len(asked_kind(s, "hint")) == 1
 
 
@@ -19435,3 +19551,30 @@ async def test_the_script_input_names_the_ideas_done_with(lead: MakeLead, tmp_pa
     assert solid and done == [
         f"- {idea.title}: {idea.explain.text}" for idea in VIEW.ideas if idea.id in solid
     ]
+
+
+async def test_a_question_answered_in_the_lesson_is_done_for_later_scripts(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p = await checking(lead, tmp_path, ("it clips at the edge", "answered_right"))
+    s = p.s
+    question = s.loop._asks[CHECK_ASK].question.text
+    before = s.loop._done()
+    await answer(p, 0)
+    right = s.loop._done()
+    await p.close()
+
+    assert question not in before
+    assert right[-1] == question
+    assert right.count(question) == 1
+
+    wrong = [(f"try {n}", "answered_wrong") for n in range(3)]
+    p = await checking(lead, tmp_path / "revealed", *wrong)
+    s = p.s
+    seen = []
+    for k in range(3):
+        await answer(p, k)
+        seen.append((s.loop._asks[CHECK_ASK].ladder.rung, question in s.loop._done()))
+    await p.close()
+
+    assert seen == [("hint", False), ("prompt", False), ("reveal", True)]
