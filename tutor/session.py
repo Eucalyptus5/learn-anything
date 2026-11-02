@@ -1220,6 +1220,8 @@ class TurnLoop:
 
     def _wait_voiced(self) -> Literal["start", "picture"] | None:
         wait = self._wait()
+        if wait == "start" and self._phase in ("waiting", "teaching"):
+            return "picture"
         # once the probe has begun, a start line would close a turn whose question is still open
         if wait == "picture" or (wait == "start" and self._phase not in ("probing", "settling")):
             return wait
@@ -3071,27 +3073,30 @@ class TurnLoop:
             elif self._phase == "opening":
                 await self._introduce(turn_id, user_text, queue)
             else:
-                history = self._transcript.history(before=turn_id)
-                probe_over = self._phase not in ("mapping", "opening", "probing", "settling")
-                prompt = TurnPrompt(
-                    system=LEAD_PROMPT,
-                    user_text=lead_text(
-                        self._cfg.subject, probe_over, history, user_text, told=self._told
-                    ),
-                )
-                label, said = await self._reply(turn_id, prompt, queue)
-                if label == "disputes":
-                    self._dispute(user_text, self._in_play())
+                await self._lead_reply(turn_id, user_text, queue)
                 if self._phase == "settling":
                     await self._settle(turn_id, queue)
                 elif self._phase == "waiting":
-                    await self._wait_tail(turn_id, queue, said)
+                    await self._wait_tail(turn_id, queue)
         except BaseException:
             if queue.full():
                 queue.get_nowait()
             queue.put_nowait(None)
             raise
         await queue.put(None)
+
+    async def _lead_reply(
+        self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
+    ) -> None:
+        history = self._transcript.history(before=turn_id)
+        probe_over = self._phase not in ("mapping", "opening", "probing", "settling")
+        prompt = TurnPrompt(
+            system=LEAD_PROMPT,
+            user_text=lead_text(self._cfg.subject, probe_over, history, user_text, told=self._told),
+        )
+        label, _ = await self._reply(turn_id, prompt, queue)
+        if label == "disputes":
+            self._dispute(user_text, self._in_play())
 
     async def _greet(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
         text = greeting_text(self._cfg.subject, self._cfg.starting_from)
@@ -3314,7 +3319,7 @@ class TurnLoop:
             # scene one asks the prediction once it has taught the example
             self._enter("waiting")
             self._publish()
-            await self._wait_tail(turn_id, queue, said)
+            await self._wait_tail(turn_id, queue)
             return
         question = self._core.idea(self._start).predict
         key = f"{self._start}:1"
@@ -3356,13 +3361,14 @@ class TurnLoop:
             return
         self._enter("waiting")
         self._publish()
-        await self._wait_tail(turn_id, queue, said)
+        if not said.strip() and not self._scripted_one():
+            await self._lead_reply(turn_id, user_text, queue)
+        await self._wait_tail(turn_id, queue)
 
-    async def _wait_tail(self, turn_id: str, queue: asyncio.Queue[Item | None], said: str) -> None:
+    async def _wait_tail(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
         if self._scripted_one():
             return
-        # a turn that spoke nothing, such as a bare go_on, owes the learner the line again
-        await self._wait_line(turn_id, queue, again=not said)
+        await self._wait_line(turn_id, queue)
 
     async def _voice(
         self,

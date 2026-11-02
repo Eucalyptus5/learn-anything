@@ -476,6 +476,21 @@ def test_the_greeting_says_what_and_why_first() -> None:
     assert "without saying it back" in flat
 
 
+def test_the_greeting_prompt_asks_for_what_the_subject_is_before_why() -> None:
+    flat = " ".join(GREETING_PROMPT.split())
+    sentences = re.split(r"(?<=[.?])\s+", flat)
+    (what,) = [s for s in sentences if "what the subject is" in s]
+    (role,) = [s for s in sentences if "does not count" in s]
+    (never,) = [s for s in sentences if s.startswith("Never say how")]
+    marks = (what, role, "why it matters", never)
+
+    assert "one plain sentence" in what and "definition a newcomer could repeat" in what
+    assert "why it matters" not in what
+    assert all(word in role for word in ("role", "importance"))
+    assert "beyond that definition" in never
+    assert [flat.find(mark) for mark in marks] == sorted(flat.find(mark) for mark in marks)
+
+
 def test_the_intro_does_not_repeat_what_and_why() -> None:
     flat = " ".join(INTRO_PROMPT.split())
 
@@ -499,7 +514,7 @@ def test_the_greeting_and_probe_kind_are_unchanged() -> None:
         return hashlib.sha256(text.encode()).hexdigest()
 
     assert digest(GREETING_PROMPT) == (
-        "3e0cc4f9a445138cd937a57222c7916c02bc212ed2f4618ecf0a5132004fe591"
+        "e548fc408e162b8a20ec77e43581de166baf7ae16d4bca0d1cf6aa2e3b50987d"
     )
     assert digest(ASK_KINDS["probe"]) == (
         "9caa9abf436155440a6df4091d2f79ffe85d9d9f766441bbfab0da4246e09964"

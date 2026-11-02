@@ -12849,7 +12849,7 @@ async def test_the_honest_wait_covers_scene_one(lead: MakeLead, tmp_path: Path) 
     assert s.speaker.utterances[7] == [*PREDICTION_CLAUSES, WAITED]
     assert s.speaker.utterances[8] == LEAD_CLAUSES
     assert [prompt.system for prompt in s.voice()][6:] == [LIVE_PROMPT, LEAD_PROMPT]
-    assert "lead.wait_line kind=start" in s.lines.lines
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"]
     assert f"Pending question: {PREDICT}" in s.voice()[6].user_text
     assert s.loop._phase == "waiting"
     assert s.loop._lesson.predicted == {"clip"}
@@ -12909,7 +12909,7 @@ async def scripting_one(
     return p, script_gate
 
 
-async def test_a_silent_turn_while_scene_one_is_scripted_names_the_first_picture(
+async def test_a_silent_turn_while_scene_one_is_scripted_gets_no_wait_line(
     lead: MakeLead, tmp_path: Path
 ) -> None:
     p, script_gate = await scripting_one(lead, tmp_path, told(GO_ON_WORDS), replies=[GO_ON_DELTAS])
@@ -12921,8 +12921,8 @@ async def test_a_silent_turn_while_scene_one_is_scripted_names_the_first_picture
     await s.lines.until("turn.spoken turn_id=turn-11")
     await p.close()
 
-    assert silent == [WAITED]
-    assert s.lines.starting("lead.wait_line")[-1] == "lead.wait_line kind=picture"
+    assert silent == []
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"]
     assert wait == "picture"
     assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
     assert pushes(s)[-1]["wait"] is None
@@ -12943,7 +12943,7 @@ async def test_a_go_on_to_the_prediction_while_scene_one_is_scripted_names_the_f
         route_gates=[None, asyncio.Event()],
         scripts=[scene_script(SCENE_ONE)],
         script_gates=[script_gate],
-        replies=[LEAD_DELTAS, GO_ON_DELTAS],
+        replies=[LEAD_DELTAS, GO_ON_DELTAS, LEAD_DELTAS],
     )
     s = p.s
     await p.turn(5)
@@ -12966,13 +12966,13 @@ async def test_a_go_on_to_the_prediction_while_scene_one_is_scripted_names_the_f
     assert s.speaker.utterances[8] == clauses(PREDICT)
     assert asked == "predicting"
     assert "lead.phase from=predicting to=waiting" in s.lines.lines
-    assert silent == [WAITED]
+    assert silent == [*LEAD_CLAUSES, WAITED]
     assert s.lines.starting("lead.wait_line")[-1] == "lead.wait_line kind=picture"
     assert wait == "picture"
     assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
 
 
-async def test_each_silent_turn_in_the_wait_hears_the_line(lead: MakeLead, tmp_path: Path) -> None:
+async def test_a_silent_turn_in_the_wait_hears_no_wait_line(lead: MakeLead, tmp_path: Path) -> None:
     p, _ = await scripting_one(
         lead,
         tmp_path,
@@ -12985,11 +12985,11 @@ async def test_each_silent_turn_in_the_wait_hears_the_line(lead: MakeLead, tmp_p
     await p.turn(9)
     await p.close()
 
-    assert s.speaker.utterances[9:] == [[WAITED]] * 2
-    assert s.lines.starting("lead.wait_line kind=picture") == ["lead.wait_line kind=picture"] * 2
+    assert s.speaker.utterances[9:] == [[], []]
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"]
 
 
-async def test_a_turn_that_spoke_in_the_wait_adds_the_line_once(
+async def test_a_turn_that_spoke_in_the_wait_adds_no_second_line(
     lead: MakeLead, tmp_path: Path
 ) -> None:
     p, _ = await scripting_one(
@@ -13004,10 +13004,65 @@ async def test_a_turn_that_spoke_in_the_wait_adds_the_line_once(
     await p.turn(9)
     await p.close()
 
-    assert s.speaker.utterances[9:] == [
-        [*LEAD_CLAUSES, WAITED],
-        LEAD_CLAUSES,
-    ]
+    assert s.speaker.utterances[9:] == [LEAD_CLAUSES, LEAD_CLAUSES]
+
+
+async def test_the_start_wait_line_is_never_spoken_in_the_waiting_phase(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    p, _ = await waiting(
+        lead,
+        tmp_path,
+        told(GO_ON_WORDS),
+        [SpeechStarted()],
+        replies=[GO_ON_DELTAS],
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    s = p.s
+    phase = s.loop._phase
+    waits = [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT)
+    await p.turn(8)
+    silent = [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT)
+    timeline.advance(await long_wait_due(timeline))
+    await s.lines.until("turn.spoken turn_id=turn-11")
+    await pull_past(s.source, p.gates[9])
+    await p.close()
+
+    assert phase == "waiting"
+    assert silent == waits
+    assert s.speaker.utterances[-1] == [WAITED]
+    assert "lead.wait_line kind=start" not in s.lines.lines
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 2
+
+
+async def test_a_learner_line_in_the_waiting_phase_gets_a_reply_not_a_wait_line(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p = await committing(
+        lead,
+        tmp_path,
+        told(SECOND_ANSWER),
+        told(LATER_WORDS),
+        routes=[route_reply()] * 2,
+        route_gates=[asyncio.Event(), asyncio.Event()],
+        replies=[GO_ON_DELTAS, LEAD_DELTAS, LEAD_DELTAS],
+    )
+    s = p.s
+    await trust_turn(p)
+    await p.turn(6)
+    phase = s.loop._phase
+    replied = s.voice()[-1]
+    await p.turn(7)
+    await p.close()
+
+    assert phase == "waiting"
+    assert replied.system == LEAD_PROMPT
+    assert replied.user_text.endswith(f"The learner now says: {SECOND_ANSWER}")
+    assert s.speaker.utterances[7][: len(LEAD_CLAUSES)] == LEAD_CLAUSES
+    assert s.speaker.utterances[8] == LEAD_CLAUSES
+    assert "lead.wait_line kind=start" not in s.lines.lines
 
 
 async def test_entering_the_wait_after_scene_one_is_planned_pushes_the_first_picture(
@@ -13022,7 +13077,7 @@ async def test_entering_the_wait_after_scene_one_is_planned_pushes_the_first_pic
         route_gates=[None, asyncio.Event()],
         scripts=[scene_script(SCENE_ONE)],
         script_gates=[script_gate],
-        replies=[GO_ON_DELTAS],
+        replies=[GO_ON_DELTAS, LEAD_DELTAS],
     )
     s = p.s
     await trust_turn(p)
@@ -13036,7 +13091,7 @@ async def test_entering_the_wait_after_scene_one_is_planned_pushes_the_first_pic
 
     assert before is None
     assert entered == "picture"
-    assert s.speaker.utterances[7] == [WAITED]
+    assert s.speaker.utterances[7] == [*LEAD_CLAUSES, WAITED]
     assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
 
 
@@ -13077,7 +13132,7 @@ async def test_an_empty_orientation_is_asked_once_more(lead: MakeLead, tmp_path:
     assert first == second
     assert s.lines.starting("reply.retried") == ["reply.retried turn_id=turn-8 n=1 why=empty"]
     retried = s.lines.lines.index("reply.retried turn_id=turn-8 n=1 why=empty")
-    assert s.lines.lines.index("lead.wait_line kind=start") < retried
+    assert s.lines.lines.index("lead.wait_line kind=picture") < retried
     assert s.speaker.utterances[7] == [*PREDICTION_CLAUSES, WAITED]
 
 
@@ -13138,7 +13193,7 @@ async def test_a_reply_before_an_orientation_is_spoken_while_it_runs(
     await trust_turn(p)
     await pull_past(s.source, p.gates[6])
     turn = turn_task("turn-8")
-    await s.lines.until("lead.wait_line kind=start")
+    await s.lines.until("lead.wait_line kind=picture")
     await asyncio.wait_for(s.reasoning.voiced_streams[-1].held.wait(), HANG_GUARD_S)
     await handed(s, 7, PREDICTION_CLAUSES)
     gate.set()
@@ -18522,7 +18577,7 @@ async def test_a_long_silence_in_a_wait_gets_a_second_wait_line(
     assert early == 9
     assert spoken == [WAITED]
     assert later == waits + 1
-    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=start"] * 2
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 2
     assert again == 2 * LONG_WAIT_S
     assert s.loop._dispatched == 10
     assert [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT) == later
