@@ -12989,6 +12989,34 @@ async def test_adoption_queues_no_catch_up_for_an_idea_the_route_teaches_in_full
     assert "catch_up.queued idea=clip" not in s.lines.lines
 
 
+async def test_adoption_queues_weak_ideas_the_route_does_not_teach_in_full(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    route = asyncio.Event()
+    split = [COVERED] * 6 + [COVERED, MISSING, MISSING] + [MISSING] * 3 + [COVERED] * 3
+    p = await committing(
+        lead,
+        tmp_path,
+        scores=split,
+        routes=[route_reply(), route_reply(), route_reply(MENDED_ROUTE, BRIEF_CLIP)],
+        route_gates=[None, asyncio.Event(), route],
+    )
+    s = p.s
+    await trust_turn(p)
+    await s.lines.until("commit.started start=clip why=mended")
+    kept = queued(s)
+    route.set()
+    await s.lines.until("commit.adopted")
+    await p.close()
+
+    assert s.lines.starting("commit.kept") == ["commit.kept start=clip"]
+    assert s.loop._report.held == ["ratio"]
+    assert s.loop._record.weak("clip")
+    assert s.loop._lesson.route[0] == RouteEntry(idea="clip", depth="brief")
+    assert kept == ["ratio-catch-up"]
+    assert queued(s) == ["ratio-catch-up", "clip-catch-up"]
+
+
 async def test_held_ideas_are_skipped_on_adoption(lead: MakeLead, tmp_path: Path) -> None:
     p = await committing(
         lead,
