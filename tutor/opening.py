@@ -8,6 +8,12 @@ from tutor.reply import PREDICT_LINE, RECENT, SURE_PENDING_LINE
 from tutor.subject_map import MapCore, MapQuestion
 
 REASKED: tuple[str, ...] = ("side_question", "disputes", "go_on", "other")
+CHECK_ENDS = "the check ends on this answer"
+SPENT_LINE = (
+    "The pending question has been put twice and is not put again. On side_question and "
+    "disputes, answer the learner in one short sentence first. Then, on side_question, disputes, "
+    "go_on and other, go on as on tell_me and end as the line for tell_me says."
+)
 FOLLOW_UP_LINE = (
     "On answered_partly, end on one follow-up question in your own words, aimed at one "
     "expectation the answer missed."
@@ -58,13 +64,15 @@ go_on: the learner acknowledges or comments without answering.
 other: anything else.
 
 After the label, write a new line, then the reply. The input gives the running example, and
-names for each answer label the question due next, or says to ask nothing.
+names for each answer label the question due next, or says to ask nothing or that {CHECK_ENDS}.
 
 On answered_right, answered_partly, answered_wrong, not_yet and tell_me: give real content about the
 idea the pending question is on, in the running example's situation and built on what the learner
 said without saying it back. Open straight on that content: never restate or paraphrase what the
 learner said, and never reassure them about guessing, hesitation or not knowing. Never say
-incorrect, and never give away the pending question's answer.
+incorrect, and never give away the pending question's answer. Where the input's line for your
+label says {CHECK_ENDS}, teach that answer in full instead, in your own words and built on what the
+learner said, and ask nothing; when the answer was right, a few words confirming it are enough.
 Never call an answer partly right, missing something, half there, incomplete or wrong aloud, and use
 no other partial or negative verdict word; build on what the answer holds, then take the next step.
 Then end on the question the input names for your label, in your own words, about the running
@@ -80,7 +88,8 @@ On unclear, the confirming question is the whole reply. On side_question, disput
 other, open straight on your answer to what the learner said, and leave out every point listed
 under what a full answer covers, so the pending question's answer is not given away. Then end on
 the pending question again in your own words, about the running example's situation and naming at
-most the example's main character, with the same best answer.
+most the example's main character, with the same best answer, unless the input says
+it is not put again.
 
 {FACTS_LINE}
 
@@ -350,6 +359,8 @@ def probe_text(
     learner: str,
     *,
     told: Told,
+    spent: bool = False,
+    drifted: bool = False,
 ) -> str:
     idea = view.idea(ask.idea)
     lines = [
@@ -372,10 +383,13 @@ def probe_text(
             continue
         labels = ", ".join(label for label, found in RESULTS.items() if found == result)
         next_question = due[result]
-        lines.append(
-            f"- {labels}: {'ask nothing' if next_question is None else next_question.text}"
-        )
-    lines += [*([FOLLOW_UP_LINE] if follow_up else []), *([LOST_ENDS_LINE] if ends_check else [])]
+        ends = "ask nothing" if drifted else CHECK_ENDS
+        lines.append(f"- {labels}: {ends if next_question is None else next_question.text}")
+    lines += [
+        *([FOLLOW_UP_LINE] if follow_up else []),
+        *([SPENT_LINE] if spent else []),
+        *([LOST_ENDS_LINE] if ends_check else []),
+    ]
     lines += ["", *_recent(history), "", f"The learner now says: {learner}"]
     return "\n".join(lines)
 

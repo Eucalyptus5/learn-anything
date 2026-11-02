@@ -92,7 +92,7 @@ from tutor.opening import (
     intro_text,
 )
 from tutor.planner import ROUTE_TOOL, SCENE_PROMPT, SCENE_TOOL, route_fault
-from tutor.probe import Ask
+from tutor.probe import PROBE_CAP_S, Ask
 from tutor.prompt import LESSON_PROMPT, SEARCH_CODE_TOOL, Message, Told, TurnPrompt
 from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.reply import (
@@ -11419,8 +11419,7 @@ async def test_a_second_go_on_counts_as_tell_me(lead: MakeLead, tmp_path: Path) 
 
     s = p.s
     assert s.speaker.utterances[2] == ["Fine.", *clauses(question)]
-    assert s.speaker.utterances[3] == clauses(asked_text("returns"))
-    assert not any("take your time" in clause for said in s.speaker.utterances for clause in said)
+    assert s.speaker.utterances[3] == ["Sure, take your time.", *clauses(asked_text("returns"))]
     label = "probe.label idea=advantage label=go_on fast=False"
     assert probe_lines(s) == [
         "probe.asked idea=advantage kind=explain n=1",
@@ -11430,7 +11429,7 @@ async def test_a_second_go_on_counts_as_tell_me(lead: MakeLead, tmp_path: Path) 
         "probe.asked idea=returns kind=explain n=2",
     ]
     assert [item["answer"] for item in scored_items(s)] == [SECOND_ANSWER] * 3
-    assert [stream.cancels for stream in s.reasoning.streams] == [0, 0, 1]
+    assert [stream.cancels for stream in s.reasoning.streams] == [0, 0, 0]
 
 
 async def test_an_unclear_reply_neither_counts_nor_resets_go_on(
@@ -11564,6 +11563,113 @@ async def test_a_side_question_reask_is_put_once(lead: MakeLead, tmp_path: Path)
         "probe.asked idea=advantage kind=explain n=1",
         "probe.asked idea=returns kind=explain n=2",
     ]
+
+
+async def at_the_bound(
+    lead: MakeLead, state_dir: Path, *replies: list[str], clock: SetClock | None = None
+) -> Probing:
+    p = await probing(
+        lead,
+        state_dir,
+        told("go on"),
+        told(SECOND_ANSWER),
+        replies=[LEAD_DELTAS, go_on_reply("Fine. "), *replies],
+        built=True,
+        **({} if clock is None else {"clock": clock}),
+    )
+    await p.turn(0)
+    await p.turn(1)
+    if clock is not None:
+        clock.now = PROBE_CAP_S + 1
+    await p.turn(2)
+    await p.close()
+    return p
+
+
+async def test_a_side_question_at_the_bound_gets_a_short_answer(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    returns = asked_text("returns")
+    p = await at_the_bound(lead, tmp_path, ["side_question\n", "It is the usual return. ", returns])
+
+    s = p.s
+    assert "not put again" in s.voice()[2].user_text
+    assert "not put again" not in s.voice()[1].user_text
+    assert s.speaker.utterances[3] == ["It is the usual return.", *clauses(returns)]
+    assert s.lines.starting("probe.reasks_as_tell_me") == [
+        "probe.reasks_as_tell_me idea=advantage n=2"
+    ]
+    assert s.lines.starting("reply.followed turn_id=turn-4") == []
+    assert [stream.cancels for stream in s.reasoning.streams] == [0, 0, 0]
+    assert probe_asked_keys(s) == ["advantage:explain", "advantage:explain", "returns:explain"]
+
+
+async def test_a_dispute_at_the_bound_gets_a_short_answer(lead: MakeLead, tmp_path: Path) -> None:
+    returns = asked_text("returns")
+    short = "You are right that it can go negative. "
+    p = await at_the_bound(lead, tmp_path, ["disputes\n", short, returns])
+
+    s = p.s
+    assert "not put again" in s.voice()[2].user_text
+    assert s.speaker.utterances[3] == [short.strip(), *clauses(returns)]
+    assert s.lines.starting("probe.reasks_as_tell_me") == [
+        "probe.reasks_as_tell_me idea=advantage n=2"
+    ]
+    assert [stream.cancels for stream in s.reasoning.streams] == [0, 0, 0]
+    assert probe_asked_keys(s) == ["advantage:explain", "advantage:explain", "returns:explain"]
+
+
+async def test_an_overruled_turn_at_the_bound_is_never_silent(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    taught = "Advantage is how much better one move did than the usual for that state."
+    p = await at_the_bound(lead, tmp_path, ["go_on\n", taught], clock=SetClock())
+
+    s = p.s
+    assert s.lines.starting("probe.reasks_as_tell_me") == [
+        "probe.reasks_as_tell_me idea=advantage n=2"
+    ]
+    assert s.speaker.utterances[3] == clauses(taught)
+    assert [stream.cancels for stream in s.reasoning.streams] == [0, 0, 0]
+
+    p = await at_the_bound(
+        lead, tmp_path / "empty", ["go_on\n"], ["other\n", taught], clock=SetClock()
+    )
+
+    s = p.s
+    assert s.lines.starting("probe.reasks_as_tell_me") == [
+        "probe.reasks_as_tell_me idea=advantage n=2"
+    ]
+    assert s.lines.starting("reply.retried turn_id=turn-4") == [
+        "reply.retried turn_id=turn-4 n=1 why=empty"
+    ]
+    assert s.speaker.utterances[3] == clauses(taught)
+
+
+async def test_the_last_probe_answer_is_taught(lead: MakeLead, tmp_path: Path) -> None:
+    taught = "Advantage is the return minus the usual return for that state."
+    clock = SetClock()
+    p = await probing(
+        lead,
+        tmp_path,
+        told(SECOND_ANSWER),
+        replies=[LEAD_DELTAS, ["answered_partly\n", taught]],
+        built=True,
+        clock=clock,
+    )
+    await p.turn(0)
+    clock.now = PROBE_CAP_S + 1
+    await p.turn(1)
+    await p.close()
+
+    s = p.s
+    lines = s.voice()[1].user_text.splitlines()
+    assert "- answered_partly: the check ends on this answer" in lines
+    assert "- answered_right: the check ends on this answer" in lines
+    assert not [line for line in lines if line.endswith("ask nothing")]
+    assert s.speaker.utterances[2] == clauses(taught)
+    assert s.lines.starting("reply.followed turn_id=turn-3") == []
+    assert s.lines.starting("probe.stopped")[0].startswith("probe.stopped reason=cap")
 
 
 async def test_a_follow_up_is_the_one_reask(lead: MakeLead, tmp_path: Path) -> None:
@@ -17695,6 +17801,25 @@ async def test_three_not_yet_drop_back_to_a_skipped_need(lead: MakeLead, tmp_pat
     assert [ask_text("trust", 1) in utterance for utterance in s.speaker.utterances].count(
         True
     ) == 1
+
+
+async def test_a_drop_back_in_scene_one_cancels_the_held_catch_up(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p, _ = await dropping(lead, tmp_path, NOT_YET, NOT_YET, NOT_YET, scores=CLIP_DROP_SCORES)
+    s = p.s
+    await s.lines.until("later.result idea=ppo")
+    await asyncio.wait_for(asyncio.wait([s.loop._later]), HANG_GUARD_S)
+    s.loop._catch_ups_due.append(Due("ratio", True, "held"))
+    s.loop._catch_ups_due.append(Due("trust", True, "threshold"))
+    await not_yet_thrice(p)
+    await p.close()
+
+    assert s.loop._ended == 0
+    assert s.lines.starting("table.drop_back") == [DROPPED]
+    assert s.lines.starting("catch_up.cancelled") == ["catch_up.cancelled idea=ratio why=drop_back"]
+    assert s.loop._catch_ups_due == [Due("trust", True, "threshold")]
+    assert s.lines.starting("catch_up.played idea=ratio") == []
 
 
 class WriterDied(BaseException):

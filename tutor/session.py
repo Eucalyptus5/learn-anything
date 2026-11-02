@@ -1757,6 +1757,10 @@ class TurnLoop:
         action = "none" if found is None else found[1]
         if action == "catch_up" and need in self._lesson.used:
             action = "none"
+        held = Due(need, True, "held")
+        if action != "none" and self._ended == 0 and held in self._catch_ups_due:
+            self._catch_ups_due.remove(held)
+            logger.info("catch_up.cancelled idea=%s why=drop_back", need)
         if action == "catch_up":
             self._fire(Due(need, False, "drop_back"))
         logger.info("table.drop_back idea=%s need=%s action=%s", idea, need, action)
@@ -3152,10 +3156,18 @@ class TurnLoop:
             history,
             user_text,
             told=self._told,
+            spent=spent,
+            drifted=drifted,
         )
         prompt = TurnPrompt(system=PROBE_PROMPT, user_text=text)
         on_label = partial(self._probe_label, asked, question, user_text, fast, judging, drifted)
         label, said = await self._reply(turn_id, prompt, queue, on_label)
+        empties = 0
+        # a spent question's reply is the turn's one teaching line, so an empty one is asked again
+        while spent and label == "tell_me" and not said.strip():
+            empties += 1
+            self._empty(turn_id, empties)
+            _, said = await self._reply(turn_id, prompt, queue)
         if label in (*REASKED, "lost") and self._pending is not None:
             told = await self._end_on_question(turn_id, queue, said, "probe", key, question)
             self._probe_said[key] = _last_sentence(told)
@@ -3547,14 +3559,12 @@ class TurnLoop:
         content, spoken, dropped = "", 0, 0
         said: list[str] = []
         status, label, end = "wait", None, 0
-        overruled = False
 
         def decide(ended: bool) -> None:
-            nonlocal status, label, end, overruled
+            nonlocal status, label, end
             status, label, end = read_label(content, ended)
             if label is not None and on_label is not None:
-                read, label = label, on_label(label)
-                overruled = label != read
+                label = on_label(label)
 
         async def speak(ended: bool) -> bool:
             nonlocal spoken, dropped
@@ -3594,8 +3604,6 @@ class TurnLoop:
                     content += chunk.text
                     if status == "wait":
                         decide(False)
-                    if overruled:
-                        break
                     if status != "wait" and (over := await speak(False)):
                         break
                 if content:
@@ -3607,17 +3615,12 @@ class TurnLoop:
                 chunks = aiter(stream)
             if status == "wait":
                 decide(True)
-            if overruled:
-                await chunks.aclose()
-                await stream.cancel()
-            elif over:
+            if over:
                 await self._cut(turn_id, stream, chunks, dropped)
             else:
                 await speak(True)
         except BaseException:
             await chunks.aclose()
-            if overruled:
-                await stream.cancel()
             raise
         return label or "other", "".join(said)
 

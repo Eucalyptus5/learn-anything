@@ -8,12 +8,14 @@ from tutor.lesson import GO_ON_TEXT, GREETING_TEXT, LEADS, OPENING_TEXT, PUMP_TE
 from tutor.opening import (
     ASK_KINDS,
     ASK_PROMPT,
+    CHECK_ENDS,
     FOLLOW_UP_LINE,
     GREETING_PROMPT,
     HOLD_PROMPT,
     INTRO_PROMPT,
     LEAD_PROMPT,
     PROBE_PROMPT,
+    SPENT_LINE,
     UNEXAMPLED,
     WAIT_PROMPT,
     AskKind,
@@ -302,12 +304,40 @@ def test_the_probe_input_names_the_question_due_per_result() -> None:
     lines = text.splitlines()
     assert f"- answered_right: {returns.text}" in lines
     assert f"- answered_wrong: {ratio.text}" in lines
-    assert "- answered_partly: ask nothing" in lines
-    assert "- not_yet, tell_me: ask nothing" in lines
+    assert f"- answered_partly: {CHECK_ENDS}" in lines
+    assert f"- not_yet, tell_me: {CHECK_ENDS}" in lines
     assert "Asked what brings them to PPO, the learner said: a bot" in lines
     lost = [line for line in ended.splitlines() if line not in lines]
     assert len(lost) == 1 and "lost" in lost[0] and "ask nothing" in lost[0]
     assert not [line for line in lines if "lost" in line]
+
+
+def test_the_probe_input_says_when_the_question_is_spent() -> None:
+    state = ProbeState(VIEW)
+    ask = state.first(None)
+    state.asked(ask, 0.0)
+    question = state.question(ask)
+    returns = VIEW.idea("returns").explain
+    due: dict[Result, MapQuestion | None] = {
+        "solid": returns,
+        "partial": returns,
+        "wrong": returns,
+        "not_yet": None,
+    }
+    args = ("PPO", VIEW, ask, question, due, False, False, "a bot", [], "it acts")
+
+    fresh = probe_text(*args, told=Told()).splitlines()
+    spent = probe_text(*args, told=Told(), spent=True).splitlines()
+    drifted = probe_text(*args, told=Told(), drifted=True).splitlines()
+
+    (line,) = [line for line in spent if line not in fresh]
+    assert line == SPENT_LINE
+    assert "side_question" in line and "disputes" in line and "tell_me" in line
+    assert "short" in line and "not put again" in line
+    assert f"- not_yet, tell_me: {CHECK_ENDS}" in fresh
+    assert "- not_yet, tell_me: ask nothing" in drifted
+    assert CHECK_ENDS in PROBE_PROMPT and "not put again" in PROBE_PROMPT
+    assert SPENT_LINE.isascii() and PROBE_PROMPT.isascii()
 
 
 def test_the_probe_prompt_has_lost_and_no_tutor_after_you() -> None:
