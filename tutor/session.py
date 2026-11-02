@@ -271,7 +271,7 @@ HINT_AFTER_S = 20.0
 QUIET_TEXT = "(nothing; they have stayed quiet since the tutor's last line)"
 LONG_WAIT_S = 90.0
 JUDGE_EFFORT = "minimal"
-ASKED_AGAIN = ("greeting", "sure")
+FIXED_ASKS = ("greeting", "sure")
 # a hint or rung question has no best answer of its own, so it is held to the example only
 HELPED = ("hint", "rung")
 DRAFT_POSITION = "write no file path, symbol or line number; the scene is concept content only"
@@ -3621,7 +3621,7 @@ class TurnLoop:
         earlier = self._judged.get(key)
         # a hint or rung asks a narrower question, so only re-asking the map question clears a drift
         judging = Judging(drifted=kind in HELPED and earlier is not None and earlier.drifted)
-        if kind not in ASKED_AGAIN:
+        if kind not in FIXED_ASKS:
             self._judged[key] = judging
         work = self._judging(turn_id, kind, key, question, told, judging)
         self._keep(work, "judge")
@@ -3645,8 +3645,8 @@ class TurnLoop:
             model=self._cfg.planner_model,
             effort=JUDGE_EFFORT,
         )
-        again = kind in ASKED_AGAIN
-        late = turn_id != f"turn-{self._dispatched}" if again else judging.taken
+        fixed = kind in FIXED_ASKS
+        late = turn_id != f"turn-{self._dispatched}" if fixed else judging.taken
         logger.info(
             "question.judged key=%s same=%s example=%s ms=%d late=%s",
             key,
@@ -3658,9 +3658,14 @@ class TurnLoop:
         judging.judged = True
         # the greeting and the confidence question are never set in the example
         same = verdict is not None and (verdict.same or kind in HELPED)
-        failed = verdict is not None and not (same and (again or verdict.in_example))
-        if failed and again:
-            await self._ask_again(turn_id, kind, key)
+        failed = verdict is not None and not (same and (fixed or verdict.in_example))
+        # the turn already ended on its own question, so a second one would stack on it
+        if failed and fixed:
+            scene, _, n = key.partition(":")
+            sure = self._asks[(scene, int(n))] if kind == "sure" and not late else None
+            if sure is not None and sure.kind == "sure" and not sure.resolved:
+                sure.kind = "predict"
+                logger.info("prediction.reopened key=%s", key)
             return
         if failed:
             judging.drifted = True
@@ -3674,49 +3679,6 @@ class TurnLoop:
         held, judging.held = judging.held, []
         for apply in held:
             apply()
-
-    async def _ask_again(self, turn_id: str, kind: str, key: str) -> None:
-        turn = next((turn for turn in self._turns if turn.get_name() == turn_id), None)
-        if turn is not None:
-            await asyncio.wait([turn])
-        if turn_id != f"turn-{self._dispatched}" or self._turns or self._hearing or self._closing:
-            return
-        call_id = f"again-{self._dispatched + 1}"
-        held: asyncio.Queue[Item | None] = asyncio.Queue(SPOKEN_DEPTH)
-        released: asyncio.Future[str] = asyncio.get_running_loop().create_future()
-        work = self._again(call_id, kind, key, held, released)
-        again = asyncio.create_task(work, name=call_id)
-        self._held_hint = (key, held, again, released)
-        self._drains[f"turn-{self._dispatched + 1}"] = again
-        self._dispatch(PUMP_TEXT)
-
-    async def _again(
-        self,
-        call_id: str,
-        kind: str,
-        key: str,
-        queue: asyncio.Queue[Item | None],
-        released: asyncio.Future[str],
-    ) -> str:
-        again: AskKind = "greeting_again" if kind == "greeting" else "again"
-        question = None if kind == "greeting" else SURE_QUESTION
-        try:
-            history = self._transcript.history(before=call_id)
-            text = ask_text(
-                self._cfg.subject, self._example, again, question, history, told=self._told
-            )
-            said = await self._voice(call_id, TurnPrompt(system=ASK_PROMPT, user_text=text), queue)
-            said = await self._end_on_question(
-                call_id, queue, said, kind, key, question, again, asked=False
-            )
-            await released
-        except BaseException:
-            if queue.full():
-                queue.get_nowait()
-            queue.put_nowait(None)
-            raise
-        await queue.put(None)
-        return said
 
     async def _cut(
         self, turn_id: str, stream: TurnStream, chunks: AsyncIterator[TurnChunk], dropped: int

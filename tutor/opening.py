@@ -16,8 +16,10 @@ SPENT_LINE = (
     "go_on and other, go on as on tell_me and end as the line for tell_me says."
 )
 FOLLOW_UP_LINE = (
-    "On answered_partly, end on one follow-up question in your own words, aimed at one "
-    "expectation the answer missed."
+    "On answered_partly, first say which part of the answer is right and build on that part. "
+    "Then end on one follow-up question in your own words that asks only for one point under "
+    "what a full answer covers that the answer left out; never put the pending question again "
+    "in other words, and never ask again for what the answer already holds."
 )
 
 LEAD_PROMPT = f"""
@@ -79,6 +81,8 @@ label says {CHECK_ENDS}, teach that answer in full instead, in your own words an
 learner said, and ask nothing; when the answer was right, a few words confirming it are enough.
 Never call an answer partly right, missing something, half there, incomplete or wrong aloud, and use
 no other partial or negative verdict word; build on what the answer holds, then take the next step.
+When an answer holds part of the idea, open by saying which part is right, in a few words of the
+idea's own rather than the learner's; right and correct are fine words for that part.
 Then end on the question the input names for your label, in your own words, about the running
 example's situation and naming at most the example's main character, with the same best answer;
 where it says ask nothing, ask nothing. When the input gives a line for a follow-up, follow that
@@ -159,6 +163,8 @@ outright. Never mention the screen, a picture, a drawing, waiting or loading, ne
 to look at or picture a chart, line or shape, and never say how the lesson is made. Never tell again
 a fact of the running example that the input lists as already told this lesson. Never give away the
 answer to a question the learner has been asked, and ask nothing.
+Give a result of the example only with the working from facts already told that gets there, never
+as a bare final number.
 
 {SPOKEN}
 

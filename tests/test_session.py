@@ -14921,16 +14921,19 @@ async def test_an_aside_rung_is_judged_on_its_reply(lead: MakeLead, tmp_path: Pa
         assert f"- {expect}" in rung.user_text.splitlines()
 
 
-async def test_a_missed_confidence_ask_is_followed_up(lead: MakeLead, tmp_path: Path) -> None:
+async def test_no_pump_question_stacks_on_a_pending_question(
+    lead: MakeLead, tmp_path: Path
+) -> None:
     p = await committing(
         lead,
         tmp_path,
         told(SECOND_ANSWER),
+        told(SECOND_ANSWER),
         routes=[check_route()] * 2,
         route_gates=[None, asyncio.Event()],
         scripts=[scene_script(CHECK_SCENE)],
-        replies=[WRONG_PREDICTION],
-        verdicts={SURE_QUESTION.text: [verdict_call(False, False)]},
+        replies=[WRONG_PREDICTION, ["answered_right\n", "Fair. ", "Sure of that, or a guess?"]],
+        verdicts={SURE_QUESTION.text: [verdict_call(False, False), verdict_call(True, False)]},
     )
     s = p.s
     await s.lines.until("commit.result start=clip")
@@ -14938,7 +14941,9 @@ async def test_a_missed_confidence_ask_is_followed_up(lead: MakeLead, tmp_path: 
         await trust_turn(p)
         await asyncio.wait_for(written.wait(), HANG_GUARD_S)
     await p.turn(6)
-    await s.lines.until("turn.spoken turn_id=turn-9")
+    await s.lines.until("question.judged key=clip:1 same=false")
+    reopened = s.loop._asks[("clip", 1)].kind
+    await p.turn(7)
     await p.close()
 
     assert "question.asked turn_id=turn-8 kind=sure key=clip:1" in s.lines.lines
@@ -14946,16 +14951,16 @@ async def test_a_missed_confidence_ask_is_followed_up(lead: MakeLead, tmp_path: 
         r"question\.judged key=clip:1 same=false example=false ms=\d+ late=false",
         judged_line(s, "clip:1", "same=false"),
     )
-    (asked,) = sure_follow_ups(s)
-    assert ASK_KINDS["again"] in asked.user_text.splitlines()
-    assert "turn.pump key=clip:1" in s.lines.lines
-    assert s.speaker.utterances[-1] == [SURE_QUESTION.text]
-    sure = [
-        prompt
-        for prompt in s.reasoning.side_prompts[JUDGE_TOOL]
-        if f"Planned question: {SURE_QUESTION.text}" in prompt.user_text.splitlines()
-    ]
-    assert len(sure) == 1
+    assert reopened == "predict"
+    assert "prediction.reopened key=clip:1" in s.lines.lines
+    assert not s.lines.starting("turn.pump")
+    assert sure_follow_ups(s) == []
+    assert PREDICT_LINE in s.voice()[-1].user_text.splitlines()
+    assert "answer.labelled key=clip:1 kind=predict label=answered_right fast=False" in (
+        s.lines.lines
+    )
+    assert "question.asked turn_id=turn-9 kind=sure key=clip:1" in s.lines.lines
+    assert [u for u in s.speaker.utterances if SURE_QUESTION.text in u] == []
 
     await keep_small(tmp_path / "greeting")
     stop = asyncio.Event()
@@ -14963,28 +14968,19 @@ async def test_a_missed_confidence_ask_is_followed_up(lead: MakeLead, tmp_path: 
         [stop],
         state_dir=tmp_path / "greeting",
         verdicts={GREETING_QUESTION.text: [verdict_call(False, False)]},
-        voiced={ASK_PROMPT: [spoken_chunks(["Tell me a little about that."])]},
     )
     running = s.start()
-    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.lines.until("question.judged key=none")
     await s.close(stop, running)
 
-    (greeted,) = s.reasoning.side_prompts[JUDGE_TOOL]
-    assert f"Spoken question: {' '.join(s.speaker.utterances[0])}" in greeted.user_text
     assert re.fullmatch(
         r"question\.judged key=none same=false example=false ms=\d+ late=false",
         judged_line(s, "none"),
     )
-    asked = [prompt for prompt in s.reasoning.voiced if prompt.system == ASK_PROMPT]
-    assert len(asked) == 2
-    for again in asked:
-        assert ASK_KINDS["greeting_again"] in again.user_text.splitlines()
-    assert s.lines.starting("reply.followed turn_id=again-2") == [
-        "reply.followed turn_id=again-2 n=1"
-    ]
-    assert s.speaker.utterances[1] == ["Tell me a little about that.", *VOICED[ASK_PROMPT]]
-    assert s.lines.starting("turn.pump") == ["turn.pump key=none"]
-    assert len(s.reasoning.side_prompts[JUDGE_TOOL]) == 1
+    assert [prompt for prompt in s.reasoning.voiced if prompt.system == ASK_PROMPT] == []
+    assert not s.lines.starting("turn.pump")
+    assert len(s.speaker.utterances) == 1
 
 
 async def test_lesson_answers_are_scored_three_times(lead: MakeLead, tmp_path: Path) -> None:

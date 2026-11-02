@@ -157,6 +157,29 @@ def test_the_probe_input() -> None:
     assert PROBE_PROMPT.isascii() and FOLLOW_UP_LINE.isascii()
 
 
+def test_the_partly_follow_up_asks_only_the_missing_piece() -> None:
+    state = ProbeState(VIEW)
+    ask = state.first()
+    state.asked(ask, 0.0)
+    question = state.question(ask)
+    nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
+    args = ("PPO", VIEW, ask, question, nothing, True, False, "a bot", [], "it acts")
+    lines = probe_text(*args, told=Told()).splitlines()
+    follow_up = " ".join(FOLLOW_UP_LINE.split())
+    flat = " ".join(PROBE_PROMPT.split())
+    (built,) = [s for s in re.split(r"(?<=[.?])\s+", flat) if "which part" in s]
+
+    assert FOLLOW_UP_LINE in lines
+    assert "which part of the answer is right" in follow_up
+    assert "asks only for one point under what a full answer covers that the answer left out" in (
+        follow_up
+    )
+    assert "never put the pending question again in other words" in follow_up
+    assert re.search(r"\b(partly|missing|half|incomplete)\b", follow_up) is None
+    assert "right" in built and "correct" in built and "never" not in built.lower()
+    assert FOLLOW_UP_LINE.isascii() and PROBE_PROMPT.isascii()
+
+
 def test_probe_questions_end_with_a_question_mark() -> None:
     line = "End every question you ask with a question mark."
     lines = PROBE_PROMPT.splitlines()
@@ -561,6 +584,16 @@ def test_the_wait_input_promises_no_picture() -> None:
     assert "what the learner is waiting for" not in flat
     assert "Carry the lesson on in words from the running example" in flat
     assert "Never mention the screen, a picture, a drawing, waiting or loading" in flat
+
+
+def test_the_wait_prompt_gives_working_not_a_bare_answer() -> None:
+    flat = " ".join(WAIT_PROMPT.split())
+    (rule,) = [s for s in re.split(r"(?<=[.?])\s+", flat) if "working" in s]
+
+    assert "result of the example" in rule and "bare final number" in rule
+    assert "from facts already told" in rule
+    assert "Never give away the answer to a question the learner has been asked" in flat
+    assert WAIT_PROMPT.isascii()
 
 
 def test_the_wait_input_lists_lines_already_said_in_this_wait() -> None:
