@@ -80,6 +80,7 @@ from tutor.motion.theme import THEME
 from tutor.opening import (
     ASK_KINDS,
     ASK_PROMPT,
+    CHECK_ENDS,
     DRIFTED_ENDS,
     FOLLOW_UP_LINE,
     GREETING_PROMPT,
@@ -11251,6 +11252,51 @@ async def test_two_lost_answers_stop_the_probe(lead: MakeLead, tmp_path: Path) -
     assert p.s.loop._pending is None
 
 
+NOT_SURE = "I'm not sure, I'd only be guessing."
+
+
+async def test_two_not_sure_probe_answers_start_teaching(lead: MakeLead, tmp_path: Path) -> None:
+    order = ["policy", "returns", "advantage", "ratio", "baseline", "trust", "clip", "ppo"]
+    weak = {"policy", "ratio"}
+    route = [RouteEntry(idea=idea, depth="full" if idea in weak else "brief") for idea in order]
+    early = lead_scene("policy", {1: "predict", 2: "check", 5: "explain_back"}, 5)
+    scene = lead_scene("policy", {1: "check", 2: "predict", 5: "explain_back"}, 5)
+    p = await probing(
+        lead,
+        tmp_path,
+        told(NOT_SURE),
+        told(NOT_SURE),
+        replies=[LEAD_DELTAS, probe_reply("not_yet", RETURNS_ASKED), probe_reply("not_yet")],
+        side={
+            ROUTE_TOOL: [route_reply(route, early), route_reply(route, scene)],
+            SCORE_TOOL: [MISSING] * 6,
+        },
+        scripts=[scene_script(scene)],
+    )
+    for n in range(3):
+        await p.turn(n)
+    s = p.s
+    await s.lines.until("question.asked", 4)
+    await p.close()
+
+    first, second = [prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT]
+    ends = f"- not_yet, tell_me: {CHECK_ENDS}"
+    assert ends not in first.user_text.splitlines()
+    assert ends in second.user_text.splitlines()
+    (stopped,) = s.lines.starting("probe.stopped")
+    assert stopped.startswith("probe.stopped reason=lost questions=2 s=")
+    assert stopped.endswith(" why=not_sure")
+    assert "probe.start idea=policy" in s.lines.lines
+    assert not s.lines.starting("question.asked turn_id=turn-4")
+    predict = VIEW.idea("policy").predict.text
+    *_, route_prompt = routes_of(s, "policy")
+    assert f"Prediction not yet asked on policy: {predict}" in route_prompt.user_text.splitlines()
+    assert s.lines.starting("commit.adopted start=policy")
+    *_, opened = s.lines.starting("question.asked")
+    assert opened.endswith(" kind=check key=policy:1")
+    assert s.loop._lesson.predicted == set()
+
+
 async def test_after_a_lost_stop_scene_one_opens_on_its_first_question(
     lead: MakeLead, tmp_path: Path
 ) -> None:
@@ -11624,18 +11670,18 @@ async def test_an_unclear_reply_neither_counts_nor_resets_go_on(
 
 
 async def test_go_on_alone_cannot_stall_the_probe(lead: MakeLead, tmp_path: Path) -> None:
-    ideas = ("policy", "ratio", "baseline", "trust")
+    ideas = ("policy", "ratio")
     p = await probing(
         lead,
         tmp_path,
-        *(told(f"go on {n}") for n in range(8)),
+        *(told(f"go on {n}") for n in range(4)),
         replies=[
             LEAD_DELTAS,
             *(go_on_reply() for _ in ideas for _ in range(2)),
         ],
         built=True,
     )
-    for n in range(9):
+    for n in range(5):
         await p.turn(n)
     phase = p.s.loop._phase
     await p.close()
@@ -11653,7 +11699,10 @@ async def test_go_on_alone_cannot_stall_the_probe(lead: MakeLead, tmp_path: Path
         "A" if line.startswith("probe.asked") else "L" if "label=go_on" in line else "R"
         for line in probe_lines(s)
     )
-    assert runs == " ".join(["A L L R"] * 4)
+    assert runs == " ".join(["A L L R"] * 2)
+    (stopped,) = s.lines.starting("probe.stopped")
+    assert stopped.startswith("probe.stopped reason=lost questions=2 ")
+    assert stopped.endswith(" why=not_sure")
 
 
 def probe_asked_keys(s: Lead) -> list[str]:

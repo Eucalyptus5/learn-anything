@@ -116,6 +116,45 @@ def test_an_unheard_lost_answer_does_not_count() -> None:
     assert p.stopped(2.0) is None
 
 
+def test_two_not_sure_answers_in_a_row_stop_the_probe_as_lost() -> None:
+    p = probe()
+    policy = ask(p, "policy", "not_yet")
+    assert p.stopped(1.0) is None
+    returns = ask(p, "returns", t=1.0)
+    assert p.moves(returns, 1.0)["not_yet"] is None
+    assert p.moves(returns, 1.0)["wrong"] is not None
+    p.answered(returns, "not_yet")
+    assert p.not_sure
+    assert p.stopped(2.0) == "lost"
+    assert p.next_ask(2.0) is None
+    assert p.start(2.0) is None
+    p.confirmed(policy, weak)
+    p.confirmed(returns, weak)
+    assert p.start(2.0) == "policy"
+    assert p.report().unsettled == ["ratio", "baseline", "trust"]
+
+
+def test_a_right_answer_between_not_sures_resets_the_run() -> None:
+    for between in ("solid", "partial"):
+        p = probe()
+        ask(p, "advantage", "not_yet")
+        ask(p, "policy", between, t=1.0)
+        ask(p, "returns", "not_yet", t=2.0)
+        assert not p.not_sure
+        assert p.stopped(3.0) is None
+        ask(p, "returns", "not_yet", t=3.0)
+        assert p.stopped(4.0) == "lost"
+
+
+def test_a_voided_not_sure_does_not_count() -> None:
+    p = probe()
+    ask(p, "policy", "not_yet")
+    p.unasked(ask(p, "returns", "not_yet", t=1.0))
+    assert not p.not_sure
+    assert p.stopped(2.0) is None
+    assert p.next_ask(2.0) is not None
+
+
 def test_the_climb_moves_one_idea() -> None:
     p = probe()
     ask(p, "policy", "solid")

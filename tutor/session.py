@@ -934,10 +934,11 @@ class TurnLoop:
         if self._stopped is None and (stopped := self._probe.stopped(now)) is not None:
             self._stopped = stopped
             logger.info(
-                "probe.stopped reason=%s questions=%d s=%d",
+                "probe.stopped reason=%s questions=%d s=%d%s",
                 stopped,
                 self._probe.questions,
                 now - self._first_asked,
+                " why=not_sure" if stopped == "lost" and self._probe.not_sure else "",
             )
         if self._stopped is not None and self._start is None:
             self._start = self._probe.start(now)

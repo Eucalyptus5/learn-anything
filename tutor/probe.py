@@ -15,6 +15,7 @@ PROBE_CAP_QUESTIONS = 5
 PROBE_CAP_S = 240.0
 FAST_S = 5.0
 LOST_STOP = 2
+NOT_SURE_STOP = 2
 PUTS = 2
 
 Result = Literal["solid", "partial", "wrong", "not_yet"]
@@ -87,6 +88,12 @@ class ProbeState:
     def lost_answers(self) -> int:
         return sum(r.lost for r in self._live())
 
+    @property
+    def not_sure(self) -> bool:
+        labels = [r.label for r in self._live() if r.label is not None]
+        run = labels[-NOT_SURE_STOP:]
+        return len(run) == NOT_SURE_STOP and all(label == "not_yet" for label in run)
+
     def first(self) -> Ask:
         return self._ask(self.chain[0])
 
@@ -134,7 +141,7 @@ class ProbeState:
         return moves
 
     def next_ask(self, now: float) -> Ask | None:
-        if self._cap(now):
+        if self._cap(now) or self.not_sure:
             return None
         results = self._effective()
         h = self._highest_solid(results)
@@ -225,7 +232,7 @@ class ProbeState:
     def _stop(self, capped: bool) -> Literal["rule", "cap", "lost"] | None:
         if self._rule():
             return "rule"
-        if self.lost_answers >= LOST_STOP:
+        if self.lost_answers >= LOST_STOP or self.not_sure:
             return "lost"
         return "cap" if capped else None
 
