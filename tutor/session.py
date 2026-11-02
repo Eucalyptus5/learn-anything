@@ -253,6 +253,12 @@ SCENE_REASONS = (
     ("scene: error: spent the", "budget"),
     ("scene: error: timed out", "timeout"),
 )
+UNFIT_REASONS = (
+    ("is in the brief set", "brief"),
+    ("is outside the brief set", "start_full"),
+    ("asks its predict at step", "predict"),
+    ("is unsettled, so the scene must hold a check", "check"),
+)
 RETRY_FIRST_S = 2.0
 RETRY_CAP_S = 60.0
 SCRIPT_ANSWERS = 6
@@ -276,6 +282,10 @@ def _elapsed_ms(start: float, now: float) -> int:
 
 def _scene_reason(result: str) -> str:
     return next((token for prefix, token in SCENE_REASONS if result.startswith(prefix)), "rejected")
+
+
+def _unfit_reason(fault: str) -> str:
+    return next((token for part, token in UNFIT_REASONS if part in fault), "other")
 
 
 SURE_QUESTION = MapQuestion(
@@ -1038,6 +1048,8 @@ class TurnLoop:
                 start in brief,
                 self._stopped != "lost",
             )
+        if fault is not None:
+            logger.info("route.unfit start=%s reason=%s", start, _unfit_reason(fault))
         return fault is None
 
     def _held_skipped(self, route: list[RouteEntry]) -> list[RouteEntry]:

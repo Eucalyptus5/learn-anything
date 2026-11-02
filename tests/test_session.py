@@ -12499,6 +12499,28 @@ async def test_a_kept_call_meets_the_commit_report(lead: MakeLead, tmp_path: Pat
     assert not s.lines.starting("commit.adopted")
 
 
+async def test_an_unfit_kept_route_logs_why(lead: MakeLead, tmp_path: Path) -> None:
+    confirm = asyncio.Event()
+    split = [COVERED] * 3 + [COVERED, MISSING, MISSING] + [COVERED] * 9
+    p = await committing(
+        lead,
+        tmp_path,
+        scores=split,
+        score_gates=[confirm] * 6,
+        routes=[route_reply()] * 2,
+        route_gates=[None, asyncio.Event()],
+        replies=[],
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    await p.turn(5)
+    confirm.set()
+    await s.lines.until("commit.started start=clip why=fresh")
+    await p.close()
+
+    assert s.lines.starting("route.unfit") == ["route.unfit start=clip reason=brief"]
+
+
 CLIP_WRONG = [COVERED] * 3 + [MISSING] * 6 + [COVERED] * 3
 BASELINE_WRONG = [COVERED] * 3 + [MISSING] * 9
 
@@ -12882,6 +12904,34 @@ async def test_the_honest_wait_covers_scene_one(lead: MakeLead, tmp_path: Path) 
 
     assert gated == "picture"
     assert pushes(s)[-1]["wait"] is None
+    assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
+
+
+async def test_scene_one_plays_once_built_and_scripted_ahead_of_a_held_catch_up(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    build, script = asyncio.Event(), asyncio.Event()
+    p, route_gate = await waiting(
+        lead,
+        tmp_path,
+        scores=[*CLIP_WRONG, *[COVERED] * 3],
+        scripts=[scene_script(SCENE_ONE)],
+        script_gates=[script],
+        build_gates=[build],
+    )
+    s = p.s
+    route_gate.set()
+    await s.lines.until("commit.adopted")
+    held = [due.idea for due in s.loop._catch_ups_due]
+    build.set()
+    await s.page.state_where(lambda payload: ("clip", "All about clip", "built") in rows(payload))
+    script.set()
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    await p.close()
+
+    assert held == ["ratio"]
+    cues = [line for line in s.lines.lines if line.startswith(("lesson.cue", "catch_up.played"))]
+    assert "kind=scene n=1" in cues[0]
     assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
 
 
