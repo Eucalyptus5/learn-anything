@@ -11541,6 +11541,94 @@ async def test_a_side_question_gets_the_pending_question_from_the_voice(
     assert s.loop._pending != pending
 
 
+M1_EXPLAIN = "Why does Maya start with such a low chance of illness before she is tested?"
+M1_ANSWER = "Maybe it depends on how common the thing is to begin with?"
+M1_FOLLOW_UP = "What does that low background mean for her chance right before the result arrives?"
+LEFT_OUT = "How many adults her age out of every hundred have the condition?"
+
+
+async def m1_probing(
+    lead: MakeLead, state_dir: Path, *replies: list[str], asks: Sequence[str] = ()
+) -> Lead:
+    voiced = {ASK_PROMPT: [spoken_chunks([text]) for text in (M1_EXPLAIN, *asks)]}
+    p = await probing(
+        lead, state_dir, told(M1_ANSWER), replies=[LEAD_DELTAS, *replies], voiced=voiced
+    )
+    await p.turn(0)
+    await p.turn(1)
+    await p.close()
+    return p.s
+
+
+async def test_a_follow_up_that_puts_the_explain_question_again_is_cut(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    s = await m1_probing(
+        lead,
+        tmp_path,
+        ["answered_partly\n", M1_FOLLOW_UP],
+        ["answered_partly\n", LEFT_OUT],
+    )
+
+    first, second = [prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT]
+    assert second.user_text == f"{first.user_text}\n\n{cut_line(['put_again'])}"
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-3 kind=put_again"]
+    assert s.speaker.utterances[2] == clauses(LEFT_OUT)
+    assert s.lines.starting("question.asked turn_id=turn-3") == [
+        "question.asked turn_id=turn-3 kind=probe key=policy:follow_up"
+    ]
+    assert "probe.asked idea=policy kind=follow_up n=2" in s.lines.lines
+
+
+async def test_a_follow_up_asking_only_what_was_left_out_is_not_cut(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    s = await m1_probing(
+        lead, tmp_path, ["answered_partly\n", "Right, rarity sets her starting point. ", LEFT_OUT]
+    )
+
+    assert len([prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT]) == 1
+    assert s.lines.starting("said.cut") == []
+    assert s.speaker.utterances[2] == ["Right, rarity sets her starting point.", *clauses(LEFT_OUT)]
+    assert asked_kind(s, "follow_up") == []
+    assert "probe.asked idea=policy kind=follow_up n=2" in s.lines.lines
+
+
+async def test_a_follow_up_after_a_cut_question_never_puts_it_again(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    reaction = "Right, rarity sets her starting point. "
+    s = await m1_probing(
+        lead, tmp_path, ["answered_partly\n", reaction, M1_FOLLOW_UP], asks=(M1_EXPLAIN, LEFT_OUT)
+    )
+
+    first, second = asked_kind(s, "follow_up")
+    lines = first.user_text.splitlines()
+    put = lines.index("Questions already put on this question:")
+    assert M1_EXPLAIN in lines[put + 1]
+    assert f"The learner's answer: {M1_ANSWER}" in lines
+    assert second.user_text == f"{first.user_text}\n\n{cut_line(['put_again'])}"
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-3 kind=put_again"] * 2
+    assert s.speaker.utterances[2] == [reaction.strip(), *clauses(LEFT_OUT)]
+    assert s.lines.starting("question.asked turn_id=turn-3") == [
+        "question.asked turn_id=turn-3 kind=probe key=policy:follow_up"
+    ]
+
+
+async def test_a_re_ask_after_a_side_question_is_never_cut(lead: MakeLead, tmp_path: Path) -> None:
+    side = ["side_question\n", "A screening checks people who show no signs. ", M1_FOLLOW_UP]
+    s = await m1_probing(lead, tmp_path, side)
+
+    assert s.lines.starting("said.cut") == []
+    assert s.speaker.utterances[2] == [
+        "A screening checks people who show no signs.",
+        *clauses(M1_FOLLOW_UP),
+    ]
+    assert s.lines.starting("question.asked turn_id=turn-3") == [
+        "question.asked turn_id=turn-3 kind=probe key=policy:explain"
+    ]
+
+
 async def test_the_first_answer_flag(lead: MakeLead, tmp_path: Path) -> None:
     p = await probing(
         lead,

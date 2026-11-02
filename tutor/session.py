@@ -3451,10 +3451,23 @@ class TurnLoop:
     ) -> None:
         question = self._probe.question(ask)
         key = f"{ask.idea}:{ask.kind}"
-        again: AskKind = "again" if said else "probe"
-        told = await self._end_on_question(turn_id, queue, said, "probe", key, question, again)
+        follow_up = ask.kind == "follow_up"
+        again: AskKind = "follow_up" if follow_up else "again" if said else "probe"
+        put = self._put_on_idea(ask.idea) if follow_up else ()
+        answer = self._last_answer if follow_up else ""
+        told = await self._end_on_question(
+            turn_id, queue, said, "probe", key, question, again, put=put, answer=answer
+        )
         self._questions_said[turn_id] = self._probe_said[key] = _last_sentence(told)
         await queue.put(ProbeAsk(ask))
+
+    def _put_on_idea(self, idea: str) -> tuple[str, ...]:
+        return tuple(
+            told
+            for key, texts in self._put_on.items()
+            if key.partition(":")[0] == idea
+            for told in texts
+        )
 
     async def _probe_quiet(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
         asked = self._pending
@@ -3510,7 +3523,10 @@ class TurnLoop:
         )
         prompt = TurnPrompt(system=PROBE_PROMPT, user_text=text)
         on_label = partial(self._probe_label, asked, question, user_text, fast, judging, drifted)
-        label, said = await self._reply(turn_id, prompt, queue, on_label, spent=spent)
+        put = self._put_on_idea(ask.idea) if follow_up else ()
+        label, said = await self._reply(
+            turn_id, prompt, queue, on_label, spent=spent, follow_up=put
+        )
         if label in (*REASKED, "lost") and self._pending is not None:
             told = await self._end_on_question(turn_id, queue, said, "probe", key, question)
             self._probe_said[key] = _last_sentence(told)
@@ -3804,6 +3820,7 @@ class TurnLoop:
         *,
         asked: bool = True,
         put: Sequence[str] = (),
+        answer: str = "",
     ) -> str:
         told, n = said, 0
         while not asks(said):
@@ -3818,6 +3835,7 @@ class TurnLoop:
                 history,
                 told=self._told,
                 puts=_questions(put),
+                answer=answer,
             )
             prompt = TurnPrompt(system=ASK_PROMPT, user_text=text)
             said = await self._voice(turn_id, prompt, queue, asked=put)
@@ -3911,6 +3929,7 @@ class TurnLoop:
         spent: bool = False,
         screened: bool = False,
         refuse: tuple[str, ...] = (),
+        follow_up: Sequence[str] = (),
     ) -> tuple[str, str]:
         tags = TagSplitter()
         content, spoken, dropped, again, empties = "", 0, 0, False, 0
@@ -3952,7 +3971,9 @@ class TurnLoop:
             if screened and screen_talk(fresh):
                 refused, dropped = True, len(text) - begun
                 return True
-            kept, kinds = self._uncut(turn_id, fresh)
+            # a re-ask puts the pending question again on purpose, so only a follow-up is held
+            asked = follow_up if label == "answered_partly" else ()
+            kept, kinds = self._uncut(turn_id, fresh, asked)
             cut.extend(kinds)
             for item in [*tags.feed(kept), *(tags.finish() if ended or over else [])]:
                 if isinstance(item, RawTag):

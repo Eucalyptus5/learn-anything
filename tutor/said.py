@@ -25,6 +25,7 @@ SHARED_WORDS = 2
 PUT_RUN = 5
 PUT_SHARED = 2
 EMPTY_WORDS = frozenset({"them", "him", "me", "us", "into", "onto"})
+ORDER_WORDS = frozenset({"before", "after"})
 DOUBTS = r"guess\w*|hesitat\w*|unsure|not sure|not knowing|uncertain\w*"
 COMFORTS = (
     r"fine|okay|alright|normal|natural|makes sense|place to start|useful|helps|good to notice"
@@ -202,7 +203,9 @@ def _names(text: str) -> set[str]:
 
 
 def _key_words(text: str) -> set[str]:
-    return _content(_words(text)) - _names(text) - EMPTY_WORDS
+    words = _words(text)
+    # OPENERS drops "before" and "after", yet in a question they set the moment it asks about
+    return (_content(words) | ORDER_WORDS.intersection(words)) - _names(text) - EMPTY_WORDS
 
 
 def _questions(text: str) -> list[str]:

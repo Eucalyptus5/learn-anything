@@ -18,8 +18,10 @@ SPENT_LINE = (
 FOLLOW_UP_LINE = (
     "On answered_partly, first say which part of the answer is right and build on that part. "
     "Then end on one follow-up question in your own words that asks only for one point under "
-    "what a full answer covers that the answer left out; never put the pending question again "
-    "in other words, and never ask again for what the answer already holds."
+    "what a full answer covers that the answer left out, naming in your own words what that "
+    "point is about; never put the pending question again in other words, nor any question "
+    "already put on this idea in the recent lines, and never ask again for what the answer "
+    "already holds."
 )
 
 LEAD_PROMPT = f"""
@@ -57,8 +59,8 @@ The first word of your reply is exactly one of the labels below, written as it i
 nothing before it.
 
 The labels:
-answered_right: the learner answers the pending question correctly and completely.
-answered_partly: the answer is partly right or incomplete.
+answered_right: the answer holds every point listed under what a full answer covers, even when it is hedged with maybe or I think, or put as a question.
+answered_partly: the answer holds part of it, and a point listed under what a full answer covers is left out or wrong.
 answered_wrong: the answer is wrong.
 not_yet: a question is pending and the learner says they do not know yet or have not met it.
 tell_me: the learner asks to be told the answer.
@@ -68,6 +70,9 @@ side_question: the learner asks a question of their own instead of answering.
 disputes: the learner says the tutor or the lesson is wrong; react by answering honestly, and say plainly when they are right.
 go_on: the learner acknowledges or comments without answering.
 other: anything else.
+
+An answer holds a point when it gives the point's idea in any words; a number or name already
+told need not be said again.
 
 After the label, write a new line, then the reply. The input gives the running example, and
 names for each answer label the question due next, or says to ask nothing or that {CHECK_ENDS}.
@@ -222,6 +227,7 @@ AskKind = Literal[
     "greeting_again",
     "say_back",
     "hint_again",
+    "follow_up",
 ]
 ASK_KINDS: dict[AskKind, str] = {
     "probe": (
@@ -275,6 +281,14 @@ ASK_KINDS: dict[AskKind, str] = {
         "Kind: hint_again. The tutor just gave a clue but asked nothing. Put one short question "
         "that follows from that clue, with nothing before it; never put the pending question "
         "itself, nor any question listed as already put on this question."
+    ),
+    "follow_up": (
+        "Kind: follow_up. The learner's answer held part of the pending question's answer, and "
+        "the turn so far built on that part but asked nothing. Put one short question, with "
+        "nothing before it, that asks only for one point under what a full answer covers that "
+        "the learner's answer left out, naming in your own words what that point is about; "
+        "never put the pending question again, nor any question listed as already put on this "
+        "question, in any words."
     ),
 }
 UNEXAMPLED: tuple[AskKind, ...] = ("greeting_again",)
@@ -364,6 +378,7 @@ def ask_text(
     told: Told,
     clues: tuple[str, ...] = (),
     puts: tuple[str, ...] = (),
+    answer: str = "",
 ) -> str:
     lines = [f"Subject: {subject}", ASK_KINDS[kind]]
     # the greeting's silence can come before the map, which holds the example
@@ -379,6 +394,8 @@ def ask_text(
             "What a full answer covers, to keep the same best answer:",
             *(f"- {expect}" for expect in question.expects),
         ]
+    if answer:
+        lines.append(f"The learner's answer: {answer}")
     if rung is not None:
         lines.append(f"Help so far on this question: {rung}")
     return "\n".join([*lines, "", *_recent(history)])

@@ -381,6 +381,15 @@ RETURN_ASK = (
     "with that, why do you think they pass by without buying?"
 )
 PUT_AGAIN = {
+    "M1": (
+        (
+            "Right, the starting chance tracks the background share in the group. For Maya that "
+            "background pulls her opening chance down low, before that positive is even "
+            "considered. What does that low background mean for her chance right before the "
+            "result arrives?"
+        ),
+        "Why does Maya start with such a low chance of illness before she is tested?",
+    ),
     "M11": (
         "Cut a thousand into blocks of a hundred, how many blocks would you have?",
         (

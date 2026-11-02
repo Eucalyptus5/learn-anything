@@ -181,6 +181,73 @@ def test_the_partly_follow_up_asks_only_the_missing_piece() -> None:
     assert FOLLOW_UP_LINE.isascii() and PROBE_PROMPT.isascii()
 
 
+def test_the_probe_input_lists_the_points_under_both_asks_on_an_idea() -> None:
+    state = ProbeState(VIEW)
+    ask = state.first()
+    state.asked(ask, 0.0)
+    question = state.question(ask)
+    nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
+
+    for asked in (ask, Ask(ask.idea, "follow_up")):
+        lines = probe_text(
+            "PPO", VIEW, asked, question, nothing, False, False, "a bot", [], "it acts", told=Told()
+        ).splitlines()
+        at = lines.index("What a full answer covers:")
+        assert lines[at + 1 : at + 1 + len(question.expects)] == [
+            f"- {expect}" for expect in question.expects
+        ]
+
+
+def test_a_hedged_or_asking_answer_with_every_point_is_right() -> None:
+    labels = dict(line.split(": ", 1) for line in PROBE_PROMPT.splitlines() if ": " in line)
+    right = labels["answered_right"]
+    partly = labels["answered_partly"]
+
+    assert "holds every point listed under what a full answer covers" in right
+    assert "maybe or I think" in right and "put as a question" in right
+    assert "a point listed under what a full answer covers is left out or wrong" in partly
+    assert "incomplete" not in partly
+    flat = " ".join(PROBE_PROMPT.split())
+    assert "a number or name already told need not be said again" in flat
+
+
+def test_the_follow_up_line_asks_only_what_the_answer_left_out() -> None:
+    line = " ".join(FOLLOW_UP_LINE.split())
+
+    assert "asks only for one point under what a full answer covers that the answer left out" in (
+        line
+    )
+    assert "naming in your own words what that point is about" in line
+    assert "nor any question already put on this idea in the recent lines" in line
+    assert "never ask again for what the answer already holds" in line
+
+
+def test_a_follow_up_ask_sees_the_answer_and_never_puts_the_question_again() -> None:
+    question = VIEW.idea("policy").explain
+    puts = ("Why does Rover pick left?",)
+    lines = ask_text(
+        "PPO",
+        VIEW.example,
+        "follow_up",
+        question,
+        [],
+        told=Told(),
+        puts=puts,
+        answer="it picks the move it likes",
+    ).splitlines()
+    plain = ask_text("PPO", VIEW.example, "hint", question, [], told=Told()).splitlines()
+    line = " ".join(ASK_KINDS["follow_up"].split())
+
+    assert ASK_KINDS["follow_up"] in lines
+    assert "The learner's answer: it picks the move it likes" in lines
+    assert not [text for text in plain if text.startswith("The learner's answer")]
+    assert "- Why does Rover pick left?" in lines
+    assert "asks only for one point under what a full answer covers" in line
+    assert "never put the pending question again" in line
+    assert "already put on this question" in line
+    assert ASK_KINDS["follow_up"].isascii()
+
+
 def test_probe_questions_end_with_a_question_mark() -> None:
     line = "End every question you ask with a question mark."
     lines = PROBE_PROMPT.splitlines()
