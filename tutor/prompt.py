@@ -50,6 +50,9 @@ CUT_REASONS = {
     "no_answer": "it never stated the answer plainly, which this reply must do before any question",
     "retold": "it attached again a detail of the running example that was already told",
     "screen": "it talked about the screen, and this line must teach the lesson instead",
+    "quiet": (
+        "it was labelled other than not_yet, but the learner stayed quiet, so the label is not_yet"
+    ),
 }
 
 DONE_HEADING = "Questions already done with, never to be put again:"

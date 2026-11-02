@@ -194,7 +194,11 @@ def test_live_text_for_a_check() -> None:
             "Pending question (check): Why clip?",
             "A complete answer covers: a; b",
             "Misconception 1: x Correction: y",
-            "If the answer is partly right: ask them to say more about it, with no hint.",
+            (
+                "If the answer is partly right: ask them to say more about it, with no hint; never "
+                "put the pending question again, nor any question listed as already put on this "
+                "question, in any words."
+            ),
             f"If the answer is wrong: {clue}",
             f"If the learner says not yet: {clue}",
             f"If the learner asks to be told: {clue}",
@@ -271,9 +275,7 @@ def test_every_rung_lists_the_clues_and_questions_already_given() -> None:
 def test_no_rung_puts_the_pending_question_again() -> None:
     rule = "never put the pending question again, nor any question listed as already put"
     for text in (*RUNG_TEXT.values(), REVEAL_WORKED, AFTER_REVEAL_LINE):
-        flat = " ".join(text.split())
-        if text != RUNG_TEXT["pump"]:
-            assert rule in flat, text
+        assert rule in " ".join(text.split()), text
     assert AFTER_REVEAL_LINE.endswith("and ask nothing.")
     assert "every point a complete answer covers" in RUNG_TEXT["reveal"]
     assert "state the answer plainly" in RUNG_TEXT["reveal"]

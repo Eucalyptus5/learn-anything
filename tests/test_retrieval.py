@@ -19,6 +19,7 @@ from tutor.reply import live_text
 from tutor.retrieval import (
     CATCH_UP_PROMPT,
     STEP_PROMPT,
+    TEACHING_RULES,
     Aside,
     Retrieval,
     catch_up_text,
@@ -310,3 +311,14 @@ def test_an_unscripted_catch_up_sees_the_learner() -> None:
     start = lines.index("What the learner has said, oldest first:")
     assert lines[start + 1] == "- I dont know"
     assert "without saying them back" in " ".join(CATCH_UP_PROMPT.split())
+
+
+def test_the_catch_up_and_the_step_share_one_copy_of_their_teaching_rules() -> None:
+    shared = " ".join(TEACHING_RULES.split())
+
+    assert "already told this lesson briefly" in shared and "without saying them back" in shared
+    for prompt, part in ((CATCH_UP_PROMPT, "The catch-up"), (STEP_PROMPT, "The step")):
+        flat = " ".join(prompt.split())
+        assert flat.count(shared) == 1
+        assert f"{part} may bring numbers of the example not yet told." in flat
+        assert "never tells the learner they were right and never echoes their words" in flat

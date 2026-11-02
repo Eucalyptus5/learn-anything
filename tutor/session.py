@@ -4,7 +4,7 @@ import json
 import logging
 import time
 import traceback
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -138,6 +138,7 @@ from tutor.said import (
     first_question_end,
     poses,
     puts_again,
+    questions,
     retold,
     says_back,
     screen_talk,
@@ -291,7 +292,7 @@ FIXED_ASKS = ("greeting", "sure")
 # a hint or rung question has no best answer of its own, so it is held to the example only
 HELPED = ("hint", "rung")
 CHECKED_RUNGS = ("hint", "prompt", "reveal")
-REASKING = ("side_question", "disputes", "go_on")
+PUT_AGAIN_LABELS = ("side_question", "disputes", "go_on")
 DRAFT_POSITION = "write no file path, symbol or line number; the scene is concept content only"
 
 
@@ -353,7 +354,7 @@ def _from_steps(scene: Scene) -> list[ScriptChunk]:
 
 
 def _questions(texts: Sequence[str]) -> tuple[str, ...]:
-    return tuple(part.strip() for text in texts for part in sentences(text) if asks(part))
+    return tuple(question for text in texts for question in questions(text))
 
 
 def _question_cut(text: str) -> tuple[int, bool]:
@@ -785,7 +786,13 @@ class TurnLoop:
 
     def _landed(self, core: MapCore) -> None:
         self._core = core
-        self._terms = detail_terms(core.example, core.details, core.protagonist, core.terms)
+        asked = [
+            text
+            for idea in core.ideas
+            for question in (idea.predict, idea.explain)
+            for text in (question.text, *question.expects)
+        ]
+        self._terms = detail_terms(core.example, core.details, core.protagonist, core.terms, asked)
         self._told.protagonist = core.protagonist
         self._probe = ProbeState(core)
         self._source.set_keyterms(list(core.terms))
@@ -2401,8 +2408,11 @@ class TurnLoop:
         expects: Sequence[str] = (),
         done: Sequence[str] = (),
         ask_nothing: bool = False,
+        asking: Sequence[str] | None = None,
     ) -> list[tuple[str, str | None]]:
         heard = [line for line in self._transcript.learner_lines() if line not in LEADS]
+        # a question is weighed against the answer it asks for, a statement against the one it gives
+        weighed = expects if asking is None else asking
         return [
             (
                 sentence,
@@ -2415,7 +2425,7 @@ class TurnLoop:
                 else "put_again"
                 if puts_again(sentence, asked) or puts_again(sentence, done)
                 else "retold"
-                if retold(sentence, self._told.details, expects)
+                if retold(sentence, self._told.details, weighed if asks(sentence) else expects)
                 else None,
             )
             for sentence in sentences(text)
@@ -2429,10 +2439,11 @@ class TurnLoop:
         expects: Sequence[str] = (),
         done: Sequence[str] = (),
         ask_nothing: bool = False,
+        asking: Sequence[str] | None = None,
     ) -> tuple[str, list[str]]:
         kept: list[str] = []
         cut: list[str] = []
-        for sentence, kind in self._cuts(text, asked, expects, done, ask_nothing):
+        for sentence, kind in self._cuts(text, asked, expects, done, ask_nothing, asking):
             if kind is None:
                 kept.append(sentence)
             else:
@@ -3299,9 +3310,10 @@ class TurnLoop:
         bridged = () if directed or quiet else BRIDGED
         tags = TagSplitter()
         content, heard, dropped, again = "", 0, 0, False
-        refused = unanswered = False
+        refused = unanswered = answered = False
         cut: list[str] = []
         said: list[str] = []
+        held: list[Item] = []
         status, label, end = "wait", None, 0
         call = prompt
         start = self._clock()
@@ -3313,7 +3325,9 @@ class TurnLoop:
             # a re-ask after a side question, a dispute or going on puts the question again
             after = pending is not None and pending.kind == "after_reveal"
             return (
-                put if rung_of(label) in CHECKED_RUNGS or (after and label not in REASKING) else ()
+                put
+                if rung_of(label) in CHECKED_RUNGS or (after and label not in PUT_AGAIN_LABELS)
+                else ()
             )
 
         def decide(ended: bool) -> None:
@@ -3330,7 +3344,7 @@ class TurnLoop:
                 logger.info("reply.unlabelled turn_id=%s ms=%d", turn_id, ms)
 
         async def speak(ended: bool) -> bool:
-            nonlocal heard, dropped, refused, unanswered
+            nonlocal heard, dropped, refused, unanswered, answered
             text = content
             if status == "label":
                 # A colon after the label can arrive in a later delta than the label itself.
@@ -3340,27 +3354,38 @@ class TurnLoop:
                 refused, dropped = True, len(text)
                 return True
             lost = pending is not None and label is not None and reveals_lost(pending, label)
+            # a lost reveal, and a reaction that settles the question after its reveal, ask nothing
+            ask_nothing = lost or (
+                pending is not None and pending.kind == "after_reveal" and label in ANSWER_LABELS
+            )
             limit, over = _question_cut(text)
-            if lost:
-                # a lost reveal asks nothing, so its questions are cut, never its tail
+            if ask_nothing:
+                # a line that asks nothing has its questions cut, never its tail
                 limit, over = len(text), False
             if not ended and not over:
                 limit = _whole(text, heard)
-            begun = heard
             if status == "label":
                 fresh, heard = text[heard:limit], limit
             else:
                 fresh, heard = STRIP.sub("", content[heard:limit]), limit
             dropped = len(text) - limit if over else 0
             expects = () if pending is None else pending.expects
-            kept, kinds = self._uncut(turn_id, fresh, checked(label), expects, done, lost)
+            kept, kinds = self._uncut(turn_id, fresh, checked(label), expects, done, ask_nothing)
             cut.extend(kinds)
-            if pending is not None and rung_of(label) == "reveal" and (over or ended):
-                stated = [*said, *sentences(kept)]
-                if not any(states(part, pending.expects) for part in stated):
-                    unanswered, dropped = True, len(text) - begun
-                    return True
-            for item in [*tags.feed(kept), *(tags.finish() if ended or over else [])]:
+            items = [*tags.feed(kept), *(tags.finish() if ended or over else [])]
+            if pending is not None and rung_of(label) == "reveal" and not answered:
+                # a reveal is held until one of its sentences gives the answer, so a refused one
+                # has spoken nothing
+                held.extend(items)
+                answered = any(states(part, pending.expects) for part in sentences(kept))
+                if not answered:
+                    unanswered = over or ended
+                    if unanswered:
+                        dropped = len(text)
+                    return unanswered
+                items = held.copy()
+                held.clear()
+            for item in items:
                 if isinstance(item, RawTag):
                     logger.info(
                         "tag.dropped turn_id=%s kind=%s reason=reaction chars=%d",
@@ -3410,17 +3435,18 @@ class TurnLoop:
                 raise
             if refused:
                 logger.info("reply.refused turn_id=%s label=%s", turn_id, label)
+                cut.append("quiet")
             if unanswered:
                 logger.info("reply.unanswered turn_id=%s", turn_id)
                 cut.append("no_answer")
             if not (refused or unanswered) and (not cut or "".join(said).strip()):
                 return label or "other", "".join(said)
-            if cut:
-                call = _recut(prompt, cut)
+            call = _recut(prompt, cut)
             # a refused label is read afresh, where any other retry keeps the first call's label
             again, label = not refused, None if refused else label
-            tags, content, heard, dropped, cut = TagSplitter(), "", 0, 0, []
-            refused = unanswered = False
+            tags, content, heard, dropped, cut, said = TagSplitter(), "", 0, 0, [], []
+            held.clear()
+            refused = unanswered = answered = False
             status, end = "wait", 0
 
     async def _lead(self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]) -> None:
@@ -3480,7 +3506,9 @@ class TurnLoop:
         prompt = TurnPrompt(system=LEAD_PROMPT, user_text=text)
         # go_on means "carry on" only while holding; anywhere else it would leave silence
         refuse = () if self._phase == "waiting" else ("go_on",)
-        label, said = await self._reply(turn_id, prompt, queue, screened=True, refuse=refuse)
+        label, said = await self._reply(
+            turn_id, prompt, queue, screened=True, refuse=refuse, done=self._done()
+        )
         if label == "disputes":
             self._dispute(user_text, self._in_play())
         return label, said
@@ -3605,6 +3633,11 @@ class TurnLoop:
         prompt = TurnPrompt(system=PROBE_PROMPT, user_text=text)
         on_label = partial(self._probe_label, asked, question, user_text, fast, judging, drifted)
         put = self._put_on_idea(ask.idea) if follow_up else ()
+        # the reply ends on the question due next, so its told numbers are weighed by that one
+        putting = {
+            label: () if due[result] is None else due[result].expects
+            for label, result in RESULTS.items()
+        }
         label, said = await self._reply(
             turn_id,
             prompt,
@@ -3613,6 +3646,7 @@ class TurnLoop:
             spent=spent,
             follow_up=put,
             expects=question.expects,
+            putting=putting,
             done=self._done_for(question),
         )
         if label in (*REASKED, "lost") and self._pending is not None:
@@ -3793,7 +3827,13 @@ class TurnLoop:
             told=self._told,
         )
         prompt = TurnPrompt(system=LIVE_PROMPT, user_text=text)
-        label, said = await self._reply(turn_id, prompt, queue, expects=state.question.expects)
+        label, said = await self._reply(
+            turn_id,
+            prompt,
+            queue,
+            expects=state.question.expects,
+            done=self._done_for(state.question),
+        )
         if label == "disputes":
             self._dispute(user_text, self._start)
         kind = state.kind
@@ -4031,6 +4071,7 @@ class TurnLoop:
         refuse: tuple[str, ...] = (),
         follow_up: Sequence[str] = (),
         expects: Sequence[str] = (),
+        putting: Mapping[str, Sequence[str]] | None = None,
         done: Sequence[str] = (),
     ) -> tuple[str, str]:
         tags = TagSplitter()
@@ -4075,7 +4116,9 @@ class TurnLoop:
                 return True
             # a re-ask puts the pending question again on purpose, so only a follow-up is held
             asked = follow_up if label == "answered_partly" else ()
-            kept, kinds = self._uncut(turn_id, fresh, asked, expects, done)
+            # a label with no question due of its own puts the pending question again
+            asking = None if putting is None else putting.get(label or "", expects)
+            kept, kinds = self._uncut(turn_id, fresh, asked, expects, done, asking=asking)
             cut.extend(kinds)
             for item in [*tags.feed(kept), *(tags.finish() if ended or over else [])]:
                 if isinstance(item, RawTag):

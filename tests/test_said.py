@@ -12,6 +12,7 @@ from tutor.said import (
     first_question_end,
     poses,
     puts_again,
+    questions,
     retold,
     says_back,
     screen_talk,
@@ -551,6 +552,8 @@ def test_a_short_question_is_put_with_the_sentence_before_it() -> None:
 
     assert puts_again(PUT_AGAIN["M11"][0], [hint])
     assert not puts_again(PUT_AGAIN["M11"][0], [alone])
+    assert questions(hint) == [hint]
+    assert questions(alone) == [alone]
 
 
 def test_a_told_number_alone_puts_nothing_again() -> None:
@@ -709,4 +712,72 @@ def test_a_question_whose_answer_needs_the_told_number_keeps_it() -> None:
     assert retold(asked, told) == ["four dollars"]
     assert retold(asked, told, fewer) == ["four dollars"]
     assert retold("Why do fewer than 200 still want one?", told, fewer) == []
-    assert retold("She still charges four dollars.", told, needs) == ["four dollars"]
+    assert retold("She still charges four dollars.", told, fewer) == ["four dollars"]
+    assert retold("She still charges four dollars.", told, needs) == []
+
+
+# lesson a's map: its example, details and technical words, and question texts and expects of it
+MAYA = (
+    "Maya is a 45 year old office manager in Austin who takes a routine screening for a rare "
+    "thyroid condition. One in one hundred adults her age have it. The test catches ninety percent "
+    "of true cases and clears ninety five percent of healthy people. Maya tests positive and wants "
+    "her real chance of being ill."
+)
+MAYA_DETAILS = [
+    "Maya",
+    "45 year old office manager",
+    "Austin",
+    "routine screening",
+    "rare thyroid condition",
+    "One in one hundred",
+    "adults her age",
+    "ninety percent",
+    "true cases",
+    "ninety five percent",
+    "healthy people",
+    "Maya tests positive",
+    "real chance of being ill",
+]
+MAYA_TECHNICAL = ["Bayes theorem", "prior", "posterior", "base rate", "sensitivity", "specificity"]
+MAYA_ASKED = [
+    (
+        "Why do healthy positives outnumber ill positives for Maya, even though the test catches "
+        "ninety percent of true cases?"
+    ),
+    "Because nine hundred ninety in one thousand are healthy",
+    "Because five in one hundred healthy people are still misflagged",
+]
+MAYA_TOLD = (
+    "Around her, only one in one hundred adults her age have this condition. The screening catches "
+    "ninety percent of true cases and it clears ninety five percent of healthy people."
+)
+
+
+def test_a_detail_the_maps_questions_use_is_a_lesson_word() -> None:
+    plain = detail_terms(MAYA, MAYA_DETAILS, "Maya", MAYA_TECHNICAL)
+    terms = detail_terms(MAYA, MAYA_DETAILS, "Maya", MAYA_TECHNICAL, MAYA_ASKED)
+    taught = (
+        "That is one piece Bayes theorem combines with the starting chance and the result rate in "
+        "healthy people."
+    )
+
+    assert {"true cases", "healthy people"} <= set(plain)
+    assert {"true cases", "healthy people"}.isdisjoint(terms)
+    assert {"One in one hundred", "ninety percent", "ninety five percent"} <= set(terms)
+    assert retold(taught, told_in(MAYA_TOLD, plain)) == ["healthy people"]
+    assert retold(taught, told_in(MAYA_TOLD, terms)) == []
+
+
+def test_a_told_number_the_sentences_answer_carries_is_kept() -> None:
+    told = told_in(MAYA_TOLD, detail_terms(MAYA, MAYA_DETAILS, "Maya", MAYA_TECHNICAL, MAYA_ASKED))
+    stated = (
+        "It would be one in one hundred, and it stays small because so few around her carry it."
+    )
+    carried = [
+        "Because only one in one hundred adults her age in Austin have the thyroid condition"
+    ]
+    other = ["So Maya starts low before her positive is considered"]
+
+    assert retold(stated, told) == ["One in one hundred"]
+    assert retold(stated, told, other) == ["One in one hundred"]
+    assert retold(stated, told, carried) == []

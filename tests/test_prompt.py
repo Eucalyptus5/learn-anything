@@ -613,8 +613,10 @@ def test_a_cut_line_says_what_was_cut_and_why() -> None:
         "no_answer",
         "retold",
         "screen",
+        "quiet",
     }
     assert "already told" in cut_line(["retold"])
+    assert "the learner stayed quiet, so the label is not_yet" in cut_line(["quiet"])
 
 
 def test_a_screen_cut_says_the_line_talked_about_the_screen() -> None:

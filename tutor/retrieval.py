@@ -16,6 +16,15 @@ ASK_NOTHING = (
     "with a full stop."
 )
 
+TEACHING_RULES = (
+    "Refer to a fact the input lists as already told this lesson briefly, never saying a told "
+    "number again or a made-up name for it, never say its sentence again, and name again only the "
+    "example's protagonist, never its other told details. The input lists what the learner has "
+    "said, oldest first; build on those lines without saying them back, and never teach as new a "
+    "point the learner has already made. Never put a placeholder in place of the example's people, "
+    "things or numbers, and never describe a picture or the screen."
+)
+
 CATCH_UP_PROMPT = f"""
 You are the voice of a spoken lesson, talking aloud with one learner who needs another go at one
 idea. You write the catch-up, which is spoken aloud as you write it.
@@ -23,15 +32,9 @@ idea. You write the catch-up, which is spoken aloud as you write it.
 The input gives the subject, the running example and the catch-up's steps in order. Open the
 catch-up in your own words as another angle on the running example, without saying the learner got
 anything wrong. Then teach each step in turn in your own words, set in the running example: say the
-idea, why it holds and what follows from it. Refer to a fact the input lists as already told this
-lesson briefly, never saying a told number again or a made-up name for it, never say its sentence
-again, and name again only the example's protagonist, never its other told details; the catch-up
-may bring numbers of the example not yet told. The input lists what
-the learner has said, oldest first; build on those lines without saying them back, and never teach
-as new a point the learner has already made. The catch-up plays later than it was written, so it
-never tells the learner they were right and never echoes their words. Never put a placeholder in
-place of the example's people, things or numbers, and never describe a picture or the screen.
-{ASK_NOTHING} The lesson asks the learner next.
+idea, why it holds and what follows from it. {TEACHING_RULES} The catch-up may bring numbers of the
+example not yet told. The catch-up plays later than it was written, so it never tells the learner
+they were right and never echoes their words. {ASK_NOTHING} The lesson asks the learner next.
 
 {SPOKEN}
 
@@ -44,15 +47,10 @@ lesson's scene, which is spoken aloud as you write it while the step is drawn be
 
 The input gives the subject, the running example and the step's teach line. Teach that line in your
 own words, set in the running example: say the idea, why it holds and what follows from it. Teach
-only this step's idea and never get ahead of it. Refer to a fact the input lists as already told
-this lesson briefly, never saying a told number again or a made-up name for it, never say its
-sentence again, and name again only the example's protagonist, never its other told details; the
-step may bring numbers of the example not yet told. The input lists what the learner has said,
-oldest first; build on those lines without saying them back, and never teach as new a point the
-learner has already made. The step plays after the learner's last line was answered, so it never
-tells the learner they were right and never echoes their words. Never put a placeholder in place of
-the example's people, things or numbers, and never describe a picture or the screen.
-{ASK_NOTHING} The lesson goes on from the step.
+only this step's idea and never get ahead of it. {TEACHING_RULES} The step may bring numbers of the
+example not yet told. The step plays after the learner's last line was answered, so it never tells
+the learner they were right and never echoes their words. {ASK_NOTHING} The lesson goes on from the
+step.
 
 {SPOKEN}
 

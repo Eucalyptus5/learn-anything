@@ -240,7 +240,7 @@ def _key_words(text: str) -> set[str]:
     return (_content(words) | ORDER_WORDS.intersection(words)) - _names(text) - EMPTY_WORDS
 
 
-def _questions(text: str) -> list[str]:
+def questions(text: str) -> list[str]:
     parts = [part.strip() for part in sentences(text)]
     found: list[str] = []
     for k, part in enumerate(parts):
@@ -259,19 +259,20 @@ def puts_again(sentence: str, asked: Sequence[str]) -> bool:
     said, names = _words(sentence), _names(sentence)
     details = _details(said)
     mine = _key_words(sentence)
-    for question in (question for text in asked for question in _questions(text)):
-        heard = _words(question)
-        runs = {tuple(heard[k : k + PUT_RUN]) for k in range(len(heard) - PUT_RUN + 1)}
-        if any(
-            tuple(said[k : k + PUT_RUN]) in runs
-            and _content([said[j] for j in range(k, k + PUT_RUN) if j not in details]) - names
-            for k in range(len(said) - PUT_RUN + 1)
-        ):
-            return True
-        theirs = _key_words(question)
-        shared = mine & theirs
-        if len(shared) >= PUT_SHARED and 2 * len(shared) >= len(theirs):
-            return True
+    for text in asked:
+        for question in questions(text):
+            heard = _words(question)
+            runs = {tuple(heard[k : k + PUT_RUN]) for k in range(len(heard) - PUT_RUN + 1)}
+            if any(
+                tuple(said[k : k + PUT_RUN]) in runs
+                and _content([said[j] for j in range(k, k + PUT_RUN) if j not in details]) - names
+                for k in range(len(said) - PUT_RUN + 1)
+            ):
+                return True
+            theirs = _key_words(question)
+            shared = mine & theirs
+            if len(shared) >= PUT_SHARED and 2 * len(shared) >= len(theirs):
+                return True
     return False
 
 
@@ -491,16 +492,25 @@ def number_term(term: str) -> bool:
 
 
 def detail_terms(
-    example: str, details: list[str], protagonist: str, technical: Sequence[str] = ()
+    example: str,
+    details: list[str],
+    protagonist: str,
+    technical: Sequence[str] = (),
+    asked: Sequence[str] = (),
 ) -> list[str]:
     named = protagonist.split()[-1].lower()
-    # a map detail that is one of the subject's technical words is taught, not told
+    # a map detail that is one of the subject's technical words, or that the map's own questions
+    # and their points use, is taught, not told
     taught = {tuple(_phrase(term)) for term in technical}
     terms: list[str] = []
     seen: list[tuple[str, ...] | tuple[Key, list[str]]] = []
     for term in [*details, *example_terms(example)]:
         number = _number(_tokens(term))
-        if number is None and (term.split()[-1].lower() == named or tuple(_phrase(term)) in taught):
+        if number is None and (
+            term.split()[-1].lower() == named
+            or tuple(_phrase(term)) in taught
+            or any(_says_word(term, text) for text in asked)
+        ):
             continue
         same = _said_as(term) if number is None else number
         if same not in seen:
@@ -542,14 +552,14 @@ def retold(sentence: str, told: list[str], expects: Sequence[str] = ()) -> list[
         # a lone small number with no unit after it is a pronoun, as in "still want one"
         pronoun = _lone(key, [word for word, _ in tokens[first:end]]) and not _units(tokens, end)
         said.append((key, _plain(tokens, end), not pronoun))
-    needed = {key for point in expects for key in _numbers(point)} if asks(sentence) else set()
+    needed = {key for point in expects for key in _numbers(point)}
     found = []
     for term in told_terms(sentence, told):
         number = _number(_tokens(term))
         if number is not None:
             hit = {key for key, after, _ in said if _says_number(*number, key, after)}
             # a told number is kept where the sentence works it with another number, or where
-            # the pending question's answer needs it
+            # the answer the sentence states or asks for carries it
             if any(counts and key not in hit for key, _, counts in said) or any(
                 _says_number(number[0], [], key, None) for key in needed
             ):

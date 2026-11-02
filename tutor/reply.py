@@ -39,7 +39,7 @@ NO_PUT_AGAIN = (
     "question, in any words"
 )
 RUNG_TEXT: dict[Rung, str] = {
-    "pump": "ask them to say more about it, with no hint.",
+    "pump": f"ask them to say more about it, with no hint; {NO_PUT_AGAIN}.",
     "hint": (
         "open straight on one new clue from the running example, with no comment on their "
         "guessing or not knowing: a clue that points toward the part that is missing, one that "
