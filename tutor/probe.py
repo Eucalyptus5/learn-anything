@@ -73,6 +73,7 @@ class ProbeState:
         ]
         self._records: list[_Record] = []
         self._capped = False
+        self.placed: str | None = None
 
     @property
     def questions(self) -> int:
@@ -86,8 +87,8 @@ class ProbeState:
     def lost_answers(self) -> int:
         return sum(r.lost for r in self._live())
 
-    def first(self, reaches: str | None) -> Ask:
-        return self._ask(self.chain[0] if reaches is None else reaches)
+    def first(self) -> Ask:
+        return self._ask(self.chain[0])
 
     def asked(self, ask: Ask, at: float) -> int:
         self._records.append(_Record(ask, at))
@@ -137,8 +138,17 @@ class ProbeState:
             return None
         results = self._effective()
         h = self._highest_solid(results)
+        asked = {r.ask.idea for r in self._live()}
+        # the reading lands while the first question is out, so it places the climb from the second
+        if (
+            asked
+            and self.placed is not None
+            and self.placed not in asked
+            and self.chain.index(self.placed) > h + 1
+            and not WEAK & set(results.values())
+        ):
+            return self._ask(self.placed)
         if self._bracketed(results, h):
-            asked = {r.ask.idea for r in self._live()}
             open_branches = self._open_branches(results, h)
             return next((self._ask(b) for b in open_branches if b not in asked), None)
         above = range(h + 1, len(self.chain))
@@ -263,12 +273,9 @@ class ProbeState:
     def _start(self, stop: Literal["rule", "cap", "lost"] | None) -> str | None:
         if stop is None:
             return None
-        settled = self._settled()
-        if stop != "rule" and any(
-            r.ask.idea in self.chain and r.ask.idea not in settled and r.result is not None
-            for r in self._live()
-        ):
+        if any(r.label is not None and r.scored is None for r in self._live()):
             return None
+        settled = self._settled()
         return self.chain[min(self._highest_solid(settled) + 1, len(self.chain) - 1)]
 
     def _ordered(self, ideas: set[str]) -> list[str]:

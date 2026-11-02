@@ -95,7 +95,7 @@ def test_lead_texts_stay_out_of_the_lead_history() -> None:
 def test_the_probe_input() -> None:
     view = map_view(small())
     state = ProbeState(view)
-    ask = state.first(None)
+    ask = state.first()
     state.asked(ask, 0.0)
     question = state.question(ask)
     history = [Message(role="assistant", content=question.text)]
@@ -283,7 +283,7 @@ def test_the_greeting_follow_up_says_the_greeting_never_asked() -> None:
 
 def test_the_probe_input_names_the_question_due_per_result() -> None:
     state = ProbeState(VIEW)
-    ask = state.first(None)
+    ask = state.first()
     state.asked(ask, 0.0)
     question = state.question(ask)
     returns, ratio = VIEW.idea("returns").explain, VIEW.idea("ratio").explain
@@ -314,7 +314,7 @@ def test_the_probe_input_names_the_question_due_per_result() -> None:
 
 def test_the_probe_input_says_when_the_question_is_spent() -> None:
     state = ProbeState(VIEW)
-    ask = state.first(None)
+    ask = state.first()
     state.asked(ask, 0.0)
     question = state.question(ask)
     returns = VIEW.idea("returns").explain

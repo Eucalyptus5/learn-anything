@@ -752,6 +752,7 @@ class FakeReasoning:
         voiced_gates: dict[str, Sequence[asyncio.Event | None]] | None = None,
         verdicts: dict[str, Sequence[list[TurnChunk]]] | None = None,
         verdict_gates: dict[str, Sequence[asyncio.Event | None]] | None = None,
+        label_holds: dict[int, asyncio.Event] | None = None,
     ) -> None:
         self._log = log
         self._verdicts = {planned: deque(queued) for planned, queued in (verdicts or {}).items()}
@@ -762,6 +763,8 @@ class FakeReasoning:
         self.voiced_streams: list[FakeStream] = []
         self._catch_up_gates = catch_up_gates or {}
         self._voice_holds = voice_holds or {}
+        self._label_holds = label_holds or {}
+        self._turned = 0
         self._chunks = chunks
         self._stream_raises = stream_raises
         self._follow_up = follow_up if follow_up is not None else []
@@ -859,19 +862,25 @@ class FakeReasoning:
         if prompt.user_text == self._fails:
             raise RateLimited(RATE_LIMIT_DETAIL)
         answering = bool(prompt.tool_exchange)
+        labelled = None
         if answering:
             chunks = self._follow_up
         elif self._turns:
             chunks = self._turns.popleft()
+            labelled = self._label_holds.get(self._turned)
+            self._turned += 1
         else:
             chunks = self._chunks
         held = self._voice_holds.get(len(self.streams))
+        at = 0 if held else self._holds_at
+        if labelled is not None:
+            held, at = labelled, 1
         stream = FakeStream(
             chunks,
             self._log,
             self._received,
             held or (self._follow_up_gate if answering else self._gate),
-            0 if held else self._holds_at,
+            at,
             None if self.streams else self._close_gate,
             self._stream_raises,
         )
@@ -10078,6 +10087,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
         voiced_gates: dict[str, Sequence[asyncio.Event | None]] | None = None,
         verdicts: dict[str, Sequence[list[TurnChunk]]] | None = None,
         verdict_gates: dict[str, Sequence[asyncio.Event | None]] | None = None,
+        label_holds: dict[int, asyncio.Event] | None = None,
         **update: object,
     ) -> Lead:
         log: list[tuple[str, object]] = []
@@ -10103,6 +10113,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
             voiced_gates=voiced_gates,
             verdicts=verdicts,
             verdict_gates=verdict_gates,
+            label_holds=label_holds,
         )
         made.append(reasoning)
         lines = Lines()
@@ -10380,13 +10391,14 @@ async def test_a_barge_in_during_the_greeting_is_the_background_answer(
     gate.set()
     await s.lines.until("turn.spoken turn_id=turn-2")
     await relaying
+    await s.lines.until("probe.placed idea=advantage")
     await s.close(stop, running)
 
     (read,) = s.reasoning.side_prompts[BACKGROUND_TOOL]
     assert f"Answer: {BARGE_WORDS}" in read.user_text
     assert len(s.speaker.utterances[0]) == 1
     assert GREETING_SAID.startswith(s.speaker.utterances[0][0])
-    assert s.speaker.utterances[1] == intro_said("advantage")
+    assert s.speaker.utterances[1] == intro_said("policy")
     assert [prompt.system for prompt in s.voice()] == [INTRO_PROMPT]
     assert s.loop._phase == "probing"
     assert s.loop._reading == Background(
@@ -10405,6 +10417,7 @@ async def test_the_background_is_read_once(lead: MakeLead, tmp_path: Path) -> No
         + [EndOfTurn(text=LATER_WORDS), stop],
         side={BACKGROUND_TOOL: [background_call()]},
         gates={BACKGROUND_TOOL: [reading]},
+        voice_holds={0: asyncio.Event()},
     )
 
     running = s.start()
@@ -10417,11 +10430,11 @@ async def test_the_background_is_read_once(lead: MakeLead, tmp_path: Path) -> No
     await s.close(stop, running)
 
     assert len(s.reasoning.side_prompts[BACKGROUND_TOOL]) == 1
-    (intro,) = s.voice()
-    assert intro.system == INTRO_PROMPT
+    cut, intro = s.voice()
+    assert cut.system == intro.system == INTRO_PROMPT
     assert f"the learner said: {GREETING_REPLY} {LATER_WORDS}" in intro.user_text
-    assert s.speaker.utterances[-1] == intro_said("advantage")
-    assert len(s.lines.starting("lead.intro")) == 1
+    assert s.speaker.utterances[-1] == intro_said("policy")
+    assert len(s.lines.starting("lead.intro")) == 2
     assert s.loop._phase == "probing"
 
 
@@ -10744,7 +10757,7 @@ async def test_no_prompt_but_the_check_carries_a_transfer_question(lead: MakeLea
     await s.lines.until("map.checked")
     await s.close(stop, running)
 
-    assert s.said()[-1] == " ".join(intro_said("advantage"))
+    assert s.said()[-1] == " ".join(intro_said("policy"))
     (review,) = s.reasoning.side_prompts[REVIEW_FORMAT]
     assert all(text in review.user_text for text in TRANSFER_TEXTS)
     assert len(s.reasoning.side_prompts[BACKGROUND_TOOL]) == 1
@@ -10942,6 +10955,7 @@ class Probing(typing.NamedTuple):
     stop: asyncio.Event
     running: asyncio.Task[None]
     reading: asyncio.Event | None = None
+    last: asyncio.Event | None = None
 
     async def turn(self, n: int) -> None:
         if n > 0 or self.reading is None:
@@ -10983,7 +10997,7 @@ async def probing(
     return Probing(s, gates, stop, running, reading)
 
 
-async def test_the_first_question_follows_the_reading(lead: MakeLead, tmp_path: Path) -> None:
+async def test_the_first_question_is_the_map_start(lead: MakeLead, tmp_path: Path) -> None:
     await keep_small(tmp_path)
     voice_gate = asyncio.Event()
     greeted = asyncio.Event()
@@ -11006,44 +11020,145 @@ async def test_the_first_question_follows_the_reading(lead: MakeLead, tmp_path: 
     await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
     await s.close(stop, running)
 
-    assert s.speaker.utterances[1] == intro_said("advantage")
-    assert "probe.asked idea=advantage kind=explain n=1" in s.lines.lines
+    assert s.speaker.utterances[1] == intro_said("policy")
+    assert "probe.placed idea=advantage" in s.lines.lines
+    assert "probe.asked idea=policy kind=explain n=1" in s.lines.lines
     assert s.lines.starting("probe.chain") == [
         "probe.chain ideas=policy,returns,advantage,clip,ppo built=true"
     ]
 
-    late = asyncio.Event()
+
+async def test_the_introduction_does_not_wait_for_the_reading(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    never = asyncio.Event()
     p = await probing(
         lead,
-        tmp_path / "gated",
+        tmp_path,
         side={BACKGROUND_TOOL: [background_call()]},
-        gates={BACKGROUND_TOOL: [late]},
+        gates={BACKGROUND_TOOL: [never]},
     )
-    await pull_past(p.s.source, p.gates[0])
-    await asyncio.wait_for(p.s.reasoning.sided(BACKGROUND_TOOL, 1), HANG_GUARD_S)
-    turn = turn_task("turn-2")
-    waited = p.s.voice()
-    late.set()
-    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    await turn_after(p.s.source, p.gates[0], "turn-2")
+    (reader,) = [task for task in p.s.loop._background if task.get_name() == "lead-background"]
+    pending = not reader.done()
     await p.close()
 
-    assert waited == []
-    assert p.s.speaker.utterances[1] == intro_said("advantage")
-    assert p.s.loop._reading is not None
-    assert "probe.asked idea=advantage kind=explain n=1" in p.s.lines.lines
+    s = p.s
+    assert pending
+    assert len(s.reasoning.side_prompts[BACKGROUND_TOOL]) == 1
+    assert s.loop._reading is None
+    (intro,) = s.voice()
+    assert intro.system == INTRO_PROMPT
+    assert f"The first question: {asked_text('policy')}" in intro.user_text.splitlines()
+    assert s.speaker.utterances[1] == intro_said("policy")
+    assert "probe.asked idea=policy kind=explain n=1" in s.lines.lines
+    assert s.lines.starting("probe.placed") == []
 
 
-@pytest.mark.parametrize(("reaches", "idea"), [("advantage", "advantage"), (None, "policy")])
-async def test_the_first_question_is_on_reaches(
-    lead: MakeLead, tmp_path: Path, reaches: str | None, idea: str
+async def test_the_route_waits_for_the_reading(lead: MakeLead, tmp_path: Path) -> None:
+    reading = asyncio.Event()
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        told(SECOND_ANSWER),
+        side={BACKGROUND_TOOL: [background_call()], ROUTE_TOOL: [route_reply()] * 2},
+        gates={BACKGROUND_TOOL: [reading], ROUTE_TOOL: [asyncio.Event()] * 2},
+        replies=[LEAD_DELTAS, probe_reply("answered_right"), probe_reply("answered_wrong")],
+    )
+    for n in range(3):
+        await p.turn(n)
+    await p.s.lines.until("commit.started start=returns why=label")
+    unread = list(p.s.reasoning.side_prompts[ROUTE_TOOL])
+    reading.set()
+    await asyncio.wait_for(p.s.reasoning.sided(ROUTE_TOOL, 2), HANG_GUARD_S)
+    await p.close()
+
+    s = p.s
+    assert unread == []
+    assert s.lines.starting("commit.started") == [
+        "commit.started start=returns why=label",
+        "commit.started start=policy why=down",
+    ]
+    for prompt in s.reasoning.side_prompts[ROUTE_TOOL]:
+        assert "Learner's goal: train a walking robot" in prompt.user_text.splitlines()
+
+
+async def test_a_barge_in_never_cancels_the_reading(lead: MakeLead, tmp_path: Path) -> None:
+    await keep_small(tmp_path)
+    greeted = asyncio.Event()
+    barged = asyncio.Event()
+    reading = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [greeted, EndOfTurn(text=GREETING_REPLY), barged, SpeechStarted(), stop],
+        side={BACKGROUND_TOOL: [background_call()]},
+        gates={BACKGROUND_TOOL: [reading]},
+        voice_holds={0: asyncio.Event()},
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await pull_past(s.source, greeted)
+    await asyncio.wait_for(s.reasoning.sided(BACKGROUND_TOOL, 1), HANG_GUARD_S)
+    (reader,) = [task for task in s.loop._background if task.get_name() == "lead-background"]
+    intro = turn_task("turn-2")
+    await pull_past(s.source, barged)
+    await asyncio.wait_for(asyncio.wait([intro]), HANG_GUARD_S)
+    barged_reader = reader.done()
+    reading.set()
+    await asyncio.wait_for(asyncio.wait([reader]), HANG_GUARD_S)
+    await s.close(stop, running)
+
+    assert intro.cancelled()
+    assert not barged_reader
+    assert not reader.cancelled()
+    assert s.loop._reading is not None
+    assert "probe.placed idea=advantage" in s.lines.lines
+
+
+async def test_a_landed_reading_places_the_next_question(lead: MakeLead, tmp_path: Path) -> None:
+    reading = asyncio.Event()
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        side={BACKGROUND_TOOL: [background_call("advantage")]},
+        gates={BACKGROUND_TOOL: [reading]},
+        replies=[intro_reply("policy"), probe_reply("answered_right")],
+    )
+    await turn_after(p.s.source, p.gates[0], "turn-2")
+    unread = p.s.loop._reading is None and len(p.s.reasoning.side_prompts[BACKGROUND_TOOL]) == 1
+    reading.set()
+    await p.s.lines.until("probe.placed idea=advantage")
+    await p.turn(1)
+    await p.close()
+
+    s = p.s
+    assert unread
+    intro, probe = s.voice()
+    assert intro.system == INTRO_PROMPT
+    assert f"The first question: {asked_text('policy')}" in intro.user_text.splitlines()
+    assert "probe.asked idea=policy kind=explain n=1" in s.lines.lines
+    assert probe.system == PROBE_PROMPT
+    assert "probe.asked idea=advantage kind=explain n=2" in s.lines.lines
+    assert s.speaker.utterances[2][-len(clauses(asked_text("advantage"))) :] == clauses(
+        asked_text("advantage")
+    )
+
+
+@pytest.mark.parametrize("reaches", ["advantage", None])
+async def test_the_first_question_is_the_map_start_whatever_the_reading(
+    lead: MakeLead, tmp_path: Path, reaches: str | None
 ) -> None:
     p = await probing(lead, tmp_path, built=True, reaches=reaches)
     await p.turn(0)
     await p.close()
 
     (intro,) = [prompt for prompt in p.s.voice() if prompt.system == INTRO_PROMPT]
-    assert f"The first question: {asked_text(idea)}" in intro.user_text.splitlines()
-    assert f"probe.asked idea={idea} kind=explain n=1" in p.s.lines.lines
+    assert f"The first question: {asked_text('policy')}" in intro.user_text.splitlines()
+    assert "probe.asked idea=policy kind=explain n=1" in p.s.lines.lines
+    assert f"probe.placed idea={reaches or 'none'}" in p.s.lines.lines
 
 
 RETURNS_ASKED = "Do returns add up?"
@@ -11178,12 +11293,12 @@ async def test_a_probe_answer_gets_a_reply_then_the_next_question(
     await p.close()
 
     s = p.s
-    assert s.speaker.utterances[2] == reply_clauses(asked_text("clip"))
+    assert s.speaker.utterances[2] == reply_clauses(asked_text("advantage"))
     assert len(s.speaker.utterances) == 3
     assert [prompt.system for prompt in s.voice()] == [INTRO_PROMPT, PROBE_PROMPT]
     assert len(s.reasoning.side_prompts[SCORE_TOOL]) == 3
-    assert "probe.label idea=advantage label=answered_right fast=False" in s.lines.lines
-    assert "probe.asked idea=clip kind=explain n=2" in s.lines.lines
+    assert "probe.label idea=policy label=answered_right fast=False" in s.lines.lines
+    assert "probe.asked idea=advantage kind=explain n=2" in s.lines.lines
     assert s.loop._phase == "probing"
 
 
@@ -11205,11 +11320,11 @@ async def test_the_label_picks_the_asked_question(lead: MakeLead, tmp_path: Path
     await asyncio.wait_for(p.s.reasoning.sided(SCORE_TOOL, 6), HANG_GUARD_S)
     await p.close()
 
-    assert "probe.asked idea=returns kind=explain n=2" in p.s.lines.lines
-    returns = VIEW.idea("returns").explain
+    assert "probe.asked idea=ratio kind=explain n=2" in p.s.lines.lines
+    ratio = VIEW.idea("ratio").explain
     for item in scored_items(p.s)[3:]:
-        assert item["question"] == returns.text
-        assert item["expects"] == returns.expects
+        assert item["question"] == ratio.text
+        assert item["expects"] == ratio.expects
         assert item["answer"] == SECOND_ANSWER
 
 
@@ -11229,14 +11344,14 @@ async def test_a_partial_answer_takes_the_follow_up(lead: MakeLead, tmp_path: Pa
     await p.turn(0)
     await p.turn(1)
     assert p.s.speaker.utterances[2] == reply_clauses(FOLLOW_UP)
-    assert "probe.asked idea=advantage kind=follow_up n=2" in p.s.lines.lines
+    assert "probe.asked idea=policy kind=follow_up n=2" in p.s.lines.lines
     assert p.s.loop._probe is not None and p.s.loop._probe.questions == 2
     await p.turn(2)
     await asyncio.wait_for(p.s.reasoning.sided(SCORE_TOOL, 6), HANG_GUARD_S)
     await p.close()
 
     for item in scored_items(p.s)[3:]:
-        assert item["question"] == asked_text("advantage")
+        assert item["question"] == asked_text("policy")
         assert item["answer"] == f"First answer: {FIRST_ANSWER}\nFollow-up answer: {SECOND_ANSWER}"
 
 
@@ -11265,7 +11380,7 @@ async def test_unclear_holds_the_question(lead: MakeLead, tmp_path: Path) -> Non
     items = scored_items(p.s)
     assert len(items) == 3
     assert all(item["answer"] == f"{FIRST_ANSWER}\nConfirmation: {SECOND_ANSWER}" for item in items)
-    assert all(item["question"] == asked_text("advantage") for item in items)
+    assert all(item["question"] == asked_text("policy") for item in items)
 
 
 POLICY_REACTION = ["answered_right\n", "It maps states to actions."]
@@ -11440,7 +11555,7 @@ def probe_lines(s: Lead) -> list[str]:
 
 
 async def test_a_second_go_on_counts_as_tell_me(lead: MakeLead, tmp_path: Path) -> None:
-    question = asked_text("advantage")
+    question = asked_text("policy")
     p = await probing(
         lead,
         tmp_path,
@@ -11460,14 +11575,14 @@ async def test_a_second_go_on_counts_as_tell_me(lead: MakeLead, tmp_path: Path) 
 
     s = p.s
     assert s.speaker.utterances[2] == ["Fine.", *clauses(question)]
-    assert s.speaker.utterances[3] == ["Sure, one more then.", *clauses(asked_text("returns"))]
-    label = "probe.label idea=advantage label=go_on fast=False"
+    assert s.speaker.utterances[3] == ["Sure, one more then.", *clauses(asked_text("ratio"))]
+    label = "probe.label idea=policy label=go_on fast=False"
     assert probe_lines(s) == [
-        "probe.asked idea=advantage kind=explain n=1",
+        "probe.asked idea=policy kind=explain n=1",
         label,
         label,
-        "probe.reasks_as_tell_me idea=advantage n=2",
-        "probe.asked idea=returns kind=explain n=2",
+        "probe.reasks_as_tell_me idea=policy n=2",
+        "probe.asked idea=ratio kind=explain n=2",
     ]
     assert [item["answer"] for item in scored_items(s)] == [SECOND_ANSWER] * 3
     assert [stream.cancels for stream in s.reasoning.streams] == [0, 0, 0]
@@ -11497,29 +11612,30 @@ async def test_an_unclear_reply_neither_counts_nor_resets_go_on(
     await p.close()
 
     assert [line.split(" fast=")[0] for line in probe_lines(p.s)] == [
-        "probe.asked idea=advantage kind=explain n=1",
-        "probe.label idea=advantage label=go_on",
-        "probe.label idea=advantage label=unclear",
-        "probe.label idea=advantage label=go_on",
-        "probe.reasks_as_tell_me idea=advantage n=2",
-        "probe.asked idea=returns kind=explain n=2",
+        "probe.asked idea=policy kind=explain n=1",
+        "probe.label idea=policy label=go_on",
+        "probe.label idea=policy label=unclear",
+        "probe.label idea=policy label=go_on",
+        "probe.reasks_as_tell_me idea=policy n=2",
+        "probe.asked idea=ratio kind=explain n=2",
     ]
 
 
 async def test_go_on_alone_cannot_stall_the_probe(lead: MakeLead, tmp_path: Path) -> None:
-    ideas = ("advantage", "returns", "policy", "ratio", "baseline")
+    ideas = ("policy", "ratio", "baseline", "trust")
     p = await probing(
         lead,
         tmp_path,
-        *(told(f"go on {n}") for n in range(10)),
+        *(told(f"go on {n}") for n in range(8)),
         replies=[
             LEAD_DELTAS,
             *(go_on_reply() for _ in ideas for _ in range(2)),
         ],
         built=True,
     )
-    for n in range(11):
+    for n in range(9):
         await p.turn(n)
+    phase = p.s.loop._phase
     await p.close()
 
     s = p.s
@@ -11529,13 +11645,13 @@ async def test_go_on_alone_cannot_stall_the_probe(lead: MakeLead, tmp_path: Path
     assert s.lines.starting("probe.reasks_as_tell_me") == [
         f"probe.reasks_as_tell_me idea={idea} n=2" for idea in ideas
     ]
-    (stopped,) = s.lines.starting("probe.stopped")
-    assert stopped.startswith("probe.stopped reason=cap questions=5 s=")
+    assert phase == "settling"
+    assert s.loop._probe is not None and s.loop._probe.next_ask(0.0) is None
     runs = " ".join(
         "A" if line.startswith("probe.asked") else "L" if "label=go_on" in line else "R"
         for line in probe_lines(s)
     )
-    assert runs == " ".join(["A L L R"] * 5)
+    assert runs == " ".join(["A L L R"] * 4)
 
 
 def probe_asked_keys(s: Lead) -> list[str]:
@@ -11547,7 +11663,7 @@ def probe_asked_keys(s: Lead) -> list[str]:
 
 
 async def test_a_go_on_reask_is_put_once(lead: MakeLead, tmp_path: Path) -> None:
-    advantage = asked_text("advantage")
+    policy = asked_text("policy")
     p = await probing(
         lead,
         tmp_path,
@@ -11555,8 +11671,8 @@ async def test_a_go_on_reask_is_put_once(lead: MakeLead, tmp_path: Path) -> None
         told("go on again"),
         replies=[
             LEAD_DELTAS,
-            go_on_reply("Fine. ", advantage),
-            go_on_reply("Sure. ", advantage),
+            go_on_reply("Fine. ", policy),
+            go_on_reply("Sure. ", policy),
         ],
         built=True,
     )
@@ -11566,18 +11682,18 @@ async def test_a_go_on_reask_is_put_once(lead: MakeLead, tmp_path: Path) -> None
     await p.close()
 
     s = p.s
-    assert probe_asked_keys(s) == ["advantage:explain", "advantage:explain", "returns:explain"]
+    assert probe_asked_keys(s) == ["policy:explain", "policy:explain", "ratio:explain"]
     assert s.lines.starting("probe.reasks_as_tell_me") == [
-        "probe.reasks_as_tell_me idea=advantage n=2"
+        "probe.reasks_as_tell_me idea=policy n=2"
     ]
     assert s.lines.starting("probe.asked") == [
-        "probe.asked idea=advantage kind=explain n=1",
-        "probe.asked idea=returns kind=explain n=2",
+        "probe.asked idea=policy kind=explain n=1",
+        "probe.asked idea=ratio kind=explain n=2",
     ]
 
 
 async def test_a_side_question_reask_is_put_once(lead: MakeLead, tmp_path: Path) -> None:
-    advantage = asked_text("advantage")
+    policy = asked_text("policy")
     p = await probing(
         lead,
         tmp_path,
@@ -11585,8 +11701,8 @@ async def test_a_side_question_reask_is_put_once(lead: MakeLead, tmp_path: Path)
         told("hmm, interesting"),
         replies=[
             LEAD_DELTAS,
-            ["side_question\n", "It is the usual return. ", advantage],
-            ["other\n", "Sure. ", advantage],
+            ["side_question\n", "It is the usual return. ", policy],
+            ["other\n", "Sure. ", policy],
         ],
         built=True,
     )
@@ -11596,13 +11712,13 @@ async def test_a_side_question_reask_is_put_once(lead: MakeLead, tmp_path: Path)
     await p.close()
 
     s = p.s
-    assert probe_asked_keys(s) == ["advantage:explain", "advantage:explain", "returns:explain"]
+    assert probe_asked_keys(s) == ["policy:explain", "policy:explain", "ratio:explain"]
     assert s.lines.starting("probe.reasks_as_tell_me") == [
-        "probe.reasks_as_tell_me idea=advantage n=2"
+        "probe.reasks_as_tell_me idea=policy n=2"
     ]
     assert s.lines.starting("probe.asked") == [
-        "probe.asked idea=advantage kind=explain n=1",
-        "probe.asked idea=returns kind=explain n=2",
+        "probe.asked idea=policy kind=explain n=1",
+        "probe.asked idea=ratio kind=explain n=2",
     ]
 
 
@@ -11630,34 +11746,34 @@ async def at_the_bound(
 async def test_a_side_question_at_the_bound_gets_a_short_answer(
     lead: MakeLead, tmp_path: Path
 ) -> None:
-    returns = asked_text("returns")
-    p = await at_the_bound(lead, tmp_path, ["side_question\n", "It is the usual return. ", returns])
+    ratio = asked_text("ratio")
+    p = await at_the_bound(lead, tmp_path, ["side_question\n", "It is the usual return. ", ratio])
 
     s = p.s
     assert "not put again" in s.voice()[2].user_text
     assert "not put again" not in s.voice()[1].user_text
-    assert s.speaker.utterances[3] == ["It is the usual return.", *clauses(returns)]
+    assert s.speaker.utterances[3] == ["It is the usual return.", *clauses(ratio)]
     assert s.lines.starting("probe.reasks_as_tell_me") == [
-        "probe.reasks_as_tell_me idea=advantage n=2"
+        "probe.reasks_as_tell_me idea=policy n=2"
     ]
     assert s.lines.starting("reply.followed turn_id=turn-4") == []
     assert [stream.cancels for stream in s.reasoning.streams] == [0, 0, 0]
-    assert probe_asked_keys(s) == ["advantage:explain", "advantage:explain", "returns:explain"]
+    assert probe_asked_keys(s) == ["policy:explain", "policy:explain", "ratio:explain"]
 
 
 async def test_a_dispute_at_the_bound_gets_a_short_answer(lead: MakeLead, tmp_path: Path) -> None:
-    returns = asked_text("returns")
+    ratio = asked_text("ratio")
     short = "You are right that it can go negative. "
-    p = await at_the_bound(lead, tmp_path, ["disputes\n", short, returns])
+    p = await at_the_bound(lead, tmp_path, ["disputes\n", short, ratio])
 
     s = p.s
     assert "not put again" in s.voice()[2].user_text
-    assert s.speaker.utterances[3] == [short.strip(), *clauses(returns)]
+    assert s.speaker.utterances[3] == [short.strip(), *clauses(ratio)]
     assert s.lines.starting("probe.reasks_as_tell_me") == [
-        "probe.reasks_as_tell_me idea=advantage n=2"
+        "probe.reasks_as_tell_me idea=policy n=2"
     ]
     assert [stream.cancels for stream in s.reasoning.streams] == [0, 0, 0]
-    assert probe_asked_keys(s) == ["advantage:explain", "advantage:explain", "returns:explain"]
+    assert probe_asked_keys(s) == ["policy:explain", "policy:explain", "ratio:explain"]
 
 
 async def test_an_overruled_turn_at_the_bound_is_never_silent(
@@ -11668,7 +11784,7 @@ async def test_an_overruled_turn_at_the_bound_is_never_silent(
 
     s = p.s
     assert s.lines.starting("probe.reasks_as_tell_me") == [
-        "probe.reasks_as_tell_me idea=advantage n=2"
+        "probe.reasks_as_tell_me idea=policy n=2"
     ]
     assert s.speaker.utterances[3] == clauses(taught)
     assert [stream.cancels for stream in s.reasoning.streams] == [0, 0, 0]
@@ -11679,7 +11795,7 @@ async def test_an_overruled_turn_at_the_bound_is_never_silent(
 
     s = p.s
     assert s.lines.starting("probe.reasks_as_tell_me") == [
-        "probe.reasks_as_tell_me idea=advantage n=2"
+        "probe.reasks_as_tell_me idea=policy n=2"
     ]
     assert s.lines.starting("reply.retried turn_id=turn-4") == [
         "reply.retried turn_id=turn-4 n=1 why=empty",
@@ -11733,15 +11849,15 @@ async def test_a_follow_up_is_the_one_reask(lead: MakeLead, tmp_path: Path) -> N
     await p.close()
 
     assert probe_asked_keys(p.s) == [
-        "advantage:explain",
-        "advantage:follow_up",
-        "returns:explain",
+        "policy:explain",
+        "policy:follow_up",
+        "ratio:explain",
     ]
     assert p.s.lines.starting("probe.reasks_as_tell_me") == [
-        "probe.reasks_as_tell_me idea=advantage n=2"
+        "probe.reasks_as_tell_me idea=policy n=2"
     ]
 
-    returns = asked_text("returns")
+    ratio = asked_text("ratio")
     p = await probing(
         lead,
         tmp_path / "reasked",
@@ -11749,8 +11865,8 @@ async def test_a_follow_up_is_the_one_reask(lead: MakeLead, tmp_path: Path) -> N
         told(FIRST_ANSWER),
         replies=[
             LEAD_DELTAS,
-            go_on_reply("Fine. ", asked_text("advantage")),
-            probe_reply("answered_partly", returns),
+            go_on_reply("Fine. ", asked_text("policy")),
+            probe_reply("answered_partly", ratio),
         ],
         built=True,
     )
@@ -11761,10 +11877,10 @@ async def test_a_follow_up_is_the_one_reask(lead: MakeLead, tmp_path: Path) -> N
 
     replied = [prompt for prompt in p.s.voice() if prompt.system == PROBE_PROMPT][-1]
     assert FOLLOW_UP_LINE not in replied.user_text
-    assert f"- answered_partly: {returns}" in replied.user_text.splitlines()
+    assert f"- answered_partly: {ratio}" in replied.user_text.splitlines()
     assert p.s.lines.starting("probe.asked") == [
-        "probe.asked idea=advantage kind=explain n=1",
-        "probe.asked idea=returns kind=explain n=2",
+        "probe.asked idea=policy kind=explain n=1",
+        "probe.asked idea=ratio kind=explain n=2",
     ]
 
 
@@ -11778,7 +11894,7 @@ async def test_a_lost_reply_at_the_bound_teaches_and_moves_on(
         told("I do not follow"),
         replies=[
             LEAD_DELTAS,
-            go_on_reply("Fine. ", asked_text("advantage")),
+            go_on_reply("Fine. ", asked_text("policy")),
             ["lost\n", "Advantage weighs a return against the usual."],
         ],
         built=True,
@@ -11792,17 +11908,17 @@ async def test_a_lost_reply_at_the_bound_teaches_and_moves_on(
     replied = [prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT][-1]
     assert LOST_ENDS_LINE in replied.user_text.splitlines()
     assert s.speaker.utterances[3][0] == "Advantage weighs a return against the usual."
-    assert probe_asked_keys(s) == ["advantage:explain", "advantage:explain", "returns:explain"]
+    assert probe_asked_keys(s) == ["policy:explain", "policy:explain", "ratio:explain"]
     assert s.lines.starting("probe.asked") == [
-        "probe.asked idea=advantage kind=explain n=1",
-        "probe.asked idea=returns kind=explain n=2",
+        "probe.asked idea=policy kind=explain n=1",
+        "probe.asked idea=ratio kind=explain n=2",
     ]
     assert s.lines.starting("probe.stopped") == []
     assert [stream.cancels for stream in s.reasoning.streams] == [0, 0, 0]
 
 
 async def test_a_drift_reask_counts_toward_the_bound(lead: MakeLead, tmp_path: Path) -> None:
-    advantage = asked_text("advantage")
+    policy = asked_text("policy")
     p = await probing(
         lead,
         tmp_path,
@@ -11810,10 +11926,10 @@ async def test_a_drift_reask_counts_toward_the_bound(lead: MakeLead, tmp_path: P
         told(FIRST_ANSWER),
         replies=[
             LEAD_DELTAS,
-            go_on_reply("Fine. ", advantage),
-            probe_reply("answered_wrong", asked_text("returns")),
+            go_on_reply("Fine. ", policy),
+            probe_reply("answered_wrong", asked_text("ratio")),
         ],
-        verdicts={advantage: [verdict_call(True, True), verdict_call(False, True)]},
+        verdicts={policy: [verdict_call(True, True), verdict_call(False, True)]},
         built=True,
     )
     await p.turn(0)
@@ -11826,10 +11942,10 @@ async def test_a_drift_reask_counts_toward_the_bound(lead: MakeLead, tmp_path: P
     await p.close()
 
     assert s.lines.starting("answer.voided") == []
-    assert probe_asked_keys(s) == ["advantage:explain", "advantage:explain", "returns:explain"]
+    assert probe_asked_keys(s) == ["policy:explain", "policy:explain", "ratio:explain"]
     assert s.lines.starting("probe.asked") == [
-        "probe.asked idea=advantage kind=explain n=1",
-        "probe.asked idea=returns kind=explain n=2",
+        "probe.asked idea=policy kind=explain n=1",
+        "probe.asked idea=ratio kind=explain n=2",
     ]
     assert [item["answer"] for item in scored_items(s)] == [FIRST_ANSWER] * 3
 
@@ -11927,7 +12043,7 @@ async def test_a_barge_in_before_the_question_plays_leaves_the_ask_unrecorded(
     assert phase == "settling"
     assert [prompt.system for prompt in early.voice()] == [INTRO_PROMPT, PROBE_PROMPT, LEAD_PROMPT]
     assert len(early.reasoning.side_prompts[SCORE_TOOL]) == 3
-    assert early.speaker.utterances[3] == [*LEAD_CLAUSES, *clauses(asked_text("clip"))]
+    assert early.speaker.utterances[3] == [*LEAD_CLAUSES, *clauses(asked_text("advantage"))]
 
     late, questions, phase = await cut_after_the_reply(
         lead, tmp_path / "late", 13.0, probe_reply("answered_wrong")
@@ -11936,7 +12052,7 @@ async def test_a_barge_in_before_the_question_plays_leaves_the_ask_unrecorded(
     assert questions == 2
     assert phase == "probing"
     await asyncio.wait_for(late.reasoning.sided(SCORE_TOOL, 6), HANG_GUARD_S)
-    assert all(item["question"] == asked_text("clip") for item in scored_items(late)[3:])
+    assert all(item["question"] == asked_text("advantage") for item in scored_items(late)[3:])
 
 
 async def test_the_stop_time_counts_from_the_first_ask_heard(
@@ -11964,7 +12080,7 @@ async def test_the_stop_time_counts_from_the_first_ask_heard(
     await p.close()
 
     assert [line.split(" n=")[0] for line in p.s.lines.starting("probe.asked")] == [
-        "probe.asked idea=advantage kind=explain"
+        "probe.asked idea=policy kind=explain"
     ] * 2
     assert p.s.lines.starting("probe.stopped") == ["probe.stopped reason=cap questions=1 s=291"]
 
@@ -11982,7 +12098,7 @@ async def test_scores_never_hold_the_conversation(lead: MakeLead, tmp_path: Path
     await asyncio.wait_for(p.s.reasoning.sided(SCORE_TOOL, 3), HANG_GUARD_S)
     await p.close()
 
-    assert p.s.speaker.utterances[2] == reply_clauses(asked_text("clip"))
+    assert p.s.speaker.utterances[2] == reply_clauses(asked_text("advantage"))
     assert p.s.lines.starting("probe.scored") == []
 
 
@@ -12002,6 +12118,7 @@ def to_the_top(
             LEAD_DELTAS,
         ],
         "built": True,
+        "reaches": "clip",
     }
 
 
@@ -12060,7 +12177,7 @@ async def test_the_sixth_question_is_never_asked(lead: MakeLead, tmp_path: Path)
         lead,
         tmp_path,
         *(told(f"answer {n}") for n in range(5)),
-        replies=[LEAD_DELTAS, *wrongs, probe_reply("answered_right")],
+        replies=[LEAD_DELTAS, probe_reply("answered_right"), *wrongs],
         built=True,
     )
     for n in range(6):
@@ -12072,7 +12189,7 @@ async def test_the_sixth_question_is_never_asked(lead: MakeLead, tmp_path: Path)
     assert WAIT_PROMPT not in [prompt.system for prompt in p.s.reasoning.voiced]
     assert [line.split(" n=")[0] for line in p.s.lines.starting("probe.asked")] == [
         f"probe.asked idea={idea} kind=explain"
-        for idea in ("advantage", "returns", "policy", "ratio", "baseline")
+        for idea in ("policy", "advantage", "returns", "ratio", "baseline")
     ]
     assert p.s.speaker.utterances[-1] == REACTION_CLAUSES
     (stopped,) = p.s.lines.starting("probe.stopped")
@@ -12090,12 +12207,12 @@ async def test_scores_reach_the_record(lead: MakeLead, tmp_path: Path) -> None:
     )
     await p.turn(0)
     await p.turn(1)
-    await p.s.lines.until("probe.scored idea=advantage")
+    await p.s.lines.until("probe.scored idea=policy")
     await p.close()
 
-    assert p.s.loop._record.ideas["advantage"].status == "solid"
+    assert p.s.loop._record.ideas["policy"].status == "solid"
     (scored,) = p.s.lines.starting("probe.scored")
-    assert re.fullmatch(r"probe\.scored idea=advantage status=solid agreed=True ms=\d+", scored)
+    assert re.fullmatch(r"probe\.scored idea=policy status=solid agreed=True ms=\d+", scored)
 
 
 def disputes_in(state_dir: Path) -> list[dict[str, object]]:
@@ -12120,8 +12237,8 @@ async def test_disputes_are_logged(
     await p.close()
 
     (line,) = disputes_in(tmp_path)
-    assert (line["idea"], line["text"]) == ("advantage", objection)
-    assert "dispute.logged idea=advantage" in p.s.lines.lines
+    assert (line["idea"], line["text"]) == ("policy", objection)
+    assert "dispute.logged idea=policy" in p.s.lines.lines
     assert not [entry for entry in p.s.lines.lines if objection in entry]
     assert p.s.reasoning.side_prompts[SCORE_TOOL] == []
 
@@ -12215,7 +12332,7 @@ async def test_a_landed_map_passes_its_terms(lead: MakeLead, tmp_path: Path) -> 
 
 
 PREDICT = VIEW.idea("clip").predict.text
-PROBE_ANSWERS = ["the advantage", "the clip", "the ratio", "the baseline", "the trust"]
+PROBE_ANSWERS = ["the policy", "the advantage", "the clip", "the ratio", "the baseline"]
 PREDICTION_DELTAS = ["not_yet\n", "That is fine. ", "We will see."]
 PREDICTION_CLAUSES = ["That is fine.", "We will see."]
 RIGHT_DELTAS = ["answered_right\n", "Yes, exactly."]
@@ -12223,7 +12340,7 @@ EXPLAINED = "it grows by one notch each step"
 PROFILE = "Knows the advantage; has the clipped objective backwards."
 COVERED = score_call("covered")
 MISSING = score_call("missing")
-SCORES = [COVERED] * 3 + [MISSING] * 3 + [COVERED] * 9
+SCORES = [COVERED] * 6 + [MISSING] * 3 + [COVERED] * 6
 LEAD_ROUTE = [
     RouteEntry(idea="clip", depth="full"),
     RouteEntry(idea="ratio", depth="brief"),
@@ -12234,7 +12351,6 @@ LEAD_ROUTE = [
     RouteEntry(idea="returns", depth="skip"),
     RouteEntry(idea="advantage", depth="skip"),
 ]
-CLIP_ONLY = [LEAD_ROUTE[0], *(RouteEntry(idea=e.idea, depth="skip") for e in LEAD_ROUTE[1:])]
 
 
 def depth_of(route: list[RouteEntry], idea: str, depth: str) -> list[RouteEntry]:
@@ -12309,8 +12425,8 @@ def probe_replies() -> list[list[str]]:
     return [
         LEAD_DELTAS,
         probe_reply("answered_right"),
-        probe_reply("answered_wrong"),
         probe_reply("answered_right"),
+        probe_reply("answered_wrong"),
         probe_reply("answered_right"),
         probe_reply("answered_right"),
     ]
@@ -12346,6 +12462,7 @@ async def committing(
     replies: Sequence[list[str]] = (),
     **update: object,
 ) -> Probing:
+    last = asyncio.Event()
     p = await probing(
         lead,
         state_dir,
@@ -12359,16 +12476,21 @@ async def committing(
         },
         replies=[*probe_replies(), *replies],
         built=True,
+        label_holds={5: last},
         **update,
     )
     for n in range(5):
         await p.turn(n)
-    return p
+    return p._replace(last=last)
 
 
 async def trust_turn(p: Probing) -> None:
     await p.s.lines.until("probe.scored idea=clip")
-    await p.turn(5)
+    last = asyncio.create_task(p.turn(5))
+    # the last answer's score lands while its reaction is still streaming, as a slow reply would
+    await p.s.lines.until("probe.scored idea=baseline")
+    p.last.set()
+    await last
 
 
 def gated_routes() -> dict[str, object]:
@@ -12406,6 +12528,7 @@ async def test_the_confirmed_start_keeps_its_call(lead: MakeLead, tmp_path: Path
         **gated_routes(),
     )
     s = p.s
+    p.last.set()
     await p.turn(5)
     assert not s.lines.starting("probe.start")
     confirm.set()
@@ -12458,6 +12581,7 @@ async def test_a_route_landing_at_close_starts_no_later_call(
     s = p.s
     speaker = typing.cast(StuckSpeaker, s.speaker)
     await s.lines.until("probe.scored idea=clip")
+    p.last.set()
     await pull_past(s.source, p.gates[5])
     await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
     await asyncio.wait_for(s.lines.until("commit.kept start=clip"), HANG_GUARD_S)
@@ -12482,11 +12606,12 @@ async def no_match(lead: MakeLead, state_dir: Path, **routes: object) -> Probing
     p = await committing(
         lead,
         state_dir,
-        scores=[MISSING] * 6 + [COVERED] * 9,
+        scores=[MISSING] * 9 + [COVERED] * 6,
         score_gates=[confirm] * 6,
         replies=[],
         **routes,
     )
+    p.last.set()
     await p.turn(5)
     confirm.set()
     await p.s.lines.until("commit.started start=policy why=fresh")
@@ -12513,7 +12638,7 @@ async def test_no_match_makes_a_fresh_call(lead: MakeLead, tmp_path: Path) -> No
 
 async def test_a_kept_call_meets_the_commit_report(lead: MakeLead, tmp_path: Path) -> None:
     confirm = asyncio.Event()
-    split = [COVERED] * 3 + [COVERED, MISSING, MISSING] + [COVERED] * 9
+    split = [COVERED] * 6 + [COVERED, MISSING, MISSING] + [COVERED] * 6
     p = await committing(
         lead,
         tmp_path,
@@ -12525,6 +12650,7 @@ async def test_a_kept_call_meets_the_commit_report(lead: MakeLead, tmp_path: Pat
     )
     s = p.s
     await s.lines.until("commit.result start=clip")
+    p.last.set()
     await p.turn(5)
     confirm.set()
     await s.lines.until("commit.started start=clip why=fresh")
@@ -12543,7 +12669,7 @@ async def test_a_kept_call_meets_the_commit_report(lead: MakeLead, tmp_path: Pat
 
 async def test_an_unfit_kept_route_logs_why(lead: MakeLead, tmp_path: Path) -> None:
     confirm = asyncio.Event()
-    split = [COVERED] * 3 + [COVERED, MISSING, MISSING] + [COVERED] * 9
+    split = [COVERED] * 6 + [COVERED, MISSING, MISSING] + [COVERED] * 6
     p = await committing(
         lead,
         tmp_path,
@@ -12555,6 +12681,7 @@ async def test_an_unfit_kept_route_logs_why(lead: MakeLead, tmp_path: Path) -> N
     )
     s = p.s
     await s.lines.until("commit.result start=clip")
+    p.last.set()
     await p.turn(5)
     confirm.set()
     await s.lines.until("commit.started start=clip why=fresh")
@@ -12563,8 +12690,8 @@ async def test_an_unfit_kept_route_logs_why(lead: MakeLead, tmp_path: Path) -> N
     assert s.lines.starting("route.unfit") == ["route.unfit start=clip reason=brief"]
 
 
-CLIP_WRONG = [COVERED] * 3 + [MISSING] * 6 + [COVERED] * 3
-BASELINE_WRONG = [COVERED] * 3 + [MISSING] * 9
+CLIP_WRONG = [COVERED] * 6 + [MISSING] * 6 + [COVERED] * 3
+BASELINE_WRONG = [COVERED] * 6 + [MISSING] * 9
 
 
 def queued(s: Lead) -> list[str]:
@@ -12581,57 +12708,57 @@ def script_heads(s: Lead) -> list[tuple[str, str]]:
     return heads
 
 
-async def test_probe_stop_queues_catch_ups(lead: MakeLead, tmp_path: Path) -> None:
-    trust = asyncio.Event()
+async def test_the_start_waits_for_a_probe_score_in_flight(lead: MakeLead, tmp_path: Path) -> None:
+    baseline = asyncio.Event()
     p = await committing(
         lead,
         tmp_path,
-        scores=[*CLIP_WRONG, COVERED, MISSING, MISSING],
-        score_gates=[*[None] * 12, *[trust] * 3],
+        scores=CLIP_WRONG,
+        score_gates=[*[None] * 12, *[baseline] * 3],
         routes=[route_reply()] * 2,
         route_gates=[None, asyncio.Event()],
     )
     s = p.s
     await s.lines.until("probe.scored idea=ratio")
-    await trust_turn(p)
+    p.last.set()
+    await p.turn(5)
+    stopped = s.lines.starting("probe.stopped")
+    started = s.lines.starting("probe.start")
+    baseline.set()
     await s.lines.until("commit.adopted")
-
-    assert s.loop._report.held == ["ratio"]
-    assert s.loop._record.ideas["clip"].status == "partial"
-    assert queued(s) == ["ratio-catch-up"]
-    trust.set()
-    await s.lines.until("probe.scored idea=trust")
     await p.close()
 
-    assert len(s.lines.starting("probe.scored idea=trust status=partial")) == 1
-    assert queued(s) == ["ratio-catch-up", "trust-catch-up"]
+    assert len(stopped) == 1
+    assert started == []
+    assert len(s.lines.starting("probe.scored idea=baseline status=solid")) == 1
+    assert "probe.start idea=clip" in s.lines.lines
+    assert s.loop._report.held == ["ratio"]
+    assert "baseline" not in s.loop._report.unsettled
+    assert s.loop._record.ideas["clip"].status == "partial"
+    assert queued(s) == ["ratio-catch-up"]
 
 
 async def test_scene_one_script_starts_before_a_catch_up_script(
     lead: MakeLead, tmp_path: Path
 ) -> None:
-    route, trust = asyncio.Event(), asyncio.Event()
-    catch_ups = {idea: catch_up_scene(VIEW, idea) for idea in ("ratio", "baseline", "trust")}
+    route = asyncio.Event()
+    catch_ups = {idea: catch_up_scene(VIEW, idea) for idea in ("ratio", "baseline")}
     p = await committing(
         lead,
         tmp_path,
-        scores=[*BASELINE_WRONG, *[MISSING] * 3],
-        score_gates=[*[None] * 12, *[trust] * 3],
+        scores=BASELINE_WRONG,
         routes=[route_reply()] * 2,
         route_gates=[route, asyncio.Event()],
         scenes=[scene_reply(TRUST_SCENE), scene_reply(PPO_SCENE)],
         scripts=[scene_script(SCENE_ONE), scene_script(TRUST_SCENE)],
     )
     s = p.s
-    await s.lines.until("probe.scored idea=baseline")
     await trust_turn(p)
     await s.lines.until("catch_up.queued idea=baseline")
     before = list(s.reasoning.script_prompts)
     route.set()
     await s.lines.until("later.result", 2)
-    trust.set()
-    await s.lines.until("probe.scored idea=trust")
-    for scene_id in ("ratio-catch-up", "baseline-catch-up", "trust-catch-up"):
+    for scene_id in ("ratio-catch-up", "baseline-catch-up"):
         await scripted_scene(s, scene_id)
     await p.close()
 
@@ -12653,7 +12780,7 @@ async def test_a_catch_up_builds_behind_the_window(lead: MakeLead, tmp_path: Pat
     p = await committing(
         lead,
         tmp_path,
-        scores=[*CLIP_WRONG, *[COVERED] * 3],
+        scores=CLIP_WRONG,
         routes=[route_reply()] * 2,
         route_gates=[route, asyncio.Event()],
         scene_gates=[asyncio.Event()],
@@ -12662,7 +12789,6 @@ async def test_a_catch_up_builds_behind_the_window(lead: MakeLead, tmp_path: Pat
     await s.lines.until("probe.scored idea=ratio")
     await trust_turn(p)
     await s.lines.until("catch_up.queued idea=ratio")
-
     assert queued(s) == ["ratio-catch-up"]
     assert s.loop._lesson.committed == set()
     route.set()
@@ -12677,96 +12803,47 @@ async def test_a_catch_up_builds_behind_the_window(lead: MakeLead, tmp_path: Pat
     assert [scene.id for scene in s.loop._lesson.plan.scenes] == ["clip"]
 
 
-TRUST_PARTIAL = [*CLIP_WRONG, COVERED, MISSING, MISSING]
-
-
 async def test_the_commit_queues_only_held_catch_ups(lead: MakeLead, tmp_path: Path) -> None:
-    p = await committing(lead, tmp_path, scores=TRUST_PARTIAL, **gated_routes())
+    p = await committing(lead, tmp_path, scores=CLIP_WRONG, **gated_routes())
     s = p.s
     await trust_turn(p)
-    await s.lines.until("probe.scored idea=trust")
     await s.lines.until("commit.kept start=clip")
     held = queued(s)
     await p.close()
 
     assert s.loop._record.ideas["clip"].status == "partial"
-    assert s.loop._record.ideas["trust"].status == "partial"
     assert not s.lines.starting("commit.adopted")
     assert held == ["ratio-catch-up"]
 
 
-async def test_adoption_queues_weak_ideas_the_route_does_not_teach_in_full(
+async def test_adoption_queues_no_catch_up_for_an_idea_the_route_teaches_in_full(
     lead: MakeLead, tmp_path: Path
 ) -> None:
     route = asyncio.Event()
     p = await committing(
         lead,
         tmp_path,
-        scores=TRUST_PARTIAL,
+        scores=CLIP_WRONG,
         routes=[route_reply()] * 2,
         route_gates=[route, asyncio.Event()],
     )
     s = p.s
     await trust_turn(p)
-    await s.lines.until("probe.scored idea=trust")
     await s.lines.until("commit.kept start=clip")
     route.set()
     await s.lines.until("commit.adopted")
     await p.close()
 
-    assert queued(s) == ["ratio-catch-up", "trust-catch-up"]
+    assert s.loop._record.weak("clip")
+    assert queued(s) == ["ratio-catch-up"]
     assert "catch_up.queued idea=clip" not in s.lines.lines
-
-
-async def test_a_late_probe_score_queues_by_the_route(lead: MakeLead, tmp_path: Path) -> None:
-    trust = asyncio.Event()
-    p = await committing(
-        lead,
-        tmp_path / "late",
-        scores=TRUST_PARTIAL,
-        score_gates=[*[None] * 12, *[trust] * 3],
-        routes=[route_reply()] * 2,
-        route_gates=[None, asyncio.Event()],
-    )
-    s = p.s
-    await trust_turn(p)
-    await s.lines.until("commit.adopted")
-    adopted = queued(s)
-    trust.set()
-    await s.lines.until("probe.scored idea=trust")
-    await p.close()
-
-    assert adopted == ["ratio-catch-up"]
-    assert queued(s) == ["ratio-catch-up", "trust-catch-up"]
-
-    trust, route = asyncio.Event(), asyncio.Event()
-    p = await committing(
-        lead,
-        tmp_path / "early",
-        scores=TRUST_PARTIAL,
-        score_gates=[*[None] * 12, *[trust] * 3],
-        routes=[route_reply()] * 2,
-        route_gates=[route, asyncio.Event()],
-    )
-    s = p.s
-    await trust_turn(p)
-    await s.lines.until("commit.kept start=clip")
-    trust.set()
-    await s.lines.until("probe.scored idea=trust")
-    early = queued(s)
-    route.set()
-    await s.lines.until("commit.adopted")
-    await p.close()
-
-    assert early == ["ratio-catch-up"]
-    assert queued(s) == ["ratio-catch-up", "trust-catch-up"]
 
 
 async def test_held_ideas_are_skipped_on_adoption(lead: MakeLead, tmp_path: Path) -> None:
     p = await committing(
         lead,
         tmp_path,
-        scores=[COVERED] * 3 + [MISSING] * 6 + [COVERED] * 6,
+        scores=CLIP_WRONG,
         routes=[route_reply()] * 2,
         route_gates=[None, asyncio.Event()],
     )
@@ -12788,9 +12865,9 @@ async def test_a_start_among_the_first_two_ideas_logs_worked(
     lead: MakeLead, tmp_path: Path
 ) -> None:
     order = ["policy", "returns", "advantage", "ratio", "baseline", "trust", "clip", "ppo"]
-    route = [RouteEntry(idea=idea, depth="brief") for idea in order]
+    route = [RouteEntry(idea=idea, depth="full" if idea == "policy" else "brief") for idea in order]
     policy = route_reply(
-        route, lead_scene("policy", {1: "predict", 2: "check", 3: "explain_back"}, 3)
+        route, lead_scene("policy", {1: "predict", 2: "check", 5: "explain_back"}, 5)
     )
     p = await no_match(
         lead,
@@ -12805,7 +12882,7 @@ async def test_a_start_among_the_first_two_ideas_logs_worked(
     assert s.loop._probe.chain[:2] == ["policy", "returns"]
     assert s.loop._lesson.mode == "worked"
     (adopted,) = s.lines.starting("commit.adopted")
-    assert adopted == "commit.adopted start=policy route_minutes=20.0 mode=worked"
+    assert adopted == "commit.adopted start=policy route_minutes=21.5 mode=worked"
 
 
 async def test_the_prediction_is_voice_asked(lead: MakeLead, tmp_path: Path) -> None:
@@ -13038,6 +13115,7 @@ async def test_a_go_on_to_the_prediction_while_scene_one_is_scripted_names_the_f
         replies=[LEAD_DELTAS, GO_ON_DELTAS, LEAD_DELTAS],
     )
     s = p.s
+    p.last.set()
     await p.turn(5)
     await p.turn(6)
     settled = s.loop._phase
@@ -13388,7 +13466,6 @@ async def test_a_later_call_follows_each_written_scene(lead: MakeLead, tmp_path:
     s = p.s
     await s.lines.until("commit.result start=clip")
     await trust_turn(p)
-    await s.lines.until("probe.scored idea=trust")
     for n, gate in enumerate(released, start=1):
         await asyncio.wait_for(s.reasoning.sided(SCENE_TOOL, n), HANG_GUARD_S)
         gate.set()
@@ -13528,7 +13605,7 @@ async def test_held_ideas_stay_skipped_in_a_revised_route(lead: MakeLead, tmp_pa
     p = await committing(
         lead,
         tmp_path,
-        scores=[COVERED] * 3 + [MISSING] * 6 + [COVERED] * 6,
+        scores=CLIP_WRONG,
         routes=[route_reply(ratio_late)] * 2,
         route_gates=[None, asyncio.Event()],
         scenes=[scene_reply(BASELINE_SCENE, ratio_late), scene_reply(TRUST_SCENE)],
@@ -13710,40 +13787,55 @@ async def test_a_later_prediction_is_recorded_when_the_director_moves_past_it(
 
 
 async def test_the_lesson_ends_only_past_the_route(lead: MakeLead, tmp_path: Path) -> None:
-    confirm = asyncio.Event()
-    p = await committing(
+    ppo = lead_scene("ppo", {1: "predict", 2: "check", 3: "explain_back"}, 3)
+    ppo_only = [
+        RouteEntry(idea="ppo", depth="brief"),
+        *(RouteEntry(idea=e.idea, depth="skip") for e in LEAD_ROUTE if e.idea != "ppo"),
+    ]
+    p = await probing(
         lead,
         tmp_path,
+        *(told(f"the {idea}") for idea in ("policy", "advantage", "clip", "ppo")),
         told(SECOND_ANSWER),
+        told("it grows"),
         told(EXPLAINED),
         told(LATER_WORDS),
-        scores=[*SCORES, COVERED_BOTH],
-        score_gates=[confirm] * 6,
-        routes=[route_reply(CLIP_ONLY), route_reply()],
-        route_gates=[None, asyncio.Event()],
-        scripts=[scene_script(SCENE_ONE)],
-        replies=[PREDICTION_DELTAS, RIGHT_DELTAS],
+        side={
+            SCORE_TOOL: [*[COVERED] * 12, COVERED_BOTH, *[COVERED] * 6],
+            ROUTE_TOOL: [route_reply(ppo_only, ppo), route_reply()],
+        },
+        gates={ROUTE_TOOL: [None, asyncio.Event()]},
+        scripts=[scene_script(ppo)],
+        replies=[
+            LEAD_DELTAS,
+            *[probe_reply("answered_right")] * 4,
+            PREDICTION_DELTAS,
+            RIGHT_DELTAS,
+            RIGHT_DELTAS,
+        ],
+        built=True,
         fires=True,
     )
     s = p.s
-    await p.turn(5)
-    await s.lines.until("probe.scored idea=trust")
-    confirm.set()
-    await s.lines.until("turn.spoken turn_id=turn-8")
-    await turn_after(s.source, p.gates[6], "turn-9")
-    await s.lines.until("turn.spoken turn_id=turn-10")
+    for n in range(5):
+        await p.turn(n)
+    await s.lines.until("turn.spoken turn_id=turn-7")
+    await turn_after(s.source, p.gates[5], "turn-8")
+    await s.lines.until("turn.spoken turn_id=turn-9")
+    await turn_after(s.source, p.gates[6], "turn-10")
     await turn_after(s.source, p.gates[7], "turn-11")
     ended = s.loop._lesson.done()
     systems = [prompt.system for prompt in s.voice()]
     await turn_after(s.source, p.gates[8], "turn-12")
     await p.close()
 
+    assert s.lines.starting("probe.stopped")[0].startswith("probe.stopped reason=rule")
     assert ended
     assert s.loop._lesson.next_idea() is None
     assert s.reasoning.side_prompts[SCENE_TOOL] == []
     assert not [system for system in systems if LESSON_DONE in system]
     assert LESSON_DONE in s.voice()[-1].system
-    assert s.speaker.utterances[-2][-1] == teach_text("clip", 5)
+    assert s.speaker.utterances[-2][-1] == teach_text("ppo", 3)
 
 
 CHECK_SCENE = lead_scene("clip", {1: "predict", 3: "check", 5: "explain_back"}, 5)
@@ -14391,7 +14483,7 @@ async def test_a_drifted_probe_question_is_asked_again(lead: MakeLead, tmp_path:
 
 
 async def late_verdict(lead: MakeLead, state_dir: Path, same: bool, score_first: bool) -> Lead:
-    advantage = asked_text("advantage")
+    policy = asked_text("policy")
     judged, scored = asyncio.Event(), asyncio.Event()
     p = await probing(
         lead,
@@ -14400,24 +14492,24 @@ async def late_verdict(lead: MakeLead, state_dir: Path, same: bool, score_first:
         side={SCORE_TOOL: [score_call("covered")] * 3},
         gates={SCORE_TOOL: [scored] * 3},
         replies=[LEAD_DELTAS, probe_reply("answered_right")],
-        verdicts={advantage: [verdict_call(same, True)]},
-        verdict_gates={advantage: [judged]},
+        verdicts={policy: [verdict_call(same, True)]},
+        verdict_gates={policy: [judged]},
         built=True,
     )
     await p.turn(0)
     await p.turn(1)
     s = p.s
     await asyncio.wait_for(s.reasoning.sided(SCORE_TOOL, 3), HANG_GUARD_S)
-    assert "probe.label idea=advantage label=answered_right fast=False" in s.lines.lines
+    assert "probe.label idea=policy label=answered_right fast=False" in s.lines.lines
     if score_first:
         scored.set()
-        await s.lines.until("answer.held key=advantage:explain")
+        await s.lines.until("answer.held key=policy:explain")
         assert s.lines.starting("probe.scored") == []
-        assert "advantage" not in s.loop._record.ideas
+        assert "policy" not in s.loop._record.ideas
         judged.set()
     else:
         judged.set()
-        await s.lines.until("question.judged key=advantage:explain")
+        await s.lines.until("question.judged key=policy:explain")
         scored.set()
     await s.lines.until("probe.scored" if same else "answer.voided")
     await p.close()
@@ -14431,26 +14523,26 @@ async def test_a_late_verdict_voids_the_score(
     s = await late_verdict(lead, tmp_path, False, score_first)
 
     assert re.fullmatch(
-        r"question\.judged key=advantage:explain same=false example=true ms=\d+ late=true",
-        judged_line(s, "advantage:explain"),
+        r"question\.judged key=policy:explain same=false example=true ms=\d+ late=true",
+        judged_line(s, "policy:explain"),
     )
-    assert "question.drifted key=advantage:explain idea=advantage" in s.lines.lines
-    assert s.lines.starting("answer.voided") == ["answer.voided key=advantage:explain"]
+    assert "question.drifted key=policy:explain idea=policy" in s.lines.lines
+    assert s.lines.starting("answer.voided") == ["answer.voided key=policy:explain"]
     assert s.lines.starting("probe.scored") == []
-    assert "advantage" not in s.loop._record.ideas
+    assert "policy" not in s.loop._record.ideas
     assert s.loop._probe.report().results == []
 
     s = await late_verdict(lead, tmp_path / "pass", True, score_first)
 
     assert re.fullmatch(
-        r"question\.judged key=advantage:explain same=true example=true ms=\d+ late=true",
-        judged_line(s, "advantage:explain"),
+        r"question\.judged key=policy:explain same=true example=true ms=\d+ late=true",
+        judged_line(s, "policy:explain"),
     )
     assert s.lines.starting("question.drifted") == []
     assert s.lines.starting("answer.voided") == []
-    assert len(s.lines.starting("probe.scored idea=advantage")) == 1
-    assert s.loop._record.ideas["advantage"].status == "solid"
-    assert [r.idea for r in s.loop._probe.report().results] == ["advantage"]
+    assert len(s.lines.starting("probe.scored idea=policy")) == 1
+    assert s.loop._record.ideas["policy"].status == "solid"
+    assert [r.idea for r in s.loop._probe.report().results] == ["policy"]
 
 
 async def test_the_judge_runs_off_the_audio_path(lead: MakeLead, tmp_path: Path) -> None:
@@ -16086,13 +16178,13 @@ async def test_an_empty_probe_reply_is_asked_again(lead: MakeLead, tmp_path: Pat
     await p.close()
 
     s = p.s
-    assert s.speaker.utterances[2] == reply_clauses(asked_text("clip"))
+    assert s.speaker.utterances[2] == reply_clauses(asked_text("advantage"))
     lead_call, first, second = s.voice()
     assert [lead_call.system, first.system] == [INTRO_PROMPT, PROBE_PROMPT]
     assert (first.system, first.user_text) == (second.system, second.user_text)
     assert s.lines.starting("reply.retried") == ["reply.retried turn_id=turn-3 n=1 why=empty"]
-    assert "probe.label idea=advantage label=answered_right fast=False" in s.lines.lines
-    assert "probe.asked idea=clip kind=explain n=2" in s.lines.lines
+    assert "probe.label idea=policy label=answered_right fast=False" in s.lines.lines
+    assert "probe.asked idea=advantage kind=explain n=2" in s.lines.lines
     assert s.loop._phase == "probing"
 
 
@@ -16727,7 +16819,7 @@ async def test_a_pair_after_ten_minutes(lead: MakeLead, tmp_path: Path) -> None:
     assert (entry.ideas, entry.kind, entry.status) == (["clip", "trust"], "pair", "solid")
     clip, trust = (record.ideas[idea] for idea in pair.ideas)
     assert (clip.status, clip.solid_scenes, clip.last_asked) == ("solid", [2], 600.0)
-    assert (trust.status, trust.solid_scenes, trust.last_asked) == ("secure", [0, 2], 600.0)
+    assert (trust.status, trust.solid_scenes, trust.last_asked) == ("solid", [2], 600.0)
 
 
 async def test_a_confident_wrong_prediction_goes_first(lead: MakeLead, tmp_path: Path) -> None:
@@ -16926,7 +17018,7 @@ async def catching_up(
         state_dir,
         told(SECOND_ANSWER),
         *(each if isinstance(each, list) else heard(each[0]) for each in answers),
-        scores=[*probed, *[COVERED] * 3, COVERED, *scores],
+        scores=[*probed, COVERED, *scores],
         routes=[route_reply(scene=clip)] * 2,
         route_gates=[None, asyncio.Event()],
         scripts=[scene_script(clip), *map(scene_script, scripted)],
@@ -17496,7 +17588,6 @@ BUILT_ROUTE = [
         for idea in ("ppo", "ratio", "policy", "returns", "advantage")
     ),
 ]
-TRUST_PROBED = [*SCORES[:12], COVERED, MISSING, MISSING]
 CLIP_RETURN = ("it grows by one notch", "answered_right")
 BASELINE_ANSWERS = [("no idea", "not_yet"), ("it grows by one", "answered_right")]
 
@@ -17530,7 +17621,6 @@ async def test_a_built_catch_up_plays_once_its_idea_is_taught(
         tmp_path,
         *CLIP_ANSWERS,
         *TRUST_ANSWERS,
-        probed=TRUST_PROBED,
         scores=[*CHECKED, COVERED, *[MISSING] * 3],
     )
     s = p.s
@@ -17558,8 +17648,10 @@ async def test_a_built_catch_up_plays_once_its_idea_is_taught(
 
 
 async def test_a_built_catch_up_waits_for_its_own_scene(lead: MakeLead, tmp_path: Path) -> None:
-    p = await built_lesson(lead, tmp_path, *CLIP_ANSWERS, probed=TRUST_PROBED, scores=CHECKED)
+    p = await built_lesson(lead, tmp_path, *CLIP_ANSWERS, scores=CHECKED)
     s = p.s
+    # the probe stops before it reaches trust, so its catch-up is queued as a weak answer would
+    s.loop._catch_up("trust")
     await answer(p, 0)
     await s.lines.until("answer.scored idea=clip kind=check")
     await built_and_scripted(s, "trust-catch-up")
@@ -17586,7 +17678,6 @@ async def due_then_built(
         RECALLED,
         CLIP_RETURN,
         *BASELINE_ANSWERS,
-        probed=TRUST_PROBED,
         scores=[
             *CHECKED,
             COVERED,
@@ -17671,7 +17762,7 @@ async def test_an_unbuilt_catch_up_does_not_play(lead: MakeLead, tmp_path: Path)
 
 
 async def test_a_built_catch_up_for_a_solid_idea_is_dropped(lead: MakeLead, tmp_path: Path) -> None:
-    p, _, early = await due_then_built(lead, tmp_path, [COVERED] * 6, MISSING)
+    p, _, early = await due_then_built(lead, tmp_path, [MISSING] * 3 + [COVERED] * 3, MISSING)
     s = p.s
     await built_and_scripted(s, "baseline-catch-up")
     await answer(p, 9)
@@ -17700,11 +17791,12 @@ async def test_a_built_catch_up_for_a_solid_idea_is_dropped(lead: MakeLead, tmp_
 
 
 async def test_no_built_catch_up_plays_before_scene_one(lead: MakeLead, tmp_path: Path) -> None:
-    p = await catching_up(lead, tmp_path, RETURNED, probed=TRUST_PARTIAL)
+    p = await catching_up(lead, tmp_path, RETURNED)
     s = p.s
     # the probe leaves trust unsettled, so no adopted route may skip it; skipped, only the
     # scene-one rule keeps its built catch-up from playing
     s.loop._lesson.route = depth_of(s.loop._lesson.route, "trust", "skip")
+    s.loop._catch_up("trust")
     await s.lines.until("turn.spoken turn_id=turn-9")
     opening = list(s.speaker.utterances[-1])
     await built_and_scripted(s, "trust-catch-up")
@@ -18453,7 +18545,7 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
     await p.close()
 
     step = (QUESTION, "What happens next?")
-    probed = ["advantage", "clip", "ratio", "baseline", "trust"]
+    probed = ["policy", "advantage", "clip", "ratio", "baseline"]
     assert cards(s) == [
         *(
             card
@@ -18614,7 +18706,7 @@ async def test_the_opening_is_voice_written(lead: MakeLead) -> None:
         [greeted, EndOfTurn(text=GREETING_REPLY), stop],
         side={MAP_CORE_TOOL: [core_call()], BACKGROUND_TOOL: [background_call()]},
         gates={MAP_CORE_TOOL: [released], BACKGROUND_TOOL: [reading]},
-        replies=[intro_reply("advantage")],
+        replies=[intro_reply("policy")],
     )
 
     running = s.start()
@@ -18624,7 +18716,6 @@ async def test_the_opening_is_voice_written(lead: MakeLead) -> None:
     await s.lines.until("map.result")
     await pull_past(s.source, greeted)
     await asyncio.wait_for(s.reasoning.sided(BACKGROUND_TOOL, 1), HANG_GUARD_S)
-    early = s.voice()
     reading.set()
     await s.lines.until("turn.spoken turn_id=turn-2")
     await s.close(stop, running)
@@ -18637,15 +18728,14 @@ async def test_the_opening_is_voice_written(lead: MakeLead) -> None:
         greeting_text("PPO", STARTING_FROM),
     )
     assert "The running example" not in greeting.user_text
-    assert early == []
     (intro,) = s.voice()
-    question = core().idea("advantage").explain
+    question = core().idea("policy").explain
     assert intro.system == INTRO_PROMPT
     assert intro.user_text == intro_text(
         "PPO", core().example, GREETING_REPLY, question, told=Told()
     )
     assert s.speaker.utterances[1] == [INTRO_CLAUSE, *clauses(question.text)]
-    assert "question.asked turn_id=turn-2 kind=probe key=advantage:explain" in s.lines.lines
+    assert "question.asked turn_id=turn-2 kind=probe key=policy:explain" in s.lines.lines
     queued = " ".join(s.said())
     assert not [line for line in REMOVED_LINES if line in queued]
 

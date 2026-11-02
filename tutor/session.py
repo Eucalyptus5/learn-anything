@@ -826,6 +826,8 @@ class TurnLoop:
         )
         if found is not None:
             self._reading = found
+            self._probe.placed = found.reaches
+            logger.info("probe.placed idea=%s", found.reaches or "none")
 
     async def _until_valid[T](
         self, event: str, attempt: Callable[[str | None], Awaitable[T | ToolFailure]]
@@ -913,7 +915,7 @@ class TurnLoop:
         return "" if self._core is None else self._core.example
 
     def _first(self) -> Ask:
-        return self._probe.first(None if self._reading is None else self._reading.reaches)
+        return self._probe.first()
 
     def _ready(self) -> Ask | None:
         if self._pending is not None or self._stopped is not None:
@@ -972,6 +974,7 @@ class TurnLoop:
         }
 
     async def _write_route(self, start: str, report: ProbeReport) -> Commit:
+        await asyncio.wait([self._reader])
         began = self._clock()
         event = f"commit.attempt_failed start={start}"
         write = partial(
@@ -1193,8 +1196,6 @@ class TurnLoop:
         )
         self._probe.confirmed(asked.index, scored)
         self._record.apply(asked.ask.idea, scored, asked.at)
-        if self._lesson.route is not None:
-            self._probe_catch_up(asked.ask.idea)
         self._bracketing()
         self._stopping()
         self._go()
@@ -3169,8 +3170,6 @@ class TurnLoop:
             history = self._transcript.history(before=turn_id)
             reading = self._read(self._background_answer, history)
             self._reader = self._keep(reading, "lead-background")
-        # a barge-in cancels this turn, never the reading the next opening turn waits on
-        await asyncio.wait([self._reader])
         ask = self._first()
         question = self._probe.question(ask)
         text = intro_text(

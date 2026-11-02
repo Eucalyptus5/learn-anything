@@ -42,10 +42,40 @@ def run(p: ProbeState, result: Result) -> list[Ask]:
     return asks
 
 
-def test_the_climb_starts_where_the_reading_reaches() -> None:
-    assert probe().first(None) == Ask("policy", "explain")
-    assert probe().first("advantage") == Ask("advantage", "explain")
-    assert probe().first("ppo") == Ask("ppo", "explain")
+def test_the_first_question_is_the_map_start_even_with_a_reading() -> None:
+    assert probe().first() == Ask("policy", "explain")
+    p = probe()
+    p.placed = "advantage"
+    assert p.first() == Ask("policy", "explain")
+    assert p.next_ask(1.0) == Ask("policy", "explain")
+
+
+def test_the_reading_places_the_questions_after_the_first() -> None:
+    p = probe()
+    ask(p, "policy", "solid")
+    p.placed = "advantage"
+    assert run(p, "solid") == [Ask("advantage", "explain"), Ask("clip", "explain")] + [
+        Ask("ppo", "explain")
+    ]
+    p = probe()
+    p.placed = "advantage"
+    ask(p, "policy")
+    assert p.next_ask(1.0) == Ask("advantage", "explain")
+    assert p.moves(0, 1.0)["solid"] == Ask("advantage", "explain")
+    assert p.moves(0, 1.0)["wrong"] == Ask("ratio", "explain")
+    p = probe()
+    ask(p, "policy", "solid")
+    p.placed = "returns"
+    assert p.next_ask(1.0) == Ask("returns", "explain")
+    p = probe()
+    p.placed = "policy"
+    ask(p, "policy", "solid")
+    assert p.next_ask(1.0) == Ask("returns", "explain")
+    p = probe()
+    p.placed = "advantage"
+    ask(p, "policy", "solid")
+    ask(p, "advantage")
+    assert p.next_ask(1.0) == Ask("returns", "explain")
 
 
 def test_the_second_lost_answer_stops_the_probe() -> None:
@@ -267,7 +297,7 @@ def test_the_start() -> None:
     assert p.start(1.0) == "ppo"
 
 
-def test_at_the_cap_the_start_waits_for_the_chain() -> None:
+def test_the_start_and_the_held_list_wait_for_every_score_in_flight() -> None:
     p = probe()
     confirm(p, "advantage", ok, 0.0)
     clip = ask(p, "clip", "solid", t=10.0)
@@ -275,6 +305,15 @@ def test_at_the_cap_the_start_waits_for_the_chain() -> None:
     assert p.start(240.0) is None
     p.confirmed(clip, ok)
     assert p.start(240.0) == "ppo"
+    p = probe()
+    confirm(p, "advantage", ok, 0.0)
+    confirm(p, "clip", weak, 10.0)
+    ratio = ask(p, "ratio", "solid", t=20.0)
+    assert p.stopped(240.0) == "cap"
+    assert p.start(240.0) is None
+    p.confirmed(ratio, ok)
+    assert p.start(240.0) == "clip"
+    assert "ratio" not in p.report().held
 
 
 def test_a_disagreement_is_weak_and_unsettled() -> None:
@@ -373,7 +412,7 @@ def test_the_latest_answer_wins() -> None:
 
 
 def test_every_probe_ask_is_explain() -> None:
-    assert probe().first(None).kind == "explain"
+    assert probe().first().kind == "explain"
     p = probe()
     ask(p, "advantage", "solid")
     assert p.next_ask(1.0).kind == "explain"

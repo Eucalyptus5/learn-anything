@@ -258,9 +258,10 @@ def _climb(events: list[Event]) -> list[str]:
     if chained is None:
         return ["the probe logged no chain"] if _find(events, "probe.asked") is not None else []
     chain = events[chained].fields["ideas"].split(",")
-    built = events[chained].fields["built"] == "true"
     asks: list[dict[str, str]] = []
     started = False
+    # the reading can land before the introduction logs the chain
+    placed = next((e.fields["idea"] for e in events if e.name == "probe.placed"), None)
     faults = []
     for event in events[chained:]:
         idea = event.fields.get("idea")
@@ -284,15 +285,14 @@ def _climb(events: list[Event]) -> list[str]:
         at = chain.index(idea)
         if not started:
             started = True
-            first = chain[(len(chain) - 1) // 2 if built else 0]
-            if idea != first:
-                faults.append(f"the probe started at {idea}, not {first}")
+            if idea != chain[0]:
+                faults.append(f"the probe started at {idea}, not {chain[0]}")
             continue
         solid = max((i for i, each in enumerate(chain) if results.get(each) == "solid"), default=-1)
         weak = [i for i in range(solid + 1, at) if results.get(chain[i]) in WEAK]
         if weak:
             faults.append(f"the probe climbed above {chain[weak[0]]} after a weak answer")
-        elif solid >= 0 and at > solid + 1:
+        elif solid >= 0 and at > solid + 1 and idea != placed:
             steps = at - solid
             count = COUNTS[steps] if steps < len(COUNTS) else str(steps)
             faults.append(f"the probe climbed from {chain[solid]} to {idea}, {count} ideas")

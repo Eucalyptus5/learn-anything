@@ -539,10 +539,14 @@ def test_the_climb_check() -> None:
     right_a = [_ask("a", 1), _label("a", "answered_right")]
     assert check(_climb([*right_a, _ask("b", 2)])) == []
     assert check(_climb([_ask("c", 1)])) == ["the probe started at c, not a"]
-    assert check(_climb([_ask("c", 1)], built="true")) == []
-    assert check(_climb([_ask("a", 1)], built="true")) == ["the probe started at a, not c"]
+    assert check(_climb([_ask("c", 1)], built="true")) == ["the probe started at c, not a"]
+    assert check(_climb([_ask("a", 1)], built="true")) == []
     two = "the probe climbed from a to c, two ideas"
     assert check(_climb([*right_a, _ask("c", 2)])) == [two]
+    assert check(_climb([*right_a, "probe.placed idea=c", _ask("c", 2)])) == []
+    assert check(_climb([*right_a, "probe.placed idea=d", _ask("c", 2)])) == [two]
+    early = ["probe.placed idea=c", "probe.chain ideas=a,b,c,d,e built=true", *right_a]
+    assert check(_climb([*early, _ask("c", 2)], chain=False)) == []
     weak = "the probe climbed above b after a weak answer"
     for label in ("answered_wrong", "answered_partly", "not_yet", "tell_me"):
         rows = [*right_a, _ask("b", 2), _label("b", label), _ask("c", 3)]
