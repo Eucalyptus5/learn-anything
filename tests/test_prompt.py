@@ -612,5 +612,14 @@ def test_a_cut_line_says_what_was_cut_and_why() -> None:
         "question",
         "no_answer",
         "retold",
+        "screen",
     }
     assert "already told" in cut_line(["retold"])
+
+
+def test_a_screen_cut_says_the_line_talked_about_the_screen() -> None:
+    line = cut_line(["screen"])
+
+    assert CUT_REASONS["screen"] in line
+    assert "talked about the screen" in line
+    assert "teach the lesson instead" in line

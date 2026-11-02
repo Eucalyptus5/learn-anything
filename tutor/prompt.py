@@ -49,6 +49,7 @@ CUT_REASONS = {
     "question": "it asked the learner something, and this line must ask nothing",
     "no_answer": "it never stated the answer plainly, which this reply must do before any question",
     "retold": "it attached again a detail of the running example that was already told",
+    "screen": "it talked about the screen, and this line must teach the lesson instead",
 }
 
 DONE_HEADING = "Questions already done with, never to be put again:"

@@ -89,6 +89,7 @@ from tutor.opening import (
     LEAD_PROMPT,
     LOST_ENDS_LINE,
     PROBE_PROMPT,
+    QUIET_INTRO_LINE,
     WAIT_PROMPT,
     greeting_text,
     intro_text,
@@ -13777,6 +13778,31 @@ async def test_a_go_on_wait_line_is_screen_checked(lead: MakeLead, tmp_path: Pat
     assert not [text for text in s.said() if "looking" in text]
 
 
+async def test_a_line_refused_for_the_screen_is_asked_again_with_the_screen_cut(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    screen = spoken_chunks(["Stay with me, the picture ", "is coming into view now."])
+    p, _ = await waiting(lead, tmp_path, voiced={WAIT_PROMPT: [screen, spoken_chunks([WAITED])]})
+    await p.close()
+
+    s = p.s
+    first, second = [prompt for prompt in s.reasoning.voiced if prompt.system == WAIT_PROMPT]
+    assert second.user_text == f"{first.user_text}\n\n{cut_line(['screen'])}"
+    assert s.speaker.utterances[7] == [*PREDICTION_CLAUSES, WAITED]
+
+    looking = ["other\n", "You are looking at two piles ", "side by side. "]
+    p, _ = await waiting(
+        lead, tmp_path / "reply", told(LATER_WORDS), replies=[looking, LEAD_DELTAS]
+    )
+    s = p.s
+    await p.turn(8)
+    await p.close()
+
+    first, second = [prompt for prompt in s.voice() if prompt.system == LEAD_PROMPT][-2:]
+    assert second.user_text == f"{first.user_text}\n\n{cut_line(['screen'])}"
+    assert s.speaker.utterances[9] == LEAD_CLAUSES
+
+
 async def test_reply_cut_counts_chars_after_tags_are_stripped(
     lead: MakeLead, tmp_path: Path
 ) -> None:
@@ -16803,6 +16829,66 @@ async def test_a_silence_after_the_spent_background_hint_starts_the_introduction
     assert "probe.asked idea=policy kind=explain n=1" in s.lines.lines
     assert phase == "probing"
     assert len(asked_kind(s, "background_again")) == 1
+
+
+async def test_a_silence_in_the_opening_is_no_background_answer(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path,
+        side={BACKGROUND_TOOL: [background_call()]},
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    s = p.s
+    await fire_pump(s.loop, timeline, "turn-2")
+    await fire_quiet(s.loop, timeline, "turn-3")
+    await asyncio.wait_for(s.reasoning.sided(BACKGROUND_TOOL, 1), HANG_GUARD_S)
+    answer = s.loop._background_answer
+    await release(p)
+
+    assert answer == ""
+    (read,) = s.reasoning.side_prompts[BACKGROUND_TOOL]
+    assert "Answer: " in read.user_text.splitlines()
+    assert QUIET_TEXT not in read.user_text
+    (intro,) = [prompt for prompt in s.voice() if prompt.system == INTRO_PROMPT]
+    assert QUIET_INTRO_LINE in intro.user_text.splitlines()
+
+
+async def test_a_silence_then_an_answer_before_the_map_hold_once(lead: MakeLead) -> None:
+    timeline = Timeline()
+    released = asyncio.Event()
+    greeted = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [greeted, EndOfTurn(text=GREETING_REPLY), stop],
+        side={MAP_CORE_TOOL: [core_call()]},
+        gates={MAP_CORE_TOOL: [released]},
+        replies=[intro_reply("policy")],
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await fire_pump(s.loop, timeline, "turn-2")
+    await asyncio.wait_for(timeline.changed.wait(), HANG_GUARD_S)
+    (due,) = timeline.due()
+    timeline.advance(due)
+    await s.lines.until("lead.map_wait turn_id=turn-3")
+    await pull_past(s.source, greeted)
+    await s.lines.until("lead.map_wait turn_id=turn-4")
+    released.set()
+    await s.lines.until("turn.spoken turn_id=turn-4")
+    await s.close(stop, running)
+
+    assert len(s.lines.starting("lead.hold")) == 1
+    assert s.loop._background_answer == GREETING_REPLY
+    (intro,) = [prompt for prompt in s.voice() if prompt.system == INTRO_PROMPT]
+    assert f"the learner said: {GREETING_REPLY}" in intro.user_text
+    assert QUIET_INTRO_LINE not in intro.user_text
 
 
 async def test_an_aside_hint_spends_its_ladder(lead: MakeLead, tmp_path: Path) -> None:

@@ -561,6 +561,7 @@ class TurnLoop:
         self._probe: ProbeState | None = None
         self._record = LearnerRecord()
         self._background_answer = ""
+        self._hold_said = False
         self._pending: Pending | None = None
         self._unclear: str | None = None
         self._last_answer = ""
@@ -3493,10 +3494,11 @@ class TurnLoop:
     async def _introduce(
         self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
     ) -> None:
-        first = not self._background_answer
-        self._background_answer = user_text if first else f"{self._background_answer} {user_text}"
+        if user_text != QUIET_TEXT:
+            self._background_answer = f"{self._background_answer} {user_text}".lstrip()
         if self._core is None:
-            if first:
+            if not self._hold_said:
+                self._hold_said = True
                 logger.info("lead.hold")
                 prompt = TurnPrompt(system=HOLD_PROMPT, user_text=hold_text(self._cfg.subject))
                 await self._voice(turn_id, prompt, queue)
@@ -3511,7 +3513,7 @@ class TurnLoop:
         text = intro_text(
             self._cfg.subject,
             self._core.example,
-            self._background_answer,
+            self._background_answer or QUIET_TEXT,
             question,
             told=self._told,
         )
@@ -3874,6 +3876,7 @@ class TurnLoop:
                 raise
             if refused:
                 logger.info("said.screen turn_id=%s", turn_id)
+                cut.append("screen")
             if "".join(said).strip():
                 # the chunker keeps a line's last clause until an item follows, and a wait may
                 # come next
@@ -3881,7 +3884,7 @@ class TurnLoop:
                 return "".join(said)
             if cut:
                 call = _recut(prompt, cut)
-            elif not refused:
+            else:
                 empties += 1
                 self._empty(turn_id, empties)
 
@@ -4118,15 +4121,16 @@ class TurnLoop:
                 raise
             if refused:
                 logger.info("said.screen turn_id=%s", turn_id)
+                cut.append("screen")
             if mislabelled:
                 logger.info("reply.refused turn_id=%s label=%s", turn_id, label)
             # a spent question's reply is the turn's one teaching line, so an empty one is asked again
             taught = spent and label == "tell_me"
-            if "".join(said).strip() or not (cut or taught or refused or mislabelled):
+            if "".join(said).strip() or not (cut or taught or mislabelled):
                 return label or "other", "".join(said)
             if cut:
                 call = _recut(prompt, cut)
-            elif not refused and not mislabelled:
+            elif not mislabelled:
                 empties += 1
                 self._empty(turn_id, empties)
             # a refused label is read afresh, where any other retry keeps the first call's label

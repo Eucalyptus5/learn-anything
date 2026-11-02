@@ -173,7 +173,8 @@ const bars = {
       height: height.value,
     }));
     const [low, high] = scale(pairs.map(({ height }) => height), object.settings.range);
-    const texts = [...pairs.map(({ bar }) => bar), written(low), written(high)].map((text) =>
+    const words = pairs.map(({ bar }) => bar.replaceAll("_", " "));
+    const texts = [...words, written(low), written(high)].map((text) =>
       ctx.glyphs.get({ label: text }),
     );
     if (texts.some((result) => Object.hasOwn(result, "error"))) return failed(object);

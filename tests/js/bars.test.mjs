@@ -164,3 +164,33 @@ test("each bar name and scale end reaches the labels as text, around its own ink
   assert.equal(read.stray, 0);
   for (const off of read.off) assert.ok(off <= 1e-6, `${off}`);
 });
+
+test("a bar named with underscores is labelled in words, its part keeping the name", () => {
+  const data = structuredClone(BARS.scene);
+  const scores = data.objects.find((object) => object.name === "scores");
+  scores.settings.items.items[0].items[0].name = "four_dollars";
+  const asked = [];
+  const typeset = fixedTypeset();
+  const runtime = createRuntime({
+    surface: recordingSurface(),
+    clock: manualClock(FRAME),
+    typeset: (input) => {
+      if (Object.hasOwn(input, "label")) asked.push(input.label);
+      return typeset(input);
+    },
+    theme: THEME,
+    labels: createLabelSolver({ theme: THEME }),
+    libs: { dagre: DAGRE, d3: D3 },
+    blocks: BLOCKS,
+  });
+  fired(runtime.load({ scene_id: "bars", version: 1, data }));
+  const report = fired(runtime.show(1)).report;
+  assert.ok(asked.includes("four dollars"), JSON.stringify(asked));
+  assert.ok(asked.includes("box"), JSON.stringify(asked));
+  assert.ok(!asked.some((label) => label.includes("_")), JSON.stringify(asked));
+  const bars = report.objects.filter((object) => object.kind === "bar");
+  assert.deepEqual(
+    bars.map((bar) => bar.name),
+    ["scores.four_dollars", "scores.box"],
+  );
+});
