@@ -17814,9 +17814,12 @@ async def test_a_built_catch_up_plays_its_picture(lead: MakeLead, tmp_path: Path
     s = p.s
     await answer(p, 0)
     await s.lines.until("scene.built scene_id=clip-catch-up")
+    start, waited = len(s.log), len(s.lines.starting("lead.wait"))
     await answer(p, 1)
     await p.close()
 
+    assert [state for state in sent(s.log[start:], "lesson.state") if state["wait"]] == []
+    assert len(s.lines.starting("lead.wait")) == waited
     tags = [cue["tag"] for cue in sent(s.log, "lesson.cue")]
     assert s.speaker.utterances[-1] == [*NUDGE, teach_text("clip", 5), *caught_up("clip")]
     assert "clip-catch-up" in pushed(s.log)
@@ -18173,10 +18176,17 @@ async def test_an_unscripted_catch_up_waits_a_boundary(lead: MakeLead, tmp_path:
     assert played.endswith(" scripted=True why=prerequisite")
 
 
-async def unscripted_catch_up(
-    lead: MakeLead, tmp_path: Path
-) -> tuple[Probing, list[str], list[str]]:
-    gate = asyncio.Event()
+class HeldCatchUp(typing.NamedTuple):
+    p: Probing
+    caught: list[str]
+    played: list[str]
+    start: int
+    held: list[tuple[str, object]]
+    taught: list[TurnPrompt]
+
+
+async def unscripted_catch_up(lead: MakeLead, tmp_path: Path) -> HeldCatchUp:
+    gate, build = asyncio.Event(), asyncio.Event()
     p, _ = await retrieving(
         lead,
         tmp_path,
@@ -18192,7 +18202,7 @@ async def unscripted_catch_up(
         ],
         spent=(),
         catch_up_gates={"trust-catch-up": gate},
-        build_holds={"trust-catch-up": asyncio.Event()},
+        build_holds={"trust-catch-up": build},
     )
     s = p.s
     await answer(p, 0)
@@ -18200,18 +18210,55 @@ async def unscripted_catch_up(
     for k in range(1, 4):
         await answer(p, k)
     await s.lines.until("answer.scored idea=trust kind=check")
-    await answer(p, 4)
+    start, waited = len(s.log), len(s.lines.starting("lead.wait_line kind=build"))
+    await pull_past(s.source, p.gates[12])
+    turn = turn_task("turn-15")
+    await s.lines.until("lead.wait_line kind=build", waited + 1)
+    held = list(s.log)
+    taught = [prompt for prompt in s.reasoning.voiced if prompt.system == CATCH_UP_PROMPT]
+    build.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
     caught = list(s.speaker.utterances[-1])
     played = s.lines.starting("catch_up.played")
     gate.set()
     await answer(p, 5)
     await p.close()
-    return p, caught, played
+    return HeldCatchUp(p, caught, played, start, held, taught)
+
+
+async def test_an_unbuilt_catch_up_holds_its_cue_and_its_teaching_for_the_build(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    held = await unscripted_catch_up(lead, tmp_path)
+    s = held.p.s
+
+    first = clauses(CAUGHT_UP)[0]
+    assert [cue for cue in scene_cues(held.held) if cue_scene(cue) == "trust-catch-up"] == []
+    assert held.taught == []
+    assert ("speak", first) not in held.held
+    (cue,) = [cue for cue in scene_cues(s.log) if cue_scene(cue) == "trust-catch-up"]
+    (scene,) = [
+        each for each in sent(s.log, "lesson.scene") if each["scene_id"] == "trust-catch-up"
+    ]
+    (opened,) = [chunk for chunk in s.speaker.chunks if chunk.text == first]
+    cued = s.log.index(("send_json", cue))
+    assert len(held.held) < s.log.index(("send_json", scene)) < cued
+    assert (cue["chunk_id"], cue["audio_ms"]) == (opened.id, 0)
+    waits = [state["wait"] for state in sent(s.log[held.start : cued], "lesson.state")]
+    assert "picture" in waits
+    assert held.caught[2:4] == [teach_text("trust", 3), WAITED]
+    (line,) = [line for line in s.lines.starting("speech.held") if "trust-catch-up" in line]
+    assert line.endswith(" outcome=built")
+    titles = {idea.id: idea.title for idea in VIEW.ideas}
+    wait = [prompt for prompt in s.reasoning.voiced if prompt.system == WAIT_PROMPT][-1]
+    lines = wait.user_text.splitlines()
+    assert f"The idea the lesson comes to next: {titles['trust']}" in lines
+    assert f"- {titles['trust']}" not in lines
 
 
 async def test_an_unscripted_catch_up_is_taught_by_a_call(lead: MakeLead, tmp_path: Path) -> None:
-    p, caught, _ = await unscripted_catch_up(lead, tmp_path)
-    s = p.s
+    held = await unscripted_catch_up(lead, tmp_path)
+    s, caught = held.p.s, held.caught
 
     teach = [step.teach for step in catch_up_scene(VIEW, "trust").steps]
     (call,) = [prompt for prompt in s.reasoning.voiced if prompt.system == CATCH_UP_PROMPT]
@@ -18229,7 +18276,7 @@ async def test_an_unscripted_catch_up_is_taught_by_a_call(lead: MakeLead, tmp_pa
     assert listed == heard[max(at - SCRIPT_ANSWERS, 0) : at] and len(listed) == SCRIPT_ANSWERS
     said = [text for utterance in s.speaker.utterances for text in utterance]
     assert not [text for text in said if any(text in clauses(step) for step in teach)]
-    assert caught[3 : 3 + len(clauses(CAUGHT_UP))] == clauses(CAUGHT_UP)
+    assert caught[4 : 4 + len(clauses(CAUGHT_UP))] == clauses(CAUGHT_UP)
     question = f"Pending question: {return_aside(VIEW, 'trust').question.text}"
     assert [p for p in asked_kind(s, "aside") if question in p.user_text.splitlines()] != []
 
@@ -18237,11 +18284,12 @@ async def test_an_unscripted_catch_up_is_taught_by_a_call(lead: MakeLead, tmp_pa
 async def test_an_unscripted_hold_true_catch_up_plays_from_its_steps(
     lead: MakeLead, tmp_path: Path
 ) -> None:
-    p, caught, played = await unscripted_catch_up(lead, tmp_path)
-    s = p.s
+    held = await unscripted_catch_up(lead, tmp_path)
+    s = held.p.s
 
-    assert caught == [*NUDGE, teach_text("trust", 3), *caught_up("trust", steps=True)]
-    assert played == ["catch_up.played idea=trust built=False scripted=False why=hold_back"]
+    caught = [*NUDGE, teach_text("trust", 3), WAITED, *caught_up("trust", steps=True)]
+    assert held.caught == caught
+    assert held.played == ["catch_up.played idea=trust built=False scripted=False why=hold_back"]
     assert scene_cue(3, "trust-catch-up") in [cue["tag"] for cue in sent(s.log, "lesson.cue")]
     assert s.speaker.utterances[-1] == [*NUDGE, ask_text("ppo", 1)]
 

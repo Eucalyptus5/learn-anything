@@ -2729,10 +2729,8 @@ class TurnLoop:
                     if piece.cue is not None:
                         if piece.cue.kind == "scene":
                             scene_id = plan.scenes[piece.cue.n - 1].id
-                            # a catch-up never holds: unbuilt, the page shows the sketchbook
-                            held = self._routed(scene_id) and await self._hold(
-                                turn_id, scene_id, piece.cue.n, queue
-                            )
+                            # a cue for an unbuilt scene, catch-up or not, clears the page's canvas
+                            held = await self._hold(turn_id, scene_id, piece.cue.n, queue)
                             if held or await self._left_behind(turn_id, piece.cue.n):
                                 stopped = piece.cue.n
                                 break
