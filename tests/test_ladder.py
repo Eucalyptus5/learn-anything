@@ -152,3 +152,49 @@ def test_the_answer_text():
     assert ask.answer_text() == "a"
     ask.attempts = ["a", "b"]
     assert ask.answer_text() == "Attempt 1: a\nAttempt 2: b"
+
+
+def test_a_lost_ladder_goes_straight_to_the_reveal():
+    for label in ("not_yet", "tell_me", "answered_wrong"):
+        L = Ladder()
+        assert L.next(label, lost=True) == "reveal"
+        assert L.take(label, lost=True) == "reveal"
+        assert turn_policy("check", label, Ladder(), lost=True) == Turn(
+            "resolve", "reveal", None, True
+        )
+    hinted = Ladder()
+    hinted.hint_given()
+    assert hinted.take("not_yet", lost=True) == "reveal"
+    climbed = Ladder()
+    assert climbed.take("not_yet") == "hint"
+    assert turn_policy("recall", "answered_wrong", climbed, lost=True) == Turn(
+        "resolve", "reveal", None, True
+    )
+
+
+def test_a_partly_right_answer_climbs_a_lost_ladder_as_usual():
+    L = Ladder()
+    assert turn_policy("check", "answered_partly", L, lost=True) == Turn(
+        "hold", "pump", "check", True
+    )
+    assert turn_policy("check", "answered_right", Ladder(), lost=True) == Turn(
+        "resolve", None, None, True
+    )
+    assert turn_policy("after_reveal", "not_yet", Ladder(), lost=True) == Turn(
+        "resolve", None, None, True
+    )
+
+
+def test_a_ladder_that_is_not_lost_is_unchanged():
+    assert climb(Ladder(), "answered_wrong", "answered_wrong", "answered_wrong") == [
+        "hint",
+        "prompt",
+        "reveal",
+    ]
+    L = Ladder()
+    L.hint_given()
+    assert [turn_policy("check", "not_yet", L, lost=False) for _ in range(2)] == [
+        Turn("hold", "prompt", "check", True),
+        Turn("hold", "reveal", "after_reveal", True),
+    ]
+    assert turn_policy("after_reveal", "not_yet", L) == Turn("resolve", None, None, True)

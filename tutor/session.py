@@ -228,6 +228,7 @@ class Waiting(NamedTuple):
     question: MapQuestion | None = None
     ladder: Ladder | None = None
     idea: str | None = None
+    kind: PendingKind | None = None
 
 
 class Card(NamedTuple):
@@ -571,6 +572,7 @@ class TurnLoop:
             tuple[str, asyncio.Queue[Item | None], asyncio.Task[str], asyncio.Future[str]] | None
         ) = None
         self._hinted: set[str] = set()
+        self._lost = False
         self._done_questions: list[str] = []
         self._clues: dict[str, list[str]] = {}
         # every spoken text that put a question on a key, which no rung may put again
@@ -991,6 +993,8 @@ class TurnLoop:
                 now - self._first_asked,
                 " why=not_sure" if stopped == "lost" and self._probe.not_sure else "",
             )
+            if stopped == "lost":
+                self._set_lost(True, "not_sure" if self._probe.not_sure else "probe")
         if self._stopped is not None and self._start is None:
             self._start = self._probe.start(now)
             if self._start is not None:
@@ -1753,8 +1757,10 @@ class TurnLoop:
                 logger.info("reply.reveal_after_reasks turn_id=%s key=%s", turn_id, key)
                 state.ladder.reveal_next()
                 label = "tell_me"
+        if label in ("answered_right", "answered_partly"):
+            self._set_lost(False, label)
         kind = state.kind
-        turn = turn_policy(kind, label, state.ladder, said_back=state.said_back)
+        turn = turn_policy(kind, label, state.ladder, said_back=state.said_back, lost=self._lost)
         if turn.rung == "hint":
             self._hinted.add(key)
         if turn.outcome == "resolve":
@@ -1781,6 +1787,7 @@ class TurnLoop:
                 self._record.answers.append(entry)
                 self._set_mode(table_mode(self._record.answers, self._lesson.mode))
                 if self._lesson.route is not None and not_yet_streak(self._record.answers):
+                    self._set_lost(True, "not_yet_streak")
                     self._drop(entry.ideas[0])
         if turn.rung is not None:
             logger.info(
@@ -1822,6 +1829,12 @@ class TurnLoop:
 
     def _blank(self, state: AskState, turn: Turn, said: str) -> None:
         state.blank = _last_sentence(said) if turn.rung == "prompt" and asks(said) else None
+
+    def _set_lost(self, lost: bool, why: str) -> None:
+        if lost == self._lost:
+            return
+        self._lost = lost
+        logger.info("lesson.lost on=%s why=%s", lost, why)
 
     def _set_mode(self, mode: Mode | None) -> None:
         if mode == self._lesson.mode:
@@ -2129,7 +2142,7 @@ class TurnLoop:
             and self._leads
             and self._phase in ("teaching", "probing", "opening")
             and waiting is not None
-            and waiting.key in self._hinted
+            and (waiting.key in self._hinted or (self._lost and waiting.kind in LADDERED))
         ):
             end = last.at + (last.lead_ms + last.audio_ms) / 1000
             self._pump_timer = asyncio.create_task(self._quiet_pump(end), name="quiet-pump")
@@ -2161,7 +2174,7 @@ class TurnLoop:
                 return None
             long = state.kind in OPEN_KINDS
             key = f"{aside.idea}:{aside.kind}"
-            return Waiting(key, long, state.question, state.ladder, aside.idea)
+            return Waiting(key, long, state.question, state.ladder, aside.idea, state.kind)
         predicting = self._phase == "predicting"
         if not predicting and self._leads and self._phase != "teaching":
             return None
@@ -2171,7 +2184,9 @@ class TurnLoop:
         state = self._asks[key]
         worked = not predicting and self._lesson.mode == "worked"
         long = state.kind in OPEN_KINDS or (state.kind == "predict" and not worked)
-        return Waiting(f"{key[0]}:{key[1]}", long, state.question, state.ladder, state.ideas[0])
+        return Waiting(
+            f"{key[0]}:{key[1]}", long, state.question, state.ladder, state.ideas[0], state.kind
+        )
 
     def _set_window(self, waiting: Waiting | None) -> None:
         ms = LONG_WINDOW_MS if waiting is not None and waiting.long else SILENCE_WINDOW_MS
@@ -3173,7 +3188,7 @@ class TurnLoop:
             )
             # a silence is taken as not yet, so its reaction follows that direction alone
             labels = ("not_yet",) if quiet else WEAK
-            rungs = {label: state.ladder.next(label) for label in labels}
+            rungs = {label: state.ladder.next(label, lost=self._lost) for label in labels}
             if state.reasks >= REASKS and not quiet:
                 rungs["go_on"] = "reveal"
             pending = VoicePending(
@@ -3185,6 +3200,7 @@ class TurnLoop:
                 rungs if state.kind in LADDERED else {},
                 state.kind == "after_reveal" and not state.said_back,
                 state.blank,
+                self._lost,
             )
         history = self._transcript.history(before=turn_id)
         example = None if self._core is None else self._core.example

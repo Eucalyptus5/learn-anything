@@ -103,6 +103,7 @@ from tutor.reply import (
     FILL_IN_LINE,
     LIVE_PROMPT,
     PREDICT_LINE,
+    REVEAL_LOST,
     REVEAL_WORKED,
     RUNG_TEXT,
     SAY_BACK_LINE,
@@ -16221,7 +16222,8 @@ async def test_a_silence_never_repeats_the_spent_hint(lead: MakeLead, tmp_path: 
     assert ask_kinds_after(s, mark) == []
     assert [RUNG_TEXT["hint"] in prompt.user_text for prompt in quiet_prompts(s)] == [False] * 3
     assert asking == ("clip", 5)
-    assert armed is not None and armed.get_name() == "silence-pump"
+    assert s.lines.starting("lesson.lost") == ["lesson.lost on=True why=not_yet_streak"]
+    assert armed is not None and armed.get_name() == "quiet-pump"
 
 
 async def test_a_quiet_rung_that_puts_the_question_again_is_cut(
@@ -16333,6 +16335,120 @@ async def test_a_reveal_that_only_asks_is_asked_again_until_it_answers(
         "Why does it grow, in your words?",
     ]
     assert (state.kind, state.ladder.rung) == ("after_reveal", "reveal")
+
+
+LOST_REVEAL = ["not_yet\n", "It grows by one more notch, since each step adds one."]
+LOST_SCENE = lead_scene("policy", {1: "check", 2: "predict", 3: "explain_back"}, 3)
+
+
+async def lost_at_check(
+    lead: MakeLead, state_dir: Path, *later: list[InputEvent], replies: Sequence[list[str]] = ()
+) -> tuple[Probing, Timeline]:
+    order = ["policy", "returns", "advantage", "ratio", "baseline", "trust", "clip", "ppo"]
+    route = [RouteEntry(idea=idea, depth="brief") for idea in order]
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        state_dir,
+        told("I don't follow"),
+        told("still lost, sorry"),
+        *later,
+        replies=[LEAD_DELTAS, probe_reply("lost", PLAINER), probe_reply("lost"), *replies],
+        side={ROUTE_TOOL: [route_reply(route, LOST_SCENE)]},
+        scripts=[scene_script(LOST_SCENE)],
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    for n in range(3):
+        await p.turn(n)
+    await p.s.lines.until("turn.spoken turn_id=turn-5")
+    return p, timeline
+
+
+async def test_after_a_lost_stop_a_quiet_check_is_answered_and_the_lesson_goes_on(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p, timeline = await lost_at_check(lead, tmp_path, replies=[LOST_REVEAL])
+    s = p.s
+    armed = s.loop._pump_timer
+    await fire_quiet(s.loop, timeline, "turn-6")
+    asking = s.loop._lesson.asking()
+    await p.close()
+
+    state = s.loop._asks[("policy", 1)]
+    assert armed is not None and armed.get_name() == "quiet-pump"
+    assert asked_kind(s, "hint") == []
+    assert s.lines.starting("lesson.lost") == ["lesson.lost on=True why=probe"]
+    (live,) = quiet_prompts(s)
+    assert [line for line in live.user_text.splitlines() if line.startswith("If the")] == [
+        f"If the learner says not yet: {REVEAL_LOST}"
+    ]
+    assert s.lines.starting("ladder.rung key=policy:1") == [
+        "ladder.rung key=policy:1 rung=reveal attempts=1"
+    ]
+    assert (state.kind, state.resolved) == ("check", True)
+    assert asking == ("policy", 2)
+    assert s.lines.starting("question.asked turn_id=turn-6") == [
+        "question.asked turn_id=turn-6 kind=predict key=policy:2"
+    ]
+    assert s.speaker.utterances[-1][0] == LOST_REVEAL[1]
+    assert s.speaker.utterances[-1][-1] == ask_text("policy", 2)
+
+
+async def test_a_right_answer_ends_the_lost_stretch(lead: MakeLead, tmp_path: Path) -> None:
+    p, timeline = await lost_at_check(
+        lead,
+        tmp_path,
+        told("fewer would want it"),
+        told(SURE_WORDS),
+        told("it shrinks"),
+        replies=[
+            LOST_REVEAL,
+            ["answered_right\n", "Interesting. ", "Sure, or a guess?"],
+            SURE_DELTAS,
+            voiced("answered_wrong"),
+        ],
+    )
+    s = p.s
+    await fire_quiet(s.loop, timeline, "turn-6")
+    for n in (3, 4, 5):
+        await turn_after(s.source, p.gates[n], f"turn-{n + 4}")
+    await p.close()
+
+    state = s.loop._asks[("policy", 3)]
+    assert s.lines.starting("lesson.lost") == [
+        "lesson.lost on=True why=probe",
+        "lesson.lost on=False why=answered_right",
+    ]
+    assert (state.kind, state.ladder.rung, state.resolved) == ("explain_back", "hint", False)
+    lines = s.voice()[-1].user_text.splitlines()
+    assert f"If the answer is wrong: {RUNG_TEXT['hint']}" in lines
+    assert not [line for line in lines if REVEAL_LOST in line]
+
+
+async def test_three_not_yet_in_teaching_send_the_next_weak_answer_to_the_answer(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p = await checking(lead, tmp_path, NOT_YET, NOT_YET, NOT_YET, ("no idea", LOST_REVEAL))
+    s = p.s
+    for k in range(3):
+        await answer(p, k)
+    lost = s.lines.starting("lesson.lost")
+    asking = s.loop._lesson.asking()
+    await answer(p, 3)
+    await p.close()
+
+    explain = s.loop._asks[("clip", 5)]
+    assert lost == ["lesson.lost on=True why=not_yet_streak"]
+    assert asking == ("clip", 5)
+    assert (explain.kind, explain.ladder.rung, explain.resolved) == ("explain_back", "reveal", True)
+    *_, last = [
+        prompt
+        for prompt in s.voice()
+        if prompt.system == LIVE_PROMPT and prompt.user_text.endswith("says: no idea")
+    ]
+    assert f"If the learner says not yet: {REVEAL_LOST}" in last.user_text.splitlines()
+    assert s.lines.starting("lesson.lost") == lost
 
 
 async def test_a_side_question_puts_the_pending_question_again_uncut(
@@ -18953,7 +19069,9 @@ async def test_a_drop_back_whose_writer_dies_opens_the_next_scene(
     assert s.speaker.utterances[-1][-2:] == [teach_text("clip", 5), ask_text("trust", 1)]
 
 
-async def test_six_not_yet_in_one_scene_place_one_drop_back(lead: MakeLead, tmp_path: Path) -> None:
+async def test_six_not_yet_place_one_drop_back_and_go_on_into_it(
+    lead: MakeLead, tmp_path: Path
+) -> None:
     p, _ = await dropping(lead, tmp_path, *[NOT_YET] * 6, scores=[MISSING] * 14)
     s = p.s
     await not_yet_thrice(p)
@@ -18961,13 +19079,16 @@ async def test_six_not_yet_in_one_scene_place_one_drop_back(lead: MakeLead, tmp_
     await not_yet_thrice(p, 3)
     await p.close()
 
-    assert s.lines.starting("table.drop_back") == [
-        DROPPED,
-        "table.drop_back idea=clip need=ratio action=none",
-    ]
+    assert s.lines.starting("table.drop_back") == [DROPPED]
     assert s.lines.starting("later.started idea=ratio") == ["later.started idea=ratio"]
-    assert s.speaker.utterances[-1][-1] == ask_text("ratio", 1)
-    assert plan_ids(s) == ["clip", "ratio", "trust", "ppo"]
+    assert s.lines.starting("scene.ended") == [
+        "scene.ended n=1 idea=clip",
+        "scene.ended n=2 idea=ratio",
+    ]
+    assert "question.asked turn_id=turn-14 kind=predict key=ratio:1" in s.lines.lines
+    assert s.loop._asks[("clip", 5)].ladder.rung == "reveal"
+    assert s.loop._asks[("ratio", 4)].resolved
+    assert plan_ids(s) == ["clip", "ratio", f"ratio{CATCH_UP_SUFFIX}", "trust", "ppo"]
 
 
 async def test_a_caught_up_need_drops_back_to_nothing(lead: MakeLead, tmp_path: Path) -> None:

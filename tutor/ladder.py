@@ -13,6 +13,7 @@ Outcome = Literal["resolve", "hold", "ask_sure", "reask", "say_back"]
 RUNGS: tuple[Rung, ...] = ("pump", "hint", "prompt", "reveal")
 LADDERED: tuple[PendingKind, ...] = ("check", "explain_back", "recall", "pair", "return")
 WEAK = ("answered_partly", "answered_wrong", "not_yet", "tell_me")
+LOST_LABELS = ("answered_wrong", "not_yet", "tell_me")
 ANSWER_LABELS = ("answered_right", *WEAK)
 
 
@@ -32,7 +33,9 @@ class Ladder:
     def hint_given(self) -> None:
         self._hinted = True
 
-    def next(self, label: str) -> Rung:
+    def next(self, label: str, *, lost: bool = False) -> Rung:
+        if lost and label in LOST_LABELS:
+            return "reveal"
         rung = self._climb(label)
         return "prompt" if rung == "hint" and self._hinted else rung
 
@@ -47,8 +50,8 @@ class Ladder:
             return "hint" if self.rung == "pump" else "reveal"
         return RUNGS[RUNGS.index(self.rung) + 1]
 
-    def take(self, label: str) -> Rung:
-        rung = self.next(label)
+    def take(self, label: str, *, lost: bool = False) -> Rung:
+        rung = self.next(label, lost=lost)
         if self.rung is None:
             if label in ("not_yet", "tell_me"):
                 self._cap = 1
@@ -70,7 +73,9 @@ class Turn(NamedTuple):
     scored: bool
 
 
-def turn_policy(kind: PendingKind, label: str, ladder: Ladder, *, said_back: bool = False) -> Turn:
+def turn_policy(
+    kind: PendingKind, label: str, ladder: Ladder, *, said_back: bool = False, lost: bool = False
+) -> Turn:
     if kind == "predict":
         if label in ("answered_right", "answered_partly", "answered_wrong"):
             return Turn("ask_sure", None, "sure", False)
@@ -84,7 +89,9 @@ def turn_policy(kind: PendingKind, label: str, ladder: Ladder, *, said_back: boo
         if label == "answered_right":
             return Turn("resolve", None, None, True)
         if label in WEAK:
-            rung = ladder.take(label)
+            rung = ladder.take(label, lost=lost)
+            if lost and label in LOST_LABELS:
+                return Turn("resolve", rung, None, True)
             return Turn("hold", rung, "after_reveal" if rung == "reveal" else kind, True)
     if kind in LADDERED and label == "go_on":
         return Turn("reask", None, kind, False)

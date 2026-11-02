@@ -28,6 +28,7 @@ from tutor.reply import (
     PREDICT_LINE,
     QUIET_LINE,
     QUIET_TEXT,
+    REVEAL_LOST,
     REVEAL_WORKED,
     RUNG_TEXT,
     SAY_BACK_LINE,
@@ -407,6 +408,32 @@ def test_a_go_on_that_would_reveal_gets_its_own_direction() -> None:
     assert opened[told + 1] == "If the learner asks to go on: " + RUNG_TEXT["reveal"]
     told = worked.index(f"If the learner asks to be told: {RUNG_TEXT['hint']}")
     assert worked[told + 1] == "If the learner asks to go on: " + REVEAL_WORKED
+
+
+def test_a_lost_reveal_teaches_and_asks_nothing() -> None:
+    flat = " ".join(REVEAL_LOST.split())
+    rungs: dict[str, Rung] = {**dict.fromkeys(WEAK_RUNGS, "reveal"), "go_on": "reveal"}
+
+    def directions(mode: str, pending: Pending) -> list[str]:
+        text = live_text(SUBJECT, EXAMPLE, "The ratio", mode, pending, HISTORY, "x", told=Told())
+        return [line for line in text.splitlines() if line.startswith("If the")]
+
+    lost = Pending("check", "Why clip?", ["a"], [], None, rungs, lost=True)
+    calm = lost._replace(lost=False)
+
+    assert "ask nothing" in flat and "explain it back" in flat
+    assert "every point a complete answer covers" in flat and "any blank filled in" in flat
+    assert "never put the pending question again" in flat
+    assert REVEAL_LOST.isascii()
+    for mode, reveal in (("open", RUNG_TEXT["reveal"]), ("worked", REVEAL_WORKED)):
+        assert directions(mode, lost) == [
+            f"If the answer is partly right: {reveal}",
+            *(f"{direction}{REVEAL_LOST}" for direction in DIRECTIONS[1:]),
+            f"If the learner asks to go on: {REVEAL_LOST}",
+        ]
+        assert not [line for line in directions(mode, calm) if REVEAL_LOST in line]
+    hinted = lost._replace(rungs=dict.fromkeys(WEAK_RUNGS, "hint"))
+    assert not [line for line in directions("open", hinted) if REVEAL_LOST in line]
 
 
 def test_a_lost_reply_is_labelled_and_the_word_lost_stays_in_speech() -> None:
