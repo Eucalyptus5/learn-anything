@@ -18,10 +18,12 @@ from tutor.record import IdeaRecord, LearnerRecord
 from tutor.reply import live_text
 from tutor.retrieval import (
     CATCH_UP_PROMPT,
+    STEP_PROMPT,
     Aside,
     Retrieval,
     catch_up_text,
     return_aside,
+    step_text,
 )
 from tutor.script import script_prompt
 from tutor.subject_map import MapQuestion, Pair, catch_up_scene, map_view
@@ -250,6 +252,25 @@ def test_the_catch_up_reads_the_told_list() -> None:
     assert "Already told this lesson: nothing yet." in fresh.splitlines()
     assert "with its own people, things and numbers" not in flat
     assert "already told" in flat
+
+
+def test_a_step_taught_ahead_of_its_script_reads_its_teach_line_and_what_was_said() -> None:
+    text = step_text(
+        "PPO",
+        view.example,
+        "The ratio is clipped.",
+        told=Told(sentences=["Maya orders lunch."]),
+        answers=["I dont know"],
+    )
+    flat = " ".join(STEP_PROMPT.split())
+
+    lines = text.splitlines()
+    assert lines[:2] == ["Subject: PPO", f"The running example: {view.example}"]
+    assert "- Maya orders lunch." in lines and "- I dont know" in lines
+    assert lines[-1] == "The step's teach line: The ratio is clipped."
+    assert STEP_PROMPT.isascii() and QUESTION_MARK in STEP_PROMPT
+    assert "never describe a picture or the screen" in flat
+    assert "catch-up" not in flat
 
 
 def test_an_unscripted_catch_up_sees_the_learner() -> None:

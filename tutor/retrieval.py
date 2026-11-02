@@ -32,6 +32,28 @@ end on a question; the lesson asks the learner next.
 {TONE}
 """.strip()
 
+STEP_PROMPT = f"""
+You are the voice of a spoken lesson, talking aloud with one learner. You teach one step of the
+lesson's scene, which is spoken aloud as you write it while the step is drawn beside you.
+
+The input gives the subject, the running example and the step's teach line. Teach that line in your
+own words, set in the running example: say the idea, why it holds and what follows from it. Teach
+only this step's idea and never get ahead of it. Refer to a fact the input lists as already told
+this lesson briefly, never saying a told number again or a made-up name for it, never say its
+sentence again, and name again only the example's protagonist, never its other told details; the
+step may bring numbers of the example not yet told. The input lists what the learner has said,
+oldest first; build on those lines without saying them back, and never teach as new a point the
+learner has already made. The step plays after the learner's last line was answered, so it never
+tells the learner they were right and never echoes their words. Never put a placeholder in place of
+the example's people, things or numbers, and never describe a picture or the screen. Do not end on
+a question; the lesson goes on from the step.
+
+{SPOKEN}
+{QUESTION_MARK}
+
+{TONE}
+""".strip()
+
 AsideKind = Literal["recall", "pair", "return"]
 
 
@@ -116,4 +138,15 @@ def catch_up_text(
         "The catch-up's steps, in order:",
     ]
     lines += [f"{n}. {step}" for n, step in enumerate(steps, start=1)]
+    return "\n".join(lines)
+
+
+def step_text(subject: str, example: str, teach: str, *, told: Told, answers: list[str]) -> str:
+    lines = [
+        f"Subject: {subject}",
+        f"The running example: {example}",
+        *told_lines(told),
+        *answers_lines(answers),
+        f"The step's teach line: {teach}",
+    ]
     return "\n".join(lines)

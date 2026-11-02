@@ -113,13 +113,22 @@ from tutor.reply import (
     End,
     Missing,
     Move,
+    Piece,
     Question,
     direct,
     live_text,
     read_label,
 )
 from tutor.reply import Pending as VoicePending
-from tutor.retrieval import CATCH_UP_PROMPT, Aside, Retrieval, catch_up_text, return_aside
+from tutor.retrieval import (
+    CATCH_UP_PROMPT,
+    STEP_PROMPT,
+    Aside,
+    Retrieval,
+    catch_up_text,
+    return_aside,
+    step_text,
+)
 from tutor.said import (
     SENTENCE_END,
     asks,
@@ -322,6 +331,21 @@ def _whole(text: str, start: int) -> int:
 
 def _recut(prompt: TurnPrompt, cut: list[str]) -> TurnPrompt:
     return prompt.model_copy(update={"user_text": f"{prompt.user_text}\n\n{cut_line(cut)}"})
+
+
+def _step_of(piece: Piece) -> tuple[int, bool]:
+    if piece.question is not None:
+        return piece.question.n, True
+    return (1 if piece.cue.kind == "scene" else piece.cue.n), False
+
+
+def _from_steps(scene: Scene) -> list[ScriptChunk]:
+    chunks: list[ScriptChunk] = []
+    for n, step in enumerate(scene.steps, start=1):
+        if step.ask:
+            chunks.append(ScriptChunk(step=n, question=True, text=step.ask))
+        chunks.append(ScriptChunk(step=n, question=False, text=step.teach))
+    return chunks
 
 
 def _questions(texts: Sequence[str]) -> tuple[str, ...]:
@@ -557,6 +581,9 @@ class TurnLoop:
         self._waited: set[str] = set()
         self._wait_said: float | None = None
         self._wait_lines: list[str] = []
+        # the silence queued after a hold's wait line falls once that line has played
+        self._hush: Silence | None = None
+        self._hushed = False
         self._stopped: str | None = None
         self._questions_said: dict[str, str] = {}
         self._card: tuple[str, bool] | None = None
@@ -919,16 +946,22 @@ class TurnLoop:
             self._dispatch(GREETING_TEXT)
         elif self._phase == "settling" and (self._start is not None or self._ready() is not None):
             self._dispatch(GO_ON_TEXT)
-        elif self._phase == "waiting" and self._scripted_one():
+        elif self._phase == "waiting" and self._ready_one():
             self._enter("teaching")
             self._publish()
             self._dispatch(OPENING_TEXT)
 
-    def _scripted_one(self) -> bool:
+    def _ready_one(self) -> bool:
         scene = self._lesson.scene_at(1)
         if scene is None:
             return False
-        return scene.id in self._lesson.scripts
+        return scene.id in self._lesson.scripts or scene.id in self._lesson.built
+
+    def _loose_one(self) -> Scene | None:
+        scene = self._lesson.scene_at(1)
+        if not self._leads or scene is None or scene.id in self._lesson.scripts:
+            return None
+        return scene if scene.id in self._lesson.built else None
 
     @property
     def _example(self) -> str:
@@ -1250,7 +1283,7 @@ class TurnLoop:
             return "map"
         if self._lesson.scene_at(1) is None:
             return "start"
-        if self._phase == "waiting" and not self._scripted_one():
+        if self._phase == "waiting" and not self._ready_one():
             return "picture"
         return None
 
@@ -1298,6 +1331,7 @@ class TurnLoop:
     def _dispatch(self, text: str) -> None:
         self._stop_pump()
         self._wait_said = None
+        self._hush, self._hushed = None, False
         self._dispatched += 1
         turn_id = f"turn-{self._dispatched}"
         self._transcript.learner(turn_id, text)
@@ -2308,8 +2342,10 @@ class TurnLoop:
             if not clause.text:
                 await self._trailing(turn_id, clause.markers, clause.silence)
                 continue
-            if first:
+            if first or self._hushed:
+                self._hushed = False
                 await self._visuals.push(self._state("speaking"))
+            if first:
                 first = False
                 logger.info("speak.first_clause turn_id=%s", turn_id)
             self._chunk_id += 1
@@ -2716,7 +2752,12 @@ class TurnLoop:
             while True:
                 plan = self._lesson.plan
                 more = self._lesson.next_idea() is not None
-                pieces, ended = direct(plan, self._lesson.scripts, move, at, pending, more)
+                scripts = self._lesson.scripts
+                # scene one built ahead of its script is taught from its steps until the script lands
+                loose = self._loose_one()
+                if loose is not None:
+                    scripts = {**scripts, loose.id: _from_steps(loose)}
+                pieces, ended = direct(plan, scripts, move, at, pending, more)
                 stopped: int | None = None
                 # a batch is one scene's, and only a scene's opening piece carries a scene cue
                 opens = next(
@@ -2724,6 +2765,8 @@ class TurnLoop:
                     at.scene,
                 )
                 voiced = opens >= 1 and plan.scenes[opens - 1].id in self._voiced_ups
+                if opens != 1:
+                    loose = None
                 taught = False
                 for piece in pieces[queued:]:
                     if piece.cue is not None:
@@ -2735,11 +2778,18 @@ class TurnLoop:
                                 stopped = piece.cue.n
                                 break
                         await queue.put(piece.cue)
-                    if not voiced or piece.question is not None:
-                        for _, kind in self._cuts(piece.text):
+                    line = piece.text
+                    script = None if loose is None else self._lesson.scripts.get(loose.id)
+                    if script is not None:
+                        place = _step_of(piece)
+                        line = next(c.text for c in script if (c.step, c.question) == place)
+                    if loose is not None and script is None:
+                        line = await self._teach_ahead(turn_id, loose, piece, queue)
+                    elif not voiced or piece.question is not None:
+                        for _, kind in self._cuts(line):
                             if kind is not None:
                                 logger.info("said.%s turn_id=%s", kind, turn_id)
-                        await queue.put(" " + piece.text if said else piece.text)
+                        await queue.put(" " + line if said else line)
                     elif not taught:
                         taught = True
                         first = 1 if piece.cue.kind == "scene" else piece.cue.n
@@ -2756,12 +2806,10 @@ class TurnLoop:
                     self._wait_said = None
                     said = True
                     if piece.question is not None:
-                        self._questions_said[turn_id] = _last_sentence(piece.text)
+                        self._questions_said[turn_id] = _last_sentence(line)
                         await queue.put(piece.question)
                         asked = piece.question
-                        self._put_on.setdefault(f"{asked.scene_id}:{asked.n}", []).append(
-                            piece.text
-                        )
+                        self._put_on.setdefault(f"{asked.scene_id}:{asked.n}", []).append(line)
                         self._judged.pop(f"{asked.scene_id}:{asked.n}", None)
                         logger.info(
                             "question.asked turn_id=%s kind=%s key=%s:%d",
@@ -2935,6 +2983,30 @@ class TurnLoop:
             self._start_later()
         return True
 
+    async def _teach_ahead(
+        self, turn_id: str, scene: Scene, piece: Piece, queue: asyncio.Queue[Item | None]
+    ) -> str:
+        n, question = _step_of(piece)
+        step = scene.steps[n - 1]
+        logger.info(
+            "step.live turn_id=%s scene_id=%s n=%d question=%s",
+            turn_id,
+            scene.id,
+            n,
+            str(question).lower(),
+        )
+        if question:
+            ask = MapQuestion(text=step.ask, expects=step.expects)
+            again: AskKind = "predict" if step.kind == "predict" else "again"
+            key = f"{scene.id}:{n}"
+            return await self._end_on_question(
+                turn_id, queue, "", step.kind, key, ask, again, asked=False
+            )
+        text = step_text(
+            self._cfg.subject, self._example, step.teach, told=self._told, answers=self._answers()
+        )
+        return await self._voice(turn_id, TurnPrompt(system=STEP_PROMPT, user_text=text), queue)
+
     async def _insert_due(self, queue: asyncio.Queue[Item | None]) -> None:
         for due in self._catch_ups_due:
             scene_id = due.idea + CATCH_UP_SUFFIX
@@ -3032,18 +3104,30 @@ class TurnLoop:
         shown: bool,
     ) -> None:
         if not shown or self._core is None:
+            if shown:
+                await self._hush_page()
             await waits.wait()
             return
         # one hold handing straight to the next shares the last wait line
         if self._wait_said is not None:
             due = max(self._wait_said, self._played_end or 0.0) + LONG_WAIT_S
             if self._clock() < due:
+                await self._hush_page()
                 await self._woken_or_due(waits, due)
                 return
         self._wait_said = self._clock()
         logger.info("lead.wait_line kind=%s", awaited)
         history = self._transcript.history(before=turn_id)
         await self._say_wait(turn_id, queue, history)
+        # also releases the line's last clause, which the chunker keeps until something follows
+        self._hush = Silence(asyncio.Event())
+        await queue.put(self._hush)
+
+    async def _hush_page(self) -> None:
+        if self._hushed or (self._hush is not None and not self._hush.fell.is_set()):
+            return
+        self._hushed = True
+        await self._visuals.push(self._state("thinking"))
 
     async def _woken_or_due(self, waits: asyncio.Event, due: float) -> None:
         pending = [
@@ -3273,7 +3357,7 @@ class TurnLoop:
                 if self._phase == "settling":
                     await self._settle(turn_id, queue)
                 elif self._phase == "waiting" and label == "go_on" and not said.strip():
-                    if not self._scripted_one():
+                    if not self._ready_one():
                         await self._wait_line(turn_id, queue, again=True)
                 elif self._phase == "waiting":
                     await self._wait_tail(turn_id, queue)
@@ -3605,12 +3689,12 @@ class TurnLoop:
             return
         self._enter("waiting")
         self._publish()
-        if not said.strip() and not self._scripted_one():
+        if not said.strip() and not self._ready_one():
             await self._lead_reply(turn_id, user_text, queue)
         await self._wait_tail(turn_id, queue)
 
     async def _wait_tail(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
-        if self._scripted_one():
+        if self._ready_one():
             return
         await self._wait_line(turn_id, queue)
 
@@ -4095,6 +4179,7 @@ class TurnLoop:
                 continue
             if failure is None:
                 self._publish()
+                self._go()
                 return
             reason, error = failure
             backoff = RETRY_FIRST_S

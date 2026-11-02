@@ -109,7 +109,7 @@ from tutor.reply import (
     SOLID_LINE,
     SURE_PENDING_LINE,
 )
-from tutor.retrieval import CATCH_UP_PROMPT, Aside, return_aside
+from tutor.retrieval import CATCH_UP_PROMPT, STEP_PROMPT, Aside, return_aside
 from tutor.said import example_terms
 from tutor.scorer import (
     BACKGROUND_TOOL,
@@ -170,6 +170,7 @@ HELD = "The lesson will be ready shortly."
 GREETED = "What brings you to PPO, and have you built anything like it?"
 WAITED = "Nearly there."
 CAUGHT_UP = "Look at the same robot from another side."
+STEPPED = "Clipping keeps each update close to the last policy."
 GREETING_SAID = f"Hi, today is PPO. {GREETED}"
 VOICED = {
     HOLD_PROMPT: [HELD],
@@ -177,6 +178,7 @@ VOICED = {
     WAIT_PROMPT: [WAITED],
     ASK_PROMPT: ["Where does it start?"],
     CATCH_UP_PROMPT: [CAUGHT_UP],
+    STEP_PROMPT: [STEPPED],
 }
 # a hint that put the pending question again would be cut, so the fake gives a fresh clue
 HINTED = ["Think of the last bar. ", "Where does it stop?"]
@@ -13148,6 +13150,7 @@ async def waiting(
     state_dir: Path,
     *later: list[InputEvent],
     replies: Sequence[list[str]] = (),
+    scene: Scene = SCENE_ONE,
     **update: object,
 ) -> tuple[Probing, asyncio.Event]:
     route_gate = asyncio.Event()
@@ -13157,7 +13160,7 @@ async def waiting(
         told(SECOND_ANSWER),
         told(LATER_WORDS),
         *later,
-        routes=[route_reply()] * 2,
+        routes=[route_reply(scene=scene)] * 2,
         route_gates=[route_gate, asyncio.Event()],
         replies=[PREDICTION_DELTAS, LEAD_DELTAS, *replies],
         **update,
@@ -13195,34 +13198,20 @@ async def test_the_honest_wait_covers_scene_one(lead: MakeLead, tmp_path: Path) 
     assert after[-1] is None
     assert "start" not in after
     assert s.speaker.utterances[-1][:2] == [WAITED, teach_text("clip", 1)]
-
-    script_gate = asyncio.Event()
-    p, route_gate = await waiting(
-        lead, tmp_path / "built", scripts=[scene_script(SCENE_ONE)], script_gates=[script_gate]
-    )
-    s = p.s
-    route_gate.set()
-    await s.page.state_where(lambda payload: ("clip", "All about clip", "built") in rows(payload))
-    gated = pushes(s)[-1]["wait"]
-    script_gate.set()
-    await s.lines.until("turn.spoken turn_id=turn-10")
-    await p.close()
-
-    assert gated == "picture"
-    assert pushes(s)[-1]["wait"] is None
-    assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
+    assert s.lines.starting("step.live") == []
+    assert STEP_PROMPT not in [prompt.system for prompt in s.reasoning.voiced]
 
 
-async def test_scene_one_plays_once_built_and_scripted_ahead_of_a_held_catch_up(
+async def test_scene_one_plays_once_built_ahead_of_a_held_catch_up(
     lead: MakeLead, tmp_path: Path
 ) -> None:
-    build, script = asyncio.Event(), asyncio.Event()
+    build = asyncio.Event()
     p, route_gate = await waiting(
         lead,
         tmp_path,
         scores=[*CLIP_WRONG, *[COVERED] * 3],
         scripts=[scene_script(SCENE_ONE)],
-        script_gates=[script],
+        script_gates=[asyncio.Event()],
         build_gates=[build],
     )
     s = p.s
@@ -13230,15 +13219,102 @@ async def test_scene_one_plays_once_built_and_scripted_ahead_of_a_held_catch_up(
     await s.lines.until("commit.adopted")
     held = [due.idea for due in s.loop._catch_ups_due]
     build.set()
-    await s.page.state_where(lambda payload: ("clip", "All about clip", "built") in rows(payload))
-    script.set()
     await s.lines.until("turn.spoken turn_id=turn-10")
     await p.close()
 
     assert held == ["ratio"]
     cues = [line for line in s.lines.lines if line.startswith(("lesson.cue", "catch_up.played"))]
     assert "kind=scene n=1" in cues[0]
-    assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
+    assert s.speaker.utterances[-1][0] == STEPPED
+
+
+CHECKED_ONE = lead_scene("clip", {1: "predict", 2: "check", 5: "explain_back"}, 5)
+
+
+async def test_a_built_scene_one_teaches_its_first_step_live_before_its_script(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p, route_gate = await waiting(
+        lead,
+        tmp_path,
+        scene=CHECKED_ONE,
+        scripts=[scene_script(CHECKED_ONE)],
+        script_gates=[asyncio.Event()],
+    )
+    s = p.s
+    route_gate.set()
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    await p.close()
+
+    built = s.lines.lines.index("scene.built scene_id=clip steps=5")
+    after = [line for line in s.lines.lines[built:] if line.startswith(("lead.wait", "step."))]
+    assert after == [
+        "step.live turn_id=turn-10 scene_id=clip n=1 question=false",
+        "step.live turn_id=turn-10 scene_id=clip n=2 question=true",
+    ]
+    assert not s.lines.starting("script.waiting")
+    (taught,) = [prompt for prompt in s.reasoning.voiced if prompt.system == STEP_PROMPT]
+    assert f"The step's teach line: {CHECKED_ONE.steps[0].teach}" in taught.user_text
+    assert s.speaker.utterances[-1] == [STEPPED, CHECKED_ONE.steps[1].ask]
+    assert cued(s.log, s.speaker) == [(scene_cue(1, "clip"), STEPPED)]
+    assert "question.asked turn_id=turn-10 kind=check key=clip:2" in s.lines.lines
+    assert ("clip", 2) in s.loop._lesson.asked
+    assert pushes(s)[-1]["wait"] is None
+
+
+@pytest.mark.parametrize("live", [1, 2], ids=["after-step-one", "after-step-two"])
+async def test_the_script_takes_the_steps_after_those_taught_live(
+    lead: MakeLead, tmp_path: Path, live: int
+) -> None:
+    script_gate, step_gate = asyncio.Event(), asyncio.Event()
+    p, route_gate = await waiting(
+        lead,
+        tmp_path,
+        scripts=[scene_script(SCENE_ONE)],
+        script_gates=[script_gate],
+        voiced_gates={STEP_PROMPT: [*[None] * (live - 1), step_gate]},
+    )
+    s = p.s
+    route_gate.set()
+    await s.lines.until(f"step.live turn_id=turn-10 scene_id=clip n={live}")
+    with line_seen("script.written scene_id=clip", "tutor.script") as written:
+        script_gate.set()
+        await asyncio.wait_for(written.wait(), HANG_GUARD_S)
+    step_gate.set()
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    await p.close()
+
+    scripted = [teach_text("clip", n) for n in range(live + 1, 5)] + [ask_text("clip", 5)]
+    said = [STEPPED] * live + scripted
+    assert s.speaker.utterances[-1] == said
+    assert len(s.lines.starting("step.live")) == live
+    assert not [text for text in s.said() if teach_text("clip", 1) in text]
+    assert cued(s.log, s.speaker) == [
+        (scene_cue(1, "clip"), said[0]),
+        *((step_cue(n), said[n - 1]) for n in range(2, 5)),
+    ]
+
+
+async def test_a_hold_waiting_silently_after_its_wait_line_shows_thinking(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    build = asyncio.Event()
+    p, route_gate = await waiting(
+        lead, tmp_path, scripts=[scene_script(SCENE_ONE)], build_gates=[build]
+    )
+    s = p.s
+    before = len(states(s.log))
+    route_gate.set()
+    await s.lines.until("lead.wait_line kind=build")
+    await asyncio.wait_for(s.page.seen("state", before + 3), HANG_GUARD_S)
+    quiet = states(s.log)[before:]
+    build.set()
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    await p.close()
+
+    assert quiet == ["thinking", "speaking", "thinking"]
+    assert states(s.log)[before:] == ["thinking", "speaking", "thinking", "speaking", "listening"]
+    assert s.speaker.utterances[-1][:2] == [WAITED, teach_text("clip", 1)]
 
 
 GO_ON_DELTAS = ["go_on"]
@@ -13248,39 +13324,40 @@ GO_ON_WORDS = "go on"
 async def scripting_one(
     lead: MakeLead, state_dir: Path, *later: list[InputEvent], replies: Sequence[list[str]]
 ) -> tuple[Probing, asyncio.Event]:
-    script_gate = asyncio.Event()
+    build_gate = asyncio.Event()
     p, route_gate = await waiting(
         lead,
         state_dir,
         *later,
         replies=replies,
         scripts=[scene_script(SCENE_ONE)],
-        script_gates=[script_gate],
+        script_gates=[asyncio.Event()],
+        build_gates=[build_gate],
     )
     s = p.s
     assert s.speaker.utterances[7] == [*PREDICTION_CLAUSES, WAITED]
     assert s.speaker.utterances[8] == LEAD_CLAUSES
     route_gate.set()
-    await s.page.state_where(lambda payload: ("clip", "All about clip", "built") in rows(payload))
-    return p, script_gate
+    await s.lines.until("scene.build scene_id=clip")
+    return p, build_gate
 
 
 async def test_a_go_on_while_scene_one_is_scripted_hears_one_more_holding_line(
     lead: MakeLead, tmp_path: Path
 ) -> None:
-    p, script_gate = await scripting_one(lead, tmp_path, told(GO_ON_WORDS), replies=[GO_ON_DELTAS])
+    p, build_gate = await scripting_one(lead, tmp_path, told(GO_ON_WORDS), replies=[GO_ON_DELTAS])
     s = p.s
     await p.turn(8)
     held = s.speaker.utterances[9]
     wait = pushes(s)[-1]["wait"]
-    script_gate.set()
+    build_gate.set()
     await s.lines.until("turn.spoken turn_id=turn-11")
     await p.close()
 
     assert held == [WAITED]
     assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 2
     assert wait == "picture"
-    assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
+    assert s.speaker.utterances[-1][0] == STEPPED
     assert pushes(s)[-1]["wait"] is None
 
 
@@ -13288,7 +13365,7 @@ async def test_a_go_on_to_the_prediction_while_scene_one_is_scripted_names_the_f
     lead: MakeLead, tmp_path: Path
 ) -> None:
     confirm = asyncio.Event()
-    script_gate = asyncio.Event()
+    build_gate = asyncio.Event()
     p = await committing(
         lead,
         tmp_path,
@@ -13298,7 +13375,8 @@ async def test_a_go_on_to_the_prediction_while_scene_one_is_scripted_names_the_f
         routes=[route_reply()] * 2,
         route_gates=[None, asyncio.Event()],
         scripts=[scene_script(SCENE_ONE)],
-        script_gates=[script_gate],
+        script_gates=[asyncio.Event()],
+        build_gates=[build_gate],
         replies=[LEAD_DELTAS, GO_ON_DELTAS, LEAD_DELTAS],
     )
     s = p.s
@@ -13308,12 +13386,12 @@ async def test_a_go_on_to_the_prediction_while_scene_one_is_scripted_names_the_f
     settled = s.loop._phase
     confirm.set()
     await s.lines.until("turn.spoken turn_id=turn-9")
-    await s.page.state_where(lambda payload: ("clip", "All about clip", "built") in rows(payload))
+    await s.lines.until("scene.build scene_id=clip")
     asked = s.loop._phase
     await turn_after(s.source, p.gates[7], "turn-10")
     silent = s.speaker.utterances[9]
     wait = pushes(s)[-1]["wait"]
-    script_gate.set()
+    build_gate.set()
     await s.lines.until("turn.spoken turn_id=turn-11")
     await p.close()
 
@@ -13326,7 +13404,7 @@ async def test_a_go_on_to_the_prediction_while_scene_one_is_scripted_names_the_f
     assert silent == [*LEAD_CLAUSES, WAITED]
     assert s.lines.starting("lead.wait_line")[-1] == "lead.wait_line kind=picture"
     assert wait == "picture"
-    assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
+    assert s.speaker.utterances[-1][0] == STEPPED
 
 
 async def test_a_silent_turn_in_the_wait_hears_no_wait_line(lead: MakeLead, tmp_path: Path) -> None:
@@ -13425,7 +13503,7 @@ async def test_a_learner_line_in_the_waiting_phase_gets_a_reply_not_a_wait_line(
 async def test_entering_the_wait_after_scene_one_is_planned_pushes_the_first_picture(
     lead: MakeLead, tmp_path: Path
 ) -> None:
-    script_gate = asyncio.Event()
+    build_gate = asyncio.Event()
     p = await committing(
         lead,
         tmp_path,
@@ -13433,7 +13511,8 @@ async def test_entering_the_wait_after_scene_one_is_planned_pushes_the_first_pic
         routes=[route_reply()] * 2,
         route_gates=[None, asyncio.Event()],
         scripts=[scene_script(SCENE_ONE)],
-        script_gates=[script_gate],
+        script_gates=[asyncio.Event()],
+        build_gates=[build_gate],
         replies=[GO_ON_DELTAS, LEAD_DELTAS],
     )
     s = p.s
@@ -13442,14 +13521,14 @@ async def test_entering_the_wait_after_scene_one_is_planned_pushes_the_first_pic
     before = (await s.page.state_where(lambda payload: bool(payload["scenes"])))["wait"]
     await p.turn(6)
     entered = pushes(s)[-1]["wait"]
-    script_gate.set()
+    build_gate.set()
     await s.lines.until("turn.spoken turn_id=turn-9")
     await p.close()
 
     assert before is None
     assert entered == "picture"
     assert s.speaker.utterances[7] == [*LEAD_CLAUSES, WAITED]
-    assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
+    assert s.speaker.utterances[-1][0] == STEPPED
 
 
 async def test_a_silent_turn_after_scene_one_is_scripted_adds_nothing(
