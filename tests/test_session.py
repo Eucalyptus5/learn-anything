@@ -279,7 +279,7 @@ CARRY_CLAUSES = [
     "Line 24 is where it drains.",
 ]
 FIRST_CLAUSE_DELTA = "It lives in the reader. "
-FILLER_DELTA = "and "
+PADDING_DELTA = "It drains the track. "
 # One delta reaches the chunker, SPOKEN_DEPTH sit in the queue, and the next put blocks.
 QUEUE_FULL_DELTAS = SPOKEN_DEPTH + 2
 CONCEPT_TEXT = "teach me ppo"
@@ -1712,7 +1712,7 @@ async def test_a_barge_in_on_a_full_spoken_queue_cancels_the_drain(tmp_path: Pat
     speaker = FakeSpeaker(log, gate=hold, hold_at=1)
     search = FakeSearch(log, found())
     deltas = [TurnChunk(kind="spoken", text=FIRST_CLAUSE_DELTA)]
-    deltas += [TurnChunk(kind="spoken", text=FILLER_DELTA) for _ in range(2 * QUEUE_FULL_DELTAS)]
+    deltas += [TurnChunk(kind="spoken", text=PADDING_DELTA) for _ in range(2 * QUEUE_FULL_DELTAS)]
     reasoning = FakeReasoning(log, deltas, speaker.received)
     release = asyncio.Event()
     source = ScriptedSource([EndOfTurn(text=USER_TEXT), release])
@@ -3084,6 +3084,47 @@ async def test_a_partial_issues_the_request_and_a_matching_final_reuses_it(
     assert len(spoken_spans(caplog)) == 1
     messages = session_messages(caplog)
     assert all(PARTIAL_TEXT not in message for message in messages)
+    await loop.aclose()
+
+
+async def test_a_speculated_reply_drops_a_filler_sentence(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    gate = asyncio.Event()
+    deltas = ["Got it, ", "good question. ", *SPOKEN_DELTAS]
+    reasoning = FakeReasoning(log, spoken_chunks(deltas), speaker.received, gate=gate)
+    endpoint = asyncio.Event()
+    source = ScriptedSource(
+        [
+            PartialTranscript(text=PARTIAL_TEXT),
+            endpoint,
+            EndOfTurn(text=USER_TEXT),
+            speaker.finished,
+        ]
+    )
+    loop = TurnLoop(
+        speculative(tmp_path),
+        source,
+        FakeSearch(log, found()),
+        speaker,
+        LoggingTransport(log),
+        reasoning,
+        FakeRegistry(log),
+        FakeClock(),
+    )
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(reasoning.started.wait(), HANG_GUARD_S)
+        await pull_past(source, endpoint)
+        gate.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+
+    assert [entry for entry in log if entry[0] == "start_turn"] == [("start_turn", PARTIAL_TEXT)]
+    assert speaker.utterances == [SPOKEN_CLAUSES]
+    cuts = [m for m in session_messages(caplog) if m.startswith("said.cut")]
+    assert cuts == ["said.cut turn_id=turn-1 kind=filler"]
     await loop.aclose()
 
 
@@ -11633,7 +11674,7 @@ async def test_an_overruled_turn_at_the_bound_is_never_silent(
     assert [stream.cancels for stream in s.reasoning.streams] == [0, 0, 0]
 
     p = await at_the_bound(
-        lead, tmp_path / "empty", ["go_on\n"], ["other\n", taught], clock=SetClock()
+        lead, tmp_path / "empty", ["go_on\n"], [], ["other\n", taught], clock=SetClock()
     )
 
     s = p.s
@@ -11641,7 +11682,8 @@ async def test_an_overruled_turn_at_the_bound_is_never_silent(
         "probe.reasks_as_tell_me idea=advantage n=2"
     ]
     assert s.lines.starting("reply.retried turn_id=turn-4") == [
-        "reply.retried turn_id=turn-4 n=1 why=empty"
+        "reply.retried turn_id=turn-4 n=1 why=empty",
+        "reply.retried turn_id=turn-4 n=2 why=empty",
     ]
     assert s.speaker.utterances[3] == clauses(taught)
 
@@ -14181,6 +14223,18 @@ async def test_a_say_back_sentence_never_reaches_speech(lead: MakeLead, tmp_path
     assert not [text for text in s.said() if "expected value away" in text]
     assert tutor_said(s, "turn-11")[0] == TAUGHT
     assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-11 kind=say_back"]
+
+
+async def test_a_scripted_say_back_is_logged(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(lead, tmp_path, ("the clip idea grows", "answered_right"))
+    await answer(p, 0)
+    await p.close()
+
+    s = p.s
+    assert teach_text("clip", 3) in s.speaker.utterances[-1]
+    assert set(s.lines.starting("said.say_back")) == {"said.say_back turn_id=turn-11"}
+    assert s.lines.starting("said.filler") == []
+    assert s.lines.starting("said.cut") == []
 
 
 async def test_a_reply_that_is_only_a_say_back_gets_a_fresh_call(
@@ -17971,8 +18025,11 @@ async def test_a_drop_back_in_scene_one_cancels_the_held_catch_up(
 
     assert s.loop._ended == 0
     assert s.lines.starting("table.drop_back") == [DROPPED]
-    assert s.lines.starting("catch_up.cancelled") == ["catch_up.cancelled idea=ratio why=drop_back"]
-    assert s.loop._catch_ups_due == [Due("trust", True, "threshold")]
+    assert s.lines.starting("catch_up.cancelled") == [
+        "catch_up.cancelled idea=ratio why=drop_back",
+        "catch_up.cancelled idea=trust why=drop_back",
+    ]
+    assert s.loop._catch_ups_due == []
     assert s.lines.starting("catch_up.played idea=ratio") == []
 
 

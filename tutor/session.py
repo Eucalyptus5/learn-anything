@@ -1781,10 +1781,10 @@ class TurnLoop:
         action = "none" if found is None else found[1]
         if action == "catch_up" and need in self._lesson.used:
             action = "none"
-        held = Due(need, True, "held")
-        if action != "none" and self._ended == 0 and held in self._catch_ups_due:
-            self._catch_ups_due.remove(held)
-            logger.info("catch_up.cancelled idea=%s why=drop_back", need)
+        if action != "none" and self._ended == 0:
+            for due in [d for d in self._catch_ups_due if d.hold]:
+                self._catch_ups_due.remove(due)
+                logger.info("catch_up.cancelled idea=%s why=drop_back", due.idea)
         if action == "catch_up":
             self._fire(Due(need, False, "drop_back"))
         logger.info("table.drop_back idea=%s need=%s action=%s", idea, need, action)
@@ -2273,17 +2273,40 @@ class TurnLoop:
             self._told.details.append(term)
             logger.info("example.told turn_id=%s n=%d", turn_id, len(self._told.details))
 
-    def _uncut(self, turn_id: str, text: str) -> str:
+    def _cuts(self, text: str) -> list[tuple[str, str | None]]:
         heard = [line for line in self._transcript.learner_lines() if line not in LEADS]
+        return [
+            (
+                sentence,
+                "filler"
+                if fillers(sentence)
+                else "say_back"
+                if any(says_back(sentence, line) for line in heard[-RECENT:])
+                else None,
+            )
+            for sentence in _sentences(text)
+        ]
+
+    def _uncut(self, turn_id: str, text: str) -> str:
         kept: list[str] = []
-        for sentence in _sentences(text):
-            if fillers(sentence):
-                logger.info("said.cut turn_id=%s kind=filler", turn_id)
-            elif any(says_back(sentence, line) for line in heard[-RECENT:]):
-                logger.info("said.cut turn_id=%s kind=say_back", turn_id)
-            else:
+        for sentence, kind in self._cuts(text):
+            if kind is None:
                 kept.append(sentence)
+            else:
+                logger.info("said.cut turn_id=%s kind=%s", turn_id, kind)
         return "".join(kept)
+
+    async def _put_uncut(
+        self,
+        turn_id: str,
+        text: str,
+        tags: TagSplitter,
+        queue: asyncio.Queue[Item | None],
+        end: bool,
+    ) -> str:
+        kept = self._uncut(turn_id, text)
+        await _put_all(queue, [*tags.feed(kept), *(tags.finish() if end else [])])
+        return kept
 
     def _ground(self, turn_id: str, result: SearchResult) -> None:
         staging = self._staging.get(turn_id)
@@ -2400,10 +2423,10 @@ class TurnLoop:
     ) -> None:
         try:
             calls: list[TurnChunk] = []
-            tags = TagSplitter()
-            content, heard, over = "", 0, False
-            spoken, empties = False, 0
+            empties = 0
             while True:
+                tags = TagSplitter()
+                content, heard, over, said, trimmed = "", 0, False, "", False
                 stream = self._reasoning.start_turn(
                     prompt, tools=list(tools) or None, max_tokens=self._cfg.tool_round_max_tokens
                 )
@@ -2414,13 +2437,15 @@ class TurnLoop:
                             calls.append(chunk)
                         if chunk.kind != "spoken":
                             continue
-                        spoken = spoken or bool(chunk.text)
                         content += chunk.text
                         if over:
                             continue
                         limit, over = _question_cut(content)
+                        if not over:
+                            limit = _whole(content, heard)
                         fresh, heard = content[heard:limit], limit
-                        await _put_all(queue, [*tags.feed(fresh), *(tags.finish() if over else [])])
+                        kept = await self._put_uncut(turn_id, fresh, tags, queue, over)
+                        said, trimmed = said + kept, trimmed or kept != fresh
                         if over and not tools:
                             break
                     if over and not tools:
@@ -2428,15 +2453,18 @@ class TurnLoop:
                     elif over:
                         # read to the end for its tool calls, none of its later text queued
                         logger.info("reply.cut turn_id=%s chars=%d", turn_id, len(content) - heard)
+                    else:
+                        tail = content[heard:]
+                        kept = await self._put_uncut(turn_id, tail, tags, queue, True)
+                        said, trimmed = said + kept, trimmed or kept != tail
                 except BaseException:
                     await chunks.aclose()
                     raise
-                if spoken or calls:
+                if said.strip() or calls:
                     break
-                empties += 1
-                self._empty(turn_id, empties)
-            if not over:
-                await _put_all(queue, tags.finish())
+                if not trimmed:
+                    empties += 1
+                    self._empty(turn_id, empties)
             answerable = [call for call in calls if call.tool_call_id and call.tool_name]
             if len(answerable) != len(calls):
                 logger.warning("turn.tool_call_incomplete turn_id=%s", turn_id)
@@ -2466,11 +2494,11 @@ class TurnLoop:
         for call in calls:
             answer = await self._answer(turn_id, call)
             exchange.append(Message(role="tool", content=answer, tool_call_id=call.tool_call_id))
-        tags = TagSplitter()
         follow_up = prompt.model_copy(update={"tool_exchange": exchange})
-        content, heard, over = "", 0, False
         empties = 0
         while True:
+            tags = TagSplitter()
+            content, heard, over, said, trimmed = "", 0, False, "", False
             # The follow-up carries no tools, so the model cannot open a round this loop will
             # not serve.
             stream = self._reasoning.start_turn(follow_up)
@@ -2481,21 +2509,27 @@ class TurnLoop:
                         continue
                     content += chunk.text
                     limit, over = _question_cut(content)
+                    if not over:
+                        limit = _whole(content, heard)
                     fresh, heard = content[heard:limit], limit
-                    await _put_all(queue, [*tags.feed(fresh), *(tags.finish() if over else [])])
+                    kept = await self._put_uncut(turn_id, fresh, tags, queue, over)
+                    said, trimmed = said + kept, trimmed or kept != fresh
                     if over:
                         break
                 if over:
                     await self._cut(turn_id, stream, chunks, len(content) - heard)
-                    return
+                else:
+                    tail = content[heard:]
+                    kept = await self._put_uncut(turn_id, tail, tags, queue, True)
+                    said, trimmed = said + kept, trimmed or kept != tail
             except BaseException:
                 await chunks.aclose()
                 raise
-            if content:
-                break
-            empties += 1
-            self._empty(turn_id, empties)
-        await _put_all(queue, tags.finish())
+            if said.strip():
+                return
+            if not trimmed:
+                empties += 1
+                self._empty(turn_id, empties)
 
     def _empty(self, turn_id: str, n: int) -> None:
         logger.info("reply.retried turn_id=%s n=%d why=empty", turn_id, n)
@@ -2630,6 +2664,9 @@ class TurnLoop:
                                 break
                         await queue.put(piece.cue)
                     if not voiced or piece.question is not None:
+                        for _, kind in self._cuts(piece.text):
+                            if kind is not None:
+                                logger.info("said.%s turn_id=%s", kind, turn_id)
                         await queue.put(" " + piece.text if said else piece.text)
                     elif not taught:
                         taught = True
@@ -3202,13 +3239,7 @@ class TurnLoop:
         )
         prompt = TurnPrompt(system=PROBE_PROMPT, user_text=text)
         on_label = partial(self._probe_label, asked, question, user_text, fast, judging, drifted)
-        label, said = await self._reply(turn_id, prompt, queue, on_label)
-        empties = 0
-        # a spent question's reply is the turn's one teaching line, so an empty one is asked again
-        while spent and label == "tell_me" and not said.strip():
-            empties += 1
-            self._empty(turn_id, empties)
-            _, said = await self._reply(turn_id, prompt, queue)
+        label, said = await self._reply(turn_id, prompt, queue, on_label, spent=spent)
         if label in (*REASKED, "lost") and self._pending is not None:
             told = await self._end_on_question(turn_id, queue, said, "probe", key, question)
             self._probe_said[key] = _last_sentence(told)
@@ -3599,9 +3630,11 @@ class TurnLoop:
         prompt: TurnPrompt,
         queue: asyncio.Queue[Item | None],
         on_label: Callable[[str], str] | None = None,
+        *,
+        spent: bool = False,
     ) -> tuple[str, str]:
         tags = TagSplitter()
-        content, spoken, dropped, trimmed, again = "", 0, 0, False, False
+        content, spoken, dropped, trimmed, again, empties = "", 0, 0, False, False, 0
         said: list[str] = []
         status, label, end = "wait", None, 0
 
@@ -3647,7 +3680,7 @@ class TurnLoop:
 
         while True:
             stream = self._reasoning.start_turn(prompt)
-            chunks, empties, over = aiter(stream), 0, False
+            chunks, over = aiter(stream), False
             try:
                 while True:
                     async for chunk in chunks:
@@ -3674,8 +3707,13 @@ class TurnLoop:
             except BaseException:
                 await chunks.aclose()
                 raise
-            if not trimmed or "".join(said).strip():
+            # a spent question's reply is the turn's one teaching line, so an empty one is asked again
+            taught = spent and label == "tell_me"
+            if "".join(said).strip() or not (trimmed or taught):
                 return label or "other", "".join(said)
+            if not trimmed:
+                empties += 1
+                self._empty(turn_id, empties)
             tags, content, spoken, dropped, trimmed, again = TagSplitter(), "", 0, 0, False, True
             status, end = "wait", 0
 
