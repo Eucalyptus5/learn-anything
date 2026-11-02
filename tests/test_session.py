@@ -13786,7 +13786,7 @@ async def test_route_rows_fill_the_outline(lead: MakeLead, tmp_path: Path) -> No
     assert [row[2] for row in rows(first)[1:]] == ["planned"] * 4
     assert [row[:2] for row in rows(later)] == [
         ("clip", "All about clip"),
-        ("ratio", "All about ratio"),
+        ("ratio", title("ratio")),
         ("trust", title("trust")),
         ("ppo", title("ppo")),
     ]
@@ -18844,17 +18844,15 @@ async def test_question_markers_open_their_cards(lead: MakeLead, tmp_path: Path)
     await p.close()
 
     lesson = [card for card in shown_cards(s) if card["label"] in (QUESTION, YOUR_PREDICTION)]
-    step = (QUESTION, "What happens next?")
-    predict_step = (YOUR_PREDICTION, "What happens next?")
     assert [(card["label"], card["text"]) for card in lesson] == [
         (YOUR_PREDICTION, PREDICT),
-        step,
-        step,
-        predict_step,
-        step,
-        step,
+        (QUESTION, ask_text("clip", 3)),
+        (QUESTION, ask_text("clip", 5)),
+        (YOUR_PREDICTION, ask_text("trust", 1)),
+        (QUESTION, ask_text("trust", 2)),
+        (QUESTION, ask_text("trust", 3)),
         (QUESTION, CLIP_RECALL.text),
-        predict_step,
+        (YOUR_PREDICTION, ask_text("ppo", 1)),
     ]
     assert {card["lead_ms"] for card in lesson} == {1800}
     assert not any(card["hint"] for card in lesson)
@@ -18903,7 +18901,9 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
         marks.append(len(s.log))
     await p.close()
 
-    step = (QUESTION, "What happens next?")
+    step = (QUESTION, ask_text(*CHECK_ASK))
+    hinted = (QUESTION, NUDGE[-1])
+    later = (QUESTION, ask_text("clip", 5))
     probed = ["policy", "advantage", "clip", "ratio", "baseline"]
     assert cards(s) == [
         *(
@@ -18914,16 +18914,17 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
         (YOUR_PREDICTION, PREDICT),
         CLOSED,
         step,
+        hinted,
         CLOSED,
-        step,
+        later,
     ]
     assert unsure[-1] == (YOUR_PREDICTION, PREDICT)
     assert cards_in(s.log[held : marks[0]]) == [CLOSED, step]
     assert [cards_in(s.log[a:b]) for a, b in itertools.pairwise(marks)] == [
+        [hinted],
         [],
         [],
-        [],
-        [CLOSED, step],
+        [CLOSED, later],
     ]
     assert s.speaker.utterances[0] == ["Hi, today is PPO.", GREETED]
     assert not [line for line in REMOVED_LINES if line in " ".join(s.said())]
@@ -18960,6 +18961,32 @@ async def test_the_card_shows_the_question_as_spoken(lead: MakeLead, tmp_path: P
             assert cards(s)[2:] == []
             assert refused == ["card.refused turn_id=turn-3"]
             assert "probe.asked idea=returns kind=explain n=2" in s.lines.lines
+
+
+async def test_the_card_shows_the_spoken_question(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(lead, tmp_path)
+    await p.close()
+
+    s = p.s
+    planned = s.loop._step(CHECK_ASK).ask
+    assert planned == "What happens next?"
+    assert cards(s)[-1] == (QUESTION, ask_text(*CHECK_ASK))
+    assert planned not in [text for _, text in cards(s)]
+
+
+async def test_a_hint_question_refreshes_the_card(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    p = await checking(lead, tmp_path, clock=timeline, pump_pace=timeline.pace)
+    s = p.s
+    shown = cards(s)[-1]
+    await fire_pump(s.loop, timeline, "turn-11")
+    await p.close()
+
+    assert shown == (QUESTION, ask_text(*CHECK_ASK))
+    (hint,) = asked_kind(s, "hint")
+    assert f"Pending question: {s.loop._step(CHECK_ASK).ask}" in hint.user_text.splitlines()
+    assert cards(s)[-1] == (QUESTION, "What happens next?")
+    assert not shown_cards(s)[-1]["hint"]
 
 
 def cards_in(log: list[tuple[str, object]]) -> list[tuple[object, object]]:

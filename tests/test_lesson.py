@@ -26,8 +26,16 @@ from tutor.lesson import (
     lesson_block,
 )
 from tutor.motion.language import SCRIPT_MAX_CHARS
-from tutor.subject_map import catch_up_scene, map_view
-from tutor.visuals import LessonAck, LessonCheckpoint, LessonSynced, SceneCue, StepCue
+from tutor.planner import SceneDraft
+from tutor.subject_map import CoreIdea, catch_up_scene, map_view
+from tutor.visuals import (
+    LessonAck,
+    LessonCheckpoint,
+    LessonStatePush,
+    LessonSynced,
+    SceneCue,
+    StepCue,
+)
 
 TEACH = "The ratio says how much more likely the new policy makes the action."
 STEP = {"teach": TEACH, "show": "The ratio axis from 0.5 to 2.0", "ask": ""}
@@ -689,6 +697,41 @@ def test_route_rows_fill_the_outline() -> None:
     assert current == "ratio"
     state.route = [*ROUTE[:6], RouteEntry(idea="trust", depth="skip"), ROUTE[7]]
     assert [r.id for r in state.statuses()[0]] == ["advantage", "ratio", "clip", "ppo"]
+
+
+def test_an_outline_title_never_changes_once_published() -> None:
+    state = routed("advantage")
+    first = [(r.id, r.title) for r in state.statuses()[0]]
+
+    state.append(idea_scene("ratio"))
+    state.append(idea_scene("clip"))
+    state.route = [*ROUTE[:3], RouteEntry(idea="ppo", depth="full"), *ROUTE[3:7]]
+    later = {r.id: r.title for r in state.statuses()[0]}
+
+    assert first[:3] == [
+        ("advantage", "Scene on advantage"),
+        ("ratio", state.titles["ratio"]),
+        ("clip", "Clipping the ratio"),
+    ]
+    assert all(later[idea] == title for idea, title in first)
+    assert list(later) == ["advantage", "ppo", "ratio", "clip", "trust"]
+
+
+def test_an_outline_title_keeps_its_apostrophe() -> None:
+    state = routed("advantage")
+    state.titles["ratio"] = "Reading Maya's Result Right"
+    state.append(
+        Scene.model_validate({**scene(), "id": "clip", "title": "Where Maya's Ratio Stops"})
+    )
+
+    titles = {r.id: r.title for r in state.statuses()[0]}
+    pushed = LessonStatePush(scenes=state.statuses()[0], current=None).model_dump_json()
+
+    assert titles["ratio"] == "Reading Maya's Result Right"
+    assert titles["clip"] == "Where Maya's Ratio Stops"
+    assert "Reading Maya's Result Right" in pushed and "Where Maya's Ratio Stops" in pushed
+    assert "straight apostrophe" in CoreIdea.model_fields["title"].description
+    assert "straight apostrophe" in SceneDraft.model_fields["title"].description
 
 
 VIEW = map_view(small())

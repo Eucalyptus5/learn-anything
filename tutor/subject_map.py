@@ -88,7 +88,12 @@ class CatchUp(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_by_name=True, validate_by_alias=True)
 
     title: str = Field(
-        alias="heading", min_length=1, max_length=80, description="Under eight words."
+        alias="heading",
+        min_length=1,
+        max_length=80,
+        description=(
+            "Under eight words. Write a possessive with its straight apostrophe, never dropping it."
+        ),
     )
     show: str = Field(
         min_length=1, max_length=600, description="What the picture shows as a whole."
@@ -105,7 +110,13 @@ class CoreIdea(BaseModel):
         pattern=IDEA_ID,
         description="One to three short words joined by hyphens, at most 23 characters in all.",
     )
-    title: str = Field(min_length=1, max_length=80, description="Under eight words.")
+    title: str = Field(
+        min_length=1,
+        max_length=80,
+        description=(
+            "Under eight words. Write a possessive with its straight apostrophe, never dropping it."
+        ),
+    )
     needs: list[str] = Field(description="The ids of the direct prerequisites; [] for none.")
     threshold: bool = Field(description="True on one or two ideas of the map.")
     expectations: list[Point] = Field(

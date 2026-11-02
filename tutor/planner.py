@@ -232,7 +232,10 @@ class SceneDraft(BaseModel):
         alias="heading",
         min_length=1,
         max_length=80,
-        description="Required. The scene's title, under eight words.",
+        description=(
+            "Required. The scene's title, under eight words. Write a possessive with its straight "
+            "apostrophe, never dropping it."
+        ),
     )
     show: str = Field(
         min_length=1, max_length=600, description="Required. What the picture must show as a whole."

@@ -56,10 +56,10 @@ from tutor.visuals import SCENE_ID
 
 DRAFT_SCHEMAS = {
     Misconception: "3fa76fc9bcc74ff3237d814eb0262ea07ee50e7193af38e9b004cebd3cc3a638",
-    CoreIdea: "9ecb82fbff7e8a20eeec079b76fca589a0c8213482ad3f0d470bdaf3fc0be59e",
-    MapCore: "b901adbfd4b44e6d320ea53b983888846f6dbe0328552a6b9367b47ef63ac417",
-    RestIdea: "ca7b1105f72e63a4ab07e5407f0ad6304657b1da6953fe9c60fba49393eb0ea9",
-    MapRest: "158f84ae05805dd6a244eaf64210e09d1f20c37a9ab1f73a8e0b7deaf6ed895c",
+    CoreIdea: "4d72fbdfd6005f08f16216376e443e324d24dcffa9616125387da73a2dfd6b8d",
+    MapCore: "35c50f606a358c24435ea81a4ae50b455f2991e2f668c1c5c00492ed3ad97aac",
+    RestIdea: "cd1aeac9168a904c7c8b75ccc9aef88cfcb50ef3c72e7d411fc6e3b3299fffb8",
+    MapRest: "4c6bb14f57eba8e15bb58a331a587f700de9677e2fa653eb1ba994b3e719a085",
 }
 POSITION = "see tutor/session.py:12"
 REVIEW_PROMPT_SHA = "73c015cbc17935d3ff8ea006811d774cf0d36a4105d271ba61d4fc7683c62895"
@@ -68,8 +68,8 @@ SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
 CORE_PROMPT_SHA = "03d9bafd70f07417f4f3c534e7f0beb4872413ba76f392b22bb3c54db7171f4c"
 REST_PROMPT_SHA = "50650d2b49ebf8d81408d84902a7d0047a0fcabc2a537c252bfbabc6ec056f58"
-CORE_TOOL_SHA = "0f5d3b2a03f8688202eb3392791c4d2ebe3664c15f693d003d915afdeff361e3"
-REST_FORMAT_SHA = "87087b81995d6ecbadedd622caf4bd2db5405fb8ab87fe4df7d2326fd4f8657d"
+CORE_TOOL_SHA = "2076fa19ee4ee19294c67e11a30ab3e9ddac4c00949cd6f126c8c0f33651b861"
+REST_FORMAT_SHA = "fa4b76054c448299c1ea5b9e46b85b5399c5f920860fd58654bb0d9544e56ec3"
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
 
 view = map_view(small())

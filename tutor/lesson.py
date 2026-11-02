@@ -192,6 +192,7 @@ class LessonState:
         self.mode: Mode | None = None
         self.predicted: set[str] = set()
         self.titles: dict[str, str] = {}
+        self.published: dict[str, str] = {}
         self.queued: list[Scene] = []
         self.used: set[str] = set()
         self._cue_id = 0
@@ -406,6 +407,8 @@ class LessonState:
                 for e in self.route
                 if e.depth != "skip"
             ]
+        for row in rows:
+            row.title = self.published.setdefault(row.id, row.title)
         shown = self.scene_at(self.acked.scene)
         return rows, None if shown is None else shown.id
 
