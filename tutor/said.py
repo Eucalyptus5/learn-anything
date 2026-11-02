@@ -566,11 +566,12 @@ def retold(sentence: str, told: list[str], expects: Sequence[str] = ()) -> list[
         if number is not None:
             hit = [(key, after) for key, after, _ in said if _says_number(*number, key, after)]
             keys, kinds = {key for key, _ in hit}, {after for _, after in hit}
-            # a statement keeps a told number beside any other number, and a question only beside a
-            # number of its own unit word, said or in the answer
+            # a sentence keeps a told number its answer carries, or one beside another number, which
+            # in a question must be of its kind (same unit word or none on either), said or answered
             beside = [after for key, after, counts in said if counts and key not in keys]
             if question:
-                beside = [after for after in [*beside, *(a for _, a in needed)] if after in kinds]
+                beside = [after for after in beside if after in kinds]
+                beside += [after for _, after in needed if after in kinds]
             if beside or any(_says_number(number[0], [], key, None) for key, _ in needed):
                 continue
         found.append(term)

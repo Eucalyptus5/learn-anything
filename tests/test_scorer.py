@@ -119,13 +119,14 @@ async def test_a_told_detail_rides_with_the_answer() -> None:
     source = ["one in one hundred"]
     given = score_input(view, "clip", clip.explain, "it depends how common it is", told=source)
     source.append("Austin")
-    stream = scored_call({"marks": ["covered"] * len(clip.explain.expects)})
+    marks = {"marks": ["covered"] * len(clip.explain.expects)}
+    told, plain = scored_call(marks), scored_call(marks)
 
-    await score(FakeWriter([stream]), item(), 1, **CALL)
+    await score(FakeWriter([told]), given, 1, **CALL)
+    await score(FakeWriter([plain]), item(), 1, **CALL)
 
-    assert given.told == ["one in one hundred"]
-    assert item().told == []
-    assert json.loads(stream.prompt.user_text)["told"] == []
+    assert json.loads(told.prompt.user_text)["told"] == ["one in one hundred"]
+    assert json.loads(plain.prompt.user_text)["told"] == []
 
 
 def test_the_scorer_prompt_lets_a_told_detail_go_unsaid() -> None:
