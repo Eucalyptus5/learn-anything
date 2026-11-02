@@ -3154,7 +3154,6 @@ class TurnLoop:
         logger.info("lead.wait_line kind=%s", awaited)
         history = self._transcript.history(before=turn_id)
         await self._say_wait(turn_id, queue, history)
-        # also releases the line's last clause, which the chunker keeps until something follows
         self._hush = Silence(asyncio.Event())
         await queue.put(self._hush)
 
@@ -3806,6 +3805,9 @@ class TurnLoop:
             if refused:
                 logger.info("said.screen turn_id=%s", turn_id)
             if "".join(said).strip():
+                # the chunker keeps a line's last clause until an item follows, and a wait may
+                # come next
+                await queue.put(Flush())
                 return "".join(said)
             if cut:
                 call = _recut(prompt, cut)

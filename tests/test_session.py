@@ -178,6 +178,8 @@ INTRO_CLAUSE = "Picture a robot learning to walk."
 HELD = "The lesson will be ready shortly."
 GREETED = "What brings you to PPO, and have you built anything like it?"
 WAITED = "Nearly there."
+HOLD_DELTAS = ["Nearly there. ", "Keep your last guess in mind."]
+HOLD_CLAUSES = ["Nearly there.", "Keep your last guess in mind."]
 CAUGHT_UP = "Look at the same robot from another side."
 STEPPED = "Clipping keeps each update close to the last policy."
 GREETING_SAID = f"Hi, today is PPO. {GREETED}"
@@ -10198,6 +10200,15 @@ async def test_the_greeting_does_not_wait_for_the_map(lead: MakeLead) -> None:
     assert s.loop._phase == "opening"
 
 
+async def heard(s: Lead, clause: str) -> None:
+    async def seen() -> None:
+        while not s.speaker.utterances or clause not in s.speaker.utterances[-1]:
+            s.speaker.received.clear()
+            await s.speaker.received.wait()
+
+    await asyncio.wait_for(seen(), HANG_GUARD_S)
+
+
 async def test_an_answer_before_the_map_waits_for_it(lead: MakeLead) -> None:
     released = asyncio.Event()
     greeted = asyncio.Event()
@@ -10230,6 +10241,34 @@ async def test_an_answer_before_the_map_waits_for_it(lead: MakeLead) -> None:
         " ".join([HELD, INTRO_CLAUSE, *clauses(asked_text("policy"))]),
     ]
     assert s.loop._phase == "probing"
+
+
+async def test_the_hold_line_is_spoken_whole_while_the_map_is_written(lead: MakeLead) -> None:
+    released = asyncio.Event()
+    greeted = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [greeted, EndOfTurn(text=GREETING_REPLY), stop],
+        side={MAP_CORE_TOOL: [core_call()]},
+        gates={MAP_CORE_TOOL: [released]},
+        replies=[intro_reply("policy")],
+        voiced={HOLD_PROMPT: [spoken_chunks(HOLD_DELTAS)]},
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await pull_past(s.source, greeted)
+    await s.lines.until("lead.map_wait turn_id=turn-2")
+    await heard(s, HOLD_CLAUSES[-1])
+    early = list(s.speaker.utterances[-1])
+    mapped = s.lines.starting("map.result")
+    released.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(stop, running)
+
+    assert early == HOLD_CLAUSES
+    assert mapped == []
+    assert s.speaker.utterances[-1][:3] == [*HOLD_CLAUSES, INTRO_CLAUSE]
 
 
 async def test_a_cached_map_still_greets(lead: MakeLead, tmp_path: Path) -> None:
@@ -19893,6 +19932,37 @@ async def test_a_build_hold_gets_a_wait_line_and_another_after_a_long_silence(
     assert f"- {WAITED}" not in first.user_text
     assert f"- {WAITED}" in second.user_text
     assert s.speaker.utterances[-1][:3] == [WAITED, WAITED, teach_text("clip", 1)]
+
+
+async def test_a_build_hold_speaks_its_whole_wait_line_before_the_next_is_due(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    build = asyncio.Event()
+    p, route_gate = await waiting(
+        lead,
+        tmp_path,
+        scripts=[scene_script(SCENE_ONE)],
+        build_gates=[build],
+        clock=timeline,
+        pump_pace=timeline.pace,
+        voiced={WAIT_PROMPT: [spoken_chunks([WAITED]), spoken_chunks(HOLD_DELTAS)]},
+    )
+    s = p.s
+    route_gate.set()
+    await s.lines.until("lead.wait_line kind=build")
+    due = await long_wait_due(timeline)
+    await heard(s, HOLD_CLAUSES[-1])
+    early = list(s.speaker.utterances[-1])
+    pending, lines = timeline.due(), s.lines.starting("lead.wait_line kind=build")
+    build.set()
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    await p.close()
+
+    assert early == HOLD_CLAUSES
+    assert pending == [due]
+    assert lines == ["lead.wait_line kind=build"]
+    assert s.speaker.utterances[-1][:3] == [*HOLD_CLAUSES, teach_text("clip", 1)]
 
 
 async def test_the_opening_takes_no_long_wait(lead: MakeLead, tmp_path: Path) -> None:
