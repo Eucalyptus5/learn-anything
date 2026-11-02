@@ -45,10 +45,13 @@ NAME_IT = (
 CUT_REASONS = {
     "filler": "it reassured the learner or leaned on a stock phrase",
     "say_back": "it said the learner's own words back to them",
-    "put_again": "it put again a question already put on this question",
+    "put_again": "it put again a question already put on this question, or one already done with",
+    "question": "it asked the learner something, and this line must ask nothing",
     "no_answer": "it never stated the answer plainly, which this reply must do before any question",
     "retold": "it attached again a detail of the running example that was already told",
 }
+
+DONE_HEADING = "Questions already done with, never to be put again:"
 
 
 def cut_line(kinds: Sequence[str]) -> str:

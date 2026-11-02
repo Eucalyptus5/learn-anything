@@ -605,5 +605,12 @@ def test_a_cut_line_says_what_was_cut_and_why() -> None:
     assert line.count(CUT_REASONS["put_again"]) == 1
     assert CUT_REASONS["filler"] in line and CUT_REASONS["say_back"] not in line
     assert all(reason.isascii() for reason in CUT_REASONS.values())
-    assert set(CUT_REASONS) == {"filler", "say_back", "put_again", "no_answer", "retold"}
+    assert set(CUT_REASONS) == {
+        "filler",
+        "say_back",
+        "put_again",
+        "question",
+        "no_answer",
+        "retold",
+    }
     assert "already told" in cut_line(["retold"])

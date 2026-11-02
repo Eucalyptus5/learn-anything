@@ -203,6 +203,36 @@ def test_the_return_aside() -> None:
     assert return_aside(view, "ratio") == Aside("return", "ratio", view.idea("ratio").explain, None)
 
 
+def test_a_return_aside_whose_question_is_done_with_is_not_put() -> None:
+    explain = view.idea("ratio").explain.text
+    probed = f"{view.idea('ratio').title}: {explain}"
+    reworded = f"So for that same robot, {explain[0].lower()}{explain[1:]}"
+
+    for done in ([explain], [probed], [reworded]):
+        assert return_aside(view, "ratio", done) is None, done
+    assert return_aside(view, "ratio", [view.idea("clip").explain.text]) is not None
+
+
+def test_pick_skips_an_idea_whose_question_is_done_with() -> None:
+    record = taught("advantage", "baseline")
+    record.apply("advantage", scored("partial"), 0.0, scene=1)
+    record.apply("baseline", scored("partial"), 100.0, scene=1)
+    retrieval = Retrieval(view, started=0.0)
+    first = recall("advantage").question.text
+
+    assert retrieval.pick(record, 2, 300.0) == recall("advantage")
+    assert retrieval.pick(record, 2, 300.0, [first]) == recall("baseline")
+    assert retrieval.pick(record, 2, 300.0, [first, recall("baseline").question.text]) is None
+
+
+def test_pick_skips_a_pair_whose_question_is_done_with() -> None:
+    record = taught("ratio", "clip", "advantage", "baseline")
+    retrieval = Retrieval(view, started=0.0)
+
+    assert retrieval.pick(record, 2, 600.0) == Aside("pair", "ratio", QUESTION, 0)
+    assert retrieval.pick(record, 2, 600.0, [QUESTION.text]).kind == "recall"
+
+
 async def test_live_and_catch_up_inputs_hold_the_example() -> None:
     line = f"The running example: {view.example}"
     steps = [step.teach for step in catch_up_scene(view, "ratio").steps]
@@ -235,7 +265,7 @@ async def test_live_and_catch_up_inputs_hold_the_example() -> None:
         "What the learner has said: nothing yet.",
         "The catch-up's steps, in order:",
     ] + [f"{n}. {teach}" for n, teach in enumerate(steps, start=1)]
-    assert CATCH_UP_PROMPT.isascii() and QUESTION_MARK in CATCH_UP_PROMPT
+    assert CATCH_UP_PROMPT.isascii() and QUESTION_MARK not in CATCH_UP_PROMPT
     assert "first chunk opens the catch-up" in catch_up_script
     assert "first chunk opens the catch-up" not in plain_script
 
@@ -268,7 +298,7 @@ def test_a_step_taught_ahead_of_its_script_reads_its_teach_line_and_what_was_sai
     assert lines[:2] == ["Subject: PPO", f"The running example: {view.example}"]
     assert "- Maya orders lunch." in lines and "- I dont know" in lines
     assert lines[-1] == "The step's teach line: The ratio is clipped."
-    assert STEP_PROMPT.isascii() and QUESTION_MARK in STEP_PROMPT
+    assert STEP_PROMPT.isascii() and QUESTION_MARK not in STEP_PROMPT
     assert "never describe a picture or the screen" in flat
     assert "catch-up" not in flat
 

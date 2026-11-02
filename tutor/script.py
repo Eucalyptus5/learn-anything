@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from tutor.lesson import LessonPlan, Scene, ScriptChunk
 from tutor.planner import named_paths
-from tutor.prompt import FACTS_LINE, Told, TurnPrompt, answers_lines, told_lines
+from tutor.prompt import DONE_HEADING, FACTS_LINE, Told, TurnPrompt, answers_lines, told_lines
 from tutor.reasoning import ReasoningClient, TurnChunk
 from tutor.said import stand_ins
 from tutor.subject_map import CATCH_UP_SUFFIX
@@ -20,7 +20,6 @@ logger = logging.getLogger(__name__)
 SCRIPT_TOOL = "write_script"
 SCRIPT_ERROR = "script: error: "
 STRETCH_WORDS = 300
-DONE_HEADING = "Questions already done with, never to be put again:"
 _CALL_ERRORS = (APIError, TimeoutError, httpx2.ReadError, httpx2.RemoteProtocolError)
 
 SCRIPT_PROMPT = f"""

@@ -3,7 +3,7 @@ import re
 from typing import get_args
 
 from tests.fakes import small
-from tutor import opening
+from tutor import opening, script
 from tutor.lesson import GO_ON_TEXT, GREETING_TEXT, LEADS, OPENING_TEXT, PUMP_TEXT
 from tutor.opening import (
     ASK_KINDS,
@@ -31,7 +31,7 @@ from tutor.opening import (
     wait_text,
 )
 from tutor.probe import Ask, ProbeState, Result
-from tutor.prompt import FACTS_LINE, LESSON_PROMPT, Message, Told
+from tutor.prompt import DONE_HEADING, FACTS_LINE, LESSON_PROMPT, Message, Told
 from tutor.reply import LIVE_PROMPT, PREDICT_LINE, QUIET_TEXT, SURE_PENDING_LINE
 from tutor.subject_map import MapQuestion, map_view
 
@@ -747,6 +747,23 @@ def test_a_hint_sees_the_questions_already_put() -> None:
     assert "Questions already put on this question:" not in plain
     for kind in ("hint", "hint_again"):
         assert "already put on this question" in " ".join(ASK_KINDS[kind].split())
+
+
+def test_an_ask_sees_the_questions_already_done_with_under_the_script_heading() -> None:
+    question = VIEW.idea("policy").explain
+    done = ["Why does Rover start low?", "Ratio: Why reuse the old samples?"]
+    kinds: tuple[AskKind, ...] = ("aside", "again", "hint", "say_back")
+    for kind in kinds:
+        lines = ask_text("PPO", VIEW.example, kind, question, [], told=Told(), done=done)
+        lines = lines.splitlines()
+        at = lines.index(DONE_HEADING)
+        assert lines[at + 1 : at + 3] == [f"- {text}" for text in done]
+        assert at < lines.index(f"Pending question: {question.text}")
+    plain = ask_text("PPO", VIEW.example, "aside", question, [], told=Told()).splitlines()
+
+    assert DONE_HEADING not in plain
+    assert script.DONE_HEADING == DONE_HEADING
+    assert "Never put a question listed as already done with" in " ".join(ASK_PROMPT.split())
 
 
 def test_the_question_only_follow_up_needs_no_pending_question() -> None:

@@ -1,9 +1,10 @@
+from collections.abc import Sequence
 from typing import Literal, get_args
 
 from tutor.ladder import Rung
 from tutor.lesson import LEADS
 from tutor.probe import RESULTS, Ask, Result
-from tutor.prompt import FACTS_LINE, LENGTH, TONE, Message, Told, told_lines
+from tutor.prompt import DONE_HEADING, FACTS_LINE, LENGTH, TONE, Message, Told, told_lines
 from tutor.reply import PREDICT_LINE, QUIET_TEXT, RECENT, SURE_PENDING_LINE
 from tutor.subject_map import MapCore, MapQuestion
 
@@ -209,7 +210,7 @@ example's situation and naming at most the example's main character, with the sa
 never give its answer away and never list what a full answer covers.
 {FACTS_LINE} You may invite the learner to take a moment to think, in your own words,
 before you put the question. End on that one question, closed by a question mark with nothing
-after it, and ask no other.
+after it, and ask no other. Never put a question listed as already done with, in any words.
 
 {SPOKEN}
 {QUESTION_MARK}
@@ -379,6 +380,7 @@ def ask_text(
     clues: tuple[str, ...] = (),
     puts: tuple[str, ...] = (),
     answer: str = "",
+    done: Sequence[str] = (),
 ) -> str:
     lines = [f"Subject: {subject}", ASK_KINDS[kind]]
     # the greeting's silence can come before the map, which holds the example
@@ -388,6 +390,8 @@ def ask_text(
         lines += ["Clues already given on this idea:", *(f"- {clue}" for clue in clues)]
     if puts:
         lines += ["Questions already put on this question:", *(f"- {put}" for put in puts)]
+    if done:
+        lines += [DONE_HEADING, *(f"- {text}" for text in done)]
     if question is not None:
         lines += [
             f"Pending question: {question.text}",

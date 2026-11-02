@@ -10,6 +10,7 @@ from tutor.said import (
     example_terms,
     fillers,
     first_question_end,
+    poses,
     puts_again,
     retold,
     says_back,
@@ -87,6 +88,49 @@ def test_the_question_marks() -> None:
     assert first_question_end("No question.") is None
     assert first_question_end('He asked "why?" then left.') == 15
     assert first_question_end("") is None
+
+
+# lesson a turn-22 and lesson b2 turn-26 voiced these, each closed with a full stop
+STACKED = [
+    (
+        "What does belonging to that wider group tell you about how likely she is to have it at "
+        "the start, before we know more."
+    ),
+    "Why would that split miss what we already heard about how this spreads in her group.",
+    (
+        "From what you were told about how common it is around her, how many in that room would "
+        "you expect to carry it."
+    ),
+    "How many hours of strong light does Ruby soak up to load energy for growth.",
+    "So what could Ruby make from drink and air if that packed light energy were missing.",
+    "Where does all that caught sunshine finally sit once the food is made.",
+]
+TAUGHT = [
+    (
+        "She walks in as one person among many others like her, and that crowd matters because "
+        "the condition does not spread itself evenly."
+    ),
+    "It would be one in one hundred, and it stays small because so few around her carry it.",
+    "Then you take the share of those rainy mornings with a late bus, which is five out of twenty.",
+    "Offside can only happen in the attacking half, which is the half holding the goal.",
+    "What is left are days that satisfy both conditions at once.",
+    "What would break is you would be counting twelve people who cannot happen.",
+    "How often it says positive when Lyme is there and how often it says positive when it is not.",
+    "It is a process that takes in how much people want to buy and how much sellers offer.",
+    "That shows up in everyday choices about whom to trust and what to do next.",
+    "Have a go at it with the same robot.",
+]
+
+
+def test_a_question_closed_with_a_full_stop_still_poses() -> None:
+    for sentence in STACKED:
+        assert poses(sentence) and not asks(sentence), sentence
+    for sentence in TAUGHT:
+        assert not poses(sentence), sentence
+    assert poses("Can you finish why fewer want one?")
+    assert poses("Maya moves to six dollars, so will she still brew one hundred twenty.")
+    assert poses("Is the share bigger now.")
+    assert not poses("")
 
 
 def test_a_say_back_drops_punctuation_and_case() -> None:

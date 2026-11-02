@@ -44,6 +44,7 @@ from tutor.reply import (
     direct,
     live_text,
     read_label,
+    reveals_lost,
 )
 from tutor.subject_map import Misconception
 from tutor.tags import Marker
@@ -422,6 +423,7 @@ def test_a_lost_reveal_teaches_and_asks_nothing() -> None:
     calm = lost._replace(lost=False)
 
     assert "ask nothing" in flat and "explain it back" in flat
+    assert "not even one you answer yourself or end with a full stop" in flat
     assert "every point a complete answer covers" in flat and "any blank filled in" in flat
     assert "never put the pending question again" in flat
     assert REVEAL_LOST.isascii()
@@ -434,6 +436,19 @@ def test_a_lost_reveal_teaches_and_asks_nothing() -> None:
         assert not [line for line in directions(mode, calm) if REVEAL_LOST in line]
     hinted = lost._replace(rungs=dict.fromkeys(WEAK_RUNGS, "hint"))
     assert not [line for line in directions("open", hinted) if REVEAL_LOST in line]
+
+
+def test_the_lost_reveal_is_the_reply_that_asks_nothing() -> None:
+    rungs: dict[str, Rung] = {**dict.fromkeys(WEAK_RUNGS, "reveal"), "go_on": "reveal"}
+    lost = Pending("check", "Why clip?", ["a"], [], None, rungs, lost=True)
+
+    assert [reveals_lost(lost, label) for label in ("go_on", "not_yet", "answered_wrong")] == [
+        True
+    ] * 3
+    assert not reveals_lost(lost, "answered_partly")
+    assert not reveals_lost(lost, "side_question")
+    assert not reveals_lost(lost._replace(lost=False), "go_on")
+    assert not reveals_lost(lost._replace(rungs={"not_yet": "hint"}), "not_yet")
 
 
 def test_a_lost_reply_is_labelled_and_the_word_lost_stays_in_speech() -> None:

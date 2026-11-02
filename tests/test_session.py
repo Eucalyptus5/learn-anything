@@ -12469,7 +12469,8 @@ async def test_disputes_are_logged(
     mapped.scenes[0].steps[1].idea = "ratio"
     cfg = lesson_cfg(mapped).model_copy(update={"state_dir": teaching})
     loop = split_loop(log, source, speaker, reasoning, page, cfg=cfg)
-    loop._core, loop._map_key, loop._phase = map_view(small()), MAP_KEY, "teaching"
+    loop._landed(map_view(small()))
+    loop._map_key, loop._phase = MAP_KEY, "teaching"
 
     with line_seen("dispute.logged idea=ratio") as logged:
         running = asyncio.create_task(loop.run())
@@ -16529,6 +16530,44 @@ async def test_after_a_lost_stop_a_quiet_check_is_answered_and_the_lesson_goes_o
     assert s.speaker.utterances[-1][-1] == ask_text("policy", 2)
 
 
+async def test_a_lost_reveal_that_ends_on_a_question_has_it_cut(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    asking = [*LOST_REVEAL, " Can you say back why it grows?"]
+    p, timeline = await lost_at_check(lead, tmp_path, replies=[asking])
+    s = p.s
+    await fire_quiet(s.loop, timeline, "turn-6")
+    await p.close()
+
+    assert s.lines.starting("said.cut turn_id=turn-6") == ["said.cut turn_id=turn-6 kind=question"]
+    assert len(quiet_prompts(s)) == 1
+    assert s.speaker.utterances[-1][0] == LOST_REVEAL[1]
+    assert "Can you say back why it grows?" not in s.speaker.utterances[-1]
+    assert s.speaker.utterances[-1][-1] == ask_text("policy", 2)
+    assert s.loop._asks[("policy", 1)].resolved
+
+
+async def test_go_on_while_lost_gets_the_lost_reveal_not_the_question_again(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    revealed = ["go_on\n", LOST_REVEAL[1]]
+    p, _ = await lost_at_check(lead, tmp_path, told("go on"), replies=[revealed])
+    s = p.s
+    await turn_after(s.source, p.gates[3], "turn-6")
+    await p.close()
+
+    state = s.loop._asks[("policy", 1)]
+    live = [prompt for prompt in s.voice() if prompt.system == LIVE_PROMPT][-1]
+    assert f"If the learner asks to go on: {REVEAL_LOST}" in live.user_text.splitlines()
+    assert (state.reasks, state.ladder.rung, state.resolved) == (0, "reveal", True)
+    assert s.lines.starting("reply.reveal_after_reasks") == []
+    assert s.lines.starting("question.asked turn_id=turn-6") == [
+        "question.asked turn_id=turn-6 kind=predict key=policy:2"
+    ]
+    assert s.speaker.utterances[-1][0] == LOST_REVEAL[1]
+    assert s.speaker.utterances[-1][-1] == ask_text("policy", 2)
+
+
 async def test_a_right_answer_ends_the_lost_stretch(lead: MakeLead, tmp_path: Path) -> None:
     p, timeline = await lost_at_check(
         lead,
@@ -16596,6 +16635,76 @@ async def test_a_side_question_puts_the_pending_question_again_uncut(
 
     assert s.lines.starting("said.cut") == []
     assert s.speaker.utterances[10] == ["It keeps each step small.", ask_text("clip", 3)]
+
+
+# lesson b2: the check asked at turn-3, then the return aside that put it again at turn-26
+RIPENING = MapQuestion(
+    text="Why would Ruby stop ripening those tomatoes?",
+    expects=["without light no sugar is made to ripen the fruit"],
+)
+RIPENING_AGAIN = (
+    "Just as a little aside here, picture Ruby still getting her morning water but sitting with "
+    "no bright light reaching her at all, take a moment to think what that leaves her without "
+    "for making food, why would her fruit stop ripening?"
+)
+
+
+async def test_a_live_reask_that_puts_a_done_question_again_is_cut(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    fresh = ["side_question\n", "It keeps each step small. ", ask_text("clip", 5)]
+    p = await checking(
+        lead,
+        tmp_path,
+        ("it grows", "answered_right"),
+        ("why does it clip?", ["side_question\n", RIPENING_AGAIN]),
+        ([], fresh),
+    )
+    s = p.s
+    s.loop._asks[CHECK_ASK].question = RIPENING
+    await answer(p, 0)
+    mark = len(s.voice())
+    await answer(p, 1)
+    await release(p)
+
+    assert RIPENING.text in s.loop._done_questions
+    first, second = [prompt for prompt in s.voice()[mark:] if prompt.system == LIVE_PROMPT]
+    assert second.user_text == f"{first.user_text}\n\n{cut_line(['put_again'])}"
+    assert s.lines.starting("said.cut turn_id=turn-12") == [
+        "said.cut turn_id=turn-12 kind=put_again"
+    ]
+    assert s.speaker.utterances[-1] == ["It keeps each step small.", ask_text("clip", 5)]
+
+
+async def test_a_scripted_question_already_done_with_is_dropped_and_its_step_asks_nothing(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p = await checking(lead, tmp_path, ("it grows", "answered_right"))
+    s = p.s
+    s.loop._asks[CHECK_ASK].question = RIPENING
+    script = s.loop._lesson.scripts["clip"]
+    s.loop._lesson.scripts["clip"] = [
+        chunk.model_copy(update={"text": RIPENING_AGAIN})
+        if (chunk.step, chunk.question) == (5, True)
+        else chunk
+        for chunk in script
+    ]
+    await answer(p, 0)
+    await p.close()
+
+    said = [text for utterance in s.speaker.utterances for text in utterance]
+    assert s.lines.starting("question.dropped") == [
+        "question.dropped turn_id=turn-11 key=clip:5 why=done"
+    ]
+    assert not [text for text in said if text in clauses(RIPENING_AGAIN)]
+    taught = [teach_text("clip", n) for n in (3, 4, 5)]
+    assert s.speaker.utterances[-1][:5] == [*NUDGE, *taught]
+    assert ("clip", 5) not in s.loop._lesson.asked and ("clip", 5) not in s.loop._asks
+    assert "scene.ended n=1 idea=clip" in s.lines.lines
+    assert s.lines.starting("question.asked turn_id=turn-11") == [
+        "question.asked turn_id=turn-11 kind=predict key=ratio:2"
+    ]
+    assert s.speaker.utterances[-1][-1] == ask_text("ratio", 2)
 
 
 async def test_a_background_hint_without_a_question_gets_a_question_alone(
@@ -18124,10 +18233,12 @@ def explained_partly(idea: str) -> str:
     return f"answer.scored idea={idea} kind=explain_back status=partial agreed=True runs=3 "
 
 
-def caught_up(idea: str, *, steps: bool = False) -> list[str]:
+def caught_up(idea: str, *, steps: bool = False, returned: bool = True) -> list[str]:
     chunks = [teach_text(f"{idea}{CATCH_UP_SUFFIX}", n) for n in (1, 2, 3)]
     spoken = [text for chunk in ([CAUGHT_UP] if steps else chunks) for text in clauses(chunk)]
-    return [*spoken, *clauses(return_aside(VIEW, idea).question.text)]
+    if not returned:
+        return spoken
+    return [*spoken, *clauses(VIEW.idea(idea).explain.text)]
 
 
 async def scripted_scene(s: Lead, scene_id: str) -> None:
@@ -18221,7 +18332,15 @@ async def test_a_missing_prerequisite_plays_its_catch_up(lead: MakeLead, tmp_pat
     await answer(p, 2)
     await p.close()
 
-    assert s.speaker.utterances[-1] == [*NUDGE, teach_text("clip", 5), *caught_up("advantage")]
+    # the probe found advantage solid, so its return question is done with and is not put
+    caught = caught_up("advantage", returned=False)
+    assert s.speaker.utterances[-1] == [
+        *NUDGE,
+        teach_text("clip", 5),
+        *caught,
+        ask_text("trust", 1),
+    ]
+    assert [line for line in s.lines.starting("question.asked") if "kind=return" in line] == []
     (played,) = s.lines.starting("catch_up.played")
     assert played.startswith("catch_up.played idea=advantage ")
     assert played.endswith(" scripted=True why=prerequisite")
@@ -18500,7 +18619,8 @@ async def test_an_unscripted_catch_up_waits_a_boundary(lead: MakeLead, tmp_path:
 
     assert opened == [*NUDGE, teach_text("clip", 5), ask_text("trust", 1)]
     assert due == [Due("advantage", False, "prerequisite")]
-    assert s.speaker.utterances[-1] == [*NUDGE, teach_text("trust", 3), *caught_up("advantage")]
+    caught = caught_up("advantage", returned=False)
+    assert s.speaker.utterances[-1] == [*NUDGE, teach_text("trust", 3), *caught, ask_text("ppo", 1)]
     (played,) = s.lines.starting("catch_up.played")
     assert played.endswith(" scripted=True why=prerequisite")
 
@@ -18514,7 +18634,7 @@ class HeldCatchUp(typing.NamedTuple):
     taught: list[TurnPrompt]
 
 
-async def unscripted_catch_up(lead: MakeLead, tmp_path: Path) -> HeldCatchUp:
+async def unscripted_catch_up(lead: MakeLead, tmp_path: Path, **update: object) -> HeldCatchUp:
     gate, build = asyncio.Event(), asyncio.Event()
     p, _ = await retrieving(
         lead,
@@ -18532,6 +18652,7 @@ async def unscripted_catch_up(lead: MakeLead, tmp_path: Path) -> HeldCatchUp:
         spent=(),
         catch_up_gates={"trust-catch-up": gate},
         build_holds={"trust-catch-up": build},
+        **update,
     )
     s = p.s
     await answer(p, 0)
@@ -18621,6 +18742,87 @@ async def test_an_unscripted_hold_true_catch_up_plays_from_its_steps(
     assert held.played == ["catch_up.played idea=trust built=False scripted=False why=hold_back"]
     assert scene_cue(3, "trust-catch-up") in [cue["tag"] for cue in sent(s.log, "lesson.cue")]
     assert s.speaker.utterances[-1] == [*NUDGE, ask_text("ppo", 1)]
+
+
+async def test_a_return_aside_on_a_question_answered_right_is_not_put(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    explain = VIEW.idea("trust").explain
+    p, _ = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        scores=[*CHECKED, COVERED, *[MISSING] * 3, *[COVERED] * 3],
+        spent=(),
+    )
+    s = p.s
+    await answer(p, 0)
+    await s.lines.until("answer.scored idea=clip kind=check")
+    for k in (1, 2):
+        await answer(p, k)
+    s.loop._asks[("trust", 2)].question = explain
+    await answer(p, 3)
+    await s.lines.until("answer.scored idea=trust kind=check")
+    await answer(p, 4)
+    await p.close()
+
+    assert explain.text in s.loop._done_questions
+    (played,) = s.lines.starting("catch_up.played idea=trust")
+    assert played.endswith(" why=hold_back")
+    assert [line for line in s.lines.starting("question.asked") if "kind=return" in line] == []
+    assert asked_kind(s, "aside") == []
+    assert not [text for text in s.speaker.utterances[-1] if text in clauses(explain.text)]
+
+
+# lesson a turn-22: a voiced catch-up that put three questions and answered the last itself
+STACKED_CATCH_UP = [
+    "Let us come at Maya from a different side and think about where she stands. ",
+    (
+        "She walks in as one person among many others like her, and that crowd matters because "
+        "the condition does not spread itself evenly. "
+    ),
+    (
+        "What does belonging to that wider group tell you about how likely she is to have it at "
+        "the start, before we know more. "
+    ),
+    "Many people want to treat being ill and being well as two sides of a coin. ",
+    "Why would that split miss what we already heard about how this spreads in her group. ",
+    "Think of a room full of a hundred people just like Maya. ",
+    (
+        "From what you were told about how common it is around her, how many in that room would "
+        "you expect to carry it. "
+    ),
+    "It would be one in one hundred, and it stays small because so few around her carry it.",
+]
+STACKED_ASKS = (2, 4, 6)
+
+
+async def test_a_catch_up_that_asks_and_answers_its_own_questions_has_them_cut(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    held = await unscripted_catch_up(
+        lead, tmp_path, voiced={CATCH_UP_PROMPT: [spoken_chunks(STACKED_CATCH_UP)]}
+    )
+    s = held.p.s
+
+    kept = [
+        clause
+        for n, sentence in enumerate(STACKED_CATCH_UP)
+        if n not in STACKED_ASKS
+        for clause in clauses(sentence.strip())
+    ]
+    returned = clauses(VIEW.idea("trust").explain.text)
+    assert held.caught == [*NUDGE, teach_text("trust", 3), WAITED, *kept, *returned]
+    assert s.lines.starting("said.cut turn_id=turn-15") == [
+        "said.cut turn_id=turn-15 kind=question"
+    ] * len(STACKED_ASKS)
+    assert len([p for p in s.reasoning.voiced if p.system == CATCH_UP_PROMPT]) == 1
+    assert s.lines.starting("question.asked turn_id=turn-15") == [
+        "question.asked turn_id=turn-15 kind=return key=trust:return"
+    ]
+    explain = VIEW.idea("trust").explain.text
+    assert [card["text"] for card in shown_cards(s)].count(explain) == 1
 
 
 BUILT_ROUTE = [
@@ -18827,10 +19029,11 @@ async def test_a_built_catch_up_for_a_solid_idea_is_dropped(lead: MakeLead, tmp_
     assert s.lines.starting("catch_up.played idea=baseline") == [
         "catch_up.played idea=baseline built=True scripted=True why=built"
     ]
+    # the probe found baseline solid, so its return question is done with and is not put
     assert s.speaker.utterances[-1] == [
         *NUDGE,
         teach_text("baseline", 3),
-        *caught_up("baseline"),
+        *caught_up("baseline", returned=False),
     ]
 
 

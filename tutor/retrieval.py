@@ -1,13 +1,20 @@
+from collections.abc import Sequence
 from typing import Literal, NamedTuple
 
-from tutor.opening import QUESTION_MARK, SPOKEN
+from tutor.opening import SPOKEN
 from tutor.prompt import TONE, Told, answers_lines, told_lines
 from tutor.record import IdeaRecord, LearnerRecord
+from tutor.said import puts_again
 from tutor.subject_map import MapQuestion, MapView
 
 RETRIEVE_AFTER_S = 180.0
 MIXED_EVERY_S = 600.0
 _STATUS_RANK = {"partial": 2, "solid": 3, "unknown": 4}
+
+ASK_NOTHING = (
+    "Ask the learner nothing: put no question anywhere, not even one you answer yourself or end "
+    "with a full stop."
+)
 
 CATCH_UP_PROMPT = f"""
 You are the voice of a spoken lesson, talking aloud with one learner who needs another go at one
@@ -23,11 +30,10 @@ may bring numbers of the example not yet told. The input lists what
 the learner has said, oldest first; build on those lines without saying them back, and never teach
 as new a point the learner has already made. The catch-up plays later than it was written, so it
 never tells the learner they were right and never echoes their words. Never put a placeholder in
-place of the example's people, things or numbers, and never describe a picture or the screen. Do not
-end on a question; the lesson asks the learner next.
+place of the example's people, things or numbers, and never describe a picture or the screen.
+{ASK_NOTHING} The lesson asks the learner next.
 
 {SPOKEN}
-{QUESTION_MARK}
 
 {TONE}
 """.strip()
@@ -45,11 +51,10 @@ step may bring numbers of the example not yet told. The input lists what the lea
 oldest first; build on those lines without saying them back, and never teach as new a point the
 learner has already made. The step plays after the learner's last line was answered, so it never
 tells the learner they were right and never echoes their words. Never put a placeholder in place of
-the example's people, things or numbers, and never describe a picture or the screen. Do not end on
-a question; the lesson goes on from the step.
+the example's people, things or numbers, and never describe a picture or the screen.
+{ASK_NOTHING} The lesson goes on from the step.
 
 {SPOKEN}
-{QUESTION_MARK}
 
 {TONE}
 """.strip()
@@ -76,12 +81,18 @@ class Retrieval:
         if idea not in self._front:
             self._front.append(idea)
 
-    def pick(self, record: LearnerRecord, ended: int, now: float) -> Aside | None:
+    def pick(
+        self, record: LearnerRecord, ended: int, now: float, done: Sequence[str] = ()
+    ) -> Aside | None:
         if now - self._mixed_at >= MIXED_EVERY_S:
             for i, pair in enumerate(self._view.pairs):
-                if i not in self._pairs_asked and all(
-                    idea in record.ideas and record.ideas[idea].taught_scene is not None
-                    for idea in pair.ideas
+                if (
+                    i not in self._pairs_asked
+                    and not _done_with(pair.question, done)
+                    and all(
+                        idea in record.ideas and record.ideas[idea].taught_scene is not None
+                        for idea in pair.ideas
+                    )
                 ):
                     return Aside("pair", pair.ideas[0], pair.question, i)
         due = [
@@ -93,7 +104,8 @@ class Retrieval:
             and entry.last_taught is not None
             and now - entry.last_taught >= RETRIEVE_AFTER_S
             and entry.status != "secure"
-            and self.unused(idea.id) is not None
+            and (question := self.unused(idea.id)) is not None
+            and not _done_with(question, done)
         ]
         if not due:
             return None
@@ -123,8 +135,14 @@ class Retrieval:
         return recall[used] if used < len(recall) else None
 
 
-def return_aside(view: MapView, idea: str) -> Aside:
-    return Aside("return", idea, view.idea(idea).explain, None)
+def _done_with(question: MapQuestion, done: Sequence[str]) -> bool:
+    # a probed idea is listed as its title before its question
+    return any(question.text in entry for entry in done) or puts_again(question.text, done)
+
+
+def return_aside(view: MapView, idea: str, done: Sequence[str] = ()) -> Aside | None:
+    question = view.idea(idea).explain
+    return None if _done_with(question, done) else Aside("return", idea, question, None)
 
 
 def catch_up_text(

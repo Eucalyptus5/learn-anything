@@ -69,8 +69,9 @@ REVEAL_WORKED = (
 REVEAL_LOST = (
     "state the whole answer plainly in your own words, every point a complete answer covers, with "
     "any blank filled in, and say why it holds in the running example; they are lost, so teach "
-    "it and ask nothing, neither whether it makes sense nor to explain it back, since the lesson "
-    f"goes on from there; {NO_PUT_AGAIN}."
+    "it and ask nothing, putting no question anywhere, not even one you answer yourself or end "
+    "with a full stop, and neither whether it makes sense nor to explain it back, since the "
+    f"lesson goes on from there; {NO_PUT_AGAIN}."
 )
 PREDICT_LINE = (
     "It is a prediction: any try at the question is a prediction, even one that picks none of the "
@@ -242,6 +243,11 @@ class Pending(NamedTuple):
     lost: bool = False
 
 
+def reveals_lost(pending: Pending, label: str) -> bool:
+    # a partly right answer ends the lost stretch, so its reveal still asks
+    return pending.lost and label != "answered_partly" and pending.rungs.get(label) == "reveal"
+
+
 def live_text(
     subject: str,
     example: str | None,
@@ -279,8 +285,7 @@ def live_text(
                     continue
                 rung = pending.rungs[label]
                 filled = mode == "worked" or pending.blank is not None
-                # a partly right answer ends the lost stretch, so its reveal still asks
-                if rung == "reveal" and pending.lost and label != "answered_partly":
+                if reveals_lost(pending, label):
                     text = REVEAL_LOST
                 elif rung == "reveal" and filled:
                     text = REVEAL_WORKED

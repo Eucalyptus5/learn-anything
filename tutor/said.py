@@ -89,6 +89,33 @@ OPENER_WORDS = (
     "picture suppose consider say"
 )
 OPENERS = frozenset(OPENER_WORDS.split())
+DO = r"(?:do|does|did|don't|doesn't|didn't)"
+BE = r"(?:is|are|was|were|isn't|aren't|wasn't|weren't)"
+MODAL = (
+    r"(?:would|will|can|could|should|shall|might|may|must"
+    r"|wouldn't|won't|can't|couldn't|shouldn't)"
+)
+AUX = rf"(?:{BE}|{MODAL}|has|have|had)"
+SUBJECT = r"(?:you|she|he|they|we|it|i|there|(?-i:[A-Z][a-z]+))"
+NOUN = r"(?:that|this|these|those|the|a|an|her|his|their|our|its|your|both|all|each|any)"
+CLAUSE = r"(?:^|[,;:]\s+|\b(?:so|and|but|then|now)\s+)"
+# a subject pronoun before the verb makes an embedded clause, as in "how often it says"
+LEAD = r"(?:(?!(?:it|she|he|they|we|you|i)\b)[\w'-]+\s+)"
+INVERTED = rf"(?!(?:is|was)\s+you\b){AUX}\s+{SUBJECT}\b"
+QUESTION_FORM = re.compile(
+    rf"{CLAUSE}(?:"
+    rf"(?:why|how|where)\s+(?:{DO}|{AUX})\b"
+    rf"|(?:who|when)\s+(?:{DO}|{AUX})\s+{SUBJECT}\b"
+    rf"|what\s+(?:{DO}\b|{AUX}\s+(?:{SUBJECT}|{NOUN})\b)"
+    rf"|(?:which|what)\s+{LEAD}{{1,5}}?(?:(?<!\bto\s){DO}\s+\w|{INVERTED})"
+    rf"|how\s+(?:many|much|long|often|far|likely|big|small|fast|high|low|sure)\s+"
+    rf"(?:{LEAD}{{0,5}}?(?:{DO}\s+\w|{INVERTED})|(?:{BE}|{MODAL})\b)"
+    rf"|{DO}\s+(?:you|she|he|they|we|i|(?-i:[A-Z][a-z]+))\b"
+    rf"|{INVERTED}"
+    rf")"
+    rf"|(?:^|\bso\s+)(?:{BE}|{MODAL})\s+{NOUN}\b",
+    re.IGNORECASE,
+)
 TOKEN = re.compile(r"\d+(?:[.,]\d+)*|[A-Za-z]+(?:['-][A-Za-z]+)*")
 Token = tuple[str, str]
 Key = tuple[int | str, ...]
@@ -112,6 +139,11 @@ def _hits(patterns: list[tuple[str, re.Pattern[str]]], text: str) -> list[str]:
 
 def asks(text: str) -> bool:
     return text.rstrip().rstrip(QUOTES).rstrip().endswith("?")
+
+
+def poses(sentence: str) -> bool:
+    # a question the voice closed with a full stop still asks
+    return asks(sentence) or QUESTION_FORM.search(sentence.strip()) is not None
 
 
 def sentences(text: str) -> list[str]:
