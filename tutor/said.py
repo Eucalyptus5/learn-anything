@@ -15,6 +15,8 @@ FILLERS = (
     "it is very natural",
     "I hear you",
     "got it",
+    "take your time",
+    "here with you",
 )
 SAY_BACK_WORDS = 4
 SHARED_WORDS = 2
@@ -69,7 +71,7 @@ OPENER_WORDS = (
     "a an the this that these those it its he she they we you his her their our my your "
     "there here then now when whenever while after before at in on by for from to with "
     "without of as if but and or so yet because each every all some most many much few both "
-    "either neither next last first today tonight tomorrow yesterday later soon once still "
+    "either neither fewer next last first today tonight tomorrow yesterday later soon once still "
     "also even only just what which who whom whose why how where no not any another other "
     "such since until during over under about around between across through inside outside "
     "behind near along among against toward towards instead meanwhile however suddenly "
@@ -141,14 +143,33 @@ def _content(words: list[str]) -> set[str]:
     return {word.removesuffix("s").removesuffix("e") for word in words if word not in OPENERS}
 
 
+def _details(words: list[str]) -> set[int]:
+    found: set[int] = set()
+    for k, word in enumerate(words):
+        if not _numeric(word):
+            continue
+        found.add(k)
+        units = 0
+        for j in range(k + 1, len(words)):
+            if words[j] == "of" and units:
+                found.add(j)
+            elif units < UNIT_WORDS and words[j] not in OPENERS and not _numeric(words[j]):
+                found.add(j)
+                units += 1
+            else:
+                break
+    return found
+
+
 def says_back(text: str, learner: str) -> bool:
     said, heard = _words(text), _words(learner)
-    runs = {tuple(said[k : k + SAY_BACK_WORDS]) for k in range(len(said) - SAY_BACK_WORDS + 1)}
+    runs = {tuple(heard[k : k + SAY_BACK_WORDS]) for k in range(len(heard) - SAY_BACK_WORDS + 1)}
+    # a number with its unit words is an example detail, which both sides share
+    details = _details(said)
     if any(
-        run in runs and _content(list(run))
-        for run in (
-            tuple(heard[k : k + SAY_BACK_WORDS]) for k in range(len(heard) - SAY_BACK_WORDS + 1)
-        )
+        tuple(said[k : k + SAY_BACK_WORDS]) in runs
+        and _content([said[j] for j in range(k, k + SAY_BACK_WORDS) if j not in details])
+        for k in range(len(said) - SAY_BACK_WORDS + 1)
     ):
         return True
     vouch = VOUCHES.search(text)

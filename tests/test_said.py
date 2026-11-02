@@ -56,6 +56,8 @@ def test_the_lists_are_the_spec() -> None:
         "it is very natural",
         "I hear you",
         "got it",
+        "take your time",
+        "here with you",
     )
 
 
@@ -276,6 +278,9 @@ def test_reassurance_is_a_filler() -> None:
     assert fillers("Sunlight gives the leaf its energy.") == []
     assert fillers("Take a guess at how many, since a rough count helps you see the share.") == []
     assert fillers("Maya feels unsure when the result comes back.") == []
+    m7 = "Take your time, I am here with you, and we can shape this around your life and your exam."
+    assert fillers(m7) == ["take your time", "here with you"]
+    assert fillers("Maria keeps the pot here with your other herbs.") == []
 
 
 def test_a_paraphrase_is_a_say_back() -> None:
@@ -300,6 +305,41 @@ def test_a_paraphrase_is_a_say_back() -> None:
     assert not says_back("You can see the water rise up the stem by noon.", m59)
     assert not says_back("At the higher sign, fewer cups sell each morning.", m64)
     assert not says_back("Bayes begins from how common Lyme is among clinic adults.", m18)
+
+
+def test_the_evidence_say_backs_trip_and_the_details_they_share_do_not() -> None:
+    m36 = "I did biology at school and remember plants make food from sunlight."
+    assert says_back(
+        "You are carrying school biology with you and now you can see it alive in a real kitchen.",
+        m36,
+    )
+    first = (
+        "Office workers will buy fewer than one hundred twenty oat lattes from Maya at five "
+        "dollars."
+    )
+    second = (
+        "At five dollars office workers stretch morning money less far so fewer buy oat lattes "
+        "from Maya."
+    )
+    assert says_back("So office workers buy fewer than one hundred twenty oat lattes.", first)
+    assert says_back(
+        "Maya at five dollars stretches morning money less far, so office workers buy fewer "
+        "than one hundred twenty oat lattes.",
+        second,
+    )
+    assert not says_back("Will office workers buy more or fewer than one hundred twenty?", first)
+    assert not says_back("That is why Maya puts out more than one hundred twenty cups.", first)
+    evenings = "I think about nine of the ten evenings were dry"
+    assert says_back("So nine of the ten evenings were dry.", evenings)
+    b2 = (
+        "Light power still splits half a liter water and releases oxygen in six hours of sun. "
+        "Sugar building is stuck without carbon dioxide at four hundred parts per million."
+    )
+    assert not says_back(
+        "What would break if Maria kept the air at four hundred parts per million but kept her "
+        "twenty leaves dark with no six hours of sun?",
+        b2,
+    )
 
 
 def test_screen_talk_is_caught() -> None:

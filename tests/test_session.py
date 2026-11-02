@@ -11389,7 +11389,7 @@ async def test_a_first_turn_that_skips_the_phrase_keeps_the_flag(
     assert not [p for p in (first, second) if "first answer in the check" in p.user_text]
 
 
-def go_on_reply(reaction: str = "Take your time. ", question: str = "") -> list[str]:
+def go_on_reply(reaction: str = "Sure. ", question: str = "") -> list[str]:
     return ["go_on\n", reaction, *([question] if question else [])]
 
 
@@ -11408,7 +11408,7 @@ async def test_a_second_go_on_counts_as_tell_me(lead: MakeLead, tmp_path: Path) 
         replies=[
             LEAD_DELTAS,
             go_on_reply("Fine. "),
-            go_on_reply("Sure, take your time. "),
+            go_on_reply("Sure, one more then. "),
         ],
         built=True,
     )
@@ -11419,7 +11419,7 @@ async def test_a_second_go_on_counts_as_tell_me(lead: MakeLead, tmp_path: Path) 
 
     s = p.s
     assert s.speaker.utterances[2] == ["Fine.", *clauses(question)]
-    assert s.speaker.utterances[3] == ["Sure, take your time.", *clauses(asked_text("returns"))]
+    assert s.speaker.utterances[3] == ["Sure, one more then.", *clauses(asked_text("returns"))]
     label = "probe.label idea=advantage label=go_on fast=False"
     assert probe_lines(s) == [
         "probe.asked idea=advantage kind=explain n=1",
@@ -14035,23 +14035,72 @@ def followed_up_sure(s: Lead, turn_id: str, key: str) -> None:
     assert f"question.asked turn_id={turn_id} kind=sure key={key}" in s.lines.lines
 
 
-async def test_a_filler_clause_is_logged(lead: MakeLead, tmp_path: Path) -> None:
-    s = await predicting(
-        lead, tmp_path, ["not_yet\n", "Guessing is a perfectly fine place to start."]
+COMFORT = "Take your time, I am here with you. "
+TAUGHT = "Bayes starts from how common Lyme is among clinic adults."
+ECHO = "That instinct about how common it is to begin with is what Bayes builds on. "
+
+
+def tutor_said(s: Lead, turn_id: str) -> list[str]:
+    return s.loop._transcript._tutor.get(turn_id, [])
+
+
+async def test_a_filler_sentence_never_reaches_speech(lead: MakeLead, tmp_path: Path) -> None:
+    s = await predicting(lead, tmp_path, ["not_yet\n", COMFORT, TAUGHT])
+
+    assert s.speaker.utterances[-1][0] == TAUGHT
+    assert not [text for text in s.said() if "your time" in text]
+    assert tutor_said(s, "turn-13")[0] == TAUGHT
+    assert not [line for line in s.loop._told.sentences if "your time" in line]
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-13 kind=filler"]
+    assert "reply.retried turn_id=turn-13 n=1 why=empty" not in s.lines.lines
+
+    wait = spoken_chunks([COMFORT, WAITED])
+    p, _ = await waiting(lead, tmp_path / "wait", voiced={WAIT_PROMPT: [wait]})
+    await p.close()
+
+    s = p.s
+    assert [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT) == 1
+    assert s.speaker.utterances[7] == [*PREDICTION_CLAUSES, WAITED]
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-8 kind=filler"]
+
+
+async def test_a_say_back_sentence_never_reaches_speech(lead: MakeLead, tmp_path: Path) -> None:
+    echo = "You take the expected value away from each return there. "
+    p = await checking(
+        lead, tmp_path, ("it grows by one each step", ["answered_right\n", echo, TAUGHT])
     )
+    await answer(p, 0)
+    await p.close()
 
-    assert s.speaker.utterances[-1][0] == "Guessing is a perfectly fine place to start."
-    assert "said.filler turn_id=turn-13" in s.lines.lines
-    assert s.lines.starting("said.say_back") == []
+    s = p.s
+    assert not [text for text in s.said() if "expected value away" in text]
+    assert tutor_said(s, "turn-11")[0] == TAUGHT
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-11 kind=say_back"]
 
 
-async def test_a_say_back_clause_is_logged(lead: MakeLead, tmp_path: Path) -> None:
-    echo = "That instinct about how common it is to begin with is what Bayes builds on."
-    s = await predicting(lead, tmp_path, ["not_yet\n", echo])
+async def test_a_reply_that_is_only_a_say_back_gets_a_fresh_call(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    s = await predicting(lead, tmp_path, ["not_yet\n", ECHO])
 
-    assert "said.say_back turn_id=turn-13" in s.lines.lines
-    assert s.lines.starting("said.filler") == []
-    assert not [line for line in s.lines.lines if "instinct" in line]
+    lives = [prompt for prompt in s.reasoning.prompts if prompt.system == LIVE_PROMPT]
+    assert lives[-1] == lives[-2]
+    assert s.speaker.utterances[-1][:2] == LEAD_CLAUSES
+    assert not [text for text in s.said() if "instinct" in text]
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-13 kind=say_back"]
+    assert s.lines.starting("reply.retried turn_id=turn-13") == []
+    assert "answer.labelled key=ratio:2 kind=predict label=not_yet fast=False" in s.lines.lines
+
+
+async def test_a_cut_that_removes_the_due_question_gets_the_follow_up(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    echo = "So it depends on how common the thing is to begin with, sure or a guess?"
+    s = await predicting(lead, tmp_path, ["answered_wrong\n", "Interesting. ", echo])
+
+    assert s.speaker.utterances[-1] == ["Interesting.", SURE_QUESTION.text]
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-13 kind=say_back"]
+    followed_up_sure(s, "turn-13", "ratio:2")
 
 
 async def test_a_tried_prediction_whose_reaction_skips_the_sure_question_is_followed_up(
