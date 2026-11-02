@@ -51,10 +51,14 @@ def test_the_opening_lines() -> None:
     assert len(set(LEADS)) == 4 and all(text.isascii() for text in LEADS)
 
 
-def test_the_lead_prompt_labels_disputes_or_other() -> None:
+def test_the_lead_prompt_labels_disputes_go_on_or_other() -> None:
     labels = [line.split(":")[0] for line in LEAD_PROMPT.splitlines() if line.endswith(".")]
-    assert "disputes" in labels and "other" in labels
+    assert {"disputes", "go_on", "other"} <= set(labels)
     assert "probe_over" in LEAD_PROMPT
+    assert "go_on: holding is true" in LEAD_PROMPT
+    assert "Never mention the screen" in " ".join(LEAD_PROMPT.split())
+    holding = lead_text("PPO", True, [], "go on", told=Told(), holding=True).splitlines()
+    assert holding[2] == "holding: true"
     assert LEAD_PROMPT.isascii()
 
 
@@ -78,6 +82,7 @@ def test_lead_texts_stay_out_of_the_lead_history() -> None:
         [
             "Subject: PPO",
             "probe_over: false",
+            "holding: false",
             "Already told this lesson: nothing yet.",
             "",
             "Recent conversation, oldest first:",
@@ -562,13 +567,15 @@ def test_the_wait_input_lists_lines_already_said_in_this_wait() -> None:
     waited = ["The robot leans its weight forward.", "One foot slides on the wet floor."]
     text = wait_text("PPO", VIEW.example, [], told=Told(), waited=waited)
     lines = text.splitlines()
-    head = lines.index("Already said in this stretch, oldest first; never say one again:")
+    head = lines.index(
+        "Already said in this stretch, oldest first; never say one again or make its point again:"
+    )
 
     assert lines[head + 1 : head + 3] == [f"- {line}" for line in waited]
     assert "Already said in this stretch" not in wait_text(
         "PPO", VIEW.example, [], told=Told(), waited=[]
     )
-    assert "Never say again a line the input lists as already said" in " ".join(WAIT_PROMPT.split())
+    assert "never say one again or make its point again" in " ".join(WAIT_PROMPT.split())
 
 
 def test_the_background_hint_never_asks_the_greeting_again() -> None:
@@ -584,3 +591,31 @@ def test_the_background_hint_never_asks_the_greeting_again() -> None:
     assert "background_again" not in UNEXAMPLED and "greeting_again" in UNEXAMPLED
     assert EXAMPLE_LINE in mapped and "- Maya waits." in mapped
     assert "The running example" not in unmapped and "Already told" not in unmapped
+
+
+def test_the_wait_input_names_the_coming_idea_and_earlier_lines() -> None:
+    waited = ["The robot leans its weight forward.", "One foot slides on the wet floor."]
+    later = ["Proximal policy optimization", "Staying in a trust region"]
+    text = wait_text(
+        "PPO",
+        VIEW.example,
+        [],
+        told=Told(),
+        waited=waited,
+        coming="Clipping the ratio",
+        later=later,
+    )
+    lines = text.splitlines()
+    head = lines.index(
+        "Already said in this stretch, oldest first; never say one again or make its point again:"
+    )
+    after = lines.index("The lesson teaches these after it, in this order; never teach one now:")
+    flat = " ".join(WAIT_PROMPT.split())
+
+    assert "The idea the lesson comes to next: Clipping the ratio" in lines
+    assert lines[after + 1 : after + 3] == [f"- {title}" for title in later]
+    assert lines[head + 1 : head + 3] == [f"- {line}" for line in waited]
+    assert "one step on toward the idea the input says the lesson comes to next" in flat
+    assert "never teach an idea the input lists as taught after it" in flat
+    alone = wait_text("PPO", VIEW.example, [], told=Told(), waited=[])
+    assert "comes to next" not in alone and "teaches these after it" not in alone

@@ -13167,20 +13167,20 @@ async def scripting_one(
     return p, script_gate
 
 
-async def test_a_silent_turn_while_scene_one_is_scripted_gets_no_wait_line(
+async def test_a_go_on_while_scene_one_is_scripted_hears_one_more_holding_line(
     lead: MakeLead, tmp_path: Path
 ) -> None:
     p, script_gate = await scripting_one(lead, tmp_path, told(GO_ON_WORDS), replies=[GO_ON_DELTAS])
     s = p.s
     await p.turn(8)
-    silent = s.speaker.utterances[9]
+    held = s.speaker.utterances[9]
     wait = pushes(s)[-1]["wait"]
     script_gate.set()
     await s.lines.until("turn.spoken turn_id=turn-11")
     await p.close()
 
-    assert silent == []
-    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"]
+    assert held == [WAITED]
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 2
     assert wait == "picture"
     assert s.speaker.utterances[-1][0] == teach_text("clip", 1)
     assert pushes(s)[-1]["wait"] is None
@@ -13235,9 +13235,9 @@ async def test_a_silent_turn_in_the_wait_hears_no_wait_line(lead: MakeLead, tmp_
     p, _ = await scripting_one(
         lead,
         tmp_path,
-        told(GO_ON_WORDS),
-        told(GO_ON_WORDS),
-        replies=[GO_ON_DELTAS, GO_ON_DELTAS],
+        told(LATER_WORDS),
+        told(LATER_WORDS),
+        replies=[["other\n"], ["other\n"]],
     )
     s = p.s
     await p.turn(8)
@@ -13290,10 +13290,10 @@ async def test_the_start_wait_line_is_never_spoken_in_the_waiting_phase(
     await p.close()
 
     assert phase == "waiting"
-    assert silent == waits
+    assert silent == waits + 1
     assert s.speaker.utterances[-1] == [WAITED]
     assert "lead.wait_line kind=start" not in s.lines.lines
-    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 2
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 3
 
 
 async def test_a_learner_line_in_the_waiting_phase_gets_a_reply_not_a_wait_line(
@@ -13432,6 +13432,61 @@ async def test_a_wait_line_about_the_screen_is_refused_before_speech(
     assert [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT) == 1
     assert s.lines.starting("said.screen") == ["said.screen turn_id=turn-8"]
     assert " ".join(s.speaker.utterances[7]).endswith(taught.strip())
+
+
+async def test_a_go_on_wait_line_is_screen_checked(lead: MakeLead, tmp_path: Path) -> None:
+    looking = spoken_chunks(["You are looking at two piles of slips ", "sitting side by side."])
+    p, _ = await waiting(
+        lead,
+        tmp_path,
+        told(GO_ON_WORDS),
+        replies=[GO_ON_DELTAS],
+        voiced={WAIT_PROMPT: [spoken_chunks([WAITED]), looking, spoken_chunks([WAITED])]},
+    )
+    s = p.s
+    await p.turn(8)
+    await p.close()
+
+    assert [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT) == 3
+    assert s.lines.starting("said.screen") == ["said.screen turn_id=turn-10"]
+    assert s.speaker.utterances[9] == [WAITED]
+    assert not [text for text in s.said() if "looking" in text]
+
+    screen = ["other\n", "You are looking at two piles ", "side by side. "]
+    p, _ = await waiting(lead, tmp_path / "reply", told(LATER_WORDS), replies=[screen, LEAD_DELTAS])
+    s = p.s
+    await p.turn(8)
+    await p.close()
+
+    assert s.lines.starting("said.screen") == ["said.screen turn_id=turn-10"]
+    assert s.speaker.utterances[9] == LEAD_CLAUSES
+    assert not [text for text in s.said() if "looking" in text]
+
+
+async def test_go_on_wait_lines_get_the_coming_scene_idea(lead: MakeLead, tmp_path: Path) -> None:
+    p, _ = await scripting_one(
+        lead, tmp_path, told(GO_ON_WORDS), told(GO_ON_WORDS), replies=[GO_ON_DELTAS] * 2
+    )
+    s = p.s
+    await p.turn(8)
+    await p.turn(9)
+    await p.close()
+
+    waits = [
+        prompt.user_text.splitlines()
+        for prompt in s.reasoning.voiced
+        if prompt.system == WAIT_PROMPT
+    ]
+    later = ["The probability ratio", "A baseline cuts the noise", "Staying in a trust region"]
+    head = "The lesson teaches these after it, in this order; never teach one now:"
+    assert s.speaker.utterances[9:] == [[WAITED], [WAITED]]
+    assert len(waits) == 3
+    for lines in waits[1:]:
+        assert "The idea the lesson comes to next: Clipping the ratio" in lines
+        assert lines[lines.index(head) + 1 : lines.index(head) + 4] == [f"- {t}" for t in later]
+    assert f"- {WAITED}" not in waits[1]
+    assert waits[2].count(f"- {WAITED}") == 1
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 3
 
 
 async def test_a_reply_before_an_orientation_is_spoken_while_it_runs(

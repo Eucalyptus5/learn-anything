@@ -353,3 +353,17 @@ def test_screen_talk_is_caught() -> None:
         "the light to make sugar for the stem."
     )
     assert not screen_talk("She draws a red ball, and the screening test comes back positive.")
+
+
+def test_screen_talk_catches_looking_at_and_side_by_side() -> None:
+    assert screen_talk("You are looking at two piles of positive slips sitting side by side.")
+    assert screen_talk(
+        "Seeing those two counts side by side lets you feel the weight shift toward false alarms."
+    )
+    assert screen_talk("You're looking at the crowd of healthy people with a positive slip.")
+    assert screen_talk("As you can see, the false alarms far outnumber the true ones.")
+    assert not screen_talk("Maya sets the two jars side by side on the counter and counts them.")
+    assert not screen_talk(
+        "When you look at the numbers, a rare condition leaves few true alarms to find."
+    )
+    assert not screen_talk("You are weighing one tiny source against one enormous source.")

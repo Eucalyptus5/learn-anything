@@ -21,8 +21,8 @@ FOLLOW_UP_LINE = (
 )
 
 LEAD_PROMPT = f"""
-You are the voice of a spoken lesson, talking aloud with one learner before the lesson's first
-picture. The learner has just spoken. You label what they said and write the tutor's reply,
+You are the voice of a spoken lesson, talking aloud with one learner before the lesson's teaching
+starts. The learner has just spoken. You label what they said and write the tutor's reply,
 which is spoken aloud as you write it.
 
 The first word of your reply is exactly one of the labels below, written as it is here, with
@@ -30,14 +30,17 @@ nothing before it.
 
 The labels:
 disputes: the learner says the tutor or the lesson is wrong; react by answering honestly, and say plainly when they are right.
+go_on: holding is true and the learner only asks to go on, acknowledges or agrees; while holding is false, this is other.
 other: anything else.
 
-After the label, write a new line, then the reply: answer what the learner said and build on it
-without saying it back or paraphrasing it, and ask nothing. While probe_over is false, never explain
-how any part of the subject works, even when asked: no mechanism, step, formula or part; say the
-lesson will get to it. Never say what comes next in the lesson. Never tell again a fact of the
-running example that the input lists as already told this lesson. Write plain spoken English in
-ASCII only: no symbols, no markdown, no angle brackets, no tags, and no label name inside the reply.
+On go_on, write the label and nothing else. After any other label, write a new line, then the
+reply: answer what the learner said and build on it without saying it back or paraphrasing it, and
+ask nothing. While probe_over is false, never explain how any part of the subject works, even when
+asked: no mechanism, step, formula or part; say the lesson will get to it. Never say what comes
+next in the lesson. Never mention the screen, a picture, a drawing, waiting or loading, and never
+ask the learner to look at anything. Never tell again a fact of the running example that the input
+lists as already told this lesson. Write plain spoken English in ASCII only: no symbols, no
+markdown, no angle brackets, no tags, and no label name inside the reply.
 
 {TONE} {LENGTH}
 """.strip()
@@ -147,12 +150,15 @@ You are the voice of a spoken lesson, talking aloud with one learner between que
 what the tutor says now, which is spoken aloud as you write it.
 
 Carry the lesson on in words from the running example: in one or two sentences, in your own words,
-add one new step or clue in the example's story that builds on the recent conversation and gives
-the learner something to think about. Never mention the screen, a picture, a drawing, waiting or
-loading, and never say how the lesson is made. Never say again a line the input lists as already
-said in this stretch, and never tell again a fact of the running example that the input lists as
-already told this lesson. Never give away the answer to a question the learner has been asked, and
-ask nothing.
+move the example one step on toward the idea the input says the lesson comes to next, with one new
+step or clue in the example's story that builds on the recent conversation and gives the learner
+something to think about. Each line in this stretch goes one step past the lines the input lists as
+already said: never say one again or make its point again in other words. Keep to the lesson's
+order: never teach an idea the input lists as taught after it, and never state the coming idea
+outright. Never mention the screen, a picture, a drawing, waiting or loading, never ask the learner
+to look at or picture a chart, line or shape, and never say how the lesson is made. Never tell again
+a fact of the running example that the input lists as already told this lesson. Never give away the
+answer to a question the learner has been asked, and ask nothing.
 
 {SPOKEN}
 
@@ -292,12 +298,29 @@ def hold_text(subject: str) -> str:
 
 
 def wait_text(
-    subject: str, example: str, history: list[Message], *, told: Told, waited: list[str]
+    subject: str,
+    example: str,
+    history: list[Message],
+    *,
+    told: Told,
+    waited: list[str],
+    coming: str | None = None,
+    later: tuple[str, ...] = (),
 ) -> str:
     lines = [f"Subject: {subject}", _example(example), *told_lines(told)]
+    if coming is not None:
+        lines.append(f"The idea the lesson comes to next: {coming}")
+    if later:
+        lines += [
+            "The lesson teaches these after it, in this order; never teach one now:",
+            *(f"- {title}" for title in later),
+        ]
     if waited:
         lines += [
-            "Already said in this stretch, oldest first; never say one again:",
+            (
+                "Already said in this stretch, oldest first; never say one again or make its "
+                "point again:"
+            ),
             *(f"- {line}" for line in waited),
         ]
     return "\n".join([*lines, "", *_recent(history)])
@@ -347,10 +370,17 @@ def ask_text(
 
 
 def lead_text(
-    subject: str, probe_over: bool, history: list[Message], learner: str, *, told: Told
+    subject: str,
+    probe_over: bool,
+    history: list[Message],
+    learner: str,
+    *,
+    told: Told,
+    holding: bool = False,
 ) -> str:
     probe = f"probe_over: {'true' if probe_over else 'false'}"
-    lines = [f"Subject: {subject}", probe, *told_lines(told), ""]
+    held = f"holding: {'true' if holding else 'false'}"
+    lines = [f"Subject: {subject}", probe, held, *told_lines(told), ""]
     lines += [*_recent(history), "", f"The learner now says: {learner}"]
     return "\n".join(lines)
 

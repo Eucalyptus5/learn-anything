@@ -49,7 +49,9 @@ SCREEN_TALK = re.compile(
     r"|\b(?:while|as)\s+(?:it|this|that)\s+(?:draws|loads|is\s+(?:drawing|loading))\b"
     r"|\b(?:still|is|finish(?:es|ed)?)\s+loading\b"
     r"|\b(?:comes?|coming)\s+into\s+(?:view|place)\b"
-    r"|\byou\s+(?:are|'re)\s+waiting\b|\bwhile\s+you\s+wait\b",
+    r"|\byou\s+(?:are|'re)\s+waiting\b|\bwhile\s+you\s+wait\b"
+    r"|\b(?:you|we)(?:\s+are|'re)\s+(?:looking\s+at|seeing|watching)\b|\bas\s+you\s+can\s+see\b"
+    r"|\b(?:see|seeing|look\s+at|looking\s+at|watch|watching)\s+(?:\w+\s+){0,4}side\s+by\s+side\b",
     re.IGNORECASE,
 )
 QUOTES = "\"'\u201d\u2019"
