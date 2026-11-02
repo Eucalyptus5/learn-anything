@@ -20552,6 +20552,27 @@ async def test_the_told_list_lasts_the_lesson(lead: MakeLead, tmp_path: Path) ->
     assert p.s.lines.starting("example.retold") == ["example.retold turn_id=turn-3 n=1"]
 
 
+async def test_a_probe_score_carries_the_told_details(lead: MakeLead, tmp_path: Path) -> None:
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        replies=[[f"{TOLD_INTRO} ", asked_text("policy")], probe_reply("answered_right")],
+        example=QUICK_BITE,
+    )
+    await p.turn(0)
+    await p.turn(1)
+    await asyncio.wait_for(p.s.reasoning.sided(SCORE_TOOL, 3), HANG_GUARD_S)
+    await p.close()
+
+    assert p.s.lines.starting("example.told") == [
+        "example.told turn_id=turn-2 n=1",
+        "example.told turn_id=turn-2 n=2",
+    ]
+    told_details = [item["told"] for item in scored_items(p.s)]
+    assert told_details == [["Austin", "four eight two"]] * 3
+
+
 async def test_a_retold_place_is_cut_before_it_is_spoken(lead: MakeLead, tmp_path: Path) -> None:
     replies = [
         ["Maya in Austin placed an order. ", asked_text("advantage")],

@@ -31,8 +31,8 @@ from tutor.scorer import (
 )
 from tutor.subject_map import main_chain, map_view
 
-SCORER_PROMPT_SHA = "2c3bd9f28e3bb3715d1e492a3f47ba330d8754b15ddc9b085dfcbb2b16a9c219"
-SCORER_SCHEMA_SHA = "5b3829439d6a3246dc63a41c301c0f12ea31304a308e1dbfe090eb008c795eee"
+SCORER_PROMPT_SHA = "b2a46ccc945c91246474255d40df93d533bc330ef26c6eb016a45a84df752374"
+SCORER_SCHEMA_SHA = "a4fda2133b490e4c91ea74bb1f9a79035994884c033b77bac19c34d0fafd5eea"
 CALL = {"model": "muse", "effort": "high", "max_tokens": 5000, "timeout_s": 60.0}
 HANG_GUARD_S = 20.0
 
@@ -112,6 +112,32 @@ def test_a_filled_blank_is_scored_with_its_sentence() -> None:
 
 def test_the_scorer_prompt_reads_a_fill_in() -> None:
     assert "Fill-in asked" in SCORER_PROMPT
+    assert SCORER_PROMPT.isascii()
+
+
+async def test_a_told_detail_rides_with_the_answer() -> None:
+    source = ["one in one hundred"]
+    given = score_input(view, "clip", clip.explain, "it depends how common it is", told=source)
+    source.append("Austin")
+    stream = scored_call({"marks": ["covered"] * len(clip.explain.expects)})
+
+    await score(FakeWriter([stream]), item(), 1, **CALL)
+
+    assert given.told == ["one in one hundred"]
+    assert item().told == []
+    assert json.loads(stream.prompt.user_text)["told"] == []
+
+
+def test_the_scorer_prompt_lets_a_told_detail_go_unsaid() -> None:
+    flat = " ".join(SCORER_PROMPT.split())
+
+    assert "told, the details of the running example" in flat
+    assert "the tutor has already said this lesson; the answer;" in flat
+    assert (
+        "A number or name listed in told need not be said again for the point to count as covered"
+        in flat
+    )
+    assert "- covered: the answer gives the point's idea, in any words" in flat
     assert SCORER_PROMPT.isascii()
 
 

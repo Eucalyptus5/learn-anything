@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Sequence
 from typing import Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -33,6 +34,7 @@ class ScoreInput(BaseModel):
     misconceptions: list[Misconception]
     prior: list[PriorIdea]
     terms: list[str]
+    told: list[str] = Field(default_factory=list)
     answer: str
     confidence_reply: str | None = None
 
@@ -88,6 +90,8 @@ def score_input(
     answer: str,
     hint: str | None = None,
     blank: str | None = None,
+    *,
+    told: Sequence[str] = (),
 ) -> ScoreInput:
     idea = view.idea(idea_id)
     prior = [PriorIdea(id=n, misconceptions=view.idea(n).misconceptions) for n in idea.needs]
@@ -99,6 +103,7 @@ def score_input(
         misconceptions=idea.misconceptions,
         prior=prior,
         terms=view.terms,
+        told=list(told),
         answer=answer if hint is None else f"{HINT_GIVEN}{hint}\n{answer}",
     )
 
@@ -173,13 +178,16 @@ learner meant, not how it is phrased. You produce exactly one call to score_answ
 You are given, as JSON: the question the tutor asked; expects, the points a complete answer
 contains; misconceptions, the beliefs about this idea that are known to be wrong, each with its
 correction; prior, the idea's prerequisites, each with its id and its own misconceptions; terms,
-the subject's technical words; the answer; and confidence_reply, the learner's reply when asked
-whether they were sure or guessing, or null.
+the subject's technical words; told, the details of the running example, such as numbers, names
+and places, the tutor has already said this lesson; the answer; and confidence_reply, the
+learner's reply when asked whether they were sure or guessing, or null.
 
 marks: one mark per expect, in the order given.
-- covered: the answer states the point, in any words, or something that clearly implies it.
+- covered: the answer gives the point's idea, in any words, or something that clearly implies it.
 - partial: the answer gets part of the point, or gestures at it without saying it clearly.
 - missing: the answer does not say it, says something else, or contradicts it.
+A number or name listed in told need not be said again for the point to count as covered: the
+tutor has already said it, so an answer that gives the point's idea without it covers the point.
 Mark only what the answer says. Do not credit a point because the learner would probably know
 it, and do not credit a point the answer states and then takes back. An answer such as "I don't
 know" or "not yet" marks every expect missing. A line that starts Hint given: is the tutor's hint

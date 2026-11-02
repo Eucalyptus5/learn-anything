@@ -1230,7 +1230,7 @@ class TurnLoop:
         hint: str | None = None,
         blank: str | None = None,
     ) -> None:
-        item = score_input(self._core, idea, question, answer, hint, blank)
+        item = score_input(self._core, idea, question, answer, hint, blank, told=self._told.details)
         item.confidence_reply = confidence
 
         async def scoring() -> None:
