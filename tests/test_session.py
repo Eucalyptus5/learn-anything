@@ -104,6 +104,7 @@ from tutor.prompt import (
     LESSON_PROMPT,
     SEARCH_CODE_TOOL,
     TOLD_NUMBERS,
+    Cut,
     Message,
     Told,
     TurnPrompt,
@@ -708,6 +709,7 @@ class FakeStream:
         holds_at: int = 0,
         close_gate: asyncio.Event | None = None,
         raises: BaseException | None = None,
+        ran_out: bool = False,
     ) -> None:
         self._chunks = chunks
         self._log = log
@@ -721,6 +723,7 @@ class FakeStream:
         self.yielded = 0
         self.finish_reason: str | None = None
         self.usage = None
+        self.ran_out = ran_out
         self.closed = False
         self.ended = asyncio.Event()
         self.entered = asyncio.Event()
@@ -785,12 +788,14 @@ class FakeReasoning:
         verdicts: dict[str, Sequence[list[TurnChunk]]] | None = None,
         verdict_gates: dict[str, Sequence[asyncio.Event | None]] | None = None,
         label_holds: dict[int, asyncio.Event] | None = None,
+        voiced_ran_out: dict[str, Sequence[bool]] | None = None,
     ) -> None:
         self._log = log
         self._verdicts = {planned: deque(queued) for planned, queued in (verdicts or {}).items()}
         self._verdict_gates = {planned: deque(g) for planned, g in (verdict_gates or {}).items()}
         self._voiced = {system: deque(queued) for system, queued in (voiced or {}).items()}
         self._voiced_gates = {system: deque(g) for system, g in (voiced_gates or {}).items()}
+        self._voiced_ran_out = {system: deque(r) for system, r in (voiced_ran_out or {}).items()}
         self.voiced: list[TurnPrompt] = []
         self.voiced_streams: list[FakeStream] = []
         self.voice_seen = asyncio.Event()
@@ -932,6 +937,8 @@ class FakeReasoning:
         queued = self._voiced.get(prompt.system)
         gates = self._voiced_gates.get(prompt.system)
         gate = gates.popleft() if gates else None
+        runs = self._voiced_ran_out.get(prompt.system)
+        ran_out = runs.popleft() if runs else False
         lines = prompt.user_text.splitlines()
         if queued:
             chunks = queued.popleft()
@@ -944,7 +951,7 @@ class FakeReasoning:
                 if line.startswith("Pending question: ")
             ]
             chunks = spoken_chunks(pending or VOICED[prompt.system])
-        stream = FakeStream(chunks, self._log, self._received, gate)
+        stream = FakeStream(chunks, self._log, self._received, gate, ran_out=ran_out)
         self.voiced_streams.append(stream)
         self.voice_seen.set()
         return stream
@@ -10252,6 +10259,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
         verdicts: dict[str, Sequence[list[TurnChunk]]] | None = None,
         verdict_gates: dict[str, Sequence[asyncio.Event | None]] | None = None,
         label_holds: dict[int, asyncio.Event] | None = None,
+        voiced_ran_out: dict[str, Sequence[bool]] | None = None,
         **update: object,
     ) -> Lead:
         log: list[tuple[str, object]] = []
@@ -10278,6 +10286,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
             verdicts=verdicts,
             verdict_gates=verdict_gates,
             label_holds=label_holds,
+            voiced_ran_out=voiced_ran_out,
         )
         made.append(reasoning)
         lines = Lines()
@@ -22012,6 +22021,94 @@ async def test_voice_returns_its_cuts(lead: MakeLead) -> None:
     assert cut == [("retold", (RATE,))]
     assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-1 kind=retold"]
     assert len(s.reasoning.voiced) == 1
+
+
+ROMA_KEPT = "Roma drinks little on hot days. "
+ROMA_FRAGMENT = "Picture Roma going without anything to drink when the day"
+ROMA_FINISHED = 'Her mother tells her, "Drink before you go out."'
+ROMA_ASKED = "What do you predict happens to Roma by evening?"
+RAN_OUT_CUT = cut_line([("unfinished", ())])
+
+
+async def voiced_alone(
+    lead: MakeLead, said: list[str], ran_out: bool, captions: CaptionLog | None = None
+) -> tuple[Lead, str, list[Cut], list[str]]:
+    s = lead([], voiced={ASK_PROMPT: [spoken_chunks(said)]}, voiced_ran_out={ASK_PROMPT: [ran_out]})
+    s.loop._captions = captions
+    prompt = TurnPrompt(system=ASK_PROMPT, user_text="Subject: PPO\nKind: again.")
+    queue: asyncio.Queue[object] = asyncio.Queue()
+
+    line, cut = await asyncio.wait_for(s.loop._voice("turn-1", prompt, queue), HANG_GUARD_S)
+    await asyncio.wait_for(s.loop.aclose(), HANG_GUARD_S)
+    if captions is not None:
+        await captions.aclose()
+    queued = [queue.get_nowait() for _ in range(queue.qsize())]
+    return s, line, cut, [item for item in queued if isinstance(item, str)]
+
+
+async def test_a_run_out_line_never_speaks_its_unfinished_sentence(lead: MakeLead) -> None:
+    s, said, cut, queued = await voiced_alone(lead, [ROMA_KEPT, ROMA_FRAGMENT], ran_out=True)
+
+    assert said == ROMA_KEPT
+    assert queued == [ROMA_KEPT]
+    assert cut == [("unfinished", ())]
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-1 kind=unfinished"]
+    assert len(s.reasoning.voiced) == 1
+
+
+async def test_a_dropped_unfinished_sentence_is_logged_beside_saved_captions(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    captions = CaptionLog(tmp_path / "captions.jsonl")
+    s, said, _, _ = await voiced_alone(lead, [ROMA_KEPT, ROMA_FRAGMENT], True, captions)
+
+    assert said == ROMA_KEPT
+    assert s.lines.starting("said.cut") == [
+        f"said.cut turn_id=turn-1 kind=unfinished text={ROMA_FRAGMENT!r}"
+    ]
+
+
+async def test_a_run_out_line_that_finished_its_sentence_is_spoken_whole(lead: MakeLead) -> None:
+    s, said, cut, queued = await voiced_alone(lead, [ROMA_KEPT, ROMA_FINISHED], ran_out=True)
+
+    assert said == f"{ROMA_KEPT}{ROMA_FINISHED}"
+    assert queued == [ROMA_KEPT, ROMA_FINISHED]
+    assert cut == []
+    assert s.lines.starting("said.cut") == []
+
+
+async def test_a_line_that_did_not_run_out_speaks_its_unfinished_tail(lead: MakeLead) -> None:
+    s, said, cut, queued = await voiced_alone(lead, [ROMA_KEPT, ROMA_FRAGMENT], ran_out=False)
+
+    assert said == f"{ROMA_KEPT}{ROMA_FRAGMENT}"
+    assert queued == [ROMA_KEPT, ROMA_FRAGMENT]
+    assert cut == []
+    assert s.lines.starting("said.cut") == []
+
+
+async def test_a_predict_ask_that_ran_out_mid_sentence_is_retried_with_its_cut(
+    lead: MakeLead,
+) -> None:
+    s = lead(
+        [],
+        voiced={ASK_PROMPT: [spoken_chunks([ROMA_FRAGMENT]), spoken_chunks([ROMA_ASKED])]},
+        voiced_ran_out={ASK_PROMPT: [True, False]},
+    )
+    queue: asyncio.Queue[object] = asyncio.Queue()
+
+    told = await asyncio.wait_for(s.loop._ask_step("turn-1", SCENE_ONE, 1, "", queue), HANG_GUARD_S)
+    await asyncio.wait_for(s.loop.aclose(), HANG_GUARD_S)
+    queued = [queue.get_nowait() for _ in range(queue.qsize())]
+
+    first, retry = s.reasoning.voiced
+    assert ASK_KINDS["predict"] in first.user_text.splitlines()
+    assert retry.user_text == f"{first.user_text}\n\n{RAN_OUT_CUT}"
+    assert told == ROMA_ASKED
+    assert [item for item in queued if isinstance(item, str)] == [ROMA_ASKED]
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-1 kind=unfinished"]
+    assert s.lines.starting("reply.followed turn_id=turn-1") == [
+        "reply.followed turn_id=turn-1 n=1"
+    ]
 
 
 async def test_follow_pass_is_told_what_the_last_pass_cut(lead: MakeLead, tmp_path: Path) -> None:

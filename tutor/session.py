@@ -133,6 +133,7 @@ from tutor.retrieval import (
     step_text,
 )
 from tutor.said import (
+    QUOTES,
     SENTENCE_END,
     asks,
     closed,
@@ -4085,6 +4086,17 @@ class TurnLoop:
                 elif screened and screen_talk(tail):
                     refused = True
                 else:
+                    words = tail.rstrip().rstrip(QUOTES)
+                    # a stream stopped by its token budget ends partway through its last sentence
+                    if stream.ran_out and words and not words.endswith((".", "!", "?")):
+                        if self._captions is None:
+                            logger.info("said.cut turn_id=%s kind=unfinished", turn_id)
+                        else:
+                            logger.info(
+                                "said.cut turn_id=%s kind=unfinished text=%r", turn_id, tail
+                            )
+                        cut.append(("unfinished", ()))
+                        tail = ""
                     kept, cuts = self._uncut(
                         turn_id, tail, asked, expects, done, ask_nothing, untimed=untimed
                     )

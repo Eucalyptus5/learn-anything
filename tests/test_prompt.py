@@ -615,6 +615,7 @@ def test_a_cut_line_says_what_was_cut_and_why() -> None:
         "retold",
         "screen",
         "quiet",
+        "unfinished",
     }
     assert "already told" in cut_line([("retold", ())])
     assert "the learner stayed quiet, so the label is not_yet" in cut_line([("quiet", ())])
@@ -626,6 +627,14 @@ def test_a_screen_cut_says_the_line_talked_about_the_screen() -> None:
     assert CUT_REASONS["screen"] in line
     assert "talked about the screen" in line
     assert "teach the lesson instead" in line
+
+
+def test_an_unfinished_cut_asks_for_a_shorter_line() -> None:
+    line = cut_line([("unfinished", ())])
+
+    assert CUT_REASONS["unfinished"] in line
+    assert "stopped partway through a sentence" in line
+    assert "shorter" in line
 
 
 def test_cut_line_names_retold_terms_without_a_label() -> None:

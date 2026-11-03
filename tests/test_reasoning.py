@@ -814,15 +814,58 @@ async def test_a_finished_stream_logs_its_usage_and_price(
     assert _usage_lines(caplog) == [f"model.usage model={cfg.reasoning_model} {priced}"]
 
 
-async def test_a_stream_without_usage_logs_none(caplog: pytest.LogCaptureFixture) -> None:
+async def test_a_stream_without_usage_logs_none_and_its_finish_reason(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level(logging.INFO, logger="tutor.reasoning")
-    body = "".join(_delta_frame(delta) for delta in TWO_THEN_THREE) + DONE
+    frames = [_delta_frame(delta) for delta in TWO_THEN_THREE]
+    body = "".join(frames) + _delta_frame({}, "stop") + DONE
     client = ReasoningClient(_settings(), http_client=_raw_client(body, []))
 
     assert len([chunk async for chunk in client.start_turn(PROMPT, model="draw-1")]) == 5
     await client.aclose()
 
-    assert _usage_lines(caplog) == ["model.usage model=draw-1 usage=none"]
+    assert _usage_lines(caplog) == ["model.usage model=draw-1 usage=none finish_reason=stop"]
+
+
+@pytest.mark.parametrize(
+    ("ending", "ran_out"),
+    [
+        (_delta_frame({}, "stop") + USAGE_FRAME, False),
+        (_delta_frame({}, "stop"), True),
+        (_delta_frame({}, "length") + USAGE_FRAME, True),
+    ],
+    ids=["stop_with_usage", "stop_without_usage", "length_with_usage"],
+)
+async def test_a_stream_runs_out_on_length_or_a_missing_usage_report(
+    ending: str, ran_out: bool
+) -> None:
+    body = "".join(_delta_frame(delta) for delta in TWO_THEN_THREE) + ending + DONE
+    client = ReasoningClient(_settings(), http_client=_raw_client(body, []))
+    stream = client.start_turn(PROMPT)
+
+    assert len([chunk async for chunk in stream]) == 5
+    await client.aclose()
+
+    assert stream.ran_out is ran_out
+
+
+async def test_a_cancelled_stream_has_not_run_out() -> None:
+    release = asyncio.Event()
+    body = _ParkedBody([FIRST], release, [SECOND, DONE])
+    client = ReasoningClient(_settings(), http_client=_parked_client(body, []))
+    stream = client.start_turn(PROMPT)
+    got_first = asyncio.Event()
+    consumer = asyncio.create_task(_collect(stream, got_first))
+
+    await got_first.wait()
+    await stream.cancel()
+    release.set()
+    await consumer
+    await client.aclose()
+
+    assert stream.usage is None
+    assert stream.ran_out is False
 
 
 async def test_a_cancelled_stream_logs_usage_none_once(caplog: pytest.LogCaptureFixture) -> None:
@@ -842,7 +885,9 @@ async def test_a_cancelled_stream_logs_usage_none_once(caplog: pytest.LogCapture
     await stream.cancel()
     await client.aclose()
 
-    assert _usage_lines(caplog) == [f"model.usage model={cfg.reasoning_model} usage=none"]
+    assert _usage_lines(caplog) == [
+        f"model.usage model={cfg.reasoning_model} usage=none finish_reason=None"
+    ]
 
 
 class _FailingBody(httpx2.AsyncByteStream):
@@ -870,7 +915,9 @@ async def test_a_failing_stream_logs_usage_none(caplog: pytest.LogCaptureFixture
     await client.aclose()
 
     assert [chunk.text for chunk in seen] == ["the pool"]
-    assert _usage_lines(caplog) == [f"model.usage model={cfg.reasoning_model} usage=none"]
+    assert _usage_lines(caplog) == [
+        f"model.usage model={cfg.reasoning_model} usage=none finish_reason=None"
+    ]
 
 
 async def test_the_usage_line_holds_no_prompt_text(caplog: pytest.LogCaptureFixture) -> None:

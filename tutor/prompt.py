@@ -64,6 +64,9 @@ CUT_REASONS = {
     "quiet": (
         "it was labelled other than not_yet, but the learner stayed quiet, so the label is not_yet"
     ),
+    "unfinished": (
+        "it ran too long and stopped partway through a sentence, so this reply must be shorter"
+    ),
 }
 
 DONE_HEADING = "Questions already done with, never to be put again:"

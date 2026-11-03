@@ -188,7 +188,9 @@ class TurnStream:
         finally:
             model = self._request["model"]
             if raw_usage is None:
-                logger.info("model.usage model=%s usage=none", model)
+                logger.info(
+                    "model.usage model=%s usage=none finish_reason=%s", model, self.finish_reason
+                )
             else:
                 usage = _turn_usage(raw_usage, reasoning_chars)
                 logger.info(
@@ -204,6 +206,11 @@ class TurnStream:
 
     def __aiter__(self) -> AsyncIterator[TurnChunk]:
         return self._drain()
+
+    @property
+    def ran_out(self) -> bool:
+        # a stream cut at its token budget may still say stop, but it never sends a usage chunk
+        return not self._cancelled and (self.finish_reason == "length" or self.usage is None)
 
     async def cancel(self) -> None:
         self._cancelled = True

@@ -206,6 +206,7 @@ class FakeStream:
         self._hold = hold
         self.finish_reason = finish_reason
         self.usage = usage
+        self.ran_out = False
         self.started = asyncio.Event()
         self.cancels = 0
         self.prompt: TurnPrompt | None = None

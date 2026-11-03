@@ -244,6 +244,7 @@ class ScriptedStream:
         self.usage = usage
         self.finish_reason = finish_reason
         self.first_chunk_ms = first_chunk_ms
+        self.ran_out = False
         self.cancels = 0
 
     async def __aiter__(self) -> AsyncIterator[TurnChunk]:
