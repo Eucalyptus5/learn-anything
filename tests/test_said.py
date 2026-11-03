@@ -124,6 +124,8 @@ TAUGHT = [
     "It is a process that takes in how much people want to buy and how much sellers offer.",
     "That shows up in everyday choices about whom to trust and what to do next.",
     "Have a go at it with the same robot.",
+    "That link between price and how many will buy is what demand means at her cart.",
+    "The gap between what she charges and how much is sold tells the story.",
 ]
 
 
@@ -135,6 +137,9 @@ def test_a_question_closed_with_a_full_stop_still_poses() -> None:
     assert poses("Can you finish why fewer want one?")
     assert poses("Maya moves to six dollars, so will she still brew one hundred twenty.")
     assert poses("Is the share bigger now.")
+    assert poses("How many will still buy at six dollars.")
+    assert poses("So how many will buy once she drops to four.")
+    assert poses("And how many will buy at six dollars.")
     assert not poses("")
 
 
