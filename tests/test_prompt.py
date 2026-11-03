@@ -610,6 +610,7 @@ def test_a_cut_line_says_what_was_cut_and_why() -> None:
         "say_back",
         "put_again",
         "question",
+        "timed",
         "no_answer",
         "retold",
         "screen",

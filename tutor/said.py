@@ -61,6 +61,16 @@ NUDGES = re.compile(
     r"|\bthink\s+about\s+(?:[\w'-]+\s+){0,4}?for\s+a\s+(?:second|moment|minute)\b",
     re.IGNORECASE,
 )
+# a hold or hello line promises no time; "as soon as" and the story's "a second test" name none
+TIMES = re.compile(
+    rf"\b(?:{PAUSE}|one\s+(?:moment|minute|second|sec)|a\s+(?:sec|jiffy)"
+    r"|a\s+(?:few|couple(?:\s+of)?)\s+(?:moments|seconds|secs|minutes)"
+    r"|shortly|momentarily|(?:right|straight)\s+away|in\s+no\s+time"
+    r"|any\s+(?:moment|second|minute)(?:\s+now)?|(?<!\bas\s)(?:(?:very|real)\s+)?soon"
+    r"|before\s+long|(?:won['\u2019]t|will\s+not)\s+(?:be|take)\s+long"
+    r"|in\s+a\s+(?:little\s+while|bit))\b",
+    re.IGNORECASE,
+)
 CREDITS = re.compile(
     r"^\W*(?:so\s+)?you\s+(?:already\s+|just\s+)?"
     r"(?:have|are|picked|said|mean|noticed|spotted|caught)\b",
@@ -214,6 +224,10 @@ def _words(text: str) -> list[str]:
 
 def screen_talk(text: str) -> list[str]:
     return [match.group().lower() for match in SCREEN_TALK.finditer(text)]
+
+
+def times(text: str) -> list[str]:
+    return [match.group().lower() for match in TIMES.finditer(text)]
 
 
 def _content(words: list[str]) -> set[str]:

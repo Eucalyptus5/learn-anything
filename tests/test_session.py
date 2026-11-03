@@ -181,7 +181,7 @@ from tutor.visuals import QUESTION, YOUR_PREDICTION, LessonCheckpoint
 
 HANG_GUARD_S = 20.0
 INTRO_CLAUSE = "Picture a robot learning to walk."
-HELD = "The lesson will be ready shortly."
+HELD = "The lesson is being put together."
 GREETED = "What brings you to PPO, and have you built anything like it?"
 WAITED = "Nearly there."
 HOLD_DELTAS = ["Nearly there. ", "Keep your last guess in mind."]
@@ -10460,6 +10460,36 @@ async def test_an_empty_hello_is_retried_before_the_greeting(lead: MakeLead) -> 
     ]
 
 
+async def test_a_hello_naming_a_time_is_cut_and_retried(lead: MakeLead) -> None:
+    stop = asyncio.Event()
+    timed = "Hello, we start on PPO shortly."
+    s = lead([stop], voiced={HELLO_PROMPT: [spoken_chunks([timed]), spoken_chunks([HELLO])]})
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    first, second = [prompt for prompt in s.reasoning.voiced if prompt.system == HELLO_PROMPT]
+    assert cut_line([("timed", ())]) not in first.user_text
+    assert second.user_text.endswith(cut_line([("timed", ())]))
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-1 kind=timed"]
+    assert s.said()[0] == OPENED
+
+
+async def test_a_teaching_line_keeps_its_time_phrase(lead: MakeLead) -> None:
+    stop = asyncio.Event()
+    kettle = "The kettle takes a minute to boil."
+    s = lead([stop], voiced={GREETING_PROMPT: [spoken_chunks([f"{kettle} ", GREETED])]})
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    assert s.said()[0] == f"{HELLO} {kettle} {GREETED}"
+    assert s.lines.starting("said.cut") == []
+    assert [prompt.system for prompt in s.reasoning.voiced].count(GREETING_PROMPT) == 1
+
+
 async def test_a_barge_in_during_the_hello_cancels_both_calls(lead: MakeLead) -> None:
     barged = asyncio.Event()
     stop = asyncio.Event()
@@ -10515,6 +10545,34 @@ async def test_an_answer_before_the_map_waits_for_it(lead: MakeLead) -> None:
         " ".join([HELD, INTRO_CLAUSE, *clauses(asked_text("policy"))]),
     ]
     assert s.loop._phase == "probing"
+
+
+async def test_a_hold_line_naming_a_time_is_cut_and_retried(lead: MakeLead) -> None:
+    released = asyncio.Event()
+    greeted = asyncio.Event()
+    stop = asyncio.Event()
+    timed = "We will start in just a moment."
+    s = lead(
+        [greeted, EndOfTurn(text=GREETING_REPLY), stop],
+        side={MAP_CORE_TOOL: [core_call()]},
+        gates={MAP_CORE_TOOL: [released]},
+        replies=[intro_reply("policy")],
+        voiced={HOLD_PROMPT: [spoken_chunks([timed]), spoken_chunks([HELD])]},
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await pull_past(s.source, greeted)
+    await s.lines.until("lead.map_wait turn_id=turn-2")
+    released.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(stop, running)
+
+    first, second = [prompt for prompt in s.reasoning.voiced if prompt.system == HOLD_PROMPT]
+    assert cut_line([("timed", ())]) not in first.user_text
+    assert second.user_text.endswith(cut_line([("timed", ())]))
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-2 kind=timed"]
+    assert s.said()[1] == " ".join([HELD, INTRO_CLAUSE, *clauses(asked_text("policy"))])
 
 
 async def test_the_hold_line_is_spoken_whole_while_the_map_is_written(lead: MakeLead) -> None:

@@ -147,6 +147,7 @@ from tutor.said import (
     screen_talk,
     sentences,
     states,
+    times,
     told_terms,
 )
 from tutor.scorer import Background, Scored, judge, read_background, score, score_input
@@ -2469,6 +2470,7 @@ class TurnLoop:
         done: Sequence[str] = (),
         ask_nothing: bool = False,
         asking: Sequence[str] | None = None,
+        untimed: bool = False,
     ) -> list[tuple[str, Cut | None]]:
         heard = [line for line in self._transcript.learner_lines() if line not in LEADS]
         # a question is weighed against the answer it asks for, a statement against the one it gives
@@ -2479,6 +2481,8 @@ class TurnLoop:
             kind = (
                 "question"
                 if ask_nothing and poses(sentence)
+                else "timed"
+                if untimed and times(sentence)
                 else "filler"
                 if fillers(sentence)
                 else "say_back"
@@ -2503,10 +2507,11 @@ class TurnLoop:
         done: Sequence[str] = (),
         ask_nothing: bool = False,
         asking: Sequence[str] | None = None,
+        untimed: bool = False,
     ) -> tuple[str, list[Cut]]:
         kept: list[str] = []
         cut: list[Cut] = []
-        for sentence, found in self._cuts(text, asked, expects, done, ask_nothing, asking):
+        for sentence, found in self._cuts(text, asked, expects, done, ask_nothing, asking, untimed):
             if found is None:
                 kept.append(sentence)
             else:
@@ -3656,7 +3661,7 @@ class TurnLoop:
         written = asyncio.create_task(greeting(), name=f"{turn_id}-greeting")
         self._greeting_called.set()
         try:
-            await self._voice(turn_id, hello, queue, ask_nothing=True)
+            await self._voice(turn_id, hello, queue, ask_nothing=True, untimed=True)
             await self._hush_after(turn_id, queue)
             while (item := await held.get()) is not None:
                 await queue.put(item)
@@ -3679,7 +3684,7 @@ class TurnLoop:
                 self._hold_said = True
                 logger.info("lead.hold")
                 prompt = TurnPrompt(system=HOLD_PROMPT, user_text=hold_text(self._cfg.subject))
-                await self._voice(turn_id, prompt, queue)
+                await self._voice(turn_id, prompt, queue, untimed=True)
                 await self._hush_after(turn_id, queue)
             logger.info("lead.map_wait turn_id=%s", turn_id)
             await self._mapped.wait()
@@ -4038,6 +4043,7 @@ class TurnLoop:
         done: Sequence[str] = (),
         ask_nothing: bool = False,
         earlier: Sequence[Cut] = (),
+        untimed: bool = False,
     ) -> tuple[str, list[Cut]]:
         said: list[str] = []
         so_far: list[Cut] = []
@@ -4065,7 +4071,9 @@ class TurnLoop:
                         refused = True
                         break
                     heard = limit
-                    kept, cuts = self._uncut(turn_id, fresh, asked, expects, done, ask_nothing)
+                    kept, cuts = self._uncut(
+                        turn_id, fresh, asked, expects, done, ask_nothing, untimed=untimed
+                    )
                     cut += cuts
                     items = [*tags.feed(kept), *(tags.finish() if over else [])]
                     said += await self._put_voiced(turn_id, items, queue)
@@ -4077,7 +4085,9 @@ class TurnLoop:
                 elif screened and screen_talk(tail):
                     refused = True
                 else:
-                    kept, cuts = self._uncut(turn_id, tail, asked, expects, done, ask_nothing)
+                    kept, cuts = self._uncut(
+                        turn_id, tail, asked, expects, done, ask_nothing, untimed=untimed
+                    )
                     cut += cuts
                     items = [*tags.feed(kept), *tags.finish()]
                     said += await self._put_voiced(turn_id, items, queue)

@@ -54,6 +54,10 @@ CUT_REASONS = {
     "say_back": "it said the learner's own words back to them",
     "put_again": "it put again a question already put on this question, or one already done with",
     "question": "it asked the learner something, and this line must ask nothing",
+    "timed": (
+        "it said when the lesson starts or how long something takes, and this line must promise "
+        "no time"
+    ),
     "no_answer": "it never stated the answer plainly, which this reply must do before any question",
     "retold": "it attached again a detail of the running example that was already told",
     "screen": "it talked about the screen, and this line must teach the lesson instead",

@@ -1,6 +1,8 @@
 import ast
 from pathlib import Path
 
+import pytest
+
 from tutor.said import (
     FILLERS,
     FORMATS,
@@ -20,6 +22,7 @@ from tutor.said import (
     sentences,
     stand_ins,
     states,
+    times,
     told_terms,
 )
 
@@ -541,6 +544,63 @@ def test_screen_talk_catches_looking_at_and_side_by_side() -> None:
         "When you look at the numbers, a rare condition leaves few true alarms to find."
     )
     assert not screen_talk("You are weighing one tiny source against one enormous source.")
+
+
+@pytest.mark.parametrize(
+    ("line", "found"),
+    [
+        (
+            (
+                "I am getting things ready for you, so settle in and get comfortable just for a "
+                "moment."
+            ),
+            ["a moment"],
+        ),
+        ("We will start in just a moment.", ["a moment"]),
+        ("One moment while the lesson comes together.", ["one moment"]),
+        ("Back in a sec.", ["a sec"]),
+        ("We begin in a second.", ["a second"]),
+        ("Hold on for a minute.", ["a minute"]),
+        ("The lesson is ready in a jiffy.", ["a jiffy"]),
+        ("It takes a few moments.", ["a few moments"]),
+        ("Give it a couple of seconds.", ["a couple of seconds"]),
+        ("Only a few minutes to go.", ["a few minutes"]),
+        ("Hello, we start on PPO shortly.", ["shortly"]),
+        ("The lesson starts momentarily.", ["momentarily"]),
+        ("We start right away.", ["right away"]),
+        ("We dive in straight away.", ["straight away"]),
+        ("We get there in no time.", ["in no time"]),
+        ("It starts any moment now.", ["any moment now"]),
+        ("Any second, the lesson opens.", ["any second"]),
+        ("We open any minute now.", ["any minute now"]),
+        ("We begin soon.", ["soon"]),
+        ("Very soon the robot walks.", ["very soon"]),
+        ("We start real soon.", ["real soon"]),
+        ("The robot walks before long.", ["before long"]),
+        ("It won't be long.", ["won't be long"]),
+        ("It won\u2019t take long.", ["won\u2019t take long"]),
+        ("It will not be long now.", ["will not be long"]),
+        ("This will not take long.", ["will not take long"]),
+        ("We start in a bit.", ["in a bit"]),
+        ("We start in a little while.", ["in a little while"]),
+        ("Soon we start, in just a moment.", ["soon", "a moment"]),
+    ],
+)
+def test_a_time_is_found(line: str, found: list[str]) -> None:
+    assert times(line) == found
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "We go on as soon as the lesson is ready.",
+        "Rex takes a second test.",
+        "Your lesson is nearly put together.",
+        "Picture a robot learning to walk.",
+    ],
+)
+def test_no_time_is_found(line: str) -> None:
+    assert times(line) == []
 
 
 HOLDBACK_HINT = (
