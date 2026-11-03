@@ -58,11 +58,22 @@ CUT_REASONS = {
 DONE_HEADING = "Questions already done with, never to be put again:"
 
 
-def cut_line(kinds: Sequence[str]) -> str:
-    reasons = "; ".join(CUT_REASONS[kind] for kind in dict.fromkeys(kinds))
-    return (
+# a cut's kind, with the told terms a retold cut found
+Cut = tuple[str, tuple[str, ...]]
+
+
+def cut_line(cuts: Sequence[Cut]) -> str:
+    reasons = "; ".join(CUT_REASONS[kind] for kind in dict.fromkeys(kind for kind, _ in cuts))
+    line = (
         f"Your last try was cut before it was spoken, because {reasons}. Write the reply afresh "
         "without that."
+    )
+    terms = dict.fromkeys(term for _, found in cuts for term in found)
+    if not terms:
+        return line
+    return (
+        f"{line} The told details it said again: {'; '.join(terms)}. Leave them out, and put no "
+        "label or made-up name in their place."
     )
 
 

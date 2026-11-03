@@ -90,6 +90,7 @@ from tutor.opening import (
     LOST_ENDS_LINE,
     PROBE_PROMPT,
     QUIET_INTRO_LINE,
+    SPOKEN_HEADING,
     WAIT_PROMPT,
     greeting_text,
     intro_text,
@@ -11621,7 +11622,7 @@ async def test_a_follow_up_that_puts_the_explain_question_again_is_cut(
     )
 
     first, second = [prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT]
-    assert second.user_text == f"{first.user_text}\n\n{cut_line(['put_again'])}"
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('put_again', ())])}"
     assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-3 kind=put_again"]
     assert s.speaker.utterances[2] == clauses(LEFT_OUT)
     assert s.lines.starting("question.asked turn_id=turn-3") == [
@@ -11657,7 +11658,7 @@ async def test_a_follow_up_after_a_cut_question_never_puts_it_again(
     put = lines.index("Questions already put on this question:")
     assert M1_EXPLAIN in lines[put + 1]
     assert f"The learner's answer: {M1_ANSWER}" in lines
-    assert second.user_text == f"{first.user_text}\n\n{cut_line(['put_again'])}"
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('put_again', ())])}"
     assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-3 kind=put_again"] * 2
     assert s.speaker.utterances[2] == [reaction.strip(), *clauses(LEFT_OUT)]
     assert s.lines.starting("question.asked turn_id=turn-3") == [
@@ -13842,7 +13843,7 @@ async def test_a_line_refused_for_the_screen_is_asked_again_with_the_screen_cut(
 
     s = p.s
     first, second = [prompt for prompt in s.reasoning.voiced if prompt.system == WAIT_PROMPT]
-    assert second.user_text == f"{first.user_text}\n\n{cut_line(['screen'])}"
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('screen', ())])}"
     assert s.speaker.utterances[7] == [*PREDICTION_CLAUSES, WAITED]
 
     looking = ["other\n", "You are looking at two piles ", "side by side. "]
@@ -13854,7 +13855,7 @@ async def test_a_line_refused_for_the_screen_is_asked_again_with_the_screen_cut(
     await p.close()
 
     first, second = [prompt for prompt in s.voice() if prompt.system == LEAD_PROMPT][-2:]
-    assert second.user_text == f"{first.user_text}\n\n{cut_line(['screen'])}"
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('screen', ())])}"
     assert s.speaker.utterances[9] == LEAD_CLAUSES
 
 
@@ -14912,7 +14913,7 @@ async def test_a_reply_that_is_only_a_say_back_gets_a_fresh_call(
     s = await predicting(lead, tmp_path, ["not_yet\n", ECHO])
 
     lives = [prompt for prompt in s.reasoning.prompts if prompt.system == LIVE_PROMPT]
-    assert lives[-1].user_text == f"{lives[-2].user_text}\n\n{cut_line(['say_back'])}"
+    assert lives[-1].user_text == f"{lives[-2].user_text}\n\n{cut_line([('say_back', ())])}"
     assert s.speaker.utterances[-1][:2] == LEAD_CLAUSES
     assert not [text for text in s.said() if "instinct" in text]
     assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-13 kind=say_back"]
@@ -16482,7 +16483,7 @@ async def test_a_quiet_rung_that_puts_the_question_again_is_cut(
 
     first, second = [prompt for prompt in s.voice()[mark:] if prompt.system == LIVE_PROMPT]
     assert first.user_text.endswith(f"says: {QUIET_TEXT}")
-    assert second.user_text == f"{first.user_text}\n\n{cut_line(['put_again'])}"
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('put_again', ())])}"
     assert s.lines.starting("said.cut turn_id=turn-12") == [
         "said.cut turn_id=turn-12 kind=put_again"
     ]
@@ -16503,7 +16504,7 @@ async def test_a_silence_hint_that_puts_the_question_again_is_cut(
     await release(p)
 
     first, second = asked_kind(s, "hint")
-    assert second.user_text == f"{first.user_text}\n\n{cut_line(['put_again'])}"
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('put_again', ())])}"
     put = first.user_text.split("Questions already put on this question:\n")[1]
     assert put.splitlines()[0] == f"- {ask_text('clip', 3)}"
     assert s.lines.starting("said.cut") == ["said.cut turn_id=hint-11 kind=put_again"]
@@ -16545,7 +16546,7 @@ async def test_a_quiet_reply_with_another_label_is_asked_again(
 
     (first,) = quiet_prompts(s)
     (second,) = [prompt for prompt in s.voice() if prompt.user_text.startswith(first.user_text)][1:]
-    assert second.user_text == f"{first.user_text}\n\n{cut_line(['quiet'])}"
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('quiet', ())])}"
     assert s.lines.starting("reply.refused") == ["reply.refused turn_id=turn-12 label=other"]
     labels = [line.split(" ms=")[0] for line in s.lines.starting("reply.label turn_id=turn-12")]
     assert labels == [
@@ -16580,7 +16581,7 @@ async def test_a_reveal_that_only_asks_is_asked_again_until_it_answers(
 
     first, second = [prompt for prompt in s.voice()[mark:] if prompt.system == LIVE_PROMPT]
     assert f"If the learner says not yet: {REVEAL_WORKED}" in first.user_text.splitlines()
-    assert second.user_text == f"{first.user_text}\n\n{cut_line(['no_answer'])}"
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('no_answer', ())])}"
     assert s.lines.starting("reply.unanswered") == ["reply.unanswered turn_id=turn-13"]
     assert s.speaker.utterances[12] == [
         "It grows by one more notch.",
@@ -16815,7 +16816,7 @@ async def test_a_live_reask_that_puts_a_done_question_again_is_cut(
 
     assert RIPENING.text in s.loop._done_questions
     first, second = [prompt for prompt in s.voice()[mark:] if prompt.system == LIVE_PROMPT]
-    assert second.user_text == f"{first.user_text}\n\n{cut_line(['put_again'])}"
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('put_again', ())])}"
     assert s.lines.starting("said.cut turn_id=turn-12") == [
         "said.cut turn_id=turn-12 kind=put_again"
     ]
@@ -16836,7 +16837,7 @@ async def test_a_lead_reply_that_puts_a_done_question_again_is_cut(
     await p.close()
 
     first, second = [prompt for prompt in s.voice()[mark:] if prompt.system == LEAD_PROMPT]
-    assert second.user_text == f"{first.user_text}\n\n{cut_line(['put_again'])}"
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('put_again', ())])}"
     assert s.lines.starting("said.cut turn_id=turn-10") == [
         "said.cut turn_id=turn-10 kind=put_again"
     ]
@@ -16862,7 +16863,7 @@ async def test_a_prediction_reply_that_puts_a_done_question_again_is_cut(
     await p.close()
 
     first, second = [prompt for prompt in s.voice()[mark:] if prompt.system == LIVE_PROMPT]
-    assert second.user_text == f"{first.user_text}\n\n{cut_line(['put_again'])}"
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('put_again', ())])}"
     assert s.lines.starting("said.cut turn_id=turn-8") == ["said.cut turn_id=turn-8 kind=put_again"]
     assert s.speaker.utterances[7][:2] == PREDICTION_CLAUSES
 
@@ -20175,6 +20176,10 @@ async def test_a_due_turn_without_a_question_is_followed_up(lead: MakeLead, tmp_
     assert len(again) == 2
     assert all("Kind: again." in prompt.user_text.split("\n")[1] for prompt in again)
     assert all(f"Pending question: {asked_text('policy')}" in p.user_text for p in again)
+    assert [prompt.user_text.splitlines()[-1] for prompt in again] == [
+        f"{SPOKEN_HEADING} Good point.",
+        f"{SPOKEN_HEADING} Good point. Fine.",
+    ]
     assert s.speaker.utterances[1] == ["Good point.", "Fine.", "Which one?"]
     followed = [
         line
@@ -20595,7 +20600,7 @@ async def test_a_retold_place_is_cut_before_it_is_spoken(lead: MakeLead, tmp_pat
 
     s = p.s
     first, second, _ = [prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT]
-    assert second.user_text == f"{first.user_text}\n\n{cut_line(['retold'])}"
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('retold', ('Austin',))])}"
     assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-3 kind=retold"]
     assert not [text for text in s.said() if "leaves Austin" in text]
     assert s.speaker.utterances[2][:2] == REACTION_CLAUSES
@@ -20718,6 +20723,7 @@ async def test_a_retold_scripted_question_is_put_live_with_one_marker(
     *_, asked = [prompt for prompt in s.reasoning.voiced if prompt.system == ASK_PROMPT]
     lines = asked.user_text.splitlines()
     assert ASK_KINDS["again"] in lines and f"Pending question: {step}" in lines
+    assert lines[-1] == cut_line([("retold", ("junction",))])
     assert [text for _, text in cards(s) if text in (RETOLD_ASK, step)] == [step]
     assert s.lines.starting("question.asked turn_id=turn-5") == [
         "question.asked turn_id=turn-5 kind=check key=policy:1"
@@ -20791,3 +20797,142 @@ async def test_a_question_answered_in_the_lesson_is_done_for_later_scripts(
     await p.close()
 
     assert seen == [("hint", False), ("prompt", False), ("reveal", True)]
+
+
+RATE = "one in a hundred"
+POSITIVE = "Mara got a positive. "
+RATE_ASKED = "Why does her one in a hundred start keep it low?"
+RATE_CUT = cut_line([("retold", (RATE,))])
+HELLO = "Hi, today is PPO."
+
+
+async def greeted_with(
+    lead: MakeLead, state_dir: Path, greeting: list[str], *passes: list[str]
+) -> Lead:
+    await keep_small(state_dir)
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        state_dir=state_dir,
+        voiced={
+            GREETING_PROMPT: [spoken_chunks(greeting)],
+            ASK_PROMPT: [spoken_chunks(said) for said in passes],
+        },
+    )
+    s.loop._told.details.append(RATE)
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+    return s
+
+
+def follow_passes(s: Lead) -> list[TurnPrompt]:
+    return [prompt for prompt in s.reasoning.voiced if prompt.system == ASK_PROMPT]
+
+
+def last_part(prompt: TurnPrompt) -> str:
+    return prompt.user_text.rsplit("\n\n", 1)[-1]
+
+
+async def test_voice_returns_its_cuts(lead: MakeLead) -> None:
+    s = lead([], voiced={ASK_PROMPT: [spoken_chunks([POSITIVE, RATE_ASKED])]})
+    s.loop._told.details.append(RATE)
+    prompt = TurnPrompt(system=ASK_PROMPT, user_text="Subject: PPO\nKind: again.")
+
+    said, cut = await asyncio.wait_for(
+        s.loop._voice("turn-1", prompt, asyncio.Queue()), HANG_GUARD_S
+    )
+    await asyncio.wait_for(s.loop.aclose(), HANG_GUARD_S)
+
+    assert said == POSITIVE
+    assert cut == [("retold", (RATE,))]
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-1 kind=retold"]
+    assert len(s.reasoning.voiced) == 1
+
+
+async def test_follow_pass_is_told_what_the_last_pass_cut(lead: MakeLead, tmp_path: Path) -> None:
+    s = await greeted_with(lead, tmp_path, [HELLO], [POSITIVE, RATE_ASKED], VOICED[ASK_PROMPT])
+
+    first, second = follow_passes(s)
+    assert RATE not in first.user_text
+    assert last_part(second) == RATE_CUT
+    assert s.lines.starting("reply.followed turn_id=turn-1") == [
+        "reply.followed turn_id=turn-1 n=1",
+        "reply.followed turn_id=turn-1 n=2",
+    ]
+    assert s.speaker.utterances[0] == [HELLO, POSITIVE.strip(), *VOICED[ASK_PROMPT]]
+    assert "question.asked turn_id=turn-1 kind=greeting key=none" in s.lines.lines
+
+
+async def test_follow_pass_sees_this_turns_spoken_lines(lead: MakeLead, tmp_path: Path) -> None:
+    s = await greeted_with(lead, tmp_path, [HELLO], [POSITIVE], VOICED[ASK_PROMPT])
+
+    first, second = follow_passes(s)
+    assert first.user_text.splitlines()[-1] == f"{SPOKEN_HEADING} {HELLO}"
+    assert second.user_text.splitlines()[-1] == f"{SPOKEN_HEADING} {HELLO} {POSITIVE.strip()}"
+    assert POSITIVE.strip() not in first.user_text
+    assert len(s.lines.starting("reply.followed turn_id=turn-1")) == 2
+
+
+async def test_first_follow_pass_carries_the_callers_cuts(lead: MakeLead, tmp_path: Path) -> None:
+    greeting = [f"{HELLO} ", "Is your one in a hundred start low?"]
+    s = await greeted_with(lead, tmp_path, greeting, VOICED[ASK_PROMPT])
+
+    (first,) = follow_passes(s)
+    assert last_part(first) == RATE_CUT
+    assert first.user_text.splitlines()[-3] == f"{SPOKEN_HEADING} {HELLO}"
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-1 kind=retold"]
+    assert s.speaker.utterances[0] == [HELLO, *VOICED[ASK_PROMPT]]
+
+
+async def test_follow_loop_ends_on_a_posed_question_without_a_mark(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    posed = "So what do you think makes Roma grow."
+    s = await greeted_with(lead, tmp_path, [f"{HELLO} ", posed])
+
+    assert s.lines.starting("reply.followed") == []
+    assert follow_passes(s) == []
+    assert s.speaker.utterances[0] == [HELLO, posed]
+    assert "question.asked turn_id=turn-1 kind=greeting key=none" in s.lines.lines
+
+
+async def test_follow_retries_stay_unbounded(lead: MakeLead, tmp_path: Path) -> None:
+    cut = [[POSITIVE, RATE_ASKED]] * 5
+    s = await greeted_with(lead, tmp_path, [HELLO], *cut, VOICED[ASK_PROMPT])
+
+    passes = follow_passes(s)
+    assert len(passes) == 6
+    assert [last_part(prompt) == RATE_CUT for prompt in passes] == [False] + [True] * 5
+    assert s.lines.starting("reply.followed turn_id=turn-1") == [
+        f"reply.followed turn_id=turn-1 n={n}" for n in range(1, 7)
+    ]
+    assert s.speaker.utterances[0][-1] == VOICED[ASK_PROMPT][-1]
+    assert len(s.lines.starting("said.cut turn_id=turn-1 kind=retold")) == 5
+
+
+async def test_all_cut_reply_retry_names_the_terms(lead: MakeLead, tmp_path: Path) -> None:
+    replies = [
+        [f"{TOLD_INTRO} ", asked_text("advantage")],
+        ["answered_wrong\n", "Order four eight two is late."],
+        probe_reply("answered_wrong"),
+        probe_reply("answered_right"),
+    ]
+    p = await probing(
+        lead,
+        tmp_path,
+        *(told(f"answer {n}") for n in range(2)),
+        replies=replies,
+        example=QUICK_BITE,
+    )
+    for n in range(3):
+        await p.turn(n)
+    await p.close()
+
+    s = p.s
+    first, second, _ = [prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT]
+    retry = cut_line([("retold", ("four eight two",))])
+    assert second.user_text == f"{first.user_text}\n\n{retry}"
+    assert "four eight two" in retry and "no label or made-up name" in retry
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-3 kind=retold"]
+    assert not [text for text in s.said() if "is late" in text]

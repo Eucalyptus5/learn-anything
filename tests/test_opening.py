@@ -18,6 +18,7 @@ from tutor.opening import (
     PROBE_PROMPT,
     QUIET_INTRO_LINE,
     SPENT_LINE,
+    SPOKEN_HEADING,
     UNEXAMPLED,
     WAIT_PROMPT,
     AskKind,
@@ -772,3 +773,23 @@ def test_the_question_only_follow_up_needs_no_pending_question() -> None:
 
     assert "The running example" not in " ".join(unmapped)
     assert "Put one short question" in line and "with nothing before it" in line
+
+
+def test_an_ask_sees_the_turns_own_line_and_puts_the_question_alone() -> None:
+    question = VIEW.idea("policy").explain
+    history = [
+        Message(role="user", content="no idea"),
+        Message(role="assistant", content="Rover waits at the junction."),
+    ]
+    spoken = "Mara got a positive. Her test is good."
+    lines = ask_text(
+        "PPO", VIEW.example, "again", question, history, told=Told(), spoken=f"{spoken}  "
+    ).splitlines()
+    plain = ask_text("PPO", VIEW.example, "again", question, history, told=Told()).splitlines()
+    again = " ".join(ASK_KINDS["again"].split())
+
+    assert lines[-1] == f"{SPOKEN_HEADING} {spoken}"
+    assert lines[:-1] == plain
+    assert plain[-1] == "Tutor: Rover waits at the junction."
+    assert not [line for line in plain if line.startswith(SPOKEN_HEADING)]
+    assert "this turn" in again and "put the question alone" in again

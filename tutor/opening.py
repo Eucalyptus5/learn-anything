@@ -245,8 +245,10 @@ ASK_KINDS: dict[AskKind, str] = {
     ),
     "again": (
         "Kind: again. The last turn did not end on the pending question. Put it now in your own "
-        "words rather than as written, with nothing before it but the running example's facts its "
-        "answer needs that the recent lines do not hold."
+        "words rather than as written. Once the input gives what you said this turn so far, that "
+        "line is already spoken: put the question alone, going on from it and saying none of it "
+        "again. Otherwise, put before the question only the running example's facts its answer "
+        "needs that the recent lines do not hold."
     ),
     "hint": (
         "Kind: hint. The learner has been quiet since the pending question. Open straight on one "
@@ -293,6 +295,7 @@ ASK_KINDS: dict[AskKind, str] = {
     ),
 }
 UNEXAMPLED: tuple[AskKind, ...] = ("greeting_again",)
+SPOKEN_HEADING = "Tutor, this turn so far:"
 LOST_ENDS_LINE = "This check ends on a lost reply: on lost, teach and ask nothing."
 QUIET_INTRO_LINE = (
     "The learner said nothing to that: tie the introduction to no answer of theirs, and make no "
@@ -381,6 +384,7 @@ def ask_text(
     puts: tuple[str, ...] = (),
     answer: str = "",
     done: Sequence[str] = (),
+    spoken: str = "",
 ) -> str:
     lines = [f"Subject: {subject}", ASK_KINDS[kind]]
     # the greeting's silence can come before the map, which holds the example
@@ -402,7 +406,8 @@ def ask_text(
         lines.append(f"The learner's answer: {answer}")
     if rung is not None:
         lines.append(f"Help so far on this question: {rung}")
-    return "\n".join([*lines, "", *_recent(history)])
+    turn = [f"{SPOKEN_HEADING} {' '.join(spoken.split())}"] if spoken.strip() else []
+    return "\n".join([*lines, "", *_recent(history), *turn])
 
 
 def lead_text(

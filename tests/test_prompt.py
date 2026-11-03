@@ -599,7 +599,7 @@ def test_replies_open_on_the_next_idea() -> None:
 
 
 def test_a_cut_line_says_what_was_cut_and_why() -> None:
-    line = cut_line(["put_again", "filler", "put_again"])
+    line = cut_line([("put_again", ()), ("filler", ()), ("put_again", ())])
 
     assert line.startswith("Your last try was cut before it was spoken, because ")
     assert line.count(CUT_REASONS["put_again"]) == 1
@@ -615,13 +615,25 @@ def test_a_cut_line_says_what_was_cut_and_why() -> None:
         "screen",
         "quiet",
     }
-    assert "already told" in cut_line(["retold"])
-    assert "the learner stayed quiet, so the label is not_yet" in cut_line(["quiet"])
+    assert "already told" in cut_line([("retold", ())])
+    assert "the learner stayed quiet, so the label is not_yet" in cut_line([("quiet", ())])
 
 
 def test_a_screen_cut_says_the_line_talked_about_the_screen() -> None:
-    line = cut_line(["screen"])
+    line = cut_line([("screen", ())])
 
     assert CUT_REASONS["screen"] in line
     assert "talked about the screen" in line
     assert "teach the lesson instead" in line
+
+
+def test_cut_line_names_retold_terms_without_a_label() -> None:
+    told = ("one in a hundred",)
+    line = cut_line([("filler", ()), ("retold", told), ("retold", told)])
+    plain = cut_line([("filler", ())])
+
+    assert line.count("one in a hundred") == 1
+    assert "Leave them out" in line
+    assert "no label or made-up name in their place" in line
+    assert CUT_REASONS["filler"] in plain and CUT_REASONS["retold"] not in plain
+    assert "Leave them out" not in plain and "no label" not in plain
