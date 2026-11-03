@@ -21194,6 +21194,55 @@ async def test_a_probe_hint_is_not_passed_as_a_put(lead: MakeLead, tmp_path: Pat
     assert all(item["answer"].startswith(f"{HINT_GIVEN}{hint}") for item in scored_items(p.s))
 
 
+async def reasked_probing(lead: MakeLead, state_dir: Path, label: str) -> Lead:
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        state_dir,
+        told("I don't follow"),
+        told(FIRST_ANSWER),
+        replies=[intro_reply("policy"), probe_reply(label, PLAINER), probe_reply("answered_right")],
+        voiced={ASK_PROMPT: [spoken_chunks([PLAINER]), spoken_chunks(HINTED)]},
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    await p.turn(0)
+    await p.turn(1)
+    await fire_pump(p.s.loop, timeline, "turn-4")
+    await turn_after(p.s.source, p.gates[2], "turn-5")
+    await asyncio.wait_for(p.s.reasoning.sided(SCORE_TOOL, 3), HANG_GUARD_S)
+    await p.close()
+    return p.s
+
+
+def assert_only_the_put_is_asked(s: Lead, label: str) -> None:
+    put = f"{INTRO_CLAUSE} {asked_text('policy')}"
+    taught = "".join(probe_reply(label, PLAINER)[1:])
+    hint = "".join(HINTED)
+    assert f"probe.label idea=policy label={label} fast=False" in s.lines.lines
+    assert s.loop._put_on["policy:explain"] == [put, taught, hint]
+    first, second = asked_kind(s, "hint")
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('put_again', ())])}"
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=hint-4 kind=put_again"]
+    _, answered = [prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT]
+    lines = answered.user_text.splitlines()
+    at = lines.index(PUT_HEADING)
+    assert lines[at + 1 :][:2] == [f"- {put}", "What a full answer covers:"]
+    assert [item["put"] for item in scored_items(s)] == [[put]] * 3
+
+
+async def test_a_lost_reply_is_not_a_put_for_the_answer(lead: MakeLead, tmp_path: Path) -> None:
+    s = await reasked_probing(lead, tmp_path, "lost")
+
+    assert_only_the_put_is_asked(s, "lost")
+
+
+async def test_a_reask_reply_is_not_a_put_for_the_answer(lead: MakeLead, tmp_path: Path) -> None:
+    s = await reasked_probing(lead, tmp_path, "side_question")
+
+    assert_only_the_put_is_asked(s, "side_question")
+
+
 async def test_a_retold_place_is_cut_before_it_is_spoken(lead: MakeLead, tmp_path: Path) -> None:
     replies = [
         ["Maya in Austin placed an order. ", asked_text("advantage")],
@@ -21474,6 +21523,31 @@ async def test_a_barge_in_before_a_clause_is_heard_untells_it(
         "example.told turn_id=turn-1 n=1",
         "example.told turn_id=turn-2 n=1",
     ]
+
+
+async def test_the_untold_line_names_its_turn(lead: MakeLead, tmp_path: Path) -> None:
+    await keep_small(tmp_path, QUICK_BITE)
+    clock = SetClock()
+    barged = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [barged, SpeechStarted(), EndOfTurn(text=BARGE_WORDS), stop],
+        side={BACKGROUND_TOOL: [background_call()]},
+        voiced={GREETING_PROMPT: [spoken_chunks([f"{TOLD_GREETING} Is it A?"])]},
+        replies=[intro_reply("policy")],
+        clock=clock,
+        speaker_for=lambda log: FakeSpeaker(log, timings=[(200, 1500)]),
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    clock.now = 1.0
+    barged.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(stop, running)
+
+    assert s.loop._told.details == []
+    assert s.lines.starting("example.untold") == ["example.untold turn_id=turn-1 n=0"]
 
 
 async def test_a_clause_heard_before_a_barge_in_stays_told(lead: MakeLead, tmp_path: Path) -> None:

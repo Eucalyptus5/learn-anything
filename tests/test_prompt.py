@@ -532,11 +532,11 @@ def test_a_told_number_gets_no_invented_label() -> None:
     assert told_lines(Told()) == ["Already told this lesson: nothing yet."]
     for text in (rule, live, script):
         assert "by what it is" not in text and "never say the number again" not in text
-        assert "never a made-up name" in text
+        assert "never referred to by a label or made-up name in its place" in text
     assert "only when the question" in live and "only when the question" in script
     assert "only when the question you are putting needs it or the sentence works with it" in rule
-    assert "as the number itself" in rule and "leave it out" in rule and rule.isascii()
-    assert "that starting chance" in rule
+    assert "as the number itself" in rule and "it is left out" in rule and rule.isascii()
+    assert "that starting chance" not in rule
     assert "without its numbers" not in " ".join(FACTS_LINE.split())
 
 
@@ -576,8 +576,8 @@ def test_told_numbers_stand_apart_with_their_own_rule() -> None:
     assert "never attached again" not in numbers
     flat = " ".join(numbers.split())
     assert "only when the question you are putting needs it or the sentence works with it" in flat
-    assert "as the number itself, never a made-up name or label in its place" in flat
-    assert "otherwise, leave it out" in flat and flat.isascii()
+    assert "as the number itself; otherwise it is left out" in flat and flat.isascii()
+    assert "it is never referred to by a label or made-up name in its place" in flat
     only = told_lines(
         Told(sentences=["Ruby holds ten red tomatoes."], details=["ten red tomatoes"])
     )
@@ -643,8 +643,26 @@ def test_facts_line_says_a_told_number_is_said_or_left_out() -> None:
     facts = " ".join(FACTS_LINE.split())
 
     assert "referred to briefly" not in facts
-    assert "a told number is either left out or" in facts and "said as itself;" in facts
+    assert "a told number is said again only when the question you are putting needs it" in facts
+    assert "otherwise it is left out" in facts and "either left out or" not in facts
     assert "it is never referred to by a label or made-up name in its place" in facts
+
+
+def test_the_told_number_lines_carry_the_ruling() -> None:
+    for line in (FACTS_LINE, TOLD_NUMBERS):
+        plain = " ".join(line.split())
+        assert "only when the question you are putting needs it or the sentence works with it" in (
+            plain
+        )
+        assert "and then as the number itself; otherwise it is left out" in plain
+        assert "it is never referred to by a label or made-up name in its place" in plain
+
+
+def test_told_numbers_quote_no_label() -> None:
+    for line in (FACTS_LINE, TOLD_NUMBERS):
+        plain = " ".join(line.split())
+        assert "such as that starting chance" not in plain
+        assert "that starting chance" not in plain
 
 
 def test_told_numbers_say_a_question_may_carry_told_terms_left_out() -> None:

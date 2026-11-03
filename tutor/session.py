@@ -591,6 +591,8 @@ class TurnLoop:
         self._clues: dict[str, list[str]] = {}
         # every spoken text that put a question on a key, which no rung may put again
         self._put_on: dict[str, list[str]] = {}
+        # each lost or re-ask reply that taught before it put its question again, by key
+        self._retaught: dict[str, list[str]] = {}
         self._hint_given: tuple[str, str] | None = None
         self._answer_hint: tuple[str, str] | None = None
         self._voiced_ups: set[str] = set()
@@ -606,9 +608,9 @@ class TurnLoop:
         self._probe_said: dict[str, str] = {}
         self._terms: list[str] = []
         self._told = Told()
-        # each clause that told something, by when its audio ends, which a barge-in before then
-        # leaves untold
-        self._telling: list[tuple[float, str, list[str]]] = []
+        # each clause that told something, by its turn and when its audio ends, which a barge-in
+        # before then leaves untold
+        self._telling: list[tuple[str, float, str, list[str]]] = []
         self._judged: dict[str, Judging] = {}
         self._start: str | None = None
         self._bracket: list[tuple[str, str]] | None = None
@@ -1467,12 +1469,12 @@ class TurnLoop:
                 if end > now and not self._asks[key].resolved
             )
             self._asking.clear()
-        for end, sentence, terms in self._telling:
+        for turn_id, end, sentence, terms in self._telling:
             if end > now:
                 self._told.sentences.remove(sentence)
                 for term in terms:
                     self._told.details.remove(term)
-                logger.info("example.untold n=%d", len(self._told.details))
+                logger.info("example.untold turn_id=%s n=%d", turn_id, len(self._told.details))
         self._telling.clear()
         if self._aside is not None and self._aside_at > self._clock():
             self._aside = None
@@ -1644,7 +1646,7 @@ class TurnLoop:
             self._played[turn_id] = played
             end = played.at + (lead_ms + audio_ms) / 1000
             if told:
-                self._telling.append((end, chunk.text, told))
+                self._telling.append((turn_id, end, chunk.text, told))
             # a pump turn leaves the clock on the question, so the answer after it is never fast
             if timed:
                 self._played_end = end
@@ -3691,11 +3693,12 @@ class TurnLoop:
         await queue.put(ProbeAsk(ask))
 
     def _asked_put(self, ask: Ask) -> tuple[str, ...]:
-        # a hint stays in _put_on for the put-again checks and reaches the scorer only as the hint
-        clues = self._clues.get(ask.idea, [])
-        return tuple(
-            text for text in self._put_on.get(f"{ask.idea}:{ask.kind}", ()) if text not in clues
-        )
+        # a hint, or a reply that taught before it put the question again, stays in _put_on for
+        # the put-again checks but exempts no point of the answer; a hint reaches the scorer as
+        # the hint
+        key = f"{ask.idea}:{ask.kind}"
+        left = (*self._clues.get(ask.idea, []), *self._retaught.get(key, []))
+        return tuple(text for text in self._put_on.get(key, ()) if text not in left)
 
     def _put_on_idea(self, idea: str) -> tuple[str, ...]:
         return tuple(
@@ -3779,6 +3782,7 @@ class TurnLoop:
         )
         if label in (*REASKED, "lost") and self._pending is not None:
             told = await self._end_on_question(turn_id, queue, said, "probe", key, question)
+            self._retaught.setdefault(key, []).append(told)
             self._probe_said[key] = _last_sentence(told)
             await queue.put(
                 Card(f"{QUESTION} {self._probe.questions}", self._probe_said[key], True)

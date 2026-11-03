@@ -735,14 +735,14 @@ def test_again_says_a_told_number_only_when_needed() -> None:
     assert "rather than as written" in ASK_KINDS["again"]
     assert "by what it is" not in text
     assert "only when the question you are putting needs it or the sentence works with it" in text
-    assert "never a made-up name" in text
+    assert "never referred to by a label or made-up name in its place" in text
 
 
 def test_every_told_list_carries_the_told_number_rule() -> None:
     for text in told_inputs(["Maya orders lunch for twelve dollars."]):
-        assert "never a made-up name or label in its place" in text
+        assert "never referred to by a label or made-up name in its place" in text
     for text in told_inputs([]):
-        assert "never a made-up name or label in its place" not in text
+        assert "never referred to by a label or made-up name in its place" not in text
 
 
 def test_the_wait_input_promises_no_picture() -> None:

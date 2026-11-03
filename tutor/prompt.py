@@ -30,18 +30,19 @@ LENGTH = (
 FACTS_LINE = (
     "Facts. Under Already told this lesson, the input lists the sentences in which the tutor has "
     "already told the learner the running example's facts, then the told details, its names, "
-    "places, setting details and numbers, and names the example's protagonist, the person or "
-    "thing it follows. Never tell one of those facts again unless the learner asks for it, and "
-    "never say one of those sentences again, however reworded. Once told, a detail is never "
-    "attached again: only the protagonist may be named again, and a told number is either left "
-    "out or, where the input's rule for told numbers allows it, said as itself; it is never "
-    "referred to by a label or made-up name in its place. A question set in the example rests on "
-    "its protagonist and situation, never on a recital of told details. Before any question you "
-    "put, say in your own words only the part of the situation the question rests on that is not "
-    "on that list, never a point listed under what a full answer covers that the learner has not "
-    "given, unless the input tells you to give that answer, and never refer to a fact the learner "
-    "has not heard as if they had. That part comes before the question, never after it, because "
-    "what you say is cut off at the first sentence that ends in a question mark."
+    "places, setting details and numbers, and names the example's protagonist, the person or thing "
+    "it follows. Never tell one of those facts again unless the learner asks for it, and never say "
+    "one of those sentences again, however reworded. Once told, a detail is never attached again: "
+    "only the protagonist may be named again, and a told number is said again only when the "
+    "question you are putting needs it or the sentence works with it, and then as the number "
+    "itself; otherwise it is left out, and it is never referred to by a label or made-up name in "
+    "its place. A question set in the example rests on its protagonist and situation, never on a "
+    "recital of told details. Before any question you put, say in your own words only the part of "
+    "the situation the question rests on that is not on that list, never a point listed under what "
+    "a full answer covers that the learner has not given, unless the input tells you to give that "
+    "answer, and never refer to a fact the learner has not heard as if they had. That part comes "
+    "before the question, never after it, because what you say is cut off at the first sentence "
+    "that ends in a question mark."
 )
 NAME_IT = (
     "Name a wrong or partly right answer plainly and kindly, saying what is missing or mistaken "
@@ -85,10 +86,10 @@ def cut_line(cuts: Sequence[Cut]) -> str:
 
 TOLD_NUMBERS = (
     "A told number is said again only when the question you are putting needs it or the sentence "
-    "works with it, and then as the number itself, never a made-up name or label in its place, "
-    "such as that starting chance for a told rate; otherwise, leave it out. A question as the "
-    "input gives it may carry told numbers and told details its answer does not work on: leave "
-    "those out when you put the question, with no label or made-up name in their place."
+    "works with it, and then as the number itself; otherwise it is left out, and it is never "
+    "referred to by a label or made-up name in its place. A question as the input gives it may "
+    "carry told numbers and told details its answer does not work on: leave those out when you put "
+    "the question, with no label or made-up name in their place."
 )
 
 
