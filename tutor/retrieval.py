@@ -4,7 +4,7 @@ from typing import Literal, NamedTuple
 from tutor.opening import SPOKEN
 from tutor.prompt import TONE, Told, answers_lines, told_lines
 from tutor.record import IdeaRecord, LearnerRecord
-from tutor.said import puts_again
+from tutor.said import closed, puts_again
 from tutor.subject_map import MapQuestion, MapView
 
 RETRIEVE_AFTER_S = 180.0
@@ -132,13 +132,29 @@ class Retrieval:
         used = self._used.get(idea, 0)
         return recall[used] if used < len(recall) else None
 
+    def back(self, idea: str, done: Sequence[str], put: Sequence[str]) -> Aside | None:
+        used = self._used.get(idea, 0)
+        aside = return_aside(self._view, idea, done, put, used)
+        recall = self._view.idea(idea).recall
+        if aside is not None and aside.question in recall[used:]:
+            self._used[idea] = recall.index(aside.question, used) + 1
+        return aside
+
 
 def _done_with(question: MapQuestion, done: Sequence[str]) -> bool:
     # a probed idea is listed as its title before its question
-    return any(question.text in entry for entry in done) or puts_again(question.text, done)
+    return any(question.text in entry for entry in done) or puts_again(
+        closed(question.text), [closed(entry) for entry in done]
+    )
 
 
-def return_aside(view: MapView, idea: str, done: Sequence[str] = ()) -> Aside | None:
+def return_aside(
+    view: MapView, idea: str, done: Sequence[str] = (), put: Sequence[str] = (), used: int = 0
+) -> Aside | None:
+    # put holds what the probe said putting the explain question, which a return would put again
+    for question in view.idea(idea).recall[used:] if put else []:
+        if not puts_again(closed(question.text), put):
+            return Aside("return", idea, question, None)
     question = view.idea(idea).explain
     return None if _done_with(question, done) else Aside("return", idea, question, None)
 

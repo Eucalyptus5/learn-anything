@@ -130,12 +130,12 @@ from tutor.retrieval import (
     Aside,
     Retrieval,
     catch_up_text,
-    return_aside,
     step_text,
 )
 from tutor.said import (
     SENTENCE_END,
     asks,
+    closed,
     detail_terms,
     fillers,
     first_question_end,
@@ -3046,7 +3046,8 @@ class TurnLoop:
             self._record.taught(caught, now, self._ended)
         back = None
         if caught is not None and caught not in self._returned:
-            back = return_aside(self._view, caught, self._done())
+            put = self._put_on.get(f"{caught}:explain", ())
+            back = self._retrieval.back(caught, self._done(), put)
         if back is not None:
             await self._put_aside(turn_id, back, queue)
             return True
@@ -3963,6 +3964,7 @@ class TurnLoop:
             turn_id,
             prompt,
             queue,
+            asked=tuple(self._put_on.get(f"{key[0]}:{key[1]}", ())),
             expects=state.question.expects,
             done=self._done_for(state.question),
         )
@@ -4213,6 +4215,7 @@ class TurnLoop:
         spent: bool = False,
         screened: bool = False,
         refuse: tuple[str, ...] = (),
+        asked: Sequence[str] = (),
         follow_up: Sequence[str] = (),
         expects: Sequence[str] = (),
         putting: Mapping[str, Sequence[str]] | None = None,
@@ -4258,11 +4261,12 @@ class TurnLoop:
             if screened and screen_talk(fresh):
                 refused, dropped = True, len(text) - begun
                 return True
-            # a re-ask puts the pending question again on purpose, so only a follow-up is held
-            asked = follow_up if label == "answered_partly" else ()
+            # a re-ask puts the pending question again on purpose, so only a follow-up's puts are
+            # held there; asked holds puts that no label may make again
+            held = (*asked, *(follow_up if label == "answered_partly" else ()))
             # a label with no question due of its own puts the pending question again
             asking = None if putting is None else putting.get(label or "", expects)
-            kept, cuts = self._uncut(turn_id, fresh, asked, expects, done, asking=asking)
+            kept, cuts = self._uncut(turn_id, fresh, held, expects, done, asking=asking)
             cut.extend(cuts)
             for item in [*tags.feed(kept), *(tags.finish() if ended or over else [])]:
                 if isinstance(item, RawTag):
@@ -4459,7 +4463,7 @@ class TurnLoop:
         return [
             text
             for text in done
-            if question.text not in text and not puts_again(question.text, [text])
+            if question.text not in text and not puts_again(closed(question.text), [closed(text)])
         ]
 
     def _done_ask(self, question: Question, line: str) -> bool:

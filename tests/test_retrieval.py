@@ -214,6 +214,72 @@ def test_a_return_aside_whose_question_is_done_with_is_not_put() -> None:
     assert return_aside(view, "ratio", [view.idea("clip").explain.text]) is not None
 
 
+PROBE_PUT = f"Think of the robot again. {view.idea('ratio').explain.text}"
+
+
+def returned(question: MapQuestion) -> Aside:
+    return Aside("return", "ratio", question, None)
+
+
+def test_a_return_aside_after_its_explain_was_put_plans_a_fresh_recall() -> None:
+    explain, recall = view.idea("ratio").explain, view.idea("ratio").recall
+    again = f"So, {recall[0].text[0].lower()}{recall[0].text[1:]}"
+
+    assert return_aside(view, "ratio", [], [PROBE_PUT]) == returned(recall[0])
+    assert return_aside(view, "ratio", [], [PROBE_PUT, again]) == returned(recall[1])
+    assert return_aside(view, "ratio", [], [PROBE_PUT], used=1) == returned(recall[1])
+    assert return_aside(view, "ratio", [], [PROBE_PUT], used=2) == returned(explain)
+    assert return_aside(view, "ratio", [explain.text], [PROBE_PUT], used=2) is None
+    # a recall stands in for the explain question even when the probe left it done
+    assert return_aside(view, "ratio", [explain.text], [PROBE_PUT]) == returned(recall[0])
+
+
+def test_a_recall_without_a_question_mark_that_puts_the_probe_again_is_skipped() -> None:
+    bare = PROBE_PUT.removesuffix("?").split(". ", 1)[1]
+    ratio = view.idea("ratio")
+    first = MapQuestion(text=bare, expects=ratio.explain.expects)
+    unmarked = ratio.model_copy(update={"recall": [first, *ratio.recall]})
+    ideas = [unmarked if idea.id == "ratio" else idea for idea in view.ideas]
+    edited = view.model_copy(update={"ideas": ideas})
+
+    assert return_aside(edited, "ratio", [], [PROBE_PUT]) == returned(ratio.recall[0])
+
+
+def test_a_return_aside_consumes_the_recall_it_plans() -> None:
+    explain, questions = view.idea("ratio").explain, view.idea("ratio").recall
+    retrieval = Retrieval(view, started=0.0)
+    record = taught("ratio")
+    record.apply("ratio", scored("partial"), 0.0, scene=1)
+
+    assert retrieval.back("ratio", [], [PROBE_PUT]) == returned(questions[0])
+    assert retrieval.unused("ratio") == questions[1]
+    assert retrieval.pick(record, 2, 300.0) == recall("ratio", 1)
+    assert retrieval.back("ratio", [], [PROBE_PUT]) == returned(questions[1])
+    assert retrieval.unused("ratio") is None
+    assert retrieval.pick(record, 2, 300.0) is None
+    assert retrieval.back("ratio", [], [PROBE_PUT]) == returned(explain)
+    assert retrieval.back("trust", [], []) == Aside(
+        "return", "trust", view.idea("trust").explain, None
+    )
+    assert retrieval.unused("trust") == view.idea("trust").recall[0]
+
+
+def test_a_map_question_without_a_question_mark_is_done_with_once_put() -> None:
+    explain = view.idea("ratio").explain.text
+    bare = explain.removesuffix("?")
+    ratio = view.idea("ratio")
+    unmarked = ratio.model_copy(
+        update={"explain": MapQuestion(text=bare, expects=ratio.explain.expects)}
+    )
+    ideas = [unmarked if idea.id == "ratio" else idea for idea in view.ideas]
+    edited = view.model_copy(update={"ideas": ideas})
+    reworded = f"So for that same robot, {explain[0].lower()}{explain[1:]}"
+
+    assert return_aside(edited, "ratio", [reworded]) is None
+    assert return_aside(view, "ratio", [reworded.removesuffix("?")]) is None
+    assert return_aside(edited, "ratio", [view.idea("clip").explain.text]) is not None
+
+
 def test_pick_skips_an_idea_whose_question_is_done_with() -> None:
     record = taught("advantage", "baseline")
     record.apply("advantage", scored("partial"), 0.0, scene=1)

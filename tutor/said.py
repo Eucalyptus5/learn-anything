@@ -143,6 +143,11 @@ def asks(text: str) -> bool:
     return text.rstrip().rstrip(QUOTES).rstrip().endswith("?")
 
 
+def closed(text: str) -> str:
+    # a map question written without its mark is still a question to puts_again
+    return text if asks(text) else f"{text.rstrip()}?"
+
+
 def poses(sentence: str) -> bool:
     # a question the voice closed with a full stop still asks
     return asks(sentence) or QUESTION_FORM.search(sentence.strip()) is not None
