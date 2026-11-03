@@ -2504,7 +2504,7 @@ class TurnLoop:
                 kept.append(sentence)
             else:
                 cut.append(found)
-                logger.info("said.cut turn_id=%s kind=%s", turn_id, found[0])
+                logger.info("said.cut turn_id=%s kind=%s text=%r", turn_id, found[0], sentence)
         return "".join(kept), cut
 
     async def _put_uncut(
@@ -4510,6 +4510,9 @@ class TurnLoop:
     async def _build(self, scene: Scene) -> None:
         self._lesson.committed.add(scene.id)
         self._publish()
+        logger.info(
+            "scene.plan scene_id=%s plan=%s", scene.id, scene.model_dump_json(by_alias=True)
+        )
         error = ""
         backoff = RETRY_FIRST_S
         for attempt in itertools.count(1):
