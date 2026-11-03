@@ -66,7 +66,7 @@ REVIEW_PROMPT_SHA = "73c015cbc17935d3ff8ea006811d774cf0d36a4105d271ba61d4fc7683c
 REVIEW_FORMAT_SHA = "94f38231bb51b5b0bfd70dc7c76a8e7ef50e8b4c0ba686cd4248cb2301ac4857"
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
-CORE_PROMPT_SHA = "03d9bafd70f07417f4f3c534e7f0beb4872413ba76f392b22bb3c54db7171f4c"
+CORE_PROMPT_SHA = "0e163472b9b9207cbce9bcde63571fd817fa5c44d4b20343d981228b5a8a87e0"
 REST_PROMPT_SHA = "50650d2b49ebf8d81408d84902a7d0047a0fcabc2a537c252bfbabc6ec056f58"
 CORE_TOOL_SHA = "2076fa19ee4ee19294c67e11a30ab3e9ddac4c00949cd6f126c8c0f33651b861"
 REST_FORMAT_SHA = "fa4b76054c448299c1ea5b9e46b85b5399c5f920860fd58654bb0d9544e56ec3"
@@ -788,3 +788,11 @@ def test_both_map_prompts_carry_the_answer_line() -> None:
     assert ANSWER_LINE and ANSWER_LINE.isascii()
     assert MAP_CORE_PROMPT.count(ANSWER_LINE) == 1
     assert MAP_REST_PROMPT.count(ANSWER_LINE) == 1
+
+
+def test_explain_expects_never_restate_the_question_setup() -> None:
+    bullet = next(p for p in MAP_CORE_PROMPT.split("\n- ") if p.startswith("explain:"))
+    said = " ".join(bullet.split("\n\n")[0].split())
+
+    assert "expects never restate the moment, setting or setup the question itself states" in said
+    assert "each one is a reason or result the answer must give" in said

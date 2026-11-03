@@ -740,7 +740,9 @@ Each question carries one to three expects: the short points that answer contain
 write:
 - predict: describes a moment in the running example and asks what will happen there, before
   any teaching;
-- explain: asks the learner why something in the running example comes out as it does.
+- explain: asks the learner why something in the running example comes out as it does. Its
+  expects never restate the moment, setting or setup the question itself states; each one is a
+  reason or result the answer must give.
 
 Terms. At map level, 1 to 30 terms: the subject's technical words and names a speech
 recognizer might mishear, each as the learner would say it.
