@@ -637,3 +637,20 @@ def test_cut_line_names_retold_terms_without_a_label() -> None:
     assert "no label or made-up name in their place" in line
     assert CUT_REASONS["filler"] in plain and CUT_REASONS["retold"] not in plain
     assert "Leave them out" not in plain and "no label" not in plain
+
+
+def test_facts_line_says_a_told_number_is_said_or_left_out() -> None:
+    facts = " ".join(FACTS_LINE.split())
+
+    assert "referred to briefly" not in facts
+    assert "a told number is either left out or" in facts and "said as itself;" in facts
+    assert "it is never referred to by a label or made-up name in its place" in facts
+
+
+def test_told_numbers_say_a_question_may_carry_told_terms_left_out() -> None:
+    rule = " ".join(TOLD_NUMBERS.split())
+
+    assert "may carry told numbers and told details its answer does not work on" in rule
+    assert "leave those out when you put the question" in rule
+    assert "with no label or made-up name in their place" in rule
+    assert told_lines(Told(sentences=["Maya sells lattes."]))[-1] == TOLD_NUMBERS

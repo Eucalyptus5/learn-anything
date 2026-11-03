@@ -19,6 +19,7 @@ from tutor.opening import (
     QUIET_INTRO_LINE,
     SPENT_LINE,
     SPOKEN_HEADING,
+    TOLD_LEFT_OUT,
     UNEXAMPLED,
     WAIT_PROMPT,
     AskKind,
@@ -793,3 +794,98 @@ def test_an_ask_sees_the_turns_own_line_and_puts_the_question_alone() -> None:
     assert plain[-1] == "Tutor: Rover waits at the junction."
     assert not [line for line in plain if line.startswith(SPOKEN_HEADING)]
     assert "this turn" in again and "put the question alone" in again
+
+
+COMMUTERS = "Why would fewer than two hundred commuters a day buy at five dollars?"
+TOLD_COMMUTERS = Told(
+    sentences=["Maya sells to two hundred commuters a day."],
+    details=["two hundred commuters a day"],
+    protagonist="Maya",
+)
+LEFT_OUT_COMMUTERS = f"{TOLD_LEFT_OUT} two hundred commuters a day."
+
+
+def test_ask_text_lists_told_terms_in_the_pending_question() -> None:
+    question = MapQuestion(text=COMMUTERS, expects=["A higher price loses buyers."])
+
+    lines = ask_text(
+        "Pricing", VIEW.example, "again", question, [], told=TOLD_COMMUTERS
+    ).splitlines()
+    plain = ask_text("Pricing", VIEW.example, "again", question, [], told=Told()).splitlines()
+
+    at = lines.index(f"Pending question: {COMMUTERS}")
+    assert lines[at + 1] == LEFT_OUT_COMMUTERS
+    assert lines[at + 2] == "What a full answer covers, to keep the same best answer:"
+    assert not [line for line in plain if line.startswith(TOLD_LEFT_OUT)]
+    flat = TOLD_LEFT_OUT.lower()
+    assert "told already" in flat and "left out when this question is put" in flat
+    assert "no label or made-up name" in flat and TOLD_LEFT_OUT.isascii()
+
+
+def test_ask_text_keeps_a_told_number_the_answer_states_off_the_list() -> None:
+    question = MapQuestion(
+        text=COMMUTERS, expects=["Above four dollars, fewer than two hundred commuters a day buy."]
+    )
+
+    text = ask_text("Pricing", VIEW.example, "again", question, [], told=TOLD_COMMUTERS)
+
+    assert TOLD_LEFT_OUT not in text
+    assert f"Pending question: {COMMUTERS}" in text.splitlines()
+
+
+def test_probe_text_lists_told_terms_beside_pending_and_due_questions() -> None:
+    pending = MapQuestion(
+        text=f"Maya opens her stall. {COMMUTERS}", expects=["A higher price loses buyers."]
+    )
+    due_question = MapQuestion(
+        text="What happens to two hundred commuters a day when a rival opens?",
+        expects=["Some buyers move to the rival."],
+    )
+    stated = MapQuestion(
+        text="How many of the two hundred commuters a day buy before nine?",
+        expects=["Most of the two hundred commuters a day buy before nine."],
+    )
+    due: dict[Result, MapQuestion | None] = {
+        "solid": due_question,
+        "partial": stated,
+        "wrong": None,
+        "not_yet": None,
+    }
+    args = ("Pricing", VIEW, Ask("policy", "explain"), pending, due, False, False, "a stall", [])
+
+    lines = probe_text(*args, "it sells", told=TOLD_COMMUTERS).splitlines()
+    plain = probe_text(*args, "it sells", told=Told()).splitlines()
+
+    title = VIEW.idea("policy").title
+    at = lines.index(f"The pending question is on {title} (policy): {pending.text}")
+    assert lines[at + 1] == LEFT_OUT_COMMUTERS
+    right = lines.index(f"- answered_right: {due_question.text}")
+    assert lines[right + 1] == f"  {LEFT_OUT_COMMUTERS}"
+    partly = lines.index(f"- answered_partly: {stated.text}")
+    assert lines[partly + 1] == f"- answered_wrong: {CHECK_ENDS}"
+    assert len([line for line in lines if TOLD_LEFT_OUT in line]) == 2
+    assert not [line for line in plain if TOLD_LEFT_OUT in line]
+
+
+def test_intro_text_lists_told_terms_beside_the_first_question() -> None:
+    question = MapQuestion(text=COMMUTERS, expects=["A higher price loses buyers."])
+
+    lines = intro_text(
+        "Pricing", VIEW.example, "I run a cafe", question, told=TOLD_COMMUTERS
+    ).splitlines()
+    plain = intro_text("Pricing", VIEW.example, "I run a cafe", question, told=Told())
+
+    at = lines.index(f"The first question: {COMMUTERS}")
+    assert lines[at + 1] == LEFT_OUT_COMMUTERS
+    assert TOLD_LEFT_OUT not in plain
+
+
+def test_again_and_facts_allow_only_the_situation() -> None:
+    again = " ".join(ASK_KINDS["again"].split())
+    facts = " ".join(FACTS_LINE.split())
+
+    for line in (again, facts):
+        assert "only the part of" in line and "situation the question rests on" in line
+        assert "never a point listed under what a full answer covers" in line
+        assert "facts its answer needs" not in line
+    assert "running example" in again and again.isascii() and facts.isascii()

@@ -6,6 +6,7 @@ from tutor.lesson import LEADS
 from tutor.probe import RESULTS, Ask, Result
 from tutor.prompt import DONE_HEADING, FACTS_LINE, LENGTH, TONE, Message, Told, told_lines
 from tutor.reply import PREDICT_LINE, QUIET_TEXT, RECENT, SURE_PENDING_LINE
+from tutor.said import retold, sentences
 from tutor.subject_map import MapCore, MapQuestion
 
 REASKED: tuple[str, ...] = ("side_question", "disputes", "go_on", "other")
@@ -247,8 +248,9 @@ ASK_KINDS: dict[AskKind, str] = {
         "Kind: again. The last turn did not end on the pending question. Put it now in your own "
         "words rather than as written. Once the input gives what you said this turn so far, that "
         "line is already spoken: put the question alone, going on from it and saying none of it "
-        "again. Otherwise, put before the question only the running example's facts its answer "
-        "needs that the recent lines do not hold."
+        "again. Otherwise, put before the question only the part of the running example's "
+        "situation the question rests on that the recent lines do not hold, never a point listed "
+        "under what a full answer covers."
     ),
     "hint": (
         "Kind: hint. The learner has been quiet since the pending question. Open straight on one "
@@ -301,6 +303,19 @@ QUIET_INTRO_LINE = (
     "The learner said nothing to that: tie the introduction to no answer of theirs, and make no "
     "comment on their quiet."
 )
+TOLD_LEFT_OUT = (
+    "Told already, so left out when this question is put, with no label or made-up name in their "
+    "place:"
+)
+
+
+def _left_out(question: MapQuestion, told: Told) -> list[str]:
+    terms = dict.fromkeys(
+        term
+        for sentence in sentences(question.text)
+        for term in retold(sentence, told.details, question.expects)
+    )
+    return [f"{TOLD_LEFT_OUT} {'; '.join(terms)}."] if terms else []
 
 
 def _example(example: str) -> str:
@@ -365,6 +380,7 @@ def intro_text(
         f"Asked what brings them to {subject}, the learner said: {answer}",
         *([QUIET_INTRO_LINE] if answer == QUIET_TEXT else []),
         f"The first question: {question.text}",
+        *_left_out(question, told),
         "What a full answer covers, to keep the same best answer:",
         *(f"- {expect}" for expect in question.expects),
     ]
@@ -399,6 +415,7 @@ def ask_text(
     if question is not None:
         lines += [
             f"Pending question: {question.text}",
+            *_left_out(question, told),
             "What a full answer covers, to keep the same best answer:",
             *(f"- {expect}" for expect in question.expects),
         ]
@@ -449,6 +466,7 @@ def probe_text(
         *told_lines(told),
         f"Asked what brings them to {subject}, the learner said: {first_answer}",
         f"The pending question is on {idea.title} ({idea.id}): {question.text}",
+        *_left_out(question, told),
         *(["The pending question is a follow-up."] if ask.kind == "follow_up" else []),
         "What a full answer covers:",
         *(f"- {expect}" for expect in question.expects),
@@ -464,7 +482,11 @@ def probe_text(
         labels = ", ".join(label for label, found in RESULTS.items() if found == result)
         next_question = due[result]
         ends = DRIFTED_ENDS if drifted and result != "not_yet" else CHECK_ENDS
-        lines.append(f"- {labels}: {ends if next_question is None else next_question.text}")
+        if next_question is None:
+            lines.append(f"- {labels}: {ends}")
+            continue
+        lines.append(f"- {labels}: {next_question.text}")
+        lines += [f"  {line}" for line in _left_out(next_question, told)]
     lines += [
         *([FOLLOW_UP_LINE] if follow_up else []),
         *([SPENT_LINE] if spent else []),
