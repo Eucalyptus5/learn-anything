@@ -359,6 +359,99 @@ def test_reassurance_is_a_filler() -> None:
     assert fillers("Maria keeps the pot here with your other herbs.") == []
 
 
+def test_stock_nudges_are_fillers() -> None:
+    for line in (
+        "Take a moment with that picture.",
+        "Just take a moment to picture that.",
+        "Take a moment to hold that choice in mind.",
+        "Take a moment to think about the crowd she comes from.",
+        "Take a moment to picture her there and hazard a guess, any try is welcome.",
+        (
+            "Some learners come back to this because they are helping a child with science, and "
+            "others because they want their own plants to do better, take a moment if you like."
+        ),
+        (
+            "Quick side step for a moment, take a second to turn this over, why would the "
+            "number of people wanting one from Maya be different at another price?"
+        ),
+        (
+            "Just as a quick aside while Maya thinks about tomorrow, picture her regulars "
+            "pausing with their wallets in hand and take a second with that image."
+        ),
+        (
+            "Quick aside, Maya is meeting people who differ in what they crave and what they can "
+            "spend, so the share who find it worth it shifts with the cost, and you take a moment "
+            "with that,"
+        ),
+        (
+            "Her positive result leaves her with an updated chance of about fifteen out of a "
+            "hundred, take a moment to hold that gap in mind."
+        ),
+        (
+            "By evening Roma usually keeps new sugar stored in its leaves from the day, and I want "
+            "you to take a moment to picture a completely dry morning and make your best guess "
+            "about what changes,"
+        ),
+        (
+            "Take a moment with that in mind, why would a new price leave Maya with a different "
+            "number of people finding her drink worth it?"
+        ),
+        "Take a moment to think that through.",
+        "Take a moment to think through what holds it down.",
+        "Take a moment to make a guess and know any try is welcome.",
+        "Take a moment to pick one from your own week.",
+        "Take a moment to hold that picture in mind.",
+        "Think about Maya for a second.",
+        "Take a moment to picture that tradeoff in your mind.",
+        "Quick aside on Maya, just take a moment on this.",
+        "Think about what Roma drinks for a minute.",
+        "That is fine, this takes a moment to picture.",
+        "Taking a moment to think it through, if Luis had gotten a negative, what would change?",
+        "You took a minute on that, so picture Basil in the shade now.",
+        "Once you have taken a second with it, picture Maya at her cart.",
+    ):
+        assert fillers(line), line
+    assert fillers("Quick aside on Maya, just take a moment on this.") == ["take a moment"]
+    assert fillers("Think about Maya for a second.") == ["think about maya for a second"]
+
+
+def test_story_moments_are_not_fillers() -> None:
+    for line in (
+        "Maya pauses for a moment at the till.",
+        "In a moment the price board changes.",
+        "Maya thinks about the price for a moment.",
+        "Rex takes a second test, so Maya will update again from his new chance.",
+        "Take a guess at how many, since a rough count helps you see the share.",
+    ):
+        assert fillers(line) == [], line
+
+
+def test_welcoming_any_try_is_a_filler() -> None:
+    for line in (
+        (
+            "Maya is weighing a much higher charge for tomorrow and I want your own guess "
+            "before we work it out, any try is welcome."
+        ),
+        (
+            "Take a moment to picture her at that earlier point and have a guess at a number, any "
+            "try is welcome."
+        ),
+        "Every guess you make here is fine.",
+        "Each answer is okay with me.",
+        "Any idea at all is welcome.",
+        "Guesses are all welcome here.",
+        "Attempts are welcome.",
+        "There is no wrong answer here.",
+    ):
+        assert fillers(line), line
+    assert fillers("Any try at all is welcome, and there are no wrong answers.") == [
+        "any try at all is welcome",
+        "no wrong answers",
+    ]
+    assert fillers("Every customer is welcome at Maya's cart.") == []
+    assert fillers("Each answer Rex gets moves his chance.") == []
+
+
 def test_a_paraphrase_is_a_say_back() -> None:
     m18 = "Maybe it depends on how common the thing is to begin with?"
     m64 = "Higher price pushes some to other morning drinks."

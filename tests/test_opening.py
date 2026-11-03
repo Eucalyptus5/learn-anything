@@ -37,7 +37,7 @@ from tutor.opening import (
     wait_text,
 )
 from tutor.probe import Ask, ProbeState, Result
-from tutor.prompt import DONE_HEADING, FACTS_LINE, LESSON_PROMPT, Message, Told
+from tutor.prompt import DONE_HEADING, FACTS_LINE, LESSON_PROMPT, NUDGE_LINE, Message, Told
 from tutor.reply import LIVE_PROMPT, PREDICT_LINE, QUIET_TEXT, SURE_PENDING_LINE
 from tutor.scorer import PUT_POINTS
 from tutor.subject_map import MapQuestion, map_view
@@ -699,6 +699,19 @@ def test_the_intro_still_explains_no_mechanism() -> None:
     assert all(word in never for word in ("mechanism", "step", "formula"))
     assert "two or three sentences" not in flat
     assert QUOTED.search(INTRO_PROMPT) is None
+
+
+def test_no_prompt_invites_a_moment() -> None:
+    invites = re.compile(r"\btake\s+(?:a\s+(?:moment|second|minute)|your\s+time)\b|\bwelcome\b")
+    held = (PROBE_PROMPT, INTRO_PROMPT, ASK_PROMPT)
+    voiced = (*held, LEAD_PROMPT, HELLO_PROMPT, GREETING_PROMPT, HOLD_PROMPT, WAIT_PROMPT)
+
+    for text in held:
+        assert NUDGE_LINE in text
+    for text in (*voiced, *ASK_KINDS.values()):
+        rest = " ".join(text.split()).replace(NUDGE_LINE, "").lower()
+        assert not invites.search(rest), text
+    assert "the question itself is the invitation" in NUDGE_LINE
 
 
 def test_the_greeting_and_probe_kind_are_unchanged() -> None:

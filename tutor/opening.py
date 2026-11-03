@@ -4,7 +4,16 @@ from typing import Literal, get_args
 from tutor.ladder import Rung
 from tutor.lesson import LEADS
 from tutor.probe import RESULTS, Ask, Result
-from tutor.prompt import DONE_HEADING, FACTS_LINE, LENGTH, TONE, Message, Told, told_lines
+from tutor.prompt import (
+    DONE_HEADING,
+    FACTS_LINE,
+    LENGTH,
+    NUDGE_LINE,
+    TONE,
+    Message,
+    Told,
+    told_lines,
+)
 from tutor.reply import PREDICT_LINE, QUIET_TEXT, RECENT, SURE_PENDING_LINE
 from tutor.said import retold, sentences
 from tutor.scorer import PUT_POINTS
@@ -118,7 +127,7 @@ it is not put again.
 
 {FACTS_LINE}
 
-You may invite the learner to take a moment to think before they answer, in your own words.
+{NUDGE_LINE}
 
 Write plain spoken English in ASCII only: no symbols beyond ordinary sentence punctuation, no markdown, no angle brackets, no tags, and no label name inside the reply.
 End every question you ask with a question mark.
@@ -213,9 +222,8 @@ any fact the input lists as already told. You may name the subject and its main 
 how the subject works: no mechanism, step, formula or how the parts act together; the questions and
 the lesson come to that. Then put the first question in your own words, about the running example's
 situation and naming at most the example's main character, with the same best answer as the input
-gives it; never give its answer away. {FACTS_LINE} You may invite the learner to take a moment to
-think, in your own words, before you put the question. End on that question, closed by a question
-mark with nothing after it, and ask no other.
+gives it; never give its answer away. {FACTS_LINE} {NUDGE_LINE} End on that question, closed by a
+question mark with nothing after it, and ask no other.
 
 {SPOKEN}
 {QUESTION_MARK}
@@ -232,8 +240,7 @@ covers, the running example and the recent conversation. Follow the kind's line,
 where it differs from what follows. Put the pending question in your own words, about the running
 example's situation and naming at most the example's main character, with the same best answer;
 never give its answer away and never list what a full answer covers.
-{FACTS_LINE} You may invite the learner to take a moment to think, in your own words,
-before you put the question. End on that one question, closed by a question mark with nothing
+{FACTS_LINE} {NUDGE_LINE} End on that one question, closed by a question mark with nothing
 after it, and ask no other. Never put a question listed as already done with, in any words.
 
 {SPOKEN}
@@ -259,10 +266,7 @@ ASK_KINDS: dict[AskKind, str] = {
         "Kind: probe. This is one of a few quick questions before the lesson, to find out what "
         "the learner already knows. Explain nothing about the idea."
     ),
-    "predict": (
-        "Kind: predict. Ask the learner to predict the answer before the lesson shows it; any "
-        "try is welcome."
-    ),
+    "predict": "Kind: predict. Ask the learner to predict the answer before the lesson shows it.",
     "aside": (
         "Kind: aside. The lesson steps off its main line for a moment; bring in the pending "
         "question as a short aside."

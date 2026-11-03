@@ -36,7 +36,18 @@ REASSURANCE = re.compile(
     rf"(?:^|[.!?]\s+)(?:(?:that|this|those|these|your)\s+(?:\w+\s+){{0,2}})?(?:{DOUBTS})\b"
     rf"[^.!?]*?\b(?:{COMFORTS})\b"
     rf"|\b(?:fine|okay|alright|normal|natural)\s+(?:to guess|to be unsure|not to know)\b"
-    rf"|\bis\s+(?:just|perfectly|completely|totally)\s+(?:fine|okay|alright)\b",
+    rf"|\bis\s+(?:just|perfectly|completely|totally)\s+(?:fine|okay|alright)\b"
+    r"|\b(?:any|every|each)\s+(?:try|guess|answer|attempt|idea)(?:\s+[\w'-]+){0,3}?\s+is\s+"
+    r"(?:welcome|fine|okay)\b"
+    r"|\b(?:tries|guesses|answers|attempts)\s+are\s+(?:all\s+)?welcome\b"
+    r"|\bno\s+wrong\s+answers?\b",
+    re.IGNORECASE,
+)
+# "a second" before a noun is an ordinal in the story, as in "Rex takes a second test"
+NUDGES = re.compile(
+    r"\b(?:take|takes|taking|took|taken)\s+a\s+(?:moment|minute|second(?!\s+(?!"
+    r"(?:to|with|and|on|in|for|if|here|now|before|then|over|as|so|while|or)\b)\w))\b"
+    r"|\bthink\s+about\s+(?:[\w'-]+\s+){0,4}?for\s+a\s+(?:second|moment|minute)\b",
     re.IGNORECASE,
 )
 CREDITS = re.compile(
@@ -174,7 +185,9 @@ def stand_ins(text: str) -> list[str]:
 
 def fillers(text: str) -> list[str]:
     found = [
-        (match.start(), match.group().strip(" .!?").lower()) for match in REASSURANCE.finditer(text)
+        (match.start(), match.group().strip(" .!?").lower())
+        for pattern in (REASSURANCE, NUDGES)
+        for match in pattern.finditer(text)
     ]
     hits = [
         (match.start(), phrase)

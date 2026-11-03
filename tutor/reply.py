@@ -4,7 +4,7 @@ from typing import Literal, NamedTuple
 
 from tutor.ladder import LADDERED, PendingKind, Rung
 from tutor.lesson import LEADS, Cursor, LessonPlan, Mode, Scene, ScriptChunk
-from tutor.prompt import FACTS_LINE, LENGTH, TONE, Message, Told, told_lines
+from tutor.prompt import FACTS_LINE, LENGTH, NUDGE_LINE, TONE, Message, Told, told_lines
 from tutor.subject_map import Misconception
 from tutor.tags import Marker
 
@@ -56,8 +56,7 @@ RUNG_TEXT: dict[Rung, str] = {
     ),
     "reveal": (
         "state the answer plainly in your own words, every point a complete answer covers, then "
-        "ask them to explain it back in their own words; you may invite them to take a moment "
-        f"first; {NO_PUT_AGAIN}."
+        f"ask them to explain it back in their own words; {NO_PUT_AGAIN}. {NUDGE_LINE}"
     ),
 }
 REVEAL_WORKED = (

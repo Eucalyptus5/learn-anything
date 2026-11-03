@@ -17152,7 +17152,7 @@ RIPENING = MapQuestion(
 )
 RIPENING_AGAIN = (
     "Just as a little aside here, picture Ruby still getting her morning water but sitting with "
-    "no bright light reaching her at all, take a moment to think what that leaves her without "
+    "no bright light reaching her at all, and think what that leaves her without "
     "for making food, why would her fruit stop ripening?"
 )
 

@@ -18,7 +18,7 @@ from tutor.lesson import (
     ScriptChunk,
 )
 from tutor.opening import ASK_KINDS
-from tutor.prompt import FACTS_LINE, LESSON_PROMPT, NAME_IT, TONE, Message, Told
+from tutor.prompt import FACTS_LINE, LESSON_PROMPT, NAME_IT, NUDGE_LINE, TONE, Message, Told
 from tutor.reply import (
     AFTER_REVEAL_LINE,
     BRIDGED,
@@ -279,6 +279,28 @@ def test_no_rung_puts_the_pending_question_again() -> None:
     assert AFTER_REVEAL_LINE.endswith("and ask nothing.")
     assert "every point a complete answer covers" in RUNG_TEXT["reveal"]
     assert "state the answer plainly" in RUNG_TEXT["reveal"]
+
+
+def test_no_prompt_invites_a_moment() -> None:
+    invites = re.compile(r"\btake\s+(?:a\s+(?:moment|second|minute)|your\s+time)\b|\bwelcome\b")
+    lines = (
+        LIVE_PROMPT,
+        *RUNG_TEXT.values(),
+        REVEAL_WORKED,
+        REVEAL_LOST,
+        PREDICT_LINE,
+        SURE_PENDING_LINE,
+        AFTER_REVEAL_LINE,
+        SAY_BACK_LINE,
+        FILL_IN_LINE,
+        QUIET_LINE,
+        SOLID_LINE,
+    )
+
+    assert NUDGE_LINE in RUNG_TEXT["reveal"]
+    for text in lines:
+        rest = " ".join(text.split()).replace(NUDGE_LINE, "").lower()
+        assert not invites.search(rest), text
 
 
 def test_the_quiet_line_comes_only_for_a_silence() -> None:
