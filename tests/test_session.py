@@ -20353,6 +20353,47 @@ async def test_a_drop_back_in_scene_one_cancels_the_held_catch_up(
     assert s.lines.starting("catch_up.played idea=ratio") == []
 
 
+async def test_a_drop_back_before_the_map_rest_cancels_the_held_catch_up(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    rest_gate = asyncio.Event()
+    p, _ = await dropping(
+        lead,
+        tmp_path,
+        NOT_YET,
+        NOT_YET,
+        NOT_YET,
+        probed=CLIP_WRONG,
+        scores=CLIP_DROP_SCORES,
+        rest_gate=rest_gate,
+    )
+    s = p.s
+    held = list(s.loop._report.held)
+    await not_yet_thrice(p)
+    early = (
+        s.loop._view,
+        s.loop._retrieval,
+        s.lines.starting("table.drop_back"),
+        s.lines.starting("catch_up"),
+    )
+    rest_gate.set()
+    await s.lines.until("later.started idea=ratio")
+    await p.close()
+
+    (rested,) = s.lines.starting("map.rest")
+    catch_up = f"ratio{CATCH_UP_SUFFIX}"
+    assert held == ["ratio"]
+    assert early == (None, None, [DROPPED], ["catch_up.cancelled idea=ratio why=drop_back"])
+    assert s.lines.starting("catch_up.fired idea=ratio") == []
+    assert s.lines.starting("catch_up.queued idea=ratio") == []
+    assert s.loop._catch_ups_due == []
+    assert catch_up not in queued(s)
+    assert catch_up not in s.loop._lesson.built
+    assert catch_up not in [call.scene.id for call in s.loop._build_scene.calls]
+    assert s.loop._retrieval is not None
+    assert s.lines.lines.index(rested) < s.lines.lines.index("later.started idea=ratio")
+
+
 class WriterDied(BaseException):
     pass
 

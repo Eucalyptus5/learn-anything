@@ -569,6 +569,8 @@ class TurnLoop:
         self._rested = asyncio.Event()
         # work that reads the map's rest, held until the rest lands
         self._resting: list[Callable[[], None]] = []
+        # the commit's held catch-ups, fired once the rest lands unless a drop-back cancels them
+        self._held_dues: list[Due] = []
         self._attempts: dict[str, int] = {}
         self._probe: ProbeState | None = None
         self._record = LearnerRecord()
@@ -1091,9 +1093,14 @@ class TurnLoop:
         if self._report is None or self._committed:
             return
         self._committed = True
-        for idea in self._report.held:
-            self._after_rest(partial(self._fire, Due(idea, True, "held")))
+        self._held_dues = [Due(idea, True, "held") for idea in self._report.held]
+        self._after_rest(self._fire_held)
         self._keep(self._choose(self._start, self._report), "commit")
+
+    def _fire_held(self) -> None:
+        held, self._held_dues = self._held_dues, []
+        for due in held:
+            self._fire(due)
 
     def _after_rest(self, then: Callable[[], None]) -> None:
         if self._view is None:
@@ -1921,8 +1928,10 @@ class TurnLoop:
         if action == "catch_up" and need in self._lesson.used:
             action = "none"
         if action != "none" and self._ended == 0:
-            for due in [d for d in self._catch_ups_due if d.hold]:
-                self._catch_ups_due.remove(due)
+            cancelled = [*self._held_dues, *(d for d in self._catch_ups_due if d.hold)]
+            self._held_dues = []
+            self._catch_ups_due = [d for d in self._catch_ups_due if not d.hold]
+            for due in cancelled:
                 logger.info("catch_up.cancelled idea=%s why=drop_back", due.idea)
         if action == "catch_up":
             self._fire(Due(need, False, "drop_back"))
