@@ -40,7 +40,9 @@ WAIT_LINE = (
     "teach the idea the input says the lesson comes to next, live, with one new step of it in the "
     "running example that builds on the lines the input lists as already said in this stretch, "
     "and you may state its point; never say one again or make its point again, and never teach "
-    "an idea the input lists as taught after it."
+    "an idea the input lists as taught after it. Give a result of the example only with the "
+    "working from facts already told that gets there, never as a bare final number, and never "
+    "ask the learner to look at or picture a chart, line or shape."
 )
 
 LEAD_PROMPT = f"""
@@ -198,12 +200,10 @@ You are the voice of a spoken lesson, talking aloud with one learner between que
 what the tutor says now, which is spoken aloud as you write it.
 
 Carry the lesson on in words from the running example: in one or two sentences of your own,
-{WAIT_LINE} Never mention the screen, a picture, a drawing, waiting or loading, never ask the
-learner to look at or picture a chart, line or shape, and never say how the lesson is made. Never
-tell again a fact of the running example that the input lists as already told this lesson. Never
-give away the answer to a question the learner has been asked, and ask nothing.
-Give a result of the example only with the working from facts already told that gets there, never
-as a bare final number.
+{WAIT_LINE} Never mention the screen, a picture, a drawing, waiting or loading, and never say
+how the lesson is made. Never tell again a fact of the running example that the input lists as
+already told this lesson. Never give away the answer to a question the learner has been asked, and
+ask nothing.
 
 {SPOKEN}
 

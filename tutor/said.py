@@ -37,16 +37,27 @@ REASSURANCE = re.compile(
     rf"[^.!?]*?\b(?:{COMFORTS})\b"
     rf"|\b(?:fine|okay|alright|normal|natural)\s+(?:to guess|to be unsure|not to know)\b"
     rf"|\bis\s+(?:just|perfectly|completely|totally)\s+(?:fine|okay|alright)\b"
-    r"|\b(?:any|every|each)\s+(?:try|guess|answer|attempt|idea)(?:\s+[\w'-]+){0,3}?\s+is\s+"
-    r"(?:welcome|fine|okay)\b"
+    r"|\b(?:any|every|each)\s+(?:try|guess|answer|attempt|idea)"
+    r"(?:\s+(?:you\s+[\w'-]+|at\s+all|here|now)){0,2}\s+is\s+(?:welcome|fine|okay)\b"
     r"|\b(?:tries|guesses|answers|attempts)\s+are\s+(?:all\s+)?welcome\b"
     r"|\bno\s+wrong\s+answers?\b",
     re.IGNORECASE,
 )
 # "a second" before a noun is an ordinal in the story, as in "Rex takes a second test"
-NUDGES = re.compile(
-    r"\b(?:take|takes|taking|took|taken)\s+a\s+(?:moment|minute|second(?!\s+(?!"
+PAUSE = (
+    r"a\s+(?:moment|minute|second(?!\s+(?!"
     r"(?:to|with|and|on|in|for|if|here|now|before|then|over|as|so|while|or)\b)\w))\b"
+)
+CLAUSE_START = r"^|(?<=[,;:.!?]\s)"
+TOLD_WORDS = ("just", "and", "so", "now", "please", "to", "can", "you", "let's")
+TOLD_TO = "|".join([CLAUSE_START, *(rf"(?<=\b{word}\s)" for word in TOLD_WORDS)])
+# a pause is a nudge only when the learner is told to take it or is the one taking it; the story's
+# "the kettle takes a minute to boil" is narration
+NUDGES = re.compile(
+    rf"(?:{TOLD_TO})take\s+{PAUSE}"
+    rf"|(?:{CLAUSE_START})taking\s+{PAUSE}"
+    rf"|\byou(?:\s+have|'ve|\s+are|'re)?\s+(?:took|taken|taking)\s+{PAUSE}"
+    rf"|\btakes\s+{PAUSE}\s+to\s+(?:picture|think|imagine)\b"
     r"|\bthink\s+about\s+(?:[\w'-]+\s+){0,4}?for\s+a\s+(?:second|moment|minute)\b",
     re.IGNORECASE,
 )

@@ -4,7 +4,7 @@ from typing import Literal, NamedTuple
 from tutor.lesson import Mode, RouteEntry
 from tutor.record import Answered, LearnerRecord, seen
 from tutor.scorer import Scored
-from tutor.subject_map import MapView, prerequisites
+from tutor.subject_map import MapCore, MapView, prerequisites
 
 DueWhy = Literal[
     "held", "misconception", "prerequisite", "threshold", "hold_back", "drop_back", "built"
@@ -36,9 +36,9 @@ def not_yet_streak(answers: Sequence[Answered]) -> bool:
 
 
 def drop_back(
-    view: MapView, record: LearnerRecord, route: list[RouteEntry], idea: str
+    core: MapCore, record: LearnerRecord, route: list[RouteEntry], idea: str
 ) -> tuple[str, Literal["full", "catch_up"]] | None:
-    for need in view.idea(idea).needs:
+    for need in core.idea(idea).needs:
         entry = record.ideas.get(need)
         if entry is not None and entry.status == "secure":
             continue

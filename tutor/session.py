@@ -597,7 +597,9 @@ class TurnLoop:
         self._answer_hint: tuple[str, str] | None = None
         self._voiced_ups: set[str] = set()
         self._waited: set[str] = set()
-        self._wait_said: float | None = None
+        # the silence queued after the last wait line, and when it fell
+        self._wait_said: Silence | None = None
+        self._wait_ended = 0.0
         self._wait_lines: list[str] = []
         # the silence queued after a hold's wait line falls once that line has played
         self._hush: Silence | None = None
@@ -842,6 +844,7 @@ class TurnLoop:
             "map.rest ms=%d attempts=%d", _elapsed_ms(start, self._clock()), self._attempts[event]
         )
         self._rested.set()
+        self._release_waits()
         resting, self._resting = self._resting, []
         for then in resting:
             then()
@@ -1097,11 +1100,12 @@ class TurnLoop:
             then()
 
     def _catch_up(self, idea: str) -> None:
-        if self._view is None:
-            self._resting.append(partial(self._catch_up, idea))
-        elif self._lesson.queue(idea, catch_up_scene(self._view, idea)):
-            logger.info("catch_up.queued idea=%s", idea)
-            self._wake()
+        def then() -> None:
+            if self._lesson.queue(idea, catch_up_scene(self._view, idea)):
+                logger.info("catch_up.queued idea=%s", idea)
+                self._wake()
+
+        self._after_rest(then)
 
     def _probe_catch_up(self, idea: str) -> None:
         full = any(entry.idea == idea and entry.depth == "full" for entry in self._lesson.route)
@@ -1697,6 +1701,8 @@ class TurnLoop:
         if remaining_ms:
             await self._pace(remaining_ms / 1000)
         silence.fell.set()
+        if silence is self._wait_said:
+            self._wait_ended = self._clock()
         self._release_waits()
 
     async def _send_cues(
@@ -2467,6 +2473,7 @@ class TurnLoop:
         heard = [line for line in self._transcript.learner_lines() if line not in LEADS]
         # a question is weighed against the answer it asks for, a statement against the one it gives
         weighed = expects if asking is None else asking
+        done = [closed(text) for text in done]
         found: list[tuple[str, Cut | None]] = []
         for sentence in sentences(text):
             kind = (
@@ -2504,7 +2511,11 @@ class TurnLoop:
                 kept.append(sentence)
             else:
                 cut.append(found)
-                logger.info("said.cut turn_id=%s kind=%s text=%r", turn_id, found[0], sentence)
+                # cut words are logged only beside saved captions, which already hold what was said
+                if self._captions is None:
+                    logger.info("said.cut turn_id=%s kind=%s", turn_id, found[0])
+                else:
+                    logger.info("said.cut turn_id=%s kind=%s text=%r", turn_id, found[0], sentence)
         return "".join(kept), cut
 
     async def _put_uncut(
@@ -3034,7 +3045,7 @@ class TurnLoop:
             return False
         # the asides and catch-ups chosen here read the map's rest, which can land after scene one
         if self._view is None:
-            await self._rested.wait()
+            await self._rest_hold(turn_id, queue)
         now = self._clock()
         scene_id = self._lesson.plan.scenes[n - 1].id
         route = [scene.id for scene in self._lesson.route_scenes()]
@@ -3077,6 +3088,22 @@ class TurnLoop:
             return False
         await self._insert_due(queue)
         return False
+
+    async def _rest_hold(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
+        silence = Silence(asyncio.Event())
+        await queue.put(silence)
+        shown = False
+        try:
+            while self._view is None:
+                if silence.fell.is_set() and not shown:
+                    shown = True
+                    self._holds += 1
+                    self._publish()
+                await self._held_wait(turn_id, queue, "picture", self._script_waits, shown)
+        finally:
+            if shown:
+                self._holds -= 1
+                self._publish()
 
     def _built_due(self, ended: list[str]) -> Due | None:
         taught = {e.idea for e in self._lesson.route if e.depth != "skip"}
@@ -3280,18 +3307,22 @@ class TurnLoop:
                 await self._hush_page()
             await waits.wait()
             return
-        # one hold handing straight to the next shares the last wait line
-        if self._wait_said is not None:
-            due = max(self._wait_said, self._played_end or 0.0) + self._wait_gap()
+        # one hold handing straight to the next shares the last wait line, and the next is due a
+        # gap after that line has played, since its call can outlast the gap
+        said = self._wait_said
+        if said is not None:
+            if not said.fell.is_set():
+                await waits.wait()
+                return
+            due = max(self._wait_ended, self._played_end or 0.0) + self._wait_gap()
             if self._clock() < due:
                 await self._hush_page()
                 await self._woken_or_due(waits, due)
                 return
-        self._wait_said = self._clock()
         logger.info("lead.wait_line kind=%s", awaited)
         history = self._transcript.history(before=turn_id)
         await self._say_wait(turn_id, queue, history)
-        self._hush = Silence(asyncio.Event())
+        self._hush = self._wait_said = Silence(asyncio.Event())
         await queue.put(self._hush)
 
     async def _hush_after(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
@@ -4473,7 +4504,7 @@ class TurnLoop:
     def _done_ask(self, question: Question, line: str) -> bool:
         if (question.scene_id, question.n) in self._lesson.asked:
             return False
-        done = self._done()
+        done = [closed(text) for text in self._done()]
         return any(puts_again(part, done) for part in sentences(line))
 
     async def _script_attempt(self, plan: LessonPlan, n: int) -> bool:
@@ -4510,9 +4541,11 @@ class TurnLoop:
     async def _build(self, scene: Scene) -> None:
         self._lesson.committed.add(scene.id)
         self._publish()
-        logger.info(
-            "scene.plan scene_id=%s plan=%s", scene.id, scene.model_dump_json(by_alias=True)
-        )
+        # a plan holds model text, so like a cut's words it is logged only beside saved captions
+        if self._captions is not None:
+            logger.info(
+                "scene.plan scene_id=%s plan=%s", scene.id, scene.model_dump_json(by_alias=True)
+            )
         error = ""
         backoff = RETRY_FIRST_S
         for attempt in itertools.count(1):

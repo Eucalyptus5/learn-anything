@@ -1,4 +1,4 @@
-from tests.fakes import small
+from tests.fakes import core, small
 from tests.test_record import MARKS, answered, scored
 from tutor.adapt import Due, drop_back, fired, hold_back, not_yet_streak, table_mode, threshold_weak
 from tutor.lesson import Depth, RouteEntry
@@ -92,6 +92,13 @@ def test_drop_back_from_the_bottom() -> None:
 def test_drop_back_passes_an_untaught_route_need() -> None:
     assert drop_back(view, LearnerRecord(), route("full"), "advantage") is None
     assert drop_back(view, LearnerRecord(), route("brief"), "advantage") is None
+
+
+def test_drop_back_reads_the_map_core_before_the_rest_lands() -> None:
+    record = LearnerRecord()
+    record.taught("returns", 1.0, 1)
+    assert drop_back(core(), LearnerRecord(), route("skip"), "advantage") == ("returns", "full")
+    assert drop_back(core(), record, route("full"), "advantage") == ("returns", "catch_up")
 
 
 def test_a_reask_still_wrong_fires_its_idea() -> None:

@@ -422,6 +422,10 @@ def test_story_moments_are_not_fillers() -> None:
         "Maya thinks about the price for a moment.",
         "Rex takes a second test, so Maya will update again from his new chance.",
         "Take a guess at how many, since a rough count helps you see the share.",
+        "Light takes a second to travel that far.",
+        "Each pass of the loop takes a second to run.",
+        "The kettle takes a minute to boil.",
+        "The model took a minute to train on the batch.",
     ):
         assert fillers(line) == [], line
 
@@ -450,6 +454,7 @@ def test_welcoming_any_try_is_a_filler() -> None:
     ]
     assert fillers("Every customer is welcome at Maya's cart.") == []
     assert fillers("Each answer Rex gets moves his chance.") == []
+    assert fillers("Any guess Rex makes is fine by the rules of the game.") == []
 
 
 def test_a_paraphrase_is_a_say_back() -> None:

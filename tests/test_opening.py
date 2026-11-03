@@ -24,6 +24,7 @@ from tutor.opening import (
     SPOKEN_HEADING,
     TOLD_LEFT_OUT,
     UNEXAMPLED,
+    WAIT_LINE,
     WAIT_PROMPT,
     AskKind,
     ask_text,
@@ -767,6 +768,17 @@ def test_the_wait_prompt_gives_working_not_a_bare_answer() -> None:
     assert "from facts already told" in rule
     assert "Never give away the answer to a question the learner has been asked" in flat
     assert WAIT_PROMPT.isascii()
+
+
+def test_the_go_on_line_keeps_the_wait_lines_rules() -> None:
+    for prompt in (WAIT_PROMPT, LEAD_PROMPT):
+        flat = " ".join(prompt.split())
+        (rule,) = [s for s in re.split(r"(?<=[.?])\s+", flat) if "working" in s]
+
+        assert "result of the example" in rule and "bare final number" in rule
+        assert "from facts already told" in rule
+        assert "never ask the learner to look at or picture a chart, line or shape" in rule
+        assert WAIT_LINE in prompt
 
 
 def test_the_wait_input_lists_lines_already_said_in_this_wait() -> None:
