@@ -3656,9 +3656,8 @@ class TurnLoop:
         written = asyncio.create_task(greeting(), name=f"{turn_id}-greeting")
         self._greeting_called.set()
         try:
-            hi, _ = await self._voice(turn_id, hello, queue, ask_nothing=True, once=True)
-            if hi.strip():
-                await self._hush_after(turn_id, queue)
+            await self._voice(turn_id, hello, queue, ask_nothing=True)
+            await self._hush_after(turn_id, queue)
             while (item := await held.get()) is not None:
                 await queue.put(item)
             said, cuts = await written
@@ -4039,7 +4038,6 @@ class TurnLoop:
         done: Sequence[str] = (),
         ask_nothing: bool = False,
         earlier: Sequence[Cut] = (),
-        once: bool = False,
     ) -> tuple[str, list[Cut]]:
         said: list[str] = []
         so_far: list[Cut] = []
@@ -4090,7 +4088,7 @@ class TurnLoop:
                 logger.info("said.screen turn_id=%s", turn_id)
                 cut.append(("screen", ()))
             so_far += cut
-            if "".join(said).strip() or once:
+            if "".join(said).strip():
                 # the chunker keeps a line's last clause until an item follows, and a wait may
                 # come next
                 await queue.put(Flush())

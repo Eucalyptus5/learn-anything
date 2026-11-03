@@ -190,9 +190,9 @@ CAUGHT_UP = "Look at the same robot from another side."
 STEPPED = "Clipping keeps each update close to the last policy."
 GREETING_SAID = f"Hi, today is PPO. {GREETED}"
 HELLO = "Hello, today we look at PPO."
-# an empty hello leaves the greeting to carry the turn alone
+OPENED = f"{HELLO} {GREETING_SAID}"
 VOICED = {
-    HELLO_PROMPT: [""],
+    HELLO_PROMPT: [HELLO],
     HOLD_PROMPT: [HELD],
     GREETING_PROMPT: ["Hi, today is PPO. ", GREETED],
     WAIT_PROMPT: [WAITED],
@@ -6350,8 +6350,8 @@ async def test_a_planned_session_leads(tmp_path: Path) -> None:
         watched.removeHandler(lines)
         watched.setLevel(level)
 
-    assert held == [GREETING_SAID]
-    assert [" ".join(utterance) for utterance in speaker.utterances] == [GREETING_SAID]
+    assert held == [OPENED]
+    assert [" ".join(utterance) for utterance in speaker.utterances] == [OPENED]
     assert [prompt.system for prompt in reasoning.voiced[:2]] == [HELLO_PROMPT, GREETING_PROMPT]
     assert HOLD_PROMPT not in [prompt.system for prompt in reasoning.voiced]
     assert sent(log, "lesson.state")[0]["wait"] == "map"
@@ -10328,7 +10328,7 @@ async def test_the_greeting_does_not_wait_for_the_map(lead: MakeLead) -> None:
     await asyncio.wait_for(s.reasoning.sided(MAP_CORE_TOOL, 1), HANG_GUARD_S)
     await s.close(stop, running)
 
-    assert s.said() == [GREETING_SAID]
+    assert s.said() == [OPENED]
     hello, greeting = s.reasoning.voiced
     assert (hello.system, greeting.system) == (HELLO_PROMPT, GREETING_PROMPT)
     assert "The running example" not in greeting.user_text
@@ -10395,7 +10395,7 @@ async def test_the_hello_and_the_greeting_start_together(lead: MakeLead) -> None
 
     assert sorted(started) == sorted([HELLO_PROMPT, GREETING_PROMPT])
     assert yielded == [0, 0]
-    assert s.said() == [f"{HELLO} {GREETING_SAID}"]
+    assert s.said() == [OPENED]
     (hello,) = [prompt for prompt in s.reasoning.voiced if prompt.system == HELLO_PROMPT]
     assert hello.user_text == hello_text("PPO", STARTING_FROM)
     assert s.lines.starting("lead.greeting") == ["lead.greeting"]
@@ -10426,20 +10426,38 @@ async def test_the_hello_plays_before_the_greeting(lead: MakeLead) -> None:
     assert not s.lines.starting("reply.followed turn_id=turn-1")
 
 
-async def test_an_empty_hello_leaves_the_greeting(lead: MakeLead) -> None:
+async def test_a_hello_cut_as_a_question_is_retried_with_its_cut(lead: MakeLead) -> None:
     stop = asyncio.Event()
-    s = lead([stop], voiced={HELLO_PROMPT: [spoken_chunks([""])]})
+    asked = "Ready to dig into PPO?"
+    s = lead([stop], voiced={HELLO_PROMPT: [spoken_chunks([asked]), spoken_chunks([HELLO])]})
 
     running = s.start()
     await s.lines.until("turn.spoken turn_id=turn-1")
     await s.close(stop, running)
 
-    assert [prompt.system for prompt in s.reasoning.voiced].count(HELLO_PROMPT) == 1
-    assert s.said() == [GREETING_SAID]
+    first, second = [prompt for prompt in s.reasoning.voiced if prompt.system == HELLO_PROMPT]
+    assert cut_line([("question", ())]) not in first.user_text
+    assert second.user_text.endswith(cut_line([("question", ())]))
+    assert s.said()[0] == OPENED
+    assert all(asked not in said for said in s.said())
+
+
+async def test_an_empty_hello_is_retried_before_the_greeting(lead: MakeLead) -> None:
+    stop = asyncio.Event()
+    s = lead([stop], voiced={HELLO_PROMPT: [spoken_chunks([""]), spoken_chunks([HELLO])]})
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    assert [prompt.system for prompt in s.reasoning.voiced].count(HELLO_PROMPT) == 2
+    assert s.lines.starting("reply.retried turn_id=turn-1") == [
+        "reply.retried turn_id=turn-1 n=1 why=empty"
+    ]
+    assert s.said()[0] == OPENED
     assert s.lines.starting("question.asked turn_id=turn-1") == [
         "question.asked turn_id=turn-1 kind=greeting key=none"
     ]
-    assert not s.lines.starting("reply.retried turn_id=turn-1")
 
 
 async def test_a_barge_in_during_the_hello_cancels_both_calls(lead: MakeLead) -> None:
@@ -10493,7 +10511,7 @@ async def test_an_answer_before_the_map_waits_for_it(lead: MakeLead) -> None:
     assert f"the learner said: {GREETING_REPLY}" in intro.user_text
     assert len(s.lines.starting("lead.intro")) == 1
     assert s.said() == [
-        GREETING_SAID,
+        OPENED,
         " ".join([HELD, INTRO_CLAUSE, *clauses(asked_text("policy"))]),
     ]
     assert s.loop._phase == "probing"
@@ -10577,7 +10595,7 @@ async def test_a_cached_map_still_greets(lead: MakeLead, tmp_path: Path) -> None
     assert "lead.hold" not in s.lines.lines
     (intro,) = s.voice()
     assert intro.system == INTRO_PROMPT
-    assert s.said() == [GREETING_SAID, " ".join([INTRO_CLAUSE, *clauses(asked_text("policy"))])]
+    assert s.said() == [OPENED, " ".join([INTRO_CLAUSE, *clauses(asked_text("policy"))])]
     assert s.loop._phase == "probing"
 
 
@@ -10671,7 +10689,7 @@ async def test_a_cached_map_greets_without_the_hold(lead: MakeLead, tmp_path: Pa
     ]
     (result,) = s.lines.starting("map.result")
     assert result.startswith("map.result source=cache ms=")
-    assert s.said() == [GREETING_SAID]
+    assert s.said() == [OPENED]
     assert s.loop._transcript.history(before="none")[0] == Message(
         role="user", content=GREETING_TEXT
     )
@@ -10699,7 +10717,7 @@ async def test_the_reply_to_the_greeting_is_the_background_answer(
     await s.close(stop, running)
 
     (read,) = s.reasoning.side_prompts[BACKGROUND_TOOL]
-    assert f"Question: {GREETING_SAID}" in read.user_text
+    assert f"Question: {OPENED}" in read.user_text
     assert f"Answer: {GREETING_REPLY}" in read.user_text
     assert f"Starting from: {STARTING_FROM}" in read.user_text
     chain = [line for line in read.user_text.splitlines() if line.startswith("- ")]
@@ -10725,7 +10743,7 @@ async def test_a_barge_in_during_the_greeting_is_the_background_answer(
     s = lead(
         [speaker_held, SpeechStarted(), EndOfTurn(text=BARGE_WORDS), stop],
         side={BACKGROUND_TOOL: [background_call()]},
-        speaker_gate=gate,
+        speaker_for=lambda log: FakeSpeaker(log, gate=gate, hold_at=2),
     )
     held = s.speaker.held
 
@@ -10744,8 +10762,8 @@ async def test_a_barge_in_during_the_greeting_is_the_background_answer(
 
     (read,) = s.reasoning.side_prompts[BACKGROUND_TOOL]
     assert f"Answer: {BARGE_WORDS}" in read.user_text
-    assert len(s.speaker.utterances[0]) == 1
-    assert GREETING_SAID.startswith(s.speaker.utterances[0][0])
+    assert len(s.speaker.utterances[0]) == 2
+    assert OPENED.startswith(" ".join(s.speaker.utterances[0]))
     assert s.speaker.utterances[1] == intro_said("policy")
     assert [prompt.system for prompt in s.voice()] == [INTRO_PROMPT]
     assert s.loop._phase == "probing"
@@ -10834,7 +10852,7 @@ async def test_the_map_landing_while_idle_says_nothing_more(lead: MakeLead) -> N
     await s.lines.until("map.result")
     await s.close(stop, running)
 
-    assert s.said() == [GREETING_SAID]
+    assert s.said() == [OPENED]
     assert s.loop._phase == "opening"
     assert s.voice() == []
     history = s.loop._transcript.history(before="none")
@@ -10869,7 +10887,7 @@ async def test_the_map_landing_mid_hold_introduces_after_it(lead: MakeLead) -> N
     (intro,) = s.voice()
     assert intro.system == INTRO_PROMPT
     assert s.said() == [
-        GREETING_SAID,
+        OPENED,
         " ".join([HELD, INTRO_CLAUSE, *clauses(asked_text("policy"))]),
     ]
 
@@ -10905,7 +10923,7 @@ async def test_lead_texts_stay_off_the_page_and_out_of_history(lead: MakeLead) -
         for prompt in [*s.voice(), *s.reasoning.voiced]
         if f"Learner: {GREETING_REPLY}" in prompt.user_text
     ]
-    assert recent and all(f"Tutor: {GREETING_SAID}" in text for text in recent)
+    assert recent and all(f"Tutor: {OPENED}" in text for text in recent)
 
 
 async def test_the_page_hears_the_wait(lead: MakeLead) -> None:
@@ -11034,7 +11052,7 @@ async def test_a_refused_core_is_retried_until_valid(lead: MakeLead) -> None:
     assert s.pace.waits == []
     (result,) = s.lines.starting("map.result")
     assert re.fullmatch(r"map\.result source=fresh ms=\d+ attempts=4", result)
-    assert s.said() == [GREETING_SAID]
+    assert s.said() == [OPENED]
     assert s.lines.starting("lead.phase") == ["lead.phase from=mapping to=opening"]
 
 
@@ -11135,7 +11153,7 @@ async def test_the_rest_starts_when_the_core_lands(lead: MakeLead) -> None:
 
     (prompt,) = s.reasoning.side_prompts[REST_FORMAT]
     assert core().model_dump_json(by_alias=True) in prompt.user_text
-    assert s.said() == [GREETING_SAID]
+    assert s.said() == [OPENED]
     assert s.loop._view is None
 
 
@@ -16669,7 +16687,7 @@ async def test_the_greeting_follow_up_carries_its_own_kind(lead: MakeLead, tmp_p
     assert lines[1] == ASK_KINDS["greeting_again"]
     assert "has been quiet" not in call.user_text
     assert "The running example" not in call.user_text
-    assert s.speaker.utterances[0] == ["Hi, today is PPO.", *VOICED[ASK_PROMPT]]
+    assert s.speaker.utterances[0] == [HELLO, "Hi, today is PPO.", *VOICED[ASK_PROMPT]]
     assert "question.asked turn_id=turn-1 kind=greeting key=none" in s.lines.lines
 
 
@@ -20715,7 +20733,7 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
         [],
         [CLOSED, later],
     ]
-    assert s.speaker.utterances[0] == ["Hi, today is PPO.", GREETED]
+    assert s.speaker.utterances[0] == [HELLO, "Hi, today is PPO.", GREETED]
     assert not [line for line in REMOVED_LINES if line in " ".join(s.said())]
 
 
@@ -20953,7 +20971,7 @@ async def test_the_opening_is_voice_written(lead: MakeLead) -> None:
 
     running = s.start()
     await s.lines.until("turn.spoken turn_id=turn-1")
-    greeted_first = s.said() == [GREETING_SAID] and not s.lines.starting("map.result")
+    greeted_first = s.said() == [OPENED] and not s.lines.starting("map.result")
     released.set()
     await s.lines.until("map.result")
     await pull_past(s.source, greeted)
@@ -21289,7 +21307,7 @@ async def test_a_voice_call_stops_at_its_first_question(lead: MakeLead, tmp_path
     await s.lines.until("turn.spoken turn_id=turn-1")
     await s.close(stop, running)
 
-    assert s.speaker.utterances[0] == ["Hi.", "Is it A?"]
+    assert s.speaker.utterances[0] == [HELLO, "Hi.", "Is it A?"]
     assert "reply.cut turn_id=turn-1 chars=7" in s.lines.lines
     (greeting,) = [
         stream
@@ -21662,7 +21680,7 @@ async def test_a_cut_clause_tells_nothing(lead: MakeLead, tmp_path: Path) -> Non
     await s.lines.until("turn.spoken turn_id=turn-1")
     await s.close(stop, running)
 
-    assert s.speaker.utterances[0] == ["Hi from Austin.", "Is it A?"]
+    assert s.speaker.utterances[0] == [HELLO, "Hi from Austin.", "Is it A?"]
     assert s.lines.starting("reply.cut turn_id=turn-1")
     assert s.loop._told.sentences == ["Hi from Austin."]
     assert s.lines.starting("example.told") == ["example.told turn_id=turn-1 n=1"]
@@ -21706,11 +21724,11 @@ async def test_a_term_is_told_only_once_its_clause_plays(lead: MakeLead, tmp_pat
     await s.lines.until("turn.spoken turn_id=turn-1")
     await s.close(stop, running)
 
-    assert speaker.chunks[0].text == TOLD_GREETING
+    assert [chunk.text for chunk in speaker.chunks[:2]] == [HELLO, TOLD_GREETING]
     assert queued == ([], [])
     assert s.loop._told.details == ["Austin"]
     assert s.lines.starting("example.told") == ["example.told turn_id=turn-1 n=1"]
-    (played, *_) = s.lines.starting("chunk.played turn_id=turn-1")
+    (_, played, *_) = s.lines.starting("chunk.played turn_id=turn-1")
     assert s.lines.lines.index(played) < s.lines.lines.index("example.told turn_id=turn-1 n=1")
 
 
@@ -21736,7 +21754,7 @@ async def test_a_clause_cut_off_before_it_plays_tells_nothing(
     await s.lines.until("turn.spoken turn_id=turn-2")
     await s.close(stop, running)
 
-    assert ("speak_cancelled", 1) in s.log
+    assert ("speak_cancelled", 2) in s.log
     (intro,) = s.voice()
     assert "Already told this lesson: nothing yet." in intro.user_text.splitlines()
     assert s.lines.starting("said.cut") == []
@@ -21759,7 +21777,7 @@ async def test_a_barge_in_before_a_clause_is_heard_untells_it(
         voiced={GREETING_PROMPT: [spoken_chunks([f"{TOLD_GREETING} Is it A?"])]},
         replies=[[f"{again} ", asked_text("policy")]],
         clock=clock,
-        speaker_for=lambda log: FakeSpeaker(log, timings=[(200, 1500)]),
+        speaker_for=lambda log: FakeSpeaker(log, timings=[(0, 0), (200, 1500)]),
     )
 
     running = s.start()
@@ -21794,7 +21812,7 @@ async def test_the_untold_line_names_its_turn(lead: MakeLead, tmp_path: Path) ->
         voiced={GREETING_PROMPT: [spoken_chunks([f"{TOLD_GREETING} Is it A?"])]},
         replies=[intro_reply("policy")],
         clock=clock,
-        speaker_for=lambda log: FakeSpeaker(log, timings=[(200, 1500)]),
+        speaker_for=lambda log: FakeSpeaker(log, timings=[(0, 0), (200, 1500)]),
     )
 
     running = s.start()
@@ -21819,7 +21837,7 @@ async def test_a_clause_heard_before_a_barge_in_stays_told(lead: MakeLead, tmp_p
         voiced={GREETING_PROMPT: [spoken_chunks([f"{TOLD_GREETING} Is it A?"])]},
         replies=[intro_reply("policy")],
         clock=clock,
-        speaker_for=lambda log: FakeSpeaker(log, timings=[(200, 1500)]),
+        speaker_for=lambda log: FakeSpeaker(log, timings=[(0, 0), (200, 1500)]),
     )
 
     running = s.start()
@@ -21891,7 +21909,7 @@ RATE = "one in a hundred"
 POSITIVE = "Mara got a positive. "
 RATE_ASKED = "Why does her one in a hundred start keep it low?"
 RATE_CUT = cut_line([("retold", (RATE,))])
-HELLO = "Hi, today is PPO."
+HI = "Hi, today is PPO."
 
 
 async def greeted_with(
@@ -21939,7 +21957,7 @@ async def test_voice_returns_its_cuts(lead: MakeLead) -> None:
 
 
 async def test_follow_pass_is_told_what_the_last_pass_cut(lead: MakeLead, tmp_path: Path) -> None:
-    s = await greeted_with(lead, tmp_path, [HELLO], [POSITIVE, RATE_ASKED], VOICED[ASK_PROMPT])
+    s = await greeted_with(lead, tmp_path, [HI], [POSITIVE, RATE_ASKED], VOICED[ASK_PROMPT])
 
     first, second = follow_passes(s)
     assert RATE not in first.user_text
@@ -21948,46 +21966,46 @@ async def test_follow_pass_is_told_what_the_last_pass_cut(lead: MakeLead, tmp_pa
         "reply.followed turn_id=turn-1 n=1",
         "reply.followed turn_id=turn-1 n=2",
     ]
-    assert s.speaker.utterances[0] == [HELLO, POSITIVE.strip(), *VOICED[ASK_PROMPT]]
+    assert s.speaker.utterances[0] == [HELLO, HI, POSITIVE.strip(), *VOICED[ASK_PROMPT]]
     assert "question.asked turn_id=turn-1 kind=greeting key=none" in s.lines.lines
 
 
 async def test_follow_pass_sees_this_turns_spoken_lines(lead: MakeLead, tmp_path: Path) -> None:
-    s = await greeted_with(lead, tmp_path, [HELLO], [POSITIVE], VOICED[ASK_PROMPT])
+    s = await greeted_with(lead, tmp_path, [HI], [POSITIVE], VOICED[ASK_PROMPT])
 
     first, second = follow_passes(s)
-    assert first.user_text.splitlines()[-1] == f"{SPOKEN_HEADING} {HELLO}"
-    assert second.user_text.splitlines()[-1] == f"{SPOKEN_HEADING} {HELLO} {POSITIVE.strip()}"
+    assert first.user_text.splitlines()[-1] == f"{SPOKEN_HEADING} {HI}"
+    assert second.user_text.splitlines()[-1] == f"{SPOKEN_HEADING} {HI} {POSITIVE.strip()}"
     assert POSITIVE.strip() not in first.user_text
     assert len(s.lines.starting("reply.followed turn_id=turn-1")) == 2
 
 
 async def test_first_follow_pass_carries_the_callers_cuts(lead: MakeLead, tmp_path: Path) -> None:
-    greeting = [f"{HELLO} ", "Is your one in a hundred start low?"]
+    greeting = [f"{HI} ", "Is your one in a hundred start low?"]
     s = await greeted_with(lead, tmp_path, greeting, VOICED[ASK_PROMPT])
 
     (first,) = follow_passes(s)
     assert last_part(first) == RATE_CUT
-    assert first.user_text.splitlines()[-3] == f"{SPOKEN_HEADING} {HELLO}"
+    assert first.user_text.splitlines()[-3] == f"{SPOKEN_HEADING} {HI}"
     assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-1 kind=retold"]
-    assert s.speaker.utterances[0] == [HELLO, *VOICED[ASK_PROMPT]]
+    assert s.speaker.utterances[0] == [HELLO, HI, *VOICED[ASK_PROMPT]]
 
 
 async def test_follow_loop_ends_on_a_posed_question_without_a_mark(
     lead: MakeLead, tmp_path: Path
 ) -> None:
     posed = "So what do you think makes Roma grow."
-    s = await greeted_with(lead, tmp_path, [f"{HELLO} ", posed])
+    s = await greeted_with(lead, tmp_path, [f"{HI} ", posed])
 
     assert s.lines.starting("reply.followed") == []
     assert follow_passes(s) == []
-    assert s.speaker.utterances[0] == [HELLO, posed]
+    assert s.speaker.utterances[0] == [HELLO, HI, posed]
     assert "question.asked turn_id=turn-1 kind=greeting key=none" in s.lines.lines
 
 
 async def test_follow_retries_stay_unbounded(lead: MakeLead, tmp_path: Path) -> None:
     cut = [[POSITIVE, RATE_ASKED]] * 5
-    s = await greeted_with(lead, tmp_path, [HELLO], *cut, VOICED[ASK_PROMPT])
+    s = await greeted_with(lead, tmp_path, [HI], *cut, VOICED[ASK_PROMPT])
 
     passes = follow_passes(s)
     assert len(passes) == 6
@@ -22002,7 +22020,7 @@ async def test_follow_retries_stay_unbounded(lead: MakeLead, tmp_path: Path) -> 
 async def test_a_fully_cut_follow_pass_retries_with_one_cut_line(
     lead: MakeLead, tmp_path: Path
 ) -> None:
-    greeting = [f"{HELLO} ", "Is your one in a hundred start low?"]
+    greeting = [f"{HI} ", "Is your one in a hundred start low?"]
     s = await greeted_with(lead, tmp_path, greeting, ["Got it."], VOICED[ASK_PROMPT])
 
     first, retry = follow_passes(s)
@@ -22018,7 +22036,7 @@ async def test_a_fully_cut_follow_pass_retries_with_one_cut_line(
     assert s.lines.starting("reply.followed turn_id=turn-1") == [
         "reply.followed turn_id=turn-1 n=1"
     ]
-    assert s.speaker.utterances[0] == [HELLO, *VOICED[ASK_PROMPT]]
+    assert s.speaker.utterances[0] == [HELLO, HI, *VOICED[ASK_PROMPT]]
 
 
 async def test_all_cut_reply_retry_names_the_terms(lead: MakeLead, tmp_path: Path) -> None:

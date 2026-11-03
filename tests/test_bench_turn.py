@@ -1346,10 +1346,11 @@ async def test_connect_times_the_greeting_and_the_map(
         tool_call_id="call-core",
         tool_name=MAP_CORE_TOOL,
     )
+    hello = "Hello, today we look at PPO."
     greeted = "Hi. What brings you to PPO?"
     inner = ScriptedReasoning(
         [
-            ScriptedStream(_spoken("")),
+            ScriptedStream(_spoken(hello)),
             ScriptedStream(_spoken(greeted)),
             ScriptedStream([landed]),
             ScriptedStream(_spoken("")),
@@ -1366,7 +1367,7 @@ async def test_connect_times_the_greeting_and_the_map(
     assert [prompt.system for prompt in inner.prompts[:2]] == [HELLO_PROMPT, GREETING_PROMPT]
     assert sample.first_audio_frame_ms is not None and sample.map_ms is not None
     assert sample.map_source == "fresh"
-    assert " ".join(heard.texts[:2]) == greeted
+    assert " ".join(heard.texts[:3]) == f"{hello} {greeted}"
     missing = bench_turn.ConnectSample(first_audio_frame_ms=None, map_ms=None, map_source=None)
 
     bench_turn.report_connect(CFG, [sample, missing], 420.0)
