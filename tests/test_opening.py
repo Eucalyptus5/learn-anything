@@ -808,10 +808,73 @@ def test_the_wait_input_names_the_coming_idea_and_earlier_lines() -> None:
     assert "The idea the lesson comes to next: Clipping the ratio" in lines
     assert lines[after + 1 : after + 3] == [f"- {title}" for title in later]
     assert lines[head + 1 : head + 3] == [f"- {line}" for line in waited]
-    assert "one step on toward the idea the input says the lesson comes to next" in flat
+    assert "teach the idea the input says the lesson comes to next, live" in flat
     assert "never teach an idea the input lists as taught after it" in flat
     alone = wait_text("PPO", VIEW.example, [], told=Told(), waited=[])
     assert "comes to next" not in alone and "teaches these after it" not in alone
+
+
+def test_the_lead_input_carries_the_wait_lists() -> None:
+    waited = ["The robot leans its weight forward."]
+    later = ("Proximal policy optimization", "Staying in a trust region")
+    told = Told(sentences=["Maya orders lunch."])
+    history = [Message(role="assistant", content="The robot lifts one leg.")]
+    held = lead_text(
+        "PPO",
+        True,
+        history,
+        "go on",
+        told=told,
+        holding=True,
+        example=VIEW.example,
+        coming="Clipping the ratio",
+        later=later,
+        waited=waited,
+    ).splitlines()
+    wait = wait_text(
+        "PPO",
+        VIEW.example,
+        history,
+        told=told,
+        waited=waited,
+        coming="Clipping the ratio",
+        later=later,
+    ).splitlines()
+    free = lead_text("PPO", True, history, "go on", told=told)
+
+    assert held[:3] == ["Subject: PPO", "probe_over: true", "holding: true"]
+    assert held[3 : held.index("")] == wait[1 : wait.index("")]
+    assert "- The robot leans its weight forward." in held
+    assert held[-1] == "The learner now says: go on"
+    assert not [
+        line
+        for line in (
+            "The running example",
+            "comes to next",
+            "teaches these after it",
+            "Already said",
+        )
+        if line in free
+    ]
+
+
+def test_the_wait_prompt_teaches_the_coming_idea() -> None:
+    flat = " ".join(WAIT_PROMPT.split())
+    lead = " ".join(LEAD_PROMPT.split())
+    rule = (
+        "teach the idea the input says the lesson comes to next, live, with one new step of it in "
+        "the running example that builds on the lines the input lists as already said in this "
+        "stretch, and you may state its point"
+    )
+
+    assert rule in flat and rule in lead
+    assert "never state the coming idea" not in flat
+    assert "never teach an idea the input lists as taught after it" in lead
+    assert "never say one again or make its point again" in lead
+    assert "On go_on, write the label and nothing else" not in lead
+    assert "Never mention the screen" in lead and "ask nothing" in lead.lower()
+    assert "Never give away the answer to a question the learner has been asked" in lead
+    assert LEAD_PROMPT.isascii() and WAIT_PROMPT.isascii()
 
 
 def test_the_quiet_intro_line_comes_only_for_a_silence() -> None:

@@ -5,7 +5,7 @@ import re
 import httpx2
 from openai import APIError
 
-from tests.fakes import FakeStream, FakeWriter, small
+from tests.fakes import FakeStream, FakeWriter, core, small
 from tests.test_lesson import TEACH, plan
 from tutor.lesson import AskKind, Depth, LessonPlan, RouteEntry, Scene, Step
 from tutor.motion.catalogue import CATALOGUE
@@ -39,7 +39,7 @@ from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.record import IdeaRecord, LearnerRecord
 from tutor.scorer import Background
 from tutor.script import SCRIPT_PROMPT, script_prompt
-from tutor.subject_map import MapQuestion, main_chain, map_view
+from tutor.subject_map import MapCore, MapQuestion, main_chain, map_view
 
 PIECES_RULE = (
     "The builder draws only the pieces listed under Pieces at the end, and nothing else. A show "
@@ -415,7 +415,7 @@ def test_a_start_in_the_brief_set_is_brief() -> None:
 
 CALL = {"model": "muse", "effort": "high", "max_tokens": 16000, "timeout_s": 120.0}
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
-ROUTE_PROMPT_SHA = "584cdc0ef4984c73c3bcd7a97309c00395d43e42f9ee1c2fd28fe90eb4ac78e2"
+ROUTE_PROMPT_SHA = "f77f837efd9a10547802f6c37872dd358db791a98d812853adcce8b13993a8c2"
 SCENE_PROMPT_SHA = "a780ad49e4581e1cce52be94a5fd91d6445e49f30e454182d07ae8de7c1823a8"
 REPORT = ProbeReport(
     results=[
@@ -462,10 +462,12 @@ async def routed(
     start: str = "clip",
     folder: bool = False,
     predicted: bool = True,
+    m: MapCore | None = None,
 ) -> tuple[Commit | ToolFailure, FakeWriter]:
     writer = FakeWriter([stream])
+    given = core() if m is None else m
     done = await write_route(
-        writer, "PPO", folder, VIEW, REPORT, reading, start, "open", fault, predicted, **CALL
+        writer, "PPO", folder, given, REPORT, reading, start, "open", fault, predicted, **CALL
     )
     return done, writer
 
@@ -538,7 +540,7 @@ async def test_the_route_prompt() -> None:
     assert text.split("\n") == [
         "Subject: PPO",
         EXAMPLE_LINE,
-        f"Map: {VIEW.model_dump_json(by_alias=True)}",
+        f"Map: {core().model_dump_json(by_alias=True)}",
         "Probe results:",
         "- advantage: solid (confirmed)",
         "- clip: wrong (label)",
@@ -559,6 +561,25 @@ async def test_the_route_prompt() -> None:
     assert "Learner's goal: not read yet" in lines
     assert "Has built or used related things: not read yet" in lines
     assert "Brief ideas: trust, ppo" in top.prompts[0].user_text.split("\n")
+
+
+async def test_the_route_input_is_the_map_core() -> None:
+    _, cored = await routed(tool_call(ROUTE_TOOL, commit_args()))
+    _, viewed = await routed(tool_call(ROUTE_TOOL, commit_args()), m=VIEW)
+
+    for writer in (cored, viewed):
+        (line,) = [s for s in writer.prompts[0].user_text.split("\n") if s.startswith("Map: ")]
+        assert line == f"Map: {core().model_dump_json(by_alias=True)}"
+        assert not [key for key in ('"pairs"', '"recall"', '"catch_up"') if key in line]
+        assert [idea.id for idea in core().ideas] == [
+            idea["id"] for idea in json.loads(line.removeprefix("Map: "))["ideas"]
+        ]
+
+
+def test_the_route_prompt_names_no_pairs() -> None:
+    assert "pair" not in ROUTE_PROMPT.split("\n\nPieces:\n")[0]
+    assert "pairs" not in ROUTE_PROMPT
+    assert "the map's pairs" in SCENE_PROMPT
 
 
 async def test_a_refused_route_is_a_refusal() -> None:

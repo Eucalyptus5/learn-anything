@@ -290,6 +290,7 @@ SINGLE_RUN_KINDS = ("predict", "sure", "after_reveal")
 OPEN_KINDS = ("explain_back", "after_reveal", "recall", "pair", "return")
 HINT_AFTER_S = 20.0
 LONG_WAIT_S = 90.0
+WAIT_TEACH_S = 2.0
 JUDGE_EFFORT = "minimal"
 FIXED_ASKS = ("greeting", "sure")
 # a hint or rung question has no best answer of its own, so it is held to the example only
@@ -546,6 +547,7 @@ class TurnLoop:
         # A cancelled turn is not awaited, so its hold can still be unwinding when the next starts.
         self._holds = 0
         self._published_wait: Literal["map", "start", "picture"] | None = None
+        self._published_voiced: Literal["start", "picture"] | None = None
         self._closing = False
         self._hearing = False
         self._asks: dict[tuple[str, int], AskState] = {}
@@ -562,6 +564,9 @@ class TurnLoop:
         self._reader: asyncio.Task[None] | None = None
         self._greeting_called: asyncio.Event | None = None
         self._mapped = asyncio.Event()
+        self._rested = asyncio.Event()
+        # work that reads the map's rest, held until the rest lands
+        self._resting: list[Callable[[], None]] = []
         self._attempts: dict[str, int] = {}
         self._probe: ProbeState | None = None
         self._record = LearnerRecord()
@@ -834,8 +839,10 @@ class TurnLoop:
         logger.info(
             "map.rest ms=%d attempts=%d", _elapsed_ms(start, self._clock()), self._attempts[event]
         )
-        self._launch()
-        self._commit()
+        self._rested.set()
+        resting, self._resting = self._resting, []
+        for then in resting:
+            then()
         self._keep(self._check(joined), "map-check")
 
     async def _check(self, m: SubjectMap) -> None:
@@ -1025,7 +1032,7 @@ class TurnLoop:
         self._launch()
 
     def _launch(self) -> None:
-        if self._view is None or self._bracket is None or self._launched or self._start is not None:
+        if self._bracket is None or self._launched or self._start is not None:
             return
         self._launched = True
         report = self._probe.report()
@@ -1056,7 +1063,7 @@ class TurnLoop:
             self._reasoning,
             self._cfg.subject,
             self._cfg.root is not None,
-            self._view,
+            self._core,
             report,
             self._reading,
             start,
@@ -1074,15 +1081,23 @@ class TurnLoop:
         return commit
 
     def _commit(self) -> None:
-        if self._report is None or self._view is None or self._committed:
+        if self._report is None or self._committed:
             return
         self._committed = True
         for idea in self._report.held:
-            self._fire(Due(idea, True, "held"))
+            self._after_rest(partial(self._fire, Due(idea, True, "held")))
         self._keep(self._choose(self._start, self._report), "commit")
 
+    def _after_rest(self, then: Callable[[], None]) -> None:
+        if self._view is None:
+            self._resting.append(then)
+        else:
+            then()
+
     def _catch_up(self, idea: str) -> None:
-        if self._lesson.queue(idea, catch_up_scene(self._view, idea)):
+        if self._view is None:
+            self._resting.append(partial(self._catch_up, idea))
+        elif self._lesson.queue(idea, catch_up_scene(self._view, idea)):
             logger.info("catch_up.queued idea=%s", idea)
             self._wake()
 
@@ -1109,14 +1124,14 @@ class TurnLoop:
         self._adopt_route(start, await self._routes[start])
 
     async def _unfit(self, start: str, report: ProbeReport, commit: Commit) -> str | None:
-        brief = _brief(report, start, main_chain(self._view)[-1])
-        fault = route_fault(self._view, commit.route, start, brief, None, None)
+        brief = _brief(report, start, main_chain(self._core)[-1])
+        fault = route_fault(self._core, commit.route, start, brief, None, None)
         if fault is None:
             depth = next(entry.depth for entry in commit.route if entry.idea == start)
             fault = await asyncio.to_thread(
                 scene_fault,
                 commit.scene,
-                self._view,
+                self._core,
                 depth,
                 [],
                 True,
@@ -1142,19 +1157,22 @@ class TurnLoop:
         for result in self._report.results:
             self._probe_catch_up(result.idea)
         self._lesson.mode = mode_for(self._probe.chain, start)
-        self._lesson.titles = {idea.id: idea.title for idea in self._view.ideas}
+        self._lesson.titles = {idea.id: idea.title for idea in self._core.ideas}
         logger.info(
             "commit.adopted start=%s route_minutes=%.1f mode=%s",
             start,
             route_minutes(route),
             self._lesson.mode,
         )
-        self._retrieval = Retrieval(self._view, self._clock())
-        for idea in self._early_fronts:
-            self._retrieval.front(idea)
+        self._after_rest(self._retrieve)
         self._adopt(LessonPlan(profile=commit.profile, scenes=[commit.scene]))
         self._start_later()
         self._go()
+
+    def _retrieve(self) -> None:
+        self._retrieval = Retrieval(self._view, self._clock())
+        for idea in self._early_fronts:
+            self._retrieval.front(idea)
 
     def _start_later(self) -> None:
         self._later = asyncio.create_task(self._write_later(), name="lesson-later")
@@ -1180,6 +1198,8 @@ class TurnLoop:
         return write(fault, shown=list(dict.fromkeys(names)))
 
     async def _write_later(self) -> None:
+        if self._view is None:
+            await self._rested.wait()
         while (idea := self._later_idea()) is not None:
             logger.info("later.started idea=%s", idea)
             began = self._clock()
@@ -1339,9 +1359,12 @@ class TurnLoop:
         wait = self._wait()
         if wait is not None and wait != self._published_wait:
             logger.info("lead.wait kind=%s", wait)
-        if wait != self._published_wait:
-            self._wait_lines = []
         self._published_wait = wait
+        # the lines said in one voiced wait stay listed until that wait ends
+        voiced = self._wait_voiced()
+        if voiced != self._published_voiced:
+            self._wait_lines = []
+        self._published_voiced = voiced
         self._keep(
             self._visuals.push(LessonStatePush(scenes=scenes, current=current, wait=wait)),
             "lesson-state",
@@ -1876,14 +1899,14 @@ class TurnLoop:
         need = next(
             (
                 n
-                for n in self._view.idea(idea).needs
+                for n in self._core.idea(idea).needs
                 if n not in record or record[n].status != "secure"
             ),
             None,
         )
         found = None
         if self._drop_back is None:
-            found = drop_back(self._view, self._record, self._lesson.route, idea)
+            found = drop_back(self._core, self._record, self._lesson.route, idea)
         action = "none" if found is None else found[1]
         if action == "catch_up" and need in self._lesson.used:
             action = "none"
@@ -1908,7 +1931,7 @@ class TurnLoop:
             (
                 k
                 for k, entry in enumerate(rest)
-                if entry.depth != "skip" and need in prerequisites(self._view, entry.idea)
+                if entry.depth != "skip" and need in prerequisites(self._core, entry.idea)
             ),
             len(rest),
         )
@@ -1970,8 +1993,8 @@ class TurnLoop:
                 runs,
                 _elapsed_ms(at, self._clock()),
             )
-            if self._retrieval is not None:
-                self._adapt(state, index, scored, runs, stepped)
+            if self._lesson.route is not None:
+                self._after_rest(partial(self._adapt, state, index, scored, runs, stepped))
             if scored.status == "solid" and kind in LADDERED and not state.resolved:
                 self._overrule(key, label, state)
 
@@ -2034,7 +2057,7 @@ class TurnLoop:
 
     def _closes_scene(self, state: AskState) -> bool:
         key = next((key for key, each in self._asks.items() if each is state), None)
-        if key is None or key[0] != state.ideas[0] or not self._view.idea(key[0]).threshold:
+        if key is None or key[0] != state.ideas[0] or not self._core.idea(key[0]).threshold:
             return False
         steps = self._scene(key[0]).steps
         return steps[key[1] - 1].kind == "explain_back" and not any(s.ask for s in steps[key[1] :])
@@ -2044,12 +2067,12 @@ class TurnLoop:
         self._fire(Due(idea, True, "threshold"), late=late)
 
     def _resolved(self, state: AskState) -> None:
-        if self._retrieval is None or not self._closes_scene(state):
+        if self._lesson.route is None or not self._closes_scene(state):
             return
         last = state.scores.get(len(state.attempts) - 1)
         revealed = state.ladder.rung == "reveal"
         if (revealed or last is not None) and threshold_weak(last, revealed):
-            self._threshold(state.ideas[0], False)
+            self._after_rest(partial(self._threshold, state.ideas[0], False))
 
     def _routed(self, scene_id: str) -> bool:
         return any(scene.id == scene_id for scene in self._lesson.route_scenes())
@@ -2326,9 +2349,13 @@ class TurnLoop:
                 "turn.reasoning_failed task=%s error=%s", task.get_name(), type(error).__name__
             )
 
+    def _wait_gap(self) -> float:
+        # with a coming idea to teach, the wait goes on teaching it rather than falling quiet
+        return LONG_WAIT_S if self._coming()[0] is None else WAIT_TEACH_S
+
     async def _long_wait(self) -> None:
         since = max(self._clock(), self._played_end or 0.0)
-        await self._pump_pace(since + LONG_WAIT_S - self._clock())
+        await self._pump_pace(since + self._wait_gap() - self._clock())
         self._pump_timer = None
         if self._turns or self._hearing or self._closing or self._wait_voiced() is None:
             return
@@ -3001,8 +3028,11 @@ class TurnLoop:
         return "not_yet", said
 
     async def _boundary(self, turn_id: str, n: int, queue: asyncio.Queue[Item | None]) -> bool:
-        if self._retrieval is None or n == 0:
+        if not self._leads or n == 0:
             return False
+        # the asides and catch-ups chosen here read the map's rest, which can land after scene one
+        if self._view is None:
+            await self._rested.wait()
         now = self._clock()
         scene_id = self._lesson.plan.scenes[n - 1].id
         route = [scene.id for scene in self._lesson.route_scenes()]
@@ -3249,7 +3279,7 @@ class TurnLoop:
             return
         # one hold handing straight to the next shares the last wait line
         if self._wait_said is not None:
-            due = max(self._wait_said, self._played_end or 0.0) + LONG_WAIT_S
+            due = max(self._wait_said, self._played_end or 0.0) + self._wait_gap()
             if self._clock() < due:
                 await self._hush_page()
                 await self._woken_or_due(waits, due)
@@ -3532,7 +3562,10 @@ class TurnLoop:
                 label, said = await self._lead_reply(turn_id, user_text, queue)
                 if self._phase == "settling":
                     await self._settle(turn_id, queue)
-                elif self._phase == "waiting" and label == "go_on" and not said.strip():
+                elif self._phase == "waiting" and label == "go_on" and said.strip():
+                    # the lead call wrote the wait line itself, so no wait call follows
+                    self._wait_lines.append(said.strip())
+                elif self._phase == "waiting" and label == "go_on":
                     if not self._ready_one():
                         await self._wait_line(turn_id, queue, again=True)
                 elif self._phase == "waiting":
@@ -3549,13 +3582,19 @@ class TurnLoop:
     ) -> tuple[str, str]:
         history = self._transcript.history(before=turn_id)
         probe_over = self._phase not in ("mapping", "opening", "probing", "settling")
+        holding = self._phase == "waiting"
+        coming, later = self._coming() if holding else (None, ())
         text = lead_text(
             self._cfg.subject,
             probe_over,
             history,
             user_text,
             told=self._told,
-            holding=self._phase == "waiting",
+            holding=holding,
+            example=self._example,
+            coming=coming,
+            later=later,
+            waited=self._wait_lines,
         )
         prompt = TurnPrompt(system=LEAD_PROMPT, user_text=text)
         # go_on means "carry on" only while holding; anywhere else it would leave silence
@@ -3860,7 +3899,9 @@ class TurnLoop:
         ]
         order += [e.idea for e in route if e.depth != "skip" and e.idea not in written]
         if lesson.plan is None:
-            order = order[order.index(self._start) :] if self._start in order else [self._start]
+            # before the route lands, the probe chain from the start on stands in for it
+            chain = self._probe.chain
+            order = chain[chain.index(self._start) :] if self._start in chain else [self._start]
         if not order or order[0] not in titles:
             return None, ()
         coming, later = order[0], dict.fromkeys(order[1:])

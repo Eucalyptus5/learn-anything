@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from tutor.probe import ProbeReport
     from tutor.record import LearnerRecord
     from tutor.scorer import Background
-    from tutor.subject_map import MapView
+    from tutor.subject_map import MapCore, MapView
 
 POSITION_REFUSED = "planner: error: the plan names a source position"
 TEACH_MISSING = "planner: error: a step has no teach line"
@@ -75,7 +75,7 @@ def route_minutes(route: list[RouteEntry]) -> float:
 
 
 def route_fault(
-    view: "MapView",
+    view: "MapCore",
     route: list[RouteEntry],
     start: str,
     unsettled: Collection[str],
@@ -147,7 +147,7 @@ def ask_fault(scene: Scene) -> str | None:
 
 def scene_fault(
     scene: Scene,
-    view: "MapView",
+    view: "MapCore",
     depth: Depth,
     taught: Collection[str],
     first: bool,
@@ -314,9 +314,9 @@ per scene is drawn from your words alone. You produce exactly one call to write_
 prose.
 
 You are given the subject, the running example, the subject's map (each idea with its
-prerequisites in needs, its threshold flag, its expectations, misconceptions and questions, and
-the map's pairs), the probe's results, the learner's goal and background, the start idea, the
-mode, the brief ideas and the held ideas. Code chose the start, the mode and the brief and held
+prerequisites in needs, its threshold flag, its expectations, misconceptions and questions),
+the probe's results, the learner's goal and background, the start idea, the mode, the brief
+ideas and the held ideas. Code chose the start, the mode and the brief and held
 ideas from the probe; follow them exactly.
 
 Profile. Write the learner in a few sentences: only what they said and what the probe showed.
@@ -504,7 +504,7 @@ async def write_route(
     reasoning: ReasoningClient,
     subject: str,
     folder: bool,
-    view: "MapView",
+    core: "MapCore",
     report: "ProbeReport",
     reading: "Background | None",
     start: str,
@@ -517,9 +517,14 @@ async def write_route(
     max_tokens: int,
     timeout_s: float,
 ) -> Commit | ToolFailure:
-    from tutor.subject_map import _fit, main_chain
+    from tutor.subject_map import CoreIdea, MapCore, _fit, main_chain
 
-    brief = _brief(report, start, main_chain(view)[-1])
+    brief = _brief(report, start, main_chain(core)[-1])
+    # a cached map lands as the whole view, whose rest stays out of the route's input
+    shape = {
+        **dict.fromkeys(MapCore.model_fields, True),
+        "ideas": {"__all__": set(CoreIdea.model_fields)},
+    }
     results = "\n".join(
         f"- {result.idea}: {result.result} ({'confirmed' if result.confirmed else 'label'})"
         for result in report.results
@@ -531,8 +536,8 @@ async def write_route(
     asked = "already asked" if predicted else "not yet asked"
     lines = [
         *_subject_lines(subject, folder),
-        f"The running example: {view.example}",
-        f"Map: {view.model_dump_json(by_alias=True)}",
+        f"The running example: {core.example}",
+        f"Map: {core.model_dump_json(by_alias=True, include=shape)}",
         f"Probe results:\n{results or 'none'}",
         f"Known from the probe: {', '.join(report.known) or 'none'}",
         f"Learner's goal: {goal}",
@@ -541,7 +546,7 @@ async def write_route(
         f"Mode: {mode}",
         f"Brief ideas: {', '.join(brief) or 'none'}",
         f"Held ideas: {', '.join(report.held) or 'none'}",
-        f"Prediction {asked} on {start}: {view.idea(start).predict.text}",
+        f"Prediction {asked} on {start}: {core.idea(start).predict.text}",
     ]
     if fault is not None:
         lines.append(
@@ -564,11 +569,11 @@ async def write_route(
     except ValidationError as exc:
         return ToolFailure("refused", f"{_ERROR}the route does not fit {ROUTE_TOOL}: {_fit(exc)}")
     scene = Scene(id=start, title=args.scene.title, show=args.scene.show, steps=args.scene.steps)
-    found = route_fault(view, args.route, start, brief, None, None)
+    found = route_fault(core, args.route, start, brief, None, None)
     if found is None:
         depth = next(entry.depth for entry in args.route if entry.idea == start)
         found = await asyncio.to_thread(
-            scene_fault, scene, view, depth, [], True, start in brief, predicted
+            scene_fault, scene, core, depth, [], True, start in brief, predicted
         )
     if found is not None:
         return ToolFailure("refused", found)
