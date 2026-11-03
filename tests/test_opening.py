@@ -242,11 +242,7 @@ def test_probe_text_carries_the_voiced_put() -> None:
 def test_probe_prompt_exempts_points_said_while_putting() -> None:
     flat = " ".join(PROBE_PROMPT.split())
     line = " ".join(PUT_POINTS.split())
-    labels = dict(text.split(": ", 1) for text in PROBE_PROMPT.splitlines() if ": " in text)
-    said = "a point the tutor said aloud while putting the pending question"
 
-    assert labels["answered_right"].endswith(f"{said} is held already.")
-    assert labels["answered_partly"].endswith(f"{said} is never the one left out.")
     assert line in flat and flat.count(line) == 1
     assert "A point the tutor said aloud while putting the pending question" in line
     assert "such as the moment the question is set at" in line
@@ -255,6 +251,17 @@ def test_probe_prompt_exempts_points_said_while_putting() -> None:
     assert "an answer that gives no listed point of its own" in line
     assert "a number or name already told need not be said again" in flat
     assert PUT_POINTS.isascii() and PROBE_PROMPT.isascii()
+
+
+def test_probe_label_lines_agree_with_put_points() -> None:
+    labels = dict(text.split(": ", 1) for text in PROBE_PROMPT.splitlines() if ": " in text)
+    own = "once the answer gives a listed point of its own"
+    said = "a point the tutor said aloud while putting the pending question"
+
+    assert labels["answered_right"].endswith(f"; {own}, {said} is held already.")
+    assert labels["answered_partly"].endswith(f"; {own}, {said} is never the one left out.")
+    assert "an answer that gives no listed point of its own holds none of them" in PUT_POINTS
+    assert labels["answered_wrong"] == "the answer is wrong."
 
 
 def test_the_follow_up_line_asks_only_what_the_answer_left_out() -> None:
@@ -930,6 +937,11 @@ def test_again_and_facts_allow_only_the_situation() -> None:
 
     for line in (again, facts):
         assert "only the part of" in line and "situation the question rests on" in line
-        assert "never a point listed under what a full answer covers" in line
         assert "facts its answer needs" not in line
+    assert again.endswith(", never a point listed under what a full answer covers.")
+    assert (
+        "the situation the question rests on that is not on that list, never a point listed under "
+        "what a full answer covers that the learner has not given, unless the input tells you to "
+        "give that answer, and never refer to a fact the learner has not heard"
+    ) in facts
     assert "running example" in again and again.isascii() and facts.isascii()

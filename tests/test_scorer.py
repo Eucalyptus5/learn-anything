@@ -176,7 +176,7 @@ def test_scorer_prompt_exempts_points_said_while_putting() -> None:
     assert SCORER_PROMPT.isascii()
 
 
-async def test_scorer_input_on_the_recorded_g4_answer() -> None:
+async def test_a_hedged_answer_is_scored_with_what_was_said_while_putting() -> None:
     question = MapQuestion(
         text=(
             "Mara is forty one from Austin and one in a hundred staff have Hashimoto. Why does "

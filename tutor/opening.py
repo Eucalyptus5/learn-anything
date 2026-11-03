@@ -62,8 +62,8 @@ The first word of your reply is exactly one of the labels below, written as it i
 nothing before it.
 
 The labels:
-answered_right: the answer holds every point listed under what a full answer covers, even when it is hedged with maybe or I think, or put as a question; a point the tutor said aloud while putting the pending question is held already.
-answered_partly: the answer holds part of it, and a point listed under what a full answer covers is left out or wrong; a point the tutor said aloud while putting the pending question is never the one left out.
+answered_right: the answer holds every point listed under what a full answer covers, even when it is hedged with maybe or I think, or put as a question; once the answer gives a listed point of its own, a point the tutor said aloud while putting the pending question is held already.
+answered_partly: the answer holds part of it, and a point listed under what a full answer covers is left out or wrong; once the answer gives a listed point of its own, a point the tutor said aloud while putting the pending question is never the one left out.
 answered_wrong: the answer is wrong.
 not_yet: a question is pending and the learner says they do not know yet or have not met it.
 tell_me: the learner asks to be told the answer.

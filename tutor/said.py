@@ -563,7 +563,7 @@ def retold(sentence: str, told: list[str], expects: Sequence[str] = ()) -> list[
         split |= {
             (count[0], base[0])
             for (_, end, count), (first, _, base) in itertools.combinations(phrases, 2)
-            if len(count) == len(base) == 1 and first - end <= SPLIT_WORDS
+            if len(count) == len(base) == 1 and 0 < first - end <= SPLIT_WORDS
         }
     question = asks(sentence)
     found = []

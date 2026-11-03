@@ -598,6 +598,9 @@ class TurnLoop:
         self._probe_said: dict[str, str] = {}
         self._terms: list[str] = []
         self._told = Told()
+        # each clause that told something, by when its audio ends, which a barge-in before then
+        # leaves untold
+        self._telling: list[tuple[float, str, list[str]]] = []
         self._judged: dict[str, Judging] = {}
         self._start: str | None = None
         self._bracket: list[tuple[str, str]] | None = None
@@ -1430,14 +1433,21 @@ class TurnLoop:
 
     def _interrupt(self) -> None:
         self._sync("barge_in")
+        now = self._clock()
         if self._asking:
-            now = self._clock()
             self._lesson.asked.difference_update(
                 key
                 for key, end in self._asking.items()
                 if end > now and not self._asks[key].resolved
             )
             self._asking.clear()
+        for end, sentence, terms in self._telling:
+            if end > now:
+                self._told.sentences.remove(sentence)
+                for term in terms:
+                    self._told.details.remove(term)
+                logger.info("example.untold n=%d", len(self._told.details))
+        self._telling.clear()
         if self._aside is not None and self._aside_at > self._clock():
             self._aside = None
         if self._pending is not None and self._pending.at > self._clock():
@@ -1603,12 +1613,15 @@ class TurnLoop:
                 lead_ms,
                 audio_ms,
             )
-            self._tell(turn_id, chunk.text)
+            told = self._tell(turn_id, chunk.text)
             played = Played(chunk, lead_ms, audio_ms, self._clock())
             self._played[turn_id] = played
+            end = played.at + (lead_ms + audio_ms) / 1000
+            if told:
+                self._telling.append((end, chunk.text, told))
             # a pump turn leaves the clock on the question, so the answer after it is never fast
             if timed:
-                self._played_end = played.at + (lead_ms + audio_ms) / 1000
+                self._played_end = end
                 if turn_id != self._onset_turn:
                     self._onset_turn, self._onset_question = turn_id, False
             if chunk.text.rstrip().endswith("?"):
@@ -2389,18 +2402,19 @@ class TurnLoop:
             self._transcript.tutor(turn_id, clause.text)
             yield chunk
 
-    def _tell(self, turn_id: str, sentence: str) -> None:
+    def _tell(self, turn_id: str, sentence: str) -> list[str]:
         said = told_terms(sentence, self._terms)
         new = [term for term in said if term not in self._told.details]
         retold = [term for term in said if term in self._told.details]
         if retold:
             logger.info("example.retold turn_id=%s n=%d", turn_id, len(retold))
         if not new:
-            return
+            return []
         self._told.sentences.append(sentence)
         for term in new:
             self._told.details.append(term)
             logger.info("example.told turn_id=%s n=%d", turn_id, len(self._told.details))
+        return new
 
     def _cuts(
         self,
@@ -2603,8 +2617,8 @@ class TurnLoop:
                         if not over:
                             limit = _whole(content, heard)
                         fresh, heard = content[heard:limit], limit
-                        kept, kinds = await self._put_uncut(turn_id, fresh, tags, queue, over)
-                        said, cut = said + kept, cut + kinds
+                        kept, cuts = await self._put_uncut(turn_id, fresh, tags, queue, over)
+                        said, cut = said + kept, cut + cuts
                         if over and not tools:
                             break
                     if over and not tools:
@@ -2613,10 +2627,10 @@ class TurnLoop:
                         # read to the end for its tool calls, none of its later text queued
                         logger.info("reply.cut turn_id=%s chars=%d", turn_id, len(content) - heard)
                     else:
-                        kept, kinds = await self._put_uncut(
+                        kept, cuts = await self._put_uncut(
                             turn_id, content[heard:], tags, queue, True
                         )
-                        said, cut = said + kept, cut + kinds
+                        said, cut = said + kept, cut + cuts
                 except BaseException:
                     await chunks.aclose()
                     raise
@@ -2675,15 +2689,15 @@ class TurnLoop:
                     if not over:
                         limit = _whole(content, heard)
                     fresh, heard = content[heard:limit], limit
-                    kept, kinds = await self._put_uncut(turn_id, fresh, tags, queue, over)
-                    said, cut = said + kept, cut + kinds
+                    kept, cuts = await self._put_uncut(turn_id, fresh, tags, queue, over)
+                    said, cut = said + kept, cut + cuts
                     if over:
                         break
                 if over:
                     await self._cut(turn_id, stream, chunks, len(content) - heard)
                 else:
-                    kept, kinds = await self._put_uncut(turn_id, content[heard:], tags, queue, True)
-                    said, cut = said + kept, cut + kinds
+                    kept, cuts = await self._put_uncut(turn_id, content[heard:], tags, queue, True)
+                    said, cut = said + kept, cut + cuts
             except BaseException:
                 await chunks.aclose()
                 raise
@@ -3385,8 +3399,8 @@ class TurnLoop:
                 fresh, heard = STRIP.sub("", content[heard:limit]), limit
             dropped = len(text) - limit if over else 0
             expects = () if pending is None else pending.expects
-            kept, kinds = self._uncut(turn_id, fresh, checked(label), expects, done, ask_nothing)
-            cut.extend(kinds)
+            kept, cuts = self._uncut(turn_id, fresh, checked(label), expects, done, ask_nothing)
+            cut.extend(cuts)
             items = [*tags.feed(kept), *(tags.finish() if ended or over else [])]
             if pending is not None and rung_of(label) == "reveal" and not answered:
                 # a reveal is held until one of its sentences gives the answer, so a refused one
@@ -3589,6 +3603,13 @@ class TurnLoop:
         self._questions_said[turn_id] = self._probe_said[key] = _last_sentence(told)
         await queue.put(ProbeAsk(ask))
 
+    def _asked_put(self, ask: Ask) -> tuple[str, ...]:
+        # a hint stays in _put_on for the put-again checks and reaches the scorer only as the hint
+        clues = self._clues.get(ask.idea, [])
+        return tuple(
+            text for text in self._put_on.get(f"{ask.idea}:{ask.kind}", ()) if text not in clues
+        )
+
     def _put_on_idea(self, idea: str) -> tuple[str, ...]:
         return tuple(
             told
@@ -3648,7 +3669,7 @@ class TurnLoop:
             told=self._told,
             spent=spent,
             drifted=drifted,
-            put=tuple(self._put_on.get(key, ())),
+            put=self._asked_put(ask),
         )
         prompt = TurnPrompt(system=PROBE_PROMPT, user_text=text)
         on_label = partial(self._probe_label, asked, question, user_text, fast, judging, drifted)
@@ -3752,8 +3773,9 @@ class TurnLoop:
         given, self._answer_hint = self._answer_hint, None
         hint = given[1] if given is not None and given[0] == key else None
         then = partial(self._confirmed, asked, start, judging)
-        put = tuple(self._put_on.get(key, ()))
-        self._score(ask.idea, question, scored, PROBE_RUNS, then, hint=hint, put=put)
+        self._score(
+            ask.idea, question, scored, PROBE_RUNS, then, hint=hint, put=self._asked_put(ask)
+        )
         self._stopping()
         return spoken
 
@@ -3891,11 +3913,12 @@ class TurnLoop:
         expects: Sequence[str] = (),
         done: Sequence[str] = (),
         ask_nothing: bool = False,
+        earlier: Sequence[Cut] = (),
     ) -> tuple[str, list[Cut]]:
         said: list[str] = []
-        cuts: list[Cut] = []
+        so_far: list[Cut] = []
         empties = 0
-        call = prompt
+        call = _recut(prompt, earlier) if earlier else prompt
         await queue.put(Flush())
         while True:
             tags = TagSplitter()
@@ -3918,8 +3941,8 @@ class TurnLoop:
                         refused = True
                         break
                     heard = limit
-                    kept, kinds = self._uncut(turn_id, fresh, asked, expects, done, ask_nothing)
-                    cut += kinds
+                    kept, cuts = self._uncut(turn_id, fresh, asked, expects, done, ask_nothing)
+                    cut += cuts
                     items = [*tags.feed(kept), *(tags.finish() if over else [])]
                     said += await self._put_voiced(turn_id, items, queue)
                     if over:
@@ -3930,8 +3953,8 @@ class TurnLoop:
                 elif screened and screen_talk(tail):
                     refused = True
                 else:
-                    kept, kinds = self._uncut(turn_id, tail, asked, expects, done, ask_nothing)
-                    cut += kinds
+                    kept, cuts = self._uncut(turn_id, tail, asked, expects, done, ask_nothing)
+                    cut += cuts
                     items = [*tags.feed(kept), *tags.finish()]
                     said += await self._put_voiced(turn_id, items, queue)
             except BaseException:
@@ -3940,14 +3963,15 @@ class TurnLoop:
             if refused:
                 logger.info("said.screen turn_id=%s", turn_id)
                 cut.append(("screen", ()))
-            cuts += cut
+            so_far += cut
             if "".join(said).strip():
                 # the chunker keeps a line's last clause until an item follows, and a wait may
                 # come next
                 await queue.put(Flush())
-                return "".join(said), cuts
+                return "".join(said), so_far
             if cut:
-                call = _recut(prompt, cut)
+                # one cut line names every cut so far, so a retry never stacks a second one
+                call = _recut(prompt, list(dict.fromkeys([*earlier, *so_far])))
             else:
                 empties += 1
                 self._empty(turn_id, empties)
@@ -4003,11 +4027,9 @@ class TurnLoop:
                 spoken=told,
             )
             prompt = TurnPrompt(system=ASK_PROMPT, user_text=text)
-            if seen:
-                prompt = _recut(prompt, seen)
             expects = () if question is None else question.expects
             said, cut = await self._voice(
-                turn_id, prompt, queue, asked=put, expects=expects, done=done
+                turn_id, prompt, queue, asked=put, expects=expects, done=done, earlier=seen
             )
             seen = list(dict.fromkeys([*seen, *cut]))
             told = f"{told} {said}" if told else said
@@ -4149,8 +4171,8 @@ class TurnLoop:
             asked = follow_up if label == "answered_partly" else ()
             # a label with no question due of its own puts the pending question again
             asking = None if putting is None else putting.get(label or "", expects)
-            kept, kinds = self._uncut(turn_id, fresh, asked, expects, done, asking=asking)
-            cut.extend(kinds)
+            kept, cuts = self._uncut(turn_id, fresh, asked, expects, done, asking=asking)
+            cut.extend(cuts)
             for item in [*tags.feed(kept), *(tags.finish() if ended or over else [])]:
                 if isinstance(item, RawTag):
                     logger.info(

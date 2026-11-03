@@ -784,7 +784,16 @@ def test_a_split_ratio_does_not_carry_three_words_apart() -> None:
     assert retold(PRIOR_ASKED, ["one in a hundred"], [backward]) == ["one in a hundred"]
 
 
-def test_a_statement_keeps_todays_told_number_rule() -> None:
+def test_a_split_ratio_needs_a_word_between() -> None:
+    touching = "Mara is one, a hundred staff share her odds."
+    one_word = "Mara's one sick, a hundred means ninety nine healthy for each sick person."
+
+    assert retold(PRIOR_ASKED, ["one in a hundred"], [touching]) == ["one in a hundred"]
+    assert retold(PRIOR_ASKED, ["one in a hundred"], [one_word]) == []
+    assert retold(PRIOR_ASKED, ["one in a hundred"], [SPLIT_POINT]) == []
+
+
+def test_a_statement_keeps_a_told_number_only_beside_another_number() -> None:
     alone = "Mara starts from one in a hundred."
     beside = "Mara starts from one in a hundred and ends near fifteen out of a hundred."
 
