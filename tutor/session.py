@@ -1603,6 +1603,7 @@ class TurnLoop:
                 lead_ms,
                 audio_ms,
             )
+            self._tell(turn_id, chunk.text)
             played = Played(chunk, lead_ms, audio_ms, self._clock())
             self._played[turn_id] = played
             # a pump turn leaves the clock on the question, so the answer after it is never fast
@@ -2386,7 +2387,6 @@ class TurnLoop:
             if clause.markers:
                 self._due[turn_id][chunk.id] = clause.markers
             self._transcript.tutor(turn_id, clause.text)
-            self._tell(turn_id, clause.text)
             yield chunk
 
     def _tell(self, turn_id: str, sentence: str) -> None:

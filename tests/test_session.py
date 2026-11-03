@@ -20769,6 +20769,83 @@ async def test_a_cut_clause_tells_nothing(lead: MakeLead, tmp_path: Path) -> Non
     assert s.lines.starting("example.told") == ["example.told turn_id=turn-1 n=1"]
 
 
+TOLD_GREETING = "Hi from Austin."
+
+
+class UnplayedSpeaker(FakeSpeaker):
+    def __init__(self, log: list[tuple[str, object]], text: str) -> None:
+        super().__init__(log)
+        self._text = text
+        self.release = asyncio.Event()
+
+    async def speak(
+        self, chunks: AsyncIterator[Chunk], on_play: OnPlay, on_spoken: OnSpoken
+    ) -> None:
+        async def unplayed(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
+            if chunk.text == self._text:
+                self.held.set()
+                await self.release.wait()
+            await on_spoken(chunk, lead_ms, audio_ms)
+
+        await super().speak(chunks, on_play, unplayed)
+
+
+async def test_a_term_is_told_only_once_its_clause_plays(lead: MakeLead, tmp_path: Path) -> None:
+    await keep_small(tmp_path, QUICK_BITE)
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        voiced={GREETING_PROMPT: [spoken_chunks([f"{TOLD_GREETING} Is it A?"])]},
+        speaker_for=lambda log: UnplayedSpeaker(log, TOLD_GREETING),
+    )
+    speaker = typing.cast(UnplayedSpeaker, s.speaker)
+
+    running = s.start()
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    queued = (list(s.loop._told.details), s.lines.starting("example.told"))
+    speaker.release.set()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    assert speaker.chunks[0].text == TOLD_GREETING
+    assert queued == ([], [])
+    assert s.loop._told.details == ["Austin"]
+    assert s.lines.starting("example.told") == ["example.told turn_id=turn-1 n=1"]
+    (played, *_) = s.lines.starting("chunk.played turn_id=turn-1")
+    assert s.lines.lines.index(played) < s.lines.lines.index("example.told turn_id=turn-1 n=1")
+
+
+async def test_a_clause_cut_off_before_it_plays_tells_nothing(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    await keep_small(tmp_path, QUICK_BITE)
+    barged = asyncio.Event()
+    stop = asyncio.Event()
+    again = "Maya in Austin placed an order."
+    s = lead(
+        [barged, SpeechStarted(), EndOfTurn(text=BARGE_WORDS), stop],
+        side={BACKGROUND_TOOL: [background_call()]},
+        voiced={GREETING_PROMPT: [spoken_chunks([f"{TOLD_GREETING} Is it A?"])]},
+        replies=[[f"{again} ", asked_text("policy")]],
+        speaker_for=lambda log: UnplayedSpeaker(log, TOLD_GREETING),
+    )
+    speaker = typing.cast(UnplayedSpeaker, s.speaker)
+
+    running = s.start()
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    barged.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(stop, running)
+
+    assert ("speak_cancelled", 1) in s.log
+    (intro,) = s.voice()
+    assert "Already told this lesson: nothing yet." in intro.user_text.splitlines()
+    assert s.lines.starting("said.cut") == []
+    assert speaker.utterances[1][0] == again
+    assert s.loop._told.sentences == [again]
+    assert s.lines.starting("example.told") == ["example.told turn_id=turn-2 n=1"]
+
+
 async def test_the_script_input_names_the_ideas_done_with(lead: MakeLead, tmp_path: Path) -> None:
     p = await committing(
         lead,
