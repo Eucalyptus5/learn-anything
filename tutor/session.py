@@ -787,13 +787,7 @@ class TurnLoop:
 
     def _landed(self, core: MapCore) -> None:
         self._core = core
-        asked = [
-            text
-            for idea in core.ideas
-            for question in (idea.predict, idea.explain)
-            for text in (question.text, *question.expects)
-        ]
-        self._terms = detail_terms(core.example, core.details, core.protagonist, core.terms, asked)
+        self._terms = detail_terms(core.example, core.details, core.protagonist, core.terms)
         self._told.protagonist = core.protagonist
         self._probe = ProbeState(core)
         self._source.set_keyterms(list(core.terms))

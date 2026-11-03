@@ -25,6 +25,7 @@ SHARED_WORDS = 2
 PUT_RUN = 5
 PUT_SHARED = 2
 STATED_WORDS = 2
+SPLIT_WORDS = 2
 EMPTY_WORDS = frozenset({"them", "him", "me", "us", "into", "onto"})
 ORDER_WORDS = frozenset({"before", "after"})
 DOUBTS = r"guess\w*|hesitat\w*|unsure|not sure|not knowing|uncertain\w*"
@@ -309,12 +310,14 @@ def _starts(tokens: list[Token], k: int) -> bool:
     word = tokens[k][0].lower()
     if _numeric(word):
         return True
-    return (
-        word == "a"
-        and k + 1 < len(tokens)
-        and not tokens[k + 1][1].strip()
-        and tokens[k + 1][0].lower() in SCALES
-    )
+    if k + 1 == len(tokens) or tokens[k + 1][1].strip():
+        return False
+    after = tokens[k + 1][0].lower()
+    if word == "half":
+        return after == "a"
+    # the half of "one and a half" is part of the number before it, not a half of its own
+    halves = after == "half" and (k == 0 or tokens[k - 1][0].lower() != "and")
+    return word == "a" and (after in SCALES or halves)
 
 
 def _joins(tokens: list[Token], k: int, last: str) -> bool:
@@ -343,7 +346,7 @@ def _key(words: list[str]) -> Key:
             continue
         if word == "point":
             close()
-        elif word in JOINERS:
+        elif word in JOINERS or word == "half":
             close()
             key.append(word)
         elif word[0].isdigit():
@@ -390,7 +393,7 @@ def _phrases(tokens: list[Token]) -> list[tuple[int, int, Key]]:
             continue
         first = end = k
         while True:
-            end += 2 if tokens[end][0].lower() == "a" else 1
+            end += 2 if tokens[end][0].lower() in ("a", "half") else 1
             ahead = end
             while (
                 ahead < len(tokens)
@@ -432,6 +435,8 @@ def _number(tokens: list[Token]) -> tuple[Key, list[str]] | None:
 
 
 def _lone(key: Key, words: list[str]) -> bool:
+    if key == ("half",):
+        return True
     if len(words) != 1 or len(key) != 1:
         return False
     return words[0].lower() in SCALES or (isinstance(key[0], int) and key[0] < SMALL)
@@ -499,21 +504,15 @@ def detail_terms(
     details: list[str],
     protagonist: str,
     technical: Sequence[str] = (),
-    asked: Sequence[str] = (),
 ) -> list[str]:
     named = protagonist.split()[-1].lower()
-    # a map detail that is one of the subject's technical words, or that the map's own questions
-    # and their points use, is taught, not told
+    # a map detail that is one of the subject's technical words is taught, not told
     taught = {tuple(_phrase(term)) for term in technical}
     terms: list[str] = []
     seen: list[tuple[str, ...] | tuple[Key, list[str]]] = []
     for term in [*details, *example_terms(example)]:
         number = _number(_tokens(term))
-        if number is None and (
-            term.split()[-1].lower() == named
-            or tuple(_phrase(term)) in taught
-            or any(_says_word(term, text) for text in asked)
-        ):
+        if number is None and (term.split()[-1].lower() == named or tuple(_phrase(term)) in taught):
             continue
         same = _said_as(term) if number is None else number
         if same not in seen:
@@ -556,9 +555,16 @@ def retold(sentence: str, told: list[str], expects: Sequence[str] = ()) -> list[
         pronoun = _lone(key, [word for word, _ in tokens[first:end]]) and not _units(tokens, end)
         said.append((key, _plain(tokens, end), not pronoun))
     needed: list[tuple[Key, str | None]] = []
+    split: set[tuple[int | str, int | str]] = set()
     for point in expects:
         point_tokens = _tokens(point)
-        needed += [(key, _plain(point_tokens, end)) for _, end, key in _phrases(point_tokens)]
+        phrases = _phrases(point_tokens)
+        needed += [(key, _plain(point_tokens, end)) for _, end, key in phrases]
+        split |= {
+            (count[0], base[0])
+            for (_, end, count), (first, _, base) in itertools.combinations(phrases, 2)
+            if len(count) == len(base) == 1 and first - end <= SPLIT_WORDS
+        }
     question = asks(sentence)
     found = []
     for term in told_terms(sentence, told):
@@ -569,10 +575,15 @@ def retold(sentence: str, told: list[str], expects: Sequence[str] = ()) -> list[
             # a sentence keeps a told number its answer carries, or one beside another number, which
             # in a question must be of its kind (same unit word or none on either), said or answered
             beside = [after for key, after, counts in said if counts and key not in keys]
+            carried = any(_says_number(number[0], [], key, None) for key, _ in needed)
             if question:
                 beside = [after for after in beside if after in kinds]
                 beside += [after for _, after in needed if after in kinds]
-            if beside or any(_says_number(number[0], [], key, None) for key, _ in needed):
+                # a point carries a told ratio it splits by a word or two, as one sick in a hundred
+                want = number[0]
+                ratio = len(want) > 2 and all(part in JOINERS for part in want[1:-1])
+                carried = carried or (ratio and (want[0], want[-1]) in split)
+            if beside or carried:
                 continue
         found.append(term)
     return found

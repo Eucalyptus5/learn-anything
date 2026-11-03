@@ -10,6 +10,7 @@ from tutor.said import (
     example_terms,
     fillers,
     first_question_end,
+    number_term,
     poses,
     puts_again,
     questions,
@@ -312,6 +313,32 @@ def test_told_terms_match_phrases() -> None:
     ]
     assert told_terms("Her order was four eighty two.", terms) == []
     assert told_terms("She is a Dallasite.", terms) == []
+
+
+def test_half_a_reads_as_one_number_with_its_unit() -> None:
+    water = ["half a liter of water"]
+
+    assert number_term("half a liter of water")
+    assert told_terms("Roma drinks half a liter of morning water.", water) == water
+    assert told_terms("a morning half a liter", water) == water
+    assert told_terms("Maya pours a half liter.", water) == water
+    assert not number_term("half the leaves")
+    assert told_terms("Roma drops half the leaves.", water) == []
+    assert example_terms("Maya gives Roma half a liter of water.") == [
+        "Maya",
+        "Roma",
+        "half a liter",
+    ]
+
+
+def test_half_collides_with_no_other_number() -> None:
+    water = ["half a liter of water"]
+
+    assert told_terms("Roma drinks a half liter.", water) == water
+    assert told_terms("Roma drinks one and a half liters.", water) == []
+    for other in ("one point two", "1.2", "one in two", "two"):
+        assert told_terms(f"Roma drinks {other} liters.", water) == [], other
+        assert told_terms("Roma drinks half a liter.", [f"{other} liters", other]) == [], other
 
 
 def test_reassurance_is_a_filler() -> None:
@@ -740,6 +767,32 @@ def test_a_question_whose_answer_needs_the_told_number_keeps_it() -> None:
     assert retold("She still charges four dollars.", told, needs) == []
 
 
+PRIOR_ASKED = "Why does Mara's one in a hundred start keep her posterior so low?"
+SPLIT_POINT = "Mara's one sick in a hundred means ninety nine healthy for each sick person."
+
+
+def test_a_question_carries_a_told_ratio_split_in_its_point() -> None:
+    assert retold(PRIOR_ASKED, ["one in a hundred"], [SPLIT_POINT]) == []
+    assert retold(PRIOR_ASKED, ["one in a hundred"]) == ["one in a hundred"]
+
+
+def test_a_split_ratio_does_not_carry_three_words_apart() -> None:
+    apart = "Mara's one sick person in a hundred means ninety nine healthy for each of them."
+    backward = "Of a hundred staff, one is sick."
+
+    assert retold(PRIOR_ASKED, ["one in a hundred"], [apart]) == ["one in a hundred"]
+    assert retold(PRIOR_ASKED, ["one in a hundred"], [backward]) == ["one in a hundred"]
+
+
+def test_a_statement_keeps_todays_told_number_rule() -> None:
+    alone = "Mara starts from one in a hundred."
+    beside = "Mara starts from one in a hundred and ends near fifteen out of a hundred."
+
+    assert retold(alone, ["one in a hundred"], [SPLIT_POINT]) == ["one in a hundred"]
+    assert retold(beside, ["one in a hundred"], [SPLIT_POINT]) == []
+    assert retold(beside, ["one in a hundred"]) == []
+
+
 # lesson a's map: its example, details and technical words, and question texts and expects of it
 MAYA = (
     "Maya is a 45 year old office manager in Austin who takes a routine screening for a rare "
@@ -777,23 +830,27 @@ MAYA_TOLD = (
 )
 
 
-def test_a_detail_the_maps_questions_use_is_a_lesson_word() -> None:
-    plain = detail_terms(MAYA, MAYA_DETAILS, "Maya", MAYA_TECHNICAL)
-    terms = detail_terms(MAYA, MAYA_DETAILS, "Maya", MAYA_TECHNICAL, MAYA_ASKED)
+def test_a_detail_the_maps_questions_use_is_told() -> None:
+    example = "Mara takes the lab blood test for Hashimoto."
+    asked = "Once the lab blood test is back, what chance does Mara have of Hashimoto?"
+    terms = detail_terms(example, ["Mara", "lab blood test", "Hashimoto"], "Mara", ["Hashimoto"])
+    told = told_in(MAYA_TOLD, detail_terms(MAYA, MAYA_DETAILS, "Maya", MAYA_TECHNICAL))
     taught = (
         "That is one piece Bayes theorem combines with the starting chance and the result rate in "
         "healthy people."
     )
 
-    assert {"true cases", "healthy people"} <= set(plain)
-    assert {"true cases", "healthy people"}.isdisjoint(terms)
-    assert {"One in one hundred", "ninety percent", "ninety five percent"} <= set(terms)
-    assert retold(taught, told_in(MAYA_TOLD, plain)) == ["healthy people"]
-    assert retold(taught, told_in(MAYA_TOLD, terms)) == []
+    assert terms == ["lab blood test"]
+    assert retold(asked, told_in(example, terms)) == ["lab blood test"]
+    for term in ("true cases", "healthy people"):
+        assert any(term in text for text in MAYA_ASKED)
+        assert term in told
+    assert {"One in one hundred", "ninety percent", "ninety five percent"} <= set(told)
+    assert retold(taught, told) == ["healthy people"]
 
 
 def test_a_told_number_the_sentences_answer_carries_is_kept() -> None:
-    told = told_in(MAYA_TOLD, detail_terms(MAYA, MAYA_DETAILS, "Maya", MAYA_TECHNICAL, MAYA_ASKED))
+    told = told_in(MAYA_TOLD, detail_terms(MAYA, MAYA_DETAILS, "Maya", MAYA_TECHNICAL))
     stated = (
         "It would be one in one hundred, and it stays small because so few around her carry it."
     )

@@ -12546,7 +12546,7 @@ async def test_a_landed_map_passes_its_terms(lead: MakeLead, tmp_path: Path) -> 
     assert fresh.source.keyterms == [list(core().terms)]
 
 
-async def test_a_detail_the_maps_questions_use_is_not_a_told_term(
+async def test_landed_tells_a_question_word_detail_once_spoken(
     lead: MakeLead, tmp_path: Path
 ) -> None:
     def junction_asked(data: dict) -> None:
@@ -12560,17 +12560,14 @@ async def test_a_detail_the_maps_questions_use_is_not_a_told_term(
     running = s.start()
     await s.lines.until("turn.spoken turn_id=turn-1")
     await s.close(stop, running)
+    s.loop._tell("turn-2", "Rover stands at the junction.")
 
-    await keep_small(tmp_path / "plain")
-    plain_stop = asyncio.Event()
-    plain = lead([plain_stop], state_dir=tmp_path / "plain")
-    running = plain.start()
-    await plain.lines.until("turn.spoken turn_id=turn-1")
-    await plain.close(plain_stop, running)
-
-    assert "junction" in plain.loop._terms
-    assert "junction" not in s.loop._terms
-    assert {"warehouse robot", "0.7"} <= set(s.loop._terms)
+    assert {"junction", "warehouse robot", "0.7"} <= set(s.loop._terms)
+    assert s.loop._told.details == ["junction"]
+    assert s.loop._uncut("turn-3", "It keeps trying both ways at the junction.") == (
+        "",
+        [("retold", ("junction",))],
+    )
 
 
 PREDICT = VIEW.idea("clip").predict.text
