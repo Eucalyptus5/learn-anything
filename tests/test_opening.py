@@ -12,6 +12,8 @@ from tutor.opening import (
     DRIFTED_ENDS,
     FOLLOW_UP_LINE,
     GREETING_PROMPT,
+    HELLO_PROMPT,
+    HELLO_SAID_LINE,
     HOLD_PROMPT,
     INTRO_PROMPT,
     LEAD_PROMPT,
@@ -26,6 +28,7 @@ from tutor.opening import (
     AskKind,
     ask_text,
     greeting_text,
+    hello_text,
     hold_text,
     intro_text,
     lead_text,
@@ -417,11 +420,45 @@ def test_every_view_built_input_holds_the_example() -> None:
     unmapped = ask_text("PPO", "", "background_again", None, history, told=Told())
     assert "The running example" not in unmapped
     assert "The running example" not in hold_text("PPO") and "PPO" in hold_text("PPO")
-    assert greeting_text("PPO", "") == "Subject: PPO"
-    assert greeting_text("PPO", "I know bandits").splitlines() == [
+    for text in (greeting_text("PPO", ""), hello_text("PPO", "")):
+        assert "The running example" not in text and "PPO" in text
+
+
+def test_the_greeting_is_told_the_hello_was_said() -> None:
+    flat = " ".join(GREETING_PROMPT.split())
+
+    assert hello_text("PPO", "") == "Subject: PPO"
+    assert hello_text("PPO", "I know bandits").splitlines() == [
         "Subject: PPO",
         "Starting from: I know bandits",
     ]
+    assert greeting_text("PPO", "").splitlines() == ["Subject: PPO", HELLO_SAID_LINE]
+    assert greeting_text("PPO", "I know bandits").splitlines() == [
+        "Subject: PPO",
+        "Starting from: I know bandits",
+        HELLO_SAID_LINE,
+    ]
+    assert "one-sentence hello" in HELLO_SAID_LINE and "names the subject" in HELLO_SAID_LINE
+    assert "one-sentence hello" in flat and "do not greet them again" in flat
+
+
+def test_the_hold_prompt_promises_no_time() -> None:
+    flat = " ".join(HOLD_PROMPT.split())
+    lowered = flat.lower()
+
+    assert not [w for w in ("shortly", "in a moment", "soon", "just a moment") if w in lowered]
+    assert "Never promise a time" in flat
+    assert "the lesson is being prepared" in flat and "ask nothing" in flat
+
+
+def test_the_hello_greets_and_names_the_subject_only() -> None:
+    flat = " ".join(HELLO_PROMPT.split())
+    lowered = flat.lower()
+
+    assert "one short sentence" in flat and "name the subject" in flat
+    assert "ask nothing" in flat and "never say when anything starts" in flat
+    assert "never say what the subject is" in lowered
+    assert not [w for w in ("shortly", "in a moment", "soon", "just a moment") if w in lowered]
 
 
 def test_the_greeting_follow_up_says_the_greeting_never_asked() -> None:
@@ -501,6 +538,7 @@ def test_the_probe_prompt_has_lost_and_no_tutor_after_you() -> None:
         PROBE_PROMPT,
         LEAD_PROMPT,
         GREETING_PROMPT,
+        HELLO_PROMPT,
         HOLD_PROMPT,
         WAIT_PROMPT,
         INTRO_PROMPT,
@@ -519,7 +557,8 @@ def test_the_probe_prompt_has_lost_and_no_tutor_after_you() -> None:
 
 
 def test_the_new_prompts_supply_no_sentence() -> None:
-    for prompt in (GREETING_PROMPT, HOLD_PROMPT, WAIT_PROMPT, INTRO_PROMPT, ASK_PROMPT):
+    prompts = (GREETING_PROMPT, HELLO_PROMPT, HOLD_PROMPT, WAIT_PROMPT, INTRO_PROMPT, ASK_PROMPT)
+    for prompt in prompts:
         assert QUOTED.search(prompt) is None
     flat = " ".join(INTRO_PROMPT.split())
     assert re.search(r"\d", flat) is None
@@ -667,7 +706,7 @@ def test_the_greeting_and_probe_kind_are_unchanged() -> None:
         return hashlib.sha256(text.encode()).hexdigest()
 
     assert digest(GREETING_PROMPT) == (
-        "e548fc408e162b8a20ec77e43581de166baf7ae16d4bca0d1cf6aa2e3b50987d"
+        "a752edbfac80224cd27787724c947b8aa652225a53c8f332417c76e8ee40f3a8"
     )
     assert digest(ASK_KINDS["probe"]) == (
         "9caa9abf436155440a6df4091d2f79ffe85d9d9f766441bbfab0da4246e09964"

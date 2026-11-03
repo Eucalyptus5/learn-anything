@@ -84,6 +84,7 @@ from tutor.opening import (
     DRIFTED_ENDS,
     FOLLOW_UP_LINE,
     GREETING_PROMPT,
+    HELLO_PROMPT,
     HOLD_PROMPT,
     INTRO_PROMPT,
     LEAD_PROMPT,
@@ -94,6 +95,7 @@ from tutor.opening import (
     SPOKEN_HEADING,
     WAIT_PROMPT,
     greeting_text,
+    hello_text,
     intro_text,
 )
 from tutor.planner import ROUTE_TOOL, SCENE_PROMPT, SCENE_TOOL, route_fault
@@ -186,7 +188,10 @@ HOLD_CLAUSES = ["Nearly there.", "Keep your last guess in mind."]
 CAUGHT_UP = "Look at the same robot from another side."
 STEPPED = "Clipping keeps each update close to the last policy."
 GREETING_SAID = f"Hi, today is PPO. {GREETED}"
+HELLO = "Hello, today we look at PPO."
+# an empty hello leaves the greeting to carry the turn alone
 VOICED = {
+    HELLO_PROMPT: [""],
     HOLD_PROMPT: [HELD],
     GREETING_PROMPT: ["Hi, today is PPO. ", GREETED],
     WAIT_PROMPT: [WAITED],
@@ -716,6 +721,7 @@ class FakeStream:
         self.finish_reason: str | None = None
         self.usage = None
         self.closed = False
+        self.ended = asyncio.Event()
         self.entered = asyncio.Event()
         self.held = asyncio.Event()
         self.filled = asyncio.Event()
@@ -738,6 +744,7 @@ class FakeStream:
         finally:
             self._log.append(("stream_closed", self.yielded))
             self.closed = True
+            self.ended.set()
             if self._close_gate is not None:
                 self.closing.set()
                 await self._close_gate.wait()
@@ -785,6 +792,7 @@ class FakeReasoning:
         self._voiced_gates = {system: deque(g) for system, g in (voiced_gates or {}).items()}
         self.voiced: list[TurnPrompt] = []
         self.voiced_streams: list[FakeStream] = []
+        self.voice_seen = asyncio.Event()
         self._catch_up_gates = catch_up_gates or {}
         self._voice_holds = voice_holds or {}
         self._label_holds = label_holds or {}
@@ -827,6 +835,11 @@ class FakeReasoning:
         while len(self.side_prompts[name]) < count:
             self.side_seen.clear()
             await self.side_seen.wait()
+
+    async def voicing(self, count: int) -> None:
+        while len(self.voiced_streams) < count:
+            self.voice_seen.clear()
+            await self.voice_seen.wait()
 
     async def scripted(self, count: int) -> None:
         while len(self.script_prompts) < count:
@@ -932,6 +945,7 @@ class FakeReasoning:
             chunks = spoken_chunks(pending or VOICED[prompt.system])
         stream = FakeStream(chunks, self._log, self._received, gate)
         self.voiced_streams.append(stream)
+        self.voice_seen.set()
         return stream
 
     def _side_call(
@@ -3569,6 +3583,10 @@ async def test_a_claimed_speculation_that_fails_ends_the_turn_as_a_reasoning_fai
 
 def states(log: list[tuple[str, object]]) -> list[str]:
     return [str(payload["state"]) for payload in sent(log, "state")]
+
+
+def states_between(log: list[tuple[str, object]], earlier: str, later: str) -> list[str]:
+    return states(log[log.index(("speak", earlier)) : log.index(("speak", later))])
 
 
 async def test_a_concept_turn_makes_one_call_with_no_tools_and_no_search() -> None:
@@ -6280,7 +6298,7 @@ async def test_a_planned_session_leads(tmp_path: Path) -> None:
 
     assert held == [GREETING_SAID]
     assert [" ".join(utterance) for utterance in speaker.utterances] == [GREETING_SAID]
-    assert reasoning.voiced[0].system == GREETING_PROMPT
+    assert [prompt.system for prompt in reasoning.voiced[:2]] == [HELLO_PROMPT, GREETING_PROMPT]
     assert HOLD_PROMPT not in [prompt.system for prompt in reasoning.voiced]
     assert sent(log, "lesson.state")[0]["wait"] == "map"
     assert lines.starting("map.result source=fresh")
@@ -10195,10 +10213,10 @@ async def test_the_greeting_does_not_wait_for_the_map(lead: MakeLead) -> None:
     await s.close(stop, running)
 
     assert s.said() == [GREETING_SAID]
-    (greeting,) = s.reasoning.voiced
-    assert greeting.system == GREETING_PROMPT
+    hello, greeting = s.reasoning.voiced
+    assert (hello.system, greeting.system) == (HELLO_PROMPT, GREETING_PROMPT)
     assert "The running example" not in greeting.user_text
-    assert s.reasoning.every[0] == ("voice", greeting)
+    assert s.reasoning.every[:2] == [("voice", hello), ("voice", greeting)]
     assert s.lines.starting("lead.greeting") == ["lead.greeting"]
     assert "lead.hold" not in s.lines.lines
     assert not s.lines.starting("map.result")
@@ -10212,6 +10230,123 @@ async def heard(s: Lead, clause: str) -> None:
             await s.speaker.received.wait()
 
     await asyncio.wait_for(seen(), HANG_GUARD_S)
+
+
+async def reads(s: Lead, state: str) -> None:
+    async def seen() -> None:
+        while states(s.log)[-1] != state:
+            s.page.arrival("state").clear()
+            await s.page.arrival("state").wait()
+
+    await asyncio.wait_for(seen(), HANG_GUARD_S)
+
+
+async def voiced_as(s: Lead, system: str, count: int) -> FakeStream:
+    async def seen() -> None:
+        while [prompt.system for prompt in s.reasoning.voiced].count(system) < count:
+            s.reasoning.voice_seen.clear()
+            await s.reasoning.voice_seen.wait()
+
+    await asyncio.wait_for(seen(), HANG_GUARD_S)
+    calls = zip(s.reasoning.voiced, s.reasoning.voiced_streams, strict=True)
+    return [stream for prompt, stream in calls if prompt.system == system][count - 1]
+
+
+async def both_held(s: Lead) -> list[FakeStream]:
+    await asyncio.wait_for(s.reasoning.voicing(2), HANG_GUARD_S)
+    streams = list(s.reasoning.voiced_streams)
+    await asyncio.wait_for(asyncio.gather(*(st.held.wait() for st in streams)), HANG_GUARD_S)
+    return streams
+
+
+async def test_the_hello_and_the_greeting_start_together(lead: MakeLead) -> None:
+    hello_gate, greeting_gate = asyncio.Event(), asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        voiced={HELLO_PROMPT: [spoken_chunks([HELLO])]},
+        voiced_gates={HELLO_PROMPT: [hello_gate], GREETING_PROMPT: [greeting_gate]},
+    )
+
+    running = s.start()
+    streams = await both_held(s)
+    started = [prompt.system for prompt in s.reasoning.voiced]
+    yielded = [stream.yielded for stream in streams]
+    hello_gate.set()
+    greeting_gate.set()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    assert sorted(started) == sorted([HELLO_PROMPT, GREETING_PROMPT])
+    assert yielded == [0, 0]
+    assert s.said() == [f"{HELLO} {GREETING_SAID}"]
+    (hello,) = [prompt for prompt in s.reasoning.voiced if prompt.system == HELLO_PROMPT]
+    assert hello.user_text == hello_text("PPO", STARTING_FROM)
+    assert s.lines.starting("lead.greeting") == ["lead.greeting"]
+
+
+async def test_the_hello_plays_before_the_greeting(lead: MakeLead) -> None:
+    hello_gate = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        voiced={HELLO_PROMPT: [spoken_chunks(["Hello there, ", "today we look at PPO."])]},
+        voiced_gates={HELLO_PROMPT: [hello_gate]},
+    )
+
+    running = s.start()
+    greeting = await voiced_as(s, GREETING_PROMPT, 1)
+    await asyncio.wait_for(greeting.ended.wait(), HANG_GUARD_S)
+    early = list(s.speaker.chunks)
+    hello_gate.set()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    assert early == []
+    assert s.said() == [f"Hello there, today we look at PPO. {GREETING_SAID}"]
+    assert s.lines.starting("question.asked turn_id=turn-1") == [
+        "question.asked turn_id=turn-1 kind=greeting key=none"
+    ]
+    assert not s.lines.starting("reply.followed turn_id=turn-1")
+
+
+async def test_an_empty_hello_leaves_the_greeting(lead: MakeLead) -> None:
+    stop = asyncio.Event()
+    s = lead([stop], voiced={HELLO_PROMPT: [spoken_chunks([""])]})
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    assert [prompt.system for prompt in s.reasoning.voiced].count(HELLO_PROMPT) == 1
+    assert s.said() == [GREETING_SAID]
+    assert s.lines.starting("question.asked turn_id=turn-1") == [
+        "question.asked turn_id=turn-1 kind=greeting key=none"
+    ]
+    assert not s.lines.starting("reply.retried turn_id=turn-1")
+
+
+async def test_a_barge_in_during_the_hello_cancels_both_calls(lead: MakeLead) -> None:
+    barged = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [barged, SpeechStarted(), stop],
+        voiced={HELLO_PROMPT: [spoken_chunks([HELLO])]},
+        voiced_gates={HELLO_PROMPT: [asyncio.Event()], GREETING_PROMPT: [asyncio.Event()]},
+    )
+
+    running = s.start()
+    streams = await both_held(s)
+    turn, drain = turn_task("turn-1"), turn_task(DRAIN_TASK)
+    await pull_past(s.source, barged)
+    await asyncio.wait_for(asyncio.wait([turn, drain]), HANG_GUARD_S)
+    await s.close(stop, running)
+
+    assert turn.cancelled() and drain.cancelled()
+    assert [(stream.closed, stream.yielded) for stream in streams] == [(True, 0), (True, 0)]
+    assert s.speaker.chunks == []
+    assert not s.lines.starting("question.asked turn_id=turn-1")
+    assert states(s.log)[-1] == "listening"
 
 
 async def test_an_answer_before_the_map_waits_for_it(lead: MakeLead) -> None:
@@ -10236,7 +10371,7 @@ async def test_an_answer_before_the_map_waits_for_it(lead: MakeLead) -> None:
     await s.close(stop, running)
 
     assert early == []
-    assert held == [GREETING_PROMPT, HOLD_PROMPT]
+    assert held == [HELLO_PROMPT, GREETING_PROMPT, HOLD_PROMPT]
     (intro,) = s.voice()
     assert intro.system == INTRO_PROMPT
     assert f"the learner said: {GREETING_REPLY}" in intro.user_text
@@ -10276,6 +10411,36 @@ async def test_the_hold_line_is_spoken_whole_while_the_map_is_written(lead: Make
     assert s.speaker.utterances[-1][:3] == [*HOLD_CLAUSES, INTRO_CLAUSE]
 
 
+async def test_the_page_thinks_once_the_hold_line_has_played(lead: MakeLead) -> None:
+    released = asyncio.Event()
+    greeted = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [greeted, EndOfTurn(text=GREETING_REPLY), stop],
+        side={MAP_CORE_TOOL: [core_call()]},
+        gates={MAP_CORE_TOOL: [released]},
+        replies=[intro_reply("policy")],
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    before = len(states(s.log))
+    await pull_past(s.source, greeted)
+    await s.lines.until("lead.map_wait turn_id=turn-2")
+    await heard(s, HELD)
+    await reads(s, "thinking")
+    held = states(s.log)[before:]
+    mapped = s.lines.starting("map.result")
+    released.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(stop, running)
+
+    assert mapped == []
+    assert held == ["thinking", "speaking", "thinking"]
+    assert states_between(s.log, HELD, INTRO_CLAUSE) == ["thinking", "speaking"]
+    assert states(s.log)[before:] == ["thinking", "speaking", "thinking", "speaking", "listening"]
+
+
 async def test_a_cached_map_still_greets(lead: MakeLead, tmp_path: Path) -> None:
     await keep_small(tmp_path)
     greeted = asyncio.Event()
@@ -10292,7 +10457,7 @@ async def test_a_cached_map_still_greets(lead: MakeLead, tmp_path: Path) -> None
     await s.close(stop, running)
 
     assert not [name for name, _ in s.reasoning.every if name == MAP_CORE_TOOL]
-    assert [prompt.system for prompt in s.reasoning.voiced] == [GREETING_PROMPT]
+    assert [prompt.system for prompt in s.reasoning.voiced] == [HELLO_PROMPT, GREETING_PROMPT]
     assert "lead.hold" not in s.lines.lines
     (intro,) = s.voice()
     assert intro.system == INTRO_PROMPT
@@ -10394,7 +10559,7 @@ async def test_a_cached_map_greets_without_the_hold(lead: MakeLead, tmp_path: Pa
     assert s.loop._transcript.history(before="none")[0] == Message(
         role="user", content=GREETING_TEXT
     )
-    assert [prompt.system for prompt in s.reasoning.voiced] == [GREETING_PROMPT]
+    assert [prompt.system for prompt in s.reasoning.voiced] == [HELLO_PROMPT, GREETING_PROMPT]
     assert "lead.hold" not in s.lines.lines
     assert s.loop._map == small()
     assert s.loop._view == map_view(small())
@@ -10530,7 +10695,11 @@ async def test_answers_before_the_map_join_one_introduction(lead: MakeLead) -> N
     await s.close(stop, running)
 
     assert early == []
-    assert [prompt.system for prompt in s.reasoning.voiced] == [GREETING_PROMPT, HOLD_PROMPT]
+    assert [prompt.system for prompt in s.reasoning.voiced] == [
+        HELLO_PROMPT,
+        GREETING_PROMPT,
+        HOLD_PROMPT,
+    ]
     (intro,) = s.voice()
     assert f"the learner said: {GREETING_REPLY} {LATER_WORDS}" in intro.user_text
     assert s.speaker.utterances[-1] == [INTRO_CLAUSE, *clauses(asked_text("policy"))]
@@ -20155,6 +20324,70 @@ async def test_a_second_question_is_cut(lead: MakeLead, tmp_path: Path) -> None:
     assert s.reasoning.streams[-1].cancels == 1
 
 
+async def test_the_page_thinks_between_follow_passes(lead: MakeLead, tmp_path: Path) -> None:
+    await keep_small(tmp_path)
+    greeted = asyncio.Event()
+    second = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [greeted, EndOfTurn(text=GREETING_REPLY), stop],
+        replies=[["Good point."]],
+        voiced={ASK_PROMPT: [spoken_chunks(["Fine."]), spoken_chunks(["Which one?"])]},
+        voiced_gates={ASK_PROMPT: [None, second]},
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await pull_past(s.source, greeted)
+    pending = await voiced_as(s, ASK_PROMPT, 2)
+    await asyncio.wait_for(pending.held.wait(), HANG_GUARD_S)
+    await heard(s, "Fine.")
+    await reads(s, "thinking")
+    unwritten = pending.yielded
+    second.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(stop, running)
+
+    assert unwritten == 0
+    assert s.speaker.utterances[1] == ["Good point.", "Fine.", "Which one?"]
+    assert states_between(s.log, "Fine.", "Which one?") == ["thinking", "speaking"]
+    assert states(s.log)[-1] == "listening"
+
+
+async def test_the_page_thinks_while_a_cut_line_is_rewritten(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    await keep_small(tmp_path)
+    greeted = asyncio.Event()
+    rewrite = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [greeted, EndOfTurn(text=GREETING_REPLY), stop],
+        replies=[["Good point. ", COMFORT]],
+        voiced={ASK_PROMPT: [spoken_chunks(["Which one?"])]},
+        voiced_gates={ASK_PROMPT: [rewrite]},
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await pull_past(s.source, greeted)
+    pending = await voiced_as(s, ASK_PROMPT, 1)
+    await asyncio.wait_for(pending.held.wait(), HANG_GUARD_S)
+    await heard(s, "Good point.")
+    await reads(s, "thinking")
+    unwritten = pending.yielded
+    rewrite.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(stop, running)
+
+    assert unwritten == 0
+    assert "said.cut turn_id=turn-2 kind=filler" in s.lines.lines
+    (again,) = [prompt for prompt in s.reasoning.voiced if prompt.system == ASK_PROMPT]
+    assert again.user_text.endswith(cut_line([("filler", ())]))
+    assert s.speaker.utterances[1] == ["Good point.", "Which one?"]
+    assert states_between(s.log, "Good point.", "Which one?") == ["thinking", "speaking"]
+
+
 async def test_a_due_turn_without_a_question_is_followed_up(lead: MakeLead, tmp_path: Path) -> None:
     await keep_small(tmp_path)
     greeted = asyncio.Event()
@@ -20206,8 +20439,7 @@ async def test_a_due_turn_without_a_question_is_followed_up(lead: MakeLead, tmp_
     running = s.start()
     await s.lines.until("turn.spoken turn_id=turn-1")
     await pull_past(s.source, greeted)
-    await s.lines.until("reply.followed turn_id=turn-2 n=2")
-    held = s.reasoning.voiced_streams[-1]
+    held = await voiced_as(s, ASK_PROMPT, 2)
     await asyncio.wait_for(held.held.wait(), HANG_GUARD_S)
     turn = turn_task("turn-2")
     await pull_past(s.source, barged)
@@ -20254,8 +20486,9 @@ async def test_the_opening_is_voice_written(lead: MakeLead) -> None:
     await s.close(stop, running)
 
     assert greeted_first
-    greeting = s.reasoning.voiced[0]
-    assert s.reasoning.every[0] == ("voice", greeting)
+    hello, greeting = s.reasoning.voiced[:2]
+    assert s.reasoning.every[:2] == [("voice", hello), ("voice", greeting)]
+    assert (hello.system, hello.user_text) == (HELLO_PROMPT, hello_text("PPO", STARTING_FROM))
     assert (greeting.system, greeting.user_text) == (
         GREETING_PROMPT,
         greeting_text("PPO", STARTING_FROM),

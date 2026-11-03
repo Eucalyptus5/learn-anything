@@ -23,7 +23,7 @@ from tutor.cost import TurnUsage, UsageLedger
 from tutor.input_path import EndOfTurn, SpeechStarted
 from tutor.lesson import OPENING_TEXT, Cursor, LessonState, ScriptChunk, Step
 from tutor.motion.builder import BUILDER_TOOLS, build_scene, builder_settings
-from tutor.opening import GREETING_PROMPT
+from tutor.opening import GREETING_PROMPT, HELLO_PROMPT
 from tutor.prompt import Message, TurnPrompt
 from tutor.reasoning import TurnChunk
 from tutor.reply import LIVE_PROMPT
@@ -1349,9 +1349,10 @@ async def test_connect_times_the_greeting_and_the_map(
     greeted = "Hi. What brings you to PPO?"
     inner = ScriptedReasoning(
         [
-            ScriptedStream(_spoken(greeted)),
             ScriptedStream(_spoken("")),
+            ScriptedStream(_spoken(greeted)),
             ScriptedStream([landed]),
+            ScriptedStream(_spoken("")),
             ScriptedStream(_spoken(strict(rest())), finish_reason="stop"),
         ]
     )
@@ -1361,8 +1362,8 @@ async def test_connect_times_the_greeting_and_the_map(
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         sample, _ = await bench_turn.connect_sample(CFG, models, inner, REQUEST, HANG_GUARD_S)
 
-    assert inner.tools[:3] == [None, JUDGE_TOOL, MAP_CORE_TOOL]
-    assert inner.prompts[0].system == GREETING_PROMPT
+    assert inner.tools[:4] == [None, None, MAP_CORE_TOOL, JUDGE_TOOL]
+    assert [prompt.system for prompt in inner.prompts[:2]] == [HELLO_PROMPT, GREETING_PROMPT]
     assert sample.first_audio_frame_ms is not None and sample.map_ms is not None
     assert sample.map_source == "fresh"
     assert " ".join(heard.texts[:2]) == greeted

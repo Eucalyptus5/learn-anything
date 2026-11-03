@@ -53,6 +53,7 @@ from tutor.motion.builder import BuilderSettings, build_scene
 from tutor.opening import (
     ASK_PROMPT,
     GREETING_PROMPT,
+    HELLO_PROMPT,
     HOLD_PROMPT,
     INTRO_PROMPT,
     LEAD_PROMPT,
@@ -62,6 +63,7 @@ from tutor.opening import (
     AskKind,
     ask_text,
     greeting_text,
+    hello_text,
     hold_text,
     intro_text,
     lead_text,
@@ -517,6 +519,7 @@ class TurnLoop:
         self._drains: dict[str, asyncio.Task[Any]] = {}
         self._pumps: dict[str, asyncio.Task[None]] = {}
         self._stagers: dict[str, asyncio.Task[None]] = {}
+        self._hushes: dict[str, asyncio.Task[None]] = {}
         self._staging: dict[str, tuple[asyncio.Queue[Clause | None], asyncio.Event]] = {}
         self._due: dict[str, dict[int, list[Marker | Question | Aside | ProbeAsk | Card]]] = {}
         self._played: dict[str, Played] = {}
@@ -2356,6 +2359,7 @@ class TurnLoop:
         await self._stop(self._pumps, turn_id)
         await self._stop(self._stagers, turn_id)
         await self._stop(self._drains, turn_id)
+        await self._stop(self._hushes, turn_id)
 
     async def _stop(self, tasks: dict[str, asyncio.Task[Any]], turn_id: str) -> None:
         task = tasks.pop(turn_id, None)
@@ -2381,14 +2385,20 @@ class TurnLoop:
             self._pump(turn_id, queue, spoken, demand), name=f"{turn_id}-pump"
         )
         first = True
+        passed: Silence | None = None
         while True:
             demand.set()
             clause = await spoken.get()
             if clause is None:
                 return
             if not clause.text:
+                passed = clause.silence or passed
                 await self._trailing(turn_id, clause.markers, clause.silence)
                 continue
+            # a line queued behind the hush plays as it falls, so the page never thinks over it
+            if passed is not None and passed is self._hush:
+                self._hush = None
+            passed = None
             if first or self._hushed:
                 self._hushed = False
                 await self._visuals.push(self._state("speaking"))
@@ -3251,6 +3261,21 @@ class TurnLoop:
         self._hush = Silence(asyncio.Event())
         await queue.put(self._hush)
 
+    async def _hush_after(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
+        # a line written ahead, such as a held hint, plays in a turn not yet dispatched
+        if turn_id != f"turn-{self._dispatched}":
+            return
+        hush = Silence(asyncio.Event())
+        self._hush = hush
+        await queue.put(hush)
+        await self._stop(self._hushes, turn_id)
+        self._hushes[turn_id] = asyncio.create_task(self._hush_on(hush), name=f"{turn_id}-hush")
+
+    async def _hush_on(self, hush: Silence) -> None:
+        await hush.fell.wait()
+        if self._hush is hush:
+            await self._hush_page()
+
     async def _hush_page(self) -> None:
         if self._hushed or (self._hush is not None and not self._hush.fell.is_set()):
             return
@@ -3543,10 +3568,31 @@ class TurnLoop:
         return label, said
 
     async def _greet(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
-        text = greeting_text(self._cfg.subject, self._cfg.starting_from)
+        subject, starting = self._cfg.subject, self._cfg.starting_from
+        hello = TurnPrompt(system=HELLO_PROMPT, user_text=hello_text(subject, starting))
+        prompt = TurnPrompt(system=GREETING_PROMPT, user_text=greeting_text(subject, starting))
+        held: asyncio.Queue[Item | None] = asyncio.Queue()
+
+        async def greeting() -> tuple[str, list[Cut]]:
+            try:
+                return await self._voice(turn_id, prompt, held)
+            finally:
+                held.put_nowait(None)
+
+        # the greeting is written while the hello plays, and held until the hello's stream ends
+        written = asyncio.create_task(greeting(), name=f"{turn_id}-greeting")
         self._greeting_called.set()
-        prompt = TurnPrompt(system=GREETING_PROMPT, user_text=text)
-        said, cuts = await self._voice(turn_id, prompt, queue)
+        try:
+            hi, _ = await self._voice(turn_id, hello, queue, ask_nothing=True, once=True)
+            if hi.strip():
+                await self._hush_after(turn_id, queue)
+            while (item := await held.get()) is not None:
+                await queue.put(item)
+            said, cuts = await written
+        except BaseException:
+            written.cancel()
+            await asyncio.gather(written, return_exceptions=True)
+            raise
         await self._end_on_question(
             turn_id, queue, said, "greeting", None, None, "greeting_again", cuts=cuts
         )
@@ -3562,6 +3608,7 @@ class TurnLoop:
                 logger.info("lead.hold")
                 prompt = TurnPrompt(system=HOLD_PROMPT, user_text=hold_text(self._cfg.subject))
                 await self._voice(turn_id, prompt, queue)
+                await self._hush_after(turn_id, queue)
             logger.info("lead.map_wait turn_id=%s", turn_id)
             await self._mapped.wait()
         if self._reader is None:
@@ -3914,6 +3961,7 @@ class TurnLoop:
         done: Sequence[str] = (),
         ask_nothing: bool = False,
         earlier: Sequence[Cut] = (),
+        once: bool = False,
     ) -> tuple[str, list[Cut]]:
         said: list[str] = []
         so_far: list[Cut] = []
@@ -3964,7 +4012,7 @@ class TurnLoop:
                 logger.info("said.screen turn_id=%s", turn_id)
                 cut.append(("screen", ()))
             so_far += cut
-            if "".join(said).strip():
+            if "".join(said).strip() or once:
                 # the chunker keeps a line's last clause until an item follows, and a wait may
                 # come next
                 await queue.put(Flush())
@@ -4013,6 +4061,8 @@ class TurnLoop:
         while not poses(_last_sentence(told)):
             n += 1
             logger.info("reply.followed turn_id=%s n=%d", turn_id, n)
+            if told.strip():
+                await self._hush_after(turn_id, queue)
             history = self._transcript.history(before=turn_id)
             text = ask_text(
                 self._cfg.subject,

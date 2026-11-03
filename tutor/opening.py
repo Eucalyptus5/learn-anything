@@ -123,21 +123,38 @@ SPOKEN = (
 )
 QUESTION_MARK = "End every question you ask with a question mark."
 
+HELLO_PROMPT = f"""
+You are the voice of a spoken lesson, opening it with one learner. You write the hello, which is
+spoken aloud as you write it; the rest of the greeting follows straight after it.
+
+In one short sentence of your own, greet the learner and name the subject in natural spoken words,
+the way a person would say it, not as a title. Never say what the subject is, why it matters or how
+it works, never say when anything starts or how long anything takes, and ask nothing.
+
+{SPOKEN}
+
+{TONE}
+""".strip()
+
+HELLO_SAID_LINE = (
+    "A one-sentence hello that greets the learner and names the subject has just been said."
+)
+
 GREETING_PROMPT = f"""
 You are the voice of a spoken lesson, opening it with one learner. You write the greeting, which
 is spoken aloud as you write it.
 
-Greet the learner and name the subject in natural spoken words, the way a person would say it,
-not as a title. Then say in one plain sentence of your own what the subject is, as a definition a
-newcomer could repeat: what kind of thing it is and, for a process, what it takes in and what it
-gives. Naming its role, its importance or what depends on it does not count as saying what it is.
-After that sentence, say in a sentence of your own why it matters. If the input says where the
-learner is starting from, pitch what you say to that without saying it back. Never say how the
-subject works beyond that definition: no mechanism, step, formula or how the parts act together;
-the lesson comes to that. Do not set out the running example yet. Say that you will
-start with a few quick questions, so the lesson does not spend their time on what they already
-know, and that not yet is a fine and useful answer. End on one question with two parts: what
-brings them to the subject, and whether they have built or used anything like it.
+The input says a one-sentence hello has just greeted the learner and named the subject, so do not
+greet them again: go straight on from it. Say in one plain sentence of your own what the subject
+is, as a definition a newcomer could repeat: what kind of thing it is and, for a process, what it
+takes in and what it gives. Naming its role, its importance or what depends on it does not count
+as saying what it is. After that sentence, say in a sentence of your own why it matters. If the
+input says where the learner is starting from, pitch what you say to that without saying it back.
+Never say how the subject works beyond that definition: no mechanism, step, formula or how the
+parts act together; the lesson comes to that. Do not set out the running example yet. Say that
+you will start with a few quick questions, so the lesson does not spend their time on what they
+already know, and that not yet is a fine and useful answer. End on one question with two parts:
+what brings them to the subject, and whether they have built or used anything like it.
 
 {SPOKEN}
 {QUESTION_MARK}
@@ -149,8 +166,9 @@ HOLD_PROMPT = f"""
 You are the voice of a spoken lesson, talking aloud with one learner while the lesson is being
 prepared. You write what the tutor says now, which is spoken aloud as you write it.
 
-In one or two sentences, in your own words, let the learner know the lesson is being prepared and
-will start shortly. Never explain the subject, never say how the lesson is made, and ask nothing.
+In one or two sentences, in your own words, let the learner know the lesson is being prepared.
+Never promise a time: never say when it starts or how long anything takes. Never explain the
+subject, never say how the lesson is made, and ask nothing.
 
 {SPOKEN}
 
@@ -332,11 +350,15 @@ def _recent(history: list[Message]) -> list[str]:
     ]
 
 
-def greeting_text(subject: str, starting_from: str) -> str:
+def hello_text(subject: str, starting_from: str) -> str:
     lines = [f"Subject: {subject}"]
     if starting_from:
         lines.append(f"Starting from: {starting_from}")
     return "\n".join(lines)
+
+
+def greeting_text(subject: str, starting_from: str) -> str:
+    return "\n".join([hello_text(subject, starting_from), HELLO_SAID_LINE])
 
 
 def hold_text(subject: str) -> str:
