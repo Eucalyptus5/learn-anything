@@ -3,6 +3,7 @@ import hashlib
 import json
 
 from tests.fakes import FakeStream, FakeWriter, small
+from tutor.opening import PROBE_PROMPT
 from tutor.reasoning import TurnChunk
 from tutor.scorer import (
     BACKGROUND_PROMPT,
@@ -12,6 +13,7 @@ from tutor.scorer import (
     JUDGE_PROMPT,
     JUDGE_TOOL,
     JUDGE_TOOLS,
+    PUT_POINTS,
     SCORE_TOOL,
     SCORE_TOOLS,
     SCORER_PROMPT,
@@ -29,10 +31,10 @@ from tutor.scorer import (
     score_input,
     status_of,
 )
-from tutor.subject_map import main_chain, map_view
+from tutor.subject_map import MapQuestion, main_chain, map_view
 
-SCORER_PROMPT_SHA = "b2a46ccc945c91246474255d40df93d533bc330ef26c6eb016a45a84df752374"
-SCORER_SCHEMA_SHA = "a4fda2133b490e4c91ea74bb1f9a79035994884c033b77bac19c34d0fafd5eea"
+SCORER_PROMPT_SHA = "e1ed3573b091eda45cfaf5e2431c90f915bb8bcdfede6cdd4077aba975acd13d"
+SCORER_SCHEMA_SHA = "84b040eec7d70813d0381bcef944788092ba23061e4a2ef027042a4757a4fc07"
 CALL = {"model": "muse", "effort": "high", "max_tokens": 5000, "timeout_s": 60.0}
 HANG_GUARD_S = 20.0
 
@@ -140,6 +142,77 @@ def test_the_scorer_prompt_lets_a_told_detail_go_unsaid() -> None:
     )
     assert "- covered: the answer gives the point's idea, in any words" in flat
     assert SCORER_PROMPT.isascii()
+
+
+async def test_score_input_carries_the_voiced_put() -> None:
+    puts = [
+        f"Picture Rover at its very first update, before any clip has happened. {clip.explain.text}",
+        f"Rover has not updated yet. {clip.explain.text}",
+    ]
+    source = list(puts)
+    given = score_input(view, "clip", clip.explain, "it caps the ratio", put=source)
+    source.append("a later turn")
+    marks = {"marks": ["covered"] * len(clip.explain.expects)}
+    voiced, plain = scored_call(marks), scored_call(marks)
+
+    await score(FakeWriter([voiced]), given, 1, **CALL)
+    await score(FakeWriter([plain]), item(), 1, **CALL)
+
+    assert json.loads(voiced.prompt.user_text)["put"] == puts
+    assert json.loads(plain.prompt.user_text)["put"] == []
+    assert given.answer == "it caps the ratio"
+    assert given.question == clip.explain.text
+
+
+def test_scorer_prompt_exempts_points_said_while_putting() -> None:
+    flat = " ".join(SCORER_PROMPT.split())
+    line = " ".join(PUT_POINTS.split())
+
+    assert line in flat and flat.count(line) == 1
+    assert line in " ".join(PROBE_PROMPT.split())
+    assert "put, what the tutor said aloud while putting the pending question" in flat
+    assert "the tutor has already said this lesson; the answer;" in flat
+    assert "a point only the hint names is not covered" in flat
+    assert SCORER_PROMPT.isascii()
+
+
+async def test_scorer_input_on_the_recorded_g4_answer() -> None:
+    question = MapQuestion(
+        text=(
+            "Mara is forty one from Austin and one in a hundred staff have Hashimoto. Why does "
+            "Mara start with that same one in a hundred chance?"
+        ),
+        expects=[
+            "Mara belongs to that Austin office staff group with one in a hundred sick.",
+            (
+                "With no lab blood test result yet nothing separates Mara from the one in a "
+                "hundred rate."
+            ),
+        ],
+    )
+    put = (
+        "I am getting your lesson ready for you now, and we will begin in just a moment. There "
+        "is an office health screening and joining it is a woman named Mara who is forty one and "
+        "lives in Austin. One in a hundred staff there have a thyroid condition called Hashimoto. "
+        "Mara takes the lab blood test. Her result comes back positive. The test finds ninety out "
+        "of a hundred true Hashimoto cases, and it gives a clear negative to ninety five out of a "
+        "hundred healthy people. This lesson on Bayes theorem will work through priors and "
+        "evidence and updated chances. Take a moment to hold that scene in mind, with Mara at the "
+        "start before anything was known about her own result. Mara, why does she start with "
+        "that same one in a hundred chance?"
+    )
+    answer = "Maybe it depends on how common the thing is to begin with?"
+    given = score_input(view, "clip", question, answer, put=[put])
+    marks = {"marks": ["covered", "covered"]}
+    call = scored_call(marks)
+
+    await score(FakeWriter([call]), given, 1, **CALL)
+
+    sent = json.loads(call.prompt.user_text)
+    assert sent["put"] == [put]
+    assert sent["question"] == question.text and sent["expects"] == question.expects
+    assert sent["answer"] == answer
+    assert " ".join(PUT_POINTS.split()) in " ".join(call.prompt.system.split())
 
 
 def test_status() -> None:

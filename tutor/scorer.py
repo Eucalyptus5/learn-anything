@@ -14,6 +14,12 @@ logger = logging.getLogger(__name__)
 SCORE_ERROR = "score: error: "
 HINT_GIVEN = "Hint given: "
 FILL_IN_ASKED = "Fill-in asked: "
+PUT_POINTS = (
+    "A point the tutor said aloud while putting the pending question, such as the moment the "
+    "question is set at, need not be in the answer for the answer to hold it. The reason or "
+    "result the question asks for must still come from the answer, and an answer that gives no "
+    "listed point of its own holds none of them."
+)
 
 Mark = Literal["covered", "partial", "missing"]
 Status = Literal["solid", "partial", "wrong"]
@@ -30,6 +36,7 @@ class ScoreInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str
+    put: list[str] = Field(default_factory=list)
     expects: list[str]
     misconceptions: list[Misconception]
     prior: list[PriorIdea]
@@ -92,6 +99,7 @@ def score_input(
     blank: str | None = None,
     *,
     told: Sequence[str] = (),
+    put: Sequence[str] = (),
 ) -> ScoreInput:
     idea = view.idea(idea_id)
     prior = [PriorIdea(id=n, misconceptions=view.idea(n).misconceptions) for n in idea.needs]
@@ -99,6 +107,7 @@ def score_input(
         answer = f"{FILL_IN_ASKED}{blank}\n{answer}"
     return ScoreInput(
         question=question.text,
+        put=list(put),
         expects=question.expects,
         misconceptions=idea.misconceptions,
         prior=prior,
@@ -170,17 +179,19 @@ SCORE_TOOLS: list[dict[str, object]] = [
     }
 ]
 
-SCORER_PROMPT = """
+SCORER_PROMPT = f"""
 You score one spoken answer from a learner against a short rubric. The answer is a speech
 recognizer's transcript, so it may hold misheard words, false starts and filler; judge what the
 learner meant, not how it is phrased. You produce exactly one call to score_answer and no prose.
 
-You are given, as JSON: the question the tutor asked; expects, the points a complete answer
-contains; misconceptions, the beliefs about this idea that are known to be wrong, each with its
-correction; prior, the idea's prerequisites, each with its id and its own misconceptions; terms,
-the subject's technical words; told, the details of the running example, such as numbers, names
-and places, the tutor has already said this lesson; the answer; and confidence_reply, the
-learner's reply when asked whether they were sure or guessing, or null.
+You are given, as JSON: the question the tutor asked, called the pending question; put, what the
+tutor said aloud while putting the pending question, each time it was put, oldest first;
+expects, the points a complete answer contains; misconceptions, the beliefs about this idea that
+are known to be wrong, each with its correction; prior, the idea's prerequisites, each with its
+id and its own misconceptions; terms, the subject's technical words; told, the details of the
+running example, such as numbers, names and places, the tutor has already said this lesson; the
+answer; and confidence_reply, the learner's reply when asked whether they were sure or guessing,
+or null.
 
 marks: one mark per expect, in the order given.
 - covered: the answer gives the point's idea, in any words, or something that clearly implies it.
@@ -188,6 +199,7 @@ marks: one mark per expect, in the order given.
 - missing: the answer does not say it, says something else, or contradicts it.
 A number or name listed in told need not be said again for the point to count as covered: the
 tutor has already said it, so an answer that gives the point's idea without it covers the point.
+{PUT_POINTS} A point the answer holds this way is marked covered.
 Mark only what the answer says. Do not credit a point because the learner would probably know
 it, and do not credit a point the answer states and then takes back. An answer such as "I don't
 know" or "not yet" marks every expect missing. A line that starts Hint given: is the tutor's hint

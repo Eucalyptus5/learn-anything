@@ -7,6 +7,7 @@ from tutor.probe import RESULTS, Ask, Result
 from tutor.prompt import DONE_HEADING, FACTS_LINE, LENGTH, TONE, Message, Told, told_lines
 from tutor.reply import PREDICT_LINE, QUIET_TEXT, RECENT, SURE_PENDING_LINE
 from tutor.said import retold, sentences
+from tutor.scorer import PUT_POINTS
 from tutor.subject_map import MapCore, MapQuestion
 
 REASKED: tuple[str, ...] = ("side_question", "disputes", "go_on", "other")
@@ -61,8 +62,8 @@ The first word of your reply is exactly one of the labels below, written as it i
 nothing before it.
 
 The labels:
-answered_right: the answer holds every point listed under what a full answer covers, even when it is hedged with maybe or I think, or put as a question.
-answered_partly: the answer holds part of it, and a point listed under what a full answer covers is left out or wrong.
+answered_right: the answer holds every point listed under what a full answer covers, even when it is hedged with maybe or I think, or put as a question; a point the tutor said aloud while putting the pending question is held already.
+answered_partly: the answer holds part of it, and a point listed under what a full answer covers is left out or wrong; a point the tutor said aloud while putting the pending question is never the one left out.
 answered_wrong: the answer is wrong.
 not_yet: a question is pending and the learner says they do not know yet or have not met it.
 tell_me: the learner asks to be told the answer.
@@ -74,7 +75,7 @@ go_on: the learner acknowledges or comments without answering.
 other: anything else.
 
 An answer holds a point when it gives the point's idea in any words; a number or name already
-told need not be said again.
+told need not be said again. {PUT_POINTS}
 
 After the label, write a new line, then the reply. The input gives the running example, and
 names for each answer label the question due next, or says to ask nothing or that {CHECK_ENDS}.
@@ -303,6 +304,7 @@ QUIET_INTRO_LINE = (
     "The learner said nothing to that: tie the introduction to no answer of theirs, and make no "
     "comment on their quiet."
 )
+PUT_HEADING = "What the tutor said aloud while putting the pending question, oldest first:"
 TOLD_LEFT_OUT = (
     "Told already, so left out when this question is put, with no label or made-up name in their "
     "place:"
@@ -458,6 +460,7 @@ def probe_text(
     told: Told,
     spent: bool = False,
     drifted: bool = False,
+    put: Sequence[str] = (),
 ) -> str:
     idea = view.idea(ask.idea)
     lines = [
@@ -467,6 +470,7 @@ def probe_text(
         f"Asked what brings them to {subject}, the learner said: {first_answer}",
         f"The pending question is on {idea.title} ({idea.id}): {question.text}",
         *_left_out(question, told),
+        *([PUT_HEADING, *(f"- {text}" for text in put)] if put else []),
         *(["The pending question is a follow-up."] if ask.kind == "follow_up" else []),
         "What a full answer covers:",
         *(f"- {expect}" for expect in question.expects),

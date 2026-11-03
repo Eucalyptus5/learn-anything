@@ -16,6 +16,7 @@ from tutor.opening import (
     INTRO_PROMPT,
     LEAD_PROMPT,
     PROBE_PROMPT,
+    PUT_HEADING,
     QUIET_INTRO_LINE,
     SPENT_LINE,
     SPOKEN_HEADING,
@@ -35,6 +36,7 @@ from tutor.opening import (
 from tutor.probe import Ask, ProbeState, Result
 from tutor.prompt import DONE_HEADING, FACTS_LINE, LESSON_PROMPT, Message, Told
 from tutor.reply import LIVE_PROMPT, PREDICT_LINE, QUIET_TEXT, SURE_PENDING_LINE
+from tutor.scorer import PUT_POINTS
 from tutor.subject_map import MapQuestion, map_view
 
 
@@ -211,6 +213,48 @@ def test_a_hedged_or_asking_answer_with_every_point_is_right() -> None:
     assert "incomplete" not in partly
     flat = " ".join(PROBE_PROMPT.split())
     assert "a number or name already told need not be said again" in flat
+
+
+def test_probe_text_carries_the_voiced_put() -> None:
+    state = ProbeState(VIEW)
+    ask = state.first()
+    state.asked(ask, 0.0)
+    question = state.question(ask)
+    nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
+    args = ("PPO", VIEW, ask, question, nothing, False, False, "a bot", [], "it acts")
+    puts = (
+        f"Picture Rover at its very first step, before any reward has come in. {question.text}",
+        f"Rover has not moved yet. {question.text}",
+    )
+
+    lines = probe_text(*args, told=Told(), put=puts).splitlines()
+    plain = probe_text(*args, told=Told()).splitlines()
+
+    at = lines.index(PUT_HEADING)
+    assert lines[at - 1].startswith("The pending question is on ")
+    assert lines[at - 1].endswith(question.text)
+    assert lines[at + 1 : at + 3] == [f"- {put}" for put in puts]
+    assert lines[:at] + lines[at + 3 :] == plain
+    assert PUT_HEADING not in plain
+    assert "said aloud while putting the pending question" in PUT_HEADING
+
+
+def test_probe_prompt_exempts_points_said_while_putting() -> None:
+    flat = " ".join(PROBE_PROMPT.split())
+    line = " ".join(PUT_POINTS.split())
+    labels = dict(text.split(": ", 1) for text in PROBE_PROMPT.splitlines() if ": " in text)
+    said = "a point the tutor said aloud while putting the pending question"
+
+    assert labels["answered_right"].endswith(f"{said} is held already.")
+    assert labels["answered_partly"].endswith(f"{said} is never the one left out.")
+    assert line in flat and flat.count(line) == 1
+    assert "A point the tutor said aloud while putting the pending question" in line
+    assert "such as the moment the question is set at" in line
+    assert "need not be in the answer" in line
+    assert "The reason or result the question asks for must still come from the answer" in line
+    assert "an answer that gives no listed point of its own" in line
+    assert "a number or name already told need not be said again" in flat
+    assert PUT_POINTS.isascii() and PROBE_PROMPT.isascii()
 
 
 def test_the_follow_up_line_asks_only_what_the_answer_left_out() -> None:

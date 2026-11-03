@@ -89,6 +89,7 @@ from tutor.opening import (
     LEAD_PROMPT,
     LOST_ENDS_LINE,
     PROBE_PROMPT,
+    PUT_HEADING,
     QUIET_INTRO_LINE,
     SPOKEN_HEADING,
     WAIT_PROMPT,
@@ -20575,6 +20576,30 @@ async def test_a_probe_score_carries_the_told_details(lead: MakeLead, tmp_path: 
     ]
     told_details = [item["told"] for item in scored_items(p.s)]
     assert told_details == [["Austin", "four eight two"]] * 3
+
+
+async def test_probe_answer_passes_the_put_to_the_reply_and_the_scorer(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p = await probing(
+        lead,
+        tmp_path,
+        told(FIRST_ANSWER),
+        replies=[intro_reply("policy"), probe_reply("answered_right")],
+    )
+    await p.turn(0)
+    await p.turn(1)
+    await asyncio.wait_for(p.s.reasoning.sided(SCORE_TOOL, 3), HANG_GUARD_S)
+    await p.close()
+
+    put = f"{INTRO_CLAUSE} {asked_text('policy')}"
+    assert "question.asked turn_id=turn-2 kind=probe key=policy:explain" in p.s.lines.lines
+    (probe,) = [prompt for prompt in p.s.voice() if prompt.system == PROBE_PROMPT]
+    lines = probe.user_text.splitlines()
+    at = lines.index(PUT_HEADING)
+    assert lines[at - 1].endswith(asked_text("policy"))
+    assert lines[at + 1 :][:2] == [f"- {put}", "What a full answer covers:"]
+    assert [item["put"] for item in scored_items(p.s)] == [[put]] * 3
 
 
 async def test_a_retold_place_is_cut_before_it_is_spoken(lead: MakeLead, tmp_path: Path) -> None:

@@ -1224,8 +1224,11 @@ class TurnLoop:
         confidence: str | None = None,
         hint: str | None = None,
         blank: str | None = None,
+        put: Sequence[str] = (),
     ) -> None:
-        item = score_input(self._core, idea, question, answer, hint, blank, told=self._told.details)
+        item = score_input(
+            self._core, idea, question, answer, hint, blank, told=self._told.details, put=put
+        )
         item.confidence_reply = confidence
 
         async def scoring() -> None:
@@ -3645,6 +3648,7 @@ class TurnLoop:
             told=self._told,
             spent=spent,
             drifted=drifted,
+            put=tuple(self._put_on.get(key, ())),
         )
         prompt = TurnPrompt(system=PROBE_PROMPT, user_text=text)
         on_label = partial(self._probe_label, asked, question, user_text, fast, judging, drifted)
@@ -3744,10 +3748,12 @@ class TurnLoop:
         self._pending = None
         self._enter("settling")
         start = self._clock()
+        key = f"{ask.idea}:{ask.kind}"
         given, self._answer_hint = self._answer_hint, None
-        hint = given[1] if given is not None and given[0] == f"{ask.idea}:{ask.kind}" else None
+        hint = given[1] if given is not None and given[0] == key else None
         then = partial(self._confirmed, asked, start, judging)
-        self._score(ask.idea, question, scored, PROBE_RUNS, then, hint=hint)
+        put = tuple(self._put_on.get(key, ()))
+        self._score(ask.idea, question, scored, PROBE_RUNS, then, hint=hint, put=put)
         self._stopping()
         return spoken
 
