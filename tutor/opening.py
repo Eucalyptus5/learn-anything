@@ -9,6 +9,7 @@ from tutor.prompt import (
     FACTS_LINE,
     LENGTH,
     NUDGE_LINE,
+    TERM_LINE,
     TONE,
     Message,
     Told,
@@ -42,7 +43,7 @@ WAIT_LINE = (
     "and you may state its point; never say one again or make its point again, and never teach "
     "an idea the input lists as taught after it. Give a result of the example only with the "
     "working from facts already told that gets there, never as a bare final number, and never "
-    "ask the learner to look at or picture a chart, line or shape."
+    f"ask the learner to look at or picture a chart, line or shape. {TERM_LINE}"
 )
 
 LEAD_PROMPT = f"""
@@ -218,12 +219,12 @@ Do not open on what the learner said: no thanks, no saying it back. The greeting
 the learner what this subject is about and why it is worth learning, so do not tell them again.
 Tie the introduction to what the learner said brings them to the subject, and tell the running
 example's story once, with its people, things and numbers, so the learner can picture it; leave out
-any fact the input lists as already told. You may name the subject and its main parts. Never say
-how the subject works: no mechanism, step, formula or how the parts act together; the questions and
-the lesson come to that. Then put the first question in your own words, about the running example's
-situation and naming at most the example's main character, with the same best answer as the input
-gives it; never give its answer away. {FACTS_LINE} {NUDGE_LINE} End on that question, closed by a
-question mark with nothing after it, and ask no other.
+any fact the input lists as already told. You may name the subject, but no part of it and no
+technical term. Never say how the subject works: no mechanism, step, formula or how the parts act
+together; the questions and the lesson come to that. Then put the first question in your own words,
+about the running example's situation and naming at most the example's main character, with the
+same best answer as the input gives it; never give its answer away. {FACTS_LINE} {NUDGE_LINE} End
+on that question, closed by a question mark with nothing after it, and ask no other.
 
 {SPOKEN}
 {QUESTION_MARK}
@@ -294,9 +295,8 @@ ASK_KINDS: dict[AskKind, str] = {
         "to the subject and whether they have built or used anything like it. Never put that ask "
         "again, in any words, and make no comment on their quiet. Open straight on an easy way "
         "into an answer: one or two concrete kinds of answer a learner could give about the "
-        "subject, set in the running example when the input gives one, then end on one short "
-        "question about one of them that a single sentence answers. There is no pending map "
-        "question."
+        "subject, then end on one short question about one of them that a single sentence "
+        "answers. There is no pending map question."
     ),
     "greeting_again": (
         "Kind: greeting_again. The greeting did not end on its ask: what brings the learner to "
@@ -323,7 +323,8 @@ ASK_KINDS: dict[AskKind, str] = {
         "question, in any words."
     ),
 }
-UNEXAMPLED: tuple[AskKind, ...] = ("greeting_again",)
+UNEXAMPLED: tuple[AskKind, ...] = ("greeting_again", "background_again")
+NO_EXAMPLE_LINE = "No example has been told, so name no person, place or number."
 SPOKEN_HEADING = "Tutor, this turn so far:"
 LOST_ENDS_LINE = "This check ends on a lost reply: on lost, teach and ask nothing."
 QUIET_INTRO_LINE = (
@@ -442,8 +443,10 @@ def ask_text(
     spoken: str = "",
 ) -> str:
     lines = [f"Subject: {subject}", ASK_KINDS[kind]]
-    # the greeting's silence can come before the map, which holds the example
-    if kind not in UNEXAMPLED and (example or kind not in ("background_again", "hint_again")):
+    # the map can land before these silences, and its example is still untold
+    if kind in UNEXAMPLED or (kind == "hint_again" and question is None):
+        lines.append(NO_EXAMPLE_LINE)
+    else:
         lines += [_example(example), *told_lines(told)]
     if clues:
         lines += ["Clues already given on this idea:", *(f"- {clue}" for clue in clues)]

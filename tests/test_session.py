@@ -16933,7 +16933,7 @@ async def test_silence_after_the_background_question_re_invites(
     await p.close()
 
     (call,) = asked_kind(s, "background_again")
-    assert f"The running example: {VIEW.example}" in call.user_text.splitlines()
+    assert "The running example" not in call.user_text and VIEW.example not in call.user_text
     assert "Pending question" not in call.user_text
     assert re_invited == VOICED[ASK_PROMPT]
     assert "turn.pump key=background" in s.lines.lines

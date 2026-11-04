@@ -150,7 +150,7 @@ def test_a_refuted_misconception_is_not_a_verdict() -> None:
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "983fda49b33df117118d472afb96e3c0f84ff5d55c418a69aa15ba1cb633c03e"
+    assert digest == "ea750ded9d558dea26cdf361c69d3842bd7a1f0c61e9faebd35ecdb2d11c336c"
 
 
 DIRECTIONS = (

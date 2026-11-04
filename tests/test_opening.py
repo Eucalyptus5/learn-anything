@@ -17,6 +17,7 @@ from tutor.opening import (
     HOLD_PROMPT,
     INTRO_PROMPT,
     LEAD_PROMPT,
+    NO_EXAMPLE_LINE,
     PROBE_PROMPT,
     PUT_HEADING,
     QUIET_INTRO_LINE,
@@ -396,7 +397,7 @@ def test_every_view_built_input_holds_the_example() -> None:
         *(
             ask_text("PPO", VIEW.example, kind, question, history, "hint", told=Told())
             for kind in kinds
-            if kind != "greeting_again"
+            if kind not in UNEXAMPLED
         ),
         probe_text(
             "PPO",
@@ -702,6 +703,28 @@ def test_the_intro_still_explains_no_mechanism() -> None:
     assert QUOTED.search(INTRO_PROMPT) is None
 
 
+def test_the_intro_names_no_part_of_the_subject() -> None:
+    flat = " ".join(INTRO_PROMPT.split())
+
+    assert "main parts" not in flat
+    assert "You may name the subject, but no part of it and no technical term." in flat
+
+
+def test_the_facts_line_holds_the_term_and_premise_rules() -> None:
+    term = "A term you name you explain there, or you do not name it."
+    premise = (
+        "A question rests on facts the example states or a line has told, and any other outcome "
+        "is put inside it as a supposition, never as already so or as something someone said."
+    )
+
+    assert term in FACTS_LINE and premise in FACTS_LINE
+    assert FACTS_LINE.index("as if they had") < FACTS_LINE.index(premise)
+    for prompt in (INTRO_PROMPT, PROBE_PROMPT, ASK_PROMPT, LIVE_PROMPT, script.SCRIPT_PROMPT):
+        assert FACTS_LINE in prompt
+    assert term in WAIT_LINE
+    assert term in " ".join(WAIT_PROMPT.split()) and term in " ".join(LEAD_PROMPT.split())
+
+
 def test_no_prompt_invites_a_moment() -> None:
     invites = re.compile(r"\btake\s+(?:a\s+(?:moment|second|minute)|your\s+time)\b|\bwelcome\b")
     held = (PROBE_PROMPT, INTRO_PROMPT, ASK_PROMPT)
@@ -798,17 +821,29 @@ def test_the_wait_input_lists_lines_already_said_in_this_wait() -> None:
 
 def test_the_background_hint_never_asks_the_greeting_again() -> None:
     line = " ".join(ASK_KINDS["background_again"].split())
-    mapped = ask_text(
-        "PPO", VIEW.example, "background_again", None, [], told=Told(sentences=["Maya waits."])
-    ).splitlines()
     unmapped = ask_text("PPO", "", "background_again", None, [], told=Told())
 
     assert "in other words" not in line
     assert "Never put that ask again, in any words" in line
     assert "easy way into an answer" in line and "concrete" in line
-    assert "background_again" not in UNEXAMPLED and "greeting_again" in UNEXAMPLED
-    assert EXAMPLE_LINE in mapped and "- Maya waits." in mapped
+    assert "running example" not in line
+    assert "background_again" in UNEXAMPLED and "greeting_again" in UNEXAMPLED
     assert "The running example" not in unmapped and "Already told" not in unmapped
+
+
+def test_the_background_hint_never_gets_the_example() -> None:
+    told = Told(sentences=["Maya waits."], details=["oat lattes"], protagonist="Maya")
+    kinds: tuple[AskKind, ...] = ("background_again", "hint_again")
+    for kind in kinds:
+        text = ask_text("PPO", VIEW.example, kind, None, [], told=told)
+
+        assert VIEW.example not in text and "The running example" not in text
+        assert "Maya" not in text and "oat lattes" not in text and "Already told" not in text
+        assert NO_EXAMPLE_LINE in text.splitlines()
+    question = VIEW.idea("policy").explain
+    kept = ask_text("PPO", VIEW.example, "hint_again", question, [], told=told).splitlines()
+
+    assert EXAMPLE_LINE in kept and "- Maya waits." in kept and NO_EXAMPLE_LINE not in kept
 
 
 def test_the_wait_input_names_the_coming_idea_and_earlier_lines() -> None:

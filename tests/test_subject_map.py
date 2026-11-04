@@ -66,7 +66,7 @@ REVIEW_PROMPT_SHA = "ba3fc364d0e6094ec3e3031497341eeb971aab281df39cf3174fb52073e
 REVIEW_FORMAT_SHA = "3983615bbaa0b4625beabb169d0579ae8e57eb06a368ef2ca42a4597bd1d2d42"
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
-CORE_PROMPT_SHA = "72fe1791c0fd8c7fee9af53fcb904dd9385feb6c94c43b7e4f58e328a2285106"
+CORE_PROMPT_SHA = "897f5e24d572ea9616f3f61be7d41d9abb3904d8f4888c6ce0d7d258b2da612d"
 REST_PROMPT_SHA = "91b57eb8d79a2d2d06b2c0dac7c9e13827e79a24e8968986dd00538f4d3d29f8"
 CORE_TOOL_SHA = "4dc6e26064b542707b7b8302a55e302c842cb256b30070940de384038d3f86b3"
 REST_FORMAT_SHA = "fa4b76054c448299c1ea5b9e46b85b5399c5f920860fd58654bb0d9544e56ec3"
@@ -453,6 +453,16 @@ async def wrote_rest(
 def test_the_map_prompts_are_the_drafts() -> None:
     assert hashlib.sha256(MAP_CORE_PROMPT.encode()).hexdigest() == CORE_PROMPT_SHA
     assert hashlib.sha256(MAP_REST_PROMPT.encode()).hexdigest() == REST_PROMPT_SHA
+
+
+def test_the_map_explain_question_rests_on_told_facts() -> None:
+    flat = " ".join(MAP_CORE_PROMPT.split())
+    bullet = flat[flat.index("- explain:") : flat.index("Terms. At map level")]
+
+    assert (
+        "The question rests on facts the example states, and any other outcome is put inside the "
+        "question as a supposition, never as already so or as something someone said."
+    ) in bullet
 
 
 CLARITY = ("one best answer", "leaves the reasoning out")

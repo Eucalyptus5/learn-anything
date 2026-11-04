@@ -38,6 +38,7 @@ PROTAGONIST_LINE = (
     "The protagonist keeps the state and the moment the example gives. Never place the protagonist "
     "in a group, and leave the name out of a line about other people."
 )
+TERM_LINE = "A term you name you explain there, or you do not name it."
 FACTS_LINE = (
     "Facts. Under Already told this lesson, the input lists the sentences in which the tutor has "
     "already told the learner the running example's facts, then the told details, its names, "
@@ -51,9 +52,11 @@ FACTS_LINE = (
     "recital of told details. Before any question you put, say in your own words only the part of "
     "the situation the question rests on that is not on that list, never a point listed under what "
     "a full answer covers that the learner has not given, unless the input tells you to give that "
-    "answer, and never refer to a fact the learner has not heard as if they had. That part comes "
-    "before the question, never after it, because what you say is cut off at the first sentence "
-    f"that ends in a question mark. {WORDS_LINE} {PROTAGONIST_LINE}"
+    "answer, and never refer to a fact the learner has not heard as if they had. A question rests "
+    "on facts the example states or a line has told, and any other outcome is put inside it as a "
+    "supposition, never as already so or as something someone said. The part you say comes before "
+    "the question, never after it, because what you say is cut off at the first sentence that ends "
+    f"in a question mark. {TERM_LINE} {WORDS_LINE} {PROTAGONIST_LINE}"
 )
 NAME_IT = (
     "Name a wrong or partly right answer plainly and kindly, saying what is missing or mistaken "
