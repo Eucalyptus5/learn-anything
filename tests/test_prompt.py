@@ -523,6 +523,15 @@ def test_the_take_up_line_keeps_the_pending_answer_back() -> None:
     assert "before every instruction to open straight on" in TAKE_UP_LINE
 
 
+def test_the_take_up_line_says_a_told_number_or_leaves_it_out() -> None:
+    assert TAKE_UP_LINE.isascii() and "\n\n" not in TAKE_UP_LINE
+    assert "leans on a told number" in TAKE_UP_LINE
+    assert "says the number itself or leaves it out altogether" in TAKE_UP_LINE
+    assert "never a phrase in its place, however worded" in TAKE_UP_LINE
+    for phrase in ("the current price", "the price she asks", "what she charges now"):
+        assert phrase in TAKE_UP_LINE
+
+
 def test_the_facts_line_is_one_ascii_paragraph() -> None:
     assert FACTS_LINE and FACTS_LINE.isascii()
     assert "\n\n" not in FACTS_LINE
