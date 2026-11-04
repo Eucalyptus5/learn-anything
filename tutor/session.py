@@ -973,6 +973,8 @@ class TurnLoop:
         if not text.isascii() or not 1 <= len(text) <= CARD_CHARS:
             logger.info("card.refused turn_id=%s", turn_id)
             return
+        if not self._admits(turn_id, text, "card"):
+            return
         self._open_card(label, text, hint, lead_ms)
 
     async def _recard(self, queue: asyncio.Queue[Item | None], said: str) -> None:

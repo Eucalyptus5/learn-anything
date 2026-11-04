@@ -8498,6 +8498,118 @@ async def test_a_withheld_question_is_never_pending(caplog: pytest.LogCaptureFix
     assert loop._lesson.asked == set()
 
 
+class SearchedRegistry(TurnRegistry):
+    def open_turn(self, turn_id: str) -> None:
+        super().open_turn(turn_id)
+        self.record(turn_id, found())
+
+
+async def carded_reply(
+    line: str, registry: TurnRegistry, caplog: pytest.LogCaptureFixture
+) -> tuple[list[dict[str, object]], list[str]]:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, fires=True)
+    reasoning = FakeReasoning(
+        log, [], speaker.received, turns=[spoken_chunks(["side_question\n", line])]
+    )
+    stop = asyncio.Event()
+    loop = split_loop(log, ScriptedSource([stop]), speaker, reasoning, page, registry=registry)
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await opening_done(page)
+        page.handlers[0]({"type": "say", "text": "one"})
+        await asyncio.wait_for(asyncio.wait([turn_task("turn-2")]), HANG_GUARD_S)
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    return sent(log, "question.card"), session_messages(caplog)
+
+
+def card_payload(text: str) -> dict[str, object]:
+    return {"type": "question.card", "label": QUESTION, "text": text, "hint": False, "lead_ms": 0}
+
+
+async def test_a_card_naming_an_unsourced_path_is_never_pushed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    pushed_cards, messages = await carded_reply(
+        "It is a hunch. Which flag in setup.py sets it?", TurnRegistry(), caplog
+    )
+
+    assert [without_seq(card) for card in pushed_cards] == [card_payload(PREPARED_QUESTION[-1])]
+    assert "turn.chunk_withheld turn_id=turn-2 source=model ungrounded=1" in messages
+    assert "turn.chunk_withheld turn_id=turn-2 source=card ungrounded=1" in messages
+
+
+TWO_CLAUSE_QUESTION = (
+    "Thinking back over the flags in setup.py that we looked at a moment ago and the way each "
+    "one of them changes the old policy and the new policy over those three actions as the "
+    "chances move, which of them is the one that sets it?"
+)
+CLEAN_LAST_CLAUSE = "which of them is the one that sets it?"
+
+
+async def test_a_card_whose_earlier_clause_names_a_path_is_never_pushed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log)
+    reasoning = FakeReasoning(log, [], speaker.received)
+    stop = asyncio.Event()
+    scripts = with_chunk("ratio", 2, True, TWO_CLAUSE_QUESTION)
+    loop = split_loop(
+        log,
+        ScriptedSource([stop]),
+        speaker,
+        reasoning,
+        page,
+        scripts=scripts,
+        registry=TurnRegistry(),
+    )
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await opening_done(page)
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert speaker.utterances == [[*PREPARED_OPENING[:2], CLEAN_LAST_CLAUSE]]
+    assert sent(log, "question.card") == []
+    messages = session_messages(caplog)
+    assert "turn.chunk_withheld turn_id=turn-1 source=model ungrounded=1" in messages
+    assert "turn.chunk_withheld turn_id=turn-1 source=card ungrounded=1" in messages
+
+    caplog.clear()
+    pushed_cards, messages = await carded_reply(TWO_CLAUSE_QUESTION, TurnRegistry(), caplog)
+
+    assert [without_seq(card) for card in pushed_cards] == [card_payload(PREPARED_QUESTION[-1])]
+    assert "turn.chunk_withheld turn_id=turn-2 source=card ungrounded=1" in messages
+
+
+@pytest.mark.parametrize(
+    ("line", "registry"),
+    [
+        ("Which flag sets it?", TurnRegistry),
+        (f"Which flag in {GROUNDED_PATH} sets it?", SearchedRegistry),
+    ],
+)
+async def test_a_grounded_card_still_opens(
+    line: str, registry: type[TurnRegistry], caplog: pytest.LogCaptureFixture
+) -> None:
+    pushed_cards, messages = await carded_reply(line, registry(), caplog)
+
+    assert [without_seq(card) for card in pushed_cards] == [
+        card_payload(PREPARED_QUESTION[-1]),
+        card_payload(line),
+    ]
+    assert not [message for message in messages if message.startswith("turn.chunk_withheld")]
+
+
 async def test_a_prepared_chunk_naming_a_path_is_withheld(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
