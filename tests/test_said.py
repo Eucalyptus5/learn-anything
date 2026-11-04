@@ -1070,6 +1070,9 @@ def test_added_numbers_names_a_number_the_original_lacks() -> None:
         "It sends green back and blank to keep him fed and growing.",
         "What goes in that blank spot?",
         "Basil needs light, so can you fill in that middle gap?",
+        "The third part is blank.",
+        "Part of the light stays on and part of it blank.",
+        "The mainstays blank.",
     ],
 )
 def test_a_spoken_blank_is_cut(sentence: str) -> None:
@@ -1083,6 +1086,13 @@ def test_a_spoken_blank_is_cut(sentence: str) -> None:
         "A blank page holds no ink yet.",
         "The screen stays blank until the test runs.",
         "Water fills the gap between the cells.",
+        "The screen stays blank.",
+        "Her page remains blank, so the test has not run.",
+        "The chart stayed blank.",
+        "Does the screen stay blank?",
+        "The pages remain blank.",
+        "The page remained blank; nobody wrote.",
+        "THE SCREEN STAYS BLANK.",
     ],
 )
 def test_a_whole_sentence_is_no_spoken_blank(sentence: str) -> None:

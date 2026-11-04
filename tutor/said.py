@@ -94,9 +94,11 @@ SCREEN_TALK = re.compile(
     r"|\b(?:see|seeing|look\s+at|looking\s+at|watch|watching)\s+(?:\w+\s+){0,4}side\s+by\s+side\b",
     re.IGNORECASE,
 )
-# a spoken placeholder; a plain "stays blank" before a stop is a false hit a rewrite absorbs
+# a spoken placeholder; a state verb before "blank" makes it the adjective; any other plain "blank"
+# before a stop stays a false hit: a scripted line drops it, a live one retries if left empty
 BLANKS = re.compile(
-    r"_{2,}|\bblank\s*[.?!,;:]|\b(?:and|to|it)\s+blank\b"
+    r"_{2,}|(?<!\bstay\s)(?<!\bstays\s)(?<!\bstayed\s)(?<!\bremain\s)(?<!\bremains\s)"
+    r"(?<!\bremained\s)\bblank\s*[.?!,;:]|\b(?:and|to|it)\s+blank\b"
     r"|\b(?:fill|fills|goes)\b[^.?!]*\b(?:blank|gap)\b[^.?!]*\?",
     re.IGNORECASE,
 )
