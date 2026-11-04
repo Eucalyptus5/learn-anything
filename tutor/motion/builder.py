@@ -59,7 +59,7 @@ LOOK_DIRS_MAX = 200
 REPLY_MAX_CHARS = 8000
 LOOK_PASS = "Admission: submit would pass."
 LOOK_REFUSED = "Admission: submit would be refused."
-FIGURE_REFUSED = "A figure was refused during that build."
+FIGURE_REFUSED = "That build ended on a refused figure."
 CLEAN_NEXT = "Next: run look with the script and its say lines."
 AUTO_SUBMITTED = "The library submitted this script with these say lines, and admission refused it:"
 NO_TOOL_CALL = "scene: error: no tool call"
@@ -663,10 +663,12 @@ async def _build(
                 if isinstance(answer, Rejection):
                     rejections += 1
                     logger.info("builder.rejected item=%d count=%d", answer.item, rejections)
-            if _refuses_a_figure(answer):
-                figure_refused.set()
-            logger.info("builder.tool round=%d tool=%s ms=%d", n, name, _ms(began))
             scripted = isinstance(args, ScriptArgs | LookArgs | SubmitArgs)
+            if scripted and _refuses_a_figure(answer):
+                figure_refused.set()
+            elif scripted:
+                figure_refused.clear()
+            logger.info("builder.tool round=%d tool=%s ms=%d", n, name, _ms(began))
             kept = memo.get(args.script) if scripted else None
             repairs = [] if kept is None else kept.repairs
             if repairs:

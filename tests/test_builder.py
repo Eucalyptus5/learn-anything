@@ -348,7 +348,7 @@ async def test_a_waived_build_keeps_the_list_and_drops_the_check(tmp_path: Path)
     assert "- sick of 200 adults: 2 adults" in lines
 
 
-async def test_a_failed_build_says_a_figure_was_refused_at_any_round(tmp_path: Path) -> None:
+async def test_a_failed_build_says_it_ended_on_a_refused_figure(tmp_path: Path) -> None:
     reasoning = ScriptedReasoning(
         [Round([call("check", script=INVENTED)]), Round([], finish="stop", prose="No.")]
     )
@@ -369,6 +369,70 @@ async def test_a_timed_out_build_says_a_figure_was_refused_before_it(tmp_path: P
 
     assert isinstance(result, str)
     assert result.startswith("scene: error: timed out")
+    assert result.endswith(f"\n{FIGURE_REFUSED}")
+
+
+async def test_a_timed_out_build_past_its_figure_refusal_says_nothing_of_figures(
+    tmp_path: Path,
+) -> None:
+    reasoning = ScriptedReasoning(
+        [
+            Round([call("check", script=INVENTED)]),
+            Round([call("check", script=TRUE_TABLE)]),
+            Round([submit()], raises=TimeoutError()),
+        ]
+    )
+
+    result = await split_build(reasoning, tmp_path, FakeLook(TABLE_ENDS), SPLIT)
+
+    assert isinstance(result, str)
+    assert result.startswith("scene: error: timed out")
+    assert FIGURE_REFUSED not in result
+
+
+async def test_a_build_stopping_past_its_figure_refusal_says_nothing_of_figures(
+    tmp_path: Path,
+) -> None:
+    reasoning = ScriptedReasoning(
+        [
+            Round([call("check", script=INVENTED)]),
+            Round([call("check", script=TRUE_TABLE)]),
+            Round([], finish="stop", prose="No."),
+        ]
+    )
+
+    result = await split_build(reasoning, tmp_path, FakeLook(TABLE_ENDS), SPLIT)
+
+    assert result == NO_TOOL_CALL
+
+
+async def test_a_figure_refused_after_a_clean_check_tags_the_build(tmp_path: Path) -> None:
+    reasoning = ScriptedReasoning(
+        [
+            Round([call("check", script=TRUE_TABLE)]),
+            Round([call("check", script=INVENTED)]),
+            Round([], finish="stop", prose="No."),
+        ]
+    )
+
+    result = await split_build(reasoning, tmp_path, FakeLook(TABLE_ENDS), SPLIT)
+
+    assert isinstance(result, str)
+    assert result.endswith(f"\n{FIGURE_REFUSED}")
+
+
+async def test_an_unparsed_call_after_a_refusal_keeps_the_tag(tmp_path: Path) -> None:
+    reasoning = ScriptedReasoning(
+        [
+            Round([call("check", script=INVENTED)]),
+            Round([("check", "{not json")]),
+            Round([], finish="stop", prose="No."),
+        ]
+    )
+
+    result = await split_build(reasoning, tmp_path, FakeLook(TABLE_ENDS), SPLIT)
+
+    assert isinstance(result, str)
     assert result.endswith(f"\n{FIGURE_REFUSED}")
 
 
