@@ -1,8 +1,8 @@
 from collections.abc import Sequence
 from typing import Literal, NamedTuple
 
-from tutor.opening import SPOKEN
-from tutor.prompt import TONE, Told, answers_lines, told_lines
+from tutor.opening import QUESTION_MARK, SPOKEN
+from tutor.prompt import TONE, Cut, Told, answers_lines, cut_line, told_lines
 from tutor.record import IdeaRecord, LearnerRecord
 from tutor.said import closed, puts_again
 from tutor.subject_map import MapQuestion, MapView
@@ -45,12 +45,33 @@ STEP_PROMPT = f"""
 You are the voice of a spoken lesson, talking aloud with one learner. You teach one step of the
 lesson's scene, which is spoken aloud as you write it while the step is drawn beside you.
 
-The input gives the subject, the running example and the step's teach line. Teach that line in your
-own words, set in the running example: say the idea, why it holds and what follows from it. Teach
-only this step's idea and never get ahead of it. {TEACHING_RULES} The step may bring numbers of the
-example not yet told. The step plays after the learner's last line was answered, so it never tells
-the learner they were right and never echoes their words. {ASK_NOTHING} The lesson goes on from the
-step.
+The input gives the subject, the running example, the scene's earlier teach lines, the idea's points
+and the step's teach line. Teach that line in your own words, set in the running example: say the
+idea, why it holds and what follows from it. Teach only this step's idea and never get ahead of it.
+Define a term only as those lines and points define it; otherwise use it without a definition.
+{TEACHING_RULES} The step may bring numbers of the example not yet told. The step plays after the
+learner's last line was answered, so it never tells the learner they were right and never echoes
+their words. {ASK_NOTHING} The lesson goes on from the step.
+
+{SPOKEN}
+
+{TONE}
+""".strip()
+
+REWRITE_PROMPT = f"""
+You are the voice of a spoken lesson, talking aloud with one learner. One sentence of the lesson's
+script said again a detail the learner was already told, and you write that one sentence again; the
+rest of its chunk is spoken as it stands.
+
+The input gives the subject, the running example, what was already told, the chunk the sentence sits
+in, the sentence, and the told detail it said again. Write the one sentence again in your own words
+so it no longer carries that told detail, and keep its meaning and its job in the chunk, so the
+sentences around it still follow: a statement stays a statement and a question stays a question.
+Bring no new number. Put nothing in place of the number or the detail: no label, no made-up name and
+no words that point back at it, such as the same count, that amount or that number. Say the
+sentence's point so that it needs no such words. Write that one sentence and nothing else, starting
+straight on its point, never on you can see or you see, and never describe a picture or the screen.
+{QUESTION_MARK}
 
 {SPOKEN}
 
@@ -173,12 +194,41 @@ def catch_up_text(
     return "\n".join(lines)
 
 
-def step_text(subject: str, example: str, teach: str, *, told: Told, answers: list[str]) -> str:
+def step_text(
+    subject: str,
+    example: str,
+    teach: str,
+    *,
+    told: Told,
+    answers: list[str],
+    earlier: Sequence[str],
+    points: Sequence[str],
+) -> str:
     lines = [
         f"Subject: {subject}",
         f"The running example: {example}",
         *told_lines(told),
         *answers_lines(answers),
+    ]
+    if earlier:
+        lines += ["The scene's earlier teach lines, in order:", *(f"- {line}" for line in earlier)]
+    lines += [
+        "The idea's points:",
+        *(f"- {point}" for point in points),
         f"The step's teach line: {teach}",
+    ]
+    return "\n".join(lines)
+
+
+def rewrite_text(
+    subject: str, example: str, chunk: str, sentence: str, cut: Cut, *, told: Told
+) -> str:
+    lines = [
+        f"Subject: {subject}",
+        f"The running example: {example}",
+        *told_lines(told),
+        f"The chunk it sits in: {chunk}",
+        f"The sentence to write again: {sentence.strip()}",
+        cut_line([cut]),
     ]
     return "\n".join(lines)

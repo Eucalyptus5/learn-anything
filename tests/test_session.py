@@ -124,8 +124,8 @@ from tutor.reply import (
     SOLID_LINE,
     SURE_PENDING_LINE,
 )
-from tutor.retrieval import CATCH_UP_PROMPT, STEP_PROMPT, Aside, return_aside
-from tutor.said import example_terms
+from tutor.retrieval import CATCH_UP_PROMPT, REWRITE_PROMPT, STEP_PROMPT, Aside, return_aside
+from tutor.said import example_terms, retold
 from tutor.scorer import (
     BACKGROUND_TOOL,
     FILL_IN_ASKED,
@@ -189,6 +189,7 @@ HOLD_DELTAS = ["Nearly there. ", "Keep your last guess in mind."]
 HOLD_CLAUSES = ["Nearly there.", "Keep your last guess in mind."]
 CAUGHT_UP = "Look at the same robot from another side."
 STEPPED = "Clipping keeps each update close to the last policy."
+REWRITTEN = "Rover turns there."
 GREETING_SAID = f"Hi, today is PPO. {GREETED}"
 HELLO = "Hello, today we look at PPO."
 OPENED = f"{HELLO} {GREETING_SAID}"
@@ -200,6 +201,7 @@ VOICED = {
     ASK_PROMPT: ["Where does it start?"],
     CATCH_UP_PROMPT: [CAUGHT_UP],
     STEP_PROMPT: [STEPPED],
+    REWRITE_PROMPT: [REWRITTEN],
 }
 # a hint that put the pending question again would be cut, so the fake gives a fresh clue
 HINTED = ["Think of the last bar. ", "Where does it stop?"]
@@ -796,6 +798,7 @@ class FakeReasoning:
         self._voiced = {system: deque(queued) for system, queued in (voiced or {}).items()}
         self._voiced_gates = {system: deque(g) for system, g in (voiced_gates or {}).items()}
         self._voiced_ran_out = {system: deque(r) for system, r in (voiced_ran_out or {}).items()}
+        self.voiced_raises: dict[str, BaseException] = {}
         self.voiced: list[TurnPrompt] = []
         self.voiced_streams: list[FakeStream] = []
         self.voice_seen = asyncio.Event()
@@ -951,7 +954,8 @@ class FakeReasoning:
                 if line.startswith("Pending question: ")
             ]
             chunks = spoken_chunks(pending or VOICED[prompt.system])
-        stream = FakeStream(chunks, self._log, self._received, gate, ran_out=ran_out)
+        raises = self.voiced_raises.pop(prompt.system, None)
+        stream = FakeStream(chunks, self._log, self._received, gate, raises=raises, ran_out=ran_out)
         self.voiced_streams.append(stream)
         self.voice_seen.set()
         return stream
@@ -13914,6 +13918,64 @@ async def test_a_built_scene_one_teaches_its_first_step_live_before_its_script(
     assert pushes(s)[-1]["wait"] is None
 
 
+async def test_a_live_step_keeps_a_told_number_its_teach_line_carries(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    carried = "Willing to pay four dollars a cup is what turns a passerby into demand."
+    named = "The junction is where Rover turns."
+    teach = "Paying four dollars a cup at the junction is what makes a passerby demand."
+    steps = list(CHECKED_ONE.steps)
+    steps[0] = steps[0].model_copy(update={"teach": teach})
+    scene = CHECKED_ONE.model_copy(update={"steps": steps})
+    p, route_gate = await waiting(
+        lead,
+        tmp_path,
+        scene=scene,
+        scripts=[scene_script(scene)],
+        script_gates=[asyncio.Event()],
+        voiced={STEP_PROMPT: [spoken_chunks([f"{carried} ", named])]},
+    )
+    s = p.s
+    s.loop._told.details.extend(["four dollars", "junction"])
+    route_gate.set()
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    await p.close()
+
+    assert s.speaker.utterances[-1][0] == carried
+    assert not [text for text in s.said() if "junction" in text]
+    assert s.lines.starting("said.cut turn_id=turn-10") == ["said.cut turn_id=turn-10 kind=retold"]
+
+
+async def test_a_live_step_reads_the_scenes_earlier_lines_and_the_ideas_points(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    script_gate, step_gate = asyncio.Event(), asyncio.Event()
+    p, route_gate = await waiting(
+        lead,
+        tmp_path,
+        scripts=[scene_script(SCENE_ONE)],
+        script_gates=[script_gate],
+        voiced_gates={STEP_PROMPT: [None, step_gate]},
+    )
+    s = p.s
+    route_gate.set()
+    await s.lines.until("step.live turn_id=turn-10 scene_id=clip n=2")
+    await voiced_as(s, STEP_PROMPT, 2)
+    first, second = [prompt for prompt in s.reasoning.voiced if prompt.system == STEP_PROMPT]
+    with line_seen("script.written scene_id=clip", "tutor.script") as written:
+        script_gate.set()
+        await asyncio.wait_for(written.wait(), HANG_GUARD_S)
+    step_gate.set()
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    await p.close()
+
+    points = s.loop._core.idea("clip").expectations
+    assert "earlier teach lines" not in first.user_text
+    assert f"- {SCENE_ONE.steps[0].teach}" in second.user_text.splitlines()
+    for prompt in (first, second):
+        assert {f"- {point}" for point in points} <= set(prompt.user_text.splitlines())
+
+
 async def test_a_step_taught_live_has_its_question_cut(lead: MakeLead, tmp_path: Path) -> None:
     asking = [f"{STEPPED} ", "What does it keep close to? ", "Each update stays small."]
     p, route_gate = await waiting(
@@ -21700,7 +21762,13 @@ RETOLD_ASK = "At the junction, what does policy do at step 1?"
 CHECKED_FIRST = lead_scene("policy", {1: "check", 2: "predict", 3: "explain_back"}, 3)
 
 
-async def scripted_after_lost(lead: MakeLead, state_dir: Path, opening: str) -> Lead:
+async def lost_with_a_script(
+    lead: MakeLead,
+    state_dir: Path,
+    opening: str,
+    *later: list[InputEvent],
+    **update: object,
+) -> Probing:
     order = ["policy", "returns", "advantage", "ratio", "baseline", "trust", "clip", "ppo"]
     route = [RouteEntry(idea=idea, depth="brief") for idea in order]
     chunks: list[dict[str, object]] = []
@@ -21708,15 +21776,24 @@ async def scripted_after_lost(lead: MakeLead, state_dir: Path, opening: str) -> 
         ask = opening if n == 1 else ask_text("policy", n)
         chunks.append({"step": n, "question": True, "text": ask})
         chunks.append({"step": n, "question": False, "text": teach_text("policy", n)})
-    p = await probing(
+    return await probing(
         lead,
         state_dir,
         told("I don't follow"),
         told("still lost, sorry"),
+        *later,
         replies=[LEAD_DELTAS, ["lost\n", JUNCTION, PLAINER], probe_reply("lost")],
         side={ROUTE_TOOL: [route_reply(route, CHECKED_FIRST)]},
         scripts=[tool_reply(SCRIPT_TOOL, {"chunks": chunks})],
+        **update,
     )
+
+
+async def scripted_after_lost(
+    lead: MakeLead, state_dir: Path, opening: str, told_too: Sequence[str] = (), **update: object
+) -> Lead:
+    p = await lost_with_a_script(lead, state_dir, opening, **update)
+    p.s.loop._told.details.extend(told_too)
     for n in range(3):
         await p.turn(n)
     await p.s.lines.until("turn.spoken turn_id=turn-5")
@@ -21724,29 +21801,170 @@ async def scripted_after_lost(lead: MakeLead, state_dir: Path, opening: str) -> 
     return p.s
 
 
-async def test_a_retold_sentence_in_a_scripted_chunk_is_dropped_and_its_cue_kept(
+def rewrites_of(reasoning: FakeReasoning) -> list[TurnPrompt]:
+    return [prompt for prompt in reasoning.voiced if prompt.system == REWRITE_PROMPT]
+
+
+class Rewritten(typing.NamedTuple):
+    log: list[tuple[str, object]]
+    reasoning: FakeReasoning
+    messages: list[str]
+
+    def captions(self) -> list[str]:
+        return [str(caption["text"]) for caption in sent(self.log, "caption")]
+
+    def said_cuts(self) -> list[str]:
+        return [m for m in self.messages if m.startswith("said.cut")]
+
+    def outcomes(self) -> list[str]:
+        found = [REWRITE_LINE.fullmatch(message) for message in self.messages]
+        return [match.group(1) for match in found if match is not None]
+
+
+REWRITE_LINE = re.compile(r"said\.rewrite turn_id=turn-1 outcome=(rewritten|kept) ms=\d+")
+JUNCTION_LINE = "The junction is where Rover turns."
+DOLLARS_LINE = "Suppose each cup now pays less than four dollars a cup."
+
+
+async def watched_rewrite(
     caplog: pytest.LogCaptureFixture,
-) -> None:
+    rewrite: list[TurnChunk],
+    chunk: str = JUNCTION_LINE,
+    term: str = "junction",
+    told_line: str = "Rover stands at the junction.",
+    ran_out: bool = False,
+    raises: BaseException | None = None,
+) -> Rewritten:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
-    page = FakePage(log)
-    loop = watched_loop(log, speaker, page)
-    loop._terms = ["junction"]
-    loop._tell("turn-0", "Rover stands at the junction.")
+    loop = watched_loop(log, speaker, FakePage(log))
+    reasoning = typing.cast(FakeReasoning, loop._reasoning)
+    reasoning._voiced[REWRITE_PROMPT] = deque([rewrite])
+    reasoning._voiced_ran_out[REWRITE_PROMPT] = deque([ran_out])
+    if raises is not None:
+        reasoning.voiced_raises[REWRITE_PROMPT] = raises
+    loop._terms = [term]
+    loop._tell("turn-0", told_line)
     ratio = list(WATCHED_SCRIPTS["ratio"])
-    ratio[1] = ratio[1].model_copy(update={"text": "The junction is where Rover turns."})
+    ratio[1] = ratio[1].model_copy(update={"text": chunk})
     loop._lesson.scripts = {**WATCHED_SCRIPTS, "ratio": ratio}
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         await asyncio.wait_for(loop.run(), HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+    return Rewritten(log, reasoning, session_messages(caplog))
 
-    assert [m for m in session_messages(caplog) if m.startswith("said.cut")] == [
-        "said.cut turn_id=turn-1 kind=retold"
-    ]
-    assert not [c for c in sent(log, "caption") if "junction" in str(c["text"])]
-    cues = sent(log, "lesson.cue")
+
+async def test_a_retold_sentence_in_a_scripted_chunk_is_rewritten_and_its_cue_kept(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    run = await watched_rewrite(caplog, spoken_chunks([REWRITTEN]))
+
+    assert run.said_cuts() == ["said.cut turn_id=turn-1 kind=retold"]
+    assert run.outcomes() == ["rewritten"]
+    assert REWRITTEN in run.captions()
+    assert not [caption for caption in run.captions() if "junction" in caption]
+    cues = sent(run.log, "lesson.cue")
     assert [cue["tag"] for cue in cues] == [scene_cue(1, "ratio"), step_cue(2), step_cue(3)]
+    (asked,) = rewrites_of(run.reasoning)
+    lines = asked.user_text.splitlines()
+    assert f"The chunk it sits in: {JUNCTION_LINE}" in lines
+    assert lines[-1] == cut_line([("retold", ("junction",))])
+
+
+async def test_a_rewrite_cut_again_keeps_the_original(caplog: pytest.LogCaptureFixture) -> None:
+    run = await watched_rewrite(caplog, spoken_chunks(["The junction is the turning point."]))
+
+    assert JUNCTION_LINE in run.captions()
+    assert "The junction is the turning point." not in run.captions()
+    assert len(rewrites_of(run.reasoning)) == 1
+    assert run.outcomes() == ["kept"]
+
+
+async def test_an_empty_rewrite_keeps_the_original(caplog: pytest.LogCaptureFixture) -> None:
+    run = await watched_rewrite(caplog, [])
+
+    assert JUNCTION_LINE in run.captions()
+    assert len(rewrites_of(run.reasoning)) == 1
+    assert run.outcomes() == ["kept"]
+
+
+async def test_a_rewrite_that_ran_out_keeps_the_original(caplog: pytest.LogCaptureFixture) -> None:
+    run = await watched_rewrite(caplog, spoken_chunks(["Rover turns there."]), ran_out=True)
+
+    assert JUNCTION_LINE in run.captions()
+    assert REWRITTEN not in run.captions()
+    assert run.outcomes() == ["kept"]
+
+
+async def test_an_upstream_error_on_a_rewrite_keeps_the_original(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    run = await watched_rewrite(caplog, spoken_chunks(["Rover turns"]), raises=UPSTREAM)
+
+    assert JUNCTION_LINE in run.captions()
+    assert not [caption for caption in run.captions() if caption == "Rover turns"]
+    assert len(rewrites_of(run.reasoning)) == 1
+    assert run.outcomes() == ["kept"]
+    assert "said.rewrite_failed turn_id=turn-1 error=APIError" in run.messages
+
+
+async def test_a_stand_in_rewrite_keeps_the_original(caplog: pytest.LogCaptureFixture) -> None:
+    stand_in = "The first thing is where Rover turns."
+    run = await watched_rewrite(caplog, spoken_chunks([stand_in]))
+
+    assert stand_in not in run.captions()
+    assert JUNCTION_LINE in run.captions()
+    assert len(rewrites_of(run.reasoning)) == 1
+
+
+async def test_a_rewrite_about_the_screen_keeps_the_original(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    screen = "Look at the turn Rover takes."
+    run = await watched_rewrite(caplog, spoken_chunks([screen]))
+
+    assert screen not in run.captions()
+    assert JUNCTION_LINE in run.captions()
+
+
+async def test_a_rewrite_that_adds_a_number_keeps_the_original(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    worse = "Suppose one cup pays five dollars, not four dollars."
+    run = await watched_rewrite(
+        caplog,
+        spoken_chunks([worse]),
+        chunk=DOLLARS_LINE,
+        term="four dollars",
+        told_line="Each cup pays Maya four dollars.",
+    )
+
+    assert retold(worse, ["four dollars"]) == []
+    assert run.said_cuts() == ["said.cut turn_id=turn-1 kind=retold"]
+    assert DOLLARS_LINE in run.captions()
+    assert worse not in run.captions()
+    assert len(rewrites_of(run.reasoning)) == 1
+
+
+async def test_a_statement_rewritten_as_a_question_keeps_the_original(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    run = await watched_rewrite(caplog, spoken_chunks(["Where does Rover turn?"]))
+
+    assert "Where does Rover turn?" not in run.captions()
+    assert JUNCTION_LINE in run.captions()
+
+
+async def test_a_rewrite_keeps_the_gap_to_the_sentence_after_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    run = await watched_rewrite(
+        caplog, spoken_chunks([REWRITTEN]), chunk=f"{JUNCTION_LINE} It speeds up after."
+    )
+
+    captions = run.captions()
+    assert captions[captions.index(REWRITTEN) + 1] == "It speeds up after."
 
 
 async def test_a_filler_sentence_in_a_scripted_chunk_is_dropped(
@@ -21757,25 +21975,173 @@ async def test_a_filler_sentence_in_a_scripted_chunk_is_dropped(
     assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-5 kind=filler"]
     assert not [text for text in s.said() if "your time" in text]
     assert s.speaker.utterances[-1] == [ask_text("policy", 1)]
+    assert rewrites_of(s.reasoning) == []
 
 
-async def test_a_retold_scripted_question_is_put_live_with_one_marker(
+async def test_a_retold_scripted_question_is_rewritten_with_one_marker(
     lead: MakeLead, tmp_path: Path
 ) -> None:
-    s = await scripted_after_lost(lead, tmp_path, RETOLD_ASK)
+    rewrite = ask_text("policy", 1)
+    s = await scripted_after_lost(
+        lead, tmp_path, RETOLD_ASK, voiced={REWRITE_PROMPT: [spoken_chunks([rewrite])]}
+    )
 
-    step = CHECKED_FIRST.steps[0].ask
     assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-5 kind=retold"]
-    assert s.speaker.utterances[-1] == clauses(step)
-    *_, asked = [prompt for prompt in s.reasoning.voiced if prompt.system == ASK_PROMPT]
+    assert s.speaker.utterances[-1] == clauses(rewrite)
+    (asked,) = rewrites_of(s.reasoning)
     lines = asked.user_text.splitlines()
-    assert ASK_KINDS["again"] in lines and f"Pending question: {step}" in lines
+    assert f"The sentence to write again: {RETOLD_ASK}" in lines
     assert lines[-1] == cut_line([("retold", ("junction",))])
-    assert [text for _, text in cards(s) if text in (RETOLD_ASK, step)] == [step]
+    systems = [prompt.system for prompt in s.reasoning.voiced]
+    assert ASK_PROMPT not in systems[systems.index(REWRITE_PROMPT) :]
+    assert [text for _, text in cards(s) if text in (RETOLD_ASK, rewrite)] == [rewrite]
     assert s.lines.starting("question.asked turn_id=turn-5") == [
         "question.asked turn_id=turn-5 kind=check key=policy:1"
     ]
     assert s.loop._lesson.asking() == ("policy", 1)
+
+
+async def test_a_question_rewritten_as_a_statement_keeps_the_question(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    s = await scripted_after_lost(
+        lead, tmp_path, RETOLD_ASK, voiced={REWRITE_PROMPT: [spoken_chunks(["Rover turns there."])]}
+    )
+
+    assert s.speaker.utterances[-1] == clauses(RETOLD_ASK)
+    assert len(rewrites_of(s.reasoning)) == 1
+    systems = [prompt.system for prompt in s.reasoning.voiced]
+    assert ASK_PROMPT not in systems[systems.index(REWRITE_PROMPT) :]
+    assert s.lines.starting("question.asked turn_id=turn-5") == [
+        "question.asked turn_id=turn-5 kind=check key=policy:1"
+    ]
+
+
+async def test_a_retold_premise_is_rewritten_ahead_of_its_kept_question(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    question = "Would Maya still stock eighty cups, or stock fewer?"
+    rewrite = "Suppose each cup now pays less than before."
+    s = await scripted_after_lost(
+        lead,
+        tmp_path,
+        f"{DOLLARS_LINE} {question}",
+        told_too=["four dollars"],
+        voiced={REWRITE_PROMPT: [spoken_chunks([rewrite])]},
+    )
+
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-5 kind=retold"]
+    assert s.speaker.utterances[-1] == [rewrite, question]
+    assert len(rewrites_of(s.reasoning)) == 1
+    systems = [prompt.system for prompt in s.reasoning.voiced]
+    assert ASK_PROMPT not in systems[systems.index(REWRITE_PROMPT) :]
+    assert s.lines.starting("question.asked turn_id=turn-5") == [
+        "question.asked turn_id=turn-5 kind=check key=policy:1"
+    ]
+
+
+async def test_a_filler_scripted_question_is_put_live_with_one_marker(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    filler = "Take your time, what does policy do at step 1?"
+    s = await scripted_after_lost(lead, tmp_path, filler)
+
+    step = CHECKED_FIRST.steps[0].ask
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-5 kind=filler"]
+    assert s.speaker.utterances[-1] == clauses(step)
+    *_, asked = [prompt for prompt in s.reasoning.voiced if prompt.system == ASK_PROMPT]
+    lines = asked.user_text.splitlines()
+    assert ASK_KINDS["again"] in lines and f"Pending question: {step}" in lines
+    assert lines[-1] == cut_line([("filler", ())])
+    assert rewrites_of(s.reasoning) == []
+    assert [text for _, text in cards(s) if text in (filler, step)] == [step]
+    assert s.lines.starting("question.asked turn_id=turn-5") == [
+        "question.asked turn_id=turn-5 kind=check key=policy:1"
+    ]
+    assert s.loop._lesson.asking() == ("policy", 1)
+
+
+async def test_chunks_ahead_of_a_rewrite_play_while_it_is_held(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    earlier = said("ratio", 1)
+    rewrite = "Where does the ratio sit?"
+    log: list[tuple[str, object]] = []
+    speaker = UnplayedSpeaker(log, earlier[-1])
+    gate = asyncio.Event()
+    reasoning = FakeReasoning(
+        log,
+        [],
+        speaker.received,
+        turns=[spoken_chunks(["go_on"])],
+        voiced={REWRITE_PROMPT: [spoken_chunks([rewrite])]},
+        voiced_gates={REWRITE_PROMPT: [gate]},
+    )
+    loop = concept_loop(log, SerialSource([CONCEPT_TEXT]), speaker, reasoning, None, FakePage(log))
+    adopt_built(loop, LESSON)
+    loop._terms = ["junction"]
+    loop._tell("turn-0", "Rover stands at the junction.")
+    ratio = [
+        chunk.model_copy(update={"text": "At the junction, where does the ratio sit?"})
+        if chunk.question
+        else chunk
+        for chunk in SCRIPTS["ratio"]
+    ]
+    loop._lesson.scripts = {**SCRIPTS, "ratio": ratio}
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+        await asyncio.wait_for(reasoning.voicing(1), HANG_GUARD_S)
+        await asyncio.wait_for(reasoning.voiced_streams[0].held.wait(), HANG_GUARD_S)
+        held = list(speaker.utterances[-1])
+        asked_while_held = [m for m in session_messages(caplog) if m.startswith("question.asked")]
+        speaker.release.set()
+        gate.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert held == earlier
+    assert asked_while_held == []
+    assert speaker.utterances[-1] == [*earlier, rewrite]
+    assert len([m for m in session_messages(caplog) if m.startswith("question.asked")]) == 1
+
+
+async def test_barge_in_during_a_rewrite_closes_its_stream_and_takes_the_next_turn(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    gate = asyncio.Event()
+    rewrite = ask_text("policy", 1)
+    p = await lost_with_a_script(
+        lead,
+        tmp_path,
+        RETOLD_ASK,
+        quick(BARGE_WORDS),
+        voiced={REWRITE_PROMPT: [spoken_chunks(["Held back."]), spoken_chunks([rewrite])]},
+        voiced_gates={REWRITE_PROMPT: [gate, None]},
+    )
+    s = p.s
+    for n in range(3):
+        await p.turn(n)
+    stream = await voiced_as(s, REWRITE_PROMPT, 1)
+    await asyncio.wait_for(stream.held.wait(), HANG_GUARD_S)
+    turn = turn_task("turn-5")
+
+    await pull_past(s.source, p.gates[3])
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+
+    assert turn.cancelled()
+    assert stream.closed
+    assert stream.yielded == 0
+    await s.lines.until("turn.spoken turn_id=turn-6")
+    await p.close()
+    assert s.lines.starting("said.rewrite turn_id=turn-5") == []
+    assert s.lines.starting("question.asked turn_id=turn-5") == []
+    assert s.speaker.utterances[-1][-1] == rewrite
+    assert s.lines.starting("question.asked turn_id=turn-6") == [
+        "question.asked turn_id=turn-6 kind=check key=policy:1"
+    ]
+    assert not [text for text in s.said() if "Held back." in text or RETOLD_ASK in text]
 
 
 async def test_a_cut_clause_tells_nothing(lead: MakeLead, tmp_path: Path) -> None:

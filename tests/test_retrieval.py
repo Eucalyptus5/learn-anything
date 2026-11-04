@@ -13,17 +13,20 @@ from tests.test_record import scored
 from tutor import retrieval as retrieval_module
 from tutor.lesson import LessonPlan
 from tutor.opening import ASK_KINDS, QUESTION_MARK, ask_text
-from tutor.prompt import Told
+from tutor.prompt import Told, cut_line
 from tutor.record import IdeaRecord, LearnerRecord
 from tutor.reply import live_text
 from tutor.retrieval import (
+    ASK_NOTHING,
     CATCH_UP_PROMPT,
+    REWRITE_PROMPT,
     STEP_PROMPT,
     TEACHING_RULES,
     Aside,
     Retrieval,
     catch_up_text,
     return_aside,
+    rewrite_text,
     step_text,
 )
 from tutor.script import script_prompt
@@ -358,6 +361,8 @@ def test_a_step_taught_ahead_of_its_script_reads_its_teach_line_and_what_was_sai
         "The ratio is clipped.",
         told=Told(sentences=["Maya orders lunch."]),
         answers=["I dont know"],
+        earlier=[],
+        points=["The ratio stays near one."],
     )
     flat = " ".join(STEP_PROMPT.split())
 
@@ -368,6 +373,72 @@ def test_a_step_taught_ahead_of_its_script_reads_its_teach_line_and_what_was_sai
     assert STEP_PROMPT.isascii() and QUESTION_MARK not in STEP_PROMPT
     assert "never describe a picture or the screen" in flat
     assert "catch-up" not in flat
+
+
+def test_step_text_holds_earlier_teach_lines_and_the_ideas_points() -> None:
+    text = step_text(
+        "Demand",
+        view.example,
+        "Demand needs a price.",
+        told=Told(),
+        answers=[],
+        earlier=["Maya sells lemonade.", "A passerby wants a cup."],
+        points=["Demand is wanting backed by paying.", "A price sets how many buy."],
+    )
+
+    lines = text.splitlines()
+    first = lines.index("The scene's earlier teach lines, in order:")
+    assert lines[first + 1 : first + 3] == ["- Maya sells lemonade.", "- A passerby wants a cup."]
+    heads = lines.index("The idea's points:")
+    assert lines[heads + 1 : heads + 3] == [
+        "- Demand is wanting backed by paying.",
+        "- A price sets how many buy.",
+    ]
+    assert lines[-1] == "The step's teach line: Demand needs a price."
+    flat = " ".join(STEP_PROMPT.split())
+    assert "Define a term only as those lines and points define it" in flat
+    assert "otherwise use it without a definition" in flat
+
+
+def test_a_first_step_has_no_earlier_teach_lines() -> None:
+    text = step_text(
+        "Demand", view.example, "Demand.", told=Told(), answers=[], earlier=[], points=["p"]
+    )
+
+    assert "earlier teach lines" not in text
+
+
+def test_rewrite_text_holds_the_chunk_the_sentence_and_the_cut_line() -> None:
+    chunk = "The junction is where Rover turns. Rover then speeds up."
+    cut = ("retold", ("junction",))
+
+    text = rewrite_text(
+        "PPO",
+        view.example,
+        chunk,
+        "The junction is where Rover turns. ",
+        cut,
+        told=Told(sentences=["Rover stands at the junction."], details=["junction"]),
+    )
+
+    lines = text.splitlines()
+    assert lines[:2] == ["Subject: PPO", f"The running example: {view.example}"]
+    assert "- Rover stands at the junction." in lines
+    assert f"The chunk it sits in: {chunk}" in lines
+    assert "The sentence to write again: The junction is where Rover turns." in lines
+    assert lines[-1] == cut_line([cut])
+
+
+def test_the_rewrite_prompt_keeps_the_sentences_job_and_adds_no_number() -> None:
+    flat = " ".join(REWRITE_PROMPT.split())
+
+    assert REWRITE_PROMPT.isascii()
+    assert "keep its meaning and its job in the chunk" in flat
+    assert "a statement stays a statement and a question stays a question" in flat
+    assert "Bring no new number" in flat
+    assert "no label, no made-up name and no words that point back at it" in flat
+    assert QUESTION_MARK in flat
+    assert ASK_NOTHING not in flat
 
 
 def test_an_unscripted_catch_up_sees_the_learner() -> None:

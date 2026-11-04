@@ -18,7 +18,7 @@ from tutor.prompt import TurnPrompt
 
 logger = logging.getLogger(__name__)
 
-_CALL_ERRORS = (APIError, TimeoutError, httpx2.ReadError, httpx2.RemoteProtocolError)
+CALL_ERRORS = (APIError, TimeoutError, httpx2.ReadError, httpx2.RemoteProtocolError)
 
 
 def _elapsed_ms(start: float) -> int:
@@ -279,7 +279,7 @@ async def _bounded(
         async with asyncio.timeout(timeout_s) as bound:
             async for chunk in stream:
                 chunks.append(chunk)
-    except _CALL_ERRORS as error:
+    except CALL_ERRORS as error:
         await stream.cancel()
         if bound.expired():
             failure = ToolFailure("timeout", f"timed out after {timeout_s:g} s")

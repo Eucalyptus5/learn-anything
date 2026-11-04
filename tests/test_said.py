@@ -7,6 +7,7 @@ from tutor.said import (
     FILLERS,
     FORMATS,
     STAND_INS,
+    added_numbers,
     asks,
     detail_terms,
     example_terms,
@@ -1034,3 +1035,16 @@ def test_a_told_number_the_sentences_answer_carries_is_kept() -> None:
     assert retold(stated, told) == ["One in one hundred"]
     assert retold(stated, told, other) == ["One in one hundred"]
     assert retold(stated, told, carried) == []
+
+
+def test_added_numbers_names_a_number_the_original_lacks() -> None:
+    original = "Suppose each cup pays less than four dollars a cup."
+
+    assert added_numbers("Suppose one cup pays less.", original) == ["one cup"]
+    assert added_numbers("One cup pays five dollars, not four dollars.", original) == [
+        "One cup",
+        "five dollars",
+    ]
+    assert added_numbers("Each cup pays under four dollars.", original) == []
+    assert added_numbers("Each cup pays less.", original) == []
+    assert added_numbers("Maya still wants one.", original) == []

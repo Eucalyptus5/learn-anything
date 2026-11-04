@@ -592,6 +592,18 @@ def told_terms(text: str, terms: list[str]) -> list[str]:
     return found
 
 
+def added_numbers(rewrite: str, original: str) -> list[str]:
+    had = _numbers(original)
+    tokens = _tokens(rewrite)
+    found = []
+    for first, end, key in _phrases(tokens):
+        unit = _plain(tokens, end) is not None
+        # a lone small number with no unit after it is a pronoun, as in "still want one"
+        if key not in had and (unit or not _lone(key, [word for word, _ in tokens[first:end]])):
+            found.append(" ".join(word for word, _ in tokens[first : end + 1 if unit else end]))
+    return found
+
+
 def retold(sentence: str, told: list[str], expects: Sequence[str] = ()) -> list[str]:
     tokens = _tokens(sentence)
     said: list[tuple[Key, str | None, bool]] = []

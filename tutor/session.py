@@ -103,7 +103,7 @@ from tutor.prompt import (
     TurnPrompt,
     cut_line,
 )
-from tutor.reasoning import ReasoningClient, ToolFailure, TurnChunk, TurnStream
+from tutor.reasoning import CALL_ERRORS, ReasoningClient, ToolFailure, TurnChunk, TurnStream
 from tutor.record import Answered, LearnerRecord, seen
 from tutor.reply import (
     BRIDGED,
@@ -126,15 +126,18 @@ from tutor.reply import (
 from tutor.reply import Pending as VoicePending
 from tutor.retrieval import (
     CATCH_UP_PROMPT,
+    REWRITE_PROMPT,
     STEP_PROMPT,
     Aside,
     Retrieval,
     catch_up_text,
+    rewrite_text,
     step_text,
 )
 from tutor.said import (
     QUOTES,
     SENTENCE_END,
+    added_numbers,
     asks,
     closed,
     detail_terms,
@@ -147,12 +150,13 @@ from tutor.said import (
     says_back,
     screen_talk,
     sentences,
+    stand_ins,
     states,
     times,
     told_terms,
 )
 from tutor.scorer import Background, Scored, judge, read_background, score, score_input
-from tutor.script import write_script
+from tutor.script import screen_phrase, write_script
 from tutor.speech import Chunk, OnPlay, OnSpoken, Speaker
 from tutor.subject_map import (
     CATCH_UP_SUFFIX,
@@ -2526,12 +2530,79 @@ class TurnLoop:
                 kept.append(sentence)
             else:
                 cut.append(found)
-                # cut words are logged only beside saved captions, which already hold what was said
-                if self._captions is None:
-                    logger.info("said.cut turn_id=%s kind=%s", turn_id, found[0])
-                else:
-                    logger.info("said.cut turn_id=%s kind=%s text=%r", turn_id, found[0], sentence)
+                self._log_cut(turn_id, found[0], sentence)
         return "".join(kept), cut
+
+    def _log_cut(self, turn_id: str, kind: str, text: str) -> None:
+        # cut words are logged only beside saved captions, which already hold what was said
+        if self._captions is None:
+            logger.info("said.cut turn_id=%s kind=%s", turn_id, kind)
+        else:
+            logger.info("said.cut turn_id=%s kind=%s text=%r", turn_id, kind, text)
+
+    async def _put_scripted(
+        self,
+        turn_id: str,
+        line: str,
+        expects: Sequence[str],
+        queue: asyncio.Queue[Item | None],
+        spaced: bool,
+    ) -> tuple[str, list[Cut]]:
+        kept: list[str] = []
+        dropped: list[Cut] = []
+        for sentence, found in self._cuts(line, expects=expects):
+            if found is not None:
+                self._log_cut(turn_id, found[0], sentence)
+                if found[0] != "retold":
+                    dropped.append(found)
+                    continue
+                # the chunker keeps a line's last clause until an item follows, and the call is slow
+                await queue.put(Flush())
+                sentence = await self._rewritten(turn_id, line, sentence, found, expects)
+            await queue.put(" " + sentence if spaced and not kept else sentence)
+            kept.append(sentence)
+        return "".join(kept), dropped
+
+    async def _rewritten(
+        self, turn_id: str, chunk: str, sentence: str, cut: Cut, expects: Sequence[str]
+    ) -> str:
+        start = self._clock()
+        text = rewrite_text(self._cfg.subject, self._example, chunk, sentence, cut, told=self._told)
+        stream = self._reasoning.start_turn(TurnPrompt(system=REWRITE_PROMPT, user_text=text))
+        chunks = aiter(stream)
+        written = ""
+        try:
+            async for part in chunks:
+                if part.kind == "spoken":
+                    written += part.text
+            if stream.ran_out:
+                written = ""
+        except CALL_ERRORS as error:
+            logger.warning("said.rewrite_failed turn_id=%s error=%s", turn_id, type(error).__name__)
+            written = ""
+        except BaseException:
+            await chunks.aclose()
+            raise
+        parts = sentences(written)
+        same_form = asks(written) if asks(sentence) else not any(poses(part) for part in parts)
+        fits = (
+            bool(written.strip())
+            and same_form
+            and not stand_ins(written)
+            and screen_phrase(written) is None
+            # a told number beside any other passes the retold check, so a new one must not slip in
+            and not added_numbers(written, sentence)
+            and all(found is None for _, found in self._cuts(written, expects=expects))
+        )
+        logger.info(
+            "said.rewrite turn_id=%s outcome=%s ms=%d",
+            turn_id,
+            "rewritten" if fits else "kept",
+            _elapsed_ms(start, self._clock()),
+        )
+        if not fits:
+            return sentence
+        return written.strip() + sentence[len(sentence.rstrip()) :]
 
     async def _put_uncut(
         self,
@@ -2935,10 +3006,10 @@ class TurnLoop:
                     elif not voiced or piece.question is not None:
                         put = piece.question
                         expects = () if put is None else self._step(put).expects
-                        line, cut = self._uncut(turn_id, line, expects=expects)
-                        if line:
-                            await queue.put(" " + line if said else line)
-                        # a cut question is put live, so the step still asks exactly one
+                        line, cut = await self._put_scripted(
+                            turn_id, line, expects, queue, bool(said)
+                        )
+                        # a dropped question is put live, so the step still asks exactly one
                         if put is not None and cut and not asks(line):
                             scene = self._scene(put.scene_id)
                             line = await self._ask_step(
@@ -3186,10 +3257,17 @@ class TurnLoop:
         if question:
             return await self._ask_step(turn_id, scene, n, "", queue)
         text = step_text(
-            self._cfg.subject, self._example, step.teach, told=self._told, answers=self._answers()
+            self._cfg.subject,
+            self._example,
+            step.teach,
+            told=self._told,
+            answers=self._answers(),
+            earlier=[done.teach for done in scene.steps[: n - 1]],
+            points=self._core.idea(scene.id).expectations,
         )
         prompt = TurnPrompt(system=STEP_PROMPT, user_text=text)
-        said, _ = await self._voice(turn_id, prompt, queue, ask_nothing=True)
+        # a told number the step's own line holds is one the sentence works with
+        said, _ = await self._voice(turn_id, prompt, queue, expects=[step.teach], ask_nothing=True)
         return said
 
     async def _ask_step(
@@ -4098,12 +4176,7 @@ class TurnLoop:
                     words = tail.rstrip().rstrip(QUOTES)
                     # a stream stopped by its token budget ends partway through its last sentence
                     if stream.ran_out and words and not words.endswith((".", "!", "?")):
-                        if self._captions is None:
-                            logger.info("said.cut turn_id=%s kind=unfinished", turn_id)
-                        else:
-                            logger.info(
-                                "said.cut turn_id=%s kind=unfinished text=%r", turn_id, tail
-                            )
+                        self._log_cut(turn_id, "unfinished", tail)
                         cut.append(("unfinished", ()))
                         tail = ""
                     kept, cuts = self._uncut(
