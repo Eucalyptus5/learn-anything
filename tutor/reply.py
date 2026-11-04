@@ -4,7 +4,16 @@ from typing import Literal, NamedTuple
 
 from tutor.ladder import LADDERED, PendingKind, Rung
 from tutor.lesson import LEADS, Cursor, LessonPlan, Mode, Scene, ScriptChunk
-from tutor.prompt import FACTS_LINE, LENGTH, NUDGE_LINE, TONE, Message, Told, told_lines
+from tutor.prompt import (
+    FACTS_LINE,
+    LENGTH,
+    NUDGE_LINE,
+    TAKE_UP_LINE,
+    TONE,
+    Message,
+    Told,
+    told_lines,
+)
 from tutor.subject_map import Misconception
 from tutor.tags import Marker
 
@@ -173,8 +182,8 @@ what the answer holds, then take the next step; refuting a listed misconception,
 verdict. On a weak answer to a question that has direction lines, follow the direction line for its
 label, ending on a question. When the answer states one of the listed misconceptions, do this in
 place of that direction: refer to the belief briefly in your own words, never repeating the
-learner's words, say it is a common mistake, and give the correction with its reason. Where the
-correction states the pending question's answer, leave that part out unless a direction line tells
+learner's words, and give the correction with its reason. Where the correction states the pending
+question's answer, leave that part out unless a direction line tells
 you to give the answer: say why the belief cannot be right, and give no more than the direction line
 for its label allows. Then, unless the direction line for its label says never to put the pending
 question again, ask the pending question again in your own words, naming at most the example's main
@@ -187,6 +196,8 @@ answer it fully, then ask one active question that returns the learner to the st
 question in other words, or with none pending a short question on the scene's idea. On unclear, ask
 a confirming question that names the term as you heard it. On disputes, answer honestly, and say
 plainly when the learner is right. On other, reply to what the learner said.
+
+{TAKE_UP_LINE}
 
 {FACTS_LINE}
 

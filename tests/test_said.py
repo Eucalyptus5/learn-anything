@@ -1171,3 +1171,19 @@ def test_a_detail_said_as_a_subject_term_is_not_told() -> None:
     assert retold("What chance would you give that Mara has Hashimoto?", terms) == []
     told = detail_terms(example, details, "Mara", ["prior"])
     assert retold("What chance that Mara has Hashimoto?", told) == ["thyroid condition Hashimoto"]
+
+
+FLIP_BELIEF = "I think P of A given B is just the same as P of B given A, you can flip them round."
+
+
+def test_a_flip_correction_in_new_words_is_no_say_back() -> None:
+    said = (
+        "The chance of a positive given cancer is not the same as the chance of cancer given a "
+        "positive."
+    )
+
+    assert not says_back(said, FLIP_BELIEF)
+
+
+def test_a_flip_correction_in_the_learners_words_is_a_say_back() -> None:
+    assert says_back("The chance of A given B is not that.", FLIP_BELIEF)

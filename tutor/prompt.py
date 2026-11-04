@@ -58,6 +58,17 @@ FACTS_LINE = (
     "the question, never after it, because what you say is cut off at the first sentence that ends "
     f"in a question mark. {TERM_LINE} {WORDS_LINE} {PROTAGONIST_LINE}"
 )
+TAKE_UP_LINE = (
+    "Taking up what the learner said. On any label but answered_right and go_on, when the learner "
+    "states a false belief, asks a question of their own or makes a point of their own beyond the "
+    "pending question, the first sentence of your reply takes it up in your own words, never "
+    "theirs: what is true in its place, the answer to their question, or what their point adds. "
+    "That sentence gives them no verdict word and nothing like a common mistake, keeps the pending "
+    "question's answer back unless the input's line for your label gives it, and states no figure "
+    "the lesson has not set. What the input's line for your label directs then follows. This comes "
+    "before every instruction to open straight on something, the hint's line and the tone's "
+    "included."
+)
 NAME_IT = (
     "Name a wrong or partly right answer plainly and kindly, saying what is missing or mistaken "
     "without repeating back what the learner said, including the part they got right."

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, Self
+from typing import Any, Literal, NamedTuple, Self, get_args
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
@@ -93,6 +93,7 @@ from tutor.probe import (
     Ask,
     ProbeReport,
     ProbeState,
+    Result,
 )
 from tutor.prompt import (
     SEARCH_CODE_TOOL,
@@ -3857,7 +3858,8 @@ class TurnLoop:
 
     async def _probe_quiet(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
         asked = self._pending
-        logger.info("turn.pump key=%s:%s kind=passed", asked.ask.idea, asked.ask.kind)
+        ask = asked.ask
+        logger.info("turn.pump key=%s:%s kind=passed", ask.idea, ask.kind)
         self._probe.passed(asked.index)
         self._close_card()
         self._push_stage()
@@ -3865,7 +3867,36 @@ class TurnLoop:
         self._pending, self._unclear = None, None
         self._enter("settling")
         self._stopping()
-        await self._settle(turn_id, queue)
+        said = ""
+        if self._ready() is None:
+            question = self._probe.question(ask)
+            text = probe_text(
+                self._cfg.subject,
+                self._core,
+                ask,
+                question,
+                dict.fromkeys(get_args(Result)),
+                False,
+                True,
+                self._background_answer,
+                self._transcript.history(before=turn_id),
+                QUIET_TEXT,
+                told=self._told,
+                quiet=True,
+            )
+            # a silence is no answer, so the label is never read and nothing is scored; tell_me on
+            # a spent reply is what asks an empty teaching line again
+            _, said = await self._reply(
+                turn_id,
+                TurnPrompt(system=PROBE_PROMPT, user_text=text),
+                queue,
+                lambda _: "tell_me",
+                spent=True,
+                asked=self._put_on_idea(ask.idea),
+                expects=question.expects,
+                done=self._done_for(question),
+            )
+        await self._settle(turn_id, queue, said)
 
     async def _probe_answer(
         self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]

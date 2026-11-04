@@ -198,3 +198,9 @@ def test_a_ladder_that_is_not_lost_is_unchanged():
         Turn("hold", "reveal", "after_reveal", True),
     ]
     assert turn_policy("after_reveal", "not_yet", L) == Turn("resolve", None, None, True)
+
+
+def test_a_taken_up_belief_still_climbs() -> None:
+    assert turn_policy("explain_back", "answered_wrong", Ladder()) == Turn(
+        "hold", "hint", "explain_back", True
+    )

@@ -12,6 +12,7 @@ from tutor.prompt import (
     NAME_IT,
     PROTAGONIST_LINE,
     SEARCH_CODE_TOOL,
+    TAKE_UP_LINE,
     TOLD_NUMBERS,
     TONE,
     TOOL_CONTEXT_BYTES,
@@ -489,12 +490,24 @@ def test_the_length_guide_and_kept_lines() -> None:
     assert LENGTH not in INTRO_PROMPT
     assert "why it is worth learning" in " ".join(INTRO_PROMPT.split())
     assert "ask nothing" in " ".join(LEAD_PROMPT.split())
-    for prompt in (LIVE_PROMPT, LESSON_PROMPT):
-        assert "common mistake" in " ".join(prompt.split())
+    assert "say it is a common mistake" in " ".join(LESSON_PROMPT.split())
     assert "sure or guessing" in PREDICT_LINE
     for label in LABELS:
         assert f"{label}:" in PROBE_PROMPT, label
     assert "Never say incorrect" in " ".join(PROBE_PROMPT.split())
+
+
+def test_the_take_up_line_keeps_the_pending_answer_back() -> None:
+    assert TAKE_UP_LINE.isascii() and "\n\n" not in TAKE_UP_LINE
+    assert "in your own words, never theirs" in TAKE_UP_LINE
+    assert "keeps the pending question's answer back unless" in TAKE_UP_LINE
+    assert "no figure the lesson has not set" in TAKE_UP_LINE
+    assert "nothing like a common mistake" in TAKE_UP_LINE
+    for label in ("answered_right", "go_on"):
+        assert label in TAKE_UP_LINE
+    for kind in ("what is true in its place", "the answer to their question", "their point adds"):
+        assert kind in TAKE_UP_LINE
+    assert "before every instruction to open straight on" in TAKE_UP_LINE
 
 
 def test_the_facts_line_is_one_ascii_paragraph() -> None:

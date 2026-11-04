@@ -18,7 +18,16 @@ from tutor.lesson import (
     ScriptChunk,
 )
 from tutor.opening import ASK_KINDS
-from tutor.prompt import FACTS_LINE, LESSON_PROMPT, NAME_IT, NUDGE_LINE, TONE, Message, Told
+from tutor.prompt import (
+    FACTS_LINE,
+    LESSON_PROMPT,
+    NAME_IT,
+    NUDGE_LINE,
+    TAKE_UP_LINE,
+    TONE,
+    Message,
+    Told,
+)
 from tutor.reply import (
     AFTER_REVEAL_LINE,
     BRIDGED,
@@ -147,10 +156,16 @@ def test_a_refuted_misconception_is_not_a_verdict() -> None:
     assert "refuting a listed misconception" in sentence and "is not a verdict" in sentence
 
 
+def test_the_live_prompt_takes_up_the_learner_first() -> None:
+    assert LIVE_PROMPT.count(TAKE_UP_LINE) == 1
+    assert TAKE_UP_LINE.isascii()
+    assert "say it is a common mistake" not in " ".join(LIVE_PROMPT.split())
+
+
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "ea750ded9d558dea26cdf361c69d3842bd7a1f0c61e9faebd35ecdb2d11c336c"
+    assert digest == "43dde38297f708423afb46a83df3af980ecf0e1760672e03fe13fb7aa0dcc942"
 
 
 DIRECTIONS = (

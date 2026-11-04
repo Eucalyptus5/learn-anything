@@ -20,6 +20,7 @@ from tutor.opening import (
     NO_EXAMPLE_LINE,
     PROBE_PROMPT,
     PUT_HEADING,
+    QUIET_ENDS_LINE,
     QUIET_INTRO_LINE,
     SPENT_LINE,
     SPOKEN_HEADING,
@@ -39,7 +40,15 @@ from tutor.opening import (
     wait_text,
 )
 from tutor.probe import Ask, ProbeState, Result
-from tutor.prompt import DONE_HEADING, FACTS_LINE, LESSON_PROMPT, NUDGE_LINE, Message, Told
+from tutor.prompt import (
+    DONE_HEADING,
+    FACTS_LINE,
+    LESSON_PROMPT,
+    NUDGE_LINE,
+    TAKE_UP_LINE,
+    Message,
+    Told,
+)
 from tutor.reply import LIVE_PROMPT, PREDICT_LINE, QUIET_TEXT, SURE_PENDING_LINE
 from tutor.scorer import PUT_POINTS
 from tutor.subject_map import MapQuestion, map_view
@@ -1107,3 +1116,46 @@ def test_again_and_facts_allow_only_the_situation() -> None:
         "give that answer, and never refer to a fact the learner has not heard"
     ) in facts
     assert "running example" in again and again.isascii() and facts.isascii()
+
+
+def test_the_probe_prompt_takes_up_the_learner_first() -> None:
+    assert PROBE_PROMPT.count(TAKE_UP_LINE) == 1
+    assert TAKE_UP_LINE.isascii()
+    assert SPENT_LINE == (
+        "The pending question has been put twice and is not put again. On side_question and "
+        "disputes, answer the learner in one short sentence first. Then, on side_question, "
+        "disputes, go_on and other, go on as on tell_me and end as the line for tell_me says."
+    )
+
+
+def test_probe_text_for_a_silence_ends_the_check_on_every_label() -> None:
+    state = ProbeState(VIEW)
+    ask = state.first()
+    state.asked(ask, 0.0)
+    question = state.question(ask)
+    nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
+
+    lines = probe_text(
+        "PPO",
+        VIEW,
+        ask,
+        question,
+        nothing,
+        False,
+        True,
+        "a bot",
+        [],
+        QUIET_TEXT,
+        told=Told(),
+        quiet=True,
+    ).splitlines()
+    plain = probe_text(
+        "PPO", VIEW, ask, question, nothing, False, True, "a bot", [], QUIET_TEXT, told=Told()
+    ).splitlines()
+
+    for labels in ("answered_right", "answered_partly", "answered_wrong", "not_yet, tell_me"):
+        assert f"- {labels}: {CHECK_ENDS}" in lines
+    assert [line for line in lines if line not in plain] == [QUIET_ENDS_LINE]
+    assert "not_yet" in QUIET_ENDS_LINE and "no comment on their quiet" in QUIET_ENDS_LINE
+    assert FOLLOW_UP_LINE not in lines and SPENT_LINE not in lines
+    assert lines[-1] == f"The learner now says: {QUIET_TEXT}"

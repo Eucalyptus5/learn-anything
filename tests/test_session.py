@@ -17117,7 +17117,7 @@ async def test_a_reaction_after_a_reveal_asks_nothing_before_the_scene_goes_on(
     assert s.loop._asks[CHECK_ASK].resolved
 
 
-async def fire_quiet(loop: TurnLoop, timeline: Timeline, turn_id: str) -> float:
+async def fire_quiet(loop: TurnLoop, timeline: Timeline, turn_id: str, past: float = 0.0) -> float:
     async def armed() -> None:
         while not timeline.due():
             timeline.changed.clear()
@@ -17127,7 +17127,7 @@ async def fire_quiet(loop: TurnLoop, timeline: Timeline, turn_id: str) -> float:
     (due,) = timeline.due()
     timer = loop._pump_timer
     assert timer is not None and timer.get_name() == "quiet-pump"
-    timeline.advance(due)
+    timeline.advance(max(due, past))
     await asyncio.wait_for(timer, HANG_GUARD_S)
     await asyncio.wait_for(asyncio.wait([turn_task(turn_id)]), HANG_GUARD_S)
     return due
@@ -17804,6 +17804,128 @@ async def test_a_silence_after_a_spent_probe_hint_moves_the_probe_on(
     ]
     assert {item["answer"] for item in scored_items(s)} == {NOT_SURE}
     assert len(asked_kind(s, "hint")) == 1
+
+
+QUIET_TAUGHT = "Advantage is the return minus the usual return for that state."
+
+
+async def quiet_on_the_first_question(
+    lead: MakeLead, state_dir: Path, *teaching: list[str]
+) -> Lead:
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        state_dir,
+        replies=[LEAD_DELTAS, *teaching],
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    await p.turn(0)
+    await fire_pump(p.s.loop, timeline, "turn-3")
+    await fire_quiet(p.s.loop, timeline, "turn-4", past=PROBE_CAP_S + 1)
+    await p.close()
+    return p.s
+
+
+async def test_a_silence_on_the_last_probe_question_teaches_its_answer(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    s = await quiet_on_the_first_question(lead, tmp_path, ["not_yet\n", QUIET_TAUGHT])
+
+    (probe,) = [prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT]
+    lines = probe.user_text.splitlines()
+    assert "- not_yet, tell_me: the check ends on this answer" in lines
+    assert lines[-1] == f"The learner now says: {QUIET_TEXT}"
+    assert s.speaker.utterances[-1] == [
+        *clauses(QUIET_TAUGHT),
+        *clauses(VIEW.idea("policy").predict.text),
+    ]
+    assert s.lines.starting("probe.stopped")[0].startswith("probe.stopped reason=cap")
+    assert s.lines.starting("question.asked turn_id=turn-4") == [
+        "question.asked turn_id=turn-4 kind=predict key=policy:1"
+    ]
+    assert s.lines.starting("probe.label") == []
+    assert scored_items(s) == []
+
+
+async def test_a_silence_ending_the_probe_by_the_rule_teaches_before_the_prediction(
+    lead: MakeLead, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path,
+        told(NOT_SURE),
+        replies=[LEAD_DELTAS, probe_reply("not_yet"), ["not_yet\n", QUIET_TAUGHT]],
+        side={SCORE_TOOL: [MISSING] * 6},
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    s = p.s
+    at_call: list[list[str]] = []
+    start_turn = s.reasoning.start_turn
+
+    def noted(prompt: TurnPrompt, *args: typing.Any, **kwargs: typing.Any) -> FakeStream:
+        if prompt.system == PROBE_PROMPT:
+            at_call.append(list(s.lines.lines))
+        return start_turn(prompt, *args, **kwargs)
+
+    monkeypatch.setattr(s.reasoning, "start_turn", noted)
+    await p.turn(0)
+    await p.turn(1)
+    await s.lines.until("turn.spoken turn_id=turn-3")
+    await s.lines.until("probe.scored")
+    for n in (4, 6, 8):
+        await fire_pump(s.loop, timeline, f"turn-{n}")
+        await fire_quiet(s.loop, timeline, f"turn-{n + 1}")
+    await p.close()
+
+    branches = ["ratio:explain", "baseline:explain", "trust:explain"]
+    assert probe_asked_keys(s) == ["policy:explain", *branches]
+    assert len(at_call) == 2
+    before = at_call[1]
+    passed = before.index("turn.pump key=trust:explain kind=passed")
+    stopped = next(n for n, line in enumerate(before) if line.startswith("probe.stopped"))
+    start = before.index("probe.start idea=policy")
+    assert passed < stopped < start
+    assert before[stopped].startswith("probe.stopped reason=rule")
+    assert not [line for line in before if " kind=predict " in line]
+    assert s.lines.starting("question.asked turn_id=turn-9") == [
+        "question.asked turn_id=turn-9 kind=predict key=policy:1"
+    ]
+    assert s.speaker.utterances[-1] == [
+        *clauses(QUIET_TAUGHT),
+        *clauses(VIEW.idea("policy").predict.text),
+    ]
+    assert s.lines.starting("probe.label") == ["probe.label idea=policy label=not_yet fast=False"]
+    assert {item["answer"] for item in scored_items(s)} == {NOT_SURE}
+
+
+async def test_an_empty_quiet_teaching_reply_is_asked_again(lead: MakeLead, tmp_path: Path) -> None:
+    s = await quiet_on_the_first_question(
+        lead, tmp_path, ["not_yet\n"], [], ["not_yet\n", QUIET_TAUGHT]
+    )
+
+    assert s.lines.starting("reply.retried turn_id=turn-4") == [
+        "reply.retried turn_id=turn-4 n=1 why=empty",
+        "reply.retried turn_id=turn-4 n=2 why=empty",
+    ]
+    assert s.speaker.utterances[-1] == [
+        *clauses(QUIET_TAUGHT),
+        *clauses(VIEW.idea("policy").predict.text),
+    ]
+    assert " ".join(s.said()).count(QUIET_TAUGHT) == 1
+
+
+async def test_a_quiet_teaching_reply_never_puts_the_question_again(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    s = await quiet_on_the_first_question(
+        lead, tmp_path, ["not_yet\n", asked_text("policy")], ["not_yet\n", QUIET_TAUGHT]
+    )
+
+    assert s.lines.starting("said.cut turn_id=turn-4") == ["said.cut turn_id=turn-4 kind=put_again"]
+    assert s.speaker.utterances[-1][: len(clauses(QUIET_TAUGHT))] == clauses(QUIET_TAUGHT)
 
 
 async def test_a_silence_after_the_spent_background_hint_starts_the_introduction(

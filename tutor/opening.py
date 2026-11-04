@@ -9,6 +9,7 @@ from tutor.prompt import (
     FACTS_LINE,
     LENGTH,
     NUDGE_LINE,
+    TAKE_UP_LINE,
     TERM_LINE,
     TONE,
     Message,
@@ -127,6 +128,8 @@ under what a full answer covers, so the pending question's answer is not given a
 the pending question again in your own words, about the running example's situation and naming at
 most the example's main character, with the same best answer, unless the input says
 it is not put again.
+
+{TAKE_UP_LINE}
 
 {FACTS_LINE}
 
@@ -327,6 +330,10 @@ UNEXAMPLED: tuple[AskKind, ...] = ("greeting_again", "background_again")
 NO_EXAMPLE_LINE = "No example has been told, so name no person, place or number."
 SPOKEN_HEADING = "Tutor, this turn so far:"
 LOST_ENDS_LINE = "This check ends on a lost reply: on lost, teach and ask nothing."
+QUIET_ENDS_LINE = (
+    "The learner said nothing: they have stayed quiet since the tutor's last line. The label is "
+    "not_yet, with no comment on their quiet."
+)
 QUIET_INTRO_LINE = (
     "The learner said nothing to that: tie the introduction to no answer of theirs, and make no "
     "comment on their quiet."
@@ -507,6 +514,7 @@ def probe_text(
     spent: bool = False,
     drifted: bool = False,
     put: Sequence[str] = (),
+    quiet: bool = False,
 ) -> str:
     idea = view.idea(ask.idea)
     lines = [
@@ -541,6 +549,7 @@ def probe_text(
         *([FOLLOW_UP_LINE] if follow_up else []),
         *([SPENT_LINE] if spent else []),
         *([LOST_ENDS_LINE] if ends_check else []),
+        *([QUIET_ENDS_LINE] if quiet else []),
     ]
     lines += ["", *_recent(history), "", f"The learner now says: {learner}"]
     return "\n".join(lines)
