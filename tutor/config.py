@@ -23,9 +23,9 @@ class Settings(BaseSettings):
     planner_model: str = "muse-spark-1.3-contributor"
     planner_effort: str = "high"
     reading_effort: str = "medium"
-    planner_max_tokens: int = Field(default=22000, gt=0)
+    planner_max_tokens: int = Field(default=33000, gt=0)
     planner_timeout_s: float = Field(default=300.0, gt=0)
-    map_max_tokens: int = Field(default=28000, gt=0)
+    map_max_tokens: int = Field(default=42000, gt=0)
     map_timeout_s: float = Field(default=300.0, gt=0)
     scorer_max_tokens: int = Field(default=5000, gt=0)
     scorer_timeout_s: float = Field(default=60.0, gt=0)

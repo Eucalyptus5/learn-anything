@@ -108,7 +108,7 @@ def test_filled_template_yields_defaults(tmp_path: Path) -> None:
     assert cfg.planner_model == "muse-spark-1.3-contributor"
     assert cfg.planner_effort == "high"
     assert cfg.reading_effort == "medium"
-    assert cfg.planner_max_tokens == 22000
+    assert cfg.planner_max_tokens == 33000
     assert cfg.planner_timeout_s == 300.0
     assert cfg.signaling_port == 8080
 
@@ -163,7 +163,7 @@ def test_state_dir_defaults_to_the_repo_state_folder(tmp_path: Path) -> None:
 def test_the_map_and_scorer_calls_have_their_own_limits(tmp_path: Path) -> None:
     cfg = Settings(_env_file=_write(tmp_path, "limits.env", f"REASONING_API_KEY={FAKE_KEY}\n"))
 
-    assert (cfg.map_max_tokens, cfg.map_timeout_s) == (28000, 300.0)
+    assert (cfg.map_max_tokens, cfg.map_timeout_s) == (42000, 300.0)
     assert (cfg.scorer_max_tokens, cfg.scorer_timeout_s) == (5000, 60.0)
     for line in (
         "MAP_MAX_TOKENS=0",
