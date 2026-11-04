@@ -49,8 +49,8 @@ from tutor.lesson import (
 )
 from tutor.map_cache import MapStore, map_key
 from tutor.motion.builder import EMPTY_REPLY as EMPTY_REPLY_SCENE
+from tutor.motion.builder import FIGURE_REFUSED, BuilderSettings, build_scene
 from tutor.motion.builder import NO_TOOL_CALL as NO_TOOL_CALL_SCENE
-from tutor.motion.builder import BuilderSettings, build_scene
 from tutor.opening import (
     ASK_PROMPT,
     GREETING_PROMPT,
@@ -344,6 +344,10 @@ def _last_sentence(text: str) -> str:
     text = text.strip()
     ends = [found.end() for found in SENTENCE_END.finditer(text)]
     return text[ends[-1] :] if ends else text
+
+
+def _carded(sentence: str) -> str:
+    return closed(sentence.rstrip(".! "))
 
 
 def _whole(text: str, start: int) -> int:
@@ -820,6 +824,7 @@ class TurnLoop:
         self._terms = detail_terms(core.example, core.details, core.protagonist, core.terms)
         self._told.protagonist = core.protagonist
         self._told.terms = list(core.terms)
+        self._told.figures = list(core.figures)
         self._probe = ProbeState(core)
         self._source.set_keyterms(list(core.terms))
         self._mapped.set()
@@ -974,7 +979,7 @@ class TurnLoop:
         sentence = _last_sentence(said)
         if self._card is not None and poses(sentence):
             label, hint = self._card
-            await queue.put(Card(label, closed(sentence.rstrip(".! ")), hint))
+            await queue.put(Card(label, _carded(sentence), hint))
 
     def _close_card(self) -> None:
         self._card = None
@@ -3292,7 +3297,6 @@ class TurnLoop:
             answers=self._answers(),
             earlier=[done.teach for done in scene.steps[: n - 1]],
             points=self._core.idea(scene.id).expectations,
-            figures=self._core.figures,
         )
         prompt = TurnPrompt(system=STEP_PROMPT, user_text=text)
         # a told number the step's own line holds is one the sentence works with
@@ -3448,7 +3452,13 @@ class TurnLoop:
         else:
             logger.info("lead.wait_line kind=%s", awaited)
         history = self._transcript.history(before=turn_id)
-        await self._say_wait(turn_id, queue, history)
+        try:
+            await self._say_wait(turn_id, queue, history)
+        except CALL_ERRORS as error:
+            if awaited != "map":
+                raise
+            logger.warning("lead.hold_failed turn_id=%s error=%s", turn_id, type(error).__name__)
+        # after a failed line too, or the next call would follow it with no gap
         self._hush = self._wait_said = Silence(asyncio.Event())
         await queue.put(self._hush)
 
@@ -3974,7 +3984,7 @@ class TurnLoop:
             self._retaught.setdefault(key, []).append(told)
             self._probe_said[key] = _last_sentence(told)
             await queue.put(
-                Card(f"{QUESTION} {self._probe.questions}", self._probe_said[key], True)
+                Card(f"{QUESTION} {self._probe.questions}", _carded(self._probe_said[key]), True)
             )
         elif label == "lost":
             await self._settle(turn_id, queue, said)
@@ -4699,7 +4709,6 @@ class TurnLoop:
             told=self._told,
             answers=self._answers(),
             done=self._done(),
-            figures=[] if self._core is None else self._core.figures,
             model=self._cfg.script_model,
             effort=self._cfg.script_effort,
             max_tokens=self._cfg.script_max_tokens,
@@ -4731,12 +4740,13 @@ class TurnLoop:
         error = ""
         backoff = RETRY_FIRST_S
         figures = None if self._core is None else self._core.figures or None
+        check_figures = True
         refused = 0
         for attempt in itertools.count(1):
             logger.info("scene.build scene_id=%s attempt=%d", scene.id, attempt)
             # gather returns any raise as the value, a cancel inside the attempt included.
             (failure,) = await asyncio.gather(
-                self._attempt(scene, error, figures), return_exceptions=True
+                self._attempt(scene, error, figures, check_figures), return_exceptions=True
             )
             if isinstance(failure, BaseException) and not isinstance(failure, Exception):
                 raise failure
@@ -4760,15 +4770,16 @@ class TurnLoop:
             logger.info(
                 "scene.attempt_failed scene_id=%s attempt=%d reason=%s", scene.id, attempt, reason
             )
-            refused += 1
+            if error.endswith(FIGURE_REFUSED):
+                refused += 1
             # builds retry without limit and no path re-plans a committed scene, so a step that
             # cannot be drawn without an unset figure would hold the voice for good
-            if refused == FIGURE_TRIES and figures is not None:
-                figures = None
+            if refused == FIGURE_TRIES and check_figures:
+                check_figures = False
                 logger.info("scene.figures_waived scene_id=%s", scene.id)
 
     async def _attempt(
-        self, scene: Scene, error: str, figures: list[Figure] | None
+        self, scene: Scene, error: str, figures: list[Figure] | None, check_figures: bool
     ) -> tuple[str, str] | None:
         plan = self._lesson.plan
         ids = [each.id for each in plan.scenes]
@@ -4783,6 +4794,7 @@ class TurnLoop:
             error,
             settings=self._cfg.builder,
             figures=figures,
+            check_figures=check_figures,
         )
         if isinstance(built, str):
             return _scene_reason(built), built.removeprefix("scene: error: ")

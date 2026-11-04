@@ -707,7 +707,7 @@ def test_a_recorded_map_with_no_figures_loads() -> None:
     recorded = SubjectMap.model_validate(data)
     assert recorded.figures == []
     assert map_fault(recorded) is None
-    stepped = {key: value for key, value in core().model_dump(by_alias=True).items()}
+    stepped = core().model_dump(by_alias=True)
     del stepped["figures"]
     assert MapCore.model_validate(stepped).figures == []
 

@@ -2,14 +2,13 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Sequence
 from itertools import pairwise
 
 import httpx2
 from openai import APIError
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from tutor.lesson import Figure, LessonPlan, Scene, ScriptChunk, figure_lines
+from tutor.lesson import LessonPlan, Scene, ScriptChunk
 from tutor.planner import named_paths
 from tutor.prompt import DONE_HEADING, FACTS_LINE, Told, TurnPrompt, answers_lines, told_lines
 from tutor.reasoning import ReasoningClient, TurnChunk
@@ -232,7 +231,6 @@ def script_prompt(
     told: Told,
     answers: list[str],
     done: list[str] | None = None,
-    figures: Sequence[Figure] = (),
 ) -> TurnPrompt:
     scene = plan.scenes[n - 1]
     previous = plan.scenes[n - 2].title if n > 1 else "none; this scene opens the lesson"
@@ -241,7 +239,6 @@ def script_prompt(
         lines.append(f"Starting from: {starting_from}")
     if example is not None:
         lines.append(f"The running example: {example}")
-    lines += figure_lines(figures)
     lines += told_lines(told)
     lines += answers_lines(answers)
     if done:
@@ -344,7 +341,6 @@ async def write_script(
     told: Told,
     answers: list[str],
     done: list[str] | None = None,
-    figures: Sequence[Figure] = (),
     model: str,
     effort: str,
     max_tokens: int,
@@ -367,7 +363,6 @@ async def write_script(
                 told=told,
                 answers=answers,
                 done=done,
-                figures=figures,
             ),
             scene,
             model=model,

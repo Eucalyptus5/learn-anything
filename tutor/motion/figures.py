@@ -8,13 +8,14 @@ from tutor.said import NUMBER_WORDS, digit_numbers, number_text, word_numbers
 
 _NUMBER = rf"\$?(?:\d[\d,]*(?:\.\d+)?|{'|'.join(sorted(NUMBER_WORDS))})%?"
 _SPAN = re.compile(rf"(?<![\w.]){_NUMBER}\s+to\s+{_NUMBER}(?!\w)", re.IGNORECASE)
-_OUT_OF_THE_CHECK = frozenset({"structures", "systems", "control"})
+# An algorithm's items are not an example's quantities, so these blocks answer for their label only.
+_LABEL_ONLY = frozenset({"structures", "systems", "control"})
+_PANS = frozenset({"left", "right"})
+UNSET_FIGURE = "no figure of the lesson and no show line sets that"
 # These set a picture up or follow from a name: the dots of a cloud and the bins of a histogram
-# write no number, a balance holds box sizes and piles, a box's dials run its simulation, and an
-# atom's counts are its element's.
+# write no number, a box's dials run its simulation, and an atom's counts are its element's.
 _NOT_AMOUNTS = {
     "atom": frozenset({"protons", "neutrons", "shells"}),
-    "balance": frozenset({"left", "right"}),
     "histogram": frozenset({"items"}),
     "particle_box": frozenset({"at", "rate", "capacity", "phase", "wall"}),
     "pictogram": frozenset({"by"}),
@@ -57,26 +58,38 @@ def _stated(value: CheckedValue, numbers: bool, bare: bool, quoted: bool) -> Ite
             yield from _stated(item, numbers, bare, quoted)
 
 
+# A pan's pile is counted by eye and a named box's weight is hidden; the page writes only a number
+# box's own number, and a box of 1 is the picture's unit.
+def _written_on_boxes(pan: Seq) -> Iterator[float]:
+    for box in pan.items:
+        what = box.items[0]
+        if isinstance(what, Number) and what.value not in (0, 1):
+            yield what.value
+
+
 def figure_problems(scene: SceneData, allowed: frozenset[float]) -> list[str]:
     problems = []
     for shown in scene.objects:
         card = CATALOGUE.blocks.get(shown.kind)
-        table = shown.kind == "table"
-        if card is None or (card.family in _OUT_OF_THE_CHECK and not table):
+        if card is None:
             continue
+        table = shown.kind == "table"
+        label_only = card.family in _LABEL_ONLY and not table
         numbers = table or card.family == "data"
         skipped = _NOT_AMOUNTS.get(shown.kind, frozenset())
         found: set[float] = set()
         for key, value in shown.settings.items():
-            if key not in skipped:
+            if shown.kind == "balance" and key in _PANS:
+                found.update(_written_on_boxes(value))
+            elif key not in skipped and (key == "label" or not label_only):
                 quoted = key != "items" or shown.kind not in _QUOTED_COUNTS
                 found.update(_stated(value, numbers, table, quoted))
         outside = sorted(found - allowed)
         if outside:
             listed = ", ".join(map(number_text, outside))
             problems.append(
-                f"{shown.name} shows {listed}; no figure of the lesson and no show line sets "
-                "that. Draw only the listed amounts and those in the show lines. A figure never "
-                "changes to fit a block: use another block that can hold it."
+                f"{UNSET_FIGURE}: {shown.name} shows {listed}; draw only the listed amounts and "
+                "those in the show lines. A figure never changes to fit a block: use another "
+                "block that can hold it."
             )
     return problems

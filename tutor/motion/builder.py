@@ -28,7 +28,7 @@ from tutor.motion.admit import (
 )
 from tutor.motion.catalogue import CATALOGUE, Catalogue, cut
 from tutor.motion.check import compile_scene
-from tutor.motion.figures import allowed_numbers, figure_problems
+from tutor.motion.figures import UNSET_FIGURE, allowed_numbers, figure_problems
 from tutor.motion.language import (
     ERRORS_MAX,
     SCRIPT_MAX_CHARS,
@@ -59,6 +59,7 @@ LOOK_DIRS_MAX = 200
 REPLY_MAX_CHARS = 8000
 LOOK_PASS = "Admission: submit would pass."
 LOOK_REFUSED = "Admission: submit would be refused."
+FIGURE_REFUSED = "A figure was refused during that build."
 CLEAN_NEXT = "Next: run look with the script and its say lines."
 AUTO_SUBMITTED = "The library submitted this script with these say lines, and admission refused it:"
 NO_TOOL_CALL = "scene: error: no tool call"
@@ -112,8 +113,8 @@ Rules:
 - Draw only the lesson's listed figures and the amounts in the show lines. A figure never changes
   to fit a block. When a block refuses a figure, use another block that can hold it, even if the
   show line names the refused one.
-- A scale stacked under a chart shares the chart's scale; otherwise they sit apart or on separate
-  steps.
+- A scale stacked under a chart shares the chart's scale; otherwise they sit apart.
+- A title names what every part of the picture shows, and the parts of one picture share one unit.
 - Every card the catalogue offers is printed under Cards; read a card before using its block,
   motion or pattern.
 {REPAIR_RULE}"""
@@ -544,6 +545,12 @@ def _failed(reason: str, error: str) -> str:
     return error
 
 
+def _refuses_a_figure(answer: str | SceneData | Rejection) -> bool:
+    if isinstance(answer, SceneData):
+        return False
+    return UNSET_FIGURE in (answer if isinstance(answer, str) else answer.render())
+
+
 def _exchanged(
     exchange: list[Message], calls: list[TurnChunk], replies: list[str]
 ) -> list[Message]:
@@ -577,6 +584,7 @@ async def _build(
     start: float,
     steps: int,
     amounts: frozenset[float] | None,
+    figure_refused: asyncio.Event,
 ) -> Admitted | str:
     left = settings.max_tokens
     spent = 0
@@ -655,6 +663,8 @@ async def _build(
                 if isinstance(answer, Rejection):
                     rejections += 1
                     logger.info("builder.rejected item=%d count=%d", answer.item, rejections)
+            if _refuses_a_figure(answer):
+                figure_refused.set()
             logger.info("builder.tool round=%d tool=%s ms=%d", n, name, _ms(began))
             scripted = isinstance(args, ScriptArgs | LookArgs | SubmitArgs)
             kept = memo.get(args.script) if scripted else None
@@ -714,16 +724,18 @@ async def run_build(
     admit_fn: AdmitFn = admit,
     allow_custom: bool = False,
     figures: Sequence[Figure] | None = None,
+    check_figures: bool = True,
 ) -> Admitted | str:
     start = time.perf_counter()
     catalogue = catalogue.with_custom() if allow_custom else catalogue
     prompt = builder_prompt(
         subject, profile, scene, previous_script, catalogue, theme, error, figures
     )
-    amounts = None if figures is None else allowed_numbers(figures, scene)
+    amounts = allowed_numbers(figures, scene) if figures is not None and check_figures else None
+    figure_refused = asyncio.Event()
     try:
         async with asyncio.timeout(settings.timeout_s):
-            return await _build(
+            result = await _build(
                 reasoning,
                 prompt,
                 previous,
@@ -735,9 +747,13 @@ async def run_build(
                 start,
                 len(scene.steps),
                 amounts,
+                figure_refused,
             )
     except TimeoutError:
-        return _failed("timeout", f"scene: error: timed out after {settings.timeout_s}s")
+        result = _failed("timeout", f"scene: error: timed out after {settings.timeout_s}s")
+    if isinstance(result, str) and figure_refused.is_set():
+        return f"{result}\n{FIGURE_REFUSED}"
+    return result
 
 
 async def build_scene(
@@ -751,10 +767,20 @@ async def build_scene(
     settings: BuilderSettings,
     version: int = 1,
     figures: Sequence[Figure] | None = None,
+    check_figures: bool = True,
 ) -> BuiltScene | str:
     script, data = (None, None) if previous is None else (previous.script, previous.data)
     result = await run_build(
-        reasoning, subject, profile, scene, script, data, error, settings=settings, figures=figures
+        reasoning,
+        subject,
+        profile,
+        scene,
+        script,
+        data,
+        error,
+        settings=settings,
+        figures=figures,
+        check_figures=check_figures,
     )
     if isinstance(result, str):
         return result

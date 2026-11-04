@@ -149,9 +149,10 @@ def test_the_writer_input_carries_teach_before_the_drawing() -> None:
 def test_the_writer_input_lists_the_figures() -> None:
     figures = [Figure(quantity="demand", at="at four dollars", value=80, unit="cups")]
     text = script_prompt(
-        "PPO", STARTING, EXAMPLE, LESSON, 1, None, told=Told(), answers=[], figures=figures
+        "PPO", STARTING, EXAMPLE, LESSON, 1, None, told=Told(figures=figures), answers=[]
     ).user_text
     lines = text.splitlines()
+    assert lines.count("The lesson's figures, one per quantity:") == 1
     assert lines[lines.index("The lesson's figures, one per quantity:") + 1] == (
         "- demand at four dollars: 80 cups"
     )

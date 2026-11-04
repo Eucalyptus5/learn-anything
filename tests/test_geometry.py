@@ -93,6 +93,50 @@ def label(owner: str, text: str, at: Any, *, moved: float = 0, leader: bool = Fa
     )
 
 
+STACK = """c = bars items [(stock, 80)]
+n = prose "many pass in the rain"
+t = table items [("a", "b"), (1, 2)]
+s = number_line x 0..4
+step 1: draw c
+step 2: write n
+step 3: draw t
+step 4: draw s
+"""
+BARS = ("bars", "stage", box(400, 100, 800, 300))
+SCALE = ("number_line", "stage", box(420, 500, 760, 60))
+
+
+def test_a_number_line_under_bars_in_one_column_fails_naming_both() -> None:
+    [problem] = geometry_problems(scene_of(STACK, CATALOGUE), [report(4, {"c": BARS, "s": SCALE})])
+    assert problem.code == "scale_under_bars"
+    assert "s stands under c at step 4" in problem.message
+    assert "side by side" in problem.message
+
+
+def test_words_between_bars_and_a_number_line_part_nothing() -> None:
+    words = ("prose", "stage", box(500, 410, 600, 60))
+    shown = {"c": BARS, "n": words, "s": SCALE}
+    assert codes(scene_of(STACK, CATALOGUE), [report(4, shown)]) == ["scale_under_bars"]
+
+
+def test_a_block_between_bars_and_a_number_line_parts_them() -> None:
+    table = ("table", "stage", box(500, 410, 600, 80))
+    shown = {"c": BARS, "t": table, "s": SCALE}
+    assert codes(scene_of(STACK, CATALOGUE), [report(4, shown)]) == []
+
+
+def test_a_number_line_beside_bars_or_above_them_passes() -> None:
+    beside = ("number_line", "stage", box(1300, 200, 300, 60))
+    above = ("number_line", "stage", box(420, 10, 760, 60))
+    assert codes(scene_of(STACK, CATALOGUE), [report(4, {"c": BARS, "s": beside})]) == []
+    assert codes(scene_of(STACK, CATALOGUE), [report(4, {"c": BARS, "s": above})]) == []
+
+
+def test_a_number_line_not_yet_drawn_under_bars_passes() -> None:
+    sample = report(1, {"c": BARS}, hidden={"s": SCALE})
+    assert codes(scene_of(STACK, CATALOGUE), [sample]) == []
+
+
 def test_a_scene_drawn_where_its_relations_say_passes() -> None:
     assert geometry_problems(scene_of(GEO), [end()]) == []
 

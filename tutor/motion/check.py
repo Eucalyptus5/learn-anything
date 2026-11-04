@@ -89,7 +89,7 @@ from tutor.motion.schema import (
 )
 from tutor.motion.tex import parse_tex
 from tutor.motion.theme import Theme
-from tutor.said import digit_numbers, word_numbers
+from tutor.said import NUMBER_WORDS, digit_numbers, word_numbers
 from tutor.tools.citations import extract_positions
 
 _STATEMENT_WORDS = frozenset(
@@ -2193,8 +2193,17 @@ def _cell_word(cell: Value) -> str | None:
     return _word(cell)
 
 
-def _says_number(word: str) -> bool:
-    return bool(digit_numbers(word) or word_numbers(word))
+def _begins_with_number(word: str) -> bool:
+    first = word.lstrip("$ ").partition(" ")[0]
+    return bool(digit_numbers(first) or word_numbers(first))
+
+
+# A label can open on a number word, as "one way" does, so only a whole cell of them makes the
+# column numeric.
+def _makes_column_numeric(word: str) -> bool:
+    first = word.lstrip("$ ").partition(" ")[0]
+    whole = re.split(r"[\s-]+", word.strip().lower())
+    return bool(digit_numbers(first)) or all(part in NUMBER_WORDS for part in whole)
 
 
 def _table(
@@ -2227,9 +2236,9 @@ def _table(
                 return problems
     for n, column in enumerate(zip(*(row.items for row in rows[1:]), strict=True), start=1):
         words = [_cell_word(cell) for cell in column]
-        if any(word is None or _says_number(word) for word in words):
+        if any(word is None or _makes_column_numeric(word) for word in words):
             for word in words:
-                if word is not None and word != "?" and not _says_number(word):
+                if word is not None and word != "?" and not _begins_with_number(word):
                     message = f"column {n} of {name} holds numbers, so every row holds a number "
                     message += (
                         f'or "?"; {word!r} is neither. Write that row\'s figure, never a word'

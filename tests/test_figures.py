@@ -1,9 +1,16 @@
 import pytest
 
 from tutor.lesson import Figure, Scene
-from tutor.motion.catalogue import CATALOGUE
+from tutor.motion.admit import PROBLEM_MAX_CHARS
+from tutor.motion.catalogue import CATALOGUE, cut
 from tutor.motion.check import compile_scene
-from tutor.motion.figures import allowed_numbers, figure_numbers, figure_problems, show_numbers
+from tutor.motion.figures import (
+    UNSET_FIGURE,
+    allowed_numbers,
+    figure_numbers,
+    figure_problems,
+    show_numbers,
+)
 from tutor.motion.language import parse_script
 from tutor.motion.schema import SceneData, Script
 from tutor.motion.theme import THEME
@@ -41,6 +48,16 @@ def test_invented_counts_are_refused() -> None:
     assert "t shows 20, 180" in problems[0]
 
 
+def test_a_list_past_the_problem_cut_still_says_a_figure_was_refused() -> None:
+    cells = [str(100000 + n) for n in range(42)]
+    assert len(", ".join(cells)) > PROBLEM_MAX_CHARS
+    rows = [cells[n : n + 6] for n in range(0, 42, 6)]
+    body = ", ".join(f"({', '.join(row)})" for row in rows)
+    head = ", ".join(f'"c{n}"' for n in range(6))
+    [problem] = figure_problems(drawn(f"t = table items [({head}), {body}]"), frozenset())
+    assert UNSET_FIGURE in cut(problem, PROBLEM_MAX_CHARS)
+
+
 def test_true_counts_on_a_table_pass() -> None:
     allowed = frozenset({2.0, 198.0})
     scene = drawn('t = table items [("group", "count"), (sick, 2), (healthy, 198)]')
@@ -63,9 +80,12 @@ def test_number_words_count() -> None:
     assert figure_problems(drawn('t = bars items [(a, 80)] label "one cup"'), allowed) == []
 
 
-def test_an_array_leaves_the_check() -> None:
-    scene = drawn('t = array items [3, 9, 27] label "12 slots"')
-    assert figure_problems(scene, frozenset({1.0})) == []
+def test_an_arrays_items_leave_the_check_and_its_label_does_not() -> None:
+    assert figure_problems(drawn("t = array items [3, 9, 27]"), frozenset({1.0})) == []
+    events = 't = timeline items [(1947, "first 3 cells"), (1971, "a 4 bit chip")]'
+    assert figure_problems(drawn(events), frozenset({1.0})) == []
+    [problem] = figure_problems(drawn('t = array items [3, 9, 27] label "12 slots"'), frozenset())
+    assert "t shows 12;" in problem
 
 
 def test_the_digit_one_and_a_table_word_are_stated_but_zero_is_not() -> None:
@@ -96,13 +116,24 @@ def test_the_amounts_a_data_block_states(line: str, shows: str) -> None:
     "line",
     [
         "t = histogram x 4.5..8 items [12, 74, 236]",
-        "t = balance left [(x, 1, 4), (1, 3)] right [(1, 7)]",
         "t = atom Na protons 11 neutrons 12 shells [2, 8, 1]",
         't = particle_box items [(a, 0), (b, 0)] at 3 rate 2 wall 5 label "a box"',
     ],
 )
 def test_settings_that_set_a_picture_up_are_not_amounts(line: str) -> None:
     assert figure_problems(drawn(line), frozenset({99.0})) == []
+
+
+def test_a_balance_states_the_number_it_writes_on_a_box() -> None:
+    [problem] = figure_problems(
+        drawn("t = balance left [(12, 2), (1, 5)] right [(x, 1, 29), (5, 1)]"), frozenset({99.0})
+    )
+    assert "t shows 5, 12;" in problem
+
+
+def test_a_balances_unit_boxes_piles_and_hidden_weights_are_no_amounts() -> None:
+    scene = drawn("t = balance left [(x, 1, 4), (1, 3)] right [(1, 7)]")
+    assert figure_problems(scene, frozenset({99.0})) == []
 
 
 def test_a_scatter_dot_is_no_amount_but_its_label_is() -> None:
@@ -127,12 +158,19 @@ def test_a_live_dial_is_no_amount() -> None:
 def test_text_on_any_block_counts() -> None:
     scene = drawn("ax = axes x 0..5 y 0..5", 'n = prose "sixty cups"')
     [problem] = figure_problems(scene, frozenset({99.0}))
-    assert problem.startswith("n shows 60;")
+    assert "n shows 60;" in problem
 
 
-def test_a_system_leaves_the_check() -> None:
+def test_a_systems_label_counts_and_its_settings_do_not() -> None:
+    assert figure_problems(drawn('t = containers capacity 60 level "24"'), frozenset()) == []
     scene = drawn('t = containers capacity 60 level "24" label "12 cups"')
-    assert figure_problems(scene, frozenset({99.0})) == []
+    [problem] = figure_problems(scene, frozenset())
+    assert "t shows 12;" in problem
+
+
+def test_a_live_label_on_a_structure_is_no_amount() -> None:
+    scene = drawn("k = dial 2 range 0..5", 't = array items [3, 9] label "{k} left"')
+    assert figure_problems(scene, frozenset()) == []
 
 
 def test_allowed_numbers_hold_the_figures_and_every_show_line() -> None:

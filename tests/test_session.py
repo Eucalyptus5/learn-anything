@@ -71,7 +71,7 @@ from tutor.lesson import (
     lesson_block,
 )
 from tutor.map_cache import MapStore, map_key
-from tutor.motion.builder import BuilderSettings
+from tutor.motion.builder import FIGURE_REFUSED, BuilderSettings
 from tutor.motion.check import compile_scene
 from tutor.motion.expr import Budget, EvalError, evaluate, parse_expr
 from tutor.motion.language import parse_script
@@ -4405,6 +4405,7 @@ class BuildCall(typing.NamedTuple):
     error: str
     settings: BuilderSettings
     figures: list[Figure] | None = None
+    check_figures: bool = True
 
 
 class FakeBuild:
@@ -4439,10 +4440,21 @@ class FakeBuild:
         *,
         settings: BuilderSettings,
         figures: list[Figure] | None = None,
+        check_figures: bool = True,
     ) -> BuiltScene | str:
         n = len(self.calls)
         self.calls.append(
-            BuildCall(reasoning, subject, profile, scene, previous, error, settings, figures)
+            BuildCall(
+                reasoning,
+                subject,
+                profile,
+                scene,
+                previous,
+                error,
+                settings,
+                figures,
+                check_figures,
+            )
         )
         self.held.append(asyncio.Event())
         self.ended.append(False)
@@ -7687,14 +7699,26 @@ def waived(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [m for m in session_messages(caplog) if m.startswith("scene.figures_waived ")]
 
 
-async def test_a_scene_failing_twice_builds_with_no_figure_check(
+async def test_a_scene_refused_a_figure_twice_builds_with_no_figure_check(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    build = await figured_build(caplog, [REJECTED] * 3)
+    refused = f"{REJECTED}\n{FIGURE_REFUSED}"
+    build = await figured_build(caplog, [refused] * 3)
 
-    held = core().figures
-    assert [call.figures for call in builds(build, "clip")] == [held, held, None, None]
+    calls = builds(build, "clip")
+    assert [call.figures for call in calls] == [core().figures] * 4
+    assert [call.check_figures for call in calls] == [True, True, False, False]
     assert waived(caplog) == ["scene.figures_waived scene_id=clip"]
+
+
+async def test_a_failed_build_with_no_figure_refused_never_waives(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    timed_out = "scene: error: timed out after 180s"
+    build = await figured_build(caplog, [REJECTED, timed_out, f"{REJECTED}\n{FIGURE_REFUSED}"])
+
+    assert [call.check_figures for call in builds(build, "clip")] == [True] * 4
+    assert waived(caplog) == []
 
 
 async def test_a_raised_build_never_counts_toward_the_waiver(
@@ -7702,8 +7726,9 @@ async def test_a_raised_build_never_counts_toward_the_waiver(
 ) -> None:
     build = await figured_build(caplog, [RuntimeError("down"), RuntimeError("down"), REJECTED])
 
-    held = core().figures
-    assert [call.figures for call in builds(build, "clip")] == [held, held, held, held]
+    calls = builds(build, "clip")
+    assert [call.figures for call in calls] == [core().figures] * 4
+    assert [call.check_figures for call in calls] == [True] * 4
     assert waived(caplog) == []
 
 
@@ -18047,7 +18072,10 @@ class HeldCore(typing.NamedTuple):
 
 
 async def core_held(
-    lead: MakeLead, *script: InputEvent | asyncio.Event, **options: object
+    lead: MakeLead,
+    *script: InputEvent | asyncio.Event,
+    raises: BaseException | None = None,
+    **options: object,
 ) -> HeldCore:
     timeline = Timeline()
     released = asyncio.Event()
@@ -18062,6 +18090,8 @@ async def core_held(
         pump_pace=timeline.pace,
         **options,
     )
+    if raises is not None:
+        s.reasoning.voiced_raises[HOLD_PROMPT] = raises
     running = s.start()
     await s.lines.until("turn.spoken turn_id=turn-1")
     await pull_past(s.source, greeted)
@@ -18119,6 +18149,44 @@ async def test_a_core_landing_inside_the_gap_gets_no_second_line(lead: MakeLead)
     (intro,) = h.s.voice()
     assert intro.system == INTRO_PROMPT
     assert h.s.said()[1] == " ".join([HELD, INTRO_CLAUSE, *clauses(asked_text("policy"))])
+
+
+async def test_a_failed_subject_line_leaves_the_turn_waiting_for_the_core(lead: MakeLead) -> None:
+    h = await core_held(
+        lead, raises=TimeoutError(), voiced={HOLD_PROMPT: [[], spoken_chunks([HELD])]}
+    )
+    await h.s.lines.until("lead.hold_failed")
+    due = await long_wait_due(h.timeline)
+    early = len(hold_lines(h.s))
+    h.timeline.advance(due)
+    await h.s.lines.until("lead.hold_line", 2)
+    await long_wait_due(h.timeline)
+    h.released.set()
+    await h.s.lines.until("turn.spoken turn_id=turn-2")
+    await h.s.close(h.stop, h.running)
+
+    assert (due, early) == (HOLD_GAP_S, 1)
+    assert h.s.lines.starting("lead.hold_failed") == [
+        "lead.hold_failed turn_id=turn-2 error=TimeoutError"
+    ]
+    assert h.s.lines.starting("turn.reasoning_failed") == []
+    assert len(hold_lines(h.s)) == 2
+    (intro,) = h.s.voice()
+    assert intro.system == INTRO_PROMPT
+    assert h.s.said()[1] == " ".join([HELD, INTRO_CLAUSE, *clauses(asked_text("policy"))])
+
+
+async def test_a_core_landing_after_a_failed_subject_line_goes_to_the_intro(lead: MakeLead) -> None:
+    h = await core_held(lead, raises=TimeoutError(), voiced={HOLD_PROMPT: [[]]})
+    await h.s.lines.until("lead.hold_failed")
+    await long_wait_due(h.timeline)
+    h.released.set()
+    await h.s.lines.until("turn.spoken turn_id=turn-2")
+    await h.s.close(h.stop, h.running)
+
+    assert h.s.lines.starting("turn.reasoning_failed") == []
+    assert len(hold_lines(h.s)) == 1
+    assert h.s.said()[1] == " ".join([INTRO_CLAUSE, *clauses(asked_text("policy"))])
 
 
 async def test_a_core_landed_before_the_answer_gets_no_hold_line(lead: MakeLead) -> None:
@@ -21901,9 +21969,8 @@ async def test_the_opening_is_voice_written(lead: MakeLead) -> None:
     (intro,) = s.voice()
     question = core().idea("policy").explain
     assert intro.system == INTRO_PROMPT
-    assert intro.user_text == intro_text(
-        "PPO", core().example, GREETING_REPLY, question, told=Told(terms=list(core().terms))
-    )
+    told = Told(terms=list(core().terms), figures=list(core().figures))
+    assert intro.user_text == intro_text("PPO", core().example, GREETING_REPLY, question, told=told)
     assert s.speaker.utterances[1] == [INTRO_CLAUSE, *clauses(question.text)]
     assert "question.asked turn_id=turn-2 kind=probe key=policy:explain" in s.lines.lines
     queued = " ".join(s.said())
@@ -22414,6 +22481,33 @@ def assert_only_the_put_is_asked(s: Lead, label: str) -> None:
     at = lines.index(PUT_HEADING)
     assert lines[at + 1 :][:2] == [f"- {put}", "What a full answer covers:"]
     assert [item["put"] for item in scored_items(s)] == [[put]] * 3
+
+
+async def test_a_probe_reput_card_gets_back_a_dropped_mark(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    p = await probing(
+        lead,
+        tmp_path,
+        told("I don't follow"),
+        told(FIRST_ANSWER),
+        replies=[
+            intro_reply("policy"),
+            probe_reply("lost", "What is the robot choosing between."),
+            probe_reply("answered_right"),
+        ],
+        voiced={ASK_PROMPT: [spoken_chunks(HINTED)]},
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    await p.turn(0)
+    await p.turn(1)
+    reput = [text for _, text in cards(p.s) if text is not None]
+    await fire_pump(p.s.loop, timeline, "turn-4")
+    await turn_after(p.s.source, p.gates[2], "turn-5")
+    await asyncio.wait_for(p.s.reasoning.sided(SCORE_TOOL, 3), HANG_GUARD_S)
+    await p.close()
+
+    assert reput[-1] == "What is the robot choosing between?"
 
 
 async def test_a_lost_reply_is_not_a_put_for_the_answer(lead: MakeLead, tmp_path: Path) -> None:

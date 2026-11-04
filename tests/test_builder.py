@@ -59,10 +59,12 @@ from tutor.motion.builder import (
     BUILDER_TOOLS,
     CLEAN_NEXT,
     EXAMPLES,
+    FIGURE_REFUSED,
     GRAMMAR,
     LOOK_DIRS_MAX,
     LOOK_PASS,
     LOOK_REFUSED,
+    NO_TOOL_CALL,
     REPAIR_RULE,
     REPAIRED_HEAD,
     REPLY_MAX_CHARS,
@@ -82,6 +84,7 @@ from tutor.motion.builder import (
 from tutor.motion.catalogue import CATALOGUE
 from tutor.motion.check import compile_scene
 from tutor.motion.expr import FUNCTIONS
+from tutor.motion.figures import UNSET_FIGURE
 from tutor.motion.language import (
     SETTING_KEYS,
     LineError,
@@ -250,7 +253,11 @@ TABLE_ENDS = [
 
 
 async def split_build(
-    reasoning: ScriptedReasoning, tmp_path: Path, seen: FakeLook, figures: list[Figure] | None
+    reasoning: ScriptedReasoning,
+    tmp_path: Path,
+    seen: FakeLook,
+    figures: list[Figure] | None,
+    check_figures: bool = True,
 ) -> Admitted | str:
     return await run_build(
         reasoning,
@@ -264,6 +271,7 @@ async def split_build(
         theme=THEME,
         admit_fn=partial(admit, look_fn=seen),
         figures=figures,
+        check_figures=check_figures,
     )
 
 
@@ -327,12 +335,68 @@ async def test_no_figures_means_no_figure_check(tmp_path: Path) -> None:
     assert len(seen.asked) == 1
 
 
+async def test_a_waived_build_keeps_the_list_and_drops_the_check(tmp_path: Path) -> None:
+    seen = FakeLook(TABLE_ENDS)
+    reasoning = ScriptedReasoning([Round([submit(script=INVENTED)])])
+
+    result = await split_build(reasoning, tmp_path, seen, SPLIT, check_figures=False)
+
+    assert isinstance(result, Admitted)
+    assert result.rejections == 0
+    lines = reasoning.prompts[0].user_text.splitlines()
+    assert "The lesson's figures, one per quantity:" in lines
+    assert "- sick of 200 adults: 2 adults" in lines
+
+
+async def test_a_failed_build_says_a_figure_was_refused_at_any_round(tmp_path: Path) -> None:
+    reasoning = ScriptedReasoning(
+        [Round([call("check", script=INVENTED)]), Round([], finish="stop", prose="No.")]
+    )
+
+    result = await split_build(reasoning, tmp_path, FakeLook(TABLE_ENDS), SPLIT)
+
+    assert isinstance(result, str)
+    assert result.startswith(NO_TOOL_CALL)
+    assert result.endswith(f"\n{FIGURE_REFUSED}")
+
+
+async def test_a_timed_out_build_says_a_figure_was_refused_before_it(tmp_path: Path) -> None:
+    reasoning = ScriptedReasoning(
+        [Round([call("check", script=INVENTED)]), Round([submit()], raises=TimeoutError())]
+    )
+
+    result = await split_build(reasoning, tmp_path, FakeLook(TABLE_ENDS), SPLIT)
+
+    assert isinstance(result, str)
+    assert result.startswith("scene: error: timed out")
+    assert result.endswith(f"\n{FIGURE_REFUSED}")
+
+
+async def test_a_failed_build_with_no_figure_refused_says_nothing_of_figures(
+    tmp_path: Path,
+) -> None:
+    reasoning = ScriptedReasoning(
+        [Round([call("check", script=TRUE_TABLE)]), Round([], finish="stop", prose="No.")]
+    )
+
+    result = await split_build(reasoning, tmp_path, FakeLook(TABLE_ENDS), SPLIT)
+
+    assert result == NO_TOOL_CALL
+
+
 async def test_check_answers_a_figure_fault_with_no_clean() -> None:
     args = ScriptArgs(script=INVENTED)
     reply = await answer_check(args, CATALOGUE, THEME, amounts=frozenset({2.0, 198.0}))
-    assert reply.startswith("t shows 20, 180;")
+    assert reply.startswith(f"{UNSET_FIGURE}: t shows 20, 180;")
     assert "clean" not in reply and CLEAN_NEXT not in reply
     assert (await answer_check(args, CATALOGUE, THEME)).startswith("clean: 3 steps")
+
+
+def test_the_builder_rules_hold_the_title_and_the_stacked_scale_rules() -> None:
+    flat = " ".join(RULES.split())
+    assert "A title names what every part of the picture shows" in flat
+    assert "the parts of one picture share one unit" in flat
+    assert "A scale stacked under a chart shares the chart's scale" in flat
 
 
 def test_the_previous_script_and_a_retry_error_go_in_the_user_text() -> None:

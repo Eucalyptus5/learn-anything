@@ -13,7 +13,7 @@ from tests.test_record import scored
 from tutor import retrieval as retrieval_module
 from tutor.lesson import LessonPlan
 from tutor.opening import ASK_KINDS, QUESTION_MARK, ask_text
-from tutor.prompt import Told, cut_line
+from tutor.prompt import TERM_LINE, Told, cut_line
 from tutor.record import IdeaRecord, LearnerRecord
 from tutor.reply import live_text
 from tutor.retrieval import (
@@ -380,14 +380,13 @@ def test_step_text_lists_the_figures_and_the_prompt_binds_the_voice_to_them() ->
         "PPO",
         view.example,
         "The ratio is clipped.",
-        told=Told(),
+        told=Told(figures=view.figures),
         answers=[],
         earlier=[],
         points=["The ratio stays near one."],
-        figures=view.figures,
     )
     lines = text.splitlines()
-    assert "The lesson's figures, one per quantity:" in lines
+    assert lines.count("The lesson's figures, one per quantity:") == 1
     assert "- gamma in the run: 0.5" in lines
     flat = " ".join(STEP_PROMPT.split())
     assert "an amount you state is one of these" in flat
@@ -415,8 +414,10 @@ def test_step_text_holds_earlier_teach_lines_and_the_ideas_points() -> None:
     ]
     assert lines[-1] == "The step's teach line: Demand needs a price."
     flat = " ".join(STEP_PROMPT.split())
-    assert "Define a term only as those lines and points define it" in flat
-    assert "otherwise use it without a definition" in flat
+    assert "Explain a term as those lines and points explain it" in flat
+    assert "a term they do not explain is not named" in flat
+    assert "Define a term" not in flat and "without a definition" not in flat
+    assert TERM_LINE in TEACHING_RULES
 
 
 def test_a_first_step_has_no_earlier_teach_lines() -> None:

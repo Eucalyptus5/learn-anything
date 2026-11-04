@@ -2,8 +2,20 @@ import inspect
 import json
 import re
 
-from tutor.lesson import LESSON_DONE, LessonPlan, Scene, Step
-from tutor.opening import ASK_KINDS, FOLLOW_UP_LINE, INTRO_PROMPT, LEAD_PROMPT, PROBE_PROMPT
+import pytest
+
+from tutor.lesson import LESSON_DONE, Figure, LessonPlan, Scene, Step
+from tutor.opening import (
+    ASK_KINDS,
+    FOLLOW_UP_LINE,
+    INTRO_PROMPT,
+    LEAD_PROMPT,
+    PROBE_PROMPT,
+    UNEXAMPLED,
+    AskKind,
+    ask_text,
+    hold_text,
+)
 from tutor.prompt import (
     CUT_REASONS,
     FACTS_LINE,
@@ -37,6 +49,7 @@ from tutor.reply import (
 )
 from tutor.retrieval import CATCH_UP_PROMPT, TEACHING_RULES, step_text
 from tutor.script import SCRIPT_PROMPT, script_prompt
+from tutor.subject_map import MapQuestion
 from tutor.tags import TAG_NAMES
 from tutor.tools.models import SearchMatch, SearchResult
 from tutor.tools.search import search
@@ -618,6 +631,46 @@ def test_told_lines_name_the_subjects_own_words() -> None:
     assert any("never a stand-in" in found for found in told_lines(told))
     assert any(found.startswith(line) for found in told_lines(Told(terms=told.terms)))
     assert told_lines(Told()) == ["Already told this lesson: nothing yet."]
+
+
+def test_told_lines_list_the_lessons_figures_with_their_rule() -> None:
+    figures = [Figure(quantity="demand", at="at four dollars", value=80, unit="cups")]
+    told = Told(sentences=["Maya sells lemonade."], protagonist="Maya", figures=figures)
+    heading = "The lesson's figures, one per quantity:"
+    rule = (
+        "An amount you state is one of these, and you never state one a pending question asks for."
+    )
+    steps = [Step(teach="A price is set.", show="The price.") for _ in range(4)]
+    plan = LessonPlan(
+        profile="A beginner.", scenes=[Scene(id="price", title="Price", show="A.", steps=steps)]
+    )
+    question = MapQuestion(text="What sets it?", expects=["the price"])
+    inputs = [
+        live_text("Markets", "Maya", "Price", "open", None, [], "yes", told=told),
+        step_text("Markets", "Maya", "Price.", told=told, answers=[], earlier=[], points=[]),
+        script_prompt("Markets", "", "Maya", plan, 1, None, told=told, answers=[]).user_text,
+        ask_text("Markets", "Maya", "hint", question, [], told=told),
+    ]
+
+    for text in inputs:
+        lines = text.splitlines()
+        assert lines.count(heading) == 1
+        assert lines[lines.index(heading) + 1 :][:2] == ["- demand at four dollars: 80 cups", rule]
+    for fresh in (told, Told(figures=figures)):
+        assert heading in told_lines(fresh) and rule in told_lines(fresh)
+    assert not any("figures" in line for line in told_lines(Told(sentences=["A line."])))
+
+
+@pytest.mark.parametrize("kind", UNEXAMPLED)
+def test_a_line_with_no_told_lines_holds_no_figures(kind: AskKind) -> None:
+    figures = [Figure(quantity="demand", at="at four dollars", value=80, unit="cups")]
+    told = Told(figures=figures)
+
+    asked = ask_text("Markets", "Maya", kind, None, [], told=told)
+
+    assert "figures" not in asked and "80 cups" not in asked
+    held = hold_text("Markets", "", "", [], waited=[])
+    assert "figures" not in held and "80 cups" not in held
 
 
 def test_the_words_and_protagonist_rules_bind_every_voice_that_says_an_idea() -> None:

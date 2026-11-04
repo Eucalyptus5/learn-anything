@@ -832,7 +832,8 @@ are said aloud, so they hold no formula the listener would have to see. Never wr
 path, a line number or a name from source code.
 
 Format. The call's arguments are one JSON object. Fill every field of every idea, expectations
-included, for every idea. details, figures, ideas and terms are JSON arrays, never strings holding JSON. An
+included, for every idea. details, figures, ideas and terms are JSON arrays, never strings \
+holding JSON. An
 id is one to three short words joined by hyphens, at most 23 characters in all, such as
 light-capture or base-rates.
 """.strip()

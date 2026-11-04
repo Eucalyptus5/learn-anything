@@ -33,7 +33,7 @@ from tutor.scorer import (
 )
 from tutor.subject_map import MapQuestion, main_chain, map_view
 
-SCORER_PROMPT_SHA = "e1ed3573b091eda45cfaf5e2431c90f915bb8bcdfede6cdd4077aba975acd13d"
+SCORER_PROMPT_SHA = "98ded53dd017fcac07a7ad96e1c9b6c101de083486f9a77ec6400277b66f6e4c"
 SCORER_SCHEMA_SHA = "84b040eec7d70813d0381bcef944788092ba23061e4a2ef027042a4757a4fc07"
 CALL = {"model": "muse", "effort": "high", "max_tokens": 5000, "timeout_s": 60.0}
 HANG_GUARD_S = 20.0
@@ -115,6 +115,19 @@ def test_a_filled_blank_is_scored_with_its_sentence() -> None:
 def test_the_scorer_prompt_reads_a_fill_in() -> None:
     assert "Fill-in asked" in SCORER_PROMPT
     assert SCORER_PROMPT.isascii()
+
+
+def test_the_fill_in_line_is_read_as_a_question_or_a_written_blank() -> None:
+    question = "Maya sells what number of cups at four dollars?"
+
+    filled = score_input(view, "clip", clip.explain, "eighty", blank=question)
+
+    assert filled.answer == f"Fill-in asked: {question}\neighty"
+    flat = " ".join(SCORER_PROMPT.split())
+    assert "the question the tutor asked the learner to complete" in flat
+    assert "what in the place of the missing part" in flat
+    assert "or a written blank" in flat
+    assert "the sentence the tutor asked" not in flat
 
 
 async def test_a_told_detail_rides_with_the_answer() -> None:

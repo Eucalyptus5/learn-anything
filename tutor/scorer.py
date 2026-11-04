@@ -204,9 +204,10 @@ Mark only what the answer says. Do not credit a point because the learner would 
 it, and do not credit a point the answer states and then takes back. An answer such as "I don't
 know" or "not yet" marks every expect missing. A line that starts Hint given: is the tutor's hint
 before the answer, not the learner's words, and a point only the hint names is not covered.
-A line that starts Fill-in asked: is the sentence the tutor asked the learner to complete, and
-the answer is the word or words that fill its blank; mark each expect against that sentence with
-the learner's blank filled in.
+A line that starts Fill-in asked: is the question the tutor asked the learner to complete, with
+what in the place of the missing part or a written blank there, and the answer is the word or
+words that go in that place; mark each expect against that question with the learner's words in
+that place.
 
 misconception: the 0-based place in misconceptions of a belief the answer states or clearly
 relies on, or null. Only a belief the answer actually holds counts, not one it mentions in

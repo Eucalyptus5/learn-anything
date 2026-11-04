@@ -368,7 +368,8 @@ numbers. A show line's numbers are the map's figures; a span written N to M is a
 hold others. A show line never counts the picture's own parts, so groups, never two groups. A
 chart's title names what every part of the chart shows. The parts of one picture share one unit,
 and a picture names no idea that no line teaches. A table's price or quantity column holds that
-figure in every row, never a word.
+figure in every row, never a word. A scale stacked under a chart shares the chart's scale;
+otherwise they sit apart.
 Every step adds, moves or changes something on the canvas; no step only restates or keeps what
 is already there.
 
@@ -457,7 +458,8 @@ numbers. A show line's numbers are the map's figures; a span written N to M is a
 hold others. A show line never counts the picture's own parts, so groups, never two groups. A
 chart's title names what every part of the chart shows. The parts of one picture share one unit,
 and a picture names no idea that no line teaches. A table's price or quantity column holds that
-figure in every row, never a word.
+figure in every row, never a word. A scale stacked under a chart shares the chart's scale;
+otherwise they sit apart.
 Every step adds, moves or changes something on the canvas; no step only restates or keeps what
 is already there. A teach line, a show line and an ask are each at most 300 characters.
 

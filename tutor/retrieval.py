@@ -1,10 +1,10 @@
 from collections.abc import Sequence
 from typing import Literal, NamedTuple
 
-from tutor.lesson import Figure, figure_lines
 from tutor.opening import QUESTION_MARK, SPOKEN
 from tutor.prompt import (
     PROTAGONIST_LINE,
+    TERM_LINE,
     TONE,
     WORDS_LINE,
     Cut,
@@ -33,7 +33,7 @@ TEACHING_RULES = (
     "said, oldest first; build on those lines without saying them back, and never teach as new a "
     "point the learner has already made. Never put a placeholder in place of the example's people, "
     "things or numbers, never refer to a fact the learner has not heard as if they had, and never "
-    f"describe a picture or the screen. {WORDS_LINE} {PROTAGONIST_LINE}"
+    f"describe a picture or the screen. {TERM_LINE} {WORDS_LINE} {PROTAGONIST_LINE}"
 )
 
 CATCH_UP_PROMPT = f"""
@@ -59,7 +59,7 @@ lesson's scene, which is spoken aloud as you write it while the step is drawn be
 The input gives the subject, the running example, the scene's earlier teach lines, the idea's points
 and the step's teach line. Teach that line in your own words, set in the running example: say the
 idea, why it holds and what follows from it. Teach only this step's idea and never get ahead of it.
-Define a term only as those lines and points define it; otherwise use it without a definition.
+Explain a term as those lines and points explain it; a term they do not explain is not named.
 {TEACHING_RULES} The step may bring numbers of the example not yet told. The input may list the
 lesson's figures: an amount you state is one of these, and you never state one a pending question
 asks for. The step plays after the
@@ -216,12 +216,10 @@ def step_text(
     answers: list[str],
     earlier: Sequence[str],
     points: Sequence[str],
-    figures: Sequence[Figure] = (),
 ) -> str:
     lines = [
         f"Subject: {subject}",
         f"The running example: {example}",
-        *figure_lines(figures),
         *told_lines(told),
         *answers_lines(answers),
     ]

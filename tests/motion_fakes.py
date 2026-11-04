@@ -526,14 +526,21 @@ class Round(NamedTuple):
     finish: str = "tool_calls"
     prose: str = ""
     hang: bool = False
+    raises: BaseException | None = None
 
 
 class ScriptedStream:
     def __init__(
-        self, chunks: list[TurnChunk], finish_reason: str, usage: TurnUsage, hang: bool
+        self,
+        chunks: list[TurnChunk],
+        finish_reason: str,
+        usage: TurnUsage,
+        hang: bool,
+        raises: BaseException | None = None,
     ) -> None:
         self._chunks = chunks
         self._hang = hang
+        self._raises = raises
         self.finish_reason = finish_reason
         self.usage = usage
         self.first_chunk_ms: int | None = None
@@ -543,6 +550,8 @@ class ScriptedStream:
         try:
             if self._hang:
                 await asyncio.Event().wait()
+            if self._raises is not None:
+                raise self._raises
             for chunk in self._chunks:
                 yield chunk
         finally:
@@ -578,7 +587,7 @@ class ScriptedReasoning:
             for i, (name, text) in enumerate(scripted.calls, start=1)
         ]
         usage = TurnUsage(prompt_tokens=1000, completion_tokens=scripted.tokens)
-        stream = ScriptedStream(chunks, scripted.finish, usage, scripted.hang)
+        stream = ScriptedStream(chunks, scripted.finish, usage, scripted.hang, scripted.raises)
         self.streams.append(stream)
         return stream
 

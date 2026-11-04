@@ -3,6 +3,7 @@ import json
 import re
 
 import httpx2
+import pytest
 from openai import APIError
 
 from tests.fakes import FakeStream, FakeWriter, core, small
@@ -460,8 +461,8 @@ def test_a_start_in_the_brief_set_is_brief() -> None:
 
 CALL = {"model": "muse", "effort": "high", "max_tokens": 16000, "timeout_s": 120.0}
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
-ROUTE_PROMPT_SHA = "6a9a0231542940aa87a63329f1745be8ca834ee5e54092398f510e54b08aa55f"
-SCENE_PROMPT_SHA = "488178d2986ef2c17b6fa50c49d40cf7a2f6d9609f4890287af76113443f49ab"
+ROUTE_PROMPT_SHA = "661965595012b449cecdf4bef7695a526f6de8e7adee46a6d34d1c0e8718299b"
+SCENE_PROMPT_SHA = "eea887029c45111c3fae42c1870399d0e10cd2868bcb9e4c4d72b06116113f59"
 REPORT = ProbeReport(
     results=[
         ProbeResult("advantage", "solid", True, True),
@@ -548,6 +549,14 @@ async def scened(
 def transferred(text: str) -> list[str]:
     asked = [question.text for entry in small().transfer for question in entry.questions]
     return [question for question in asked if question in text]
+
+
+@pytest.mark.parametrize("prompt", [ROUTE_PROMPT, SCENE_PROMPT])
+def test_show_lines_hold_the_title_unit_and_stacked_scale_rules(prompt: str) -> None:
+    flat = " ".join(prompt.split())
+    assert "A chart's title names what every part of the chart shows" in flat
+    assert "The parts of one picture share one unit" in flat
+    assert "A scale stacked under a chart shares the chart's scale" in flat
 
 
 def test_the_route_and_scene_prompts_are_the_drafts() -> None:

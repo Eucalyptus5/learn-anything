@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from tutor.lesson import Figure, figure_lines
 from tutor.said import number_term
 from tutor.tools.models import SearchResult
 
@@ -137,6 +138,9 @@ OWN_WORDS = (
     "These are not told details: say each one whenever the point needs it, and never a stand-in "
     "for it."
 )
+FIGURES_RULE = (
+    "An amount you state is one of these, and you never state one a pending question asks for."
+)
 
 
 @dataclass
@@ -145,10 +149,13 @@ class Told:
     details: list[str] = field(default_factory=list)
     protagonist: str = ""
     terms: list[str] = field(default_factory=list)
+    figures: list[Figure] = field(default_factory=list)
 
 
 def told_lines(told: Told) -> list[str]:
     words = [f"The subject's own words: {'; '.join(told.terms)}. {OWN_WORDS}"] if told.terms else []
+    if told.figures:
+        words += [*figure_lines(told.figures), FIGURES_RULE]
     if not told.sentences:
         return ["Already told this lesson: nothing yet.", *words]
     lines = ["Already told this lesson:", *(f"- {sentence}" for sentence in told.sentences)]

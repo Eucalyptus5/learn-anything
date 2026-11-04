@@ -540,6 +540,7 @@ async def stub_build(
     settings: BuilderSettings,
     version: int = 1,
     figures: Sequence[Figure] | None = None,
+    check_figures: bool = True,
 ) -> BuiltScene:
     script, data = STUB_DATA[len(scene.steps)]
     say = [step.show[:SAY_LINE_CHARS] or f"Step {n}" for n, step in enumerate(scene.steps, 1)]

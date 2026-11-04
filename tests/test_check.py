@@ -3516,6 +3516,58 @@ def test_a_table_column_with_a_number_holds_one_in_every_row() -> None:
     assert "column 2 of t" in last and "'fewer'" in last
 
 
+@pytest.mark.parametrize("cell", ['"$4"', "four", '"4 dollars"', '"?"', '"$1,000"', "6", '"7.5%"'])
+def test_a_number_column_passes_a_cell_that_begins_with_its_number(cell: str) -> None:
+    assert (
+        drafted(f't = table items [("price", "cups"), (5, 80), ({cell}, 60)]\nstep 1: draw t') == []
+    )
+
+
+@pytest.mark.parametrize("cell", ["above 4", "over four", "low", "about $4"])
+def test_a_number_column_refuses_a_cell_that_only_holds_a_number(cell: str) -> None:
+    script = f't = table items [("price", "cups"), (4, 80), ("{cell}", 60)]\nstep 1: draw t'
+    [(code, message)] = drafted(script)
+    assert code == "table_column"
+    assert "column 1 of t holds numbers" in message and repr(cell) in message
+
+
+def test_a_column_of_words_with_no_bare_number_is_left_alone() -> None:
+    script = 't = table items [("price", "cups"), ("below 4", 80), ("above 4", 60)]\nstep 1: draw t'
+    assert drafted(script) == []
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        '("one way", 5), ("round trip", 8)',
+        '("3D view", 5), ("side view", 8)',
+    ],
+)
+def test_a_label_opening_on_a_number_leaves_its_column_a_column_of_words(rows: str) -> None:
+    assert drafted(f't = table items [("ticket", "price"), {rows}]\nstep 1: draw t') == []
+
+
+@pytest.mark.parametrize(
+    ("rows", "word"),
+    [
+        ('("four", 80), ("above", 60)', "above"),
+        ('("Four", 80), ("above", 60)', "above"),
+        ('("twenty five", 80), ("above", 60)', "above"),
+        ('("twenty-five", 80), ("above", 60)', "above"),
+        ('("4 dollars", 80), ("low", 60)', "low"),
+        ('("$4", 80), ("low", 60)', "low"),
+        ('("above 4", 120), (4, 80)', "above 4"),
+    ],
+)
+def test_a_digit_opening_or_a_whole_number_word_makes_a_column_of_numbers(
+    rows: str, word: str
+) -> None:
+    script = f't = table items [("price", "cups"), {rows}]\nstep 1: draw t'
+    [(code, message)] = drafted(script)
+    assert code == "table_column"
+    assert "column 1 of t holds numbers" in message and repr(word) in message
+
+
 def test_a_two_word_part_name_fits_at_its_exact_share() -> None:
     def tape(items: str) -> str:
         return f"t = part_bar items [{items}]\nstep 1: draw t"

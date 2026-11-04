@@ -37,6 +37,7 @@ _CENT = Decimal("0.01")
 # report.mjs rounds a dial to 3 decimals; the page renders a label from the unrounded value.
 _ROUNDED = 0.0005
 _COVERED = ("point", "tangent", "flow", "containers")
+_NOT_PARTING = frozenset({"attached", "text"})
 _ATTACH = {
     "point": "on",
     "body": "on",
@@ -517,6 +518,42 @@ def _box_problems(
     return problems
 
 
+# Bars stand in named columns with no numeric axis, so a number line in their column is never
+# theirs, and the eye still reads each bar as standing over the tick beneath it. The column a
+# block lands in is the page's choice, so this reads the laid boxes rather than the script.
+def _scale_under_bars(scene: SceneData, sample: LayoutReport, t: float) -> list[Problem]:
+    def across(a: Box, b: Box) -> bool:
+        return a.x + t < b.x + b.w and b.x < a.x + a.w - t
+
+    def parts(each: ObjectReport) -> bool:
+        card = CATALOGUE.blocks.get(each.kind)
+        return "." not in each.name and (card is None or card.family not in _NOT_PARTING)
+
+    lines = {each.name: each.line for each in scene.objects}
+    shown = [each for each in sample.objects if each.visible]
+    problems = []
+    for scale in (each for each in shown if each.kind == "number_line"):
+        for chart in (each for each in shown if each.kind == "bars"):
+            floor = chart.box.y + chart.box.h - t
+            between = [
+                each
+                for each in shown
+                if parts(each)
+                and each.name not in (chart.name, scale.name)
+                and floor <= each.box.y
+                and each.box.y + each.box.h <= scale.box.y + t
+                and across(each.box, scale.box)
+            ]
+            if floor <= scale.box.y and across(chart.box, scale.box) and not between:
+                message = (
+                    f"{scale.name} stands under {chart.name} at step {sample.step}, so each bar "
+                    "reads as standing over the tick beneath it; a number line is no axis of "
+                    "bars. Place them side by side, with beside or in different regions"
+                )
+                problems.append(_problem("scale_under_bars", lines.get(scale.name, 0), message))
+    return problems
+
+
 def geometry_problems(
     scene: SceneData, samples: list[LayoutReport], theme: Theme = THEME
 ) -> list[Problem]:
@@ -529,6 +566,7 @@ def geometry_problems(
     }
     problems = []
     for sample in samples:
+        problems += _scale_under_bars(scene, sample, theme.geometry.tolerance)
         if sample.positions is not None:
             problems += _sample_problems(scene, sample, sample.positions, theme, deep)
     return problems
