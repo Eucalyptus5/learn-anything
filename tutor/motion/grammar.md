@@ -52,7 +52,9 @@ nodes or items.
 
 Names: a letter, then letters, digits or underscores, at most 32 in all. A name is declared
 on a line before any line that uses it. A name is never a setting key, live, a statement
-word, a region, a role, a function or a constant.
+word, a region, a role, a function or a constant. A name the picture writes draws each
+underscore as a space, so two words are written will_pay; words are never run together or cut
+to a letter.
 
 Values
 number: 1.5, -3, 2e-3. name: ax. index: xs[k] or xs[3], one name or one whole number in the

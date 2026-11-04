@@ -1,3 +1,4 @@
+import { drawnName } from "./glyphs.mjs";
 import { rendered } from "./labels.mjs";
 import { flowEnds } from "./layout.mjs";
 import { inkBox, lettering, moment, rounded, textMarks } from "./structures.mjs";
@@ -149,7 +150,7 @@ function laidPipeline(object, ctx) {
   const { theme } = ctx;
   const size = theme.text.body;
   const names = object.settings.nodes.items.map((item) => item.name);
-  const texts = names.map((name) => ctx.glyphs.get({ label: name }));
+  const texts = names.map((name) => ctx.glyphs.get({ label: drawnName(name) }));
   if (texts.some((result) => Object.hasOwn(result, "error"))) return null;
   const widest = (key) => Math.max(...texts.map((result) => result[key]));
   const around = 2 * theme.spacing[1] + Math.max(...Object.values(theme.widths));
@@ -332,7 +333,7 @@ function laidCycle(object, ctx) {
   const { theme } = ctx;
   const size = theme.text.body;
   const names = object.settings.nodes.items.map((item) => item.name);
-  const texts = names.map((name) => ctx.glyphs.get({ label: name }));
+  const texts = names.map((name) => ctx.glyphs.get({ label: drawnName(name) }));
   if (texts.some((result) => Object.hasOwn(result, "error"))) return null;
   const widest = (key) => Math.max(...texts.map((result) => result[key]));
   const around = 2 * theme.spacing[1] + Math.max(...Object.values(theme.widths));

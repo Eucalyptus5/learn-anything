@@ -11,6 +11,10 @@ export function canonical(value) {
   return JSON.stringify(value);
 }
 
+export function drawnName(name) {
+  return name.replaceAll("_", " ");
+}
+
 export function createGlyphCache(typeset) {
   const results = new Map();
   return {

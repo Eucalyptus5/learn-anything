@@ -1,6 +1,8 @@
 export const STAGE_DOCUMENT =
   '<!doctype html><meta charset="utf-8"><body><script type="module" src="/motion/page.mjs"></script></body>';
 
+const PREDICTION = "Your prediction";
+
 function plain(value) {
   return (
     value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype
@@ -105,6 +107,10 @@ export function createScenes() {
     },
     get: (sceneId) => held.get(sceneId) ?? null,
   };
+}
+
+export function coversPicture(label, text) {
+  return label === PREDICTION && text !== null;
 }
 
 export function cueCommand(cue, scenes) {

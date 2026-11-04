@@ -733,6 +733,8 @@
   }
   .canvas-wait.leaving { opacity: 0; }
   .canvas[data-wait="picture"] .canvas-wait { display: grid; }
+  .canvas[data-wait="prediction"] .canvas-wait { display: grid; }
+  .canvas[data-wait="prediction"] .canvas-wait .sketchbook { display: none; }
   .canvas-wait .sketchbook {
     width: calc(840 * var(--u));
     height: auto;

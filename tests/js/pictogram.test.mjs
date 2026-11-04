@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { tally } from "../../client/motion/data.mjs";
 import { createLabelSolver } from "../../client/motion/labels.mjs";
 import { createRuntime } from "../../client/motion/runtime.mjs";
 import { fixedTypeset, manualClock, recordingSurface, shownTexts } from "./doubles.mjs";
@@ -19,13 +20,13 @@ const STEPS = FIXTURE.scene.steps.length;
 const { icons: ICONS } = FIXTURE.expected;
 const ROLES = ["accent", "primary", "warning", "muted"];
 
-function mount(scene = FIXTURE.scene) {
+function mount(scene = FIXTURE.scene, typeset = fixedTypeset()) {
   const clock = manualClock(FRAME);
   const surface = recordingSurface();
   const runtime = createRuntime({
     surface,
     clock,
-    typeset: fixedTypeset(),
+    typeset,
     theme: THEME,
     labels: createLabelSolver({ theme: THEME }),
     libs: {},
@@ -214,4 +215,33 @@ test("each legend entry reaches the labels as text, around its own ink", () => {
   assert.ok(read.glyphs > 0);
   assert.equal(read.stray, 0);
   for (const off of read.off) assert.ok(off <= 1e-6, `${off}`);
+});
+
+test("a group named with underscores reads in words in the caption", () => {
+  const scene = structuredClone(FIXTURE.scene);
+  const crowd = scene.objects.find(({ name }) => name === "crowd");
+  const group = (name, value) => ({
+    kind: "tuple",
+    items: [
+      { index: null, kind: "ref", name },
+      { kind: "number", value },
+    ],
+  });
+  crowd.settings.items = { kind: "list", items: [group("will_pay", 40), group("walk_past", 80)] };
+  const count = (value) => ({ kind: "num", value });
+  const tree = { kind: "tuple", items: [count(40), count(80)] };
+  crowd.settings.counts = { kind: "expr", params: [], tree };
+  crowd.settings.by = { kind: "number", value: 2 };
+  const fixed = fixedTypeset();
+  const asked = [];
+  const { clock, runtime } = mount(scene, (input) => {
+    asked.push(input.label);
+    return fixed(input);
+  });
+  assert.equal(runtime.show(scene.steps.length).outcome, "fired");
+  clock.advance(FRAME);
+  assert.ok(asked.includes("will pay 40"), asked.join());
+  assert.ok(asked.includes("walk past 80"), asked.join());
+  assert.ok(!asked.some((text) => text?.includes("_")), asked.join());
+  assert.deepEqual(tally(crowd, [40, 80]).groups, ["will_pay", "walk_past"]);
 });

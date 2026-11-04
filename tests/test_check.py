@@ -3516,6 +3516,17 @@ def test_a_table_column_with_a_number_holds_one_in_every_row() -> None:
     assert "column 2 of t" in last and "'fewer'" in last
 
 
+def test_a_two_word_part_name_fits_at_its_exact_share() -> None:
+    def tape(items: str) -> str:
+        return f"t = part_bar items [{items}]\nstep 1: draw t"
+
+    assert drafted(tape("(will_pay, 30), (will_pass, 90)")) == []
+    [(code, message)] = drafted(tape("(will_pay, 29), (will_pass, 90)"))
+    assert code == "part_bar_room"
+    assert message.startswith("will_pay takes 24% of the longest bar, and its name needs 25%.")
+    assert "never cut to a letter" in message
+
+
 def test_a_part_bar_keeps_room_in_each_part_for_its_text() -> None:
     def tape(items: str, whole: str = "") -> str:
         return f"t = part_bar items [{items}]{whole}\nstep 1: draw t"

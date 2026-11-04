@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import {
   ackFor,
   checkpointFor,
+  coversPicture,
   createScenes,
   cueCommand,
   landing,
@@ -331,6 +332,7 @@ test("host.mjs and its imports touch no browser global at import", () => {
       "STAGE_DOCUMENT",
       "ackFor",
       "checkpointFor",
+      "coversPicture",
       "createScenes",
       "cueCommand",
       "landing",
@@ -467,4 +469,11 @@ test("a checkpoint from the frame becomes the lesson checkpoint the session read
     step: 2,
     revision: 7,
   });
+});
+
+test("only an open prediction covers the picture", () => {
+  assert.equal(coversPicture("Your prediction", "Will she?"), true);
+  assert.equal(coversPicture("Question", "Why?"), false);
+  assert.equal(coversPicture("Question 2", "Why?"), false);
+  assert.equal(coversPicture("Your prediction", null), false);
 });

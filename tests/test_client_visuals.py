@@ -4,6 +4,7 @@ import subprocess
 
 from tutor.motion.theme import THEME_PATH
 from tutor.signaling import CLIENT_ROOT
+from tutor.visuals import YOUR_PREDICTION
 
 CLIENT = CLIENT_ROOT / "client.js"
 VISUALS = CLIENT_ROOT / "visuals.js"
@@ -1187,8 +1188,8 @@ def test_the_page_holds_cues_in_the_scheduler_and_every_drop_trigger_acks() -> N
         "import { entries, mount, onPayload, receive, reset, staged, theme, transitionMs } "
         'from "/visuals.js";\n'
         'import { createCues } from "/cues.js";\n'
-        "import { ackFor, checkpointFor, createScenes, cueCommand, landing } "
-        'from "/motion/host.mjs";\n'
+        "import {\n  ackFor,\n  checkpointFor,\n  coversPicture,\n  createScenes,\n  cueCommand,\n"
+        '  landing,\n} from "/motion/host.mjs";\n'
     )
     drop = re.search(r"function dropHeld\(\) \{(.*?)\n\}", client, re.DOTALL)
     assert drop is not None and 'cues.drop("barrier")' in drop[1]
@@ -2200,7 +2201,8 @@ def test_the_first_fired_or_dropped_cue_ends_the_loading_screen() -> None:
     )
     assert timer is not None
     assert "endLoading" not in caption_handler(client)
-    assert '    said.append(" ", span);\n    if (bargedIn) endWait(0);\n' in timer[1]
+    shown = '    said.append(" ", span);\n    if (bargedIn && canvas.dataset.wait === "picture") '
+    assert shown + "endWait(0);\n" in timer[1]
     callbacks = re.search(
         r"\n  fire: \(cue\) => \{\n(.*?)\n  drop: \(cue, reason\) => \{\n(.*?)\n  \},\n\}\);",
         client,
@@ -2799,8 +2801,8 @@ def test_the_canvas_sketchbook_leaves_at_the_next_cue_or_caption() -> None:
     )
     assert timer is not None
     shown = timer[1].index('said.append(" ", span);')
-    assert shown < timer[1].index("if (bargedIn) endWait(0);")
-    assert len(re.findall(r"(?<!function )endWait\(", client)) == 2
+    assert shown < timer[1].index('if (bargedIn && canvas.dataset.wait === "picture") endWait(0);')
+    assert len(re.findall(r"(?<!function )endWait\(", client)) == 3
     body = function_body(client, "endWait(settle_ms)")
     assert "if (holding || canvas.dataset.wait === undefined || leaving !== null) return;" in body
     out = run_sketch(
@@ -2902,7 +2904,9 @@ def test_the_cover_stays_until_the_old_scene_has_faded() -> None:
     fired = re.search(r'if \(result\.outcome === "fired"\) \{(.*?)\n      \}', client, re.DOTALL)
     assert fired is not None
     assert 'if (op === "transition") endWait(transitionMs());' in fired[1]
-    assert "if (bargedIn) endWait(0);" in caption_handler(client)
+    assert 'if (bargedIn && canvas.dataset.wait === "picture") endWait(0);' in caption_handler(
+        client
+    )
     visuals = run_staged("""
 globalThis.fetch = async () => ({ json: async () => ({ durations: { change: 1.2 } }) });
 await staging();
@@ -3189,6 +3193,7 @@ const canvasTitle = { hidden: false, tagName: "P" };
 const canvasQuestion = questionCard("canvas");
 const loadingQuestion = questionCard("loading");
 const canvas = {
+  dataset: {},
   children: [canvasTitle, canvasQuestion, frame("diagram", 0), frame("stage", 1200)],
   style: {
     setProperty(name, value) {
@@ -3197,6 +3202,27 @@ const canvas = {
     },
   },
 };
+const coverClasses = new Set();
+const cover = {
+  classList: {
+    add: (name) => coverClasses.add(name),
+    remove: (name) => coverClasses.delete(name),
+  },
+  getAnimations: () => [],
+};
+const waiting = {
+  starts: 0,
+  start() {
+    this.starts += 1;
+  },
+  stop() {},
+};
+let holding = false;
+let leaving = null;
+let lastCue = 0;
+function transitionMs() {
+  return 1200;
+}
 const names = new Set();
 const loading = {
   hidden: true,
@@ -3251,12 +3277,24 @@ def run_question(probe: str, *, reduced: bool = False) -> dict:
             "glideQuestion()",
             "markStage(reached, filled)",
             "endLoading()",
+            "openWait()",
+            "coverPrediction()",
+            "endWait(settle_ms)",
+            "closeWait()",
         )
     ]
     bindings = [
         re.search(rf"\n(?:const|let) {name} = [^\n]*;\n", client)
         for name in ("STAGES", "QUESTION_GAP", "QUESTION_GLIDE", "questionTimer", "question")
     ]
+    fired = re.search(r'if \(result\.outcome === "fired"\) \{(.*?)\n      \}', client, re.DOTALL)
+    caption = re.search(r"\n *(if \(bargedIn[^\n]*)\n", caption_handler(client))
+    covers = re.search(
+        r"const PREDICTION = [^\n]*\n.*?export (function coversPicture.*?\n\})",
+        HOST.read_text(),
+        re.DOTALL,
+    )
+    assert fired is not None and caption is not None and covers is not None
     handlers = {
         name: re.search(rf'onPayload\("{name}", \(payload\) => \{{(.*?)\n\}}\);', client, re.DOTALL)
         for name in ("question", "stage", "state")
@@ -3267,7 +3305,12 @@ def run_question(probe: str, *, reduced: bool = False) -> dict:
         f"\nfunction on{name.title()}(payload) {{{found[1]}\n}}\n"
         for name, found in handlers.items()
     )
-    body = harness + "".join(found[0] for found in [*functions, *bindings]) + calls + probe
+    cues = (
+        f"\n{covers[0].replace('export ', '')}\n"
+        f"function onFired(op, cue = {{ cue_id: 1 }}) {{{fired[1]}\n}}\n"
+        f"function captionShown() {{ {caption[1]} }}\n"
+    )
+    body = harness + "".join(found[0] for found in [*functions, *bindings]) + calls + cues + probe
     source = body + "\nconsole.log(JSON.stringify(report));\n"
     run = subprocess.run(["node", "-e", source], capture_output=True, text=True, check=True)
     return json.loads(run.stdout)
@@ -3464,3 +3507,168 @@ report.again = insets.length;
     body = function_body(CLIENT.read_text(), "glideQuestion()")
     assert "for (const running of glides) running.finish();" in body
     assert body.index("running.finish()") < body.index("getBoundingClientRect()")
+
+
+def test_a_prediction_card_covers_the_picture_as_it_opens() -> None:
+    out = run_question("""
+onQuestion(open("Your prediction", "Will she?", 1000));
+tick(999);
+report.early = canvas.dataset.wait ?? null;
+tick(1);
+report.opened = canvas.dataset.wait ?? null;
+report.card = seen(canvasQuestion);
+report.starts = waiting.starts;
+""")
+    assert out["early"] is None
+    assert out["opened"] == "prediction"
+    assert out["card"]["hidden"] is False and out["card"]["text"] == "Will she?"
+    assert out["starts"] == 0
+
+
+def test_a_question_card_leaves_the_picture_up() -> None:
+    out = run_question("""
+onQuestion(open("Question", "Why?", 0));
+tick(0);
+report.plain = canvas.dataset.wait ?? null;
+onQuestion(open("Question 2", "Why?", 0, true));
+tick(0);
+report.numbered = canvas.dataset.wait ?? null;
+onQuestion(open("About you", "Have you?", 0));
+tick(0);
+report.about = canvas.dataset.wait ?? null;
+""")
+    assert out == {"plain": None, "numbered": None, "about": None}
+
+
+def test_a_prediction_on_the_loading_screen_sets_no_cover() -> None:
+    out = run_question("""
+loading.hidden = false;
+onQuestion(open("Your prediction", "Will she?", 0));
+tick(0);
+report.loading = { wait: canvas.dataset.wait ?? null, card: seen(loadingQuestion) };
+endLoading();
+report.moved = { wait: canvas.dataset.wait ?? null, card: seen(canvasQuestion) };
+""")
+    assert out["loading"]["wait"] is None and out["loading"]["card"]["hidden"] is False
+    assert out["moved"]["wait"] is None and out["moved"]["card"]["hidden"] is False
+
+
+def test_a_prediction_opening_as_the_loading_screen_dissolves_covers_the_first_scene() -> None:
+    out = run_question("""
+loading.hidden = false;
+endLoading();
+onQuestion(open("Your prediction", "Will she?", 0));
+tick(0);
+report.wait = canvas.dataset.wait ?? null;
+report.card = seen(canvasQuestion);
+""")
+    assert out["wait"] == "prediction" and out["card"]["hidden"] is False
+
+
+def test_the_cover_outlasts_the_card_until_the_next_scene_fires() -> None:
+    out = run_question("""
+onQuestion(open("Your prediction", "Will she?", 0));
+tick(0);
+onQuestion(closed);
+tick(60000);
+report.closed = { wait: canvas.dataset.wait ?? null, card: seen(canvasQuestion) };
+onFired("transition");
+tick(1199);
+report.settling = canvas.dataset.wait ?? null;
+tick(1);
+report.lifted = canvas.dataset.wait ?? null;
+""")
+    assert out["closed"]["wait"] == "prediction" and out["closed"]["card"]["hidden"] is True
+    assert out["settling"] == "prediction"
+    assert out["lifted"] is None
+
+
+def test_a_step_play_lifts_only_a_prediction_cover() -> None:
+    out = run_question("""
+onQuestion(open("Your prediction", "Will she?", 0));
+tick(0);
+onQuestion(closed);
+onFired("play");
+tick(0);
+report.prediction = canvas.dataset.wait ?? null;
+openWait();
+onFired("play");
+tick(5000);
+report.picture = canvas.dataset.wait ?? null;
+""")
+    assert out["prediction"] is None
+    assert out["picture"] == "picture"
+
+
+def test_a_picture_wait_takes_over_the_prediction_cover() -> None:
+    out = run_question("""
+onQuestion(open("Your prediction", "Will she?", 0));
+tick(0);
+report.before = waiting.starts;
+openWait();
+report.after = { wait: canvas.dataset.wait, starts: waiting.starts };
+openWait();
+report.again = waiting.starts;
+""")
+    assert out["before"] == 0
+    assert out["after"] == {"wait": "picture", "starts": 1}
+    assert out["again"] == 1
+
+
+def test_a_prediction_leaves_a_scene_still_being_drawn_its_wait() -> None:
+    out = run_question("""
+holding = true;
+openWait();
+onQuestion(open("Your prediction", "Will she?", 0));
+tick(0);
+report.wait = canvas.dataset.wait;
+report.starts = waiting.starts;
+""")
+    assert out == {"wait": "picture", "starts": 1}
+
+
+def test_a_prediction_keeps_a_cover_already_on_its_way_out() -> None:
+    out = run_question("""
+openWait();
+onFired("transition");
+tick(600);
+onQuestion(open("Your prediction", "Will she?", 0));
+tick(0);
+report.taken = { wait: canvas.dataset.wait, leaving: coverClasses.has("leaving") };
+tick(60000);
+report.later = canvas.dataset.wait ?? null;
+""")
+    assert out["taken"] == {"wait": "prediction", "leaving": False}
+    assert out["later"] == "prediction"
+
+
+def test_a_barge_in_caption_keeps_the_prediction_cover() -> None:
+    out = run_question("""
+onQuestion(open("Your prediction", "Will she?", 0));
+tick(0);
+onState(interrupted);
+captionShown();
+tick(5000);
+report.prediction = canvas.dataset.wait ?? null;
+report.barged = bargedIn;
+openWait();
+onState(interrupted);
+captionShown();
+tick(0);
+report.picture = canvas.dataset.wait ?? null;
+""")
+    assert out["prediction"] == "prediction" and out["barged"] is True
+    assert out["picture"] is None
+
+
+def test_the_prediction_cover_shows_no_sketchbook_and_lies_under_the_card() -> None:
+    assert "display: grid;" in css_rule('.canvas[data-wait="prediction"] .canvas-wait')
+    hidden = css_rule('.canvas[data-wait="prediction"] .canvas-wait .sketchbook')
+    assert "display: none;" in hidden
+    assert '.canvas[data-wait="prediction"] .canvas-wait-line' not in stylesheet()
+    layers = canvas_layers()
+    assert layers[".canvas-wait"] < layers[".canvas-card"]
+
+
+def test_the_page_reads_the_servers_prediction_label() -> None:
+    assert f'const PREDICTION = "{YOUR_PREDICTION}";' in HOST.read_text()

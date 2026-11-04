@@ -19,13 +19,13 @@ const TOLERANCE = THEME.geometry.restore_tolerance;
 const GAP = THEME.spacing[0];
 const ROUNDED = 1e-3;
 
-function mount(frame) {
+function mount(frame, typeset = fixedTypeset()) {
   const surface = recordingSurface();
   const clock = manualClock(frame);
   const runtime = createRuntime({
     surface,
     clock,
-    typeset: fixedTypeset(),
+    typeset,
     theme: THEME,
     labels: createLabelSolver({ theme: THEME }),
     libs: {},
@@ -286,4 +286,24 @@ test("each name, value and brace text reaches the labels as text, around its own
   assert.ok(texts.glyphs > 0);
   assert.equal(texts.stray, 0);
   for (const off of texts.off) assert.ok(off <= 1e-6, `${off}`);
+});
+
+test("a part named with underscores is written in words, its run keeping the name", () => {
+  const fixed = fixedTypeset();
+  const asked = [];
+  const typeset = (input) => {
+    asked.push(input.label);
+    return fixed(input);
+  };
+  const { clock, runtime, surface } = mount(FRAME, typeset);
+  const data = retaped([part("will_pay", 30), part("will_pass", 90)]);
+  fired(runtime.load({ scene_id: "part_bar", version: 1, data }));
+  assert.equal(fired(runtime.show(data.steps.length)).report.failed, null);
+  clock.advance(FRAME);
+  assert.ok(asked.includes("will pay"), asked.join());
+  assert.ok(asked.includes("will pass"), asked.join());
+  assert.ok(!asked.some((text) => text?.includes("_")), asked.join());
+  const tiles = cells(surface);
+  assert.notEqual(tiles[0].role, tiles[1].role);
+  assert.equal(glyphs(surface, "trip:name:0:0:").length, "willpay".length);
 });

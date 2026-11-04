@@ -127,7 +127,8 @@ class CoreIdea(BaseModel):
         min_length=1,
         max_length=80,
         description=(
-            "Under eight words. Write a possessive with its straight apostrophe, never dropping it."
+            "Under eight words. A title names the topic and never states the result. "
+            "Write a possessive with its straight apostrophe, never dropping it."
         ),
     )
     needs: list[str] = Field(description="The ids of the direct prerequisites; [] for none.")
@@ -465,7 +466,8 @@ class ReviewFault(BaseModel):
     ] = Field(
         description=(
             "wrong_point: a wrong expected point or a wrong correction; gives_away: a question "
-            "that gives away its own answer; off_example: a line other than a transfer question "
+            "that gives away its own answer, or an idea's title that states the result the idea "
+            "teaches; off_example: a line other than a transfer question "
             "that is not set in the running example; restates: a question whose best answer only "
             "restates a fact the running example already states; unclear: a question with no one "
             "best answer a person who knows the idea would give, or a line a listener cannot "
@@ -578,7 +580,8 @@ every teaching fault you find. Each fault takes one of these categories:
 - wrong_point: an expected point or a correction that is wrong, so a learner who answers or
   learns correctly would be marked or taught wrongly;
 - gives_away: a question that gives away its own answer, so the learner can answer it from the
-  wording alone without knowing the idea;
+  wording alone without knowing the idea, or an idea's title that states the result the idea
+  teaches, since the learner reads the title while the idea's questions are open;
 - off_example: a line other than a transfer question that is not set in the running example,
   one that moves to another setting or speaks in general where the example's own people, things
   and numbers belong;
@@ -592,17 +595,17 @@ every teaching fault you find. Each fault takes one of these categories:
 - other: any other fault that would mislead, confuse or fail a learner; say what it is.
 
 Check the core too, but only for off_example, restates, unclear and register faults: read its
-questions with their expects, its expectations, and its beliefs with their corrections. Whether
-the core is correct is not yours to judge; list wrong_point and every other category only in the
-second part.
+questions with their expects, its expectations, and its beliefs with their corrections. Read its
+titles for gives_away as well. Whether the core is correct is not yours to judge; list
+wrong_point and every other category only in the second part.
 
 Give each fault where it sits: the idea id (for a pair, its two idea ids), the field (core,
 recall, catch_up, pair or transfer) and the item. In the second part the item is as the version
 labels it, such as Recall 2, Step 3 Teach, Question 1 Expects, or Catch-up for a fault in a
 catch-up as a whole. In the core the item names the field as the JSON does, counting entries
-from 1, such as explain, predict expects, expectations 2 or misconceptions 2 correction. A fault
-that recurs in several items is listed once at each item. Two different faults in one item are
-two entries.
+from 1, such as title, explain, predict expects, expectations 2 or misconceptions 2 correction.
+A fault that recurs in several items is listed once at each item. Two different faults in one
+item are two entries.
 Say in what, in one or two plain sentences, what is wrong. List only real faults, not matters of
 taste; if a version has none, the list is empty.
 """.strip()
@@ -766,7 +769,9 @@ tracked as told.
 
 Ideas. Break the subject into 6 to 12 ideas. Each idea is one thing a learner can understand or
 fail to understand on its own. Give each idea a short unique id (lowercase letters, digits and
-hyphens, starting with a letter, at most 23 characters) and a title under eight words.
+hyphens, starting with a letter, at most 23 characters) and a title under eight words. A title
+names the topic and never states the result, since the outline shows it while the idea's
+questions are still open: price and supply, never higher prices raise supply.
 
 Needs. List in needs the ids of the ideas a learner must understand first, most important
 first. Only direct prerequisites: if b needs a and c needs b, c does not list a. The ideas form

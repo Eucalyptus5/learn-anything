@@ -1,5 +1,5 @@
 import { elapsed } from "./data.mjs";
-import { glyphRecords } from "./glyphs.mjs";
+import { drawnName, glyphRecords } from "./glyphs.mjs";
 import { inkBox, textMarks } from "./structures.mjs";
 
 const EM = 1000;
@@ -251,7 +251,7 @@ const shape = {
     const gap = theme.spacing[0];
     const glyph = (text) => ctx.glyphs.get({ label: text });
     const extent = (result) => ({ w: result.width * em, h: (result.height + result.depth) * em });
-    const titles = names.map(glyph);
+    const titles = names.map((name) => glyph(drawnName(name)));
     const sideTexts = marks.has("lengths") ? lengths.map((length) => glyph(written(length))) : [];
     const reserve = glyph(RESERVE);
     if ([...titles, ...sideTexts, reserve].some((result) => Object.hasOwn(result, "error"))) {

@@ -1,6 +1,13 @@
 import { entries, mount, onPayload, receive, reset, staged, theme, transitionMs } from "/visuals.js";
 import { createCues } from "/cues.js";
-import { ackFor, checkpointFor, createScenes, cueCommand, landing } from "/motion/host.mjs";
+import {
+  ackFor,
+  checkpointFor,
+  coversPicture,
+  createScenes,
+  cueCommand,
+  landing,
+} from "/motion/host.mjs";
 
 const app = document.querySelector(".app");
 const welcome = document.querySelector(".welcome");
@@ -107,6 +114,7 @@ const cues = createCues({
       if (result.outcome === "fired") {
         lastCue = cue.cue_id;
         if (op === "transition") endWait(transitionMs());
+        else if (canvas.dataset.wait === "prediction") endWait(0);
       }
     });
   },
@@ -303,9 +311,20 @@ function openWait() {
   clearTimeout(leaving);
   leaving = null;
   cover.classList.remove("leaving");
-  if (canvas.dataset.wait !== undefined) return;
+  if (canvas.dataset.wait === "picture") return;
   canvas.dataset.wait = "picture";
   waiting.start(matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+// A scene still being drawn keeps its own wait; a picture wait already leaving gives way, since
+// the scene it uncovers would otherwise show under the card.
+function coverPrediction() {
+  if (canvas.dataset.wait === "picture" && leaving === null) return;
+  clearTimeout(leaving);
+  leaving = null;
+  cover.classList.remove("leaving");
+  waiting.stop();
+  canvas.dataset.wait = "prediction";
 }
 
 // The runtime fades the old scene out for settle_ms after a transition fires, whatever the
@@ -978,7 +997,7 @@ onPayload("caption", (payload) => {
     span.textContent = payload.text;
     said.querySelector(".now")?.classList.remove("now");
     said.append(" ", span);
-    if (bargedIn) endWait(0);
+    if (bargedIn && canvas.dataset.wait === "picture") endWait(0);
     you.textContent = "";
     if (held.size === 0 && pendingState !== null) applyState(pendingState);
   }, payload.lead_ms);
@@ -1113,7 +1132,10 @@ onPayload("question", (payload) => {
     showQuestion(null);
     return;
   }
-  questionTimer = setTimeout(() => showQuestion(payload), payload.lead_ms);
+  questionTimer = setTimeout(() => {
+    showQuestion(payload);
+    if (coversPicture(payload.label, payload.text) && !canvasQuestion.hidden) coverPrediction();
+  }, payload.lead_ms);
 });
 
 onPayload("stage", (payload) => {

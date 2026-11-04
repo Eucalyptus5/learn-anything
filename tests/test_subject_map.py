@@ -56,19 +56,19 @@ from tutor.visuals import SCENE_ID
 
 DRAFT_SCHEMAS = {
     Misconception: "3fa76fc9bcc74ff3237d814eb0262ea07ee50e7193af38e9b004cebd3cc3a638",
-    CoreIdea: "4d72fbdfd6005f08f16216376e443e324d24dcffa9616125387da73a2dfd6b8d",
-    MapCore: "af0cbf381cfb0decbee2e1d33131c2190170c72d9178b89bc982a1de37470347",
+    CoreIdea: "5351674bc371d67b862ff3b972a99b97803705072ee635499fda5b4350f16d49",
+    MapCore: "76260bc1f59f82b124e26d97907cae776684cbd5f3a6d67548d688da9af950a8",
     RestIdea: "cd1aeac9168a904c7c8b75ccc9aef88cfcb50ef3c72e7d411fc6e3b3299fffb8",
     MapRest: "4c6bb14f57eba8e15bb58a331a587f700de9677e2fa653eb1ba994b3e719a085",
 }
 POSITION = "see tutor/session.py:12"
-REVIEW_PROMPT_SHA = "73c015cbc17935d3ff8ea006811d774cf0d36a4105d271ba61d4fc7683c62895"
-REVIEW_FORMAT_SHA = "94f38231bb51b5b0bfd70dc7c76a8e7ef50e8b4c0ba686cd4248cb2301ac4857"
+REVIEW_PROMPT_SHA = "ba3fc364d0e6094ec3e3031497341eeb971aab281df39cf3174fb52073e20a6e"
+REVIEW_FORMAT_SHA = "3983615bbaa0b4625beabb169d0579ae8e57eb06a368ef2ca42a4597bd1d2d42"
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
-CORE_PROMPT_SHA = "90661045bf05cd2de093f65bb1fd81d6d768278579259569017dfa8891b3ed6a"
+CORE_PROMPT_SHA = "50de74d5e0502b7289cda572398071083ec64d463e8ee56327ed10c5b95c6555"
 REST_PROMPT_SHA = "aac715a488a57db7ce75a3f7ab9bb2ba6d410ebc69cbd142a3bbf617adee3cc4"
-CORE_TOOL_SHA = "41ac5485e3bd1da62586c5f1b1297e073d6bd55529143648dbd6a0b7ed7bd884"
+CORE_TOOL_SHA = "4dc6e26064b542707b7b8302a55e302c842cb256b30070940de384038d3f86b3"
 REST_FORMAT_SHA = "fa4b76054c448299c1ea5b9e46b85b5399c5f920860fd58654bb0d9544e56ec3"
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
 
@@ -881,6 +881,39 @@ def test_the_check_prompt_defines_restates() -> None:
     assert [line for line in lines if line.startswith("- restates:")]
     assert "restates" in core
     assert described is not None and "restates:" in described
+
+
+def test_the_core_prompt_tells_a_title_to_name_the_topic() -> None:
+    rule = "A title names the topic and never states the result"
+    said = " ".join(MAP_CORE_PROMPT.split())
+    described = CoreIdea.model_fields["title"].description
+
+    assert rule in said
+    assert described is not None and rule in described
+
+
+async def test_the_review_counts_a_title_that_states_its_answer() -> None:
+    gives_away = next(
+        " ".join(p.split()) for p in MAP_CHECK_PROMPT.split("\n- ") if p.startswith("gives_away:")
+    )
+    core = next(p for p in MAP_CHECK_PROMPT.split("\n\n") if p.startswith("Check the core too"))
+    described = ReviewFault.model_fields["category"].description
+    fault = {
+        "category": "gives_away",
+        "idea": "clip",
+        "field": "core",
+        "item": "title",
+        "what": "The title states the result its predict question asks for.",
+    }
+    stream = FakeStream([], finish_reason="stop", content=[json.dumps({"faults": [fault]})])
+
+    verdict = await checked(stream)
+
+    assert "an idea's title that states the result" in gives_away
+    assert "gives_away" in core and "title" in core
+    assert described is not None and "an idea's title that states the result" in described
+    assert [(each.category, each.item) for each in verdict.faults] == [("gives_away", "title")]
+    assert verdict.passed()
 
 
 def test_both_map_prompts_carry_the_answer_line() -> None:

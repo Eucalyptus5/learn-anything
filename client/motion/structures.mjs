@@ -1,4 +1,4 @@
-import { glyphRecords } from "./glyphs.mjs";
+import { drawnName, glyphRecords } from "./glyphs.mjs";
 import { rendered } from "./labels.mjs";
 
 const EM = 1000;
@@ -169,7 +169,7 @@ function laidGraph(object, ctx) {
     crosses([a, b, weight]);
   if (!ends.every(joined)) return null;
   const size = theme.text.body;
-  const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: name })]));
+  const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: drawnName(name) })]));
   const weights = ends.map(([, , weight]) =>
     weight === undefined
       ? null
@@ -440,7 +440,7 @@ function laidQueue(object, ctx) {
   const { theme } = ctx;
   const size = theme.text.body;
   const names = [...new Set(ctx.traces[`${object.name}.items`].flat())];
-  const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: name })]));
+  const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: drawnName(name) })]));
   if ([...texts.values()].some((result) => Object.hasOwn(result, "error"))) return null;
   const widest = (key) => Math.max(0, ...[...texts.values()].map((result) => result[key]));
   // The heaviest width leaves room for half of a highlight's heavier stroke on each side.
@@ -546,7 +546,7 @@ function laidStack(object, ctx) {
   const names = [...new Set(ctx.traces[`${object.name}.items`].flat())];
   const frames = framesOf(object);
   const typeset = (text) => ctx.glyphs.get({ label: text });
-  const texts = new Map(names.map((name) => [name, typeset(name)]));
+  const texts = new Map(names.map((name) => [name, typeset(drawnName(name))]));
   const held = names.filter((name) => frames.has(name));
   const values = new Map(held.map((name) => [name, typeset(frames.get(name))]));
   const results = [...texts.values(), ...values.values()];
@@ -674,7 +674,7 @@ const stack = {
 
 function written(item) {
   if (item.kind === "number") return String(item.value);
-  return item.kind === "text" ? item.text : item.name;
+  return item.kind === "text" ? item.text : drawnName(item.name);
 }
 
 // Python's f"{value:g}", read off the value's exact binary digits: six significant digits rounded
@@ -1019,7 +1019,7 @@ function laidTree(object, ctx) {
   const laid = slotted(names[0], children);
   if (laid === null || laid.depth.size !== names.length) return null;
   const size = theme.text.body;
-  const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: name })]));
+  const texts = new Map(names.map((name) => [name, ctx.glyphs.get({ label: drawnName(name) })]));
   if ([...texts.values()].some((result) => Object.hasOwn(result, "error"))) return null;
   const titled = Object.hasOwn(object.settings, "label");
   const caption = titled ? rendered(object.settings.label, {}, ctx.values) : null;
@@ -1146,7 +1146,7 @@ function gridCells(object) {
       ? [...row.text].map((mark) => ({ mark, text: MAP_TEXT[mark] ?? null, value: null }))
       : row.items.map((item) => ({
           mark: null,
-          text: item.kind === "number" ? general(item.value) : item.name,
+          text: item.kind === "number" ? general(item.value) : drawnName(item.name),
           value: item.kind === "number" ? item.value : null,
         })),
   );
@@ -1155,7 +1155,7 @@ function gridCells(object) {
 function headers(object, key, ctx) {
   if (!Object.hasOwn(object.settings, key)) return [];
   return typeset(object.settings[key].items, ctx, (item) =>
-    item.kind === "number" ? general(item.value) : item.name,
+    item.kind === "number" ? general(item.value) : drawnName(item.name),
   );
 }
 
@@ -1743,7 +1743,7 @@ function rectangle(x, y, w, h) {
 function strataRows(layers, ctx, size) {
   const em = size / EM;
   const typeset = (text) => (text === null ? null : ctx.glyphs.get({ label: text }));
-  const names = layers.map(({ layer }) => typeset(layer.replaceAll("_", " ")));
+  const names = layers.map(({ layer }) => typeset(drawnName(layer)));
   const notes = layers.map(({ note }) => typeset(note));
   if ([...names, ...notes].some((result) => result !== null && Object.hasOwn(result, "error"))) {
     return null;

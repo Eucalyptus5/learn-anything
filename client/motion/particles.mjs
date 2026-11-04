@@ -1,4 +1,4 @@
-import { glyphRecords } from "./glyphs.mjs";
+import { drawnName, glyphRecords } from "./glyphs.mjs";
 import { radius } from "./primitives.mjs";
 import { inkBox, textMarks } from "./structures.mjs";
 
@@ -354,7 +354,7 @@ const particle_box = {
     const space = theme.spacing[1] * ctx.zoom;
     const rod = theme.spacing[2];
     const piston = Object.hasOwn(settings, "capacity");
-    const keyed = now.groups.map((group) => `${group} ${PLACEHOLDER}`);
+    const keyed = now.groups.map((group) => `${drawnName(group)} ${PLACEHOLDER}`);
     if (caption !== null) keyed.push(`${caption} ${HITS_PLACEHOLDER}`);
     const reserved = keyed.map((text) => ctx.glyphs.get({ label: text }));
     if (reserved.some((result) => Object.hasOwn(result, "error"))) return failed(object);
@@ -478,7 +478,7 @@ const particle_box = {
       records.push({ id: `${name}:dot:${dot.group}:${dot.j}`, record });
     });
     const held = now.groups.map((_, g) => groups.filter((each) => each === g).length);
-    const texts = now.groups.map((group, g) => `${group} ${held[g]}`);
+    const texts = now.groups.map((group, g) => `${drawnName(group)} ${held[g]}`);
     if (caption !== null) {
       const struck = dots.reduce((sum, dot) => sum + hits(geometry, dot, moment), 0);
       texts.push(`${caption} ${struck}`);

@@ -1,4 +1,4 @@
-import { glyphRecords } from "./glyphs.mjs";
+import { drawnName, glyphRecords } from "./glyphs.mjs";
 import { radius } from "./primitives.mjs";
 import { inkBox, textMarks } from "./structures.mjs";
 
@@ -173,7 +173,7 @@ const bars = {
       height: height.value,
     }));
     const [low, high] = scale(pairs.map(({ height }) => height), object.settings.range);
-    const words = pairs.map(({ bar }) => bar.replaceAll("_", " "));
+    const words = pairs.map(({ bar }) => drawnName(bar));
     const texts = [...words, written(low), written(high)].map((text) =>
       ctx.glyphs.get({ label: text }),
     );
@@ -451,7 +451,9 @@ const pictogram = {
       Object.entries(ctx.ends ?? {}).filter(([dial]) => !dial.includes(".")),
     );
     const heading = tally(object, counted(object, { ...ctx.env, ...ends }, ctx)) ?? now;
-    const texts = heading.groups.map((group, g) => `${group} ${countText(heading.counts[g])}`);
+    const texts = heading.groups.map(
+      (group, g) => `${drawnName(group)} ${countText(heading.counts[g])}`,
+    );
     if (heading.by > 1) texts.push(`each = ${heading.by}`);
     const results = texts.map((text) => ctx.glyphs.get({ label: text }));
     if (results.some((result) => Object.hasOwn(result, "error"))) return failed(object);
@@ -545,7 +547,7 @@ const funnel = {
       count: count.value,
     }));
     const texts = stages.map(({ stage, count }) =>
-      ctx.glyphs.get({ label: `${stage} ${countText(count)}` }),
+      ctx.glyphs.get({ label: `${drawnName(stage)} ${countText(count)}` }),
     );
     if (texts.some((result) => Object.hasOwn(result, "error"))) return failed(object);
     const size = theme.text.small * ctx.zoom;
@@ -762,7 +764,7 @@ const pie = {
     }));
     const total = pairs.reduce((sum, { value }) => sum + value, 0);
     if (!(total > 0) || pairs.some(({ value }) => !(value > 0))) return failed(object);
-    const texts = pairs.map(({ slice }) => ctx.glyphs.get({ label: slice }));
+    const texts = pairs.map(({ slice }) => ctx.glyphs.get({ label: drawnName(slice) }));
     if (texts.some((result) => Object.hasOwn(result, "error"))) return failed(object);
     const size = theme.text.small * ctx.zoom;
     const em = size / EM;
@@ -918,7 +920,7 @@ const venn = {
       return { spot: layout.spots[bits], text: held(value) };
     });
     if (regions.some(({ spot }) => spot === undefined)) return failed(object);
-    const titles = sets.map((set) => ctx.glyphs.get({ label: set }));
+    const titles = sets.map((set) => ctx.glyphs.get({ label: drawnName(set) }));
     const texts = regions.map(({ text }) => ctx.glyphs.get({ label: text }));
     if ([...titles, ...texts].some((result) => Object.hasOwn(result, "error"))) {
       return failed(object);
@@ -1091,7 +1093,7 @@ function most(object, ctx) {
 
 function boxText(item) {
   const [what] = item.items;
-  return what.kind === "number" ? String(what.value) : what.name;
+  return what.kind === "number" ? String(what.value) : drawnName(what.name);
 }
 
 // Lengths are in box heights u, measured from the pivot with y down. Each kind of box keeps
@@ -1285,7 +1287,7 @@ function tape(object, ctx, size) {
     const cells = parts.map(({ items: [part, value, over] }, i) => {
       const last = runs.at(-1);
       if (last !== undefined && last.part === part.name) last.to = i + 1;
-      else runs.push({ part: part.name, from: i, to: i + 1, title: get(part.name) });
+      else runs.push({ part: part.name, from: i, to: i + 1, title: get(drawnName(part.name)) });
       return {
         part: part.name,
         value: value.value,
@@ -1294,7 +1296,7 @@ function tape(object, ctx, size) {
       };
     });
     const total = cells.reduce((sum, { value }) => sum + value, 0);
-    return { title: bar === null ? null : get(bar), runs, cells, total };
+    return { title: bar === null ? null : get(drawnName(bar)), runs, cells, total };
   });
   const whole = object.settings.of === undefined ? null : get(object.settings.of.text);
   const results = [
