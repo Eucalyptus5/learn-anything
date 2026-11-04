@@ -303,6 +303,7 @@ OPEN_KINDS = ("explain_back", "after_reveal", "recall", "pair", "return")
 HINT_AFTER_S = 20.0
 LONG_WAIT_S = 90.0
 WAIT_TEACH_S = 2.0
+HOLD_GAP_S = 8.0
 JUDGE_EFFORT = "minimal"
 FIXED_ASKS = ("greeting", "sure")
 # a hint or rung question has no best answer of its own, so it is held to the example only
@@ -822,6 +823,7 @@ class TurnLoop:
         self._probe = ProbeState(core)
         self._source.set_keyterms(list(core.terms))
         self._mapped.set()
+        self._release_waits()
 
     def _map_limits(self) -> dict[str, Any]:
         return {
@@ -2385,6 +2387,8 @@ class TurnLoop:
             )
 
     def _wait_gap(self) -> float:
+        if self._core is None:
+            return HOLD_GAP_S
         # with a coming idea to teach, the wait goes on teaching it rather than falling quiet
         return LONG_WAIT_S if self._coming()[0] is None else WAIT_TEACH_S
 
@@ -3416,11 +3420,11 @@ class TurnLoop:
         self,
         turn_id: str,
         queue: asyncio.Queue[Item | None],
-        awaited: Literal["picture", "build"],
+        awaited: Literal["picture", "build", "map"],
         waits: asyncio.Event,
         shown: bool,
     ) -> None:
-        if not shown or self._core is None:
+        if not shown or (self._core is None and awaited != "map"):
             if shown:
                 await self._hush_page()
             await waits.wait()
@@ -3435,9 +3439,14 @@ class TurnLoop:
             due = max(self._wait_ended, self._played_end or 0.0) + self._wait_gap()
             if self._clock() < due:
                 await self._hush_page()
-                await self._woken_or_due(waits, due)
+                # a pulse can fire before this wait starts, and the map's own event stays set
+                await self._woken_or_due(self._mapped if awaited == "map" else waits, due)
                 return
-        logger.info("lead.wait_line kind=%s", awaited)
+        # a map line is no wait line: the live check reads wait_line as covering a start wait
+        if awaited == "map":
+            logger.info("lead.hold_line turn_id=%s n=%d", turn_id, len(self._wait_lines) + 1)
+        else:
+            logger.info("lead.wait_line kind=%s", awaited)
         history = self._transcript.history(before=turn_id)
         await self._say_wait(turn_id, queue, history)
         self._hush = self._wait_said = Silence(asyncio.Event())
@@ -3796,11 +3805,13 @@ class TurnLoop:
             if not self._hold_said:
                 self._hold_said = True
                 logger.info("lead.hold")
-                prompt = TurnPrompt(system=HOLD_PROMPT, user_text=hold_text(self._cfg.subject))
-                await self._voice(turn_id, prompt, queue, untimed=True)
-                await self._hush_after(turn_id, queue)
+                await self._held_wait(turn_id, queue, "map", self._script_waits, True)
             logger.info("lead.map_wait turn_id=%s", turn_id)
-            await self._mapped.wait()
+            while self._core is None:
+                await self._held_wait(turn_id, queue, "map", self._script_waits, True)
+            # no later hold quiets the page once the line playing at landing ends
+            if self._wait_said is not None:
+                await self._hush_after(turn_id, queue)
         if self._reader is None:
             history = self._transcript.history(before=turn_id)
             reading = self._read(self._background_answer, history)
@@ -4095,18 +4106,31 @@ class TurnLoop:
     async def _say_wait(
         self, turn_id: str, queue: asyncio.Queue[Item | None], history: list[Message]
     ) -> None:
-        coming, later = self._coming()
-        text = wait_text(
-            self._cfg.subject,
-            self._core.example,
-            history,
-            told=self._told,
-            waited=self._wait_lines,
-            coming=coming,
-            later=later,
-        )
-        prompt = TurnPrompt(system=WAIT_PROMPT, user_text=text)
-        said, _ = await self._voice(turn_id, prompt, queue, screened=True)
+        if self._core is None:
+            text = hold_text(
+                self._cfg.subject,
+                self._cfg.starting_from,
+                self._background_answer,
+                history,
+                waited=self._wait_lines,
+            )
+            prompt = TurnPrompt(system=HOLD_PROMPT, user_text=text)
+            said, _ = await self._voice(
+                turn_id, prompt, queue, screened=True, ask_nothing=True, untimed=True
+            )
+        else:
+            coming, later = self._coming()
+            text = wait_text(
+                self._cfg.subject,
+                self._core.example,
+                history,
+                told=self._told,
+                waited=self._wait_lines,
+                coming=coming,
+                later=later,
+            )
+            prompt = TurnPrompt(system=WAIT_PROMPT, user_text=text)
+            said, _ = await self._voice(turn_id, prompt, queue, screened=True)
         self._wait_lines.append(said.strip())
 
     async def _predict(

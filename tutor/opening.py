@@ -187,12 +187,17 @@ what brings them to the subject, and whether they have built or used anything li
 """.strip()
 
 HOLD_PROMPT = f"""
-You are the voice of a spoken lesson, talking aloud with one learner while the lesson is being
-prepared. You write what the tutor says now, which is spoken aloud as you write it.
+You are the voice of a spoken lesson, talking aloud with one learner. You write what the tutor says
+now, which is spoken aloud as you write it.
 
-In one or two sentences, in your own words, let the learner know the lesson is being prepared.
-Never promise a time: never say when it starts or how long anything takes. Never explain the
-subject, never say how the lesson is made, and ask nothing.
+In one or two sentences of your own, say something true and concrete about the subject itself, such
+as where it shows up or why people care about it. Never give a step of its method, its formula or
+how it works: the lesson comes to that. Tell no story, and invent no person and no number. A
+technical term you name is explained in the same breath, or left out; everyday words need no
+explaining. Never say anything the input lists as already said, never make its point again, and
+open differently from each of those lines. If the learner's words put a direct question, answer it
+from the subject itself in the same way. Never mention the screen, waiting or how the lesson is
+made, never say when anything starts or how long anything takes, and ask nothing.
 
 {SPOKEN}
 
@@ -377,8 +382,22 @@ def greeting_text(subject: str, starting_from: str) -> str:
     return "\n".join([hello_text(subject, starting_from), HELLO_SAID_LINE])
 
 
-def hold_text(subject: str) -> str:
-    return f"Subject: {subject}"
+def _already_said(waited: Sequence[str]) -> list[str]:
+    if not waited:
+        return []
+    return [
+        "Already said in this stretch, oldest first; never say one again or make its point again:",
+        *(f"- {line}" for line in waited),
+    ]
+
+
+def hold_text(
+    subject: str, starting_from: str, answer: str, history: list[Message], *, waited: Sequence[str]
+) -> str:
+    lines = [hello_text(subject, starting_from)]
+    if answer:
+        lines.append(f"Asked what brings them to {subject}, the learner said: {answer}")
+    return "\n".join([*lines, *_already_said(waited), "", *_recent(history)])
 
 
 def _wait_lists(
@@ -392,15 +411,7 @@ def _wait_lists(
             "The lesson teaches these after it, in this order; never teach one now:",
             *(f"- {title}" for title in later),
         ]
-    if waited:
-        lines += [
-            (
-                "Already said in this stretch, oldest first; never say one again or make its "
-                "point again:"
-            ),
-            *(f"- {line}" for line in waited),
-        ]
-    return lines
+    return lines + _already_said(waited)
 
 
 def wait_text(

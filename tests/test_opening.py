@@ -430,7 +430,8 @@ def test_every_view_built_input_holds_the_example() -> None:
         assert "PPO" in again and all(text.isascii() for text in [*built, again])
     unmapped = ask_text("PPO", "", "background_again", None, history, told=Told())
     assert "The running example" not in unmapped
-    assert "The running example" not in hold_text("PPO") and "PPO" in hold_text("PPO")
+    held = hold_text("PPO", "", "", [], waited=[])
+    assert "The running example" not in held and "PPO" in held
     for text in (greeting_text("PPO", ""), hello_text("PPO", "")):
         assert "The running example" not in text and "PPO" in text
 
@@ -453,13 +454,48 @@ def test_the_greeting_is_told_the_hello_was_said() -> None:
     assert "one-sentence hello" in flat and "do not greet them again" in flat
 
 
-def test_the_hold_prompt_promises_no_time() -> None:
+def test_the_hold_prompt_speaks_from_the_subject() -> None:
     flat = " ".join(HOLD_PROMPT.split())
     lowered = flat.lower()
 
+    assert "true and concrete about the subject itself" in flat
+    assert "where it shows up" in flat and "why people care" in flat
+    assert "Never give a step of its method" in flat and "formula" in flat
+    assert "Tell no story, and invent no person and no number" in flat
+    assert "explained in the same breath, or left out" in flat
+    assert "the input lists as already said" in flat and "open differently" in flat
+    assert "direct question" in flat and "from the subject itself" in flat
+    assert "the screen, waiting or how the lesson is made" in flat
+    assert "never say when anything starts or how long anything takes" in flat
+    assert "ask nothing" in flat
+    assert "being prepared" not in lowered
     assert not [w for w in ("shortly", "in a moment", "soon", "just a moment") if w in lowered]
-    assert "Never promise a time" in flat
-    assert "the lesson is being prepared" in flat and "ask nothing" in flat
+
+
+def test_hold_text_lists_said_lines_and_the_answer() -> None:
+    history = [
+        Message(role="assistant", content="Hello, today is PPO."),
+        Message(role="user", content="I train robots"),
+    ]
+    text = hold_text("PPO", "I know bandits", "I train robots", history, waited=["One.", "Two."])
+
+    assert text.splitlines() == [
+        "Subject: PPO",
+        "Starting from: I know bandits",
+        "Asked what brings them to PPO, the learner said: I train robots",
+        "Already said in this stretch, oldest first; never say one again or make its point again:",
+        "- One.",
+        "- Two.",
+        "",
+        "Recent conversation, oldest first:",
+        "Tutor: Hello, today is PPO.",
+        "Learner: I train robots",
+    ]
+    assert hold_text("PPO", "", "", [], waited=[]).splitlines() == [
+        "Subject: PPO",
+        "",
+        "Recent conversation, oldest first:",
+    ]
 
 
 def test_the_hello_greets_and_names_the_subject_only() -> None:

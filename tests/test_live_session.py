@@ -402,6 +402,16 @@ def test_probe_check_refuses_a_session_that_never_started() -> None:
     ]
 
 
+def test_a_hold_line_does_not_cover_a_start_wait() -> None:
+    held = _before(
+        _without(LEAD, "lead.wait_line"),
+        "map.result",
+        "10:00:40,000 INFO tutor.session lead.hold_line turn_id=turn-2 n=1",
+    )
+
+    assert live_session.probe_check(held) == ["a wait went uncovered"]
+
+
 def test_a_cached_map_log_parses() -> None:
     lines = _log(
         [
