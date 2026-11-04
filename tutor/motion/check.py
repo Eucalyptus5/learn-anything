@@ -89,6 +89,7 @@ from tutor.motion.schema import (
 )
 from tutor.motion.tex import parse_tex
 from tutor.motion.theme import Theme
+from tutor.said import digit_numbers, word_numbers
 from tutor.tools.citations import extract_positions
 
 _STATEMENT_WORDS = frozenset(
@@ -114,6 +115,7 @@ _MESSAGE_MAX = 220
 _EXAMPLE_MAX = 120
 _SHOWN_MAX = 40
 _SOURCE_EXAMPLE = 'label "the learning rate"'
+_ANOTHER_BLOCK = "Draw this step with another block that can hold it, such as bars or a table."
 _DIAL_EXAMPLE = "k = dial 0 range 0..7 by 1"
 _DIAL_VALUE = "a number, a tuple of numbers such as (0, 1), or a list of names such as [a, b]"
 _TOKEN = re.compile(r"[\w./~-]+")
@@ -1202,9 +1204,9 @@ def _part_bar(
             text = _held(value) if over is None else over.text
             room = _tape_room(text, value / longest)
             if room is not None:
-                message = f"{name}'s part {word} takes {room[0]} of the longest bar, too narrow "
-                message += f"for {text!r}, which needs {room[1]}; join it to a neighbour or "
-                message += "shorten its text"
+                message = f"{word} is {_held(value)}, {room[0]} of the longest bar, and its text "
+                message += f"needs {room[1]}. The value is the lesson's figure and stays; never "
+                message += f"change it to make room. {_ANOTHER_BLOCK}"
                 return refused("part_bar_room", message)
         start = 0
         for end in range(1, len(row) + 1):
@@ -1213,8 +1215,9 @@ def _part_bar(
             word = row[start][0]
             room = _tape_room(word, sum(value for _, value, _ in row[start:end]) / longest)
             if room is not None:
-                message = f"{name}'s parts named {word} take {room[0]} of the longest bar, too "
-                message += f"narrow for the name, which needs {room[1]}; shorten it"
+                message = f"{word} takes {room[0]} of the longest bar, and its name needs "
+                message += f"{room[1]}. The figure stays and the name is never cut to a letter. "
+                message += _ANOTHER_BLOCK
                 return refused("part_bar_room", message)
             start = end
     return []
@@ -2184,6 +2187,16 @@ def _cell(cell: Value, place: tuple[int, int], example: str) -> list[Problem]:
     return source_problems(cell.text, cell.line, cell.column)
 
 
+def _cell_word(cell: Value) -> str | None:
+    if isinstance(cell, Text):
+        return cell.text
+    return _word(cell)
+
+
+def _says_number(word: str) -> bool:
+    return bool(digit_numbers(word) or word_numbers(word))
+
+
 def _table(
     declaration: Declaration, checked: dict[str, CheckedValue], example: str
 ) -> list[Problem]:
@@ -2212,6 +2225,16 @@ def _table(
         for cell in row.items:
             if problems := _cell(cell, place, example):
                 return problems
+    for n, column in enumerate(zip(*(row.items for row in rows[1:]), strict=True), start=1):
+        words = [_cell_word(cell) for cell in column]
+        if any(word is None or _says_number(word) for word in words):
+            for word in words:
+                if word is not None and word != "?" and not _says_number(word):
+                    message = f"column {n} of {name} holds numbers, so every row holds a number "
+                    message += (
+                        f'or "?"; {word!r} is neither. Write that row\'s figure, never a word'
+                    )
+                    return [_problem("table_column", *place, message, example)]
     return []
 
 

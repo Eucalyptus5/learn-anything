@@ -5,13 +5,14 @@ import logging
 import shutil
 import tempfile
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from tutor.config import Settings
-from tutor.lesson import BuiltScene, Scene
+from tutor.lesson import BuiltScene, Figure, Scene, figure_lines
 from tutor.motion.admit import (
     PROBLEM_MAX_CHARS,
     PROBLEMS_MAX,
@@ -27,6 +28,7 @@ from tutor.motion.admit import (
 )
 from tutor.motion.catalogue import CATALOGUE, Catalogue, cut
 from tutor.motion.check import compile_scene
+from tutor.motion.figures import allowed_numbers, figure_problems
 from tutor.motion.language import (
     ERRORS_MAX,
     SCRIPT_MAX_CHARS,
@@ -99,13 +101,19 @@ Rules:
   and is refused.
 - Work in a loop: draft the whole script and its say lines, run check until it is clean, then
   run look with the script and the say lines; fix anything it says submit would refuse or any
-  step whose description differs from its show line, and look again.
+  step whose description differs from its show line, unless a block refused a figure and you
+  swapped it, and look again.
 - When look says submit would pass, the library submits that script with those say lines at
   once and the build ends; never call submit after a passing look.
 - Work each value out from the dial that sets it: write it as a formula of that dial or, for
   each result of a repeated rule, as an iterate whose next reads the dial, shown by a point at
   xs[k] with k walked or turned. Never type in a number the scene can work out, and never
   scale the change by a second dial.
+- Draw only the lesson's listed figures and the amounts in the show lines. A figure never changes
+  to fit a block. When a block refuses a figure, use another block that can hold it, even if the
+  show line names the refused one.
+- A scale stacked under a chart shares the chart's scale; otherwise they sit apart or on separate
+  steps.
 - Every card the catalogue offers is printed under Cards; read a card before using its block,
   motion or pattern.
 {REPAIR_RULE}"""
@@ -187,6 +195,7 @@ def builder_prompt(
     catalogue: Catalogue,
     theme: Theme,
     error: str = "",
+    figures: Sequence[Figure] | None = None,
 ) -> TurnPrompt:
     index = "Catalogue:\n" + catalogue.index_text()
     cards = "Cards:\n" + catalogue.cards_text()
@@ -197,6 +206,7 @@ def builder_prompt(
         f"Profile: {profile}",
         f"Title: {scene.title}",
         f"Show: {scene.show}",
+        *figure_lines(figures or []),
         "Steps:",
         *(f"{number}. {step.show}" for number, step in enumerate(scene.steps, start=1)),
         f"Write exactly {n} steps and {n} say lines.",
@@ -251,22 +261,31 @@ def _compiled(
     return scene, [problem.render() for problem in ordered[:ERRORS_MAX]]
 
 
-def _check(script: Script, catalogue: Catalogue, theme: Theme) -> str:
+def _check(
+    script: Script, catalogue: Catalogue, theme: Theme, amounts: frozenset[float] | None = None
+) -> str:
     scene, lines = _compiled(script, catalogue, theme)
     if scene is None:
         return "\n".join(lines)
+    unset = [] if amounts is None else figure_problems(scene, amounts)
+    if unset:
+        return "\n".join([*unset, *lines])
     counts = f"{len(scene.steps)} steps, {len(scene.objects)} objects, {len(scene.dials)} dials"
     clean = f"clean: {counts}"
     return "\n".join([clean, *lines, CLEAN_NEXT])
 
 
 async def answer_check(
-    args: ScriptArgs, catalogue: Catalogue, theme: Theme, memo: dict[str, Repaired] | None = None
+    args: ScriptArgs,
+    catalogue: Catalogue,
+    theme: Theme,
+    memo: dict[str, Repaired] | None = None,
+    amounts: frozenset[float] | None = None,
 ) -> str:
     repaired = await _prepared(args.script, catalogue, theme, {} if memo is None else memo)
     if isinstance(repaired, list):
         return "\n".join(error.render() for error in repaired)
-    reply = await asyncio.to_thread(_check, repaired.script, catalogue, theme)
+    reply = await asyncio.to_thread(_check, repaired.script, catalogue, theme, amounts)
     return _head(repaired.repairs) + reply
 
 
@@ -341,6 +360,7 @@ async def judge_look(
     config: LookConfig,
     memo: dict[str, Repaired] | None = None,
     steps: int | None = None,
+    amounts: frozenset[float] | None = None,
 ) -> LookReply:
     memo = {} if memo is None else memo
     repaired = await _prepared(args.script, catalogue, theme, memo)
@@ -349,6 +369,12 @@ async def judge_look(
     scene, lines = await asyncio.to_thread(_compiled, repaired.script, catalogue, theme)
     if scene is None:
         return LookReply(_head(repaired.repairs) + "\n".join(lines), passed=False)
+    if amounts is not None:
+        unset = await asyncio.to_thread(figure_problems, scene, amounts)
+        if unset:
+            problems = [cut(problem, PROBLEM_MAX_CHARS) for problem in unset[:PROBLEMS_MAX]]
+            refusal = Rejection(item=1, problems=problems).render()
+            return LookReply(f"{_head(repaired.repairs)}{LOOK_REFUSED}\n{refusal}", passed=False)
 
     async def looked_at(scene: SceneData) -> tuple[LookResult, Rejection | None]:
         samples = await asyncio.to_thread(look_samples, scene, catalogue, theme)
@@ -391,8 +417,9 @@ async def answer_look(
     config: LookConfig,
     memo: dict[str, Repaired] | None = None,
     steps: int | None = None,
+    amounts: frozenset[float] | None = None,
 ) -> str:
-    return (await judge_look(args, catalogue, theme, config, memo, steps)).text
+    return (await judge_look(args, catalogue, theme, config, memo, steps, amounts)).text
 
 
 class BuilderSettings(BaseModel):
@@ -464,6 +491,7 @@ async def _submit(
     allow_custom: bool,
     memo: dict[str, Repaired],
     steps: int,
+    amounts: frozenset[float] | None,
 ) -> SceneData | Rejection:
     repaired = await _prepared(args.script, catalogue, theme, memo)
     if isinstance(repaired, list):
@@ -481,6 +509,7 @@ async def _submit(
             theme=theme,
             allow_custom=allow_custom,
             steps=steps,
+            amounts=amounts,
         )
 
     looked = repaired.looked
@@ -547,6 +576,7 @@ async def _build(
     allow_custom: bool,
     start: float,
     steps: int,
+    amounts: frozenset[float] | None,
 ) -> Admitted | str:
     left = settings.max_tokens
     spent = 0
@@ -598,9 +628,11 @@ async def _build(
             if isinstance(args, str):
                 answer = args
             elif isinstance(args, ScriptArgs):
-                answer = await answer_check(args, catalogue, theme, memo)
+                answer = await answer_check(args, catalogue, theme, memo, amounts)
             elif isinstance(args, LookArgs):
-                judged = await judge_look(args, catalogue, theme, settings.look, memo, steps)
+                judged = await judge_look(
+                    args, catalogue, theme, settings.look, memo, steps, amounts
+                )
                 answer = judged.text
                 if judged.passed:
                     logger.info("builder.auto_submit round=%d", n)
@@ -609,7 +641,16 @@ async def _build(
                     args = SubmitArgs(script=args.script, say=args.say)
             if isinstance(args, SubmitArgs):
                 answer = await _submit(
-                    args, previous, settings, catalogue, theme, admit_fn, allow_custom, memo, steps
+                    args,
+                    previous,
+                    settings,
+                    catalogue,
+                    theme,
+                    admit_fn,
+                    allow_custom,
+                    memo,
+                    steps,
+                    amounts,
                 )
                 if isinstance(answer, Rejection):
                     rejections += 1
@@ -672,10 +713,14 @@ async def run_build(
     theme: Theme = THEME,
     admit_fn: AdmitFn = admit,
     allow_custom: bool = False,
+    figures: Sequence[Figure] | None = None,
 ) -> Admitted | str:
     start = time.perf_counter()
     catalogue = catalogue.with_custom() if allow_custom else catalogue
-    prompt = builder_prompt(subject, profile, scene, previous_script, catalogue, theme, error)
+    prompt = builder_prompt(
+        subject, profile, scene, previous_script, catalogue, theme, error, figures
+    )
+    amounts = None if figures is None else allowed_numbers(figures, scene)
     try:
         async with asyncio.timeout(settings.timeout_s):
             return await _build(
@@ -689,6 +734,7 @@ async def run_build(
                 allow_custom,
                 start,
                 len(scene.steps),
+                amounts,
             )
     except TimeoutError:
         return _failed("timeout", f"scene: error: timed out after {settings.timeout_s}s")
@@ -704,10 +750,11 @@ async def build_scene(
     *,
     settings: BuilderSettings,
     version: int = 1,
+    figures: Sequence[Figure] | None = None,
 ) -> BuiltScene | str:
     script, data = (None, None) if previous is None else (previous.script, previous.data)
     result = await run_build(
-        reasoning, subject, profile, scene, script, data, error, settings=settings
+        reasoning, subject, profile, scene, script, data, error, settings=settings, figures=figures
     )
     if isinstance(result, str):
         return result

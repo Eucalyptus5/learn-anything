@@ -152,6 +152,9 @@ QUESTION_FORM = re.compile(
     rf"|(?:^|\bso\s+)(?:{BE}|{MODAL})\s+{NOUN}\b",
     re.IGNORECASE,
 )
+# The atomic group keeps a number whole, so 12x or 1.28x never states 1 or 1.2.
+STATED = re.compile(r"(?<![\w^{.\u2212-])[-\u2212]?(?>\d+(?:\.\d+)?)(?![^\W\d])")
+THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 TOKEN = re.compile(r"\d+(?:[.,]\d+)*|[A-Za-z]+(?:['-][A-Za-z]+)*")
 Token = tuple[str, str]
 Key = tuple[int | str, ...]
@@ -453,6 +456,24 @@ def _phrases(tokens: list[Token]) -> list[tuple[int, int, Key]]:
         found.append((first, end, _key([word for word, _ in tokens[first:end]])))
         k = end
     return found
+
+
+def digit_numbers(text: str) -> list[float]:
+    plain = THOUSANDS.sub("", text)
+    return [float(match.group().replace("\u2212", "-")) for match in STATED.finditer(plain)]
+
+
+def word_numbers(text: str) -> list[float]:
+    tokens = _tokens(text)
+    found: list[float] = []
+    for first, end, key in _phrases(tokens):
+        if not any(word[0].isdigit() for word, _ in tokens[first:end]):
+            found += [0.5 if part == "half" else part for part in key if part not in JOINERS]
+    return found
+
+
+def number_text(value: float) -> str:
+    return str(int(value)) if value.is_integer() else str(value)
 
 
 def _plain(tokens: list[Token], k: int) -> str | None:

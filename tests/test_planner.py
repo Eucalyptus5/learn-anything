@@ -7,7 +7,7 @@ from openai import APIError
 
 from tests.fakes import FakeStream, FakeWriter, core, small
 from tests.test_lesson import TEACH, plan
-from tutor.lesson import AskKind, Depth, LessonPlan, RouteEntry, Scene, Step
+from tutor.lesson import AskKind, Depth, Figure, LessonPlan, RouteEntry, Scene, Step
 from tutor.motion.catalogue import CATALOGUE
 from tutor.planner import (
     NAMES_REFUSED,
@@ -29,6 +29,7 @@ from tutor.planner import (
     route_fault,
     route_minutes,
     scene_fault,
+    show_fault,
     unknown_names,
     write_route,
     write_scene,
@@ -140,6 +141,50 @@ def checked(
     predicted: bool = True,
 ) -> str | None:
     return scene_fault(s, VIEW, depth, taught, first, unsettled, predicted)
+
+
+def figured(values: tuple[float, ...]) -> MapCore:
+    figures = [
+        Figure(quantity=f"amount {value}", at="in the run", value=value, unit="")
+        for value in values
+    ]
+    return core().model_copy(update={"figures": figures})
+
+
+def shown(show: str, values: tuple[float, ...]) -> str | None:
+    rows = [step.model_dump() for step in GOOD.steps]
+    rows[1]["show"] = show
+    plan = GOOD.model_copy(update={"steps": [Step(**row) for row in rows]})
+    return scene_fault(plan, figured(values), "full", (), False, False, True)
+
+
+NUMBERS_OF_GOOD = (1.0, 2.0, 3.0, 4.0)
+
+
+def test_a_show_number_outside_the_figures_is_refused() -> None:
+    found = shown("six hours sun 10, dark closet 1", (*NUMBERS_OF_GOOD, 6.0, 0.5))
+    assert found is not None and found.startswith(ERROR)
+    assert "a show line holds 10, which is no figure of the map" in found
+    assert "amount 0.5 in the run: 0.5" in found
+    assert shown("six hours sun 10, dark closet 1", (*NUMBERS_OF_GOOD, 6.0, 0.5, 10.0)) is None
+
+
+def test_a_show_span_is_a_scale() -> None:
+    found = shown("gauge with needle at 9 of 0 to 10", (*NUMBERS_OF_GOOD, 6.0))
+    assert found is not None
+    assert "a show line holds 9, which" in found
+    assert shown("gauge with needle at 6 of 0 to 10", (*NUMBERS_OF_GOOD, 6.0)) is None
+
+
+def test_the_whole_show_line_of_a_scene_is_checked() -> None:
+    wide = GOOD.model_copy(update={"show": "Bars for 70 and 30"})
+    found = scene_fault(wide, figured(NUMBERS_OF_GOOD), "full", (), False, False, True)
+    assert found is not None and "a show line holds 30, 70," in found
+
+
+def test_no_figures_means_no_show_check() -> None:
+    assert show_fault(["six hours sun 10, dark closet 1"], []) is None
+    assert shown("six hours sun 10, dark closet 1", ()) is None
 
 
 def test_a_good_full_scene_passes() -> None:
@@ -415,8 +460,8 @@ def test_a_start_in_the_brief_set_is_brief() -> None:
 
 CALL = {"model": "muse", "effort": "high", "max_tokens": 16000, "timeout_s": 120.0}
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
-ROUTE_PROMPT_SHA = "f77f837efd9a10547802f6c37872dd358db791a98d812853adcce8b13993a8c2"
-SCENE_PROMPT_SHA = "a780ad49e4581e1cce52be94a5fd91d6445e49f30e454182d07ae8de7c1823a8"
+ROUTE_PROMPT_SHA = "f310037e3d129c6b8556e25699f3c6fa287a73be11fc8a0835f0b317fb8fdcf0"
+SCENE_PROMPT_SHA = "d72cfcec6fff835a8caf08c853a8bb4e21743bfb6cf4835e4c45aa96a047ee5b"
 REPORT = ProbeReport(
     results=[
         ProbeResult("advantage", "solid", True, True),

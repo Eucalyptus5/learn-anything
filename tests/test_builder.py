@@ -4,6 +4,7 @@ import os
 import re
 import signal
 import threading
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -50,9 +51,9 @@ from tests.test_geometry import STALE
 from tests.test_look import BLOCKED, refusing
 from tests.test_repair import BUSY, OVER, SIDE, TANGENT
 from tutor.config import Settings
-from tutor.lesson import BuiltScene, Scene, Step
+from tutor.lesson import BuiltScene, Figure, Scene, Step
 from tutor.motion import builder
-from tutor.motion.admit import Cause, Rejection, incomplete_look, look_samples
+from tutor.motion.admit import Cause, Rejection, admit, incomplete_look, look_samples
 from tutor.motion.builder import (
     AUTO_SUBMITTED,
     BUILDER_TOOLS,
@@ -214,6 +215,126 @@ def test_the_prompt_is_the_rules_grammar_index_and_examples_then_the_planned_sce
     assert "Previous scene" not in prompt.user_text
 
 
+SPLIT = [
+    Figure(quantity="sick", at="of 200 adults", value=2, unit="adults"),
+    Figure(quantity="healthy", at="of 200 adults", value=198, unit="adults"),
+]
+SPLIT_SCENE = Scene(
+    id="split",
+    title="Who is sick",
+    show="the adults split by their health",
+    steps=[Step(show="the split"), Step(show="the adults named"), Step(show="the name goes")],
+)
+INVENTED = """t = part_bar items [(s, 20), (h, 180)]
+n = prose "adults"
+m = prose "their health"
+step 1: draw t
+step 2: write n
+step 3: write m
+"""
+TRUE_TABLE = """t = table items [("group", "count"), (sick, 2), (healthy, 198)]
+n = prose "adults"
+m = prose "their health"
+step 1: draw t
+step 2: write n
+step 3: write m
+"""
+TABLE_SEEN = ("table", "stage", box(100, 100, 600, 300))
+NOTE_SEEN = ("prose", "stage", box(100, 500, 300, 60))
+MORE_SEEN = ("prose", "stage", box(100, 600, 300, 60))
+TABLE_ENDS = [
+    report(1, {"t": TABLE_SEEN}),
+    report(2, {"t": TABLE_SEEN, "n": NOTE_SEEN}),
+    report(3, {"t": TABLE_SEEN, "n": NOTE_SEEN, "m": MORE_SEEN}),
+]
+
+
+async def split_build(
+    reasoning: ScriptedReasoning, tmp_path: Path, seen: FakeLook, figures: list[Figure] | None
+) -> Admitted | str:
+    return await run_build(
+        reasoning,
+        "Bayes theorem",
+        "Knows fractions.",
+        SPLIT_SCENE,
+        None,
+        None,
+        settings=settings(tmp_path),
+        catalogue=CATALOGUE,
+        theme=THEME,
+        admit_fn=partial(admit, look_fn=seen),
+        figures=figures,
+    )
+
+
+def test_figures_reach_the_builder_prompt() -> None:
+    prompt = builder_prompt("Bayes theorem", "P", SPLIT_SCENE, None, CARDS, THEME, figures=SPLIT)
+    lines = prompt.user_text.splitlines()
+    assert "The lesson's figures, one per quantity:" in lines
+    assert "- sick of 200 adults: 2 adults" in lines
+    assert "- healthy of 200 adults: 198 adults" in lines
+    assert lines.index("- healthy of 200 adults: 198 adults") < lines.index("Steps:")
+    bare = builder_prompt("Bayes theorem", "P", SPLIT_SCENE, None, CARDS, THEME).user_text
+    assert "figures" not in bare
+
+
+async def test_a_figure_refusal_returns_to_the_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looked = FakeLook(TABLE_ENDS)
+    monkeypatch.setattr(builder, "look", looked)
+    reasoning = ScriptedReasoning(
+        [
+            Round([look_call(script=INVENTED, say=SAY)]),
+            Round([look_call(script=TRUE_TABLE, say=SAY)]),
+        ]
+    )
+
+    result = await split_build(reasoning, tmp_path, FakeLook(TABLE_ENDS), SPLIT)
+
+    assert isinstance(result, Admitted)
+    assert (result.script, result.rounds, result.rejections) == (TRUE_TABLE, 2, 0)
+    [reply] = replies(reasoning, 1)
+    assert reply.startswith(LOOK_REFUSED + "\nAdmission item 1")
+    assert "t shows 20, 180;" in reply
+    assert "A figure never changes to fit a block" in reply
+    assert len(looked.asked) == 1
+
+
+async def test_a_direct_submit_with_an_unset_figure_is_rejected(tmp_path: Path) -> None:
+    seen = FakeLook(TABLE_ENDS)
+    reasoning = ScriptedReasoning(
+        [Round([submit(script=INVENTED)]), Round([submit(script=TRUE_TABLE)])]
+    )
+
+    result = await split_build(reasoning, tmp_path, seen, SPLIT)
+
+    assert isinstance(result, Admitted)
+    assert (result.script, result.rounds, result.rejections) == (TRUE_TABLE, 2, 1)
+    [reply] = replies(reasoning, 1)
+    assert "t shows 20, 180;" in reply
+    assert len(seen.asked) == 1
+
+
+async def test_no_figures_means_no_figure_check(tmp_path: Path) -> None:
+    seen = FakeLook(TABLE_ENDS)
+    reasoning = ScriptedReasoning([Round([submit(script=INVENTED)])])
+
+    result = await split_build(reasoning, tmp_path, seen, None)
+
+    assert isinstance(result, Admitted)
+    assert result.rejections == 0
+    assert len(seen.asked) == 1
+
+
+async def test_check_answers_a_figure_fault_with_no_clean() -> None:
+    args = ScriptArgs(script=INVENTED)
+    reply = await answer_check(args, CATALOGUE, THEME, amounts=frozenset({2.0, 198.0}))
+    assert reply.startswith("t shows 20, 180;")
+    assert "clean" not in reply and CLEAN_NEXT not in reply
+    assert (await answer_check(args, CATALOGUE, THEME)).startswith("clean: 3 steps")
+
+
 def test_the_previous_script_and_a_retry_error_go_in_the_user_text() -> None:
     prompt = builder_prompt(
         "Gradient descent",
@@ -304,7 +425,8 @@ def test_the_rules_say_a_passing_look_submits() -> None:
     loop = (
         "- Work in a loop: draft the whole script and its say lines, run check until it is clean, "
         "then run look with the script and the say lines; fix anything it says submit would "
-        "refuse or any step whose description differs from its show line, and look again."
+        "refuse or any step whose description differs from its show line, unless a block refused "
+        "a figure and you swapped it, and look again."
     )
     passing = (
         "- When look says submit would pass, the library submits that script with those say "

@@ -1,16 +1,17 @@
 import asyncio
 import json
 import re
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from tutor.lesson import Depth, LessonPlan, Mode, RouteEntry, Scene, Step
+from tutor.lesson import Depth, Figure, LessonPlan, Mode, RouteEntry, Scene, Step
 from tutor.motion.catalogue import CATALOGUE, Catalogue
+from tutor.motion.figures import show_numbers
 from tutor.prompt import TurnPrompt
 from tutor.reasoning import ReasoningClient, ToolFailure, call_tool, untitled_schema
-from tutor.said import stand_ins
+from tutor.said import number_text, stand_ins
 from tutor.tools.citations import extract_positions
 
 if TYPE_CHECKING:
@@ -145,6 +146,22 @@ def ask_fault(scene: Scene) -> str | None:
     return None
 
 
+def show_fault(shows: Iterable[str], figures: Sequence[Figure]) -> str | None:
+    if not figures:
+        return None
+    values = {figure.value for figure in figures}
+    for show in shows:
+        outside = sorted(show_numbers(show) - values)
+        if outside:
+            listed = ", ".join(map(number_text, outside))
+            held = "; ".join(figure.text() for figure in figures)
+            return (
+                f"a show line holds {listed}, which is no figure of the map: '{show}'. A show "
+                f"line's numbers are the map's figures, or a scale written N to M: {held}"
+            )
+    return None
+
+
 def scene_fault(
     scene: Scene,
     view: "MapCore",
@@ -162,6 +179,9 @@ def scene_fault(
     unknown = unknown_names(plan, PIECES)
     if unknown:
         return NAMES_REFUSED + ", ".join(unknown)
+    shows = show_fault([scene.show, *(step.show for step in scene.steps)], view.figures)
+    if shows is not None:
+        return _ERROR + shows
     for n, step in enumerate(scene.steps, start=1):
         for field, text in (("teach line", step.teach), ("ask", step.ask)):
             found = stand_ins(text)
@@ -344,7 +364,11 @@ threshold idea taught in full, holding two worked examples. Each step has a teac
 show line. The teach line is what the voice teaches while the step is drawn, written about the
 subject, never about the picture. The show line is the one visible change to the picture,
 written so that a builder who has only that scene can draw it, with the running example's
-numbers.
+numbers. A show line's numbers are the map's figures; a span written N to M is a scale and may
+hold others. A show line never counts the picture's own parts, so groups, never two groups. A
+chart's title names what every part of the chart shows. The parts of one picture share one unit,
+and a picture names no idea that no line teaches. A table's price or quantity column holds that
+figure in every row, never a word.
 Every step adds, moves or changes something on the canvas; no step only restates or keeps what
 is already there.
 
@@ -369,7 +393,7 @@ would break if" questions, and ask for an explain-back in the learner's own word
 question is spoken and answered aloud, so it is short and holds no formula the listener would
 have to see.
 
-Every scene uses the running example and repeats the numbers it needs from it, never referring
+Every scene uses the running example and repeats the figures it needs from the map, never referring
 to another scene or another picture, earlier or later. Teach lines and asks name the example's
 own people, things and numbers, never a placeholder for them, and never tell the learner how
 long or in what form to answer. Never put a scene number on the canvas.
@@ -429,7 +453,11 @@ threshold idea taught in full, holding two worked examples. Each step has a teac
 show line. The teach line is what the voice teaches while the step is drawn, written about the
 subject, never about the picture. The show line is the one visible change to the picture,
 written so that a builder who has only that scene can draw it, with the running example's
-numbers.
+numbers. A show line's numbers are the map's figures; a span written N to M is a scale and may
+hold others. A show line never counts the picture's own parts, so groups, never two groups. A
+chart's title names what every part of the chart shows. The parts of one picture share one unit,
+and a picture names no idea that no line teaches. A table's price or quantity column holds that
+figure in every row, never a word.
 Every step adds, moves or changes something on the canvas; no step only restates or keeps what
 is already there. A teach line, a show line and an ask are each at most 300 characters.
 
@@ -454,7 +482,7 @@ would break if" questions, and ask for an explain-back in the learner's own word
 question is spoken and answered aloud, so it is short and holds no formula the listener would
 have to see.
 
-Every scene uses the running example and repeats the numbers it needs from it, never referring
+Every scene uses the running example and repeats the figures it needs from the map, never referring
 to another scene or another picture, earlier or later. Teach lines and asks name the example's
 own people, things and numbers, never a placeholder for them, and never tell the learner how
 long or in what form to answer. Never put a scene number on the canvas.

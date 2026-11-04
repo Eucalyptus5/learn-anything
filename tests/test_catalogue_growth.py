@@ -4990,11 +4990,11 @@ GROWN: dict[str, Grown] = {
             ),
             (
                 "tape = part_bar items [(rent, 900), (tip, 10)]\nstep 1: draw tape",
-                "tape's part tip takes 1% of the longest bar, too narrow for '10', which needs 10%",
+                "tip is 10, 1% of the longest bar, and its text needs 10%. The value is the lesson's figure and stays",
             ),
             (
                 "tape = part_bar items [(rent, 50), (savings_fund, 10), (food, 40)]\nstep 1: draw tape",
-                "tape's parts named savings_fund take 10% of the longest bar, too narrow for the name, which needs 35%",
+                "savings_fund takes 10% of the longest bar, and its name needs 35%. The figure stays and the name is never cut to a letter",
             ),
             (
                 'tape = part_bar of "30 pupils"\nstep 1: draw tape',

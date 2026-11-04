@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Sequence
 from typing import Annotated, Literal, NamedTuple, Self
 
 from pydantic import (
@@ -11,6 +12,7 @@ from pydantic import (
 
 from tutor.motion.language import SCRIPT_MAX_CHARS
 from tutor.motion.schema import SceneData
+from tutor.said import number_text
 from tutor.visuals import (
     SCENE_ID,
     LessonAck,
@@ -35,6 +37,33 @@ AskKind = Literal["predict", "check", "explain_back"]
 Depth = Literal["full", "brief", "skip"]
 Mode = Literal["worked", "open"]
 Point = Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+class Figure(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    quantity: str = Field(
+        min_length=1, max_length=80, description="What the amount counts or measures."
+    )
+    at: str = Field(
+        min_length=1,
+        max_length=80,
+        description=(
+            "The one concrete setting the amount holds at, with a number where the setting is a "
+            "number, such as at five dollars or of 200 adults; never above, low or more."
+        ),
+    )
+    value: float = Field(allow_inf_nan=False, description="The amount, a number.")
+    unit: str = Field(max_length=30, description="What one of the amount is, such as cups.")
+
+    def text(self) -> str:
+        return f"{self.quantity} {self.at}: {number_text(self.value)} {self.unit}".strip()
+
+
+def figure_lines(figures: Sequence[Figure]) -> list[str]:
+    if not figures:
+        return []
+    return ["The lesson's figures, one per quantity:", *(f"- {each.text()}" for each in figures)]
 
 
 class Step(BaseModel):

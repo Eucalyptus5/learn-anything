@@ -593,6 +593,7 @@ class FakeAdmit:
         self.configs: list[LookConfig] = []
         self.allowed: list[bool] = []
         self.steps: list[int | None] = []
+        self.amounts: list[frozenset[float] | None] = []
 
     async def __call__(
         self,
@@ -605,8 +606,10 @@ class FakeAdmit:
         theme: object,
         allow_custom: bool,
         steps: int | None = None,
+        amounts: frozenset[float] | None = None,
     ) -> SceneData | Rejection:
         self.calls.append((script, say, previous))
+        self.amounts.append(amounts)
         self.configs.append(config)
         self.allowed.append(allow_custom)
         self.steps.append(steps)

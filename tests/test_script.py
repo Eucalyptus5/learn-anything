@@ -11,7 +11,7 @@ from openai import APIError
 from tests.fakes import FakeStream, FakeWriter, small
 from tests.test_planner import ROUTE_TOOL, SCENE_ONE, commit_args, routed, tool_call
 from tests.test_session import LESSON
-from tutor.lesson import LessonPlan, Scene, ScriptChunk, Step
+from tutor.lesson import Figure, LessonPlan, Scene, ScriptChunk, Step
 from tutor.planner import named_paths
 from tutor.prompt import FACTS_LINE, Told
 from tutor.reasoning import ToolFailure, TurnChunk
@@ -113,7 +113,7 @@ def rejections(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_the_prompt_and_tool_are_the_prototypes() -> None:
     assert (
         hashlib.sha256(SCRIPT_PROMPT.encode()).hexdigest()
-        == "e9ee6d26f6f07eeb9b8e12921537fcd14baa8e1163a204aa172c131a74097527"
+        == "3d0cc659ead2e9e7e1758ee117e61bd3ffcea6c8c15caa36490ff10210e93c08"
     )
     tools = json.dumps(SCRIPT_TOOLS, sort_keys=True, separators=(",", ":")).encode()
     assert (
@@ -144,6 +144,22 @@ def test_the_writer_input_carries_teach_before_the_drawing() -> None:
         "   Drawn meanwhile: The ratio across all three actions\n"
         "Write the chunks in this order: step 1, question 2, step 2, step 3."
     )
+
+
+def test_the_writer_input_lists_the_figures() -> None:
+    figures = [Figure(quantity="demand", at="at four dollars", value=80, unit="cups")]
+    text = script_prompt(
+        "PPO", STARTING, EXAMPLE, LESSON, 1, None, told=Told(), answers=[], figures=figures
+    ).user_text
+    lines = text.splitlines()
+    assert lines[lines.index("The lesson's figures, one per quantity:") + 1] == (
+        "- demand at four dollars: 80 cups"
+    )
+    flat = " ".join(SCRIPT_PROMPT.split())
+    assert "An amount you state is one of these" in flat
+    assert "you never state one a pending question asks for" in flat
+    bare = script_prompt("PPO", STARTING, EXAMPLE, LESSON, 1, None, told=Told(), answers=[])
+    assert "figures" not in bare.user_text
 
 
 def test_the_writer_input_is_the_prototypes() -> None:

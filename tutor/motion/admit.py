@@ -14,6 +14,7 @@ from tutor.motion.composition import (
     layout_composition_problems,
     refused_problems,
 )
+from tutor.motion.figures import figure_problems
 from tutor.motion.geometry import (
     _labels_on_blocks,
     geometry_problems,
@@ -499,6 +500,7 @@ async def admit(
     look_fn: Callable[..., Awaitable[LookResult]] = look,
     allow_custom: bool = False,
     steps: int | None = None,
+    amounts: frozenset[float] | None = None,
 ) -> SceneData | Rejection:
     scene, problems = await asyncio.to_thread(compile_scene, script, catalogue, theme)
     found = [problem.render() for problem in problems if problem.severity == "error"]
@@ -518,6 +520,8 @@ async def admit(
     short = None if scene is None else short_of_brief(len(scene.steps), steps)
     if short is not None:
         found.append(short)
+    if scene is not None and amounts is not None:
+        found += await asyncio.to_thread(figure_problems, scene, amounts)
     if scene is None or found:
         return _rejected(1, found)
     found = say_problems(say, len(scene.steps))

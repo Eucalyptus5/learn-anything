@@ -7,8 +7,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from tutor.lesson import LessonPlan, Point, Scene, Step
-from tutor.planner import PIECES, named_paths, unknown_names
+from tutor.lesson import Figure, LessonPlan, Point, Scene, Step
+from tutor.motion.figures import figure_numbers
+from tutor.planner import PIECES, named_paths, show_fault, unknown_names
 from tutor.prompt import TurnPrompt
 from tutor.reasoning import (
     ReasoningClient,
@@ -19,11 +20,12 @@ from tutor.reasoning import (
     response_format,
     untitled_schema,
 )
-from tutor.said import stand_ins
+from tutor.said import number_text, stand_ins
 
 IDEA_ID = r"^[a-z][a-z0-9-]{0,22}$"
 CATCH_UP_SUFFIX = "-catch-up"
 MAP_ERROR = "map: error: "
+FIGURES_MAX = 80
 
 QuestionKind = Literal["predict", "explain"]
 Term = Annotated[str, StringConstraints(min_length=1, max_length=60)]
@@ -57,6 +59,17 @@ Details = Annotated[
         description=(
             "A JSON array of every name, place, setting detail and number the running example "
             "tells, each a short phrase written as the example writes it, never a string."
+        ),
+    ),
+]
+Figures = Annotated[
+    list[Figure],
+    Field(
+        default_factory=list,
+        max_length=FIGURES_MAX,
+        description=(
+            "A JSON array of every amount the lesson will say or show, each with its quantity, "
+            "its setting, its value as a number and its unit, never a string."
         ),
     ),
 ]
@@ -162,6 +175,7 @@ class MapCore(BaseModel):
     example: Example
     protagonist: Protagonist
     details: Details
+    figures: Figures
     ideas: list[CoreIdea] = Field(
         min_length=6,
         max_length=12,
@@ -205,6 +219,7 @@ class SubjectMap(BaseModel):
     example: Example
     protagonist: Protagonist
     details: Details
+    figures: Figures
     ideas: list[Idea] = Field(
         min_length=6,
         max_length=12,
@@ -284,7 +299,7 @@ def _core_texts(ideas: Sequence[CoreIdea], terms: list[str]) -> list[str]:
 
 
 def _texts(m: SubjectMap) -> list[str]:
-    texts = _core_texts(m.ideas, m.terms)
+    texts = _core_texts(m.ideas, [*m.terms, *(figure.text() for figure in m.figures)])
     questions = [pair.question for pair in m.pairs]
     questions += [question for entry in m.transfer for question in entry.questions]
     for idea in m.ideas:
@@ -338,9 +353,32 @@ def _example_fault(example: str, protagonist: str, details: list[str]) -> str | 
     return None
 
 
+def _figure_fault(figures: list[Figure], details: list[str]) -> str | None:
+    held: dict[tuple[str, str], float] = {}
+    for figure in figures:
+        key = (" ".join(figure.quantity.lower().split()), " ".join(figure.at.lower().split()))
+        value = held.setdefault(key, figure.value)
+        if value != figure.value:
+            return (
+                f"{MAP_ERROR}{figure.quantity} {figure.at} has two figures, "
+                f"{number_text(value)} and {number_text(figure.value)}; one quantity has one "
+                "figure at one setting."
+            )
+    values = {figure.value for figure in figures}
+    missing = [detail for detail in details if figure_numbers(detail) - values]
+    if missing:
+        return f"{MAP_ERROR}these details hold a number no figure has: {'; '.join(missing)}."
+    return None
+
+
 def _core_fault(core: MapCore) -> str | None:
-    fault = _example_fault(core.example, core.protagonist, core.details) or _graph_fault(core.ideas)
-    if fault is None and named_paths(_core_texts(core.ideas, core.terms)):
+    fault = (
+        _example_fault(core.example, core.protagonist, core.details)
+        or _figure_fault(core.figures, core.details)
+        or _graph_fault(core.ideas)
+    )
+    figures = [figure.text() for figure in core.figures]
+    if fault is None and named_paths(_core_texts(core.ideas, [*core.terms, *figures])):
         return f"{MAP_ERROR}the map names a source position."
     return fault
 
@@ -373,6 +411,11 @@ def map_fault(m: SubjectMap) -> str | None:
     unknown = unknown_names(plan, PIECES)
     if unknown:
         return f"{MAP_ERROR}a catch-up show line names pieces the list lacks: {', '.join(unknown)}."
+    for idea in m.ideas:
+        shows = [idea.catch_up.show, *(step.show for step in idea.catch_up.steps)]
+        found = show_fault(shows, m.figures)
+        if found is not None:
+            return f"{MAP_ERROR}the catch-up for {idea.id}: {found}."
     return None
 
 
@@ -638,6 +681,7 @@ async def check_map(
         example=m.example,
         protagonist=m.protagonist,
         details=m.details,
+        figures=m.figures,
         ideas=[
             CoreIdea.model_validate(idea.model_dump(include=set(CoreIdea.model_fields)))
             for idea in m.ideas
@@ -666,18 +710,21 @@ async def check_map(
 
 
 MAP_CORE_TOOL = "write_map_core"
+# only the tool requires figures: a recorded map from before them still loads
+_CORE_SCHEMA = untitled_schema(MapCore)
+_CORE_SCHEMA["required"].append("figures")
 MAP_CORE_TOOLS: list[dict[str, object]] = [
     {
         "type": "function",
         "function": {
             "name": MAP_CORE_TOOL,
             "description": (
-                "Hand over the map's first part: the running example with its protagonist and "
-                "details, then 6 to 12 ideas with "
+                "Hand over the map's first part: the running example with its protagonist, "
+                "details and figures, then 6 to 12 ideas with "
                 "their needs, threshold flags, expectations, misconceptions and two diagnostic "
                 "questions, and the terms."
             ),
-            "parameters": untitled_schema(MapCore),
+            "parameters": _CORE_SCHEMA,
         },
     }
 ]
@@ -707,6 +754,15 @@ protagonist: the person or thing the example follows, named outright, written as
 writes the name. Then list its details: every name, place, setting detail and number the example
 tells, each a short phrase written as the example writes it, so the tutor can tell which of
 them the learner has already heard.
+
+Figures. List every amount the lesson will say or show, for every setting its ideas name, in this
+one call; nothing later adds a figure. One quantity has one figure at one setting for the whole
+lesson, and every line, plan and picture uses it. Each figure names its quantity, its setting in
+at, its value as a number and its unit. at names a concrete setting, with a number where the
+setting is a number, such as at five dollars or of 200 adults, never above, low or more. The same
+rate over 200 people and over 1000 people is two settings, so two figures. Every number in details
+has a figure of that value. A figure the example does not tell stays out of details, so it is not
+tracked as told.
 
 Ideas. Break the subject into 6 to 12 ideas. Each idea is one thing a learner can understand or
 fail to understand on its own. Give each idea a short unique id (lowercase letters, digits and
@@ -752,7 +808,7 @@ are said aloud, so they hold no formula the listener would have to see. Never wr
 path, a line number or a name from source code.
 
 Format. The call's arguments are one JSON object. Fill every field of every idea, expectations
-included, for every idea. details, ideas and terms are JSON arrays, never strings holding JSON. An
+included, for every idea. details, figures, ideas and terms are JSON arrays, never strings holding JSON. An
 id is one to three short words joined by hyphens, at most 23 characters in all, such as
 light-capture or base-rates.
 """.strip()
@@ -788,11 +844,15 @@ write:
 
 Catch-up. For each idea, a catch_up: a short three-step scene the tutor can teach in 60 to 90
 seconds when a learner is weak on the idea. It teaches the running example from another angle
-than a full lesson would, such as other numbers in it. It has a heading under eight words, a
+than a full lesson would. It has a heading under eight words, a
 show line saying what its picture shows as a whole, and exactly three steps, each with a teach
 line and a show line and no ask: no question, kind, idea or expects. The teach line is what the
 voice teaches while the step is drawn, written about the subject, never about the picture. The
-show line is the one visible change to the picture, carrying the example's numbers.
+show line is the one visible change to the picture. A show line's numbers are the map's figures,
+listed in the first part; a span written N to M is a scale and may hold others. A show line never
+counts the picture's own parts, so groups, never two groups. A chart's title names what every part
+of the chart shows. The parts of one picture share one unit, and a picture names no idea that no
+line teaches. A table's price or quantity column holds that figure in every row, never a word.
 Text on the canvas is short labels, numbers and equations. The builder draws only the pieces
 listed under Pieces at the end. A show line that adds a piece names it by its name in that
 list, written as listed, such as number_line or bars, and gives its numbers. A show line holds
@@ -849,6 +909,7 @@ def join_map(core: MapCore, rest: MapRest) -> SubjectMap | str:
             "example": core.example,
             "protagonist": core.protagonist,
             "details": core.details,
+            "figures": core.figures,
             "ideas": [{**idea.model_dump(by_alias=True), **extra[idea.id]} for idea in core.ideas],
             "terms": core.terms,
             **rest.model_dump(by_alias=True, include={"pairs", "transfer"}),

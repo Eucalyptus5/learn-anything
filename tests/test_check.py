@@ -3501,14 +3501,35 @@ def test_a_part_bar_takes_parts_or_up_to_four_bars_of_parts() -> None:
     ]
 
 
+def test_a_table_column_with_a_number_holds_one_in_every_row() -> None:
+    def table(*rows: str) -> str:
+        return f't = table items [("price", "cups"), {", ".join(rows)}]\nstep 1: draw t'
+
+    [(code, message)] = drafted(table("(four, 80)", "(above, 60)"))
+    assert code == "table_column"
+    assert "column 1 of t holds numbers" in message and "'above'" in message
+    assert drafted(table("(4, 80)", "(5, 60)")) == []
+    assert drafted(table("(4, 80)", '("?", "?")')) == []
+    assert drafted(table("(four, eighty)", '("5 dollars", "sixty cups")')) == []
+    assert drafted(table("(low, fewer)", "(high, more)")) == []
+    [(_, last)] = drafted(table("(4, 80)", "(5, fewer)"))
+    assert "column 2 of t" in last and "'fewer'" in last
+
+
 def test_a_part_bar_keeps_room_in_each_part_for_its_text() -> None:
     def tape(items: str, whole: str = "") -> str:
         return f"t = part_bar items [{items}]{whole}\nstep 1: draw t"
 
     assert drafted(tape("(a, 9), (b, 1)")) == []
-    room = "t's part b takes 9% of the longest bar, too narrow for '10', which needs 10%; "
-    room += "join it to a neighbour or shorten its text"
+    room = "b is 10, 9% of the longest bar, and its text needs 10%. The value is the lesson's "
+    room += "figure and stays; never change it to make room. Draw this step with another block "
+    room += "that can hold it, such as bars or a table."
     assert drafted(tape("(a, 101), (b, 10)")) == [("part_bar_room", room)]
+    assert "shorten" not in room
+    [(_, named)] = drafted(tape("(a, 50), (savings_fund, 10), (b, 40)"))
+    assert "savings_fund takes 10% of the longest bar, and its name needs 35%" in named
+    assert "never cut to a letter" in named and named.endswith("such as bars or a table.")
+    assert "shorten" not in named
     assert drafted(tape('(a, 3), (b, 1, "?")')) == []
     assert [code for code, _ in drafted(tape('(a, 9), (b, 1, "?")'))] == []
     assert [code for code, _ in drafted(tape('(a, 9), (b, 1, "x =")'))] == ["part_bar_room"]

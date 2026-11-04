@@ -30,6 +30,7 @@ from tutor.motion.schema import (
     Text,
 )
 from tutor.motion.theme import THEME, Theme
+from tutor.said import STATED
 
 _MESSAGE_MAX = 300
 _CENT = Decimal("0.01")
@@ -54,8 +55,6 @@ _ATTACH = {
     "callout": "on",
     "box": "of",
 }
-# The atomic group keeps a number whole, so 12x or 1.28x never states 1 or 1.2.
-_STATED = re.compile(r"(?<![\w^{.\u2212-])[-\u2212]?(?>\d+(?:\.\d+)?)(?![^\W\d])")
 
 
 def _problem(code: str, line: int, message: str) -> Problem:
@@ -704,7 +703,7 @@ def _values(
 
 
 def _stale(text: str, values: list[float]) -> str | None:
-    for match in _STATED.finditer(text):
+    for match in STATED.finditer(text):
         written = match.group()
         number = float(written.replace("\u2212", "-"))
         places = len(written.partition(".")[2])

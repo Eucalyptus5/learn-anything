@@ -60,6 +60,7 @@ from tutor.lesson import (
     AskKind,
     BuiltScene,
     Cursor,
+    Figure,
     LessonPlan,
     LessonState,
     Mode,
@@ -4395,6 +4396,7 @@ class BuildCall(typing.NamedTuple):
     previous: BuiltScene | None
     error: str
     settings: BuilderSettings
+    figures: list[Figure] | None = None
 
 
 class FakeBuild:
@@ -4428,9 +4430,12 @@ class FakeBuild:
         error: str = "",
         *,
         settings: BuilderSettings,
+        figures: list[Figure] | None = None,
     ) -> BuiltScene | str:
         n = len(self.calls)
-        self.calls.append(BuildCall(reasoning, subject, profile, scene, previous, error, settings))
+        self.calls.append(
+            BuildCall(reasoning, subject, profile, scene, previous, error, settings, figures)
+        )
         self.held.append(asyncio.Event())
         self.ended.append(False)
         self._log.append(("build", scene.id))
@@ -7641,6 +7646,82 @@ async def test_a_scene_being_taught_keeps_retrying(caplog: pytest.LogCaptureFixt
     assert no_scene_failed(caplog) and shown_statuses(log) <= KEPT_STATUSES
 
 
+async def figured_build(
+    caplog: pytest.LogCaptureFixture, results: list[BuiltScene | str | Exception]
+) -> FakeBuild:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, fires=True)
+    reasoning = queue_reasoning(log, speaker, [])
+    build = FakeBuild(log, results={"clip": results})
+    stop = asyncio.Event()
+    loop = split_loop(
+        log,
+        ScriptedSource([stop]),
+        speaker,
+        reasoning,
+        page,
+        build=build,
+        pace=RecordingPace(),
+    )
+    loop._landed(core())
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(page.state_where(status_is("clip", "built")), HANG_GUARD_S)
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+    return build
+
+
+def waived(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [m for m in session_messages(caplog) if m.startswith("scene.figures_waived ")]
+
+
+async def test_a_scene_failing_twice_builds_with_no_figure_check(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    build = await figured_build(caplog, [REJECTED] * 3)
+
+    held = core().figures
+    assert [call.figures for call in builds(build, "clip")] == [held, held, None, None]
+    assert waived(caplog) == ["scene.figures_waived scene_id=clip"]
+
+
+async def test_a_raised_build_never_counts_toward_the_waiver(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    build = await figured_build(caplog, [RuntimeError("down"), RuntimeError("down"), REJECTED])
+
+    held = core().figures
+    assert [call.figures for call in builds(build, "clip")] == [held, held, held, held]
+    assert waived(caplog) == []
+
+
+async def test_a_map_with_no_figures_builds_with_none_and_waives_nothing(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    page = FakePage(log, fires=True)
+    reasoning = queue_reasoning(log, speaker, [])
+    build = FakeBuild(log, results={"clip": [REJECTED] * 2})
+    stop = asyncio.Event()
+    loop = split_loop(log, ScriptedSource([stop]), speaker, reasoning, page, build=build)
+    loop._landed(core().model_copy(update={"figures": []}))
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(page.state_where(status_is("clip", "built")), HANG_GUARD_S)
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    assert [call.figures for call in builds(build, "clip")] == [None, None, None]
+    assert waived(caplog) == []
+
+
 async def test_a_refused_build_is_retried_until_it_is_built(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -9040,6 +9121,8 @@ async def test_a_script_retry_sees_details_told_after_the_attempt_began() -> Non
 
     assert await asyncio.wait_for(attempt, HANG_GUARD_S)
     first, retry = (prompt.user_text.splitlines() for prompt in reasoning.script_prompts)
+    assert "The lesson's figures, one per quantity:" in first
+    assert "- gamma in the run: 0.5" in first
     assert "Already told this lesson: nothing yet." in first and f"- {told}" not in first
     start = retry.index("Already told this lesson:")
     assert retry[start + 1 : start + 4] == [
@@ -13592,6 +13675,32 @@ async def test_no_scene_script_before_the_last_probe_answer(lead: MakeLead, tmp_
     assert script_heads(s)[0] == (SCENE_ONE.title, "none; this scene opens the lesson")
 
 
+async def test_route_and_catch_up_builds_receive_the_figures(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    route = asyncio.Event()
+    p = await committing(
+        lead,
+        tmp_path,
+        scores=CLIP_WRONG,
+        routes=[route_reply()] * 2,
+        route_gates=[route, asyncio.Event()],
+        scene_gates=[asyncio.Event()],
+    )
+    s = p.s
+    await s.lines.until("probe.scored idea=ratio")
+    await trust_turn(p)
+    await s.lines.until("catch_up.queued idea=ratio")
+    route.set()
+    await asyncio.wait_for(s.page.seen("lesson.scene", 2), HANG_GUARD_S)
+    await p.close()
+
+    calls = s.loop._build_scene.calls
+    assert [call.scene.id for call in calls[:2]] == ["clip", "ratio-catch-up"]
+    assert [call.figures for call in calls[:2]] == [core().figures, core().figures]
+    assert core().figures
+
+
 async def test_a_catch_up_builds_behind_the_window(lead: MakeLead, tmp_path: Path) -> None:
     route = asyncio.Event()
     p = await committing(
@@ -13911,6 +14020,7 @@ async def test_a_built_scene_one_teaches_its_first_step_live_before_its_script(
     assert not s.lines.starting("script.waiting")
     (taught,) = [prompt for prompt in s.reasoning.voiced if prompt.system == STEP_PROMPT]
     assert f"The step's teach line: {CHECKED_ONE.steps[0].teach}" in taught.user_text
+    assert "- gamma in the run: 0.5" in taught.user_text.splitlines()
     assert s.speaker.utterances[-1] == [STEPPED, CHECKED_ONE.steps[1].ask]
     assert cued(s.log, s.speaker) == [(scene_cue(1, "clip"), STEPPED)]
     assert "question.asked turn_id=turn-10 kind=check key=clip:2" in s.lines.lines

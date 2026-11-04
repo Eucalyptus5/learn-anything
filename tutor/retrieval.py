@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from typing import Literal, NamedTuple
 
+from tutor.lesson import Figure, figure_lines
 from tutor.opening import QUESTION_MARK, SPOKEN
 from tutor.prompt import TONE, Cut, Told, answers_lines, cut_line, told_lines
 from tutor.record import IdeaRecord, LearnerRecord
@@ -49,7 +50,9 @@ The input gives the subject, the running example, the scene's earlier teach line
 and the step's teach line. Teach that line in your own words, set in the running example: say the
 idea, why it holds and what follows from it. Teach only this step's idea and never get ahead of it.
 Define a term only as those lines and points define it; otherwise use it without a definition.
-{TEACHING_RULES} The step may bring numbers of the example not yet told. The step plays after the
+{TEACHING_RULES} The step may bring numbers of the example not yet told. The input may list the
+lesson's figures: an amount you state is one of these, and you never state one a pending question
+asks for. The step plays after the
 learner's last line was answered, so it never tells the learner they were right and never echoes
 their words. {ASK_NOTHING} The lesson goes on from the step.
 
@@ -203,10 +206,12 @@ def step_text(
     answers: list[str],
     earlier: Sequence[str],
     points: Sequence[str],
+    figures: Sequence[Figure] = (),
 ) -> str:
     lines = [
         f"Subject: {subject}",
         f"The running example: {example}",
+        *figure_lines(figures),
         *told_lines(told),
         *answers_lines(answers),
     ]

@@ -57,7 +57,7 @@ from tutor.visuals import SCENE_ID
 DRAFT_SCHEMAS = {
     Misconception: "3fa76fc9bcc74ff3237d814eb0262ea07ee50e7193af38e9b004cebd3cc3a638",
     CoreIdea: "4d72fbdfd6005f08f16216376e443e324d24dcffa9616125387da73a2dfd6b8d",
-    MapCore: "35c50f606a358c24435ea81a4ae50b455f2991e2f668c1c5c00492ed3ad97aac",
+    MapCore: "af0cbf381cfb0decbee2e1d33131c2190170c72d9178b89bc982a1de37470347",
     RestIdea: "cd1aeac9168a904c7c8b75ccc9aef88cfcb50ef3c72e7d411fc6e3b3299fffb8",
     MapRest: "4c6bb14f57eba8e15bb58a331a587f700de9677e2fa653eb1ba994b3e719a085",
 }
@@ -66,9 +66,9 @@ REVIEW_PROMPT_SHA = "73c015cbc17935d3ff8ea006811d774cf0d36a4105d271ba61d4fc7683c
 REVIEW_FORMAT_SHA = "94f38231bb51b5b0bfd70dc7c76a8e7ef50e8b4c0ba686cd4248cb2301ac4857"
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
-CORE_PROMPT_SHA = "0e163472b9b9207cbce9bcde63571fd817fa5c44d4b20343d981228b5a8a87e0"
-REST_PROMPT_SHA = "50650d2b49ebf8d81408d84902a7d0047a0fcabc2a537c252bfbabc6ec056f58"
-CORE_TOOL_SHA = "2076fa19ee4ee19294c67e11a30ab3e9ddac4c00949cd6f126c8c0f33651b861"
+CORE_PROMPT_SHA = "90661045bf05cd2de093f65bb1fd81d6d768278579259569017dfa8891b3ed6a"
+REST_PROMPT_SHA = "aac715a488a57db7ce75a3f7ab9bb2ba6d410ebc69cbd142a3bbf617adee3cc4"
+CORE_TOOL_SHA = "41ac5485e3bd1da62586c5f1b1297e073d6bd55529143648dbd6a0b7ed7bd884"
 REST_FORMAT_SHA = "fa4b76054c448299c1ea5b9e46b85b5399c5f920860fd58654bb0d9544e56ec3"
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
 
@@ -387,6 +387,7 @@ async def test_check_map_sends_the_review() -> None:
         example=m.example,
         protagonist=m.protagonist,
         details=m.details,
+        figures=m.figures,
         ideas=[
             CoreIdea.model_validate(i.model_dump(exclude={"recall", "catch_up"})) for i in m.ideas
         ],
@@ -611,6 +612,104 @@ def test_stand_in_faults_name_where_each_hit_sits() -> None:
     ]
     for phrase, hit in zip(phrases, stand_in_faults(edited(placed)), strict=True):
         assert f'"{phrase}"' in hit.what
+
+
+def figure(quantity: str, at: str, value: float, unit: str = "cups") -> dict[str, object]:
+    return {"quantity": quantity, "at": at, "value": value, "unit": unit}
+
+
+def with_figures(*figures: dict[str, object], **changes: object) -> dict:
+    return core().model_dump(by_alias=True) | {"figures": list(figures), **changes}
+
+
+FIGURES = [figure(f"amount {value}", "in the run", value) for value in (0.7, 0.3, 0.5, 0.2)]
+
+
+async def test_a_quantity_with_two_figures_is_refused() -> None:
+    twice = [figure("demand", "at four dollars", 45), figure("Demand", "at Four  dollars", 80)]
+    wrote = await wrote_core(core_call(with_figures(*FIGURES, *twice)))
+
+    assert wrote.code == "refused"
+    assert wrote.detail.startswith(MAP_ERROR)
+    assert "Demand at Four  dollars has two figures, 45 and 80" in wrote.detail
+
+
+async def test_one_quantity_at_two_settings_is_allowed() -> None:
+    both = [figure("demand", "at four dollars", 80), figure("demand", "at five dollars", 60)]
+    wrote = await wrote_core(core_call(with_figures(*FIGURES, *both)))
+
+    assert isinstance(wrote, MapCore)
+    assert [each.value for each in wrote.figures[-2:]] == [80, 60]
+
+
+async def test_a_number_in_details_needs_a_figure() -> None:
+    told = core().example + " It sells eighty cups and one cup spills."
+    missing = with_figures(
+        *FIGURES, example=told, details=[*core().details, "eighty cups", "one cup"]
+    )
+    wrote = await wrote_core(core_call(missing))
+    assert wrote.code == "refused"
+    assert "these details hold a number no figure has: eighty cups" in wrote.detail
+    assert "one cup" not in wrote.detail
+
+    missing["figures"] = [*FIGURES, figure("sold", "in the run", 80)]
+    assert isinstance(await wrote_core(core_call(missing)), MapCore)
+
+
+async def test_a_fresh_core_with_no_figures_is_refused_for_its_details() -> None:
+    wrote = await wrote_core(core_call(with_figures()))
+    assert wrote.code == "refused"
+    assert "these details hold a number no figure has: 0.7; 0.3; 0.5; 0.2" in wrote.detail
+
+
+def test_a_recorded_map_with_no_figures_loads() -> None:
+    data = small().model_dump(by_alias=True)
+    del data["figures"]
+    recorded = SubjectMap.model_validate(data)
+    assert recorded.figures == []
+    assert map_fault(recorded) is None
+    stepped = {key: value for key, value in core().model_dump(by_alias=True).items()}
+    del stepped["figures"]
+    assert MapCore.model_validate(stepped).figures == []
+
+
+def test_the_tool_requires_figures_though_the_model_defaults_them() -> None:
+    parameters = MAP_CORE_TOOLS[0]["function"]["parameters"]
+    assert "figures" in parameters["required"]
+    assert "figures" not in MapCore.model_json_schema()["required"]
+    assert parameters["properties"]["figures"]["items"]["$ref"].endswith("/Figure")
+    assert set(parameters["$defs"]["Figure"]["required"]) == {"quantity", "at", "value", "unit"}
+
+
+async def test_a_figure_naming_a_source_position_is_refused() -> None:
+    named = figure("calls", f"in {POSITION}", 3)
+    wrote = await wrote_core(core_call(with_figures(*FIGURES, named)))
+    assert wrote.code == "refused" and "source position" in wrote.detail
+
+    def placed(data: dict) -> None:
+        data["figures"].append(named)
+
+    assert "source position" in fault(placed)
+
+
+def test_a_catch_up_show_outside_the_figures_is_a_map_fault() -> None:
+    def outside(data: dict) -> None:
+        idea(data, "ratio")["catch_up"]["steps"][0]["show"] = "a bar at 44, on a scale 0 to 99"
+
+    found = fault(outside)
+    assert "the catch-up for ratio: a show line holds 44," in found
+    assert "99" not in found.split("which is no figure")[0]
+
+    def no_figures(data: dict) -> None:
+        outside(data)
+        data["figures"] = []
+
+    assert map_fault(edited(no_figures)) is None
+
+
+def test_the_join_keeps_the_figures() -> None:
+    joined = join_map(core(), rest())
+    assert joined.figures == core().figures != []
 
 
 def test_the_core_is_parsed_without_the_rest() -> None:

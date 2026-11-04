@@ -37,6 +37,7 @@ from tutor.lesson import (
     PUMP_TEXT,
     BuiltScene,
     Cursor,
+    Figure,
     LessonPlan,
     LessonState,
     Mode,
@@ -288,6 +289,7 @@ UNFIT_REASONS = (
 )
 RETRY_FIRST_S = 2.0
 RETRY_CAP_S = 60.0
+FIGURE_TRIES = 2
 SCRIPT_ANSWERS = 6
 RAISED_CODES = ("timeout", "call")
 PROBE_RUNS = 3
@@ -3264,6 +3266,7 @@ class TurnLoop:
             answers=self._answers(),
             earlier=[done.teach for done in scene.steps[: n - 1]],
             points=self._core.idea(scene.id).expectations,
+            figures=self._core.figures,
         )
         prompt = TurnPrompt(system=STEP_PROMPT, user_text=text)
         # a told number the step's own line holds is one the sentence works with
@@ -4620,6 +4623,7 @@ class TurnLoop:
             told=self._told,
             answers=self._answers(),
             done=self._done(),
+            figures=[] if self._core is None else self._core.figures,
             model=self._cfg.script_model,
             effort=self._cfg.script_effort,
             max_tokens=self._cfg.script_max_tokens,
@@ -4650,10 +4654,14 @@ class TurnLoop:
             )
         error = ""
         backoff = RETRY_FIRST_S
+        figures = None if self._core is None else self._core.figures or None
+        refused = 0
         for attempt in itertools.count(1):
             logger.info("scene.build scene_id=%s attempt=%d", scene.id, attempt)
             # gather returns any raise as the value, a cancel inside the attempt included.
-            (failure,) = await asyncio.gather(self._attempt(scene, error), return_exceptions=True)
+            (failure,) = await asyncio.gather(
+                self._attempt(scene, error, figures), return_exceptions=True
+            )
             if isinstance(failure, BaseException) and not isinstance(failure, Exception):
                 raise failure
             if isinstance(failure, Exception):
@@ -4676,8 +4684,16 @@ class TurnLoop:
             logger.info(
                 "scene.attempt_failed scene_id=%s attempt=%d reason=%s", scene.id, attempt, reason
             )
+            refused += 1
+            # builds retry without limit and no path re-plans a committed scene, so a step that
+            # cannot be drawn without an unset figure would hold the voice for good
+            if refused == FIGURE_TRIES and figures is not None:
+                figures = None
+                logger.info("scene.figures_waived scene_id=%s", scene.id)
 
-    async def _attempt(self, scene: Scene, error: str) -> tuple[str, str] | None:
+    async def _attempt(
+        self, scene: Scene, error: str, figures: list[Figure] | None
+    ) -> tuple[str, str] | None:
         plan = self._lesson.plan
         ids = [each.id for each in plan.scenes]
         position = ids.index(scene.id) if self._routed(scene.id) else 0
@@ -4690,6 +4706,7 @@ class TurnLoop:
             previous,
             error,
             settings=self._cfg.builder,
+            figures=figures,
         )
         if isinstance(built, str):
             return _scene_reason(built), built.removeprefix("scene: error: ")

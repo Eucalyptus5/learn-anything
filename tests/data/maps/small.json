@@ -10,6 +10,27 @@
     "0.5",
     "0.2"
   ],
+  "figures": [
+    {"quantity": "chance of going left", "at": "at the junction under the old policy", "value": 0.7, "unit": "probability"},
+    {"quantity": "chance of going right", "at": "at the junction under the old policy", "value": 0.3, "unit": "probability"},
+    {"quantity": "chance of going right", "at": "at the junction under the new policy", "value": 0.2, "unit": "probability"},
+    {"quantity": "gamma", "at": "in the run", "value": 0.5, "unit": ""},
+    {"quantity": "epsilon", "at": "in the clip", "value": 0.2, "unit": ""},
+    {"quantity": "reward", "at": "at the first step", "value": 1, "unit": ""},
+    {"quantity": "reward", "at": "at the third step", "value": 2, "unit": ""},
+    {"quantity": "return", "at": "of turning right", "value": 5, "unit": ""},
+    {"quantity": "value", "at": "of the junction", "value": 7, "unit": ""},
+    {"quantity": "return", "at": "of the run", "value": 3, "unit": ""},
+    {"quantity": "discounted return", "at": "of the run", "value": 1.5, "unit": ""},
+    {"quantity": "ratio", "at": "at the low point", "value": 0.8, "unit": ""},
+    {"quantity": "ratio", "at": "at the clip", "value": 1.2, "unit": ""},
+    {"quantity": "old probability", "at": "of the changed action", "value": 0.4, "unit": "probability"},
+    {"quantity": "new probability", "at": "of the changed action", "value": 0.6, "unit": "probability"},
+    {"quantity": "steps", "at": "of the walk", "value": 4, "unit": ""},
+    {"quantity": "baseline", "at": "at state 1", "value": 10, "unit": ""},
+    {"quantity": "baseline", "at": "at state 2", "value": 12, "unit": ""},
+    {"quantity": "baseline", "at": "at state 3", "value": 14, "unit": ""}
+  ],
   "ideas": [
     {
       "id": "policy",

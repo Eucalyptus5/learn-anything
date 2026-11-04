@@ -375,6 +375,25 @@ def test_a_step_taught_ahead_of_its_script_reads_its_teach_line_and_what_was_sai
     assert "catch-up" not in flat
 
 
+def test_step_text_lists_the_figures_and_the_prompt_binds_the_voice_to_them() -> None:
+    text = step_text(
+        "PPO",
+        view.example,
+        "The ratio is clipped.",
+        told=Told(),
+        answers=[],
+        earlier=[],
+        points=["The ratio stays near one."],
+        figures=view.figures,
+    )
+    lines = text.splitlines()
+    assert "The lesson's figures, one per quantity:" in lines
+    assert "- gamma in the run: 0.5" in lines
+    flat = " ".join(STEP_PROMPT.split())
+    assert "an amount you state is one of these" in flat
+    assert "you never state one a pending question asks for" in flat
+
+
 def test_step_text_holds_earlier_teach_lines_and_the_ideas_points() -> None:
     text = step_text(
         "Demand",
