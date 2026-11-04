@@ -20974,7 +20974,7 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
         lead,
         tmp_path / "lesson",
         ("try", "answered_wrong"),
-        ("what is it", "side_question"),
+        ("what is it", ["side_question\n", "It is a rule for acting. Where does it stop?"]),
         ("mumble", "unclear"),
         ("it grows", "answered_right"),
     )
@@ -20990,6 +20990,7 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
 
     step = (QUESTION, ask_text(*CHECK_ASK))
     hinted = (QUESTION, NUDGE[-1])
+    reasked = (QUESTION, "Where does it stop?")
     later = (QUESTION, ask_text("clip", 5))
     probed = ["policy", "advantage", "clip", "ratio", "baseline"]
     assert cards(s) == [
@@ -21002,6 +21003,7 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
         CLOSED,
         step,
         hinted,
+        reasked,
         CLOSED,
         later,
     ]
@@ -21009,7 +21011,7 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
     assert cards_in(s.log[held : marks[0]]) == [CLOSED, step]
     assert [cards_in(s.log[a:b]) for a, b in itertools.pairwise(marks)] == [
         [hinted],
-        [],
+        [reasked],
         [],
         [CLOSED, later],
     ]
@@ -21074,6 +21076,167 @@ async def test_a_hint_question_refreshes_the_card(lead: MakeLead, tmp_path: Path
     assert f"Pending question: {s.loop._step(CHECK_ASK).ask}" in hint.user_text.splitlines()
     assert cards(s)[-1] == (QUESTION, "Where does it stop?")
     assert not shown_cards(s)[-1]["hint"]
+
+
+async def test_a_rung_question_without_its_mark_refreshes_the_card(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    asked = "With that in mind, how would it change at the next step"
+    for name, ending in (("bare", ""), ("stop", ".")):
+        p = await checking(
+            lead,
+            tmp_path / name,
+            *[("it shrinks", "answered_wrong")] * 2,
+            ("it shrinks", ["answered_wrong\n", f"It grows a little more. {asked}{ending}"]),
+            scores=[MISSING] * 9,
+        )
+        s = p.s
+        for k in range(3):
+            await answer(p, k)
+        await p.close()
+
+        assert cards(s)[-1] == (QUESTION, f"{asked}?")
+        assert "question.asked turn_id=turn-13 kind=rung key=clip:3" in s.lines.lines
+        assert s.lines.starting("reply.followed turn_id=turn-13") == []
+
+
+async def test_a_prompt_rung_without_its_mark_keeps_its_blank(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    blank = "It grows by _____, so how would you fill that in"
+    p = await checking(
+        lead,
+        tmp_path,
+        ("it shrinks", "answered_wrong"),
+        ("it shrinks", ["answered_wrong\n", blank]),
+        scores=[MISSING] * 6,
+    )
+    s = p.s
+    for k in range(2):
+        await answer(p, k)
+    await p.close()
+
+    assert cards(s)[-1] == (QUESTION, f"{blank}?")
+    assert s.loop._asks[CHECK_ASK].blank == blank
+
+
+async def test_a_say_back_question_refreshes_the_card(lead: MakeLead, tmp_path: Path) -> None:
+    for name, reply, followed in (
+        ("asked", "Can you put it your way?", False),
+        ("told", "Put it your way.", True),
+    ):
+        turns = [*[("it shrinks", "answered_wrong")] * 3, ("go on", ["go_on\n", reply])]
+        p = await checking(lead, tmp_path / name, *turns, scores=[MISSING] * 9)
+        s = p.s
+        for k in range(4):
+            await answer(p, k)
+        await p.close()
+
+        question = s.loop._asks[CHECK_ASK].question.text
+        assert cards(s)[-1] == (QUESTION, question if followed else reply)
+
+
+async def test_an_aside_say_back_refreshes_the_card(lead: MakeLead, tmp_path: Path) -> None:
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        *[("between zero and one", "answered_wrong")] * 2,
+        ("between zero and one", ["answered_wrong\n", "It is held between 0.8 and 1.2. Why?"]),
+        ("go on", "go_on"),
+        scores=[*CLIP_TRUST_SCORES, *[MISSING] * 9],
+    )
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    clock.now = 400.0
+    for k in range(4, 9):
+        await answer(p, k)
+    await p.close()
+
+    assert cards(s)[-1] == (QUESTION, CLIP_RECALL.text)
+
+
+async def test_an_aside_side_question_refreshes_the_card(lead: MakeLead, tmp_path: Path) -> None:
+    p, clock = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        *TRUST_ANSWERS,
+        ("what is a ratio", ["side_question\n", "It compares two things. Where is it held?"]),
+        scores=CLIP_TRUST_SCORES,
+    )
+    s = p.s
+    for k in range(4):
+        await answer(p, k)
+    clock.now = 400.0
+    for k in range(4, 6):
+        await answer(p, k)
+    await p.close()
+
+    assert s.loop._aside is not None
+    assert cards(s)[-1] == (QUESTION, "Where is it held?")
+
+
+async def test_a_reveal_that_asks_nothing_clears_the_card(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(
+        lead,
+        tmp_path,
+        *[("it shrinks", "answered_wrong")] * 2,
+        ("it shrinks", ["answered_wrong\n", "It grows a little more."]),
+        ("go on", ["go_on\n", "Can you put it your way?"]),
+        scores=[MISSING] * 9,
+    )
+    s = p.s
+    for k in range(3):
+        await answer(p, k)
+    revealed = cards(s)[-1]
+    await answer(p, 3)
+    await p.close()
+
+    assert revealed == CLOSED
+    assert cards(s)[-1] == (QUESTION, "Can you put it your way?")
+
+
+async def test_a_prompt_that_asks_nothing_leaves_the_card(lead: MakeLead, tmp_path: Path) -> None:
+    p = await checking(
+        lead,
+        tmp_path,
+        ("it shrinks", "answered_wrong"),
+        ("it shrinks", ["answered_wrong\n", "It grows a little more."]),
+        scores=[MISSING] * 6,
+    )
+    s = p.s
+    await answer(p, 0)
+    shown = cards(s)
+    await answer(p, 1)
+    await p.close()
+
+    assert cards(s) == shown
+    assert s.lines.starting("question.asked turn_id=turn-12") == []
+
+
+async def test_a_side_question_on_the_sure_ask_keeps_the_prediction_card(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p, _ = await retrieving(
+        lead,
+        tmp_path,
+        *CLIP_ANSWERS,
+        ("it grows", ["answered_wrong\n", "Sure, or a guess?"]),
+        ("what is a guess", ["side_question\n", "It is a hunch. Sure, or a guess?"]),
+        scores=CLIP_TRUST_SCORES,
+    )
+    s = p.s
+    for k in range(3):
+        await answer(p, k)
+    shown = cards(s)
+    await answer(p, 3)
+    await p.close()
+
+    assert shown[-1] == (YOUR_PREDICTION, ask_text("trust", 1))
+    assert cards(s) == shown
 
 
 def cards_in(log: list[tuple[str, object]]) -> list[tuple[object, object]]:

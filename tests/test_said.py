@@ -141,6 +141,10 @@ def test_a_question_closed_with_a_full_stop_still_poses() -> None:
     assert poses("How many will still buy at six dollars.")
     assert poses("So how many will buy once she drops to four.")
     assert poses("And how many will buy at six dollars.")
+    assert poses(
+        "It takes a lot of people, how would a positive result still leave room for many "
+        "healthy positives to show up too"
+    )
     assert not poses("")
 
 

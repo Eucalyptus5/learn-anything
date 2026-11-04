@@ -964,9 +964,10 @@ class TurnLoop:
         self._open_card(label, text, hint, lead_ms)
 
     async def _recard(self, queue: asyncio.Queue[Item | None], said: str) -> None:
-        if self._card is not None:
+        sentence = _last_sentence(said)
+        if self._card is not None and poses(sentence):
             label, hint = self._card
-            await queue.put(Card(label, _last_sentence(said), hint))
+            await queue.put(Card(label, closed(sentence.rstrip(".! ")), hint))
 
     def _close_card(self) -> None:
         self._card = None
@@ -1893,17 +1894,21 @@ class TurnLoop:
                 turn_id, queue, said, "rung", key, state.question, "hint_again", put=put
             )
             await self._recard(queue, said)
-        elif turn.rung is not None and asks(said):
+        elif turn.rung is not None and poses(_last_sentence(said)):
             logger.info("question.asked turn_id=%s kind=rung key=%s", turn_id, key)
             self._put_on.setdefault(key, []).append(said)
             self._judge(turn_id, "rung", key, state.question, said)
             await self._recard(queue, said)
+        elif turn.rung == "reveal" and turn.outcome == "hold":
+            # the answer is out, but _card stays set for the say-back that may follow
+            self._keep(self._visuals.push(QuestionCard()), "question-card")
         if turn.rung == "hint":
             self._clues.setdefault(state.ideas[0], []).append(said)
         return said
 
     def _blank(self, state: AskState, turn: Turn, said: str) -> None:
-        state.blank = _last_sentence(said) if turn.rung == "prompt" and asks(said) else None
+        sentence = _last_sentence(said)
+        state.blank = sentence if turn.rung == "prompt" and poses(sentence) else None
 
     def _set_lost(self, lost: bool, why: str) -> None:
         if lost == self._lost:
@@ -2915,6 +2920,9 @@ class TurnLoop:
                         said = await self._end_on_question(
                             turn_id, queue, said, "say_back", key, question, "say_back"
                         )
+                        await self._recard(queue, said)
+                    elif label in PUT_AGAIN_LABELS:
+                        await self._recard(queue, said)
             elif asking is not None and self._asks[asking].resolved:
                 # a score landed while this reply streamed; the next turn says it was enough
                 chosen = "hold"
@@ -2949,10 +2957,14 @@ class TurnLoop:
                             question,
                             "say_back",
                         )
+                        await self._recard(queue, said)
                     elif turn.outcome == "ask_sure":
                         said = await self._end_on_question(
                             turn_id, queue, said, "sure", f"{asking[0]}:{asking[1]}", SURE_QUESTION
                         )
+                    # the sure question stays under the prediction it asks about
+                    elif label in PUT_AGAIN_LABELS and kind != "sure":
+                        await self._recard(queue, said)
             if resolved is not None and chosen != "open":
                 inside = at.scene >= 1 and self._lesson.current().id == resolved[0]
                 pending = pending if inside else None
