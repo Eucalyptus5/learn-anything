@@ -45,8 +45,9 @@ without a teach line is taught from the idea its drawing stands for, under the s
 that asks gets a second chunk, its question, placed just before the step's own chunk and marked
 question true. The question chunk ends on the question, put in words close to the ask line, saying a
 number already told only when the question needs it, as the number itself and never a made-up name
-for it. {FACTS_LINE} In a script, a fact that an earlier chunk of this scene says counts as already
-told. Every other chunk is marked question false.
+for it. The question never asks what its own chunk has just stated, and it keeps any reason the
+step's ask line holds. {FACTS_LINE} In a script, a fact that an earlier chunk of this scene says
+counts as already told. Every other chunk is marked question false.
 
 The step that asks is the step whose teach line and drawing are the answer to its question, and
 you are told them so you can hold them back. No chunk before the question, the question itself

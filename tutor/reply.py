@@ -50,9 +50,11 @@ RUNG_TEXT: dict[Rung, str] = {
         "listed misconception."
     ),
     "prompt": (
-        "give the answer with its missing part left blank, so the blank stands in for the missing "
-        "part itself; never say the missing part aloud, before the blank or after it, and ask "
-        f"them to fill in the blank; {NO_PUT_AGAIN}."
+        "say the answer as one whole spoken question with its own verb, where the word what takes "
+        "the missing part's place, as in: Her phone keeps only the full what? The word what is the "
+        "only thing that stands in for that part, so no placeholder word or mark, and never ask "
+        "them to finish anything; never say the missing part aloud, before the question or after "
+        f"it; {NO_PUT_AGAIN}."
     ),
     "reveal": (
         "state the answer plainly in your own words, every point a complete answer covers, then "
@@ -60,14 +62,15 @@ RUNG_TEXT: dict[Rung, str] = {
     ),
 }
 REVEAL_WORKED = (
-    "state the whole answer plainly in your own words, with any blank filled in, and say why it "
-    "holds; never ask them to fill in or complete a sentence that states it, and never put the "
-    "same fill-in again; then end on one short question that asks them to use the answer for the "
-    f"next small step in the running example, not to restate it; {NO_PUT_AGAIN}."
+    "state the whole answer plainly in your own words, with no part left out, and say why it "
+    "holds; never ask them to complete a sentence that states it, and never put again a question "
+    "with what in a missing part's place; then end on one short question that asks for something "
+    "neither it nor the answer you just gave has said, on what the lesson has already set up in "
+    f"the running example; {NO_PUT_AGAIN}."
 )
 REVEAL_LOST = (
     "state the whole answer plainly in your own words, every point a complete answer covers, with "
-    "any blank filled in, and say why it holds in the running example; they are lost, so teach "
+    "no part left out, and say why it holds in the running example; they are lost, so teach "
     "it and ask nothing, putting no question anywhere, not even one you answer yourself or end "
     "with a full stop, and neither whether it makes sense nor to explain it back, since the "
     f"lesson goes on from there; {NO_PUT_AGAIN}."
@@ -93,13 +96,13 @@ AFTER_REVEAL_LINE = (
     "The answer was given; this is the learner's reply after it. Say what it got right, then give "
     "any part it left out in your own words as the next piece of the idea, never calling it "
     "incomplete. If they say they are not sure, are guessing or do not know, give the reason the "
-    "answer holds in other words, and never put again the question that followed the answer; "
-    f"{NO_PUT_AGAIN}; then go on, and ask nothing."
+    "answer holds in other words, keeping the subject's own words for its things, and never put "
+    f"again the question that followed the answer; {NO_PUT_AGAIN}; then go on, and ask nothing."
 )
 FILL_IN_LINE = (
-    "The learner was last asked to fill in the blank in the sentence shown. Judge the answer "
-    "against that blank only: a right blank is answered_right even when the full answer has more, "
-    "and the reaction then names nothing as missing."
+    "The learner was last asked the question shown, with what in a missing part's place. Judge the "
+    "answer against that part only: a right part is answered_right even when the full answer has "
+    "more, and the reaction then names nothing as missing."
 )
 QUIET_TEXT = "(nothing; they have stayed quiet since the tutor's last line)"
 QUIET_LINE = (
@@ -306,7 +309,7 @@ def live_text(
         if pending.say_back:
             lines.append(SAY_BACK_LINE)
         if pending.blank is not None:
-            lines += [f"The sentence with the blank: {pending.blank}", FILL_IN_LINE]
+            lines += [f"The question with the part missing: {pending.blank}", FILL_IN_LINE]
         if pending.shows is not None:
             lines.append(
                 f"What the picture will show once it is answered, for judging only: {pending.shows}"

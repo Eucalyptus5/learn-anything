@@ -140,11 +140,14 @@ from tutor.said import (
     SENTENCE_END,
     added_numbers,
     asks,
+    blanks,
     closed,
     detail_terms,
     fillers,
     first_question_end,
+    grouped,
     poses,
+    possessive,
     puts_again,
     questions,
     retold,
@@ -814,6 +817,7 @@ class TurnLoop:
         self._core = core
         self._terms = detail_terms(core.example, core.details, core.protagonist, core.terms)
         self._told.protagonist = core.protagonist
+        self._told.terms = list(core.terms)
         self._probe = ProbeState(core)
         self._source.set_keyterms(list(core.terms))
         self._mapped.set()
@@ -957,7 +961,7 @@ class TurnLoop:
         self._keep(self._visuals.push(card), "question-card")
 
     def _spoken_card(self, turn_id: str, label: str, text: str, hint: bool, lead_ms: int) -> None:
-        text = text.translate(CARD_QUOTES)
+        text = possessive(text, self._told.protagonist).translate(CARD_QUOTES)
         if not text.isascii() or not 1 <= len(text) <= CARD_CHARS:
             logger.info("card.refused turn_id=%s", turn_id)
             return
@@ -2506,6 +2510,10 @@ class TurnLoop:
                 if untimed and times(sentence)
                 else "filler"
                 if fillers(sentence)
+                else "blank"
+                if blanks(sentence)
+                else "grouped"
+                if grouped(sentence, self._told.protagonist)
                 else "say_back"
                 if any(says_back(sentence, line) for line in heard[-RECENT:])
                 else "put_again"
@@ -2699,6 +2707,7 @@ class TurnLoop:
             if not isinstance(item, str):
                 markers.append(item)
                 continue
+            item = possessive(item, self._told.protagonist)
             withheld = not self._admits(turn_id, item, "model")
             if withheld:
                 continue

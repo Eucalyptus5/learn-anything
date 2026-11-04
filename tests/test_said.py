@@ -9,12 +9,15 @@ from tutor.said import (
     STAND_INS,
     added_numbers,
     asks,
+    blanks,
     detail_terms,
     example_terms,
     fillers,
     first_question_end,
+    grouped,
     number_term,
     poses,
+    possessive,
     puts_again,
     questions,
     retold,
@@ -1052,3 +1055,119 @@ def test_added_numbers_names_a_number_the_original_lacks() -> None:
     assert added_numbers("Each cup pays under four dollars.", original) == []
     assert added_numbers("Each cup pays less.", original) == []
     assert added_numbers("Maya still wants one.", original) == []
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Catch six hours of bright noon sun to blank.",
+        "Part of the light goes on and part of it blank.",
+        "Can you fill in that blank?",
+        "So the leaf keeps water and ___ can you fill in that last piece about the rest?",
+        "Roots take in water, and _______.",
+        "What fills that gap?",
+        "blank.",
+        "It sends green back and blank to keep him fed and growing.",
+        "What goes in that blank spot?",
+        "Basil needs light, so can you fill in that middle gap?",
+    ],
+)
+def test_a_spoken_blank_is_cut(sentence: str) -> None:
+    assert blanks(sentence)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Her phone keeps only the full what?",
+        "A blank page holds no ink yet.",
+        "The screen stays blank until the test runs.",
+        "Water fills the gap between the cells.",
+    ],
+)
+def test_a_whole_sentence_is_no_spoken_blank(sentence: str) -> None:
+    assert blanks(sentence) == []
+
+
+@pytest.mark.parametrize(
+    ("sentence", "phrase"),
+    [
+        ("Take one thousand sick adults like Maya.", "adults like Maya"),
+        ("So ten sick people like Maya test positive.", "people like Maya"),
+        ("One hundred healthy adults like Maya walk in.", "adults like Maya"),
+        ("Two hundred adults like Maya wait.", "adults like Maya"),
+        ("Children like Maya test the same way.", "Children like Maya"),
+    ],
+)
+def test_a_group_around_the_protagonist_is_found(sentence: str, phrase: str) -> None:
+    assert grouped(sentence, "Maya") == [phrase]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "It looks like Maya tests positive.",
+        "It seems like Maya waits.",
+        "That sounds like Maya again.",
+        "It feels like Maya is sure.",
+        "Two hundred people come in just like Maya does.",
+        "She reads the results like Maya does.",
+        "Adults like her wait.",
+        "The results is like Maya had said.",
+        "Adults like Maya's sister test the same.",
+        "Her class like Maya waits.",
+    ],
+)
+def test_a_comparison_or_another_name_is_no_group(sentence: str) -> None:
+    assert grouped(sentence, "Maya") == []
+
+
+def test_no_protagonist_groups_nothing() -> None:
+    assert grouped("Two hundred adults like Maya wait.", "") == []
+
+
+def test_a_name_of_two_words_groups_whole() -> None:
+    assert grouped("Ten adults like Maya  Chen wait.", "Maya Chen") == ["adults like Maya  Chen"]
+    assert grouped("Ten adults like Maya wait.", "Maya Chen") == []
+
+
+@pytest.mark.parametrize(
+    ("said", "protagonist", "fixed"),
+    [
+        ("Think from Mayas side as the seller.", "Maya", "Think from Maya's side as the seller."),
+        ("Mayas side.", "Maya", "Maya's side."),
+        ("Think from Maya's side.", "Maya", "Think from Maya's side."),
+        ("Maya sells.", "Maya", "Maya sells."),
+        ("The Mayasphere holds.", "Maya", "The Mayasphere holds."),
+        ("Rexs sat.", "Rex", "Rex's sat."),
+        ("Maya Chens side.", "Maya Chen", "Maya Chen's side."),
+    ],
+)
+def test_the_protagonists_name_with_a_bare_s_is_a_possessive(
+    said: str, protagonist: str, fixed: str
+) -> None:
+    assert possessive(said, protagonist) == fixed
+
+
+@pytest.mark.parametrize(
+    ("said", "protagonist"),
+    [
+        ("Two kettles boil.", "kettle"),
+        ("Two the kettles boil.", "the kettle"),
+        ("Jamess side.", "James"),
+        ("Mayas side.", ""),
+    ],
+)
+def test_a_plural_or_a_name_ending_in_s_is_left_alone(said: str, protagonist: str) -> None:
+    assert possessive(said, protagonist) == said
+
+
+def test_a_detail_said_as_a_subject_term_is_not_told() -> None:
+    example = "One in a hundred staff have thyroid condition Hashimoto."
+    details = ["thyroid condition Hashimoto", "staff"]
+    terms = detail_terms(example, details, "Mara", ["prior", "Hashimoto"])
+
+    assert terms == ["staff", "One in a hundred"]
+    assert retold("What chance would you give that Mara has Hashimoto?", terms) == []
+    told = detail_terms(example, details, "Mara", ["prior"])
+    assert retold("What chance that Mara has Hashimoto?", told) == ["thyroid condition Hashimoto"]

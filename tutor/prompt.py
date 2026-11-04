@@ -27,6 +27,17 @@ LENGTH = (
     "Length. Say as much as a person would say aloud in reply, and more only when the learner "
     "asks for depth."
 )
+WORDS_LINE = (
+    "Words. Every sentence you say is whole, with its own verb, and every verb has the object it "
+    "needs. Say that or this before a noun only for something a line has already said. Call each "
+    "of the subject's things by its plain literal name, never a figure of speech or a loose phrase "
+    "for it, however you reword a point. Bring in no object, comparison or figure the lesson has "
+    "not set up."
+)
+PROTAGONIST_LINE = (
+    "The protagonist keeps the state and the moment the example gives. Never place the protagonist "
+    "in a group, and leave the name out of a line about other people."
+)
 FACTS_LINE = (
     "Facts. Under Already told this lesson, the input lists the sentences in which the tutor has "
     "already told the learner the running example's facts, then the told details, its names, "
@@ -42,7 +53,7 @@ FACTS_LINE = (
     "a full answer covers that the learner has not given, unless the input tells you to give that "
     "answer, and never refer to a fact the learner has not heard as if they had. That part comes "
     "before the question, never after it, because what you say is cut off at the first sentence "
-    "that ends in a question mark."
+    f"that ends in a question mark. {WORDS_LINE} {PROTAGONIST_LINE}"
 )
 NAME_IT = (
     "Name a wrong or partly right answer plainly and kindly, saying what is missing or mistaken "
@@ -66,6 +77,14 @@ CUT_REASONS = {
     ),
     "unfinished": (
         "it ran too long and stopped partway through a sentence, so this reply must be shorter"
+    ),
+    "blank": (
+        "it spoke a placeholder in place of a missing part, so every sentence must be whole, and a "
+        "question that leaves a part out says what in that part's place"
+    ),
+    "grouped": (
+        "it placed the protagonist in a group of people, so the protagonist stays one person and a "
+        "line about other people leaves the name out"
     ),
 }
 
@@ -100,16 +119,24 @@ TOLD_NUMBERS = (
 )
 
 
+OWN_WORDS = (
+    "These are not told details: say each one whenever the point needs it, and never a stand-in "
+    "for it."
+)
+
+
 @dataclass
 class Told:
     sentences: list[str] = field(default_factory=list)
     details: list[str] = field(default_factory=list)
     protagonist: str = ""
+    terms: list[str] = field(default_factory=list)
 
 
 def told_lines(told: Told) -> list[str]:
+    words = [f"The subject's own words: {'; '.join(told.terms)}. {OWN_WORDS}"] if told.terms else []
     if not told.sentences:
-        return ["Already told this lesson: nothing yet."]
+        return ["Already told this lesson: nothing yet.", *words]
     lines = ["Already told this lesson:", *(f"- {sentence}" for sentence in told.sentences)]
     numbers = [detail for detail in told.details if number_term(detail)]
     details = [detail for detail in told.details if not number_term(detail)]
@@ -121,8 +148,8 @@ def told_lines(told: Told) -> list[str]:
             "said again."
         )
     if numbers:
-        return [*lines, f"Told numbers: {'; '.join(numbers)}. {TOLD_NUMBERS}"]
-    return [*lines, TOLD_NUMBERS]
+        return [*lines, f"Told numbers: {'; '.join(numbers)}. {TOLD_NUMBERS}", *words]
+    return [*lines, TOLD_NUMBERS, *words]
 
 
 def answers_lines(answers: list[str]) -> list[str]:

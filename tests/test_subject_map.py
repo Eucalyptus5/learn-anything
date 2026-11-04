@@ -66,8 +66,8 @@ REVIEW_PROMPT_SHA = "ba3fc364d0e6094ec3e3031497341eeb971aab281df39cf3174fb52073e
 REVIEW_FORMAT_SHA = "3983615bbaa0b4625beabb169d0579ae8e57eb06a368ef2ca42a4597bd1d2d42"
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
-CORE_PROMPT_SHA = "50de74d5e0502b7289cda572398071083ec64d463e8ee56327ed10c5b95c6555"
-REST_PROMPT_SHA = "aac715a488a57db7ce75a3f7ab9bb2ba6d410ebc69cbd142a3bbf617adee3cc4"
+CORE_PROMPT_SHA = "72fe1791c0fd8c7fee9af53fcb904dd9385feb6c94c43b7e4f58e328a2285106"
+REST_PROMPT_SHA = "91b57eb8d79a2d2d06b2c0dac7c9e13827e79a24e8968986dd00538f4d3d29f8"
 CORE_TOOL_SHA = "4dc6e26064b542707b7b8302a55e302c842cb256b30070940de384038d3f86b3"
 REST_FORMAT_SHA = "fa4b76054c448299c1ea5b9e46b85b5399c5f920860fd58654bb0d9544e56ec3"
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
@@ -539,6 +539,35 @@ def test_the_map_has_one_running_example() -> None:
     assert next(iter(parameters["properties"])) == "example"
     assert core().example == small().example == map_view(small()).example
     assert join_map(core(), rest()).example == small().example
+
+
+async def test_a_map_placing_the_protagonist_in_a_group_is_refused() -> None:
+    name = small().protagonist
+    question = f"Why do ten sick adults like {name} test positive?"
+    start = f"{MAP_ERROR}these place the protagonist in a group: adults like {name}."
+
+    def explained(data: dict) -> None:
+        idea(data, "clip")["explain"]["text"] = question
+
+    def recalled(data: dict) -> None:
+        idea(data, "clip")["recall"][0]["text"] = question
+
+    def told(data: dict) -> None:
+        data["example"] = f"{data['example']} Ten adults like {name} wait."
+
+    stray = core().model_dump(by_alias=True)
+    stray["ideas"][0]["expectations"][0] = question
+    refused = await wrote_core(core_call(stray))
+    grouped_rest = rest().model_dump(by_alias=True)
+    grouped_rest["ideas"][0]["recall"][0]["text"] = question
+    joined = join_map(core(), MapRest.model_validate(grouped_rest))
+
+    assert fault(explained).startswith(start) and fault(recalled).startswith(start)
+    assert fault(told).startswith(start)
+    assert isinstance(refused, ToolFailure) and refused.code == "refused"
+    assert refused.detail.startswith(start)
+    assert isinstance(joined, str) and joined.startswith(start)
+    assert map_fault(small()) is None
 
 
 async def test_a_map_whose_protagonist_is_not_in_its_example_is_refused() -> None:

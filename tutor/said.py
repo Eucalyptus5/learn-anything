@@ -94,6 +94,14 @@ SCREEN_TALK = re.compile(
     r"|\b(?:see|seeing|look\s+at|looking\s+at|watch|watching)\s+(?:\w+\s+){0,4}side\s+by\s+side\b",
     re.IGNORECASE,
 )
+# a spoken placeholder; a plain "stays blank" before a stop is a false hit a rewrite absorbs
+BLANKS = re.compile(
+    r"_{2,}|\bblank\s*[.?!,;:]|\b(?:and|to|it)\s+blank\b"
+    r"|\b(?:fill|fills|goes)\b[^.?!]*\b(?:blank|gap)\b[^.?!]*\?",
+    re.IGNORECASE,
+)
+GROUP_WORDS = "people|men|women|children|folk|everyone|everybody|crowd|group"
+NOT_PLURAL = frozenset({"seems", "looks", "sounds", "feels", "is", "was", "has", "does"})
 QUOTES = "\"'\u201d\u2019"
 SENTENCE_END = re.compile(rf"[.!?][{QUOTES}]*\s+")
 NUMBERS = (
@@ -233,6 +241,31 @@ def screen_talk(text: str) -> list[str]:
 
 def times(text: str) -> list[str]:
     return [match.group().lower() for match in TIMES.finditer(text)]
+
+
+def blanks(sentence: str) -> list[str]:
+    return [match.group().lower() for match in BLANKS.finditer(sentence)]
+
+
+def grouped(sentence: str, protagonist: str) -> list[str]:
+    name = r"\s+".join(re.escape(word) for word in protagonist.split())
+    if not name:
+        return []
+    # a verb agreeing with the name alone compares what it does, as in "like Maya does"
+    found = re.finditer(
+        rf"\b(?P<word>{GROUP_WORDS}|\w*[^\Ws]s)\s+like\s+{name}(?!\w)(?!['\u2019]s\b)"
+        r"(?!\s+(?:does|did|is|was|has|had)\b)",
+        sentence,
+        re.IGNORECASE,
+    )
+    return [match.group() for match in found if match["word"].lower() not in NOT_PLURAL]
+
+
+def possessive(text: str, protagonist: str) -> str:
+    # a common noun's plural is a word of its own, and a name in s has no bare-s form to repair
+    if not protagonist or protagonist.endswith("s") or not protagonist.split()[-1][0].isupper():
+        return text
+    return re.sub(rf"(?<!\w)({re.escape(protagonist)})s(?!\w)", r"\1's", text)
 
 
 def _content(words: list[str]) -> set[str]:
@@ -572,15 +605,17 @@ def detail_terms(
     technical: Sequence[str] = (),
 ) -> list[str]:
     named = protagonist.split()[-1].lower()
-    # a map detail that is one of the subject's technical words is taught, not told
+    # a map detail said as one of the subject's technical words is taught, not told
     taught = {tuple(_phrase(term)) for term in technical}
     terms: list[str] = []
     seen: list[tuple[str, ...] | tuple[Key, list[str]]] = []
     for term in [*details, *example_terms(example)]:
         number = _number(_tokens(term))
-        if number is None and (term.split()[-1].lower() == named or tuple(_phrase(term)) in taught):
-            continue
         same = _said_as(term) if number is None else number
+        if number is None and (
+            term.split()[-1].lower() == named or same in taught or tuple(_phrase(term)) in taught
+        ):
+            continue
         if same not in seen:
             seen.append(same)
             terms.append(term)

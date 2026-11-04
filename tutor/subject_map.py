@@ -20,7 +20,7 @@ from tutor.reasoning import (
     response_format,
     untitled_schema,
 )
-from tutor.said import number_text, stand_ins
+from tutor.said import grouped, number_text, stand_ins
 
 IDEA_ID = r"^[a-z][a-z0-9-]{0,22}$"
 CATCH_UP_SUFFIX = "-catch-up"
@@ -372,6 +372,16 @@ def _figure_fault(figures: list[Figure], details: list[str]) -> str | None:
     return None
 
 
+def _grouped_fault(protagonist: str, texts: Sequence[str]) -> str | None:
+    found = [phrase for text in texts for phrase in grouped(text, protagonist)]
+    if not found:
+        return None
+    return (
+        f"{MAP_ERROR}these place the protagonist in a group: {'; '.join(found)}. A line about "
+        "other people leaves the name out."
+    )
+
+
 def _core_fault(core: MapCore) -> str | None:
     fault = (
         _example_fault(core.example, core.protagonist, core.details)
@@ -379,9 +389,10 @@ def _core_fault(core: MapCore) -> str | None:
         or _graph_fault(core.ideas)
     )
     figures = [figure.text() for figure in core.figures]
-    if fault is None and named_paths(_core_texts(core.ideas, [*core.terms, *figures])):
+    texts = _core_texts(core.ideas, [*core.terms, *figures])
+    if fault is None and named_paths(texts):
         return f"{MAP_ERROR}the map names a source position."
-    return fault
+    return fault or _grouped_fault(core.protagonist, [core.example, *texts])
 
 
 def map_fault(m: SubjectMap) -> str | None:
@@ -406,8 +417,12 @@ def map_fault(m: SubjectMap) -> str | None:
                 return f"{MAP_ERROR}step {number} of the catch-up for {idea.id} asks a question."
             if not step.teach.strip():
                 return f"{MAP_ERROR}step {number} of the catch-up for {idea.id} has no teach line."
-    if named_paths(_texts(m)):
+    texts = _texts(m)
+    if named_paths(texts):
         return f"{MAP_ERROR}the map names a source position."
+    fault = _grouped_fault(m.protagonist, [m.example, *texts])
+    if fault is not None:
+        return fault
     plan = LessonPlan(profile="", scenes=[_scene(idea) for idea in m.ideas])
     unknown = unknown_names(plan, PIECES)
     if unknown:
@@ -754,9 +769,11 @@ with named people or things and real numbers, at most 600 characters. The whole 
 taught on it. Every question, expectation and correction of this part is set in it and names
 its people, things and numbers, never cases or conditions in general. Then name its
 protagonist: the person or thing the example follows, named outright, written as the example
-writes the name. Then list its details: every name, place, setting detail and number the example
-tells, each a short phrase written as the example writes it, so the tutor can tell which of
-them the learner has already heard.
+writes the name. The protagonist keeps the state and the moment the example gives and is never
+placed in a group: a line about other people leaves the name out, so one thousand sick adults and
+never one thousand sick adults like the protagonist. Then list its details: every name, place,
+setting detail and number the example tells, each a short phrase written as the example writes it,
+so the tutor can tell which of them the learner has already heard.
 
 Figures. List every amount the lesson will say or show, for every setting its ideas name, in this
 one call; nothing later adds a figure. One quantity has one figure at one setting for the whole
@@ -830,8 +847,10 @@ two diagnostic questions, and its terms. Write, for every idea of the first part
 order and under the same id, its two recall questions and its catch-up; then the map's pairs
 and one transfer entry per idea. Keep to what the first part says each idea is. Every recall
 question, catch-up line and pair is set in the running example and names its people, things
-and numbers, never cases or conditions in general. You produce exactly one call to
-write_map_rest and no prose.
+and numbers, never cases or conditions in general. The protagonist keeps the state and the moment
+the example gives and is never placed in a group: a line about other people leaves the name out,
+so one thousand sick adults and never one thousand sick adults like the protagonist. You produce
+exactly one call to write_map_rest and no prose.
 
 Register. The map is written for an adult. Its examples come from the subject's real uses, or
 else from adult everyday life; never toys, children's settings or farmyard puzzles.

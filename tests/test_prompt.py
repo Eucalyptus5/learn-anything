@@ -2,7 +2,7 @@ import inspect
 import json
 import re
 
-from tutor.lesson import LESSON_DONE
+from tutor.lesson import LESSON_DONE, LessonPlan, Scene, Step
 from tutor.opening import ASK_KINDS, FOLLOW_UP_LINE, INTRO_PROMPT, LEAD_PROMPT, PROBE_PROMPT
 from tutor.prompt import (
     CUT_REASONS,
@@ -10,10 +10,12 @@ from tutor.prompt import (
     LENGTH,
     LESSON_PROMPT,
     NAME_IT,
+    PROTAGONIST_LINE,
     SEARCH_CODE_TOOL,
     TOLD_NUMBERS,
     TONE,
     TOOL_CONTEXT_BYTES,
+    WORDS_LINE,
     Message,
     Told,
     ToolCall,
@@ -30,8 +32,10 @@ from tutor.reply import (
     REVEAL_WORKED,
     RUNG_TEXT,
     SURE_PENDING_LINE,
+    live_text,
 )
-from tutor.script import SCRIPT_PROMPT
+from tutor.retrieval import CATCH_UP_PROMPT, TEACHING_RULES, step_text
+from tutor.script import SCRIPT_PROMPT, script_prompt
 from tutor.tags import TAG_NAMES
 from tutor.tools.models import SearchMatch, SearchResult
 from tutor.tools.search import search
@@ -584,6 +588,49 @@ def test_told_numbers_stand_apart_with_their_own_rule() -> None:
     assert [line for line in only if "never attached again" in line] == []
 
 
+def test_told_lines_name_the_subjects_own_words() -> None:
+    told = Told(sentences=["Rover turns."], protagonist="Rover", terms=["oxygen", "chlorophyll"])
+    line = "The subject's own words: oxygen; chlorophyll."
+    steps = [Step(teach="A leaf catches light.", show="The leaf.") for _ in range(4)]
+    scene = Scene(id="light", title="Light", show="A leaf.", steps=steps)
+    plan = LessonPlan(profile="A beginner.", scenes=[scene])
+    live = live_text("Plants", "Rover", "Light", "open", None, [], "yes", told=told)
+    step = step_text(
+        "Plants", "Rover", "A leaf catches light.", told=told, answers=[], earlier=[], points=[]
+    )
+    script = script_prompt("Plants", "", "Rover", plan, 1, None, told=told, answers=[]).user_text
+
+    for text in (live, step, script):
+        assert any(found.startswith(line) for found in text.splitlines())
+    assert any("never a stand-in" in found for found in told_lines(told))
+    assert any(found.startswith(line) for found in told_lines(Told(terms=told.terms)))
+    assert told_lines(Told()) == ["Already told this lesson: nothing yet."]
+
+
+def test_the_words_and_protagonist_rules_bind_every_voice_that_says_an_idea() -> None:
+    words = " ".join(WORDS_LINE.split())
+    who = " ".join(PROTAGONIST_LINE.split())
+
+    assert "whole, with its own verb" in words and "object it needs" in words
+    assert "only for something a line has already said" in words
+    assert "plain literal name" in words
+    assert "no object, comparison or figure the lesson has not set up" in words
+    assert "state and the moment the example gives" in who and "in a group" in who
+    assert "leave the name out of a line about other people" in who
+    assert WORDS_LINE.isascii() and PROTAGONIST_LINE.isascii()
+    for rules in (FACTS_LINE, TEACHING_RULES):
+        assert WORDS_LINE in rules and PROTAGONIST_LINE in rules
+    assert "never refer to a fact the learner has not heard" in " ".join(TEACHING_RULES.split())
+    assert TEACHING_RULES in CATCH_UP_PROMPT
+
+
+def test_a_scripted_question_never_asks_what_its_chunk_just_said() -> None:
+    flat = " ".join(SCRIPT_PROMPT.split())
+
+    assert "never asks what its own chunk has just stated" in flat
+    assert "keeps any reason the step's ask line holds" in flat
+
+
 def test_replies_open_on_the_next_idea() -> None:
     tone = " ".join(TONE.split())
     assert "open every reply straight on the next idea, clue or step" in tone
@@ -616,8 +663,11 @@ def test_a_cut_line_says_what_was_cut_and_why() -> None:
         "screen",
         "quiet",
         "unfinished",
+        "blank",
+        "grouped",
     }
     assert "already told" in cut_line([("retold", ())])
+    assert "blank" not in cut_line([("blank", ())])
     assert "the learner stayed quiet, so the label is not_yet" in cut_line([("quiet", ())])
 
 

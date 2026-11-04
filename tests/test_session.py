@@ -15613,6 +15613,37 @@ async def test_a_filler_sentence_never_reaches_speech(lead: MakeLead, tmp_path: 
     assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-8 kind=filler"]
 
 
+async def test_a_wholly_cut_blank_reply_is_called_again(lead: MakeLead, tmp_path: Path) -> None:
+    s = await predicting(lead, tmp_path, ["not_yet\n", "Can you fill in that blank?"])
+
+    lives = [prompt for prompt in s.reasoning.prompts if prompt.system == LIVE_PROMPT]
+    assert lives[-1].user_text == f"{lives[-2].user_text}\n\n{cut_line([('blank', ())])}"
+    assert s.speaker.utterances[-1][:2] == LEAD_CLAUSES
+    assert not [text for text in s.said() if "blank" in text]
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-13 kind=blank"]
+
+
+async def test_a_sentence_grouping_the_protagonist_never_reaches_speech(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    group = f"Ten sick people like {core().protagonist} walk in. "
+    s = await predicting(lead, tmp_path, ["not_yet\n", group, TAUGHT])
+
+    assert s.speaker.utterances[-1][0] == TAUGHT
+    assert not [text for text in s.said() if "sick people" in text]
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-13 kind=grouped"]
+
+
+async def test_the_protagonists_name_with_a_bare_s_is_spoken_as_a_possessive(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    name = core().protagonist
+    s = await predicting(lead, tmp_path, ["not_yet\n", f"Think from {name}s side. ", TAUGHT])
+
+    assert s.speaker.utterances[-1][0] == f"Think from {name}'s side."
+    assert not [text for text in s.said() if f"{name}s" in text]
+
+
 async def test_a_say_back_sentence_never_reaches_speech(lead: MakeLead, tmp_path: Path) -> None:
     echo = "You take the expected value away from each return there. "
     p = await checking(
@@ -16280,7 +16311,7 @@ async def test_an_unsure_after_a_reveal_is_not_reasked(lead: MakeLead, tmp_path:
     live = [prompt for prompt in p.s.voice() if prompt.system == LIVE_PROMPT][-1].user_text
     assert revealed == ("reveal", "after_reveal", None)
     assert AFTER_REVEAL_LINE in live.splitlines()
-    assert f"The sentence with the blank: {FILL_IN}" not in live
+    assert f"The question with the part missing: {FILL_IN}" not in live
     put = live.split("Questions already put on this question:\n")[1].split("Recent")[0]
     assert f"- {FILL_IN}" in put.splitlines()
     assert FILL_IN_LINE not in live
@@ -17224,7 +17255,7 @@ async def test_a_silence_never_repeats_the_spent_hint(lead: MakeLead, tmp_path: 
 async def test_a_quiet_rung_that_puts_the_question_again_is_cut(
     lead: MakeLead, tmp_path: Path
 ) -> None:
-    filled = ["not_yet\n", "It grows by blank. ", "What fills the blank?"]
+    filled = ["not_yet\n", "It keeps growing. ", "It grows by what?"]
     timeline = Timeline()
     p = await checking(
         lead,
@@ -17246,7 +17277,7 @@ async def test_a_quiet_rung_that_puts_the_question_again_is_cut(
     assert s.lines.starting("said.cut turn_id=turn-12") == [
         "said.cut turn_id=turn-12 kind=put_again"
     ]
-    assert s.speaker.utterances[11] == ["It grows by blank.", "What fills the blank?"]
+    assert s.speaker.utterances[11] == ["It keeps growing.", "It grows by what?"]
     assert s.loop._asks[CHECK_ASK].ladder.rung == "prompt"
 
 
@@ -17324,7 +17355,7 @@ async def test_a_reveal_that_only_asks_is_asked_again_until_it_answers(
     p = await checking(
         lead,
         tmp_path,
-        ([], ["not_yet\n", "It grows by blank. ", "What fills the blank?"]),
+        ([], ["not_yet\n", "It keeps growing. ", "It grows by what?"]),
         ([], ["not_yet\n", "What happens at step three?"]),
         ([], answered),
         clock=timeline,
@@ -17357,7 +17388,7 @@ async def test_a_reveal_is_held_until_a_sentence_gives_the_answer(
     p = await checking(
         lead,
         tmp_path,
-        ([], ["not_yet\n", "It grows by blank. ", "What fills the blank?"]),
+        ([], ["not_yet\n", "It keeps growing. ", "It grows by what?"]),
         ([], ["not_yet\n", "Let us look again. ", "What happens at step three?"]),
         ([], answered),
         clock=timeline,
@@ -21103,7 +21134,7 @@ async def test_a_rung_question_without_its_mark_refreshes_the_card(
 async def test_a_prompt_rung_without_its_mark_keeps_its_blank(
     lead: MakeLead, tmp_path: Path
 ) -> None:
-    blank = "It grows by _____, so how would you fill that in"
+    blank = "It keeps growing, so what does it grow by"
     p = await checking(
         lead,
         tmp_path,
@@ -21118,6 +21149,24 @@ async def test_a_prompt_rung_without_its_mark_keeps_its_blank(
 
     assert cards(s)[-1] == (QUESTION, f"{blank}?")
     assert s.loop._asks[CHECK_ASK].blank == blank
+
+
+async def test_a_card_shows_the_protagonists_possessive(lead: MakeLead, tmp_path: Path) -> None:
+    name = core().protagonist
+    blank = f"So what does {name}s route end on?"
+    p = await checking(
+        lead,
+        tmp_path,
+        ("it shrinks", "answered_wrong"),
+        ("it shrinks", ["answered_wrong\n", blank]),
+        scores=[MISSING] * 6,
+    )
+    s = p.s
+    for k in range(2):
+        await answer(p, k)
+    await p.close()
+
+    assert cards(s)[-1] == (QUESTION, f"So what does {name}'s route end on?")
 
 
 async def test_a_say_back_question_refreshes_the_card(lead: MakeLead, tmp_path: Path) -> None:
@@ -21436,7 +21485,7 @@ async def test_the_opening_is_voice_written(lead: MakeLead) -> None:
     question = core().idea("policy").explain
     assert intro.system == INTRO_PROMPT
     assert intro.user_text == intro_text(
-        "PPO", core().example, GREETING_REPLY, question, told=Told()
+        "PPO", core().example, GREETING_REPLY, question, told=Told(terms=list(core().terms))
     )
     assert s.speaker.utterances[1] == [INTRO_CLAUSE, *clauses(question.text)]
     assert "question.asked turn_id=turn-2 kind=probe key=policy:explain" in s.lines.lines

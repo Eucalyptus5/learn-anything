@@ -387,11 +387,11 @@ every step before the step that carries a question, never states, teaches or dra
 question's answer.
 
 Mode. In worked mode, teach with worked steps the learner follows, ask predictions as a choice
-between two or three spoken options, and make the explain-back a completion prompt the learner
-finishes, set in the running example. In open mode, ask open predictions, make checks "what
-would break if" questions, and ask for an explain-back in the learner's own words. Every
-question is spoken and answered aloud, so it is short and holds no formula the listener would
-have to see.
+between two or three spoken options, and make the explain-back one whole spoken question with its
+own verb, where the word what takes the missing part's place, set in the running example. In open
+mode, ask open predictions, make checks "what would break if" questions, and ask for an
+explain-back in the learner's own words. Every question is spoken and answered aloud, so it is
+short and holds no formula the listener would have to see.
 
 Every scene uses the running example and repeats the figures it needs from the map, never referring
 to another scene or another picture, earlier or later. Teach lines and asks name the example's
@@ -476,11 +476,11 @@ every step before the step that carries a question, never states, teaches or dra
 question's answer.
 
 Mode. In worked mode, teach with worked steps the learner follows, ask predictions as a choice
-between two or three spoken options, and make the explain-back a completion prompt the learner
-finishes, set in the running example. In open mode, ask open predictions, make checks "what
-would break if" questions, and ask for an explain-back in the learner's own words. Every
-question is spoken and answered aloud, so it is short and holds no formula the listener would
-have to see.
+between two or three spoken options, and make the explain-back one whole spoken question with its
+own verb, where the word what takes the missing part's place, set in the running example. In open
+mode, ask open predictions, make checks "what would break if" questions, and ask for an
+explain-back in the learner's own words. Every question is spoken and answered aloud, so it is
+short and holds no formula the listener would have to see.
 
 Every scene uses the running example and repeats the figures it needs from the map, never referring
 to another scene or another picture, earlier or later. Teach lines and asks name the example's

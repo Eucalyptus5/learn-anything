@@ -3,7 +3,16 @@ from typing import Literal, NamedTuple
 
 from tutor.lesson import Figure, figure_lines
 from tutor.opening import QUESTION_MARK, SPOKEN
-from tutor.prompt import TONE, Cut, Told, answers_lines, cut_line, told_lines
+from tutor.prompt import (
+    PROTAGONIST_LINE,
+    TONE,
+    WORDS_LINE,
+    Cut,
+    Told,
+    answers_lines,
+    cut_line,
+    told_lines,
+)
 from tutor.record import IdeaRecord, LearnerRecord
 from tutor.said import closed, puts_again
 from tutor.subject_map import MapQuestion, MapView
@@ -23,7 +32,8 @@ TEACHING_RULES = (
     "example's protagonist, never its other told details. The input lists what the learner has "
     "said, oldest first; build on those lines without saying them back, and never teach as new a "
     "point the learner has already made. Never put a placeholder in place of the example's people, "
-    "things or numbers, and never describe a picture or the screen."
+    "things or numbers, never refer to a fact the learner has not heard as if they had, and never "
+    f"describe a picture or the screen. {WORDS_LINE} {PROTAGONIST_LINE}"
 )
 
 CATCH_UP_PROMPT = f"""

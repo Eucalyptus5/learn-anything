@@ -150,7 +150,7 @@ def test_a_refuted_misconception_is_not_a_verdict() -> None:
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "35a264def485069b9bd310e033744c9aefb429e93df3315503badb5f09750b09"
+    assert digest == "983fda49b33df117118d472afb96e3c0f84ff5d55c418a69aa15ba1cb633c03e"
 
 
 DIRECTIONS = (
@@ -366,12 +366,13 @@ def test_the_misconception_path_never_repeats_the_learner() -> None:
     assert "own words" in sentence
 
 
-def test_the_prompt_rung_never_says_the_blank() -> None:
+def test_the_prompt_rung_asks_a_whole_question() -> None:
     flat = " ".join(RUNG_TEXT["prompt"].split())
 
-    assert "the blank stands in for the missing part itself" in flat
-    assert "never say the missing part aloud, before the blank or after it" in flat
-    assert "fill in the blank" in flat
+    assert "one whole spoken question with its own verb" in flat
+    assert "the word what takes the missing part's place" in flat
+    assert "never say the missing part aloud, before the question or after it" in flat
+    assert not [word for word in ("blank", "fill", "gap") if word in flat.lower()]
 
 
 def test_a_reveal_never_repeats_a_fill_in() -> None:
@@ -381,11 +382,12 @@ def test_a_reveal_never_repeats_a_fill_in() -> None:
 
     opened = live_text(SUBJECT, EXAMPLE, "The ratio", "open", filled, HISTORY, "no", told=Told())
 
-    assert "state the whole answer plainly" in flat and "any blank filled in" in flat
+    assert "state the whole answer plainly" in flat and "no part left out" in flat
     assert "say why it holds" in flat
-    assert "never ask them to fill in or complete a sentence that states it" in flat
-    assert "never put the same fill-in again" in flat
-    assert "use the answer for the next small step" in flat and "not to restate it" in flat
+    assert "never ask them to complete a sentence that states it" in flat
+    assert "never put again a question with what in a missing part's place" in flat
+    assert "asks for something neither it nor the answer you just gave has said" in flat
+    assert "on what the lesson has already set up" in flat and "next small step" not in flat
     assert [line for line in opened.splitlines() if line.startswith("If the")] == [
         direction + REVEAL_WORKED for direction in DIRECTIONS
     ]
@@ -395,6 +397,7 @@ def test_an_unsure_reply_after_a_reveal_gets_the_reason_not_the_question() -> No
     flat = " ".join(AFTER_REVEAL_LINE.split())
 
     assert "not sure" in flat and "give the reason the answer holds in other words" in flat
+    assert "keeping the subject's own words for its things" in flat
     assert "never put again the question that followed the answer" in flat
 
 
@@ -448,7 +451,7 @@ def test_a_lost_reveal_teaches_and_asks_nothing() -> None:
 
     assert "ask nothing" in flat and "explain it back" in flat
     assert "not even one you answer yourself or end with a full stop" in flat
-    assert "every point a complete answer covers" in flat and "any blank filled in" in flat
+    assert "every point a complete answer covers" in flat and "no part left out" in flat
     assert "never put the pending question again" in flat
     assert REVEAL_LOST.isascii()
     for mode, reveal in (("open", RUNG_TEXT["reveal"]), ("worked", REVEAL_WORKED)):
@@ -547,6 +550,7 @@ def test_a_blank_carries_its_own_direction() -> None:
     assert text.count(BLANK) == 1 and text.splitlines().count(FILL_IN_LINE) == 1
     assert BLANK not in bare and FILL_IN_LINE not in bare
     assert FILL_IN_LINE.isascii() and "answered_right" in FILL_IN_LINE
+    assert "blank" not in FILL_IN_LINE and "blank" not in text
     assert "nothing" in FILL_IN_LINE and "missing" in FILL_IN_LINE
 
 
