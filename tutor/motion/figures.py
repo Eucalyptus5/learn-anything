@@ -8,7 +8,8 @@ from tutor.said import NUMBER_WORDS, digit_numbers, number_text, word_numbers
 
 _NUMBER = rf"\$?(?:\d[\d,]*(?:\.\d+)?|{'|'.join(sorted(NUMBER_WORDS))})%?"
 _SPAN = re.compile(rf"(?<![\w.]){_NUMBER}\s+to\s+{_NUMBER}(?!\w)", re.IGNORECASE)
-# An algorithm's items are not an example's quantities, so these blocks answer for their label only.
+# An algorithm's items are not an example's quantities, so these blocks answer for their label only,
+# apart from a table, a layers block and an unlabelled flow's rate.
 _LABEL_ONLY = frozenset({"structures", "systems", "control"})
 _PANS = frozenset({"left", "right"})
 UNSET_FIGURE = "no figure of the lesson and no show line sets that"
@@ -74,13 +75,18 @@ def figure_problems(scene: SceneData, allowed: frozenset[float]) -> list[str]:
         if card is None:
             continue
         table = shown.kind == "table"
-        label_only = card.family in _LABEL_ONLY and not table
-        numbers = table or card.family == "data"
+        # A layer's number is its band's height and its note is written, so layers hold amounts.
+        amounts = table or shown.kind == "layers"
+        label_only = card.family in _LABEL_ONLY and not amounts
+        numbers = amounts or card.family == "data"
         skipped = _NOT_AMOUNTS.get(shown.kind, frozenset())
         found: set[float] = set()
         for key, value in shown.settings.items():
             if shown.kind == "balance" and key in _PANS:
                 found.update(_written_on_boxes(value))
+            elif shown.kind == "flow" and key == "rate" and "label" not in shown.settings:
+                # The page writes an unlabelled flow's rate as its caption.
+                found.update(_stated(value, numbers=True, bare=False, quoted=False))
             elif key not in skipped and (key == "label" or not label_only):
                 quoted = key != "items" or shown.kind not in _QUOTED_COUNTS
                 found.update(_stated(value, numbers, table, quoted))

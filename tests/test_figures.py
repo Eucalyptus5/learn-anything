@@ -168,6 +168,53 @@ def test_a_systems_label_counts_and_its_settings_do_not() -> None:
     assert "t shows 12;" in problem
 
 
+def test_a_layers_number_is_its_bands_height_and_counts() -> None:
+    scene = drawn("g = layers items [(soil, 30), (rock, 70)]")
+    [problem] = figure_problems(scene, frozenset({2.0, 198.0}))
+    assert "g shows 30, 70;" in problem
+
+
+def test_a_layers_note_is_written_and_counts() -> None:
+    scene = drawn('g = layers items [(soil, "30 cm"), rock]')
+    [problem] = figure_problems(scene, frozenset({2.0}))
+    assert "g shows 30;" in problem
+
+
+def test_a_layers_true_figures_pass() -> None:
+    scene = drawn("g = layers items [(sick, 2), (healthy, 198)]")
+    assert figure_problems(scene, frozenset({2.0, 198.0})) == []
+
+
+def test_a_layers_of_names_states_nothing() -> None:
+    earth = 'earth = layers rings items [crust, mantle, (outer_core, "liquid iron"), inner_core]'
+    assert figure_problems(drawn(earth), frozenset()) == []
+    assert figure_problems(drawn("g = layers items [two, five]"), frozenset()) == []
+
+
+def test_an_unlabelled_flow_writes_its_rate() -> None:
+    scene = drawn('jar = containers capacity 60 level "24"', "f = flow into jar rate 6")
+    [problem] = figure_problems(scene, frozenset())
+    assert "f shows 6;" in problem
+
+
+def test_a_labelled_flow_leaves_its_rate_out() -> None:
+    jar = 'jar = containers capacity 60 level "24"'
+    scene = drawn(jar, 'f = flow into jar rate 6 label "per hour"')
+    assert figure_problems(scene, frozenset()) == []
+    counted = drawn(jar, 'f = flow into jar rate 6 label "12 per hour"')
+    [problem] = figure_problems(counted, frozenset())
+    assert "f shows 12;" in problem
+
+
+def test_a_flow_on_a_dial_states_nothing() -> None:
+    scene = drawn(
+        'jar = containers capacity 60 level "24"',
+        "k = dial 2 range 0..5",
+        "f = flow into jar rate k",
+    )
+    assert figure_problems(scene, frozenset()) == []
+
+
 def test_a_live_label_on_a_structure_is_no_amount() -> None:
     scene = drawn("k = dial 2 range 0..5", 't = array items [3, 9] label "{k} left"')
     assert figure_problems(scene, frozenset()) == []
