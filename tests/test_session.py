@@ -623,6 +623,8 @@ class FakeSpeaker:
                 if self._gate is not None and len(spoken) >= self._hold_at:
                     self.held.set()
                     await self._gate.wait()
+                # playing takes seconds beside a check's millisecond, and this fake plays at once
+                await HOPS.settled()
         except asyncio.CancelledError:
             self._log.append(("speak_cancelled", len(spoken)))
             raise
@@ -1737,7 +1739,86 @@ def drain_task() -> asyncio.Task[None]:
     return drains[0]
 
 
+class WorkerHops:
+    def __init__(self) -> None:
+        self.flying = 0
+        self.landed = asyncio.Event()
+        self._settling: asyncio.Task[None] | None = None
+
+    async def _settle(self) -> None:
+        loop = asyncio.get_running_loop()
+        # a finished hop wakes its task a loop pass later, and that task can start the next hop
+        while self.flying or loop._ready:
+            if self.flying:
+                self.landed.clear()
+                await self.landed.wait()
+            else:
+                await asyncio.sleep(0)
+
+    async def settled(self) -> None:
+        # one poller, since two would each see the other's wake-up as work still to do
+        if self._settling is None or self._settling.done():
+            self._settling = asyncio.ensure_future(self._settle())
+        await asyncio.shield(self._settling)
+
+
+HOPS = WorkerHops()
+
+
+@pytest.fixture(autouse=True)
+def worker_hops(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = asyncio.to_thread
+    hops = WorkerHops()
+    monkeypatch.setitem(globals(), "HOPS", hops)
+
+    async def counted(func: Callable[..., object], /, *args: object, **kwargs: object) -> object:
+        hops.flying += 1
+        try:
+            return await real(func, *args, **kwargs)
+        finally:
+            hops.flying -= 1
+            hops.landed.set()
+
+    monkeypatch.setattr(asyncio, "to_thread", counted)
+
+
+async def test_settled_waits_out_a_chain_of_worker_hops() -> None:
+    release = threading.Event()
+    steps: list[str] = []
+
+    async def chain() -> None:
+        await asyncio.to_thread(release.wait)
+        steps.append("first")
+        await asyncio.to_thread(steps.append, "second")
+        steps.append("third")
+
+    running = asyncio.create_task(chain())
+    await asyncio.sleep(0)
+    settling = asyncio.gather(HOPS.settled(), HOPS.settled())
+    await asyncio.sleep(0)
+    assert HOPS.flying == 1 and not settling.done()
+    release.set()
+    await asyncio.wait_for(settling, HANG_GUARD_S)
+
+    assert steps == ["first", "second", "third"]
+    assert running.done()
+
+
+async def test_settled_leaves_a_step_held_on_a_gate() -> None:
+    gate = asyncio.Event()
+    held = asyncio.create_task(gate.wait())
+    await asyncio.sleep(0)
+
+    await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
+
+    assert not held.done()
+    gate.set()
+    await held
+
+
 async def pull_past(source: ScriptedSource, gate: asyncio.Event) -> None:
+    # the learner speaks once the checks in flight have landed; a gate holds any step a test races
+    await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
     source.blocked.clear()
     gate.set()
     await asyncio.wait_for(source.blocked.wait(), HANG_GUARD_S)
@@ -8144,7 +8225,10 @@ def with_chunk(scene_id: str, step: int, question: bool, text: str) -> dict[str,
 
 async def opening_done(page: FakePage) -> None:
     await asyncio.wait_for(page.seen("caption", 1), HANG_GUARD_S)
-    await asyncio.wait_for(asyncio.wait([turn_task("turn-1")]), HANG_GUARD_S)
+    # the opening can end while its caller waits on a slower background step
+    turns = [task for task in asyncio.all_tasks() if task.get_name() == "turn-1"]
+    if turns:
+        await asyncio.wait_for(asyncio.wait(turns), HANG_GUARD_S)
 
 
 class SetClock:
@@ -13772,6 +13856,13 @@ async def test_later_scenes_wait_for_the_map_rest(lead: MakeLead, tmp_path: Path
     assert "Next idea: ratio" in s.reasoning.side_prompts[SCENE_TOOL][0].user_text
 
 
+async def voice_fell_quiet(s: Lead, clause: str, since: int) -> None:
+    spoken = s.log.index(("speak", clause), since)
+    while "thinking" not in states(s.log[spoken:]):
+        s.page.arrival("state").clear()
+        await s.page.arrival("state").wait()
+
+
 async def test_a_late_rest_at_a_boundary_holds_with_wait_lines(
     lead: MakeLead, tmp_path: Path
 ) -> None:
@@ -13784,6 +13875,7 @@ async def test_a_late_rest_at_a_boundary_holds_with_wait_lines(
     await pull_past(s.source, p.gates[9])
     await s.lines.until(line, n + 1)
     await heard(s, WAITED)
+    await asyncio.wait_for(voice_fell_quiet(s, WAITED, before), HANG_GUARD_S)
     held = (s.loop._view, s.lines.starting("scene.ended"), pushes(s)[-1]["wait"])
     rest_gate.set()
     await asyncio.wait_for(asyncio.wait([turn_task("turn-12")]), HANG_GUARD_S)
