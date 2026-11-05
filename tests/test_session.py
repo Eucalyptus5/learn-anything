@@ -1763,7 +1763,7 @@ class WorkerHops:
         await asyncio.shield(self._settling)
 
 
-HOPS: WorkerHops
+HOPS = WorkerHops()
 
 
 @pytest.fixture(autouse=True)
