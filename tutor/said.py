@@ -609,13 +609,19 @@ def detail_terms(
     named = protagonist.split()[-1].lower()
     # a map detail said as one of the subject's technical words is taught, not told
     taught = {tuple(_phrase(term)) for term in technical}
+    # one word of a technical term is the subject's own, as Lyme is of Lyme disease
+    taught_words = {(word,) for phrase in taught for word in phrase}
     terms: list[str] = []
     seen: list[tuple[str, ...] | tuple[Key, list[str]]] = []
     for term in [*details, *example_terms(example)]:
         number = _number(_tokens(term))
         same = _said_as(term) if number is None else number
+        whole = tuple(_phrase(term))
         if number is None and (
-            term.split()[-1].lower() == named or same in taught or tuple(_phrase(term)) in taught
+            term.split()[-1].lower() == named
+            or same in taught
+            or whole in taught
+            or whole in taught_words
         ):
             continue
         if same not in seen:
@@ -628,6 +634,9 @@ def _says_number(want: Key, units: list[str], key: Key, after: str | None) -> bo
     size = len(want)
     if units:
         return key[-size:] == want and after in units
+    # a count with no unit of its own, as ninety of the hundred, is not its number as a rate
+    if after == "percent":
+        return False
     return any(key[k : k + size] == want for k in range(len(key) - size + 1))
 
 

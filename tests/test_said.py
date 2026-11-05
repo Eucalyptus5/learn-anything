@@ -1197,3 +1197,44 @@ def test_a_flip_correction_in_new_words_is_no_say_back() -> None:
 
 def test_a_flip_correction_in_the_learners_words_is_a_say_back() -> None:
     assert says_back("The chance of A given B is not that.", FLIP_BELIEF)
+
+
+def test_a_bare_word_out_of_a_subject_term_is_no_told_detail() -> None:
+    example = "Maya lives near Lyme."
+
+    terms = detail_terms(example, ["the clinic"], "Maya", ["Lyme disease"])
+
+    assert terms == ["the clinic"]
+    assert retold("About one percent prior chance of Lyme disease.", terms) == []
+    assert detail_terms(example, ["the clinic"], "Maya", ["prior"]) == ["the clinic", "Lyme"]
+
+
+def test_a_longer_detail_or_a_number_out_of_a_subject_term_stays_told() -> None:
+    details = ["Old Lyme", "Lyme country", "90", "clinic"]
+
+    terms = detail_terms("Maya waits.", details, "Maya", ["Lyme disease", "90 percent rule"])
+
+    assert terms == details
+    assert retold("She drove to Old Lyme.", terms) == ["Old Lyme"]
+
+
+COUNT_TERM = "ninety of the one hundred Lyme cases"
+
+
+def test_a_count_does_not_block_the_rate_of_the_same_number() -> None:
+    rate = "The test catches 90 percent of real cases."
+
+    assert retold(rate, [COUNT_TERM]) == []
+    assert told_terms(rate, [COUNT_TERM]) == []
+    assert told_terms("Ninety percent of them test positive.", [COUNT_TERM]) == []
+
+
+def test_a_count_said_as_the_count_stays_told_and_cut() -> None:
+    assert told_terms("It catches ninety of the one hundred.", [COUNT_TERM]) == [COUNT_TERM]
+    assert retold("It catches ninety of them.", [COUNT_TERM]) == [COUNT_TERM]
+    assert retold("Did it catch ninety of the one hundred cases?", [COUNT_TERM]) == [COUNT_TERM]
+
+
+def test_a_percent_term_said_as_a_percent_stays_told_and_cut() -> None:
+    assert told_terms("About 1 percent have it.", ["1 percent"]) == ["1 percent"]
+    assert retold("About 1 percent have it.", ["1 percent"]) == ["1 percent"]
