@@ -67,10 +67,9 @@ TAKE_UP_LINE = (
     "That sentence gives them no verdict word and nothing like a common mistake, keeps the pending "
     "question's answer back unless the input's line for your label gives it, and states no figure "
     "the lesson has not set. When it leans on a told number it says the number itself or leaves it "
-    "out altogether, never a phrase in its place, however worded, such as the current price, the "
-    "price she asks or what she charges now. What the input's line for your label directs then "
-    "follows. This comes before every instruction to open straight on something, the hint's line "
-    "and the tone's included."
+    "out altogether, never a phrase in its place, however worded. What the input's line for your "
+    "label directs then follows. This comes before every instruction to open straight on "
+    "something, the hint's line and the tone's included."
 )
 NAME_IT = (
     "Name a wrong or partly right answer plainly and kindly, saying what is missing or mistaken "

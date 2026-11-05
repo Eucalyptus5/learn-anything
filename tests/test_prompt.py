@@ -528,8 +528,7 @@ def test_the_take_up_line_says_a_told_number_or_leaves_it_out() -> None:
     assert "leans on a told number" in TAKE_UP_LINE
     assert "says the number itself or leaves it out altogether" in TAKE_UP_LINE
     assert "never a phrase in its place, however worded" in TAKE_UP_LINE
-    for phrase in ("the current price", "the price she asks", "what she charges now"):
-        assert phrase in TAKE_UP_LINE
+    assert not re.search(r"price|charge|\bshe\b", TAKE_UP_LINE, re.IGNORECASE)
 
 
 def test_the_facts_line_is_one_ascii_paragraph() -> None:
