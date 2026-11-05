@@ -1329,13 +1329,29 @@ async def test_the_page_records_each_lesson_scene_and_answers_none() -> None:
 
 
 class HeardSynth(bench_turn.SilentSynth):
-    def __init__(self) -> None:
+    def __init__(self, whole: int = 0) -> None:
         super().__init__()
         self.texts: list[str] = []
+        self._whole = whole
+        self._loop = asyncio.get_running_loop()
+        self.heard_whole = asyncio.Event()
 
     def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
         self.texts.append(text)
+        if len(self.texts) == self._whole:
+            self._loop.call_soon_threadsafe(self.heard_whole.set)
         yield from super().stream(text, stop)
+
+
+class HeldStream(ScriptedStream):
+    def __init__(self, chunks: list[TurnChunk], gate: asyncio.Event) -> None:
+        super().__init__(chunks)
+        self._gate = gate
+
+    async def __aiter__(self) -> AsyncIterator[TurnChunk]:
+        await self._gate.wait()
+        for chunk in self._chunks:
+            yield chunk
 
 
 async def test_connect_times_the_greeting_and_the_map(
@@ -1349,16 +1365,17 @@ async def test_connect_times_the_greeting_and_the_map(
     )
     hello = "Hello, today we look at PPO."
     greeted = "Hi. What brings you to PPO?"
+    # the sample closes the session once the map lands, so the map waits for the whole greeting
+    heard = HeardSynth(whole=3)
     inner = ScriptedReasoning(
         [
             ScriptedStream(_spoken(hello)),
             ScriptedStream(_spoken(greeted)),
-            ScriptedStream([landed]),
+            HeldStream([landed], heard.heard_whole),
             ScriptedStream(_spoken("")),
             ScriptedStream(_spoken(strict(rest())), finish_reason="stop"),
         ]
     )
-    heard = HeardSynth()
     models = Models(recognizer=None, synth=bench_turn.TaggedSynth(heard))
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
