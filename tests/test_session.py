@@ -15586,6 +15586,37 @@ async def test_a_plan_refused_on_a_show_line_logs_a_mark_and_reasks_it_whole(
     )
 
 
+async def test_a_route_refused_on_the_starting_line_logs_a_mark_and_reasks_it_whole(
+    lead: MakeLead, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    phrase = "read sutton and barto"
+    scene = SCENE_ONE.model_copy(update={"show": f"Bars that {phrase}, 77 in all"})
+    p = await committing(
+        lead,
+        tmp_path,
+        routes=[route_reply(scene=scene), route_reply(), route_reply()],
+        route_gates=[None, asyncio.Event()],
+        starting_from=f"I {phrase} last year",
+    )
+    s = p.s
+    await s.lines.until("commit.attempt_failed start=clip")
+    await asyncio.wait_for(s.reasoning.sided(ROUTE_TOOL, 3), HANG_GUARD_S)
+    await trust_turn(p)
+    await p.close()
+
+    fault = scene_fault(scene, VIEW, "full", [], True, False)
+    assert fault is not None
+    assert phrase in fault
+    (line,) = s.lines.starting("commit.attempt_failed")
+    assert logged_fault(line) == fault.replace(phrase, "<learner>")[:300]
+    assert phrase not in caplog.text
+    assert routes_of(s, "clip")[1].user_text.endswith(
+        f"Your previous call was rejected: {fault}. "
+        f"Call {ROUTE_TOOL} again with the whole route and scene."
+    )
+
+
 async def played_to_the_end(
     lead: MakeLead, state_dir: Path, **scenes: object
 ) -> tuple[Probing, asyncio.Task[None]]:

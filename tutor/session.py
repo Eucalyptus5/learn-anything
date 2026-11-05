@@ -904,7 +904,9 @@ class TurnLoop:
         self._keep(self._check(joined), "map-check")
 
     def _fault_line(self, fault: str) -> str:
-        return _logged_fault(fault, [*self._transcript.learner_lines(), self._cfg.subject])
+        return _logged_fault(
+            fault, [*self._transcript.learner_lines(), self._cfg.subject, self._cfg.starting_from]
+        )
 
     async def _check(self, m: SubjectMap) -> None:
         start = self._clock()
