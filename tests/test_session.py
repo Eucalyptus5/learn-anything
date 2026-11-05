@@ -10943,6 +10943,7 @@ async def test_the_map_call_starts_at_connect(lead: MakeLead, tmp_path: Path) ->
         {"model": cfg.planner_model, "effort": cfg.planner_effort, "max_tokens": 42000}
     ]
     assert (cfg.planner_max_tokens, cfg.script_max_tokens) == (33000, 22000)
+    assert (cfg.planner_timeout_s, cfg.map_timeout_s) == (360.0, 450.0)
     (result,) = s.lines.starting("map.result")
     assert re.fullmatch(r"map\.result source=fresh ms=\d+ attempts=1", result)
 

@@ -109,7 +109,7 @@ def test_filled_template_yields_defaults(tmp_path: Path) -> None:
     assert cfg.planner_effort == "high"
     assert cfg.reading_effort == "medium"
     assert cfg.planner_max_tokens == 33000
-    assert cfg.planner_timeout_s == 300.0
+    assert cfg.planner_timeout_s == 360.0
     assert cfg.signaling_port == 8080
 
 
@@ -163,7 +163,7 @@ def test_state_dir_defaults_to_the_repo_state_folder(tmp_path: Path) -> None:
 def test_the_map_and_scorer_calls_have_their_own_limits(tmp_path: Path) -> None:
     cfg = Settings(_env_file=_write(tmp_path, "limits.env", f"REASONING_API_KEY={FAKE_KEY}\n"))
 
-    assert (cfg.map_max_tokens, cfg.map_timeout_s) == (42000, 300.0)
+    assert (cfg.map_max_tokens, cfg.map_timeout_s) == (42000, 450.0)
     assert (cfg.scorer_max_tokens, cfg.scorer_timeout_s) == (5000, 60.0)
     for line in (
         "MAP_MAX_TOKENS=0",
@@ -225,6 +225,13 @@ def test_the_reading_effort_is_its_own(tmp_path: Path, monkeypatch: pytest.Monke
 
 def test_the_template_states_the_scene_timeout_default() -> None:
     assert "# SCENE_TIMEOUT_S=180" in (REPO_ROOT / ".env.example").read_text().splitlines()
+
+
+def test_the_template_states_the_map_and_planner_timeout_defaults() -> None:
+    lines = (REPO_ROOT / ".env.example").read_text().splitlines()
+
+    assert "# MAP_TIMEOUT_S=450" in lines
+    assert "# PLANNER_TIMEOUT_S=360" in lines
 
 
 def test_captions_are_off_unless_the_env_file_turns_them_on(tmp_path: Path) -> None:

@@ -24,9 +24,9 @@ class Settings(BaseSettings):
     planner_effort: str = "high"
     reading_effort: str = "medium"
     planner_max_tokens: int = Field(default=33000, gt=0)
-    planner_timeout_s: float = Field(default=300.0, gt=0)
+    planner_timeout_s: float = Field(default=360.0, gt=0)
     map_max_tokens: int = Field(default=42000, gt=0)
-    map_timeout_s: float = Field(default=300.0, gt=0)
+    map_timeout_s: float = Field(default=450.0, gt=0)
     scorer_max_tokens: int = Field(default=5000, gt=0)
     scorer_timeout_s: float = Field(default=60.0, gt=0)
     signaling_port: int = 8080
