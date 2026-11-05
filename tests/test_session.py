@@ -21535,12 +21535,15 @@ async def fast_solid(
 
 
 async def test_three_fast_solid_answers_make_it_open(lead: MakeLead, tmp_path: Path) -> None:
-    p, third, modes = await fast_solid(
-        lead,
-        tmp_path,
-        NOT_YET,
-        scenes=[scene_reply(BASELINE_SCENE), scene_reply(TRUST_SCENE), scene_reply(PPO_SCENE)],
-    )
+    # a later scene that reaches the plan first is built ahead of the queued catch-up
+    with line_seen("scene.built scene_id=ratio-catch-up") as caught:
+        p, third, modes = await fast_solid(
+            lead,
+            tmp_path,
+            NOT_YET,
+            scenes=[scene_reply(BASELINE_SCENE), scene_reply(TRUST_SCENE), scene_reply(PPO_SCENE)],
+            scene_gates=[caught],
+        )
     s = p.s
     third.set()
     await s.lines.until("answer.scored idea=ratio kind=return")
