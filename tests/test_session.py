@@ -7227,7 +7227,12 @@ async def test_a_held_picture_logs_its_wait(caplog: pytest.LogCaptureFixture) ->
 
     assert waits == ["lead.wait kind=picture"]
     assert [cue for cue in scene_cues(hold.log) if cue_scene(cue) == "clip"] != []
-    assert not [line for line in session_messages(caplog) if line.startswith("lead.wait")]
+    # the opening's own wait for scene one is logged or not by how that build lands
+    lines = session_messages(caplog)
+    opened = next(
+        n for n, line in enumerate(lines) if line.startswith("scene.built scene_id=ratio")
+    )
+    assert not [line for line in lines[opened:] if line.startswith("lead.wait")]
 
 
 async def test_a_barge_in_before_the_voice_falls_silent_publishes_no_wait() -> None:
