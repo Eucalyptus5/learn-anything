@@ -23302,11 +23302,13 @@ async def lost_with_a_script(
 async def scripted_after_lost(
     lead: MakeLead, state_dir: Path, opening: str, told_too: Sequence[str] = (), **update: object
 ) -> Lead:
-    p = await lost_with_a_script(lead, state_dir, opening, **update)
-    p.s.loop._told.details.extend(told_too)
-    for n in range(3):
-        await p.turn(n)
-    await p.s.lines.until("turn.spoken turn_id=turn-5")
+    # a picture built before its script is taught live, and these tests read the script's sentences
+    with line_seen("script.written scene_id=policy", "tutor.script") as written:
+        p = await lost_with_a_script(lead, state_dir, opening, build_gates=[written], **update)
+        p.s.loop._told.details.extend(told_too)
+        for n in range(3):
+            await p.turn(n)
+        await p.s.lines.until("turn.spoken turn_id=turn-5")
     await p.close()
     return p.s
 
