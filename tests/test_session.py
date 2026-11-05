@@ -1753,6 +1753,7 @@ class WorkerHops:
                 self.landed.clear()
                 await self.landed.wait()
             else:
+                # one loop pass and no clock, so nothing here waits on wall-clock time
                 await asyncio.sleep(0)
 
     async def settled(self) -> None:
@@ -1762,7 +1763,7 @@ class WorkerHops:
         await asyncio.shield(self._settling)
 
 
-HOPS = WorkerHops()
+HOPS: WorkerHops
 
 
 @pytest.fixture(autouse=True)
@@ -1784,18 +1785,19 @@ def worker_hops(monkeypatch: pytest.MonkeyPatch) -> None:
 
 async def test_settled_waits_out_a_chain_of_worker_hops() -> None:
     release = threading.Event()
+    started = asyncio.Event()
     steps: list[str] = []
 
     async def chain() -> None:
-        await asyncio.to_thread(release.wait)
+        started.set()
+        await asyncio.to_thread(release.wait, HANG_GUARD_S)
         steps.append("first")
         await asyncio.to_thread(steps.append, "second")
         steps.append("third")
 
     running = asyncio.create_task(chain())
-    await asyncio.sleep(0)
     settling = asyncio.gather(HOPS.settled(), HOPS.settled())
-    await asyncio.sleep(0)
+    await started.wait()
     assert HOPS.flying == 1 and not settling.done()
     release.set()
     await asyncio.wait_for(settling, HANG_GUARD_S)
@@ -1807,7 +1809,6 @@ async def test_settled_waits_out_a_chain_of_worker_hops() -> None:
 async def test_settled_leaves_a_step_held_on_a_gate() -> None:
     gate = asyncio.Event()
     held = asyncio.create_task(gate.wait())
-    await asyncio.sleep(0)
 
     await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
 

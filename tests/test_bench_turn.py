@@ -1329,7 +1329,7 @@ async def test_the_page_records_each_lesson_scene_and_answers_none() -> None:
 
 
 class HeardSynth(bench_turn.SilentSynth):
-    def __init__(self, whole: int = 0) -> None:
+    def __init__(self, whole: int) -> None:
         super().__init__()
         self.texts: list[str] = []
         self._whole = whole
