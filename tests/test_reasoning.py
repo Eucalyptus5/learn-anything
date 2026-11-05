@@ -996,6 +996,86 @@ async def test_call_tool_logs_its_span(caplog: pytest.LogCaptureFixture) -> None
     assert " completion_tokens=3" in line
 
 
+SPAN_ANSWERS = {
+    "tool.call": _tool_delta(0, '{"a": 1}', "call-m", "write_map_core"),
+    "strict.call": {"content": '{"a": 1}'},
+}
+
+
+async def spanned(
+    span: str, reasoning: ReasoningClient, **overrides: object
+) -> dict[str, object] | ToolFailure:
+    if span == "tool.call":
+        return await call_tool(reasoning, PROMPT, MAP_CORE_TOOLS, **{**CALL, **overrides})
+    return await call_strict(reasoning, PROMPT, FORM, **{**CALL, **overrides})
+
+
+def span_line(caplog: pytest.LogCaptureFixture, span: str) -> str:
+    (line,) = [m for m in caplog.messages if m.startswith(f"{span} name=")]
+    return line
+
+
+@pytest.mark.parametrize("span", SPAN_ANSWERS)
+@pytest.mark.parametrize(
+    ("ending", "tail"),
+    [
+        (
+            _delta_frame({}, "stop") + USAGE_FRAME,
+            "finish=stop prompt_tokens=5 completion_tokens=3 ran_out=False",
+        ),
+        (
+            _delta_frame({}, "tool_calls") + USAGE_FRAME,
+            "finish=tool_calls prompt_tokens=5 completion_tokens=3 ran_out=False",
+        ),
+        (
+            _delta_frame({}, "length") + USAGE_FRAME,
+            "finish=length prompt_tokens=5 completion_tokens=3 ran_out=True",
+        ),
+        (
+            _delta_frame({}, "stop"),
+            "finish=stop prompt_tokens=None completion_tokens=None ran_out=True",
+        ),
+        (
+            _delta_frame({}, "tool_calls"),
+            "finish=tool_calls prompt_tokens=None completion_tokens=None ran_out=True",
+        ),
+    ],
+    ids=[
+        "stop_with_usage",
+        "tool_calls_with_usage",
+        "length_with_usage",
+        "stop_without_usage",
+        "tool_calls_without_usage",
+    ],
+)
+async def test_a_call_line_ends_with_whether_it_ran_out(
+    span: str, ending: str, tail: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.reasoning")
+    body = _delta_frame(SPAN_ANSWERS[span]) + ending + DONE
+    client = ReasoningClient(_settings(), http_client=_raw_client(body, []))
+
+    await spanned(span, client)
+    await client.aclose()
+
+    assert span_line(caplog, span).endswith(f" {tail}")
+
+
+@pytest.mark.parametrize("span", SPAN_ANSWERS)
+async def test_a_call_past_its_time_bound_has_not_run_out(
+    span: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.reasoning")
+    body = _ParkedBody([_delta_frame(SPAN_ANSWERS[span])], asyncio.Event(), [])
+    client = ReasoningClient(_settings(), http_client=_parked_client(body, []))
+
+    found = await spanned(span, client, timeout_s=0.01)
+    await client.aclose()
+
+    assert found.code == "timeout"
+    assert span_line(caplog, span).endswith(" completion_tokens=None ran_out=False")
+
+
 async def test_start_turn_sends_a_response_format() -> None:
     bodies: list[dict[str, object]] = []
     client = ReasoningClient(_settings(), http_client=_mock_client(TWO_THEN_THREE, bodies))

@@ -1,3 +1,4 @@
+import ast
 import asyncio
 import contextlib
 import itertools
@@ -10309,6 +10310,7 @@ LEAD_CLAUSES = ["Good question.", "The lesson will get there."]
 HOLD_WORDS = "what is ppo anyway"
 LATER_WORDS = "is it like reinforce"
 GREETING_REPLY = "I want to train a walking robot and I have used gym"
+READ_GOAL = "train a walking robot"
 BARGE_WORDS = "sorry, I build robots"
 MAP_KEY = map_key("PPO", map_prompt_text())
 REFUSED_CORES = ["{}", '{"ideas": []}', '{"ideas": [], "terms": []}']
@@ -10347,8 +10349,8 @@ def wrong_fault(category: str = "wrong_point") -> ReviewFault:
     )
 
 
-def background_call(reaches: str | None = "advantage") -> list[TurnChunk]:
-    text = Background(goal="train a walking robot", built=True, reaches=reaches).model_dump_json()
+def background_call(reaches: str | None = "advantage", goal: str = READ_GOAL) -> list[TurnChunk]:
+    text = Background(goal=goal, built=True, reaches=reaches).model_dump_json()
     return [
         TurnChunk(kind="tool_call", text=text, tool_call_id="call-bg", tool_name=BACKGROUND_TOOL)
     ]
@@ -10418,6 +10420,14 @@ class Lines(logging.Handler):
                 await self.changed.wait()
 
         await asyncio.wait_for(seen(), HANG_GUARD_S)
+
+
+def before_fault(lines: list[str]) -> list[str]:
+    return [line.partition(" fault=")[0] for line in lines]
+
+
+def logged_fault(line: str) -> str:
+    return ast.literal_eval(line.partition(" fault=")[2])
 
 
 class Lead(typing.NamedTuple):
@@ -11318,7 +11328,9 @@ async def test_a_fresh_map_is_checked_and_kept(lead: MakeLead, tmp_path: Path) -
         "broken", [TurnChunk(kind="spoken", text="{")], "map.check_failed"
     )
     await broken.close(stop, running)
-    assert "map.check_failed reason=json" in broken.lines.lines
+    assert broken.lines.starting("map.check_failed") == [
+        "map.check_failed reason=json fault='the reply is not valid JSON'"
+    ]
     assert not broken.kept().exists()
     assert broken.loop._map == small()
 
@@ -11349,7 +11361,8 @@ async def test_a_refused_core_is_retried_until_valid(lead: MakeLead) -> None:
             "Call write_map_core again with the whole core."
         )
     assert s.lines.starting("map.attempt_failed") == [
-        f"map.attempt_failed call=core attempt={n} reason=refused" for n in (1, 2, 3)
+        f"map.attempt_failed call=core attempt={n} reason=refused fault={fault!r}"
+        for n, fault in enumerate(faults, start=1)
     ]
     assert s.pace.waits == []
     (result,) = s.lines.starting("map.result")
@@ -11370,9 +11383,9 @@ async def test_a_raised_core_backs_off(lead: MakeLead, tmp_path: Path) -> None:
 
     assert s.pace.waits == [2.0, 4.0, 8.0]
     assert s.lines.starting("map.attempt_failed") == [
-        "map.attempt_failed call=core attempt=1 reason=call",
+        "map.attempt_failed call=core attempt=1 reason=call fault='the call failed: APIError'",
         "map.attempt_failed call=core attempt=2 reason=RateLimited",
-        "map.attempt_failed call=core attempt=3 reason=call",
+        "map.attempt_failed call=core attempt=3 reason=call fault='the call failed: APIError'",
     ]
     assert all("rejected" not in p.user_text for p in s.reasoning.side_prompts[MAP_CORE_TOOL])
 
@@ -11489,6 +11502,164 @@ async def test_the_check_and_cache_wait_for_the_join(lead: MakeLead) -> None:
     assert json.loads((s.kept() / "verdict.json").read_text())["passed"] is True
 
 
+async def test_a_failed_core_logs_its_fault(lead: MakeLead) -> None:
+    stop = asyncio.Event()
+    s = lead([stop], side={MAP_CORE_TOOL: [core_call(REFUSED_CORES[0]), [], core_call()]})
+
+    running = s.start()
+    await s.lines.until("map.result")
+    await s.close(stop, running)
+
+    refused = await core_fault(REFUSED_CORES[0])
+    assert s.lines.starting("map.attempt_failed") == [
+        f"map.attempt_failed call=core attempt=1 reason=refused fault={refused!r}",
+        (
+            "map.attempt_failed call=core attempt=2 reason=no_tool_call "
+            "fault='the reply holds no call to write_map_core'"
+        ),
+    ]
+
+
+async def test_a_timed_out_core_warns_with_its_fault(
+    lead: MakeLead, caplog: pytest.LogCaptureFixture
+) -> None:
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        side={MAP_CORE_TOOL: [core_call()]},
+        gates={MAP_CORE_TOOL: [asyncio.Event()]},
+        pace=HeldPace(),
+        map_timeout_s=1e-6,
+    )
+
+    running = s.start()
+    await s.lines.until("map.attempt_failed")
+    await s.close(stop, running)
+
+    (record,) = [r for r in caplog.records if r.getMessage().startswith("map.attempt_failed")]
+    assert record.levelno == logging.WARNING
+    assert record.getMessage() == (
+        "map.attempt_failed call=core attempt=1 reason=timeout fault='timed out after 1e-06 s'"
+    )
+
+
+async def test_a_raised_exception_logs_its_type_and_never_its_message(
+    lead: MakeLead, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    stop = asyncio.Event()
+    s = lead([stop], side={MAP_CORE_TOOL: [RateLimited("words a provider wrote"), core_call()]})
+
+    running = s.start()
+    await s.lines.until("map.result")
+    await s.close(stop, running)
+
+    assert s.lines.starting("map.attempt_failed") == [
+        "map.attempt_failed call=core attempt=1 reason=RateLimited"
+    ]
+    assert "words a provider wrote" not in caplog.text
+
+
+async def test_a_long_fault_is_capped_on_one_line_and_whole_in_the_reask(lead: MakeLead) -> None:
+    body = core().model_dump(by_alias=True)
+    body["details"] = [f"forged {n}\nmap.result source=forged {'x' * 20}" for n in range(12)]
+    refused = json.dumps(body)
+    fault = await core_fault(refused)
+    assert len(fault) > 300
+    assert "\n" in fault[:300]
+    stop = asyncio.Event()
+    s = lead([stop], side={MAP_CORE_TOOL: [core_call(refused), core_call()]})
+
+    running = s.start()
+    await s.lines.until("map.result")
+    await s.close(stop, running)
+
+    (line,) = s.lines.starting("map.attempt_failed")
+    assert before_fault([line]) == ["map.attempt_failed call=core attempt=1 reason=refused"]
+    assert logged_fault(line) == fault[:300]
+    assert "\n" not in line
+    assert s.reasoning.side_prompts[MAP_CORE_TOOL][1].user_text.endswith(
+        f"Your previous call was rejected: {fault}. Call write_map_core again with the whole core."
+    )
+
+
+@pytest.mark.parametrize(
+    ("review", "line"),
+    [
+        (
+            [TurnChunk(kind="spoken", text="{")],
+            "map.check_failed reason=json fault='the reply is not valid JSON'",
+        ),
+        (UPSTREAM, "map.check_failed reason=call fault='the call failed: APIError'"),
+        (
+            [TurnChunk(kind="spoken", text="{}")],
+            (
+                "map.check_failed reason=refused "
+                "fault='the review does not fit write_review: faults: Field required'"
+            ),
+        ),
+    ],
+    ids=["json", "call", "refused"],
+)
+async def test_a_failed_map_check_logs_its_fault(
+    lead: MakeLead, review: list[TurnChunk] | BaseException, line: str
+) -> None:
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        side={MAP_CORE_TOOL: [core_call()], REST_FORMAT: [rest_call()], REVIEW_FORMAT: [review]},
+    )
+
+    running = s.start()
+    await s.lines.until("map.check_failed")
+    await s.close(stop, running)
+
+    assert s.lines.starting("map.check_failed") == [line]
+
+
+async def test_a_long_map_check_fault_is_capped(lead: MakeLead) -> None:
+    review = [TurnChunk(kind="spoken", text=json.dumps({"faults": [{}] * 60}))]
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        side={MAP_CORE_TOOL: [core_call()], REST_FORMAT: [rest_call()], REVIEW_FORMAT: [review]},
+    )
+
+    running = s.start()
+    await s.lines.until("map.check_failed")
+    await s.close(stop, running)
+
+    (line,) = s.lines.starting("map.check_failed")
+    assert before_fault([line]) == ["map.check_failed reason=refused"]
+    assert len(logged_fault(line)) == 300
+
+
+async def test_a_failed_map_attempt_never_logs_the_subject(
+    lead: MakeLead, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    subject = "the tax law of the quince orchards of Zephyrine"
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        side={
+            MAP_CORE_TOOL: [core_call(REFUSED_CORES[0]), core_call()],
+            REST_FORMAT: [rest_call(REFUSED_RESTS[0]), rest_call()],
+            REVIEW_FORMAT: [[TurnChunk(kind="spoken", text="{")]],
+        },
+        subject=subject,
+    )
+
+    running = s.start()
+    await s.lines.until("map.check_failed")
+    await s.close(stop, running)
+
+    assert subject in s.reasoning.side_prompts[MAP_CORE_TOOL][1].user_text
+    assert subject in s.reasoning.side_prompts[REST_FORMAT][1].user_text
+    assert len(s.lines.starting("map.attempt_failed")) == 2
+    assert subject not in caplog.text
+
+
 async def test_a_refused_rest_is_retried_while_the_probe_runs(lead: MakeLead) -> None:
     third = asyncio.Event()
     greeted = asyncio.Event()
@@ -11505,10 +11676,12 @@ async def test_a_refused_rest_is_retried_while_the_probe_runs(lead: MakeLead) ->
     running = s.start()
     await s.lines.until("turn.spoken turn_id=turn-1")
     await asyncio.wait_for(s.reasoning.sided(REST_FORMAT, 3), HANG_GUARD_S)
-    assert s.lines.starting("map.attempt_failed") == [
+    assert before_fault(s.lines.starting("map.attempt_failed")) == [
         "map.attempt_failed call=rest attempt=1 reason=refused",
         "map.attempt_failed call=rest attempt=2 reason=refused",
     ]
+    for line in s.lines.starting("map.attempt_failed"):
+        assert logged_fault(line).startswith("map: error: the rest does not fit write_map_rest: ")
     assert s.loop._core == core()
     assert s.loop._view is None
     await turn_after(s.source, greeted, "turn-2")
@@ -11652,6 +11825,7 @@ async def probing(
     reaches: str | None = "advantage",
     example: str | None = None,
     rest_gate: asyncio.Event | None = None,
+    goal: str = READ_GOAL,
     **update: object,
 ) -> Probing:
     if rest_gate is None:
@@ -11668,7 +11842,7 @@ async def probing(
     reading = asyncio.Event() if built else None
     if reading is not None:
         side = typing.cast(dict[str, object], update.get("side") or {})
-        update["side"] = {**side, BACKGROUND_TOOL: [background_call(reaches)]}
+        update["side"] = {**side, BACKGROUND_TOOL: [background_call(reaches, goal)]}
         update["voice_holds"] = {0: reading}
     s = lead([*script, stop], state_dir=state_dir, **update)
     running = s.start()
@@ -13233,6 +13407,10 @@ BASELINE_SCENE = lead_scene("baseline", {1: "predict", 3: "explain_back"}, 3)
 TRUST_SCENE = lead_scene("trust", {1: "predict", 2: "check", 3: "explain_back"}, 3)
 PPO_SCENE = lead_scene("ppo", {1: "predict", 4: "explain_back"}, 4)
 LONG_RATIO = lead_scene("ratio", {1: "predict", 4: "explain_back"}, 4)
+LONG_RATIO_FAILED = (
+    "later.attempt_failed idea=ratio attempt={} reason=refused "
+    "fault='planner: error: a brief scene has 3 steps; this one has 4'"
+)
 
 
 def tool_reply(name: str, args: dict[str, object]) -> list[TurnChunk]:
@@ -13648,7 +13826,13 @@ async def test_an_unfit_kept_route_logs_why(lead: MakeLead, tmp_path: Path) -> N
     await s.lines.until("commit.started start=clip why=mended")
     await p.close()
 
-    assert s.lines.starting("route.unfit") == ["route.unfit start=clip reason=brief"]
+    assert s.lines.starting("route.unfit") == [
+        (
+            "route.unfit start=clip reason=brief "
+            "fault='planner: error: clip is in the brief set, so the route must teach it brief, "
+            "not full'"
+        )
+    ]
 
 
 async def test_an_unfit_kept_route_is_reasked_with_its_fault(
@@ -15012,7 +15196,7 @@ async def test_a_retried_scene_sees_pieces_shown_since(lead: MakeLead, tmp_path:
     await p.close()
 
     first, retry = scene_inputs(s)
-    assert "later.attempt_failed idea=ratio attempt=1 reason=refused" in s.lines.lines
+    assert s.lines.starting("later.attempt_failed") == [LONG_RATIO_FAILED.format(1)]
     assert "Pieces already shown this lesson: none" in first
     assert "Pieces already shown this lesson: table, prose, curve_descent" in retry
 
@@ -15116,12 +15300,13 @@ async def test_a_refused_commit_is_retried_until_valid(lead: MakeLead, tmp_path:
 
     assert phase == "waiting"
     assert plan is None
-    assert s.lines.starting("commit.attempt_failed") == [
-        f"commit.attempt_failed start=clip attempt={n} reason=refused" for n in (1, 2, 3)
-    ]
     faults = [
         route_fault(VIEW, r, "clip", [], None, None)
         for r in (opens_on_ratio, lacks_advantage, doubled)
+    ]
+    assert s.lines.starting("commit.attempt_failed") == [
+        f"commit.attempt_failed start=clip attempt={n} reason=refused fault={fault!r}"
+        for n, fault in enumerate(faults, start=1)
     ]
     clip = routes_of(s, "clip")
     assert len(clip) == 4
@@ -15145,9 +15330,40 @@ async def test_a_refused_commit_is_retried_until_valid(lead: MakeLead, tmp_path:
     await asyncio.wait_for(raised.s.reasoning.sided(ROUTE_TOOL, 4), HANG_GUARD_S)
     await raised.close()
 
-    assert "commit.attempt_failed start=policy attempt=1 reason=call" in raised.s.lines.lines
+    assert raised.s.lines.starting("commit.attempt_failed") == [
+        "commit.attempt_failed start=policy attempt=1 reason=call fault='the call failed: APIError'"
+    ]
     assert raised.s.pace.waits == [2.0]
     assert len(routes_of(raised.s, "policy")) == 2
+
+
+async def test_a_failed_plan_attempt_never_logs_the_learner(
+    lead: MakeLead, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    line = "my cousin Zephyrine bakes quince tarts for a living"
+    p = await committing(
+        lead,
+        tmp_path,
+        told(line),
+        routes=[route_reply(LEAD_ROUTE[:-1]), route_reply(), route_reply()],
+        route_gates=[None, asyncio.Event()],
+        scenes=[scene_reply(LONG_RATIO), scene_reply(RATIO_SCENE)],
+        scene_gates=[None, asyncio.Event()],
+        replies=[PREDICTION_DELTAS],
+        goal=line,
+    )
+    s = p.s
+    await s.lines.until("commit.attempt_failed start=clip")
+    await trust_turn(p)
+    await p.turn(6)
+    await s.lines.until("later.attempt_failed idea=ratio")
+    await p.close()
+
+    assert f"Learner's goal: {line}" in routes_of(s, "clip")[0].user_text.splitlines()
+    assert logged_fault(s.lines.starting("commit.attempt_failed")[0])
+    assert logged_fault(s.lines.starting("later.attempt_failed")[0])
+    assert line not in caplog.text
 
 
 async def played_to_the_end(
@@ -15180,8 +15396,8 @@ async def test_the_voice_holds_for_an_unwritten_scene(lead: MakeLead, tmp_path: 
     assert held[-1] == teach_text("clip", 5)
     assert not [prompt for prompt in s.voice() if LESSON_DONE in prompt.system]
     assert s.lines.starting("later.attempt_failed") == [
-        "later.attempt_failed idea=ratio attempt=1 reason=refused",
-        "later.attempt_failed idea=ratio attempt=2 reason=refused",
+        LONG_RATIO_FAILED.format(1),
+        LONG_RATIO_FAILED.format(2),
     ]
     (waited,) = s.lines.starting("later.waited")
     assert re.fullmatch(r"later\.waited idea=ratio ms=\d+", waited)

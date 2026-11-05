@@ -296,6 +296,7 @@ RETRY_CAP_S = 60.0
 FIGURE_TRIES = 2
 SCRIPT_ANSWERS = 6
 RAISED_CODES = ("timeout", "call")
+FAULT_LOG_CHARS = 300
 PROBE_RUNS = 3
 ANSWER_RUNS = 3
 SINGLE_RUN_KINDS = ("predict", "sure", "after_reveal")
@@ -323,6 +324,10 @@ def _scene_reason(result: str) -> str:
 
 def _unfit_reason(fault: str) -> str:
     return next((token for part, token in UNFIT_REASONS if part in fault), "other")
+
+
+def _logged_fault(fault: str) -> str:
+    return fault[:FAULT_LOG_CHARS]
 
 
 SURE_QUESTION = MapQuestion(
@@ -876,7 +881,10 @@ class TurnLoop:
         start = self._clock()
         verdict = await check_map(self._reasoning, self._cfg.subject, m, **self._map_limits())
         if isinstance(verdict, str):
-            logger.warning("map.check_failed reason=%s", verdict.partition(":")[0])
+            reason, _, fault = verdict.partition(":")
+            logger.warning(
+                "map.check_failed reason=%s fault=%r", reason, _logged_fault(fault.strip())
+            )
             return
         found = await asyncio.to_thread(stand_in_faults, m)
         # model_copy skips the faults cap, which a long review plus stand-in hits can pass.
@@ -931,12 +939,27 @@ class TurnLoop:
             if isinstance(result, BaseException) and not isinstance(result, Exception):
                 raise result
             if isinstance(result, ToolFailure) and result.code not in RAISED_CODES:
-                logger.info("%s attempt=%d reason=%s", event, n, result.code)
+                logger.info(
+                    "%s attempt=%d reason=%s fault=%r",
+                    event,
+                    n,
+                    result.code,
+                    _logged_fault(result.detail),
+                )
                 fault, backoff = result.detail, RETRY_FIRST_S
                 continue
             if isinstance(result, ToolFailure | Exception):
-                reason = result.code if isinstance(result, ToolFailure) else type(result).__name__
-                logger.warning("%s attempt=%d reason=%s", event, n, reason)
+                if isinstance(result, ToolFailure):
+                    logger.warning(
+                        "%s attempt=%d reason=%s fault=%r",
+                        event,
+                        n,
+                        result.code,
+                        _logged_fault(result.detail),
+                    )
+                else:
+                    # an exception's message is not code-written, so it may quote anything
+                    logger.warning("%s attempt=%d reason=%s", event, n, type(result).__name__)
                 await self._pace(backoff)
                 backoff = min(backoff * 2, RETRY_CAP_S)
                 continue
@@ -1175,7 +1198,12 @@ class TurnLoop:
                 self._stopped != "lost",
             )
         if fault is not None:
-            logger.info("route.unfit start=%s reason=%s", start, _unfit_reason(fault))
+            logger.info(
+                "route.unfit start=%s reason=%s fault=%r",
+                start,
+                _unfit_reason(fault),
+                _logged_fault(fault),
+            )
         return fault
 
     def _held_skipped(self, route: list[RouteEntry]) -> list[RouteEntry]:

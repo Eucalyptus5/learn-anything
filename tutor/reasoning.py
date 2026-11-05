@@ -287,13 +287,14 @@ async def _bounded(
             failure = ToolFailure("call", f"the call failed: {type(error).__name__}")
     usage = stream.usage
     logger.info(
-        "%s name=%s ms=%d finish=%s prompt_tokens=%s completion_tokens=%s",
+        "%s name=%s ms=%d finish=%s prompt_tokens=%s completion_tokens=%s ran_out=%s",
         span,
         name,
         _elapsed_ms(start),
         stream.finish_reason,
         usage.prompt_tokens if usage else None,
         usage.completion_tokens if usage else None,
+        stream.ran_out,
     )
     return chunks, failure
 
