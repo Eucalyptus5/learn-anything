@@ -14,6 +14,7 @@ from tutor.motion.figures import (
 from tutor.motion.language import parse_script
 from tutor.motion.schema import SceneData, Script
 from tutor.motion.theme import THEME
+from tutor.said import SCALES
 
 
 def drawn(*lines: str) -> SceneData:
@@ -234,8 +235,53 @@ def test_figure_numbers_read_digits_and_words() -> None:
     assert figure_numbers("x2 and 1st and two-sided") == frozenset()
 
 
+@pytest.mark.parametrize(
+    ("text", "numbers"),
+    [
+        ("four hundred twenty parts per million of carbon dioxide", {420.0}),
+        ("parts per million", set()),
+        ("two per hundred", {2.0}),
+        ("420 parts per million", {420.0}),
+        ("TWO PER HUNDRED", {2.0}),
+        ("Parts Per\nMillion", set()),
+        ("ten per million a hundred years ago", {10.0, 100.0}),
+    ],
+)
+def test_a_bare_scale_word_after_per_is_a_unit(text: str, numbers: set[float]) -> None:
+    assert figure_numbers(text) == numbers
+
+
+@pytest.mark.parametrize("scale", SCALES)
+def test_every_scale_word_after_per_is_a_unit(scale: str) -> None:
+    assert figure_numbers(f"per {scale}") == frozenset()
+
+
+@pytest.mark.parametrize(
+    ("text", "numbers"),
+    [
+        ("per 100,000", {100000.0}),
+        ("per one million", {1000000.0}),
+        ("two million people", {2000000.0}),
+        ("a million", {1000000.0}),
+        ("ten out of a thousand", {10.0, 1000.0}),
+        ("twenty-five of a hundred", {25.0, 100.0}),
+        ("per hundred thousand", {100000.0}),
+        ("per hundred-thousand", {100000.0}),
+        ("per hundred twenty", {120.0}),
+        ("per hundred and twenty", {120.0}),
+        ("super million", {1000000.0}),
+    ],
+)
+def test_a_scale_word_that_says_how_many_stays_a_number(text: str, numbers: set[float]) -> None:
+    assert figure_numbers(text) == numbers
+
+
 def test_show_numbers_drop_an_n_to_m_span() -> None:
     assert show_numbers("gauge with needle at 9 of 0 to 10") == {9.0}
     assert show_numbers("a number_line from $0 to $8, tick at $4") == {4.0}
     assert show_numbers("zero to ten") == frozenset()
     assert show_numbers("point 3") == {3.0}
+
+
+def test_show_numbers_read_a_per_million_line_as_its_quantity() -> None:
+    assert show_numbers("gauge with needle at four hundred twenty parts per million") == {420.0}

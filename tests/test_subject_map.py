@@ -695,6 +695,20 @@ async def test_a_number_in_details_needs_a_figure() -> None:
     assert isinstance(await wrote_core(core_call(missing)), MapCore)
 
 
+def test_a_per_million_detail_needs_only_its_quantity_as_a_figure() -> None:
+    detail = "four hundred twenty parts per million"
+    data = core().model_dump(by_alias=True)
+    data["example"] += f" The air holds {detail}."
+    data["details"].append(detail)
+    without = MapCore.model_validate(data)
+    data["figures"].append(figure("carbon dioxide", "in the air", 420, "parts per million"))
+
+    assert subject_map._core_fault(MapCore.model_validate(data)) is None
+    assert subject_map._core_fault(without) == (
+        f"{MAP_ERROR}these details hold a number no figure has: {detail}."
+    )
+
+
 async def test_a_fresh_core_with_no_figures_is_refused_for_its_details() -> None:
     wrote = await wrote_core(core_call(with_figures()))
     assert wrote.code == "refused"

@@ -4,10 +4,17 @@ from collections.abc import Iterator, Sequence
 from tutor.lesson import Figure, Scene
 from tutor.motion.catalogue import CATALOGUE
 from tutor.motion.schema import CheckedValue, LiveText, Number, Ref, SceneData, Seq, Text
-from tutor.said import NUMBER_WORDS, digit_numbers, number_text, word_numbers
+from tutor.said import NUMBER_WORDS, SCALES, digit_numbers, number_text, word_numbers
 
 _NUMBER = rf"\$?(?:\d[\d,]*(?:\.\d+)?|{'|'.join(sorted(NUMBER_WORDS))})%?"
 _SPAN = re.compile(rf"(?<![\w.]){_NUMBER}\s+to\s+{_NUMBER}(?!\w)", re.IGNORECASE)
+# A scale word alone after "per" is a unit, as in parts per million; one that runs on into more
+# number words says how many. "per" stays behind to keep the words either side from joining up.
+_SCALE_UNIT = re.compile(
+    rf"\bper\s+(?:{'|'.join(SCALES)})\b"
+    rf"(?!-|\s+(?:and\s+)?(?:{'|'.join(sorted(NUMBER_WORDS))})\b)",
+    re.IGNORECASE,
+)
 # An algorithm's items are not an example's quantities, so these blocks answer for their label only,
 # apart from a table, a layers block and an unlabelled flow's rate.
 _LABEL_ONLY = frozenset({"structures", "systems", "control"})
@@ -27,7 +34,7 @@ _QUOTED_COUNTS = frozenset({"particle_box", "pictogram"})
 
 
 def figure_numbers(text: str) -> frozenset[float]:
-    words = (number for number in word_numbers(text) if number != 1)
+    words = (number for number in word_numbers(_SCALE_UNIT.sub("per", text)) if number != 1)
     return frozenset({*digit_numbers(text), *words} - {0.0})
 
 
