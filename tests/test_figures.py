@@ -245,6 +245,9 @@ def test_figure_numbers_read_digits_and_words() -> None:
         ("TWO PER HUNDRED", {2.0}),
         ("Parts Per\nMillion", set()),
         ("ten per million a hundred years ago", {10.0, 100.0}),
+        ("four hundred twenty parts per million and thirty degrees", {420.0, 30.0}),
+        ("parts per million and two hundred years ago it was less", {200.0}),
+        ("per hundred and twenty", {20.0}),
     ],
 )
 def test_a_bare_scale_word_after_per_is_a_unit(text: str, numbers: set[float]) -> None:
@@ -268,7 +271,6 @@ def test_every_scale_word_after_per_is_a_unit(scale: str) -> None:
         ("per hundred thousand", {100000.0}),
         ("per hundred-thousand", {100000.0}),
         ("per hundred twenty", {120.0}),
-        ("per hundred and twenty", {120.0}),
         ("super million", {1000000.0}),
     ],
 )

@@ -2,6 +2,7 @@ import asyncio
 import itertools
 import json
 import logging
+import re
 import time
 import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping, Sequence
@@ -297,6 +298,11 @@ FIGURE_TRIES = 2
 SCRIPT_ANSWERS = 6
 RAISED_CODES = ("timeout", "call")
 FAULT_LOG_CHARS = 300
+LEARNER_RUN_WORDS = 3
+LEARNER_MARK = "<learner>"
+# 3.5 and don't are one word each; any other mark sits between two words and is ignored.
+FAULT_WORD = re.compile(r"\d+(?:[.,]\d+)+|[^\W_]+(?:['\u2019][^\W_]+)*")
+WORD_MARKS = str.maketrans("", "", "',\u2019")
 PROBE_RUNS = 3
 ANSWER_RUNS = 3
 SINGLE_RUN_KINDS = ("predict", "sure", "after_reveal")
@@ -326,8 +332,28 @@ def _unfit_reason(fault: str) -> str:
     return next((token for part, token in UNFIT_REASONS if part in fault), "other")
 
 
-def _logged_fault(fault: str) -> str:
-    return fault[:FAULT_LOG_CHARS]
+def _word_runs(text: str) -> list[tuple[str, ...]]:
+    words = [found.group().casefold().translate(WORD_MARKS) for found in FAULT_WORD.finditer(text)]
+    return [
+        tuple(words[n : n + LEARNER_RUN_WORDS]) for n in range(len(words) - LEARNER_RUN_WORDS + 1)
+    ]
+
+
+def _logged_fault(fault: str, learner: Sequence[str]) -> str:
+    said = {run for text in learner for run in _word_runs(text)}
+    shared = {
+        word
+        for n, run in enumerate(_word_runs(fault))
+        if run in said
+        for word in range(n, n + LEARNER_RUN_WORDS)
+    }
+    kept, end = "", 0
+    for n, found in enumerate(FAULT_WORD.finditer(fault)):
+        if n in shared:
+            if n - 1 not in shared:
+                kept += fault[end : found.start()] + LEARNER_MARK
+            end = found.end()
+    return (kept + fault[end:])[:FAULT_LOG_CHARS]
 
 
 SURE_QUESTION = MapQuestion(
@@ -471,7 +497,7 @@ class TurnLoopConfig(BaseModel):
     planner_model: str = "muse-spark-1.3-contributor"
     planner_effort: str = "high"
     reading_effort: str = "medium"
-    planner_max_tokens: int = Field(default=22000, gt=0)
+    planner_max_tokens: int = Field(default=33000, gt=0)
     planner_timeout_s: float = Field(default=300.0, gt=0)
     script_model: str = "muse-spark-1.3-contributor"
     script_effort: str = "high"
@@ -480,7 +506,7 @@ class TurnLoopConfig(BaseModel):
     cue_ack_grace_s: float = Field(default=10.0, ge=0)
     lesson: LessonPlan | None = None
     state_dir: Path | None = None
-    map_max_tokens: int = Field(default=28000, gt=0)
+    map_max_tokens: int = Field(default=42000, gt=0)
     map_timeout_s: float = Field(default=300.0, gt=0)
     scorer_max_tokens: int = Field(default=5000, gt=0)
     scorer_timeout_s: float = Field(default=60.0, gt=0)
@@ -877,13 +903,16 @@ class TurnLoop:
             then()
         self._keep(self._check(joined), "map-check")
 
+    def _fault_line(self, fault: str) -> str:
+        return _logged_fault(fault, [*self._transcript.learner_lines(), self._cfg.subject])
+
     async def _check(self, m: SubjectMap) -> None:
         start = self._clock()
         verdict = await check_map(self._reasoning, self._cfg.subject, m, **self._map_limits())
         if isinstance(verdict, str):
             reason, _, fault = verdict.partition(":")
             logger.warning(
-                "map.check_failed reason=%s fault=%r", reason, _logged_fault(fault.strip())
+                "map.check_failed reason=%s fault=%r", reason, self._fault_line(fault.strip())
             )
             return
         found = await asyncio.to_thread(stand_in_faults, m)
@@ -944,7 +973,7 @@ class TurnLoop:
                     event,
                     n,
                     result.code,
-                    _logged_fault(result.detail),
+                    self._fault_line(result.detail),
                 )
                 fault, backoff = result.detail, RETRY_FIRST_S
                 continue
@@ -955,10 +984,10 @@ class TurnLoop:
                         event,
                         n,
                         result.code,
-                        _logged_fault(result.detail),
+                        self._fault_line(result.detail),
                     )
                 else:
-                    # an exception's message is not code-written, so it may quote anything
+                    # an exception's message may hold a prompt or a key, so only its type is logged
                     logger.warning("%s attempt=%d reason=%s", event, n, type(result).__name__)
                 await self._pace(backoff)
                 backoff = min(backoff * 2, RETRY_CAP_S)
@@ -1202,7 +1231,7 @@ class TurnLoop:
                 "route.unfit start=%s reason=%s fault=%r",
                 start,
                 _unfit_reason(fault),
-                _logged_fault(fault),
+                self._fault_line(fault),
             )
         return fault
 

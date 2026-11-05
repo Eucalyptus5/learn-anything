@@ -101,7 +101,7 @@ from tutor.opening import (
     hold_text,
     intro_text,
 )
-from tutor.planner import ROUTE_TOOL, SCENE_PROMPT, SCENE_TOOL, route_fault
+from tutor.planner import ROUTE_TOOL, SCENE_PROMPT, SCENE_TOOL, route_fault, scene_fault
 from tutor.probe import PROBE_CAP_S, Ask
 from tutor.prompt import (
     LESSON_PROMPT,
@@ -153,6 +153,7 @@ from tutor.session import (
     WAIT_TEACH_S,
     TurnLoop,
     TurnLoopConfig,
+    _logged_fault,
 )
 from tutor.speech import Chunk, OnPlay, OnSpoken
 from tutor.subject_map import (
@@ -10939,8 +10940,9 @@ async def test_the_map_call_starts_at_connect(lead: MakeLead, tmp_path: Path) ->
 
     cfg = s.loop._cfg
     assert s.reasoning.side_requests[MAP_CORE_TOOL] == [
-        {"model": cfg.planner_model, "effort": cfg.planner_effort, "max_tokens": 28000}
+        {"model": cfg.planner_model, "effort": cfg.planner_effort, "max_tokens": 42000}
     ]
+    assert (cfg.planner_max_tokens, cfg.script_max_tokens) == (33000, 22000)
     (result,) = s.lines.starting("map.result")
     assert re.fullmatch(r"map\.result source=fresh ms=\d+ attempts=1", result)
 
@@ -11658,6 +11660,144 @@ async def test_a_failed_map_attempt_never_logs_the_subject(
     assert subject in s.reasoning.side_prompts[REST_FORMAT][1].user_text
     assert len(s.lines.starting("map.attempt_failed")) == 2
     assert subject not in caplog.text
+
+
+def core_with_detail(phrase: str) -> str:
+    body = core().model_dump(by_alias=True)
+    body["details"].append(phrase)
+    return json.dumps(body)
+
+
+def core_with_group(phrase: str) -> str:
+    body = core().model_dump(by_alias=True)
+    body["example"] += f" Some {phrase} sell tarts."
+    return json.dumps(body)
+
+
+@pytest.mark.parametrize(
+    ("refused", "phrase"),
+    [(core_with_detail, "quince orchards of Zephyrine"), (core_with_group, "bakers like Rover")],
+    ids=["detail", "grouped"],
+)
+async def test_a_core_refused_on_the_subject_logs_a_mark_and_reasks_it_whole(
+    lead: MakeLead,
+    caplog: pytest.LogCaptureFixture,
+    refused: Callable[[str], str],
+    phrase: str,
+) -> None:
+    caplog.set_level(logging.INFO)
+    body = refused(phrase)
+    fault = await core_fault(body)
+    assert phrase in fault
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        side={MAP_CORE_TOOL: [core_call(body), core_call()]},
+        subject=f"the tax law of {phrase}",
+    )
+
+    running = s.start()
+    await s.lines.until("map.result")
+    await s.close(stop, running)
+
+    (line,) = s.lines.starting("map.attempt_failed")
+    assert logged_fault(line) == fault.replace(phrase, "<learner>")[:300]
+    assert phrase not in caplog.text
+    assert s.reasoning.side_prompts[MAP_CORE_TOOL][1].user_text.endswith(
+        f"Your previous call was rejected: {fault}. Call write_map_core again with the whole core."
+    )
+
+
+async def test_a_failed_call_logs_no_run_of_the_subject(lead: MakeLead) -> None:
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        side={MAP_CORE_TOOL: [UPSTREAM, core_call()]},
+        subject="why the call failed",
+    )
+
+    running = s.start()
+    await s.lines.until("map.result")
+    await s.close(stop, running)
+
+    assert s.lines.starting("map.attempt_failed") == [
+        "map.attempt_failed call=core attempt=1 reason=call fault='<learner>: APIError'"
+    ]
+
+
+async def test_a_failed_map_check_logs_no_run_of_the_subject(lead: MakeLead) -> None:
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        side={
+            MAP_CORE_TOOL: [core_call()],
+            REST_FORMAT: [rest_call()],
+            REVIEW_FORMAT: [[TurnChunk(kind="spoken", text="{}")]],
+        },
+        subject="why the review does not fit",
+    )
+
+    running = s.start()
+    await s.lines.until("map.check_failed")
+    await s.close(stop, running)
+
+    assert s.lines.starting("map.check_failed") == [
+        "map.check_failed reason=refused fault='<learner> write_review: faults: Field required'"
+    ]
+
+
+SAID_LINE = "my cousin Zephyrine bakes quince tarts for a living"
+
+
+@pytest.mark.parametrize(
+    ("fault", "learner", "logged"),
+    [
+        ("holds 9: 'cousin Zephyrine bakes'.", [SAID_LINE], "holds 9: '<learner>'."),
+        ("holds 9: 'quince tarts'.", [SAID_LINE], "holds 9: 'quince tarts'."),
+        ("'my cousin Zephyrine' or 'for a living'.", [SAID_LINE], "'<learner>' or '<learner>'."),
+        ("holds 'cousin Zephyrine bakes quince tarts'.", [SAID_LINE], "holds '<learner>'."),
+        ("COUSIN, zephyrine - Bakes!", [SAID_LINE], "<learner>!"),
+        ("my cousin zephyrine", ["Well, my... cousin; Zephyrine!"], "<learner>"),
+        ("quince-tart bakers", ["quince tart bakers"], "<learner>"),
+        ("don\u2019t know why", ["don't know why"], "<learner>"),
+        ("3.5 million", ["about 3.5 million people"], "3.5 million"),
+        ("my cousin Zephyrine", ["my cousin", "Zephyrine bakes"], "my cousin Zephyrine"),
+        ("one two three four", ["one two three", "two three four"], "<learner>"),
+        ("a show line holds 77.", [SAID_LINE], "a show line holds 77."),
+        ("my cousin Zephyrine", [], "my cousin Zephyrine"),
+    ],
+    ids=[
+        "three words",
+        "two words stay",
+        "two runs",
+        "long run",
+        "case and punctuation in the fault",
+        "punctuation in the line",
+        "a hyphen parts words",
+        "a curly apostrophe",
+        "a written number is one word",
+        "lines do not join",
+        "overlapping runs",
+        "nothing shared",
+        "no learner texts",
+    ],
+)
+def test_a_logged_fault_drops_the_runs_the_learner_said(
+    fault: str, learner: list[str], logged: str
+) -> None:
+    assert _logged_fault(fault, learner) == logged
+
+
+def test_a_logged_fault_finds_a_run_before_the_cap_cuts_it() -> None:
+    before = "x" * 280 + " "
+    fault = f"{before}cousin Zephyrine bakes quince tarts and more after it"
+    assert "Zephyrin" in fault[:300]
+
+    assert _logged_fault(fault, [SAID_LINE]) == f"{before}<learner> and more after it"[:300]
+
+
+def test_a_logged_fault_is_capped_with_no_learner_texts() -> None:
+    assert _logged_fault("x" * 400, []) == "x" * 300
 
 
 async def test_a_refused_rest_is_retried_while_the_probe_runs(lead: MakeLead) -> None:
@@ -13835,6 +13975,40 @@ async def test_an_unfit_kept_route_logs_why(lead: MakeLead, tmp_path: Path) -> N
     ]
 
 
+async def test_an_unfit_route_logs_no_run_the_learner_said(lead: MakeLead, tmp_path: Path) -> None:
+    confirm = asyncio.Event()
+    split = [COVERED] * 6 + [COVERED, MISSING, MISSING] + [COVERED] * 6
+    p = await committing(
+        lead,
+        tmp_path,
+        told("so the route must teach it brief"),
+        scores=split,
+        score_gates=[confirm] * 6,
+        routes=[route_reply()] * 3,
+        route_gates=[None, asyncio.Event(), None],
+        replies=[],
+    )
+    s = p.s
+    await s.lines.until("commit.result start=clip")
+    p.last.set()
+    await p.turn(5)
+    await p.turn(6)
+    confirm.set()
+    await asyncio.wait_for(s.reasoning.sided(ROUTE_TOOL, 3), HANG_GUARD_S)
+    await p.close()
+
+    assert s.lines.starting("route.unfit") == [
+        (
+            "route.unfit start=clip reason=brief "
+            "fault='planner: error: clip is in the brief set, <learner>, not full'"
+        )
+    ]
+    assert routes_of(s, "clip")[-1].user_text.endswith(
+        "Your previous call was rejected: planner: error: clip is in the brief set, so the route "
+        f"must teach it brief, not full. Call {ROUTE_TOOL} again with the whole route and scene."
+    )
+
+
 async def test_an_unfit_kept_route_is_reasked_with_its_fault(
     lead: MakeLead, tmp_path: Path
 ) -> None:
@@ -15364,6 +15538,52 @@ async def test_a_failed_plan_attempt_never_logs_the_learner(
     assert logged_fault(s.lines.starting("commit.attempt_failed")[0])
     assert logged_fault(s.lines.starting("later.attempt_failed")[0])
     assert line not in caplog.text
+
+
+def showing_the_goal(scene: Scene) -> Scene:
+    return scene.model_copy(update={"show": f"Bars that {READ_GOAL}, 77 in all"})
+
+
+async def test_a_plan_refused_on_a_show_line_logs_a_mark_and_reasks_it_whole(
+    lead: MakeLead, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    assert READ_GOAL in GREETING_REPLY
+    first, later = showing_the_goal(SCENE_ONE), showing_the_goal(RATIO_SCENE)
+    p = await committing(
+        lead,
+        tmp_path,
+        told(EXPLAINED),
+        routes=[route_reply(scene=first), route_reply(), route_reply()],
+        route_gates=[None, asyncio.Event()],
+        scenes=[scene_reply(later), scene_reply(RATIO_SCENE)],
+        scene_gates=[None, asyncio.Event()],
+        replies=[PREDICTION_DELTAS],
+    )
+    s = p.s
+    await s.lines.until("commit.attempt_failed start=clip")
+    await trust_turn(p)
+    await p.turn(6)
+    await s.lines.until("later.attempt_failed idea=ratio")
+    await asyncio.wait_for(s.reasoning.sided(SCENE_TOOL, 2), HANG_GUARD_S)
+    await p.close()
+
+    fault = scene_fault(first, VIEW, "full", [], True, False)
+    assert fault is not None
+    assert READ_GOAL in fault
+    marked = fault.replace(READ_GOAL, "<learner>")[:300]
+    (route_line,) = s.lines.starting("commit.attempt_failed")
+    (scene_line,) = s.lines.starting("later.attempt_failed")
+    assert logged_fault(route_line) == marked
+    assert logged_fault(scene_line) == marked
+    assert READ_GOAL not in caplog.text
+    assert routes_of(s, "clip")[1].user_text.endswith(
+        f"Your previous call was rejected: {fault}. "
+        f"Call {ROUTE_TOOL} again with the whole route and scene."
+    )
+    assert s.reasoning.side_prompts[SCENE_TOOL][1].user_text.endswith(
+        f"Your previous call was rejected: {fault}. Call {SCENE_TOOL} again with the whole scene."
+    )
 
 
 async def played_to_the_end(

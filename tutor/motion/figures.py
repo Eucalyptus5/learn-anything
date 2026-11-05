@@ -8,11 +8,12 @@ from tutor.said import NUMBER_WORDS, SCALES, digit_numbers, number_text, word_nu
 
 _NUMBER = rf"\$?(?:\d[\d,]*(?:\.\d+)?|{'|'.join(sorted(NUMBER_WORDS))})%?"
 _SPAN = re.compile(rf"(?<![\w.]){_NUMBER}\s+to\s+{_NUMBER}(?!\w)", re.IGNORECASE)
-# A scale word alone after "per" is a unit, as in parts per million; one that runs on into more
-# number words says how many. "per" stays behind to keep the words either side from joining up.
+# A scale word straight after "per" is a unit, as in parts per million, unless a number word
+# follows it directly or a hyphen joins it, which says how many; "and" starts another amount.
+# "per" stays behind to keep the words either side from joining up.
 _SCALE_UNIT = re.compile(
     rf"\bper\s+(?:{'|'.join(SCALES)})\b"
-    rf"(?!-|\s+(?:and\s+)?(?:{'|'.join(sorted(NUMBER_WORDS))})\b)",
+    rf"(?!-|\s+(?:{'|'.join(sorted(NUMBER_WORDS))})\b)",
     re.IGNORECASE,
 )
 # An algorithm's items are not an example's quantities, so these blocks answer for their label only,
