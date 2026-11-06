@@ -18771,32 +18771,20 @@ async def test_a_silence_in_the_opening_is_no_background_answer(
 
 
 async def test_a_silence_then_an_answer_before_the_map_hold_once(lead: MakeLead) -> None:
-    timeline = Timeline()
-    released = asyncio.Event()
     greeted = asyncio.Event()
-    stop = asyncio.Event()
-    s = lead(
-        [greeted, EndOfTurn(text=GREETING_REPLY), stop],
-        side={MAP_CORE_TOOL: [core_call()]},
-        gates={MAP_CORE_TOOL: [released]},
-        replies=[intro_reply("policy")],
-        clock=timeline,
-        pump_pace=timeline.pace,
-    )
-
-    running = s.start()
-    await s.lines.until("turn.spoken turn_id=turn-1")
-    await fire_pump(s.loop, timeline, "turn-2")
-    await asyncio.wait_for(timeline.changed.wait(), HANG_GUARD_S)
-    (due,) = timeline.due()
-    timeline.advance(due)
-    await s.lines.until("lead.map_wait turn_id=turn-3")
+    q = await quiet_core(lead, greeted, EndOfTurn(text=GREETING_REPLY))
+    s = q.s
+    q.timeline.advance(q.due)
+    await s.lines.until("lead.map_wait turn_id=turn-2")
     await pull_past(s.source, greeted)
-    await s.lines.until("lead.map_wait turn_id=turn-4")
-    released.set()
-    await s.lines.until("turn.spoken turn_id=turn-4")
-    await s.close(stop, running)
+    await s.lines.until("lead.map_wait turn_id=turn-3")
+    q.released.set()
+    await s.lines.until("turn.spoken turn_id=turn-3")
+    await s.close(q.stop, q.running)
 
+    assert s.lines.starting("lead.hold_line turn_id=turn-2") == [
+        "lead.hold_line turn_id=turn-2 n=1"
+    ]
     assert s.lines.lines.count("lead.hold") == 1
     assert s.loop._background_answer == GREETING_REPLY
     (intro,) = [prompt for prompt in s.voice() if prompt.system == INTRO_PROMPT]
@@ -18937,6 +18925,236 @@ async def test_a_core_landing_after_a_failed_subject_line_goes_to_the_intro(lead
     assert h.s.lines.starting("turn.reasoning_failed") == []
     assert len(hold_lines(h.s)) == 1
     assert h.s.said()[1] == " ".join([INTRO_CLAUSE, *clauses(asked_text("policy"))])
+
+
+class QuietCore(typing.NamedTuple):
+    s: Lead
+    timeline: Timeline
+    due: float
+    released: asyncio.Event
+    stop: asyncio.Event
+    running: asyncio.Task[None]
+
+
+async def quiet_core(
+    lead: MakeLead, *script: InputEvent | asyncio.Event, **options: object
+) -> QuietCore:
+    timeline = Timeline()
+    released = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [*script, stop],
+        side={MAP_CORE_TOOL: [core_call()]},
+        gates={MAP_CORE_TOOL: [released]},
+        replies=[intro_reply("policy")],
+        clock=timeline,
+        pump_pace=timeline.pace,
+        **options,
+    )
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    end = s.loop._played_end
+    assert end is not None
+    await timeline.sleeping(end)
+    timeline.advance(end)
+    due = await long_wait_due(timeline)
+    assert due == end + HOLD_GAP_S
+    return QuietCore(s, timeline, due, released, stop, running)
+
+
+async def test_a_quiet_map_wait_starts_no_second_question_and_holds_at_the_gap(
+    lead: MakeLead,
+) -> None:
+    q = await quiet_core(lead)
+    s = q.s
+    q.timeline.advance(q.due - 0.1)
+    await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
+    early = (s.loop._dispatched, [prompt.system for prompt in s.reasoning.voiced])
+    q.timeline.advance(q.due)
+    await s.lines.until("lead.hold_line", 1)
+    q.released.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(q.stop, q.running)
+
+    assert early == (1, [HELLO_PROMPT, GREETING_PROMPT])
+    assert [prompt.system for prompt in s.reasoning.voiced] == [
+        HELLO_PROMPT,
+        GREETING_PROMPT,
+        HOLD_PROMPT,
+    ]
+    assert asked_kind(s, "background_again") == []
+    assert [line for line in s.lines.starting("question.asked") if "key=background" in line] == []
+    assert s.lines.starting("turn.pump") == ["turn.pump key=background kind=no_answer"]
+    assert s.lines.starting("lead.hold_line") == ["lead.hold_line turn_id=turn-2 n=1"]
+    (intro,) = s.voice()
+    assert QUIET_INTRO_LINE in intro.user_text.splitlines()
+    assert s.loop._background_answer == ""
+
+
+async def test_the_hold_lines_of_a_quiet_map_wait_pose_no_question(lead: MakeLead) -> None:
+    line = "Games and robots both lean on it."
+    q = await quiet_core(
+        lead,
+        voiced={
+            HOLD_PROMPT: [
+                spoken_chunks(["Why does it matter?"]),
+                spoken_chunks([HELD]),
+                spoken_chunks([line]),
+            ]
+        },
+    )
+    s = q.s
+    q.timeline.advance(q.due)
+    await s.lines.until("lead.hold_line", 1)
+    q.timeline.advance(await long_wait_due(q.timeline))
+    await s.lines.until("lead.hold_line", 2)
+    await heard(s, line)
+    held = list(s.speaker.utterances[-1])
+    q.released.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(q.stop, q.running)
+
+    assert held == [HELD, line]
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-2 kind=question"]
+    assert s.loop._hinted == set()
+    assert s.loop._held_hint is None
+
+
+async def test_a_quiet_map_wait_asks_the_greeting_question_once(lead: MakeLead) -> None:
+    q = await quiet_core(lead)
+    s = q.s
+    q.timeline.advance(q.due)
+    await s.lines.until("lead.hold_line", 1)
+    await heard(s, HELD)
+    asked = s.lines.starting("question.asked")
+    said = s.said()
+    q.released.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(q.stop, q.running)
+
+    assert asked == ["question.asked turn_id=turn-1 kind=greeting key=none"]
+    assert said == [OPENED, HELD]
+
+
+async def landed_hint_due(s: Lead, timeline: Timeline) -> tuple[float, list[float], int]:
+    end = s.loop._played_end
+    assert end is not None
+    await timeline.sleeping(end)
+    timeline.advance(end)
+    await timeline.sleeping(end + HINT_AFTER_S)
+    timer = s.loop._pump_timer
+    assert timer is not None
+    timeline.advance(end + HINT_AFTER_S - 0.1)
+    await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
+    held = timeline.due()
+    dispatched = s.loop._dispatched
+    timeline.advance(end + HINT_AFTER_S)
+    await asyncio.wait_for(timer, HANG_GUARD_S)
+    await asyncio.wait_for(asyncio.wait([turn_task("turn-2")]), HANG_GUARD_S)
+    return end + HINT_AFTER_S, held, dispatched
+
+
+async def test_a_core_kept_before_the_greeting_keeps_the_hint_at_twenty_seconds(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    p = await probing(lead, tmp_path, clock=timeline, pump_pace=timeline.pace)
+    s = p.s
+    due, held, dispatched = await landed_hint_due(s, timeline)
+    await release(p)
+
+    assert (held, dispatched) == ([due], 1)
+    assert len(asked_kind(s, "background_again")) == 1
+    assert hold_lines(s) == []
+    assert "question.asked turn_id=turn-2 kind=hint key=background" in s.lines.lines
+
+
+async def test_a_core_landing_while_the_greeting_plays_keeps_the_hint(lead: MakeLead) -> None:
+    timeline = Timeline()
+    released = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        side={MAP_CORE_TOOL: [core_call()]},
+        gates={MAP_CORE_TOOL: [released]},
+        replies=[intro_reply("policy")],
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    end = s.loop._played_end
+    assert end is not None
+    await timeline.sleeping(end)
+    released.set()
+    await asyncio.wait_for(s.loop._mapped.wait(), HANG_GUARD_S)
+    due, held, dispatched = await landed_hint_due(s, timeline)
+    await s.close(stop, running)
+
+    assert (held, dispatched) == ([due], 1)
+    assert len(asked_kind(s, "background_again")) == 1
+    assert hold_lines(s) == []
+
+
+async def test_a_learner_speaking_in_the_quiet_gap_stops_the_pump(lead: MakeLead) -> None:
+    spoke = asyncio.Event()
+    answered = asyncio.Event()
+    q = await quiet_core(lead, spoke, SpeechStarted(), answered, EndOfTurn(text=GREETING_REPLY))
+    s = q.s
+    await pull_past(s.source, spoke)
+    q.timeline.advance(q.due)
+    await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
+    early = (s.loop._dispatched, hold_lines(s), s.loop._pump_timer)
+    await pull_past(s.source, answered)
+    await s.lines.until("lead.map_wait turn_id=turn-2")
+    answer = s.loop._background_answer
+    q.released.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(q.stop, q.running)
+
+    assert early == (1, [], None)
+    assert answer == GREETING_REPLY
+    assert s.lines.starting("turn.pump") == []
+    assert asked_kind(s, "background_again") == []
+    (intro,) = s.voice()
+    assert f"the learner said: {GREETING_REPLY}" in intro.user_text
+
+
+@pytest.mark.parametrize("flag", ["_hearing", "_closing"])
+async def test_a_quiet_gap_ending_while_the_learner_is_heard_or_closing_stays_quiet(
+    lead: MakeLead, flag: str
+) -> None:
+    q = await quiet_core(lead)
+    s = q.s
+    timer = s.loop._pump_timer
+    assert timer is not None
+    setattr(s.loop, flag, True)
+    q.timeline.advance(q.due)
+    await asyncio.wait_for(timer, HANG_GUARD_S)
+    gone = s.loop._pump_timer
+    dispatched = s.loop._dispatched
+    q.released.set()
+    await s.close(q.stop, q.running)
+
+    assert (gone, dispatched) == (None, 1)
+    assert hold_lines(s) == []
+    assert s.lines.starting("turn.pump") == []
+
+
+async def test_a_core_landing_in_the_quiet_gap_goes_on_to_the_intro(lead: MakeLead) -> None:
+    q = await quiet_core(lead)
+    s = q.s
+    q.released.set()
+    await asyncio.wait_for(s.loop._mapped.wait(), HANG_GUARD_S)
+    q.timeline.advance(q.due)
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(q.stop, q.running)
+
+    assert hold_lines(s) == []
+    assert asked_kind(s, "background_again") == []
+    assert s.lines.starting("turn.pump") == ["turn.pump key=background kind=no_answer"]
+    assert s.lines.starting("lead.intro") == ["lead.intro idea=policy"]
+    assert s.loop._phase == "probing"
 
 
 async def test_a_core_landed_before_the_answer_gets_no_hold_line(lead: MakeLead) -> None:

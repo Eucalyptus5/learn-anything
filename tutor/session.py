@@ -2220,7 +2220,7 @@ class TurnLoop:
 
     async def _turn(self, turn_id: str, user_text: str) -> None:
         start = self._clock()
-        # PUMP_TEXT with no held hint is a silence after a spent hint, and it moves the lesson
+        # PUMP_TEXT with no held hint is a silence with no hint to play, and it moves the lesson
         pumped = user_text == PUMP_TEXT and self._held_hint is not None
         await self._settled.wait()
         lead = self._leads and self._phase != "teaching"
@@ -2358,6 +2358,13 @@ class TurnLoop:
 
     async def _silence_pump(self, waiting: Waiting) -> None:
         await self._pump_pace(self._played_end - self._clock())
+        # while the map is written the voice holds on the subject and asks nothing past the greeting
+        if self._core is None:
+            await self._pump_pace(self._played_end + HOLD_GAP_S - self._clock())
+            self._pump_timer = None
+            if not (self._turns or self._hearing or self._closing):
+                self._dispatch(PUMP_TEXT)
+            return
         # its own id, so a hint dropped for the learner's turn never logs under that turn
         call_id = f"hint-{self._dispatched + 1}"
         held: asyncio.Queue[Item | None] = asyncio.Queue(SPOKEN_DEPTH)
