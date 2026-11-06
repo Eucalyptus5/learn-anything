@@ -152,6 +152,7 @@ from tutor.session import (
     SPOKEN_DEPTH,
     SURE_QUESTION,
     WAIT_TEACH_S,
+    Card,
     Flush,
     TurnLoop,
     TurnLoopConfig,
@@ -175,6 +176,7 @@ from tutor.subject_map import (
     write_map_core,
     write_map_rest,
 )
+from tutor.tags import Marker
 from tutor.tools.models import (
     GroundingVerdict,
     Position,
@@ -5829,12 +5831,13 @@ async def test_a_trailing_cue_takes_the_last_chunks_timing_and_no_chunk_discards
         await asyncio.wait_for(loop.run(), HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    opening, _, trailing = sent(log, "lesson.cue")
+    opening, step, trailing = sent(log, "lesson.cue")
     assert trailing["tag"] == step_cue(3)
     (last,) = [chunk for chunk in speaker.chunks if chunk.text == said("ratio", 2)[-1]]
     assert trailing["chunk_id"] == last.id
     assert (trailing["lead_ms"], trailing["audio_ms"]) == (950, 0)
-    assert (opening["lead_ms"], opening["audio_ms"]) == (300, 900)
+    assert (step["lead_ms"], step["audio_ms"]) == (300, 900)
+    assert (opening["lead_ms"], opening["audio_ms"]) == (300, 0)
     assert "tag.discarded turn_id=turn-2 count=3 reason=no_chunk" in session_messages(caplog)
     assert [entry.cue_id for entry in loop._lesson.sent] == [1, 2, 3]
 
@@ -5852,7 +5855,7 @@ class SplitTimedSpeaker(FakeSpeaker):
         await super().speak(chunks, starts, ends)
 
 
-async def test_a_clause_caption_goes_at_on_play_and_its_cues_at_on_spoken(
+async def test_a_clause_caption_goes_at_on_play_and_its_step_cue_at_on_spoken(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     log: list[tuple[str, object]] = []
@@ -5878,13 +5881,13 @@ async def test_a_clause_caption_goes_at_on_play_and_its_cues_at_on_spoken(
         await asyncio.wait_for(loop.run(), HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
-    opening, _, trailing = sent(log, "lesson.cue")
-    (carrier,) = [chunk for chunk in speaker.chunks if chunk.id == opening["chunk_id"]]
+    _, step, trailing = sent(log, "lesson.cue")
+    (carrier,) = [chunk for chunk in speaker.chunks if chunk.id == step["chunk_id"]]
     (caption,) = [c for c in sent(log, "caption") if c["text"] == carrier.text]
     assert caption["lead_ms"] == 120
-    assert (opening["lead_ms"], opening["audio_ms"]) == (300, 900)
+    assert (step["lead_ms"], step["audio_ms"]) == (300, 900)
     assert (trailing["lead_ms"], trailing["audio_ms"]) == (950, 0)
-    assert log.index(("send_json", caption)) < log.index(("send_json", opening))
+    assert log.index(("send_json", caption)) < log.index(("send_json", step))
     messages = session_messages(caplog)
     started = [
         m for m in messages if m.startswith(f"chunk.started turn_id=turn-1 chunk_id={carrier.id} ")
@@ -5894,6 +5897,323 @@ async def test_a_clause_caption_goes_at_on_play_and_its_cues_at_on_spoken(
     ]
     assert started == [f"chunk.started turn_id=turn-1 chunk_id={carrier.id} lead_ms=120"]
     assert played == [f"chunk.played turn_id=turn-1 chunk_id={carrier.id} lead_ms=300 audio_ms=900"]
+
+
+class HeldClauseSpeaker(SplitTimedSpeaker):
+    def __init__(
+        self,
+        log: list[tuple[str, object]],
+        clause: str,
+        gate: asyncio.Event | None = None,
+        hold_at: int = 2,
+    ) -> None:
+        super().__init__(log, gate=gate, hold_at=hold_at)
+        self._clause = clause
+        self.reached_play = asyncio.Event()
+        self.play = asyncio.Event()
+        self.played = asyncio.Event()
+        self.finish = asyncio.Event()
+
+    async def speak(
+        self, chunks: AsyncIterator[Chunk], on_play: OnPlay, on_spoken: OnSpoken
+    ) -> None:
+        async def held(chunk: Chunk, lead_ms: int) -> None:
+            if chunk.text != self._clause:
+                await on_play(chunk, lead_ms)
+                return
+            self.reached_play.set()
+            await self.play.wait()
+            await on_play(chunk, lead_ms)
+            self.played.set()
+            await self.finish.wait()
+
+        await super().speak(chunks, held, on_spoken)
+
+
+def held_clause_loop(
+    log: list[tuple[str, object]],
+    speaker: FakeSpeaker,
+    page: FakePage,
+    scripts: dict[str, list[ScriptChunk]] = WATCHED_SCRIPTS,
+    source: InputPath | None = None,
+    replies: int = 1,
+) -> TurnLoop:
+    turns = [spoken_chunks(["go_on"]) for _ in range(replies)]
+    loop = TurnLoop(
+        concept_cfg(),
+        source if source is not None else SerialSource([CONCEPT_TEXT, "go on"][:replies]),
+        FakeSearch(log, found()),
+        speaker,
+        page,
+        FakeReasoning(log, [], speaker.received, turns=turns),
+        TurnRegistry(),
+        FakeClock(),
+        HeldPace(),
+    )
+    adopt_built(loop, WATCHED)
+    loop._lesson.scripts = dict(scripts)
+    return loop
+
+
+def discard_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [m for m in session_messages(caplog) if m.startswith("tag.discarded ")]
+
+
+async def test_scene_ones_cue_goes_out_with_its_clauses_first_audio(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    first = said("ratio", 1)[0]
+    speaker = HeldClauseSpeaker(log, first)
+    speaker.play.set()
+    page = FakePage(log)
+    loop = held_clause_loop(log, speaker, page)
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(speaker.played.wait(), HANG_GUARD_S)
+
+        (cue,) = sent(log, "lesson.cue")
+        (caption,) = sent(log, "caption")
+        assert caption["text"] == first
+        assert log.index(("send_json", cue)) == log.index(("send_json", caption)) + 1
+        assert cue["tag"] == scene_cue(1, "ratio")
+        assert cue["chunk_id"] == speaker.chunks[0].id
+        assert (cue["lead_ms"], cue["audio_ms"]) == (caption["lead_ms"], 0) == (120, 0)
+        messages = session_messages(caplog)
+        assert not [m for m in messages if m.startswith("chunk.played ")]
+        line = f"lesson.cue turn_id=turn-1 cue_id=1 kind=scene n=1 chunk_id={cue['chunk_id']}"
+        assert f"{line} lead_ms=120" in messages
+
+        speaker.finish.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+
+async def test_no_scene_cue_goes_out_ahead_of_its_clauses_first_audio() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = HeldClauseSpeaker(log, said("ratio", 1)[0])
+    speaker.finish.set()
+    page = FakePage(log)
+    loop = held_clause_loop(log, speaker, page)
+
+    running = asyncio.create_task(loop.run())
+    await asyncio.wait_for(speaker.reached_play.wait(), HANG_GUARD_S)
+
+    assert sent(log, "lesson.cue") == [] and loop._lesson.sent == []
+    assert sent(log, "caption") == []
+
+    speaker.play.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    assert sent(log, "lesson.cue")[0]["tag"] == scene_cue(1, "ratio")
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+
+async def test_scene_ones_step_cue_in_the_same_clause_waits_for_on_spoken() -> None:
+    log: list[tuple[str, object]] = []
+    # the first step's words are withheld, so its scene cue rides with the next step's cue
+    carrier = said("ratio", 2)[0]
+    speaker = HeldClauseSpeaker(log, carrier)
+    speaker.play.set()
+    page = FakePage(log)
+    scripts = with_chunk("ratio", 1, False, UNGROUNDED)
+    loop = held_clause_loop(log, speaker, page, scripts)
+
+    running = asyncio.create_task(loop.run())
+    await asyncio.wait_for(speaker.played.wait(), HANG_GUARD_S)
+
+    (scene,) = sent(log, "lesson.cue")
+    assert scene["tag"] == scene_cue(1, "ratio")
+    assert (scene["lead_ms"], scene["audio_ms"]) == (120, 0)
+
+    speaker.finish.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+
+    first, step, *_ = sent(log, "lesson.cue")
+    assert first == scene
+    assert step["tag"] == step_cue(2)
+    assert step["chunk_id"] == scene["chunk_id"]
+    assert (step["lead_ms"], step["audio_ms"]) == (300, 900)
+    assert log.index(("send_json", scene)) < log.index(("send_json", step))
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+
+async def test_a_later_scenes_cue_waits_for_on_spoken() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = HeldClauseSpeaker(log, said("clip", 1)[0])
+    speaker.play.set()
+    page = FakePage(log)
+    loop = held_clause_loop(log, speaker, page, replies=2)
+
+    running = asyncio.create_task(loop.run())
+    await asyncio.wait_for(speaker.played.wait(), HANG_GUARD_S)
+
+    assert scene_cue(2, "clip") not in [cue["tag"] for cue in sent(log, "lesson.cue")]
+
+    speaker.finish.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+
+    (later,) = [cue for cue in sent(log, "lesson.cue") if cue["tag"] == scene_cue(2, "clip")]
+    assert (later["lead_ms"], later["audio_ms"]) == (300, 900)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+
+class LoggedCardRegistry(FakeRegistry):
+    def verify_chunk(self, turn_id: str, text: str, source: str = "model") -> GroundingVerdict:
+        self._log.append(("checked", source))
+        return super().verify_chunk(turn_id, text, source)
+
+
+async def test_a_marker_ahead_of_scene_ones_cue_keeps_the_whole_list_on_on_spoken() -> None:
+    log: list[tuple[str, object]] = []
+    page = FakePage(log)
+    loop = TurnLoop(
+        concept_cfg(),
+        ScriptedSource([]),
+        FakeSearch(log, found()),
+        FakeSpeaker(log),
+        page,
+        FakeReasoning(log, [], asyncio.Event()),
+        LoggedCardRegistry(log),
+        FakeClock(),
+        HeldPace(),
+    )
+    adopt_built(loop, WATCHED)
+    chunk = Chunk(7, "The ratio compares two policies.")
+    loop._barriers["turn-1"] = loop._barrier
+    loop._due["turn-1"] = {
+        chunk.id: [Card(QUESTION, "What is the ratio?"), Marker("scene", 1), Marker("step", 2)]
+    }
+
+    await loop._caption("turn-1")(chunk, 120)
+
+    assert sent(log, "lesson.cue") == [] and loop._lesson.sent == []
+    assert ("checked", "card") not in log
+
+    await loop._spoken("turn-1", True)(chunk, 300, 900)
+
+    scene, step = sent(log, "lesson.cue")
+    assert (scene["tag"], step["tag"]) == (scene_cue(1, "ratio"), step_cue(2))
+    assert (
+        (scene["lead_ms"], scene["audio_ms"]) == (step["lead_ms"], step["audio_ms"]) == (300, 900)
+    )
+    assert log.index(("checked", "card")) < log.index(("send_json", scene))
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+
+async def test_a_barrier_moved_before_the_first_audio_discards_scene_ones_cue_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    hold = asyncio.Event()
+    speaker = HeldClauseSpeaker(log, said("ratio", 1)[0], gate=hold, hold_at=1)
+    page = FakePage(log)
+    loop = held_clause_loop(log, speaker, page)
+    discard = "tag.discarded turn_id=turn-1 count=1 reason=barrier"
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(speaker.reached_play.wait(), HANG_GUARD_S)
+        loop._sync("barge_in")
+        speaker.play.set()
+        await asyncio.wait_for(speaker.played.wait(), HANG_GUARD_S)
+
+        assert discard_lines(caplog) == [discard]
+        assert sent(log, "lesson.cue") == [] and loop._lesson.sent == []
+
+        speaker.finish.set()
+        await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+
+        assert discard_lines(caplog) == [discard]
+        assert sent(log, "lesson.cue") == [] and loop._lesson.sent == []
+
+        hold.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+
+async def test_a_barge_in_before_the_first_audio_cancels_the_turn_with_no_scene_cue() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = HeldClauseSpeaker(log, said("ratio", 1)[0])
+    page = FakePage(log)
+    barge = asyncio.Event()
+    stop = asyncio.Event()
+    source = ScriptedSource([EndOfTurn(text=CONCEPT_TEXT), barge, SpeechStarted(), stop])
+    loop = held_clause_loop(log, speaker, page, source=source)
+
+    running = asyncio.create_task(loop.run())
+    await asyncio.wait_for(speaker.reached_play.wait(), HANG_GUARD_S)
+    turn = turn_task()
+    await pull_past(source, barge)
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    stop.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+
+    assert turn.cancelled()
+    assert sent(log, "lesson.cue") == [] and loop._lesson.sent == []
+    assert loop._lesson.scene_tag(1) is None
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+
+async def test_a_barge_in_after_scene_ones_cue_drops_it_at_the_page_and_the_next_turn_reopens(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = HeldClauseSpeaker(log, said("ratio", 1)[0])
+    speaker.play.set()
+    page = FakePage(log, syncs=False)
+    barge = asyncio.Event()
+    resume = asyncio.Event()
+    source = ScriptedSource(
+        [EndOfTurn(text=CONCEPT_TEXT), barge, SpeechStarted(), resume, EndOfTurn(text=SECOND_TEXT)]
+    )
+    loop = held_clause_loop(log, speaker, page, source=source, replies=2)
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(speaker.played.wait(), HANG_GUARD_S)
+        (opening,) = sent(log, "lesson.cue")
+        turn = turn_task()
+        await pull_past(source, barge)
+        await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+
+        assert turn.cancelled()
+        assert sent(log, "lesson.cue") == [opening]
+        assert not [m for m in session_messages(caplog) if m.startswith("chunk.played ")]
+
+        speaker.finish.set()
+        page.answer_sync()
+        resume.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+
+    again = next(cue for cue in sent(log, "lesson.cue") if cue != opening)
+    assert opening["tag"] == again["tag"] == scene_cue(1, "ratio")
+    assert again["barrier"] == opening["barrier"] + 1
+    assert "lesson.ack cue_id=1 outcome=dropped reason=barrier" in session_messages(caplog)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+
+async def test_scene_ones_cue_is_sent_once_and_not_again_from_on_spoken(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = SplitTimedSpeaker(log)
+    page = FakePage(log)
+    loop = held_clause_loop(log, speaker, page)
+    caplog.set_level(logging.INFO, logger="tutor.lesson")
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    scene, *steps = sent(log, "lesson.cue")
+    assert scene["tag"] == scene_cue(1, "ratio")
+    assert (scene["lead_ms"], scene["audio_ms"]) == (120, 0)
+    assert [cue["tag"] for cue in steps] == [step_cue(2), step_cue(3)]
+    lesson = [record.getMessage() for record in caplog.records if record.name == "tutor.lesson"]
+    assert not [m for m in lesson if m.startswith("scene.dropped ")]
+    messages = session_messages(caplog)
+    assert len([m for m in messages if m.startswith("lesson.cue ") and "kind=scene" in m]) == 1
 
 
 async def test_the_played_end_comes_from_on_spoken(tmp_path: Path) -> None:

@@ -1726,6 +1726,13 @@ class TurnLoop:
             if self._captions is not None:
                 self._captions.add("tutor", turn_id, chunk.text)
             await self._visuals.push(Caption(turn_id=turn_id, text=chunk.text, lead_ms=lead_ms))
+            markers = self._due.get(turn_id, {}).get(chunk.id, [])
+            head = markers[0] if markers else None
+            # a scene cue never reads audio_ms, so the first picture need not wait out the synthesis
+            if isinstance(head, Marker) and head.kind == "scene" and head.n == 1:
+                del markers[0]
+                heard_at = self._clock() + lead_ms / 1000
+                await self._send_cues(turn_id, [head], chunk.id, lead_ms, 0, heard_at)
 
         return on_play
 
