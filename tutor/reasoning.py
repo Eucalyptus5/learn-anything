@@ -177,10 +177,15 @@ class TurnStream:
                 yield call
             if not self.spoke:
                 logger.info(
-                    "silent_turn finish_reason=%s prompt_tokens=%s completion_tokens=%s",
+                    "silent_turn finish_reason=%s prompt_tokens=%s completion_tokens=%s"
+                    " reasoning_chars=%d max_tokens=%d ms=%d ran_out=%s",
                     self.finish_reason,
                     self.usage.prompt_tokens if self.usage else None,
                     self.usage.completion_tokens if self.usage else None,
+                    reasoning_chars,
+                    self._request["max_tokens"],
+                    _elapsed_ms(self._start),
+                    self.ran_out,
                 )
         except (httpx2.ReadError, httpx2.RemoteProtocolError):
             if not self._cancelled:

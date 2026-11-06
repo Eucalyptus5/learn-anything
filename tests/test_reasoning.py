@@ -3,6 +3,7 @@ import http.client
 import io
 import json
 import logging
+import time
 from collections.abc import AsyncIterator, Callable
 from types import SimpleNamespace
 
@@ -848,6 +849,88 @@ async def test_a_stream_runs_out_on_length_or_a_missing_usage_report(
     await client.aclose()
 
     assert stream.ran_out is ran_out
+
+
+@pytest.mark.parametrize(
+    ("ending", "tokens", "ran_out"),
+    [
+        (
+            _delta_frame({}, "stop"),
+            "finish_reason=stop prompt_tokens=None completion_tokens=None",
+            True,
+        ),
+        (
+            _delta_frame({}, "stop") + USAGE_FRAME,
+            "finish_reason=stop prompt_tokens=5 completion_tokens=3",
+            False,
+        ),
+        (
+            _delta_frame({}, "length") + USAGE_FRAME,
+            "finish_reason=length prompt_tokens=5 completion_tokens=3",
+            True,
+        ),
+    ],
+    ids=["stop_without_usage", "stop_with_usage", "length_with_usage"],
+)
+async def test_a_silent_stream_logs_its_counts_limit_and_time(
+    ending: str,
+    tokens: str,
+    ran_out: bool,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.reasoning")
+    now = [100.0]
+    monkeypatch.setattr(time, "perf_counter", lambda: now[0])
+    bodies: list[dict[str, object]] = []
+    body = "".join(_delta_frame(delta) for delta in REASONING_ONLY) + ending + DONE
+    client = ReasoningClient(_settings(), http_client=_raw_client(body, bodies))
+
+    stream = client.start_turn(PROMPT, max_tokens=1234)
+    now[0] = 100.25
+    assert [chunk.kind async for chunk in stream] == ["reasoning", "reasoning"]
+    await client.aclose()
+
+    assert bodies[0]["max_tokens"] == 1234
+    assert [m for m in caplog.messages if m.startswith("silent_turn ")] == [
+        f"silent_turn {tokens} reasoning_chars=31 max_tokens=1234 ms=250 ran_out={ran_out}"
+    ]
+    assert "the pool is bounded" not in caplog.text
+    assert "max_size" not in caplog.text
+
+
+async def test_a_silent_stream_logs_the_settings_limit_when_the_call_names_none(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.reasoning")
+    client = ReasoningClient(
+        _settings(reasoning_max_tokens=777),
+        http_client=_raw_client(_sse_body(REASONING_ONLY, "stop"), []),
+    )
+
+    assert len([chunk async for chunk in client.start_turn(PROMPT)]) == 2
+    await client.aclose()
+
+    (line,) = [m for m in caplog.messages if m.startswith("silent_turn ")]
+    assert " max_tokens=777 " in line
+
+
+async def test_a_stream_that_spoke_without_usage_logs_no_silent_line(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.reasoning")
+    body = (
+        "".join(_delta_frame(delta) for delta in TWO_THEN_THREE) + _delta_frame({}, "stop") + DONE
+    )
+    client = ReasoningClient(_settings(), http_client=_raw_client(body, []))
+    stream = client.start_turn(PROMPT)
+
+    assert len([chunk async for chunk in stream]) == 5
+    await client.aclose()
+
+    assert stream.spoke is True
+    assert stream.ran_out is True
+    assert "silent_turn" not in caplog.text
 
 
 async def test_a_cancelled_stream_has_not_run_out() -> None:
