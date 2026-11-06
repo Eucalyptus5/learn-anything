@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import re
+from collections.abc import Callable
 
 import httpx2
 import pytest
@@ -10,11 +11,22 @@ from openai import APIError
 
 from tests.fakes import FakeStream, FakeWriter, small
 from tests.test_planner import ROUTE_TOOL, SCENE_ONE, commit_args, routed, tool_call
+from tests.test_reasoning import (
+    DONE,
+    USAGE_FRAME,
+    _delta_frame,
+    _FailingBody,
+    _parked_client,
+    _ParkedBody,
+    _raw_client,
+    _settings,
+    _tool_delta,
+)
 from tests.test_session import LESSON
 from tutor.lesson import Figure, LessonPlan, Scene, ScriptChunk, Step
 from tutor.planner import named_paths
 from tutor.prompt import FACTS_LINE, Told
-from tutor.reasoning import ToolFailure, TurnChunk
+from tutor.reasoning import ReasoningClient, ToolFailure, TurnChunk
 from tutor.script import (
     DONE_HEADING,
     SCRIPT_PROMPT,
@@ -91,7 +103,9 @@ def edited(index: int, text: str) -> list[ScriptChunk]:
     return chunks(rows)
 
 
-async def write(writer: FakeWriter, timeout_s: float = 30.0) -> list[ScriptChunk] | str:
+async def write(
+    writer: FakeWriter | ReasoningClient, timeout_s: float = 30.0
+) -> list[ScriptChunk] | str:
     return await write_script(
         writer,
         "PPO",
@@ -410,9 +424,9 @@ async def test_a_client_error_or_timeout_is_a_failed_attempt(
     writer = FakeWriter([failed, outlasts])
     with caplog.at_level(logging.INFO, logger="tutor.script"):
         result = await write(writer, timeout_s=0.01)
-    assert result == "script: error: timeout"
+    assert result == "script: error: timed out after 0.01 s"
     assert writer.prompts[1].user_text.endswith(
-        "Your previous call was rejected: call failed: APIError. "
+        "Your previous call was rejected: the call failed: APIError. "
         "Call write_script again with the whole scene."
     )
     assert rejections(caplog) == [
@@ -425,7 +439,7 @@ async def test_a_client_error_or_timeout_is_a_failed_attempt(
     inner = [FakeStream([], raises=TimeoutError()), FakeStream([], raises=httpx2.ReadError("x"))]
     with caplog.at_level(logging.INFO, logger="tutor.script"):
         result = await write(FakeWriter(inner))
-    assert result == "script: error: call failed: ReadError"
+    assert result == "script: error: the call failed: ReadError"
     assert [stream.cancels for stream in inner] == [1, 1]
     assert rejections(caplog) == [
         "script.rejected scene_id=ratio attempt=1 reason=call",
@@ -442,6 +456,118 @@ async def test_a_client_error_or_timeout_is_a_failed_attempt(
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+def script_calls(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [m for m in caplog.messages if m.startswith("script.call ")]
+
+
+async def written_over_http(
+    http_client: httpx2.AsyncClient, caplog: pytest.LogCaptureFixture, timeout_s: float = 30.0
+) -> list[ScriptChunk] | str:
+    caplog.set_level(logging.INFO, logger="tutor.script")
+    caplog.set_level(logging.INFO, logger="tutor.reasoning")
+    client = ReasoningClient(_settings(), http_client=http_client)
+    result = await write(client, timeout_s=timeout_s)
+    await client.aclose()
+    return result
+
+
+async def test_an_attempt_with_no_call_and_no_usage_logs_that_it_ran_out(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    cut = _delta_frame({}, "stop") + DONE
+
+    result = await written_over_http(_raw_client(cut, []), caplog)
+
+    assert result == "script: error: no tool call"
+    assert rejections(caplog) == [
+        "script.rejected scene_id=ratio attempt=1 reason=no_tool_call",
+        "script.rejected scene_id=ratio attempt=2 reason=no_tool_call",
+    ]
+    lines = script_calls(caplog)
+    assert len(lines) == 2
+    for line in lines:
+        assert re.fullmatch(
+            r"script\.call name=ratio ms=\d+ finish=stop prompt_tokens=None "
+            r"completion_tokens=None ran_out=True",
+            line,
+        )
+
+
+async def test_an_attempt_with_a_call_and_usage_logs_its_tokens_and_has_not_run_out(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    arguments = json.dumps({"chunks": GOOD})
+    body = (
+        _delta_frame(_tool_delta(0, arguments, "call-s", SCRIPT_TOOL))
+        + _delta_frame({}, "tool_calls")
+        + USAGE_FRAME
+        + DONE
+    )
+
+    assert await written_over_http(_raw_client(body, []), caplog) == chunks(GOOD)
+
+    (line,) = script_calls(caplog)
+    assert re.fullmatch(
+        r"script\.call name=ratio ms=\d+ finish=tool_calls prompt_tokens=5 "
+        r"completion_tokens=3 ran_out=False",
+        line,
+    )
+
+
+async def test_a_timed_out_attempt_logs_the_line_and_has_not_run_out(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    parked = _ParkedBody([_delta_frame({"content": "Hm."})], asyncio.Event(), [])
+
+    result = await written_over_http(_parked_client(parked, []), caplog, timeout_s=0.01)
+
+    assert result == "script: error: timed out after 0.01 s"
+    assert rejections(caplog)[-1] == "script.rejected scene_id=ratio attempt=2 reason=timeout"
+    lines = script_calls(caplog)
+    assert len(lines) == 2
+    for line in lines:
+        assert re.fullmatch(
+            r"script\.call name=ratio ms=\d+ finish=None prompt_tokens=None "
+            r"completion_tokens=None ran_out=False",
+            line,
+        )
+
+
+@pytest.mark.parametrize(
+    ("answer", "named"),
+    [
+        (
+            lambda: httpx2.Response(400, json={"error": {"message": "refused"}}),
+            "BadRequestError",
+        ),
+        (
+            lambda: httpx2.Response(
+                200, headers={"content-type": "text/event-stream"}, stream=_FailingBody()
+            ),
+            "ReadError",
+        ),
+    ],
+    ids=["refused_request", "dropped_stream"],
+)
+async def test_a_failed_call_logs_the_line_and_has_not_run_out(
+    answer: Callable[[], httpx2.Response], named: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    transport = httpx2.MockTransport(lambda _: answer())
+
+    result = await written_over_http(httpx2.AsyncClient(transport=transport), caplog)
+
+    assert result == f"script: error: the call failed: {named}"
+    assert rejections(caplog)[-1] == "script.rejected scene_id=ratio attempt=2 reason=call"
+    lines = script_calls(caplog)
+    assert len(lines) == 2
+    for line in lines:
+        assert re.fullmatch(
+            r"script\.call name=ratio ms=\d+ finish=None prompt_tokens=None "
+            r"completion_tokens=None ran_out=False",
+            line,
+        )
 
 
 async def test_truncation_and_bad_arguments_refuse(caplog: pytest.LogCaptureFixture) -> None:

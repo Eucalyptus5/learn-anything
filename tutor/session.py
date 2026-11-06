@@ -504,7 +504,7 @@ class TurnLoopConfig(BaseModel):
     planner_timeout_s: float = Field(default=360.0, gt=0)
     script_model: str = "muse-spark-1.3-contributor"
     script_effort: str = "high"
-    script_max_tokens: int = Field(default=22000, gt=0)
+    script_max_tokens: int = Field(default=33000, gt=0)
     script_timeout_s: float = Field(default=300.0, gt=0)
     cue_ack_grace_s: float = Field(default=10.0, ge=0)
     lesson: LessonPlan | None = None

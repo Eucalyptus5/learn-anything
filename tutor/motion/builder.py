@@ -613,11 +613,12 @@ async def _build(
         spent += tokens
         left -= tokens
         logger.info(
-            "builder.round n=%d calls=%d tokens=%d finish=%s",
+            "builder.round n=%d calls=%d tokens=%d finish=%s ran_out=%s",
             n,
             len(calls),
             tokens,
             stream.finish_reason,
+            stream.ran_out,
         )
         if stream.finish_reason == "length":
             return _failed(

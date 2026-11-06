@@ -543,6 +543,7 @@ class ScriptedStream:
         self._raises = raises
         self.finish_reason = finish_reason
         self.usage = usage
+        self.ran_out = finish_reason == "length"
         self.first_chunk_ms: int | None = None
         self.closed = False
 

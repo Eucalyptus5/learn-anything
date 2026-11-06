@@ -49,6 +49,7 @@ from tests.test_check import CUSTOM_SCENE
 from tests.test_geometry import MOVED as LEFT_BEHIND
 from tests.test_geometry import STALE
 from tests.test_look import BLOCKED, refusing
+from tests.test_reasoning import DONE, USAGE_FRAME, _delta_frame, _raw_client, _settings
 from tests.test_repair import BUSY, OVER, SIDE, TANGENT
 from tutor.config import Settings
 from tutor.lesson import BuiltScene, Figure, Scene, Step
@@ -98,6 +99,7 @@ from tutor.motion.repair import REPAIR_LOOKS_MAX
 from tutor.motion.schema import SceneData, Script
 from tutor.motion.theme import THEME
 from tutor.prompt import TurnPrompt
+from tutor.reasoning import ReasoningClient
 
 EXAMPLE_FAMILIES: dict[str, str] = {
     "newtons_method": "functions",
@@ -1282,6 +1284,29 @@ async def test_each_failure_is_an_error_string_and_one_log_line(
     assert len([m for m in logged if m.startswith("builder.round ")]) == len(rounds)
 
 
+@pytest.mark.parametrize(
+    ("ending", "tail"),
+    [
+        (_delta_frame({}, "stop") + USAGE_FRAME, "tokens=3 finish=stop ran_out=False"),
+        (_delta_frame({}, "stop"), "tokens=0 finish=stop ran_out=True"),
+        (_delta_frame({}, "length") + USAGE_FRAME, "tokens=3 finish=length ran_out=True"),
+    ],
+    ids=["stop_with_usage", "stop_without_usage", "length_with_usage"],
+)
+async def test_a_round_line_ends_with_whether_it_ran_out(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, ending: str, tail: str
+) -> None:
+    client = ReasoningClient(_settings(), http_client=_raw_client(ending + DONE, []))
+
+    with caplog.at_level(logging.INFO, logger="tutor.motion.builder"):
+        await build(client, tmp_path, FakeAdmit([]))
+    await client.aclose()
+
+    assert [m for m in messages(caplog) if m.startswith("builder.round ")] == [
+        f"builder.round n=1 calls=0 {tail}"
+    ]
+
+
 async def test_a_build_past_its_timeout_ends_the_round_in_flight(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1298,7 +1323,7 @@ async def test_a_build_past_its_timeout_ends_the_round_in_flight(
         "builder.failed reason=timeout"
     ]
     assert [m for m in logged if m.startswith("builder.round ")] == [
-        "builder.round n=1 calls=1 tokens=500 finish=tool_calls"
+        "builder.round n=1 calls=1 tokens=500 finish=tool_calls ran_out=False"
     ]
     assert [stream.closed for stream in reasoning.streams] == [True, True]
 
@@ -1348,8 +1373,8 @@ async def test_the_logs_carry_counts_and_never_script_or_say_text(
 
     assert isinstance(result, Admitted)
     logged = messages(caplog)
-    assert "builder.round n=1 calls=1 tokens=500 finish=tool_calls" in logged
-    assert "builder.round n=2 calls=1 tokens=500 finish=tool_calls" in logged
+    assert "builder.round n=1 calls=1 tokens=500 finish=tool_calls ran_out=False" in logged
+    assert "builder.round n=2 calls=1 tokens=500 finish=tool_calls ran_out=False" in logged
     assert any(m.startswith("builder.admitted ") for m in logged)
     assert not [m for m in logged if "x^2" in m or "bowl" in m]
 

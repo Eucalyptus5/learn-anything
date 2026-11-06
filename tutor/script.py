@@ -4,14 +4,12 @@ import re
 import time
 from itertools import pairwise
 
-import httpx2
-from openai import APIError
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from tutor.lesson import LessonPlan, Scene, ScriptChunk
 from tutor.planner import named_paths
 from tutor.prompt import DONE_HEADING, FACTS_LINE, Told, TurnPrompt, answers_lines, told_lines
-from tutor.reasoning import ReasoningClient, TurnChunk
+from tutor.reasoning import ReasoningClient, _bounded
 from tutor.said import stand_ins
 from tutor.subject_map import CATCH_UP_SUFFIX
 
@@ -20,7 +18,6 @@ logger = logging.getLogger(__name__)
 SCRIPT_TOOL = "write_script"
 SCRIPT_ERROR = "script: error: "
 STRETCH_WORDS = 300
-_CALL_ERRORS = (APIError, TimeoutError, httpx2.ReadError, httpx2.RemoteProtocolError)
 
 SCRIPT_PROMPT = f"""
 You write the spoken script for one scene of a lesson that a tutor teaches aloud to one
@@ -285,7 +282,6 @@ async def _attempt(
     max_tokens: int,
     timeout_s: float,
 ) -> list[ScriptChunk] | tuple[str, str]:
-    call: TurnChunk | None = None
     stream = reasoning.start_turn(
         prompt,
         tools=SCRIPT_TOOLS,
@@ -295,16 +291,10 @@ async def _attempt(
         tool_choice="auto",
         model=model,
     )
-    try:
-        async with asyncio.timeout(timeout_s) as bound:
-            async for chunk in stream:
-                if chunk.kind == "tool_call" and call is None:
-                    call = chunk
-    except _CALL_ERRORS as error:
-        await stream.cancel()
-        if bound.expired():
-            return "timeout", "timeout"
-        return "call", f"call failed: {type(error).__name__}"
+    arrived, failure = await _bounded(stream, "script.call", scene.id, timeout_s)
+    if failure is not None:
+        return failure.code, failure.detail
+    call = next((chunk for chunk in arrived if chunk.kind == "tool_call"), None)
     if call is None or not call.tool_name:
         return "no_tool_call", "no tool call"
     if call.tool_name != SCRIPT_TOOL:

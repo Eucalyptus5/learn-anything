@@ -35,6 +35,7 @@ from tests.fakes import (
 )
 from tests.motion_fakes import CARDS, DESCENT, descent_data
 from tests.test_input_path import HeldRecognizer
+from tests.test_reasoning import DONE, USAGE_FRAME, _delta_frame, _settings, _tool_delta
 from tests.test_transport import FakeChannel
 from tutor.adapt import Due
 from tutor.captions import CaptionLog
@@ -113,7 +114,7 @@ from tutor.prompt import (
     TurnPrompt,
     cut_line,
 )
-from tutor.reasoning import ToolFailure, TurnChunk
+from tutor.reasoning import ReasoningClient, ToolFailure, TurnChunk
 from tutor.reply import (
     AFTER_REVEAL_LINE,
     DIRECTIONS,
@@ -9340,6 +9341,74 @@ async def test_a_script_sees_the_last_six_learner_lines() -> None:
     assert not [line for line in lines if any(lead in line for lead in LEADS)]
 
 
+def model_with_a_limit(needs: int, limits: list[int]) -> ReasoningClient:
+    (call,) = script_call("ratio")
+    tool = _tool_delta(0, call.text, call.tool_call_id, call.tool_name)
+    written = _delta_frame(tool) + _delta_frame({}, "tool_calls") + USAGE_FRAME + DONE
+    # the recorded cut ended on stop, with neither the call nor a usage report
+    cut = _delta_frame({}, "stop") + DONE
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        limit = json.loads(request.content)["max_tokens"]
+        limits.append(limit)
+        return httpx2.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=cut if needs > limit else written,
+        )
+
+    transport = httpx2.MockTransport(answer)
+    return ReasoningClient(_settings(), http_client=httpx2.AsyncClient(transport=transport))
+
+
+async def test_a_script_past_the_old_limit_lands_on_its_first_attempt(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.script")
+    caplog.set_level(logging.INFO, logger="tutor.reasoning")
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+
+    limits: list[int] = []
+    model = model_with_a_limit(27000, limits)
+    old_limit = lesson_cfg().model_copy(update={"script_max_tokens": 22000})
+    cut = split_loop(
+        log, ScriptedSource([]), speaker, model, FakePage(log), scripts={}, cfg=old_limit
+    )
+    assert not await cut._script_attempt(LESSON, 1)
+    assert limits == [22000, 22000]
+    assert cut._lesson.scripts == {}
+    assert [m for m in caplog.messages if m.startswith("script.rejected ")] == [
+        "script.rejected scene_id=ratio attempt=1 reason=no_tool_call",
+        "script.rejected scene_id=ratio attempt=2 reason=no_tool_call",
+    ]
+    cut_lines = [m for m in caplog.messages if m.startswith("script.call ")]
+    assert len(cut_lines) == 2
+    for line in cut_lines:
+        assert re.fullmatch(
+            r"script\.call name=ratio ms=\d+ finish=stop prompt_tokens=None "
+            r"completion_tokens=None ran_out=True",
+            line,
+        )
+
+    caplog.clear()
+    limits.clear()
+    loop = split_loop(log, ScriptedSource([]), speaker, model, FakePage(log), scripts={})
+    assert await loop._script_attempt(LESSON, 1)
+    await model.aclose()
+
+    assert len(limits) == 1
+    assert loop._lesson.scripts["ratio"] == SCRIPTS["ratio"]
+    assert not [m for m in caplog.messages if m.startswith("script.rejected ")]
+    assert [m for m in caplog.messages if m.startswith("script.written scene_id=ratio attempt=1 ")]
+    (line,) = [m for m in caplog.messages if m.startswith("script.call ")]
+    assert re.fullmatch(
+        r"script\.call name=ratio ms=\d+ finish=tool_calls prompt_tokens=5 "
+        r"completion_tokens=3 ran_out=False",
+        line,
+    )
+
+
 async def test_a_script_retry_sees_details_told_after_the_attempt_began() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)
@@ -9663,7 +9732,7 @@ async def test_a_raising_script_is_retried_after_a_backoff(
     [failed] = [message for message in messages if message.startswith("script.attempt_failed")]
     assert failed.startswith(
         "script.attempt_failed scene_id=ratio attempt=1 reason=raised error=RuntimeError "
-        "at=tutor/script.py:"
+        "at=tutor/reasoning.py:"
     )
     assert not [message for message in messages if message.startswith("script.task_failed")]
     assert scripted_titles(reasoning) == ["The ratio"] * 2
@@ -11033,7 +11102,7 @@ async def test_the_map_call_starts_at_connect(lead: MakeLead, tmp_path: Path) ->
     assert s.reasoning.side_requests[MAP_CORE_TOOL] == [
         {"model": cfg.planner_model, "effort": cfg.planner_effort, "max_tokens": 42000}
     ]
-    assert (cfg.planner_max_tokens, cfg.script_max_tokens) == (33000, 22000)
+    assert (cfg.planner_max_tokens, cfg.script_max_tokens) == (33000, 33000)
     assert (cfg.planner_timeout_s, cfg.map_timeout_s) == (360.0, 450.0)
     (result,) = s.lines.starting("map.result")
     assert re.fullmatch(r"map\.result source=fresh ms=\d+ attempts=1", result)
