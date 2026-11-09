@@ -42,10 +42,12 @@ idea. You write the catch-up, which is spoken aloud as you write it.
 
 The input gives the subject, the running example and the catch-up's steps in order. Open the
 catch-up in your own words as another angle on the running example, without saying the learner got
-anything wrong. Then teach each step in turn in your own words, set in the running example: say the
-idea, why it holds and what follows from it. {TEACHING_RULES} The catch-up may bring numbers of the
-example not yet told. The catch-up plays later than it was written, so it never tells the learner
-they were right and never echoes their words. {ASK_NOTHING} The lesson asks the learner next.
+anything wrong. Then teach each step in turn in your own words, set in the running example: say what
+the step says, give a reason or a result only where a step holds it, never one of your own, and tell
+what happens in the example in the steps' own terms, never in a new term for it. {TEACHING_RULES}
+The catch-up may bring numbers of the example not yet told. The catch-up plays later than it was
+written, so it never tells the learner they were right and never echoes their words. {ASK_NOTHING}
+The lesson asks the learner next.
 
 {SPOKEN}
 
@@ -58,7 +60,9 @@ lesson's scene, which is spoken aloud as you write it while the step is drawn be
 
 The input gives the subject, the running example, the scene's earlier teach lines, the idea's points
 and the step's teach line. Teach that line in your own words, set in the running example: say the
-idea, why it holds and what follows from it. Keep what the line carries: a belief or claim the line
+idea, and say why it holds and what follows from it only as far as the step's teach line, the
+scene's earlier teach lines and the idea's points give them; never supply a reason, cause or result
+those lines and points do not hold. Keep what the line carries: a belief or claim the line
 calls wrong is called wrong in the same sentence that names it, and is never said alone as if it
 held; the case the line is set in, its day, place, price or amounts, stays named with the line's own
 numbers, and a told number the line holds is one your sentence works with. Teach only this step's

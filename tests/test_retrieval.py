@@ -397,7 +397,10 @@ def test_the_step_keeps_the_correction_and_the_case_its_line_carries() -> None:
     flat = " ".join(STEP_PROMPT.split())
     kept = flat.index("Keep what the line carries:")
 
-    assert flat.index("say the idea, why it holds and what follows from it.") < kept
+    assert (
+        flat.index("never supply a reason, cause or result those lines and points do not hold.")
+        < kept
+    )
     assert kept < flat.index("Teach only this step's idea")
     assert (
         "a belief or claim the line calls wrong is called wrong in the same sentence that names "
@@ -408,6 +411,29 @@ def test_the_step_keeps_the_correction_and_the_case_its_line_carries() -> None:
         "line's own numbers" in flat
     )
     assert "a told number the line holds is one your sentence works with" in flat
+
+
+def test_the_step_gives_a_reason_or_a_result_only_where_its_lines_and_points_hold_one() -> None:
+    flat = " ".join(STEP_PROMPT.split())
+
+    assert "say the idea, why it holds and what follows from it" not in flat
+    assert (
+        "say the idea, and say why it holds and what follows from it only as far as the step's "
+        "teach line, the scene's earlier teach lines and the idea's points give them" in flat
+    )
+    assert "never supply a reason, cause or result those lines and points do not hold" in flat
+
+
+def test_the_catch_up_gives_a_reason_or_a_result_only_where_a_step_holds_one() -> None:
+    flat = " ".join(CATCH_UP_PROMPT.split())
+
+    assert "say the idea, why it holds and what follows from it" not in flat
+    assert "set in the running example: say what the step says" in flat
+    assert "give a reason or a result only where a step holds it, never one of your own" in flat
+    assert (
+        "tell what happens in the example in the steps' own terms, never in a new term for it"
+        in flat
+    )
 
 
 def test_step_text_holds_earlier_teach_lines_and_the_ideas_points() -> None:
