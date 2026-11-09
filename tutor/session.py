@@ -4258,7 +4258,7 @@ class TurnLoop:
             return Coming()
         coming, later = order[0], dict.fromkeys(order[1:])
         # an idea with no scene written yet has only the map's points to take a step from
-        steps = tuple(step.teach for step in ahead[0].steps if step.teach.strip()) if ahead else ()
+        steps = tuple(step.teach for step in ahead[0].steps) if ahead else ()
         return Coming(
             titles[coming],
             tuple(titles[idea] for idea in later if idea in titles and idea != coming),

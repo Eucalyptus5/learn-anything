@@ -23291,7 +23291,7 @@ async def test_a_long_route_wait_teaches_on(lead: MakeLead, tmp_path: Path) -> N
     timeline = Timeline()
     p, _ = await waiting(lead, tmp_path, [SpeechStarted()], clock=timeline, pump_pace=timeline.pace)
     s = p.s
-    phase, coming = s.loop._phase, s.loop._coming()[0]
+    phase, coming = s.loop._phase, s.loop._coming().title
     waits = [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT)
     due = await long_wait_due(timeline)
     timeline.advance(WAIT_TEACH_S - 1.0)
@@ -25402,7 +25402,7 @@ async def test_a_wait_line_keeps_a_told_number_the_coming_idea_carries(
 ) -> None:
     p = await waiting_for_coming(lead, tmp_path)
     loop = p.s.loop
-    coming = next(idea for idea in loop._core.ideas if idea.title == loop._coming()[0])
+    coming = next(idea for idea in loop._core.ideas if idea.title == loop._coming().title)
     coming.expectations[0] = "Each step moves it by 0.7."
 
     assert await waited_line(p) == [CARRIED_NUMBER]
@@ -25441,7 +25441,7 @@ CARRIES_NUMBER = "Each step moves it by 0.7."
 
 def carried_by_coming(loop: TurnLoop) -> None:
     loop._told.details.append("0.7")
-    coming = next(idea for idea in loop._core.ideas if idea.title == loop._coming()[0])
+    coming = next(idea for idea in loop._core.ideas if idea.title == loop._coming().title)
     coming.expectations[0] = CARRIES_NUMBER
 
 
@@ -25517,9 +25517,7 @@ async def scene_one_coming(
     await p.s.lines.until("scene.build scene_id=clip")
     loop = p.s.loop
     loop._told.details += ["0.7", "0.2"]
-    # a scene may hold a blank stand-in step
-    steps = loop._lesson.plan.scenes[0].steps
-    steps[1].teach, steps[3].teach = TEACH_CARRIES, ""
+    loop._lesson.plan.scenes[0].steps[1].teach = TEACH_CARRIES
     loop._core.idea("clip").expectations[0] = POINT_CARRIES
     return p
 
@@ -25529,7 +25527,7 @@ def scene_one_lists() -> list[str]:
     points = [POINT_CARRIES, *VIEW.idea("clip").expectations[1:]]
     return [
         "Its teach lines, in order:",
-        *(f"- {line}" for line in (teach[0], TEACH_CARRIES, teach[2], teach[4])),
+        *(f"- {line}" for line in (teach[0], TEACH_CARRIES, *teach[2:])),
         "Its points:",
         *(f"- {point}" for point in points),
     ]

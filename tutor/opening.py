@@ -354,6 +354,12 @@ TOLD_LEFT_OUT = (
     "Told already, so left out when this question is put, with no label or made-up name in their "
     "place:"
 )
+HELD_HEADING = (
+    "Already said in this stretch, oldest first; never say one again or make its point again:"
+)
+# once these lines cover every teach line and point, the wait line teaches one again from another
+# side, so its heading bans only saying a line again
+WAITED_HEADING = "Already said in this stretch, oldest first; never say one again:"
 
 
 def _left_out(question: MapQuestion, told: Told) -> list[str]:
@@ -388,13 +394,10 @@ def greeting_text(subject: str, starting_from: str) -> str:
     return "\n".join([hello_text(subject, starting_from), HELLO_SAID_LINE])
 
 
-def _already_said(waited: Sequence[str]) -> list[str]:
+def _already_said(heading: str, waited: Sequence[str]) -> list[str]:
     if not waited:
         return []
-    return [
-        "Already said in this stretch, oldest first; never say one again or make its point again:",
-        *(f"- {line}" for line in waited),
-    ]
+    return [heading, *(f"- {line}" for line in waited)]
 
 
 def hold_text(
@@ -403,7 +406,7 @@ def hold_text(
     lines = [hello_text(subject, starting_from)]
     if answer:
         lines.append(f"Asked what brings them to {subject}, the learner said: {answer}")
-    return "\n".join([*lines, *_already_said(waited), "", *_recent(history)])
+    return "\n".join([*lines, *_already_said(HELD_HEADING, waited), "", *_recent(history)])
 
 
 def _wait_lists(
@@ -412,8 +415,8 @@ def _wait_lists(
     waited: Sequence[str],
     coming: str | None,
     later: Sequence[str],
-    steps: Sequence[str] = (),
-    points: Sequence[str] = (),
+    steps: Sequence[str],
+    points: Sequence[str],
 ) -> list[str]:
     lines = [_example(example), *told_lines(told)]
     if coming is not None:
@@ -427,7 +430,7 @@ def _wait_lists(
             "The lesson teaches these after it, in this order; never teach one now:",
             *(f"- {title}" for title in later),
         ]
-    return lines + _already_said(waited)
+    return lines + _already_said(WAITED_HEADING, waited)
 
 
 def wait_text(

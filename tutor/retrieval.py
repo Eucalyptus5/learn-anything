@@ -64,10 +64,10 @@ idea, and say why it holds and what follows from it only as far as the step's te
 scene's earlier teach lines and the idea's points give them; never supply a reason, cause or result
 those lines and points do not hold. Keep what the line carries: a belief or claim the line
 calls wrong is called wrong in the same sentence that names it, and is never said alone as if it
-held; the case the line is set in, its day, place, price or amounts, stays named with the line's own
-numbers, and a told number the line holds is one your sentence works with. Teach only this step's
-idea and never get ahead of it. Explain a term as those lines and points explain it; a term they do
-not explain is not named.
+held; the case the line is set in stays named through the line's own numbers, its price or amounts,
+and a told number the line holds is still one your sentence works with, but a told day or place is
+never attached to it again. Teach only this step's idea and never get ahead of it. Explain a term as
+those lines and points explain it; a term they do not explain is not named.
 {TEACHING_RULES} The step may bring numbers of the example not yet told. The input may list the
 lesson's figures: an amount you state is one of these, and you never state one a pending question
 asks for. The step plays after the

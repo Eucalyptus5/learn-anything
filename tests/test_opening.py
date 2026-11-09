@@ -854,15 +854,40 @@ def test_the_wait_input_lists_lines_already_said_in_this_wait() -> None:
     waited = ["The robot leans its weight forward.", "One foot slides on the wet floor."]
     text = wait_text("PPO", VIEW.example, [], told=Told(), waited=waited)
     lines = text.splitlines()
-    head = lines.index(
-        "Already said in this stretch, oldest first; never say one again or make its point again:"
-    )
+    head = lines.index("Already said in this stretch, oldest first; never say one again:")
 
     assert lines[head + 1 : head + 3] == [f"- {line}" for line in waited]
     assert "Already said in this stretch" not in wait_text(
         "PPO", VIEW.example, [], told=Told(), waited=[]
     )
     assert "in a sentence unlike any already said" in " ".join(WAIT_PROMPT.split())
+
+
+def test_only_the_hold_input_bans_making_a_said_lines_point_again() -> None:
+    waited = ["The robot leans its weight forward."]
+    heading = "Already said in this stretch, oldest first; never say one again:"
+    wait = wait_text("PPO", VIEW.example, [], told=Told(), waited=waited, points=COMING_POINTS)
+    lead = lead_text(
+        "PPO",
+        True,
+        [],
+        "go on",
+        told=Told(),
+        holding=True,
+        example=VIEW.example,
+        waited=waited,
+        points=COMING_POINTS,
+    )
+    hold = hold_text("PPO", "", "", [], waited=waited)
+
+    for text in (wait, lead):
+        assert heading in text.splitlines()
+        assert "or make its point again" not in text
+    assert (
+        "Already said in this stretch, oldest first; never say one again or make its point again:"
+        in hold.splitlines()
+    )
+    assert heading not in hold.splitlines()
 
 
 def test_the_background_hint_never_asks_the_greeting_again() -> None:
@@ -905,9 +930,7 @@ def test_the_wait_input_names_the_coming_idea_and_earlier_lines() -> None:
         later=later,
     )
     lines = text.splitlines()
-    head = lines.index(
-        "Already said in this stretch, oldest first; never say one again or make its point again:"
-    )
+    head = lines.index("Already said in this stretch, oldest first; never say one again:")
     after = lines.index("The lesson teaches these after it, in this order; never teach one now:")
     flat = " ".join(WAIT_PROMPT.split())
 

@@ -396,21 +396,19 @@ def test_step_text_lists_the_figures_and_the_prompt_binds_the_voice_to_them() ->
 def test_the_step_keeps_the_correction_and_the_case_its_line_carries() -> None:
     flat = " ".join(STEP_PROMPT.split())
     kept = flat.index("Keep what the line carries:")
+    sentence = flat[kept : flat.index("Teach only this step's idea")]
 
-    assert (
-        flat.index("never supply a reason, cause or result those lines and points do not hold.")
-        < kept
-    )
-    assert kept < flat.index("Teach only this step's idea")
+    assert flat.index("say the idea, and say why it holds") < kept
     assert (
         "a belief or claim the line calls wrong is called wrong in the same sentence that names "
-        "it, and is never said alone as if it held" in flat
+        "it, and is never said alone as if it held" in sentence
     )
     assert (
-        "the case the line is set in, its day, place, price or amounts, stays named with the "
-        "line's own numbers" in flat
+        "the case the line is set in stays named through the line's own numbers, its price or "
+        "amounts, and a told number the line holds is still one your sentence works with, but a "
+        "told day or place is never attached to it again." in sentence
     )
-    assert "a told number the line holds is one your sentence works with" in flat
+    assert "day, place" not in sentence
 
 
 def test_the_step_gives_a_reason_or_a_result_only_where_its_lines_and_points_hold_one() -> None:
