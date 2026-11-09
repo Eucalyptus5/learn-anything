@@ -428,9 +428,23 @@ def test_the_catch_up_gives_a_reason_or_a_result_only_where_a_step_holds_one() -
     assert "say the idea, why it holds and what follows from it" not in flat
     assert "set in the running example: say what the step says" in flat
     assert "give a reason or a result only where a step holds it, never one of your own" in flat
+    assert "name a result by the step's own word for it, never by a new term for it" in flat
+    assert "in the steps' own terms" not in flat
+
+
+def test_the_catch_up_leaves_out_a_told_detail_or_number_its_steps_hold() -> None:
+    flat = " ".join(CATCH_UP_PROMPT.split())
+    left_out = (
+        "Leave out a told detail or told number a step holds, or say the subject's own word for "
+        "that same thing in its place; where the learner has already said a step's point, build "
+        "on it without saying their words back."
+    )
+
+    assert flat.count(left_out) == 1
     assert (
-        "tell what happens in the example in the steps' own terms, never in a new term for it"
-        in flat
+        flat.index("never by a new term for it.")
+        < flat.index(left_out)
+        < flat.index(" ".join(TEACHING_RULES.split()))
     )
 
 

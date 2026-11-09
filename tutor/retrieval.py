@@ -43,8 +43,11 @@ idea. You write the catch-up, which is spoken aloud as you write it.
 The input gives the subject, the running example and the catch-up's steps in order. Open the
 catch-up in your own words as another angle on the running example, without saying the learner got
 anything wrong. Then teach each step in turn in your own words, set in the running example: say what
-the step says, give a reason or a result only where a step holds it, never one of your own, and tell
-what happens in the example in the steps' own terms, never in a new term for it. {TEACHING_RULES}
+the step says, give a reason or a result only where a step holds it, never one of your own, and
+name a result by the step's own word for it, never by a new term for it. Leave out a told detail or
+told number a step holds, or say the subject's own word for that same thing in its place; where the
+learner has already said a step's point, build on it without saying their words back.
+{TEACHING_RULES}
 The catch-up may bring numbers of the example not yet told. The catch-up plays later than it was
 written, so it never tells the learner they were right and never echoes their words. {ASK_NOTHING}
 The lesson asks the learner next.
