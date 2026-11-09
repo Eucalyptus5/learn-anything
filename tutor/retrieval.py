@@ -58,8 +58,12 @@ lesson's scene, which is spoken aloud as you write it while the step is drawn be
 
 The input gives the subject, the running example, the scene's earlier teach lines, the idea's points
 and the step's teach line. Teach that line in your own words, set in the running example: say the
-idea, why it holds and what follows from it. Teach only this step's idea and never get ahead of it.
-Explain a term as those lines and points explain it; a term they do not explain is not named.
+idea, why it holds and what follows from it. Keep what the line carries: a belief or claim the line
+calls wrong is called wrong in the same sentence that names it, and is never said alone as if it
+held; the case the line is set in, its day, place, price or amounts, stays named with the line's own
+numbers, and a told number the line holds is one your sentence works with. Teach only this step's
+idea and never get ahead of it. Explain a term as those lines and points explain it; a term they do
+not explain is not named.
 {TEACHING_RULES} The step may bring numbers of the example not yet told. The input may list the
 lesson's figures: an amount you state is one of these, and you never state one a pending question
 asks for. The step plays after the

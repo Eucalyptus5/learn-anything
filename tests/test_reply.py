@@ -620,6 +620,23 @@ def test_the_predict_line_counts_every_try() -> None:
     assert flat.endswith("Only if they make no try at all, ask nothing.")
 
 
+def test_a_reply_with_no_try_sets_its_point_in_the_pending_questions_case() -> None:
+    flat = " ".join(PREDICT_LINE.split())
+    (point,) = [s for s in flat.split(". ") if s.startswith("Set that point")]
+
+    assert (
+        "say one plain point from the running example that the answer builds on, without giving "
+        "the answer." in flat
+    )
+    assert flat.index("without giving the answer") < flat.index(point)
+    assert "in the pending question's own case" in point
+    assert "a price, a day or an amount, name it with the pending question's own numbers" in point
+    assert (
+        "never use words such as that price, then or there to point back to a case an earlier "
+        "line named" in point
+    )
+
+
 def test_the_sure_line_never_puts_the_prediction_again() -> None:
     flat = " ".join(PREDICT_LINE.split())
     pending = Pending("predict", "What next?", ["a"], [], "shows", {})

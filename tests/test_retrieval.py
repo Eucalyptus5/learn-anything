@@ -393,6 +393,23 @@ def test_step_text_lists_the_figures_and_the_prompt_binds_the_voice_to_them() ->
     assert "you never state one a pending question asks for" in flat
 
 
+def test_the_step_keeps_the_correction_and_the_case_its_line_carries() -> None:
+    flat = " ".join(STEP_PROMPT.split())
+    kept = flat.index("Keep what the line carries:")
+
+    assert flat.index("say the idea, why it holds and what follows from it.") < kept
+    assert kept < flat.index("Teach only this step's idea")
+    assert (
+        "a belief or claim the line calls wrong is called wrong in the same sentence that names "
+        "it, and is never said alone as if it held" in flat
+    )
+    assert (
+        "the case the line is set in, its day, place, price or amounts, stays named with the "
+        "line's own numbers" in flat
+    )
+    assert "a told number the line holds is one your sentence works with" in flat
+
+
 def test_step_text_holds_earlier_teach_lines_and_the_ideas_points() -> None:
     text = step_text(
         "Demand",

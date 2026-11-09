@@ -93,8 +93,10 @@ PREDICT_LINE = (
     "prediction question again, in any words. A reply that only says they are not sure or would be "
     "guessing, with no guess in it, is no try: the lesson goes on and teaches the answer, so "
     "never put the prediction question again, in any words; say one plain point from the "
-    "running example that the answer builds on, without giving the answer. Only if they make no "
-    "try at all, ask nothing."
+    "running example that the answer builds on, without giving the answer. Set that point in the "
+    "pending question's own case: when it rests on a price, a day or an amount, name it with the "
+    "pending question's own numbers, and never use words such as that price, then or there to "
+    "point back to a case an earlier line named. Only if they make no try at all, ask nothing."
 )
 SURE_PENDING_LINE = (
     "They were asked whether they are sure or guessing; any reply settles it, even one that "
