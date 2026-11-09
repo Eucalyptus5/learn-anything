@@ -46,6 +46,7 @@ from tutor.prompt import (
     LESSON_PROMPT,
     NUDGE_LINE,
     TAKE_UP_LINE,
+    TERM_LINE,
     Message,
     Told,
 )
@@ -861,7 +862,7 @@ def test_the_wait_input_lists_lines_already_said_in_this_wait() -> None:
     assert "Already said in this stretch" not in wait_text(
         "PPO", VIEW.example, [], told=Told(), waited=[]
     )
-    assert "never say one again or make its point again" in " ".join(WAIT_PROMPT.split())
+    assert "in a sentence unlike any already said" in " ".join(WAIT_PROMPT.split())
 
 
 def test_the_background_hint_never_asks_the_greeting_again() -> None:
@@ -967,19 +968,124 @@ def test_the_wait_prompt_teaches_the_coming_idea() -> None:
     flat = " ".join(WAIT_PROMPT.split())
     lead = " ".join(LEAD_PROMPT.split())
     rule = (
-        "teach the idea the input says the lesson comes to next, live, with one new step of it in "
-        "the running example that builds on the lines the input lists as already said in this "
-        "stretch, and you may state its point"
+        "teach the idea the input says the lesson comes to next, live, and take the step from its "
+        "teach lines and points as the input lists them"
     )
 
     assert rule in flat and rule in lead
     assert "never state the coming idea" not in flat
     assert "never teach an idea the input lists as taught after it" in lead
-    assert "never say one again or make its point again" in lead
+    assert "in a sentence unlike any already said" in lead
     assert "On go_on, write the label and nothing else" not in lead
     assert "Never mention the screen" in lead and "ask nothing" in lead.lower()
     assert "Never give away the answer to a question the learner has been asked" in lead
     assert LEAD_PROMPT.isascii() and WAIT_PROMPT.isascii()
+
+
+COMING_STEPS = ("The ratio compares the new policy with the old.", "Clipping caps it near one.")
+COMING_POINTS = ("It keeps each update small.", "It takes the smaller of the two terms.")
+
+
+def test_the_wait_and_lead_inputs_list_the_coming_teach_lines_and_points() -> None:
+    coming = "The idea the lesson comes to next: Clipping the ratio"
+    later = ("Proximal policy optimization",)
+    wait = wait_text(
+        "PPO",
+        VIEW.example,
+        [],
+        told=Told(),
+        waited=[],
+        coming="Clipping the ratio",
+        later=later,
+        steps=COMING_STEPS,
+        points=COMING_POINTS,
+    ).splitlines()
+    lead = lead_text(
+        "PPO",
+        True,
+        [],
+        "go on",
+        told=Told(),
+        holding=True,
+        example=VIEW.example,
+        coming="Clipping the ratio",
+        later=later,
+        steps=COMING_STEPS,
+        points=COMING_POINTS,
+    ).splitlines()
+
+    for lines in (wait, lead):
+        at = lines.index(coming)
+        assert lines[at + 1 : at + 8] == [
+            "Its teach lines, in order:",
+            *(f"- {step}" for step in COMING_STEPS),
+            "Its points:",
+            *(f"- {point}" for point in COMING_POINTS),
+            "The lesson teaches these after it, in this order; never teach one now:",
+        ]
+
+
+def test_the_wait_input_lists_no_empty_heading() -> None:
+    coming = "The idea the lesson comes to next: Clipping the ratio"
+    bare = [
+        wait_text("PPO", VIEW.example, [], told=Told(), waited=[], coming="Clipping the ratio"),
+        lead_text(
+            "PPO",
+            True,
+            [],
+            "go on",
+            told=Told(),
+            holding=True,
+            example=VIEW.example,
+            coming="Clipping the ratio",
+        ),
+    ]
+    points = wait_text(
+        "PPO",
+        VIEW.example,
+        [],
+        told=Told(),
+        waited=[],
+        coming="Clipping the ratio",
+        points=COMING_POINTS,
+    ).splitlines()
+
+    for text in bare:
+        assert coming in text.splitlines()
+        assert "Its teach lines" not in text and "Its points" not in text
+    assert points[points.index(coming) + 1 :] == [
+        "Its points:",
+        *(f"- {point}" for point in COMING_POINTS),
+        "",
+        "Recent conversation, oldest first:",
+    ]
+
+
+def test_the_wait_line_takes_its_step_from_the_teach_lines_and_points() -> None:
+    flat = " ".join(WAIT_LINE.split())
+
+    assert "take the step from its teach lines and points as the input lists them" in flat
+    assert (
+        "Teach the first of its teach lines that the lines the input lists as already said in "
+        "this stretch have not yet covered, or, when none is listed or every one is covered, the "
+        "first of its points they have not yet covered"
+    ) in flat
+    assert (
+        "state only what that teach line or point and the facts already told hold: add no cause, "
+        "result, quantity or fact of the example that they do not give"
+    ) in flat
+    assert (
+        "When the lines already said cover every teach line and point, teach one of them again "
+        "from another side of the running example, in a sentence unlike any already said"
+    ) in flat
+    assert "never teach an idea the input lists as taught after it" in flat
+    assert "never ask the learner to look at or picture a chart, line or shape" in flat
+    assert flat.endswith(TERM_LINE)
+    assert "with one new step of it" not in flat
+    assert "never say one again or make its point again" not in flat
+    for prompt in (WAIT_PROMPT, LEAD_PROMPT):
+        assert flat in " ".join(prompt.split())
+    assert "?" not in WAIT_LINE and WAIT_LINE.isascii()
 
 
 def test_the_quiet_intro_line_comes_only_for_a_silence() -> None:

@@ -153,6 +153,7 @@ from tutor.session import (
     SURE_QUESTION,
     WAIT_TEACH_S,
     Card,
+    Coming,
     Flush,
     TurnLoop,
     TurnLoopConfig,
@@ -15258,8 +15259,11 @@ async def test_coming_falls_back_to_the_probe_chain(lead: MakeLead, tmp_path: Pa
     titles = {idea.id: idea.title for idea in VIEW.ideas}
     assert route is None
     assert chain == ["policy", "returns", "advantage", "clip", "ppo"]
-    assert at_clip == (titles["clip"], (titles["ppo"],))
-    assert at_second == (titles["returns"], tuple(titles[idea] for idea in chain[2:]))
+    points = {idea.id: tuple(idea.expectations) for idea in VIEW.ideas}
+    assert at_clip == Coming(titles["clip"], (titles["ppo"],), (), points["clip"])
+    assert at_second == Coming(
+        titles["returns"], tuple(titles[idea] for idea in chain[2:]), (), points["returns"]
+    )
 
 
 async def test_the_waited_lines_survive_the_route(lead: MakeLead, tmp_path: Path) -> None:
@@ -15643,10 +15647,17 @@ async def test_a_mid_lesson_hold_names_the_scene_it_waits_for(
 
     titles = {idea.id: idea.title for idea in VIEW.ideas}
     assert playing == (1, "clip")
-    assert ahead == (titles["ratio"], tuple(titles[i] for i in ("baseline", "trust", "ppo")))
-    assert caught == (
+    assert ahead == Coming(
+        titles["ratio"],
+        tuple(titles[i] for i in ("baseline", "trust", "ppo")),
+        tuple(step.teach for step in RATIO_SCENE.steps),
+        tuple(VIEW.idea("ratio").expectations),
+    )
+    assert caught == Coming(
         titles["advantage"],
         tuple(titles[i] for i in ("ratio", "baseline", "trust", "ppo")),
+        tuple(step.teach for step in catch_up_scene(VIEW, "advantage").steps),
+        tuple(VIEW.idea("advantage").expectations),
     )
 
 
@@ -23322,7 +23333,7 @@ async def test_with_no_coming_idea_the_long_wait_stays(lead: MakeLead, tmp_path:
     await p.close()
 
     assert first == WAIT_TEACH_S
-    assert coming == (None, ())
+    assert coming == Coming()
     assert again == first + LONG_WAIT_S
     assert early == 10
     assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 2
@@ -25417,7 +25428,7 @@ async def test_a_wait_line_with_no_coming_idea_has_no_expects(
     for idea in loop._core.ideas:
         idea.expectations[0] = "Each step moves it by 0.7."
     loop._start = "gone"
-    assert loop._coming() == (None, ())
+    assert loop._coming() == Coming()
 
     assert await waited_line(p) == [WAITED]
     assert p.s.lines.starting("said.cut turn_id=turn-20") == [
@@ -25477,9 +25488,107 @@ async def test_a_lead_line_with_no_coming_idea_has_no_expects(
     for idea in loop._core.ideas:
         idea.expectations[0] = CARRIES_NUMBER
     loop._start = "gone"
-    assert loop._coming() == (None, ())
+    assert loop._coming() == Coming()
 
     assert await lead_line(p) == WAITED
     assert p.s.lines.starting("said.cut turn_id=turn-20") == [
         "said.cut turn_id=turn-20 kind=retold terms=0.7"
     ]
+
+
+TEACH_CARRIES = "Each step moves it by 0.7."
+POINT_CARRIES = "The clip keeps the ratio within 0.2."
+CARRIED_BY_BOTH = ["It moves 0.7 a step. ", "So the ratio stays within 0.2."]
+
+
+async def scene_one_coming(
+    lead: MakeLead, state_dir: Path, *later: list[InputEvent], **update: object
+) -> Probing:
+    p, route_gate = await waiting(
+        lead,
+        state_dir,
+        *later,
+        scripts=[scene_script(SCENE_ONE)],
+        script_gates=[asyncio.Event()],
+        build_gates=[asyncio.Event()],
+        **update,
+    )
+    route_gate.set()
+    await p.s.lines.until("scene.build scene_id=clip")
+    loop = p.s.loop
+    loop._told.details += ["0.7", "0.2"]
+    # a scene may hold a blank stand-in step
+    steps = loop._lesson.plan.scenes[0].steps
+    steps[1].teach, steps[3].teach = TEACH_CARRIES, ""
+    loop._core.idea("clip").expectations[0] = POINT_CARRIES
+    return p
+
+
+def scene_one_lists() -> list[str]:
+    teach = [step.teach for step in SCENE_ONE.steps]
+    points = [POINT_CARRIES, *VIEW.idea("clip").expectations[1:]]
+    return [
+        "Its teach lines, in order:",
+        *(f"- {line}" for line in (teach[0], TEACH_CARRIES, teach[2], teach[4])),
+        "Its points:",
+        *(f"- {point}" for point in points),
+    ]
+
+
+def listed_after(text: str, coming: str) -> list[str]:
+    lines = text.splitlines()
+    at = lines.index(f"The idea the lesson comes to next: {coming}")
+    return lines[at + 1 : lines.index("", at)]
+
+
+async def test_a_wait_line_gets_the_coming_scenes_teach_lines_and_points(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    voiced = {WAIT_PROMPT: [spoken_chunks([WAITED]), spoken_chunks(CARRIED_BY_BOTH)]}
+    p = await scene_one_coming(lead, tmp_path, voiced=voiced)
+
+    spoken = await waited_line(p)
+
+    wait = [prompt for prompt in p.s.reasoning.voiced if prompt.system == WAIT_PROMPT][-1]
+    listed = listed_after(wait.user_text, "Clipping the ratio")
+    head = "The lesson teaches these after it, in this order; never teach one now:"
+    assert listed[: len(scene_one_lists()) + 1] == [*scene_one_lists(), head]
+    assert spoken == CARRIED_BY_BOTH
+    assert p.s.lines.starting("said.cut turn_id=turn-20") == []
+
+
+async def test_a_wait_line_ahead_of_any_written_scene_gets_the_points_alone(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p = await checking(lead, tmp_path, scene_gates=[asyncio.Event()])
+    loop = p.s.loop
+    written = [scene.id for scene in loop._lesson.plan.scenes]
+
+    await waited_line(p)
+
+    wait = [prompt for prompt in p.s.reasoning.voiced if prompt.system == WAIT_PROMPT][-1]
+    ratio = VIEW.idea("ratio")
+    listed = listed_after(wait.user_text, ratio.title)
+    assert "ratio" not in written
+    assert listed[: 1 + len(ratio.expectations)] == [
+        "Its points:",
+        *(f"- {point}" for point in ratio.expectations),
+    ]
+    assert "Its teach lines, in order:" not in wait.user_text.splitlines()
+
+
+async def test_a_go_on_lead_line_gets_the_coming_scenes_teach_lines_and_points(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    line = CARRIED_BY_BOTH[0].strip()
+    p = await scene_one_coming(lead, tmp_path, told(GO_ON_WORDS), replies=[["go_on\n", line]])
+    s = p.s
+    await p.turn(8)
+    await p.close()
+
+    asked = [prompt for prompt in s.voice() if prompt.system == LEAD_PROMPT][-1]
+    listed = listed_after(asked.user_text, "Clipping the ratio")
+    assert "holding: true" in asked.user_text.splitlines()
+    assert listed[: len(scene_one_lists())] == scene_one_lists()
+    assert s.speaker.utterances[9] == [line]
+    assert s.lines.starting("said.cut turn_id=turn-10") == []

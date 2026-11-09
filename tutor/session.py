@@ -256,6 +256,18 @@ class Card(NamedTuple):
     hint: bool = False
 
 
+class Coming(NamedTuple):
+    title: str | None = None
+    later: tuple[str, ...] = ()
+    steps: tuple[str, ...] = ()
+    points: tuple[str, ...] = ()
+
+    @property
+    def expects(self) -> tuple[str, ...]:
+        # a wait line may work with a told number its lines carry, as a live step does
+        return (*self.points, *self.steps)
+
+
 Item = str | RawTag | Marker | Question | Aside | ProbeAsk | Card | Flush | Silence
 # a sentence cut as retold with the told terms it matched, or held by a reveal with none
 Repeat = tuple[str, tuple[str, ...]]
@@ -2475,7 +2487,7 @@ class TurnLoop:
         if self._core is None:
             return HOLD_GAP_S
         # with a coming idea to teach, the wait goes on teaching it rather than falling quiet
-        return LONG_WAIT_S if self._coming()[0] is None else WAIT_TEACH_S
+        return LONG_WAIT_S if self._coming().title is None else WAIT_TEACH_S
 
     async def _long_wait(self) -> None:
         since = max(self._clock(), self._played_end or 0.0)
@@ -3883,7 +3895,7 @@ class TurnLoop:
         history = self._transcript.history(before=turn_id)
         probe_over = self._phase not in ("mapping", "opening", "probing", "settling")
         holding = self._phase == "waiting"
-        coming, later = self._coming() if holding else (None, ())
+        coming = self._coming() if holding else Coming()
         text = lead_text(
             self._cfg.subject,
             probe_over,
@@ -3892,9 +3904,11 @@ class TurnLoop:
             told=self._told,
             holding=holding,
             example=self._example,
-            coming=coming,
-            later=later,
+            coming=coming.title,
+            later=coming.later,
             waited=self._wait_lines,
+            steps=coming.steps,
+            points=coming.points,
         )
         prompt = TurnPrompt(system=LEAD_PROMPT, user_text=text)
         # go_on means "carry on" only while holding; anywhere else it would leave silence
@@ -3905,7 +3919,7 @@ class TurnLoop:
             queue,
             screened=True,
             refuse=refuse,
-            expects=self._coming_expects(coming),
+            expects=coming.expects,
             done=self._done(),
         )
         if label == "disputes":
@@ -4226,33 +4240,31 @@ class TurnLoop:
         history = self._transcript.history(before=turn_id)
         await self._say_wait(turn_id, queue, history)
 
-    def _coming(self) -> tuple[str | None, tuple[str, ...]]:
+    def _coming(self) -> Coming:
         titles = {idea.id: idea.title for idea in self._core.ideas}
         lesson = self._lesson
         scenes = [] if lesson.plan is None else lesson.plan.scenes
         written = {scene.id for scene in scenes}
         route = [] if lesson.route is None else lesson.route
         # a hold waits for the first scene not yet cued, so the cued one is already playing
-        order = [
-            scene.id.removesuffix(CATCH_UP_SUFFIX) for scene in scenes[lesson.position().scene :]
-        ]
+        ahead = scenes[lesson.position().scene :]
+        order = [scene.id.removesuffix(CATCH_UP_SUFFIX) for scene in ahead]
         order += [e.idea for e in route if e.depth != "skip" and e.idea not in written]
         if lesson.plan is None:
             # before the route lands, the probe chain from the start on stands in for it
             chain = self._probe.chain
             order = chain[chain.index(self._start) :] if self._start in chain else [self._start]
         if not order or order[0] not in titles:
-            return None, ()
+            return Coming()
         coming, later = order[0], dict.fromkeys(order[1:])
-        return titles[coming], tuple(
-            titles[idea] for idea in later if idea in titles and idea != coming
+        # an idea with no scene written yet has only the map's points to take a step from
+        steps = tuple(step.teach for step in ahead[0].steps if step.teach.strip()) if ahead else ()
+        return Coming(
+            titles[coming],
+            tuple(titles[idea] for idea in later if idea in titles and idea != coming),
+            steps,
+            tuple(self._core.idea(coming).expectations),
         )
-
-    def _coming_expects(self, coming: str | None) -> Sequence[str]:
-        if coming is None:
-            return ()
-        # a line may work with a told number the coming idea carries, as the prompt tells it
-        return next((idea.expectations for idea in self._core.ideas if idea.title == coming), ())
 
     async def _say_wait(
         self, turn_id: str, queue: asyncio.Queue[Item | None], history: list[Message]
@@ -4270,19 +4282,22 @@ class TurnLoop:
                 turn_id, prompt, queue, screened=True, ask_nothing=True, untimed=True
             )
         else:
-            coming, later = self._coming()
+            coming = self._coming()
             text = wait_text(
                 self._cfg.subject,
                 self._core.example,
                 history,
                 told=self._told,
                 waited=self._wait_lines,
-                coming=coming,
-                later=later,
+                coming=coming.title,
+                later=coming.later,
+                steps=coming.steps,
+                points=coming.points,
             )
             prompt = TurnPrompt(system=WAIT_PROMPT, user_text=text)
-            expects = self._coming_expects(coming)
-            said, _ = await self._voice(turn_id, prompt, queue, screened=True, expects=expects)
+            said, _ = await self._voice(
+                turn_id, prompt, queue, screened=True, expects=coming.expects
+            )
         self._wait_lines.append(said.strip())
 
     async def _predict(

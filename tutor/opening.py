@@ -39,12 +39,18 @@ FOLLOW_UP_LINE = (
 )
 
 WAIT_LINE = (
-    "teach the idea the input says the lesson comes to next, live, with one new step of it in the "
-    "running example that builds on the lines the input lists as already said in this stretch, "
-    "and you may state its point; never say one again or make its point again, and never teach "
-    "an idea the input lists as taught after it. Give a result of the example only with the "
-    "working from facts already told that gets there, never as a bare final number, and never "
-    f"ask the learner to look at or picture a chart, line or shape. {TERM_LINE}"
+    "teach the idea the input says the lesson comes to next, live, and take the step from its "
+    "teach lines and points as the input lists them. Teach the first of its teach lines that the "
+    "lines the input lists as already said in this stretch have not yet covered, or, when none is "
+    "listed or every one is covered, the first of its points they have not yet covered, in your "
+    "own words and set in the running example. When the lines already said cover every teach line "
+    "and point, teach one of them again from another side of the running example, in a sentence "
+    "unlike any already said. Either way, state only what that teach line or point and the facts "
+    "already told hold: add no cause, result, quantity or fact of the example that they do not "
+    "give, and never teach an idea the input lists as taught after it. Give a result of the "
+    "example only with the working from facts already told that gets there, never as a bare final "
+    "number, and never ask the learner to look at or picture a chart, line or shape. "
+    f"{TERM_LINE}"
 )
 
 LEAD_PROMPT = f"""
@@ -401,11 +407,21 @@ def hold_text(
 
 
 def _wait_lists(
-    example: str, told: Told, waited: Sequence[str], coming: str | None, later: Sequence[str]
+    example: str,
+    told: Told,
+    waited: Sequence[str],
+    coming: str | None,
+    later: Sequence[str],
+    steps: Sequence[str] = (),
+    points: Sequence[str] = (),
 ) -> list[str]:
     lines = [_example(example), *told_lines(told)]
     if coming is not None:
         lines.append(f"The idea the lesson comes to next: {coming}")
+    if steps:
+        lines += ["Its teach lines, in order:", *(f"- {step}" for step in steps)]
+    if points:
+        lines += ["Its points:", *(f"- {point}" for point in points)]
     if later:
         lines += [
             "The lesson teaches these after it, in this order; never teach one now:",
@@ -423,9 +439,11 @@ def wait_text(
     waited: Sequence[str],
     coming: str | None = None,
     later: Sequence[str] = (),
+    steps: Sequence[str] = (),
+    points: Sequence[str] = (),
 ) -> str:
-    lines = [f"Subject: {subject}", *_wait_lists(example, told, waited, coming, later)]
-    return "\n".join([*lines, "", *_recent(history)])
+    lists = _wait_lists(example, told, waited, coming, later, steps, points)
+    return "\n".join([f"Subject: {subject}", *lists, "", *_recent(history)])
 
 
 def intro_text(
@@ -499,12 +517,17 @@ def lead_text(
     coming: str | None = None,
     later: Sequence[str] = (),
     waited: Sequence[str] = (),
+    steps: Sequence[str] = (),
+    points: Sequence[str] = (),
 ) -> str:
     probe = f"probe_over: {'true' if probe_over else 'false'}"
     held = f"holding: {'true' if holding else 'false'}"
     lines = [f"Subject: {subject}", probe, held]
     # a go_on while holding speaks the next wait line, so the input carries the wait's lists
-    lines += _wait_lists(example, told, waited, coming, later) if holding else told_lines(told)
+    if holding:
+        lines += _wait_lists(example, told, waited, coming, later, steps, points)
+    else:
+        lines += told_lines(told)
     lines += ["", *_recent(history), "", f"The learner now says: {learner}"]
     return "\n".join(lines)
 
