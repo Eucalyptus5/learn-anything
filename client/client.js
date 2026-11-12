@@ -8,6 +8,7 @@ import {
   cueCommand,
   landing,
 } from "/motion/host.mjs";
+import { whereLine } from "/panel.mjs";
 
 const app = document.querySelector(".app");
 const welcome = document.querySelector(".welcome");
@@ -20,39 +21,30 @@ const connectButton = composer.querySelector(".connect");
 const debug = document.querySelector(".debug");
 const stage = document.querySelector(".stage");
 const canvas = stage.querySelector(".canvas");
-const canvasTitle = canvas.querySelector(".title");
-const canvasQuestion = canvas.querySelector(".canvas-card");
 const expandButton = canvas.querySelector(".expand");
-const band = stage.querySelector(".band");
-const liveText = stage.querySelector(".band .chip.live").lastElementChild;
-const reply = stage.querySelector(".reply");
-const you = reply.querySelector(".you span");
-const said = reply.querySelector(".said p");
 const say = document.getElementById("say");
 const side = document.querySelector(".side");
 const sideSubject = side.querySelector(".side-subject");
 const sideFolder = side.querySelector(".side-folder");
+const where = side.querySelector(".where");
+const wherePlace = where.querySelector(".where-place");
+const whereCount = where.querySelector(".where-count");
+const outline = document.getElementById("outline");
 const lessonList = side.querySelector(".lesson");
+const thread = side.querySelector(".thread");
+const questionCard = side.querySelector(".question-card");
+const liveText = side.querySelector(".chip.live").lastElementChild;
 const keysButton = side.querySelector(".keys-button");
 const keys = document.getElementById("keys");
 const collapseButton = side.querySelector(".collapse");
 const loading = document.querySelector(".loading");
 const loadingSubject = loading.querySelector(".loading-subject");
-const loadingOutline = loading.querySelector(".loading-outline");
-const strip = loading.querySelector(".strip");
-const dots = strip.querySelector(".dots");
-const loadingQuestion = loading.querySelector(".loading-card");
 const drawing = sketchbook(loading.querySelector(".sketchbook"));
 const cover = canvas.querySelector(".canvas-wait");
 const waiting = sketchbook(canvas.querySelector(".canvas-wait .sketchbook"));
-const drawer = document.querySelector(".drawer");
-const thread = drawer.querySelector(".thread");
 const audioEl = document.getElementById("tutor");
 const dark = matchMedia("(prefers-color-scheme: dark)");
 const UNPLACED = { scene_id: null, version: 0, step: 0, revision: 0 };
-const STAGES = ["about", "check", "predict", "picture"];
-const QUESTION_GAP = 24;
-const QUESTION_GLIDE = { duration: 460, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" };
 
 const handlers = new Map();
 const openHandlers = [];
@@ -81,12 +73,12 @@ let rows = [];
 let scenes = createScenes();
 let epoch = 0;
 let position = UNPLACED;
+let opening = { stage: null, filled: 0 };
 let lastCue = 0;
 let chain = Promise.resolve();
 let glides = [];
 let holding = false;
 let leaving = null;
-let question = null;
 let questionTimer = null;
 // A held scene's first caption shares its lead with the scene cue, so a caption may close the
 // canvas cover only after a barge-in, when no transition is coming.
@@ -169,14 +161,11 @@ function dropHeld() {
 
 function applyState(payload) {
   liveText.textContent = payload.state;
-  reply.classList.toggle("speaking", payload.state === "speaking");
 }
 
 function startTurn(turnId) {
   dropHeld();
   replyTurn = turnId;
-  you.textContent = "";
-  said.replaceChildren();
 }
 
 function release(reason) {
@@ -218,14 +207,18 @@ function begin() {
   sideFolder.hidden = card.folder === "";
   startTurn("");
   say.value = "";
-  reply.classList.remove("speaking");
   thread.replaceChildren();
   turns.length = 0;
   rows = [];
   lessonList.replaceChildren();
+  where.disabled = true;
+  toggleWhere(false);
+  opening = { stage: null, filled: 0 };
+  showWhere();
   liveText.textContent = "listening";
   welcome.hidden = true;
   stage.hidden = false;
+  app.classList.add("entering");
   side.hidden = false;
 }
 
@@ -233,16 +226,12 @@ function openLoading() {
   loading.hidden = false;
   loading.dataset.wait = "map";
   loadingSubject.textContent = card.subject;
-  loadingOutline.replaceChildren();
-  markStage(null, 0);
   drawing.start(matchMedia("(prefers-reduced-motion: reduce)").matches);
 }
 
 function endLoading() {
   if (loading.hidden || loading.classList.contains("leaving")) return;
   loading.classList.add("leaving");
-  app.classList.add("entering");
-  placeQuestion();
   const close = () => {
     drawing.stop();
     loading.hidden = true;
@@ -252,58 +241,19 @@ function endLoading() {
   else Promise.all(fades.map((fade) => fade.finished)).then(close, close);
 }
 
-function markStage(reached, filled) {
-  const at = STAGES.indexOf(reached);
-  for (const [i, each] of [...strip.children].entries()) {
-    if (i < at) each.dataset.mark = "done";
-    else if (i === at) each.dataset.mark = "current";
-    else delete each.dataset.mark;
-  }
-  for (const [i, dot] of [...dots.children].entries()) dot.dataset.filled = String(i < filled);
-}
-
-function fillQuestion(element, payload) {
-  element.hidden = payload === null;
+function showQuestion(payload) {
+  questionCard.hidden = payload === null;
   if (payload === null) return;
-  const [label, text, hint] = element.children;
+  const [label, text, hint] = questionCard.children;
   label.textContent = payload.label;
   text.textContent = payload.text;
   hint.hidden = !payload.hint;
 }
 
-// The loading screen holds the card until its dissolve starts; the canvas holds it after.
-function placeQuestion() {
-  const onCanvas = loading.hidden || loading.classList.contains("leaving");
-  const was = canvasQuestion.hidden;
-  fillQuestion(loadingQuestion, onCanvas ? null : question);
-  fillQuestion(canvasQuestion, onCanvas ? question : null);
-  canvasTitle.hidden = !canvasQuestion.hidden;
-  if (!was || !canvasQuestion.hidden) glideQuestion();
-}
-
-function showQuestion(payload) {
-  question = payload;
-  placeQuestion();
-}
-
-function glideQuestion() {
-  for (const running of glides) running.finish();
-  glides = [];
-  const frames = [...canvas.children].filter((each) => each.tagName === "IFRAME");
-  const first = frames.map((each) => each.getBoundingClientRect());
-  const shown = canvasQuestion.hidden ? null : canvasQuestion.getBoundingClientRect();
-  canvas.style.setProperty("--card-inset", `${shown === null ? 0 : shown.height + QUESTION_GAP}px`);
-  if (!loading.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const fit = (box) => Math.min(box.width / 1600, box.height / 900);
-  frames.forEach((each, i) => {
-    const last = each.getBoundingClientRect();
-    if (last.width === 0) return;
-    // As in toggleOutline, the frame keeps its drawing centred at its fit.
-    const x = first[i].x - last.x + (first[i].width - last.width) / 2;
-    const y = first[i].y - last.y + (first[i].height - last.height) / 2;
-    const from = `translate(${x}px, ${y}px) scale(${fit(first[i]) / fit(last)})`;
-    glides.push(each.animate([{ transform: from }, { transform: "none" }], QUESTION_GLIDE));
-  });
+function showWhere() {
+  const { place, count } = whereLine(opening.stage, opening.filled, rows, position.scene_id);
+  wherePlace.textContent = place;
+  whereCount.textContent = count;
 }
 
 function openWait() {
@@ -317,7 +267,7 @@ function openWait() {
 }
 
 // A scene still being drawn keeps its own wait; a picture wait already leaving gives way, since
-// the scene it uncovers would otherwise show under the card.
+// the scene it uncovers would otherwise show beside the open card.
 function coverPrediction() {
   if (canvas.dataset.wait === "picture" && leaving === null) return;
   clearTimeout(leaving);
@@ -708,6 +658,11 @@ function toggleKeys(open = keys.hidden) {
   keysButton.setAttribute("aria-expanded", String(open));
 }
 
+function toggleWhere(open = outline.hidden) {
+  outline.hidden = !open;
+  where.setAttribute("aria-expanded", String(open));
+}
+
 function unfold() {
   app.classList.remove("collapsed");
   side.inert = false;
@@ -716,6 +671,7 @@ function unfold() {
 
 function fold() {
   toggleKeys(false);
+  toggleWhere(false);
   app.classList.add("collapsed");
   side.inert = true;
   collapseButton.setAttribute("aria-expanded", "false");
@@ -723,7 +679,7 @@ function fold() {
 
 function toggleOutline() {
   for (const running of [...side.getAnimations(), ...glides]) running.finish();
-  const moving = [...canvas.children, ...band.children].filter((each) => each !== cover);
+  const moving = [...canvas.children].filter((each) => each !== cover);
   const first = moving.map((each) => each.getBoundingClientRect());
   if (app.classList.contains("collapsed")) unfold();
   else fold();
@@ -742,10 +698,7 @@ function toggleOutline() {
     const y = first[i].y - last.y + (frame ? (first[i].height - last.height) / 2 : 0);
     const scale = frame ? fit(first[i]) / fit(last) : 1;
     const from = `translate(${x}px, ${y}px) scale(${scale})`;
-    // A caption that widens keeps its old wrap until it lands, so no line runs into the box beside it.
-    const hold = !frame && first[i].width < last.width ? { maxWidth: `${first[i].width}px` } : {};
-    const frames = [{ transform: from, ...hold }, { transform: "none", ...hold }];
-    glides.push(each.animate(frames, { duration, easing }));
+    glides.push(each.animate([{ transform: from }, { transform: "none" }], { duration, easing }));
   });
 }
 
@@ -921,12 +874,14 @@ composer.addEventListener("submit", (event) => {
 
 document.addEventListener("keydown", (event) => {
   if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.key === "Escape") {
+    toggleKeys(false);
+    toggleWhere(false);
+    return;
+  }
   if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;
   const open = channel !== null && channel.readyState === "open";
-  if (event.key === "t") {
-    drawer.hidden = !drawer.hidden;
-    app.classList.toggle("with-drawer", !drawer.hidden);
-  } else if (event.key === "d") {
+  if (event.key === "d") {
     debug.hidden = !debug.hidden;
   } else if (event.key === "e" && open) {
     exportSession("json");
@@ -934,14 +889,20 @@ document.addEventListener("keydown", (event) => {
     exportSession("markdown");
   } else if (event.key === "o" && !side.hidden) {
     toggleOutline();
-  } else if (event.key === "Escape") {
-    toggleKeys(false);
   }
 });
 
 keysButton.addEventListener("click", () => toggleKeys());
+where.addEventListener("click", () => toggleWhere());
 collapseButton.addEventListener("click", toggleOutline);
 expandButton.addEventListener("click", toggleOutline);
+
+document.addEventListener("pointerdown", (event) => {
+  if (!outline.contains(event.target) && !where.contains(event.target)) toggleWhere(false);
+});
+
+// A press inside a frame never reaches this document; the window losing focus is its only trace.
+window.addEventListener("blur", () => toggleWhere(false));
 
 say.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.isComposing) {
@@ -992,13 +953,7 @@ onPayload("caption", (payload) => {
   if (payload.turn_id !== replyTurn) startTurn(payload.turn_id);
   const timer = setTimeout(() => {
     held.delete(timer);
-    const span = document.createElement("span");
-    span.className = "now";
-    span.textContent = payload.text;
-    said.querySelector(".now")?.classList.remove("now");
-    said.append(" ", span);
     if (bargedIn && canvas.dataset.wait === "picture") endWait(0);
-    you.textContent = "";
     if (held.size === 0 && pendingState !== null) applyState(pendingState);
   }, payload.lead_ms);
   held.add(timer);
@@ -1018,7 +973,6 @@ onPayload("caption", (payload) => {
 onPayload("transcript", (payload) => {
   turns.push({ turn_id: payload.turn_id, learner: payload.text, tutor: [] });
   startTurn(payload.turn_id);
-  you.textContent = payload.text;
   const line = document.createElement("p");
   line.className = "learner";
   line.textContent = payload.text;
@@ -1068,13 +1022,6 @@ onPayload("scene", (payload) => {
   });
 });
 
-function setSceneLine(text) {
-  if (canvasTitle.textContent === text) return;
-  canvasTitle.textContent = text;
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  canvasTitle.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: "ease" });
-}
-
 function markCurrent() {
   const current = position.scene_id;
   for (const item of lessonList.children) {
@@ -1088,8 +1035,8 @@ function moved(next) {
   const { scene_id, version, step, revision } = next;
   position = { scene_id, version, step, revision };
   if (!entered) return;
-  setSceneLine(rows.find((row) => row.id === scene_id)?.title ?? "");
   markCurrent();
+  showWhere();
 }
 
 onPayload("lesson", (payload) => {
@@ -1107,23 +1054,10 @@ onPayload("lesson", (payload) => {
       return item;
     }),
   );
-  if (rows.length > 0) setSceneLine(rows.find((row) => row.id === current)?.title ?? "");
+  where.disabled = rows.length === 0;
+  if (where.disabled) toggleWhere(false);
+  showWhere();
   if (!loading.hidden && payload.wait !== null) loading.dataset.wait = payload.wait;
-  if (!loading.hidden && rows.length > 0) {
-    const first = loadingOutline.children.length === 0;
-    loadingOutline.replaceChildren(
-      ...rows.map((row, i) => {
-        const entry = document.createElement("li");
-        entry.textContent = row.title;
-        entry.dataset.status = row.status;
-        if (first) {
-          entry.className = "rise";
-          entry.style.setProperty("--i", String(i));
-        }
-        return entry;
-      }),
-    );
-  }
 });
 
 onPayload("question", (payload) => {
@@ -1134,16 +1068,14 @@ onPayload("question", (payload) => {
   }
   questionTimer = setTimeout(() => {
     showQuestion(payload);
-    if (coversPicture(payload.label, payload.text) && !canvasQuestion.hidden) coverPrediction();
+    const lifted = loading.hidden || loading.classList.contains("leaving");
+    if (lifted && coversPicture(payload.label, payload.text)) coverPrediction();
   }, payload.lead_ms);
 });
 
 onPayload("stage", (payload) => {
-  markStage(payload.stage, payload.filled);
-});
-
-onPayload("history", (items, current) => {
-  setSceneLine(current >= 0 ? items[current].title : "");
+  opening = { stage: payload.stage, filled: payload.filled };
+  showWhere();
 });
 
 mount(canvas);

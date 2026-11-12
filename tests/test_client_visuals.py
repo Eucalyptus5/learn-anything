@@ -12,10 +12,11 @@ FRAME = CLIENT_ROOT / "frame.html"
 INDEX = CLIENT_ROOT / "index.html"
 VISUAL_CHECK = CLIENT_ROOT / "visual_check.html"
 CUES = CLIENT_ROOT / "cues.js"
+PANEL = CLIENT_ROOT / "panel.mjs"
 MOTION = sorted((CLIENT_ROOT / "motion").glob("*.mjs"))
 HOST = CLIENT_ROOT / "motion" / "host.mjs"
 SHADOWED = "fetch, XMLHttpRequest, WebSocket, EventSource, importScripts, indexedDB, caches"
-GUARDED = [CLIENT, VISUALS, FRAME, CUES, *MOTION]
+GUARDED = [CLIENT, VISUALS, FRAME, CUES, PANEL, *MOTION]
 HOST_POLICY = {
     "default-src": ["'none'"],
     "script-src": ["'self'", "'unsafe-inline'"],
@@ -342,11 +343,7 @@ function tick(ms) {
   now = end;
 }
 const liveText = { textContent: "speaking" };
-const reply = { classList: { toggle() {} } };
 const cues = { drop() {} };
-const said = { querySelector: () => null, append() {} };
-const you = { textContent: "" };
-const document = { createElement: () => ({ className: "", textContent: "" }) };
 function endWait() {}
 let questionTimer = null;
 let bargedIn = false;
@@ -486,10 +483,27 @@ report({
     }
 
 
-def test_the_reply_card_replaces_the_caption_line() -> None:
+def test_the_conversation_replaces_the_caption_line() -> None:
     index = INDEX.read_text()
     client = CLIENT.read_text()
-    assert 'class="reply"' in index and 'class="you"' in index and 'class="said"' in index
+    assert side_markup().count('<div class="thread"></div>') == 1
+    assert index.count('class="thread"') == 1
+    assert 'const thread = side.querySelector(".thread");' in client
+    handler = caption_handler(client)
+    timer = re.search(r"setTimeout\(\(\) => \{(.*?)\n  \}, payload\.lead_ms\);", handler, re.DOTALL)
+    assert timer is not None
+    for duty in (
+        "held.delete(timer);",
+        'if (bargedIn && canvas.dataset.wait === "picture") endWait(0);',
+        "if (held.size === 0 && pendingState !== null) applyState(pendingState);",
+    ):
+        assert duty in timer[1], duty
+    for write in ("textContent", "append(", "createElement", "classList"):
+        assert write not in timer[1], write
+    said = handler[timer.end() :]
+    assert 'last.textContent += " " + payload.text;' in said
+    assert "line.dataset.turn = payload.turn_id;" in said
+    assert "thread.append(line);" in said
     assert 'class="caption"' not in index
     assert ".caption" not in index and ".caption" not in client
     assert ".canvas iframe.landing" in index
@@ -507,8 +521,7 @@ def test_the_reduced_motion_block_closes_the_stylesheet() -> None:
     assert ".canvas iframe.landing { opacity: 1; transform: none; }" in reduced[1]
     for line in (
         ".loading { transition: none; }",
-        ".loading-reveal { transition: none; }",
-        ".loading-outline .rise { animation: none; }",
+        ".keys-pop, .outline-pop { animation: none; }",
         ".side, .expand { transition: none; }",
         ".app.entering .side { animation: none; }",
     ):
@@ -518,34 +531,17 @@ def test_the_reduced_motion_block_closes_the_stylesheet() -> None:
         ".canvas iframe {",
         ".canvas iframe.landing {",
         ".loading {",
-        ".loading-reveal {",
-        ".loading-outline .rise {",
+        ".outline-pop {",
         ".app.entering .side {",
         ".sketchbook {",
     ):
         assert sheet[1].index(selector) < reduced.start(), selector
 
 
-def test_the_canvas_and_the_caption_sit_on_the_stage_with_no_card() -> None:
-    sheet = re.search(r"<style>(.*?)</style>", INDEX.read_text(), re.DOTALL)
-    assert sheet is not None
-    canvas = re.search(r"\n  \.canvas \{(.*?)\n  \}", sheet[1], re.DOTALL)
-    reply = re.search(r"\n  \.reply \{(.*?)\n  \}", sheet[1], re.DOTALL)
-    assert canvas is not None and reply is not None
-    for prop in ("background", "box-shadow", "border-radius", "max-width"):
-        assert prop not in canvas[1], prop
-    for prop in ("background", "box-shadow", "border-radius"):
-        assert prop not in reply[1], prop
-    assert ".reply.speaking" not in sheet[1]
-
-
-def test_the_caption_sits_between_the_drawing_and_the_typed_line() -> None:
-    index = INDEX.read_text()
-    stage = index[index.index('class="stage"') :]
-    canvas = stage.index('class="canvas"')
-    reply = stage.index('class="reply"')
-    say = stage.index('id="say"')
-    assert canvas < reply < say
+def test_the_canvas_sits_on_the_stage_with_no_card() -> None:
+    canvas = css_rule(".canvas")
+    for prop in ("background", "box-shadow", "border-radius", "max-width", "padding"):
+        assert prop not in canvas, prop
 
 
 def test_the_stage_is_one_flat_colour_equal_to_the_theme_stage() -> None:
@@ -573,100 +569,138 @@ def test_there_is_no_title_bar() -> None:
     assert "const heading" not in client
 
 
-def test_the_band_has_a_fixed_height() -> None:
-    assert re.search(r"(?<![\w-])height: var\(--band-h\);", css_rule(".band"))
-    root = css_rule(":root")
-    for token in ("--cap: 20px;", "--lead: 30px;", "--band-h: calc(3 * var(--lead) + 22px);"):
-        assert token in root, token
-    short = re.search(r"@media \(max-height: 760px\) \{(.*?)\n  \}", stylesheet(), re.DOTALL)
-    assert short is not None
-    assert "--cap: 19px;" in short[1] and "--lead: 28px;" in short[1]
-    said = css_rule(".said")
-    assert re.search(r"(?<![\w-])height: calc\(3 \* var\(--lead\)\);", said)
-    assert "overflow: hidden;" in said
-    assert re.search(r"(?<![\w-])mask-image: ", said)
-    assert "max-height" not in said
-    assert "said.scrollTop" not in caption_handler(CLIENT.read_text())
+REPLACED = (
+    "band",
+    "--cap",
+    "--lead",
+    ".said",
+    ".strip",
+    "markStage",
+    "loading-card",
+    "canvas-card",
+    "placeQuestion",
+    "glideQuestion",
+    "card-inset",
+    "drawer",
+    "setSceneLine",
+    "loading-outline",
+    ".canvas .title",
+)
+REPLACED_WITH_THEM = (".reply", ".you", "STAGES", "loading-reveal", '"history"', "canvasTitle")
+LIGHT = {
+    "--page": "#e6e7ea",
+    "--ground": "#f4f4f5",
+    "--stage": "#f7f7f8",
+    "--surface": "#ffffff",
+    "--raised": "#ffffff",
+    "--ink": "#17181b",
+    "--ink-2": "#5f6368",
+    "--ink-3": "#9a9ea6",
+    "--accent": "#0e7c73",
+    "--accent-ink": "#ffffff",
+    "--hair": "color-mix(in srgb, var(--ink) 9%, transparent)",
+    "--hair-strong": "color-mix(in srgb, var(--ink) 16%, transparent)",
+    "--tint": "color-mix(in srgb, var(--ink) 5%, transparent)",
+    "--lift": "0 1px 2px rgba(23, 24, 27, 0.04), 0 16px 40px -20px rgba(23, 24, 27, 0.18)",
+    "--sans": '-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif',
+    "--serif": 'Charter, "Iowan Old Style", "Palatino Linotype", Georgia, serif',
+    "--mono": "ui-monospace, Menlo, Consolas, monospace",
+}
+DARK = {
+    "--page": "#0d0e11",
+    "--ground": "#121316",
+    "--stage": "#17181c",
+    "--surface": "#1a1b1f",
+    "--raised": "#212228",
+    "--ink": "#ebeae6",
+    "--ink-2": "#a6aab2",
+    "--ink-3": "#6e737c",
+    "--accent": "#63d3c4",
+    "--accent-ink": "#0d1a18",
+    "--hair": "color-mix(in srgb, var(--ink) 8%, transparent)",
+    "--hair-strong": "color-mix(in srgb, var(--ink) 14%, transparent)",
+    "--tint": "color-mix(in srgb, var(--ink) 6%, transparent)",
+    "--lift": "inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 16px 40px -20px rgba(0, 0, 0, 0.6)",
+}
+ACCENT_TINT = "color-mix(in srgb, var(--accent) 12%, transparent)"
 
 
-def test_the_learner_line_keeps_its_end_in_view() -> None:
-    text = css_rule(".reply .you span")
-    assert "overflow: hidden;" in text
-    assert re.search(r"(?<![\w-])mask-image: linear-gradient\(to bottom, transparent,", text)
-    assert "flex-direction: column;" in text and "justify-content: flex-end;" in text
-    assert re.search(r"(?<![\w-])height: 4\.5em;", text)
-    assert 'content: "You";' in css_rule(".reply .you::before")
-    assert "display: none;" in css_rule(".reply .you:has(> span:empty)")
+def test_what_the_panel_replaces_is_gone() -> None:
+    for path in (INDEX, CLIENT):
+        text = path.read_text()
+        for gone in (*REPLACED, *REPLACED_WITH_THEM):
+            assert gone not in text, (path.name, gone)
+    handler = keydown_handler(CLIENT.read_text())
+    assert '"t"' not in handler
+    assert re.findall(r'event\.key === "(\w+)"', handler) == ["Escape", "d", "e", "m", "o"]
+    popover = re.search(r'<div [^>]*id="keys"[^>]*>(.*?)</div>', side_markup(), re.DOTALL)
+    assert popover is not None
+    assert re.findall(r"<li><kbd>(\w)</kbd>([^<]*)</li>", popover[1]) == [
+        ("d", "debug"),
+        ("e", "export json"),
+        ("m", "export markdown"),
+        ("o", "panel"),
+    ]
 
 
-def test_the_learner_text_lands_in_the_bounded_element() -> None:
+def test_the_drawing_is_the_largest_box_in_the_stage() -> None:
+    stage = css_rule(".stage")
+    assert "--u: min(100cqw / 1600, 100cqh / 900);" in stage
+    assert re.search(r"(?<![\w-])padding: 14px;", stage)
+    assert "container-type: size;" in stage
+    assert "--side-w: clamp(280px, 28.7vw, 364px);" in css_rule(":root")
+    assert "grid-template-columns: var(--side-w) minmax(0, 1fr);" in css_rule(".app")
+    canvas = css_rule(".canvas")
+    assert "flex: 1;" in canvas and "min-height: 0;" in canvas
+    frame = css_rule(".canvas iframe")
+    assert "width: 100%;" in frame and "height: 100%;" in frame
     index = INDEX.read_text()
-    assert '<p class="you"><span></span></p>' in index
-    client = CLIENT.read_text()
-    assert 'const you = reply.querySelector(".you span");' in client
+    start = index.index('<div class="stage"')
+    stage_markup = index[start : index.index("</main>", start)]
+    assert re.findall(r'\n      <\w+ class="([^"]*)"', stage_markup) == ["canvas", "loading"]
+    assert re.findall(r'\n        <\w+ class="([^"]*)"', canvas_markup()) == [
+        "canvas-wait",
+        "canvas-wait-line",
+        "icon-button expand",
+    ]
 
 
-def test_the_band_holds_the_chip_the_caption_and_the_typed_line() -> None:
-    index = INDEX.read_text()
-    assert index.count('class="chip live"') == 1
-    start = index.index('<div class="band">')
-    assert index.index('class="stage"') < start
-    band = index[start : index.index("</main>")]
-    assert band.index('class="chip live"') < band.index('class="reply"') < band.index('id="say"')
-    say = re.search(r'<input id="say"[^>]*>', band)
-    assert say is not None
-    for attribute in (
-        'maxlength="4000"',
-        'placeholder="type instead of speaking"',
-        'aria-label="Type a line to the tutor"',
-        'autocomplete="off"',
-    ):
-        assert attribute in say[0], attribute
-    client = CLIENT.read_text()
-    assert re.search(r'const liveText = \w+\.querySelector\("\.band \.chip\.live"\)', client)
-
-
-def test_the_scene_line_is_written_only_by_set_scene_line() -> None:
-    client = CLIENT.read_text()
-    setter = re.search(r"function setSceneLine\(text\) \{(.*?)\n\}", client, re.DOTALL)
-    assert setter is not None
-    body = setter[1]
-    writes = r"canvasTitle\.textContent =(?!=)"
-    assert len(re.findall(writes, client)) == 1
-    write = re.search(writes, body)
-    assert write is not None
-    compare = re.search(r"canvasTitle\.textContent [!=]==", body)
-    assert compare is not None and compare.start() < write.start()
-    assert body.index("prefers-reduced-motion") < body.index("animate(")
-    moved = re.search(r"function moved\(next\) \{(.*?)\n\}", client, re.DOTALL)
-    history = re.search(
-        r'onPayload\("history", \(items, current\) => \{(.*?)\n\}\);', client, re.DOTALL
+def theme_blocks() -> list[dict[str, str]]:
+    system = re.search(
+        r"@media \(prefers-color-scheme: dark\) \{\n"
+        r'    :root:not\(\[data-theme="light"\]\) \{(.*?)\n    \}',
+        stylesheet(),
+        re.DOTALL,
     )
-    assert moved is not None and history is not None
-    assert "setSceneLine(" in moved[1]
-    assert "setSceneLine(" in history[1]
-    assert "Preparing a lesson on" not in client
-    assert not re.search(r'classList\.\w+\("preparing"', client)
+    assert system is not None
+    bodies = [css_rule(":root"), system[1], css_rule(':root[data-theme="dark"]')]
+    return [dict(re.findall(r"(--[\w-]+): ([^;]+);", body)) for body in bodies]
+
+
+def test_the_tokens_keep_their_values() -> None:
+    light, system, chosen = theme_blocks()
+    assert {name: value for name, value in light.items() if name in LIGHT} == LIGHT
+    assert system == DARK
+    assert chosen == DARK
+    assert set(light) == {*LIGHT, "--accent-tint", "--side-w"}
+    assert light["--accent-tint"] == ACCENT_TINT
+    assert stylesheet().count("--accent-tint:") == 1
+    assert "background: var(--accent-tint);" in css_rule(".chip.live")
+    assert "max-height: 760px" not in stylesheet()
 
 
 def test_the_board_alignment_is_css_on_container_units() -> None:
     assert "container-type: size;" in css_rule(".stage")
-    for selector in (".canvas .title", ".band .chip", "#say"):
+    for selector in (".expand", ".canvas .highlight"):
         body = css_rule(selector)
         assert "cqw" in body or "cqh" in body, selector
+        assert "var(--u)" in body, selector
+    assert "width: calc(840 * var(--u));" in css_rule(".canvas-wait .sketchbook")
     client = CLIENT.read_text()
     assert "getBoundingClientRect" not in client.replace(
         function_body(client, "toggleOutline()"), ""
-    ).replace(function_body(client, "glideQuestion()"), "")
+    )
     assert "ResizeObserver" not in client
-
-
-def test_the_first_caption_of_a_turn_clears_the_learner_line() -> None:
-    handler = caption_handler(CLIENT.read_text())
-    timer = re.search(r"setTimeout\(\(\) => \{(.*?)\n  \}, payload\.lead_ms\);", handler, re.DOTALL)
-    assert timer is not None
-    assert 'you.textContent = ""' in timer[1]
-    assert timer[1].index("said.append(") < timer[1].index('you.textContent = ""')
 
 
 def test_a_new_frame_lands_with_the_landing_class_until_it_loads() -> None:
@@ -1269,13 +1303,14 @@ def test_every_lesson_message_leaves_on_one_chain_in_the_order_of_its_cause() ->
     assert not re.search(r"\bplace\(", client)
 
 
-def test_a_new_scene_sets_the_canvas_title_and_marks_the_lesson_list() -> None:
+def test_a_new_scene_sets_the_where_line_and_marks_the_lesson_list() -> None:
     client = CLIENT.read_text()
     moved = re.search(r"function moved\(next\) \{(.*?)\n\}", client, re.DOTALL)
     assert moved is not None
     body = moved[1]
     assert "next.scene_id !== position.scene_id" in body
-    assert body.index("position = ") < body.index("setSceneLine(")
+    assert body.index("position = ") < body.index("if (!entered) return;")
+    assert body.index("if (!entered) return;") < body.index("showWhere()")
     assert "markCurrent()" in body
     mark = re.search(r"function markCurrent\(\) \{(.*?)\n\}", client, re.DOTALL)
     assert mark is not None and "position.scene_id" in mark[1]
@@ -1550,23 +1585,66 @@ def reduced_motion() -> str:
     return reduced[1]
 
 
-def test_the_sidebar_holds_the_subject_and_the_outline_only() -> None:
+def test_the_panel_holds_its_parts_in_order() -> None:
     side = side_markup()
     order = [
-        'class="wordmark"',
-        'class="side-subject"',
-        'class="side-folder"',
-        '<ol class="lesson">',
-        'class="keys-button"',
+        '<div class="wordmark">Learn anything</div>',
+        '<button class="keys-button"',
+        '<button class="icon-button collapse"',
+        '<h2 class="side-subject">',
+        '<p class="side-folder"',
+        '<button class="where"',
+        '<div class="thread">',
+        '<div class="question-card"',
+        '<span class="chip live">',
+        '<input id="say"',
     ]
-    for each in [*order, 'id="keys"']:
-        assert each in side, each
+    for each in [*order, 'id="keys"', 'id="outline"']:
+        assert side.count(each) == 1, each
     assert [side.index(each) for each in order] == sorted(side.index(each) for each in order)
+    index = INDEX.read_text()
+    markup = index[index.index("</style>") :]
+    for once in ("question-card", 'class="chip live"', 'id="say"', 'class="where"'):
+        assert markup.count(once) == 1, once
+    card = re.search(
+        r'<div class="question-card" role="status" hidden>\s*<p class="question-label"></p>\s*'
+        r'<p class="question-text"></p>\s*'
+        r"<p class=\"question-hint\">Not met it yet\? Just say 'not yet'\.</p>\s*</div>",
+        side,
+    )
+    assert card is not None
+    where = re.search(r'<button class="where"([^>]*)>(.*?)</button>', side, re.DOTALL)
+    assert where is not None
+    assert re.findall(r'<span class="([\w-]+)"></span>', where[2]) == ["where-place", "where-count"]
+    popover = re.search(
+        r'<div class="outline-pop" id="outline" hidden>\s*<ol class="lesson"></ol>\s*</div>', side
+    )
+    assert popover is not None
+    assert where.end() < popover.start() < side.index('<div class="thread">')
     collapse = re.search(r'<button class="[^"]*(?<![\w-])collapse(?![\w-])[^"]*"[^>]*>', side)
     assert collapse is not None
-    assert 'aria-label="Hide the outline"' in collapse[0]
+    assert 'aria-label="Hide the panel"' in collapse[0]
     assert 'aria-expanded="true"' in collapse[0]
-    assert side.index('<ol class="lesson">') < collapse.start()
+    say = re.search(r'<input id="say"[^>]*>', side)
+    assert say is not None
+    for attribute in (
+        'maxlength="4000"',
+        'placeholder="type instead of speaking"',
+        'aria-label="Type a line to the tutor"',
+        'autocomplete="off"',
+    ):
+        assert attribute in say[0], attribute
+    client = CLIENT.read_text()
+    assert 'const liveText = side.querySelector(".chip.live").lastElementChild;' in client
+    assert 'const questionCard = side.querySelector(".question-card");' in client
+    assert "flex: none;" in css_rule(".side-head")
+    assert "flex: none;" in css_rule(".side-foot")
+    thread = css_rule(".thread")
+    for prop in ("flex: 1 1 0;", "min-height: 0;", "overflow-y: auto;"):
+        assert prop in thread, prop
+    shown = css_rule(".question-card")
+    for prop in ("flex: 0 1 auto;", "min-height: 0;", "max-height: 50%;", "overflow-y: auto;"):
+        assert prop in shown, prop
     for gone in (
         'class="history"',
         'class="empty"',
@@ -1579,12 +1657,25 @@ def test_the_sidebar_holds_the_subject_and_the_outline_only() -> None:
     selectors = " ".join(re.findall(r"([^{};]+)\{", stylesheet()))
     for gone in ("history", "empty", "session", "keys", "lesson-head"):
         assert not re.search(rf"\.{gone}(?![\w-])", selectors), gone
-    client = CLIENT.read_text()
     for gone in ("historyList", "lessonHead", "sessionLine", "sessionSubject", "sessionFolder"):
         assert gone not in client, gone
     imports = re.search(r'^import \{([^}]*)\} from "/visuals\.js";', client)
     assert imports is not None
     assert "show" not in [name.strip() for name in imports[1].split(",")]
+
+
+def test_the_panel_shows_every_text_as_text() -> None:
+    for path in (CLIENT, PANEL):
+        for sink in HTML_SINKS:
+            assert not sink.search(path.read_text()), (path.name, sink.pattern)
+    index = INDEX.read_text()
+    markup = index[index.index('<div class="app">') :]
+    assert not re.search(r"\son\w+\s*=", markup)
+    assert "javascript:" not in index
+    client = CLIENT.read_text()
+    writes = re.findall(r"\n\s*(\w+)\.textContent \+?= ", client)
+    for part in ("wherePlace", "whereCount", "label", "text", "item", "line", "sideSubject"):
+        assert part in writes, part
 
 
 def test_begin_writes_the_subject_and_the_folder_as_text() -> None:
@@ -1606,40 +1697,61 @@ def test_the_keys_popover_lists_every_key() -> None:
     assert re.search(r"\shidden[\s>]", popover[1])
     rows = re.findall(r"<li><kbd>(\w)</kbd>([^<]*)</li>", popover[2])
     assert rows == [
-        ("t", "transcript"),
         ("d", "debug"),
         ("e", "export json"),
         ("m", "export markdown"),
-        ("o", "outline"),
+        ("o", "panel"),
     ]
     assert len(re.findall(r"<li>", popover[2])) == len(rows)
+    client = CLIENT.read_text()
+    assert re.findall(r'event\.key === "(\w)"', keydown_handler(client)) == [key for key, _ in rows]
     button = re.search(r'<button class="keys-button"[^>]*>', side)
     assert button is not None
     assert 'aria-controls="keys"' in button[0]
     assert 'aria-expanded="false"' in button[0]
-    client = CLIENT.read_text()
     toggle = re.search(r"function toggleKeys\(open = keys\.hidden\) \{(.*?)\n\}", client, re.DOTALL)
     assert toggle is not None
     assert "keys.hidden = !open;" in toggle[1]
     assert 'keysButton.setAttribute("aria-expanded", String(open));' in toggle[1]
     assert 'keysButton.addEventListener("click", () => toggleKeys());' in client
+    assert "top: calc(100% + 6px);" in css_rule(".keys-pop")
 
 
-def test_o_toggles_the_outline_and_escape_closes_the_keys() -> None:
+def test_o_folds_the_panel_and_escape_closes_the_popovers() -> None:
+    out = run_where("""
+const both = () => [
+  [!keys.hidden, keysButton.attributes["aria-expanded"]],
+  [!outline.hidden, where.attributes["aria-expanded"]],
+];
+side.hidden = false;
+toggleKeys(true);
+toggleWhere(true);
+report.opened = both();
+key("o", "INPUT");
+report.typed = { folds, popovers: both() };
+key("Escape", "INPUT");
+report.escaped = both();
+key("o");
+report.pressed = folds;
+""")
+    assert out["opened"] == [[True, "true"], [True, "true"]]
+    assert out["typed"] == {"folds": 0, "popovers": out["opened"]}
+    assert out["escaped"] == [[False, "false"], [False, "false"]]
+    assert out["pressed"] == 1
     handler = keydown_handler(CLIENT.read_text())
-    returns = [
-        "if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;",
-        'if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;',
-    ]
-    for each in returns:
-        assert each in handler, each
-    last_return = max(handler.index(each) for each in returns)
+    held = "if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;"
+    typing = 'if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;'
+    assert held in handler and typing in handler
     outline = re.search(r'event\.key === "o" && !side\.hidden\) \{\s*toggleOutline\(\);', handler)
-    escape = re.search(r'event\.key === "Escape"\) \{\s*toggleKeys\(false\);', handler)
+    escape = re.search(
+        r'event\.key === "Escape"\) \{\s*toggleKeys\(false\);\s*toggleWhere\(false\);', handler
+    )
     assert outline is not None and escape is not None
-    assert last_return < outline.start() and last_return < escape.start()
+    guarded = min(handler.index(f'event.key === "{key}"') for key in ("d", "e", "m", "o"))
+    assert handler.index(held) < escape.start() < handler.index(typing) < guarded
     assert handler.count("toggleOutline(") == 1
     assert handler.count("toggleKeys(") == 1
+    assert handler.count("toggleWhere(") == 1
 
 
 OUTLINE_HARNESS = """
@@ -1674,19 +1786,14 @@ function flush() {
   animation(side, [], { delay: 0, duration: 460, easing: EASE, fill: "backwards" });
 }
 function place(name) {
-  const x = styled ? 0 : 272;
-  const width = styled ? 1440 : 1168;
-  const u = Math.min(width / 1600, 788 / 900);
-  const centre = x + width / 2;
+  const x = styled ? 14 : 378;
+  const width = styled ? 1242 : 878;
+  const u = Math.min(width / 1600, 608 / 900);
   return {
-    stage: { x, y: 0, width, height: 788 },
-    cover: { x, y: 0, width, height: 788 },
+    stage: { x, y: 14, width, height: 608 },
+    cover: { x, y: 14, width, height: 608 },
     hidden: { x: 0, y: 0, width: 0, height: 0 },
-    title: { x: centre - 736 * u, y: 394 - 418 * u - 10, width: 180, height: 20 },
-    expand: { x: x + 12, y: Math.max(4, 394 - 418 * u - 16), width: 32, height: 32 },
-    chip: { x: centre - 736 * u, y: 810, width: 95, height: 26 },
-    reply: { x: centre - 736 * u + 117, y: 780, width: styled ? 600 : 442, height: 90 },
-    say: { x: centre + 736 * u - 176, y: 806, width: 176, height: 32 },
+    expand: { x: x + 12, y: 14 + Math.max(4, 304 - 418 * u - 16), width: 32, height: 32 },
   }[name];
 }
 function element(name, tagName) {
@@ -1716,28 +1823,30 @@ const app = {
 };
 const side = element("side", "ASIDE");
 side.inert = COLLAPSED;
+side.hidden = false;
 const canvas = {
-  children: [
-    element("title", "P"),
-    element("expand", "BUTTON"),
-    element("hidden", "IFRAME"),
-    element("stage", "IFRAME"),
-  ],
-};
-const band = {
-  children: [element("chip", "SPAN"), element("reply", "DIV"), element("say", "INPUT")],
+  children: [element("expand", "BUTTON"), element("hidden", "IFRAME"), element("stage", "IFRAME")],
 };
 const cover = element("cover", "DIV");
-const everything = [side, ...canvas.children, ...band.children];
+const everything = [side, ...canvas.children];
 const keys = { hidden: false };
 const keysButton = { setAttribute() {} };
+const outline = { hidden: false };
+const where = { setAttribute() {} };
 const collapseButton = {
   attributes: {},
   setAttribute(name, value) {
     this.attributes[name] = value;
   },
 };
+const debug = { hidden: true };
+let channel = null;
 let glides = [];
+function exportSession() {}
+function press(key) {
+  const target = { tagName: "BODY" };
+  onKey({ key, repeat: false, metaKey: false, ctrlKey: false, altKey: false, target });
+}
 """
 
 OUTLINE_REPORT = """
@@ -1747,6 +1856,7 @@ console.log(JSON.stringify({
   inert: side.inert,
   expanded: collapseButton.attributes["aria-expanded"] ?? null,
   keys: keys.hidden,
+  outline: outline.hidden,
   running: [...running].map((each) => each.target.name),
   glides: glides.map((each) => ({
     target: each.target.name,
@@ -1759,39 +1869,75 @@ console.log(JSON.stringify({
 
 GLIDE = re.compile(r"translate\((-?[\d.e+-]+)px, (-?[\d.e+-]+)px\) scale\(([\d.e+-]+)\)")
 EASE = "cubic-bezier(0.2, 0.7, 0.2, 1)"
-WIDE_FIT = 788 / 900
-NARROW_FIT = 1168 / 1600
+OPEN_FIT = 878 / 1600
+FOLDED_FIT = 608 / 900
 
 
 def run_outline(probe: str, *, collapsed: bool = False, reduced: bool = False) -> dict:
     client = CLIENT.read_text()
     functions = [
         re.search(rf"\nfunction {re.escape(signature)} \{{.*?\n\}}", client, re.DOTALL)
-        for signature in ("toggleKeys(open = keys.hidden)", "unfold()", "fold()", "toggleOutline()")
+        for signature in (
+            "toggleKeys(open = keys.hidden)",
+            "toggleWhere(open = outline.hidden)",
+            "unfold()",
+            "fold()",
+            "toggleOutline()",
+        )
     ]
     assert all(found is not None for found in functions)
     harness = OUTLINE_HARNESS.replace("COLLAPSED", str(collapsed).lower()).replace(
         "REDUCED", str(reduced).lower()
     )
-    source = harness + "\n".join(found[0] for found in functions) + probe + OUTLINE_REPORT
+    keys = f"\nfunction onKey(event) {{{keydown_handler(client)}\n}}\n"
+    source = harness + "\n".join(found[0] for found in functions) + keys + probe + OUTLINE_REPORT
     run = subprocess.run(["node", "-e", source], capture_output=True, text=True, check=True)
     return json.loads(run.stdout)
 
 
-def glide_of(out: dict, target: str, hold: str | None = None) -> tuple[float, float, float]:
+def glide_of(out: dict, target: str) -> tuple[float, float, float]:
     found = [each for each in out["glides"] if each["target"] == target]
     assert len(found) == 1, target
     start, end = found[0]["keyframes"]
-    held = {} if hold is None else {"maxWidth": hold}
-    assert end == {"transform": "none", **held}
-    assert start.keys() == {"transform", *held}
-    assert start.get("maxWidth") == hold
+    assert end == {"transform": "none"}
+    assert start.keys() == {"transform"}
     move = GLIDE.fullmatch(start["transform"])
     assert move is not None, start
     return float(move[1]), float(move[2]), float(move[3])
 
 
-def test_the_outline_folds_with_one_stage_resize() -> None:
+def test_the_fold_glides_the_drawing_to_the_whole_window() -> None:
+    out = run_outline("toggleOutline();")
+    assert out["classes"] == ["collapsed"]
+    x, y, scale = glide_of(out, "stage")
+    assert (x, y) == (182, 0)
+    assert abs(scale - OPEN_FIT / FOLDED_FIT) < 1e-9
+    assert abs(scale - 0.54875 / 0.67556) < 1e-5
+    back = run_outline("toggleOutline();", collapsed=True)
+    assert back["classes"] == [] and back["inert"] is False and back["expanded"] == "true"
+    assert back["keys"] is False
+    x, y, scale = glide_of(back, "stage")
+    assert (x, y) == (-182, 0)
+    assert abs(scale - FOLDED_FIT / OPEN_FIT) < 1e-9
+    x, y, _ = glide_of(back, "expand")
+    assert x == -364 and abs(y + 418 * (FOLDED_FIT - OPEN_FIT)) < 1e-9
+    for each in (out, back):
+        assert [glide["target"] for glide in each["glides"]] == ["expand", "stage"]
+        for glide in each["glides"]:
+            assert glide["timing"] == {"duration": 460, "easing": EASE}, glide
+    reduced = run_outline("toggleOutline();", collapsed=True, reduced=True)
+    assert reduced["classes"] == [] and reduced["glides"] == [] and reduced["running"] == []
+    hidden = run_outline('side.hidden = true;\npress("o");')
+    assert hidden["classes"] == [] and hidden["log"] == [] and hidden["glides"] == []
+    pressed = run_outline('press("o");')
+    assert pressed["classes"] == ["collapsed"]
+    assert [glide["target"] for glide in pressed["glides"]] == ["expand", "stage"]
+    body = function_body(CLIENT.read_text(), "toggleOutline()")
+    assert "const moving = [...canvas.children].filter((each) => each !== cover);" in body
+    assert body.count(".children") == 1
+
+
+def test_the_panel_folds_with_one_stage_resize() -> None:
     client = CLIENT.read_text()
     toggle = re.search(r"function toggleOutline\(\) \{(.*?)\n\}", client, re.DOTALL)
     release = re.search(r"function release\(reason\) \{(.*?)\n\}", client, re.DOTALL)
@@ -1807,31 +1953,15 @@ def test_the_outline_folds_with_one_stage_resize() -> None:
         assert f'{button}.addEventListener("click", toggleOutline);' in client, button
     out = run_outline("toggleOutline();")
     assert out["classes"] == ["collapsed"]
-    assert out["inert"] is True and out["expanded"] == "false" and out["keys"] is True
-    switched = out["log"].index(["measure", "title", True, False])
+    assert out["inert"] is True and out["expanded"] == "false"
+    assert out["keys"] is True and out["outline"] is True
+    switched = out["log"].index(["measure", "expand", True, False])
     assert all(entry[2] is False for entry in out["log"][:switched] if entry[0] == "measure")
     assert all(entry[2] is True for entry in out["log"][switched:] if entry[0] == "measure")
-    assert [each["target"] for each in out["glides"]] == [
-        "title",
-        "expand",
-        "stage",
-        "chip",
-        "reply",
-        "say",
-    ]
-    assert sorted(out["running"]) == sorted(
-        ["side", "title", "expand", "stage", "chip", "reply", "say"]
-    )
-    for each in out["glides"]:
-        assert each["timing"] == {"duration": 460, "easing": EASE}, each
-    x, y, scale = glide_of(out, "stage")
-    assert (x, y) == (136, 0)
-    assert abs(scale - NARROW_FIT / WIDE_FIT) < 1e-9
-    x, y, scale = glide_of(out, "title")
-    assert abs(x - (136 - 736 * (NARROW_FIT - WIDE_FIT))) < 1e-9
-    assert abs(y + 418 * (NARROW_FIT - WIDE_FIT)) < 1e-9
+    assert sorted(out["running"]) == ["expand", "side", "stage"]
+    x, y, scale = glide_of(out, "expand")
+    assert x == 364 and abs(y - 418 * (FOLDED_FIT - OPEN_FIT)) < 1e-9
     assert scale == 1
-    assert glide_of(out, "expand")[0] == 272
     reduced = run_outline("toggleOutline();", reduced=True)
     assert reduced["classes"] == ["collapsed"] and reduced["inert"] is True
     assert reduced["glides"] == [] and reduced["running"] == []
@@ -1842,53 +1972,24 @@ def test_the_outline_folds_with_one_stage_resize() -> None:
         for banned in ("grid-template-columns", "all", "width"):
             assert not re.search(rf"(?<![\w-]){banned}(?![\w-])", value), value
     assert not re.search(r"\b(width|left|gridTemplateColumns)\s*:", client)
-    x, y, _ = glide_of(out, "reply", hold="442px")
-    assert abs(x - (136 - 736 * (NARROW_FIT - WIDE_FIT))) < 1e-9 and y == 0
     side = css_rule(".side")
     assert re.search(r"(?<![\w-])width: var\(--side-w\);", side)
     assert re.search(r"(?<![\w-])transition: transform 460ms cubic-bezier\(\.2,\.7,\.2,1\);", side)
     assert "position: relative;" in side and "z-index: 1;" in side
-    assert "isolation: isolate;" in css_rule(".canvas")
-    drawer = css_rule(".drawer")
-    assert "position: relative;" in drawer and "z-index: 1;" in drawer
+    assert "overflow: hidden;" in side
+    stage = css_rule(".stage")
+    assert "position: relative;" in stage and "isolation: isolate;" in stage
+    assert "z-index" not in stage
     assert "transform: translateX(-100%);" in css_rule(".app.collapsed .side")
     assert "grid-template-columns: 0 minmax(0, 1fr);" in css_rule(".app.collapsed")
-    wide = css_rule(".app.collapsed.with-drawer")
-    assert "grid-template-columns: 0 minmax(0, 1fr) 400px;" in wide
     shown = css_rule(".app.collapsed .expand")
     assert "visibility: visible;" in shown and "transition-delay: 460ms;" in shown
-    assert "50cqh - var(--band-h) / 2 - 418 * var(--u)" in css_rule(".expand")
+    assert "top: max(4px, 50cqh - 418 * var(--u) - 16px);" in css_rule(".expand")
     assert ".side, .expand { transition: none; }" in reduced_motion()
-    index = INDEX.read_text()
-    canvas = index[index.index('<div class="canvas">') : index.index('<div class="band">')]
-    expand = re.search(r'<button class="[^"]*(?<![\w-])expand(?![\w-])[^"]*"[^>]*>', canvas)
-    assert expand is not None and 'aria-label="Show the outline"' in expand[0]
-
-
-def test_the_unfold_glides_the_drawing_back_with_the_sidebar() -> None:
-    out = run_outline("toggleOutline();", collapsed=True)
-    assert out["classes"] == [] and out["inert"] is False and out["expanded"] == "true"
-    assert out["keys"] is False
-    assert [each["target"] for each in out["glides"]] == [
-        "title",
-        "expand",
-        "stage",
-        "chip",
-        "reply",
-        "say",
-    ]
-    for each in out["glides"]:
-        assert each["timing"] == {"duration": 460, "easing": EASE}, each
-    x, y, scale = glide_of(out, "stage")
-    assert (x, y) == (-136, 0)
-    assert abs(scale - WIDE_FIT / NARROW_FIT) < 1e-9
-    x, y, _ = glide_of(out, "expand")
-    assert x == -272 and abs(y - 418 * (NARROW_FIT - WIDE_FIT)) < 1e-9
-    x, _, _ = glide_of(out, "chip")
-    assert abs(x + 136 - 736 * (NARROW_FIT - WIDE_FIT)) < 1e-9
-    assert glide_of(out, "reply")[0] == glide_of(out, "chip")[0]
-    reduced = run_outline("toggleOutline();", collapsed=True, reduced=True)
-    assert reduced["classes"] == [] and reduced["glides"] == [] and reduced["running"] == []
+    expand = re.search(
+        r'<button class="[^"]*(?<![\w-])expand(?![\w-])[^"]*"[^>]*>', canvas_markup()
+    )
+    assert expand is not None and 'aria-label="Show the panel"' in expand[0]
 
 
 def test_a_fold_then_an_unfold_mid_glide_leaves_nothing_stuck() -> None:
@@ -1906,13 +2007,13 @@ for (const each of [...running]) each.finish();
     second = out["log"][again:]
     measured = next(i for i, entry in enumerate(second) if entry[0] == "measure")
     finished = sorted(entry[1] for entry in second[:measured] if entry[0] == "finish")
-    assert finished == sorted(["side", "title", "expand", "stage", "chip", "reply", "say"])
+    assert finished == ["expand", "side", "stage"]
     assert all(entry[3] is False for entry in second if entry[0] == "measure")
     landed = next(entry for entry in second if entry[0] == "landed")
-    assert sorted(landed[1]) == sorted(["side", "title", "expand", "stage", "chip", "reply", "say"])
+    assert sorted(landed[1]) == ["expand", "side", "stage"]
     x, y, scale = glide_of(out, "stage")
-    assert (x, y) == (-136, 0)
-    assert abs(scale - WIDE_FIT / NARROW_FIT) < 1e-9
+    assert (x, y) == (-182, 0)
+    assert abs(scale - FOLDED_FIT / OPEN_FIT) < 1e-9
     assert out["classes"] == [] and out["inert"] is False and out["expanded"] == "true"
     assert out["running"] == [] and out["styled"] == []
 
@@ -1937,17 +2038,6 @@ def test_a_toggle_mid_slide_finishes_the_running_slide_first() -> None:
     assert "{ duration, easing }" in tail[tail.index(".animate(") :]
     assert "prefers-reduced-motion" not in body
     assert ".side, .expand { transition: none; }" in reduced_motion()
-
-
-def test_the_history_handler_keeps_only_the_scene_line() -> None:
-    client = CLIENT.read_text()
-    history = re.search(
-        r'onPayload\("history", \(items, current\) => \{(.*?)\n\}\);', client, re.DOTALL
-    )
-    assert history is not None
-    assert "setSceneLine(" in history[1]
-    for gone in ("replaceChildren", "createElement", "show("):
-        assert gone not in history[1], gone
 
 
 def test_the_check_page_probes_the_lesson_payloads() -> None:
@@ -2032,25 +2122,21 @@ def test_open_loading_shows_the_loading_screen_at_the_map_wait() -> None:
     index = INDEX.read_text()
     tag = re.search(r'<section class="loading"[^>]*>', index)
     assert tag is not None and re.search(r"\shidden[\s>]", tag[0])
-    assert index.index('<aside class="drawer"') < tag.start() < index.index('<audio id="tutor"')
     loading = loading_markup()
     order = [
         '<h1 class="loading-subject">',
-        '<div class="loading-reveal">',
-        '<ol class="loading-outline">',
         '<svg class="sketchbook"',
         '<p class="stage-line"',
     ]
     assert [loading.index(each) for each in order] == sorted(loading.index(each) for each in order)
     cover = css_rule(".loading")
-    for prop in ("position: fixed;", "inset: 0;", "background: var(--stage);"):
+    for prop in ("inset: 0;", "background: var(--stage);"):
         assert prop in cover, prop
     client = CLIENT.read_text()
     for binding in (
         r'const side = document\.querySelector\("\.side"\);',
         r'const loading = document\.querySelector\("\.loading"\);',
         r'const loadingSubject = loading\.querySelector\("\.loading-subject"\);',
-        r'const loadingOutline = loading\.querySelector\("\.loading-outline"\);',
     ):
         assert re.search(binding, client), binding
     assert re.search(r"\nonOpen\(begin\);\nonOpen\(openLoading\);\n", client)
@@ -2060,18 +2146,41 @@ def test_open_loading_shows_the_loading_screen_at_the_map_wait() -> None:
         "loading.hidden = false;",
         'loading.dataset.wait = "map";',
         "loadingSubject.textContent = card.subject;",
-        "loadingOutline.replaceChildren();",
     ):
         assert line in body, line
     assert "loading" not in function_body(client, "begin()")
 
 
-def test_the_loading_screen_follows_the_wait_and_opens_the_outline_on_rows() -> None:
+def test_the_loading_cover_covers_the_stage_alone() -> None:
+    cover = css_rule(".loading")
+    assert "position: fixed" not in cover
+    assert "position: absolute;" in cover and "inset: 0;" in cover
+    assert "position: relative;" in css_rule(".stage")
+    assert "position: fixed" not in stylesheet()
+    index = INDEX.read_text()
+    start = index.index('<div class="stage"')
+    stage = index[start : index.index("</main>", start)]
+    assert stage.index('<div class="canvas">') < stage.index('\n      <section class="loading"')
+    assert index.count('<section class="loading"') == 1
+    loading = loading_markup()
+    assert re.findall(r"\n        <(\w+) class=\"([\w-]+)\"", loading) == [
+        ("h1", "loading-subject"),
+        ("svg", "sketchbook"),
+        ("p", "stage-line"),
+    ]
+    for gone in ("<ol", "<ul", "<li", "question-card"):
+        assert gone not in loading, gone
+    layers = stage_layers()
+    assert layers[".canvas-wait"] < layers[".loading"] < layers[".expand"]
+    assert "padding: 72px 32px;" in cover
+
+
+def test_the_loading_screen_follows_the_wait() -> None:
     client = CLIENT.read_text()
     lesson = re.search(r'onPayload\("lesson", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
     assert lesson is not None
     body = lesson[1]
-    sidebar = """
+    listed = """
   lessonList.replaceChildren(
     ...rows.map((scene) => {
       const item = document.createElement("li");
@@ -2083,90 +2192,35 @@ def test_the_loading_screen_follows_the_wait_and_opens_the_outline_on_rows() -> 
     }),
   );
 """
-    assert sidebar in body
-    waits = (
-        "\n  if (!loading.hidden && payload.wait !== null) loading.dataset.wait = payload.wait;\n"
+    assert listed in body
+    assert body.endswith(
+        "\n  if (!loading.hidden && payload.wait !== null) loading.dataset.wait = payload.wait;"
     )
-    assert waits in body
-    shown = re.search(
-        r"\n  if \(!loading\.hidden && rows\.length > 0\) \{\n(.*?)\n  \}", body, re.DOTALL
-    )
-    assert shown is not None
-    assert body.index(waits) < shown.start()
-    overlay = shown[1]
-    assert "dataset.wait" not in overlay and "payload.wait" not in overlay
-    first = overlay.index("const first = loadingOutline.children.length === 0;")
-    rebuild = overlay.index("loadingOutline.replaceChildren(")
-    assert first < rebuild
-    built = overlay[rebuild:]
-    assert "...rows.map((row, i) => {" in built
-    assert "entry.textContent = row.title;" in built
-    assert "entry.dataset.status = row.status;" in built
-    rise = re.search(r"if \(first\) \{(.*?)\}", built, re.DOTALL)
-    assert rise is not None
-    assert 'entry.className = "rise";' in rise[1]
-    assert 'entry.style.setProperty("--i", String(i));' in rise[1]
-    for gone in ("scene", "item", "innerHTML"):
-        assert gone not in overlay, gone
-    assert body.count('document.createElement("li")') == 2
+    assert body.count('document.createElement("li")') == 1
     assert client.count("item.textContent = scene.title") == 1
     assert client.count("loading.dataset.wait =") == 2
     assert "dataset.wait" not in function_body(client, "release(reason)").replace(
         "delete loading.dataset.wait;", ""
     )
-    stagger = css_rule(".loading-outline .rise")
-    assert "animation: rise 600ms" in stagger
-    assert "animation-delay: calc(var(--i) * 80ms);" in stagger
-    assert "from { opacity: 0; transform: translateY(6px); }" in keyframes("rise")
     sheet = stylesheet()
     for dot in (
-        ":is(.lesson, .loading-outline) li::before {",
-        ':is(.lesson, .loading-outline) li[data-status="building"]::before {',
-        ':is(.lesson, .loading-outline) li[data-status="done"]::before {',
+        ".lesson li::before {",
+        '.lesson li[data-status="building"]::before {',
+        '.lesson li[data-status="done"]::before {',
     ):
         assert dot in sheet, dot
-    assert ".loading-outline li[aria-current" not in sheet
-    index = INDEX.read_text()
-    assert '<div class="loading-reveal"><ol class="loading-outline"></ol></div>' in index
-    reveal = css_rule(".loading-reveal")
-    assert "grid-template-rows: 0fr;" in reveal
-    assert "transition: grid-template-rows 800ms cubic-bezier(.2,.7,.2,1);" in reveal
-    opened = css_rule(".loading-reveal:has(li)")
-    assert "grid-template-rows: 1fr;" in opened
-    assert not re.search(r"\[data-wait=[^\]]*\] \.loading-reveal", stylesheet())
-    clipped = css_rule(".loading-outline")
-    assert "min-height: 0;" in clipped and "overflow: hidden;" in clipped
-    assert "padding: 0;" in clipped
-    assert ".loading-reveal { transition: none; }" in reduced_motion()
-    for gone in ("loading-reveal", "ResizeObserver"):
-        assert gone not in client, gone
-    assert "getBoundingClientRect" not in client.replace(
-        function_body(client, "toggleOutline()"), ""
-    ).replace(function_body(client, "glideQuestion()"), "")
-    reduced = reduced_motion()
-    assert '.loading-outline li[data-status="building"]::before { animation: none; }' in reduced
+    for gone in ("@keyframes rise", ".rise", ":is(.lesson"):
+        assert gone not in sheet, gone
+    assert "ResizeObserver" not in client
 
 
-def test_the_map_list_gives_way_above_the_band() -> None:
-    assert "padding: 72px 32px calc(var(--band-h) + 24px);" in css_rule(".loading")
+def test_the_sketchbook_gives_way_before_the_heading_and_the_line() -> None:
     assert "overflow: auto;" in css_rule(".loading")
     book = css_rule(".sketchbook")
     for prop in ("flex: 1 1 0;", "max-height: 220px;", "min-height: 0;"):
         assert prop in book, prop
     assert "max-height: none;" in css_rule(".canvas-wait .sketchbook")
-    assert "min-height: 0;" in css_rule(".loading-reveal")
-    clipped = css_rule(".loading-outline")
-    assert "overflow: hidden;" in clipped and "mask-image" not in clipped
-    fade = re.search(
-        r"\n    animation: (\w+) linear both;\n    animation-timeline: scroll\(self\);", clipped
-    )
-    assert fade is not None
-    assert re.fullmatch(
-        r"\s*from, to \{ mask-image: linear-gradient\(to bottom, #000 calc\(100% - \d+px\), "
-        r"transparent\); \}\s*",
-        keyframes(fade[1]),
-    )
-    for fixed in (".loading-subject", ".strip", ".loading-card", ".stage-line"):
+    for fixed in (".loading-subject", ".stage-line"):
         rule = css_rule(fixed)
         for prop in ("flex", "min-height", "max-height", "overflow"):
             assert not re.search(rf"(?<![\w-]){prop}: ", rule), (fixed, prop)
@@ -2201,8 +2255,7 @@ def test_the_first_fired_or_dropped_cue_ends_the_loading_screen() -> None:
     )
     assert timer is not None
     assert "endLoading" not in caption_handler(client)
-    shown = '    said.append(" ", span);\n    if (bargedIn && canvas.dataset.wait === "picture") '
-    assert shown + "endWait(0);\n" in timer[1]
+    assert '    if (bargedIn && canvas.dataset.wait === "picture") endWait(0);\n' in timer[1]
     callbacks = re.search(
         r"\n  fire: \(cue\) => \{\n(.*?)\n  drop: \(cue, reason\) => \{\n(.*?)\n  \},\n\}\);",
         client,
@@ -2217,9 +2270,10 @@ def test_the_first_fired_or_dropped_cue_ends_the_loading_screen() -> None:
         'if (loading.hidden || loading.classList.contains("leaving")) return;'
     )
     leaving = body.index('loading.classList.add("leaving");')
-    entering = body.index('app.classList.add("entering");')
     fades = body.index("const fades = loading.getAnimations();")
-    assert max(leaving, entering) < fades
+    assert leaving < fades
+    assert "entering" not in body
+    assert 'app.classList.add("entering");' in function_body(client, "begin()")
     close = re.search(r"const close = \(\) => \{(.*?)\n  \};", body, re.DOTALL)
     assert close is not None and "loading.hidden = true;" in close[1]
     tail = body[fades:]
@@ -2232,7 +2286,6 @@ def test_the_first_fired_or_dropped_cue_ends_the_loading_screen() -> None:
     side = css_rule(".app.entering .side")
     assert "animation: side-in 620ms cubic-bezier(.2,.7,.2,1) 160ms backwards;" in side
     assert "from { transform: translateX(-100%); }" in keyframes("side-in")
-    assert ".app.entering .band" not in stylesheet()
     transcript = re.search(
         r'onPayload\("transcript", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL
     )
@@ -2444,8 +2497,6 @@ let bargedIn = false;
 let pendingState = null;
 let listeningTimer = null;
 const held = new Set();
-const said = { querySelector: () => null, append() {} };
-const you = {};
 function applyState() {}
 const loading = element("section", { class: "loading" });
 loading.hidden = true;
@@ -2458,7 +2509,6 @@ loading.styled = () => {
 };
 const app = element("div", { class: "app" });
 const loadingSubject = {};
-const loadingOutline = element("ol");
 const side = {};
 const note = {};
 const welcome = {};
@@ -2473,8 +2523,6 @@ function dropHeld() {}
 function unfold() {}
 function render() {}
 let questionTimer = null;
-function markStage() {}
-function placeQuestion() {}
 function showQuestion() {}
 function owned() {
   return {
@@ -2712,7 +2760,7 @@ report.closed = owned();
 
 def canvas_markup() -> str:
     index = INDEX.read_text()
-    return index[index.index('<div class="canvas">') : index.index('<div class="band">')]
+    return index[index.index('<div class="canvas">') : index.index('<section class="loading"')]
 
 
 def lesson_handler(client: str) -> str:
@@ -2733,7 +2781,6 @@ def test_the_canvas_sketchbook_covers_the_board_with_a_live_label() -> None:
     book = re.search(r'<svg class="sketchbook"[^>]*>(.*?)</svg>', loading_markup(), re.DOTALL)
     assert book is not None
     assert re.sub(r"\s+", " ", wait[2]).strip() == re.sub(r"\s+", " ", book[1]).strip()
-    assert canvas.index('class="canvas-wait"') < canvas.index('class="title"')
     label = re.search(r'<p class="canvas-wait-line" role="status"><span>([^<]*)</span></p>', canvas)
     assert label is not None and label[1] == "Drawing the next scene"
     cover = css_rule(".canvas-wait")
@@ -2800,8 +2847,7 @@ def test_the_canvas_sketchbook_leaves_at_the_next_cue_or_caption() -> None:
         re.DOTALL,
     )
     assert timer is not None
-    shown = timer[1].index('said.append(" ", span);')
-    assert shown < timer[1].index('if (bargedIn && canvas.dataset.wait === "picture") endWait(0);')
+    assert 'if (bargedIn && canvas.dataset.wait === "picture") endWait(0);' in timer[1]
     assert len(re.findall(r"(?<!function )endWait\(", client)) == 3
     body = function_body(client, "endWait(settle_ms)")
     assert "if (holding || canvas.dataset.wait === undefined || leaving !== null) return;" in body
@@ -2863,40 +2909,32 @@ def test_the_fold_glide_leaves_the_canvas_cover_out() -> None:
     probe = "canvas.children.unshift(cover);\ntoggleOutline();"
     for collapsed in (False, True):
         out = run_outline(probe, collapsed=collapsed)
-        assert [each["target"] for each in out["glides"]] == [
-            "title",
-            "expand",
-            "stage",
-            "chip",
-            "reply",
-            "say",
-        ], collapsed
+        assert [each["target"] for each in out["glides"]] == ["expand", "stage"], collapsed
         assert "cover" not in out["running"] and "cover" not in out["styled"]
     assert 'const cover = canvas.querySelector(".canvas-wait");' in CLIENT.read_text()
 
 
-def canvas_layers() -> dict[str, int]:
+def stage_layers() -> dict[str, int]:
     layers = {}
-    for selector, body in re.findall(r"\n  ([^\n{}]*\.canvas[^\n{}]*) \{([^}]*)\}", stylesheet()):
+    rules = re.findall(
+        r"\n  ([^\n{}]*\.(?:canvas|loading|expand)[^\n{}]*) \{([^}]*)\}", stylesheet()
+    )
+    for selector, body in rules:
         found = re.search(r"(?<![\w-])z-index: (\d+);", body)
         if found is not None:
             layers[selector] = int(found[1])
     return layers
 
 
-def test_the_canvas_cover_paints_above_the_highlight_and_below_the_title() -> None:
-    layers = canvas_layers()
+def test_the_canvas_cover_paints_above_the_highlight_and_below_the_expand_button() -> None:
+    layers = stage_layers()
     cover = layers.pop(".canvas-wait")
     assert layers.pop(".canvas .highlight") < cover
-    title = layers.pop(".canvas .title")
-    assert title > cover
-    assert layers.pop(".canvas-card") == title
-    expand = re.search(r"z-index: (\d+);", css_rule(".expand"))
-    assert expand is not None and int(expand[1]) > cover
-    assert all(z < cover for z in layers.values()), layers
+    assert cover < layers.pop(".loading") < layers.pop(".expand")
+    assert layers == {}
     assert "z-index" not in css_rule(".canvas iframe")
-    canvas = canvas_markup()
-    assert canvas.index('class="canvas-wait"') < canvas.index('class="title"')
+    assert "isolation" not in css_rule(".canvas")
+    assert "isolation: isolate;" in css_rule(".stage")
 
 
 def test_the_cover_stays_until_the_old_scene_has_faded() -> None:
@@ -3269,48 +3307,11 @@ function tick(ms) {
   }
   now = end;
 }
-const insets = [];
-const animations = [];
-let inset = 0;
 function part(name) {
   return { name, hidden: false, textContent: "" };
 }
-function questionCard(name) {
-  return {
-    name,
-    hidden: true,
-    children: [part("label"), part("text"), part("hint")],
-    getBoundingClientRect: () => ({ x: 228, y: 12, width: 744, height: 80 }),
-  };
-}
-function frame(name, width) {
-  return {
-    name,
-    tagName: "IFRAME",
-    getBoundingClientRect: () =>
-      width === 0
-        ? { x: 0, y: 0, width: 0, height: 0 }
-        : { x: 0, y: inset, width, height: 700 - inset },
-    animate(keyframes, timing) {
-      const made = { target: name, keyframes, timing, finish() {} };
-      animations.push(made);
-      return made;
-    },
-  };
-}
-const canvasTitle = { hidden: false, tagName: "P" };
-const canvasQuestion = questionCard("canvas");
-const loadingQuestion = questionCard("loading");
-const canvas = {
-  dataset: {},
-  children: [canvasTitle, canvasQuestion, frame("diagram", 0), frame("stage", 1200)],
-  style: {
-    setProperty(name, value) {
-      insets.push([name, value]);
-      inset = parseFloat(value);
-    },
-  },
-};
+const questionCard = { hidden: true, children: [part("label"), part("text"), part("hint")] };
+const canvas = { dataset: {} };
 const coverClasses = new Set();
 const cover = {
   classList: {
@@ -3341,14 +3342,7 @@ const loading = {
   },
   getAnimations: () => [],
 };
-const app = { classList: { add() {} } };
 const drawing = { stop() {} };
-function stageItem(stage) {
-  return { stage, dataset: { stage } };
-}
-const strip = { children: ["about", "check", "predict", "picture"].map(stageItem) };
-const dots = { children: Array.from({ length: 5 }, () => ({ dataset: {} })) };
-let glides = [];
 let bargedIn = false;
 let pendingState = null;
 let listeningTimer = null;
@@ -3356,35 +3350,30 @@ const held = new Set();
 function dropHeld() {}
 function applyState() {}
 function matchMedia() {
-  return { matches: REDUCED };
+  return { matches: false };
 }
 const open = (label, text, lead_ms, hint = false) => ({ label, text, hint, lead_ms });
 const closed = { label: "", text: null, hint: false, lead_ms: 0 };
 const interrupted = { state: "listening", interrupted: true };
-function seen(card) {
-  const [label, text, hint] = card.children;
-  return { hidden: card.hidden, label: label.textContent, text: text.textContent, hint: !hint.hidden };
-}
-function marks() {
+function seen() {
+  const [label, text, hint] = questionCard.children;
   return {
-    stages: strip.children.map((each) => each.dataset.mark ?? null),
-    dots: dots.children.map((each) => each.dataset.filled ?? null),
+    hidden: questionCard.hidden,
+    label: label.textContent,
+    text: text.textContent,
+    hint: !hint.hidden,
   };
 }
 const report = {};
 """
 
 
-def run_question(probe: str, *, reduced: bool = False) -> dict:
+def run_question(probe: str) -> dict:
     client = CLIENT.read_text()
     functions = [
         re.search(rf"\nfunction {re.escape(signature)} \{{.*?\n\}}", client, re.DOTALL)
         for signature in (
-            "fillQuestion(element, payload)",
             "showQuestion(payload)",
-            "placeQuestion()",
-            "glideQuestion()",
-            "markStage(reached, filled)",
             "endLoading()",
             "openWait()",
             "coverPrediction()",
@@ -3392,10 +3381,7 @@ def run_question(probe: str, *, reduced: bool = False) -> dict:
             "closeWait()",
         )
     ]
-    bindings = [
-        re.search(rf"\n(?:const|let) {name} = [^\n]*;\n", client)
-        for name in ("STAGES", "QUESTION_GAP", "QUESTION_GLIDE", "questionTimer", "question")
-    ]
+    timer = re.search(r"\nlet questionTimer = [^\n]*;\n", client)
     fired = re.search(r'if \(result\.outcome === "fired"\) \{(.*?)\n      \}', client, re.DOTALL)
     caption = re.search(r"\n *(if \(bargedIn[^\n]*)\n", caption_handler(client))
     covers = re.search(
@@ -3406,10 +3392,9 @@ def run_question(probe: str, *, reduced: bool = False) -> dict:
     assert fired is not None and caption is not None and covers is not None
     handlers = {
         name: re.search(rf'onPayload\("{name}", \(payload\) => \{{(.*?)\n\}}\);', client, re.DOTALL)
-        for name in ("question", "stage", "state")
+        for name in ("question", "state")
     }
-    assert all(found is not None for found in [*functions, *bindings, *handlers.values()])
-    harness = QUESTION_HARNESS.replace("REDUCED", str(reduced).lower())
+    assert all(found is not None for found in [*functions, timer, *handlers.values()])
     calls = "".join(
         f"\nfunction on{name.title()}(payload) {{{found[1]}\n}}\n"
         for name, found in handlers.items()
@@ -3419,7 +3404,8 @@ def run_question(probe: str, *, reduced: bool = False) -> dict:
         f"function onFired(op, cue = {{ cue_id: 1 }}) {{{fired[1]}\n}}\n"
         f"function captionShown() {{ {caption[1]} }}\n"
     )
-    body = harness + "".join(found[0] for found in [*functions, *bindings]) + calls + cues + probe
+    declared = "".join(found[0] for found in [*functions, timer])
+    body = QUESTION_HARNESS + declared + calls + cues + probe
     source = body + "\nconsole.log(JSON.stringify(report));\n"
     run = subprocess.run(["node", "-e", source], capture_output=True, text=True, check=True)
     return json.loads(run.stdout)
@@ -3429,24 +3415,24 @@ def test_a_card_opens_after_its_lead() -> None:
     out = run_question("""
 onQuestion(open("Question", "Why?", 1000));
 tick(999);
-report.early = seen(canvasQuestion);
+report.early = seen();
 tick(1);
-report.shown = seen(canvasQuestion);
+report.shown = seen();
 onQuestion(open("Question", "And then?", 1000));
 tick(500);
 onQuestion(closed);
 tick(1000);
-report.closed = seen(canvasQuestion);
+report.closed = seen();
 onQuestion(open("Question", "And then?", 1000));
 tick(500);
 onState(interrupted);
 tick(1000);
-report.dropped = seen(canvasQuestion);
+report.dropped = seen();
 onQuestion(open("Your prediction", "What next?", 1000));
 tick(1000);
 onState(interrupted);
 tick(1000);
-report.kept = seen(canvasQuestion);
+report.kept = seen();
 """)
     assert out["early"] == {"hidden": True, "label": "", "text": "", "hint": True}
     assert out["shown"] == {"hidden": False, "label": "Question", "text": "Why?", "hint": False}
@@ -3458,164 +3444,314 @@ report.kept = seen(canvasQuestion);
         "text": "What next?",
         "hint": False,
     }
-    body = function_body(CLIENT.read_text(), "fillQuestion(element, payload)")
+    body = function_body(CLIENT.read_text(), "showQuestion(payload)")
     assert "label.textContent = payload.label;" in body
     assert "text.textContent = payload.text;" in body
     assert "hint.hidden = !payload.hint;" in body
 
 
-def test_the_card_moves_from_the_loading_screen_to_the_canvas() -> None:
+def test_the_card_stays_in_the_panel_as_the_loading_screen_ends() -> None:
     out = run_question("""
 loading.hidden = false;
 onQuestion(open("Question 2", "Why?", 0, true));
 tick(0);
-report.loading = { loading: seen(loadingQuestion), canvas: canvasQuestion.hidden, title: canvasTitle.hidden, insets: insets.length };
+report.loading = seen();
 endLoading();
-report.moved = { loading: loadingQuestion.hidden, canvas: seen(canvasQuestion), title: canvasTitle.hidden, glides: animations.length };
+report.ended = { card: seen(), leaving: names.has("leaving") };
 onQuestion(closed);
-report.closed = { canvas: canvasQuestion.hidden, title: canvasTitle.hidden };
+report.closed = seen().hidden;
 onQuestion(open("Your prediction", "What next?", 0));
 tick(0);
-report.opened = { loading: loadingQuestion.hidden, canvas: seen(canvasQuestion), title: canvasTitle.hidden };
-onQuestion(closed);
-report.reclosed = { canvas: canvasQuestion.hidden, title: canvasTitle.hidden };
+report.opened = seen();
 """)
     shown = {"hidden": False, "label": "Question 2", "text": "Why?", "hint": True}
-    assert out["loading"] == {"loading": shown, "canvas": True, "title": False, "insets": 0}
-    assert out["moved"] == {"loading": True, "canvas": shown, "title": True, "glides": 0}
-    assert out["closed"] == {"canvas": True, "title": False}
+    assert out["loading"] == shown
+    assert out["ended"] == {"card": shown, "leaving": True}
+    assert out["closed"] is True
     assert out["opened"] == {
-        "loading": True,
-        "canvas": {
-            "hidden": False,
-            "label": "Your prediction",
-            "text": "What next?",
-            "hint": False,
-        },
-        "title": True,
+        "hidden": False,
+        "label": "Your prediction",
+        "text": "What next?",
+        "hint": False,
     }
-    assert out["reclosed"] == {"canvas": True, "title": False}
-    loading = loading_markup()
-    canvas = canvas_markup()
-    hint = "<p class=\"question-hint\">Not met it yet? Just say 'not yet'.</p>"
-    for markup, card in ((loading, "loading-card"), (canvas, "canvas-card")):
-        found = re.search(
-            rf'<div class="question-card {card}" role="status" hidden>\s*'
-            rf'<p class="question-label"></p>\s*<p class="question-text"></p>\s*{re.escape(hint)}'
-            r"\s*</div>",
-            markup,
-        )
-        assert found is not None, card
-    assert loading.index('class="strip"') < loading.index('class="question-card loading-card"')
-    assert loading.index('class="question-card loading-card"') < loading.index(
-        '<svg class="sketchbook"'
-    )
-    assert canvas.index('class="title"') < canvas.index('class="question-card canvas-card"')
     client = CLIENT.read_text()
-    assert 'const canvasQuestion = canvas.querySelector(".canvas-card");' in client
-    assert 'const loadingQuestion = loading.querySelector(".loading-card");' in client
-    assert "placeQuestion();" in function_body(client, "endLoading()")
+    assert "uestion" not in function_body(client, "endLoading()")
     release = function_body(client, "release(reason)")
     assert "clearTimeout(questionTimer);" in release and "showQuestion(null);" in release
-    card = css_rule(".canvas-card")
-    for prop in ("position: absolute;", "z-index: 3;", "top: 12px;", "width: 62%;"):
-        assert prop in card, prop
-    assert "transform" not in card
+    card = css_rule(".question-card")
     assert "border-left: 3px solid var(--accent);" in card
+    for prop in ("position", "transform", "z-index", "width"):
+        assert not re.search(rf"(?<![\w-]){prop}: ", card), prop
 
 
-def test_the_strip_follows_the_stage() -> None:
-    strip = re.search(r'<ol class="strip"[^>]*>(.*?)</ol>', loading_markup(), re.DOTALL)
-    assert strip is not None
-    stages = re.findall(r'<li data-stage="(\w+)">([^<]*)', strip[1])
-    assert stages == [
-        ("about", "About you"),
-        ("check", "Quick check"),
-        ("predict", "Your prediction"),
-        ("picture", "First picture"),
-    ]
-    check = re.search(r'<li data-stage="check">Quick check(.*?)</li>', strip[1], re.DOTALL)
-    assert check is not None
-    assert re.fullmatch(r'<span class="dots" aria-hidden="true">(<i></i>){5}</span>', check[1])
-    assert loading_markup().index('class="loading-subject"') < loading_markup().index(
-        'class="strip"'
-    )
-    out = run_question("""
-report.none = marks();
-onStage({ stage: "check", filled: 2 });
-report.check = marks();
-onStage({ stage: "predict", filled: 2 });
-report.predict = marks();
-onStage({ stage: null, filled: 0 });
-report.cleared = marks();
-""")
-    empty = [None] * 4
-    assert out["none"] == {"stages": empty, "dots": [None] * 5}
-    assert out["check"] == {
-        "stages": ["done", "current", None, None],
-        "dots": ["true", "true", "false", "false", "false"],
-    }
-    assert out["predict"]["stages"] == ["done", "done", "current", None]
-    assert out["cleared"] == {"stages": empty, "dots": ["false"] * 5}
-    assert "opacity: 0.3;" in css_rule(
-        '.strip [data-mark="done"] .dots i:not([data-filled="true"])'
-    )
-    assert 'content: "\\2713";' in css_rule('.strip [data-mark="done"]::before')
-    assert "color: var(--accent);" in css_rule('.strip [data-mark="current"]')
-    assert "background: currentColor;" in css_rule('.strip .dots i[data-filled="true"]')
-    client = CLIENT.read_text()
-    assert "markStage(null, 0);" in function_body(client, "openLoading()")
-    assert 'const strip = loading.querySelector(".strip");' in client
-
-
-def test_the_band_shows_over_the_loading_screen() -> None:
-    band = css_rule(".band")
-    assert "position: relative;" in band
-    raised = re.search(r"(?<![\w-])z-index: (\d+);", band)
-    cover = re.search(r"(?<![\w-])z-index: (\d+);", css_rule(".loading"))
-    assert raised is not None and cover is not None and int(raised[1]) > int(cover[1])
-    assert "isolation" not in css_rule(".main")
-    assert "isolation: isolate;" in css_rule(".canvas")
-    client = CLIENT.read_text()
-    opened = function_body(client, "openLoading()")
-    assert "stage" not in opened.replace("markStage", "") and "band" not in opened
-    assert "stage.hidden = false;" in function_body(client, "begin()")
-    sheet = stylesheet()
-    assert ".app.entering .band" not in sheet and "fade-in" not in sheet
-    assert "band" not in function_body(client, "endLoading()")
-
-
-def test_the_card_glide_refits_once() -> None:
-    probe = """
-onQuestion(open("Question", "Why?", 0));
-tick(0);
-report.opened = { insets: [...insets], glides: animations.map((each) => ({ ...each })) };
-onQuestion(closed);
-report.closed = { insets: [...insets], glides: animations.length };
-onQuestion(closed);
-report.again = insets.length;
+WHERE_HARNESS = """
+import { whereLine } from "PANEL_URL";
+const pressed = {};
+function control(name) {
+  const attributes = {};
+  return {
+    name,
+    hidden: true,
+    disabled: true,
+    textContent: "",
+    dataset: {},
+    attributes,
+    setAttribute(key, value) {
+      attributes[key] = value;
+    },
+    removeAttribute(key) {
+      delete attributes[key];
+    },
+    contains(target) {
+      return target === this;
+    },
+    addEventListener(type, run) {
+      pressed[name + " " + type] = run;
+    },
+  };
+}
+const where = control("where");
+const wherePlace = control("place");
+const whereCount = control("count");
+const outline = control("outline");
+const keys = control("keys");
+const keysButton = control("keys-button");
+const sideSubject = control("subject");
+const sideFolder = control("folder");
+const liveText = control("live");
+const welcome = control("welcome");
+const stage = control("stage");
+const side = control("side");
+const lessonList = {
+  children: [],
+  replaceChildren(...items) {
+    this.children = items;
+  },
+};
+const document = control("document");
+document.createElement = (tag) => control(tag);
+const window = control("window");
+const card = { subject: "Bayes' theorem", folder: "" };
+const say = { value: "" };
+const thread = { replaceChildren() {} };
+const turns = [];
+const app = { classList: { add() {} } };
+const debug = { hidden: true };
+const loading = { hidden: true, dataset: {} };
+let channel = null;
+let holding = false;
+function startTurn() {}
+function exportSession() {}
+let folds = 0;
+function toggleOutline() {
+  folds += 1;
+}
+function openWait() {}
+const ROWS = [
+  { id: "prior", title: "Maya's Starting Chance", status: "built" },
+  { id: "accuracy", title: "Test accuracy in each group", status: "building" },
+  { id: "rule", title: "Bayes rule for updating beliefs", status: "planned" },
+];
+const at = (scene_id) => ({ scene_id, version: 1, step: 1, revision: 0 });
+const line = () => ({ place: wherePlace.textContent, count: whereCount.textContent });
+const popover = () => ({
+  open: !outline.hidden,
+  expanded: where.attributes["aria-expanded"] ?? null,
+});
+const marked = (each) => each.attributes["aria-current"] === "step";
+const listed = () =>
+  lessonList.children.map((each) => [
+    each.name,
+    each.textContent,
+    each.dataset.id,
+    each.dataset.status,
+    marked(each),
+  ]);
+const current = () => lessonList.children.filter(marked).map((each) => each.dataset.id);
+function key(name, tagName = "BODY") {
+  const target = { tagName };
+  onKey({ key: name, repeat: false, metaKey: false, ctrlKey: false, altKey: false, target });
+}
+function press(target) {
+  pressed["document pointerdown"]({ target });
+  if (target === where && !where.disabled) pressed["where click"]();
+}
+const report = {};
 """
-    out = run_question(probe)
-    assert out["opened"]["insets"] == [["--card-inset", "104px"]]
-    (glide,) = out["opened"]["glides"]
-    assert glide["target"] == "stage"
-    assert glide["timing"] == {"duration": 460, "easing": EASE}
-    start, end = glide["keyframes"]
-    assert end == {"transform": "none"}
-    move = GLIDE.fullmatch(start["transform"])
-    assert move is not None
-    assert (float(move[1]), float(move[2])) == (0, -52)
-    assert abs(float(move[3]) - 0.75 / (596 / 900)) < 1e-9
-    assert out["closed"]["insets"] == [["--card-inset", "104px"], ["--card-inset", "0px"]]
-    assert out["closed"]["glides"] == 2
-    assert out["again"] == 2
-    reduced = run_question(probe, reduced=True)
-    assert reduced["opened"]["insets"] == [["--card-inset", "104px"]]
-    assert reduced["opened"]["glides"] == [] and reduced["closed"]["glides"] == 0
-    assert "padding-top: var(--card-inset, 0px);" in css_rule(".canvas")
-    body = function_body(CLIENT.read_text(), "glideQuestion()")
-    assert "for (const running of glides) running.finish();" in body
-    assert body.index("running.finish()") < body.index("getBoundingClientRect()")
+
+
+def run_where(probe: str) -> dict:
+    client = CLIENT.read_text()
+    bindings = [
+        re.search(rf"\n(?:const|let) {name} = [^\n]*;\n", client)
+        for name in ("UNPLACED", "rows", "position", "opening")
+    ]
+    functions = [
+        re.search(rf"\nfunction {re.escape(signature)} \{{.*?\n\}}", client, re.DOTALL)
+        for signature in (
+            "begin()",
+            "toggleKeys(open = keys.hidden)",
+            "toggleWhere(open = outline.hidden)",
+            "showWhere()",
+            "markCurrent()",
+            "moved(next)",
+        )
+    ]
+    listeners = [
+        re.search(r'\nwhere\.addEventListener\("click", [^\n]*\);\n', client),
+        re.search(
+            r'\ndocument\.addEventListener\("pointerdown", \(event\) => \{.*?\n\}\);\n',
+            client,
+            re.DOTALL,
+        ),
+        re.search(r'\nwindow\.addEventListener\("blur", [^\n]*\);\n', client),
+    ]
+    handlers = {
+        name: re.search(rf'onPayload\("{name}", \(payload\) => \{{(.*?)\n\}}\);', client, re.DOTALL)
+        for name in ("lesson", "stage")
+    }
+    found = [*bindings, *functions, *listeners]
+    assert all(each is not None for each in [*found, *handlers.values()])
+    calls = "".join(
+        f"\nfunction on{name.title()}(payload) {{{handler[1]}\n}}\n"
+        for name, handler in handlers.items()
+    )
+    keys = f"\nfunction onKey(event) {{{keydown_handler(client)}\n}}\n"
+    harness = WHERE_HARNESS.replace("PANEL_URL", PANEL.as_uri())
+    body = harness + "".join(each[0] for each in found) + calls + keys + probe
+    source = body + "\nconsole.log(JSON.stringify(report));\n"
+    run = subprocess.run(
+        ["node", "--input-type=module", "-e", source], capture_output=True, text=True, check=True
+    )
+    return json.loads(run.stdout)
+
+
+def test_the_where_line_opens_the_outline() -> None:
+    out = run_where("""
+begin();
+report.start = { disabled: where.disabled, ...popover() };
+onLesson({ scenes: [], current: null, wait: "map" });
+press(where);
+report.empty = { disabled: where.disabled, ...popover() };
+onLesson({ scenes: ROWS, current: "prior", wait: null });
+report.listed = listed();
+report.enabled = !where.disabled;
+press(where);
+report.opened = popover();
+keys.hidden = false;
+key("Escape");
+report.escaped = { ...popover(), keys: keys.hidden };
+press(where);
+press(where);
+report.again = popover();
+press(where);
+press(outline);
+report.inside = popover();
+press(side);
+report.outside = popover();
+press(where);
+pressed["window blur"]();
+report.blurred = popover();
+press(where);
+onLesson({ scenes: [], current: null, wait: null });
+report.emptied = { disabled: where.disabled, ...popover() };
+""")
+    shut = {"open": False, "expanded": "false"}
+    assert out["start"] == {"disabled": True, **shut}
+    assert out["empty"] == {"disabled": True, **shut}
+    assert out["listed"] == [
+        ["li", "Maya's Starting Chance", "prior", "built", True],
+        ["li", "Test accuracy in each group", "accuracy", "building", False],
+        ["li", "Bayes rule for updating beliefs", "rule", "planned", False],
+    ]
+    assert out["enabled"] is True
+    assert out["opened"] == {"open": True, "expanded": "true"}
+    assert out["escaped"] == {**shut, "keys": True}
+    assert out["again"] == shut
+    assert out["inside"] == {"open": True, "expanded": "true"}
+    assert out["outside"] == shut
+    assert out["blurred"] == shut
+    assert out["emptied"] == {"disabled": True, **shut}
+    client = CLIENT.read_text()
+    assert 'import { whereLine } from "/panel.mjs";' in client
+    body = function_body(client, "showWhere()")
+    assert "whereLine(opening.stage, opening.filled, rows, position.scene_id)" in body
+    assert client.count("whereLine(") == 1
+    for part in ("wherePlace", "whereCount"):
+        assert client.count(f"{part}.textContent") == 1, part
+        assert f"{part}.textContent = " in body, part
+    for name in ("stage", "lesson"):
+        handler = re.search(
+            rf'onPayload\("{name}", \(payload\) => \{{(.*?)\n\}}\);', client, re.DOTALL
+        )
+        assert handler is not None and "showWhere();" in handler[1], name
+    assert "showWhere();" in function_body(client, "moved(next)")
+    button = re.search(r'<button class="where"([^>]*)>', side_markup())
+    assert button is not None
+    for attribute in ('aria-controls="outline"', 'aria-expanded="false"', " disabled"):
+        assert attribute in button[1], attribute
+    assert 'content: "\\25BE";' in css_rule(".where:enabled::after")
+    assert "Preparing a lesson on" not in client
+    assert not re.search(r'classList\.\w+\("preparing"', client)
+
+
+def test_the_where_line_follows_the_stage_and_the_scene() -> None:
+    out = run_where("""
+begin();
+report.start = line();
+onStage({ stage: "about", filled: 0 });
+report.about = line();
+onStage({ stage: "check", filled: 2 });
+report.check = line();
+onLesson({ scenes: ROWS, current: "prior", wait: "start" });
+report.mapped = { ...line(), current: current() };
+onStage({ stage: "predict", filled: 5 });
+report.predict = line();
+onStage({ stage: "picture", filled: 5 });
+report.picture = line();
+moved(at("prior"));
+report.scene = { ...line(), current: current() };
+onStage({ stage: null, filled: 0 });
+report.cleared = line();
+moved(at("rule"));
+report.last = { ...line(), current: current() };
+onLesson({ scenes: ROWS.slice(0, 2), current: null, wait: null });
+report.dropped = line();
+onStage({ stage: "check", filled: 5 });
+moved(at("accuracy"));
+begin();
+report.again = line();
+""")
+    started = {"place": "Getting started", "count": ""}
+    assert out["start"] == started
+    assert out["about"] == {"place": "About you", "count": ""}
+    assert out["check"] == {"place": "Quick check", "count": "question 3 of 5"}
+    assert out["mapped"] == {**out["check"], "current": ["prior"]}
+    assert out["predict"] == {"place": "Your prediction", "count": ""}
+    assert out["picture"] == {"place": "First picture", "count": ""}
+    scene = {"place": "Maya's Starting Chance", "count": "1 of 3"}
+    assert out["scene"] == {**scene, "current": ["prior"]}
+    assert out["cleared"] == scene
+    assert out["last"] == {
+        "place": "Bayes rule for updating beliefs",
+        "count": "3 of 3",
+        "current": ["rule"],
+    }
+    assert out["dropped"] == started
+    assert out["again"] == started
+
+
+def test_the_panel_shows_beside_the_loading_cover() -> None:
+    client = CLIENT.read_text()
+    begin = function_body(client, "begin()")
+    for line in ("stage.hidden = false;", "side.hidden = false;", 'app.classList.add("entering");'):
+        assert line in begin, line
+    opened = function_body(client, "openLoading()")
+    for part in ("stage", "side", "app", "thread", "say"):
+        assert not re.search(rf"\b{part}\b", opened), part
+    assert "fade-in" not in stylesheet()
+    assert "isolation" not in css_rule(".main")
+    assert 'app.classList.remove("entering");' in function_body(client, "release(reason)")
 
 
 def test_a_prediction_card_covers_the_picture_as_it_opens() -> None:
@@ -3625,7 +3761,7 @@ tick(999);
 report.early = canvas.dataset.wait ?? null;
 tick(1);
 report.opened = canvas.dataset.wait ?? null;
-report.card = seen(canvasQuestion);
+report.card = seen();
 report.starts = waiting.starts;
 """)
     assert out["early"] is None
@@ -3654,23 +3790,26 @@ def test_a_prediction_on_the_loading_screen_sets_no_cover() -> None:
 loading.hidden = false;
 onQuestion(open("Your prediction", "Will she?", 0));
 tick(0);
-report.loading = { wait: canvas.dataset.wait ?? null, card: seen(loadingQuestion) };
+report.loading = { wait: canvas.dataset.wait ?? null, card: seen() };
 endLoading();
-report.moved = { wait: canvas.dataset.wait ?? null, card: seen(canvasQuestion) };
+report.ended = { wait: canvas.dataset.wait ?? null, card: seen() };
 """)
     assert out["loading"]["wait"] is None and out["loading"]["card"]["hidden"] is False
-    assert out["moved"]["wait"] is None and out["moved"]["card"]["hidden"] is False
+    assert out["ended"]["wait"] is None and out["ended"]["card"]["hidden"] is False
 
 
 def test_a_prediction_opening_as_the_loading_screen_dissolves_covers_the_first_scene() -> None:
     out = run_question("""
 loading.hidden = false;
+loading.getAnimations = () => [{ finished: new Promise(() => {}) }];
 endLoading();
+report.dissolving = { hidden: loading.hidden, leaving: names.has("leaving") };
 onQuestion(open("Your prediction", "Will she?", 0));
 tick(0);
 report.wait = canvas.dataset.wait ?? null;
-report.card = seen(canvasQuestion);
+report.card = seen();
 """)
+    assert out["dissolving"] == {"hidden": False, "leaving": True}
     assert out["wait"] == "prediction" and out["card"]["hidden"] is False
 
 
@@ -3680,7 +3819,7 @@ onQuestion(open("Your prediction", "Will she?", 0));
 tick(0);
 onQuestion(closed);
 tick(60000);
-report.closed = { wait: canvas.dataset.wait ?? null, card: seen(canvasQuestion) };
+report.closed = { wait: canvas.dataset.wait ?? null, card: seen() };
 onFired("transition");
 tick(1199);
 report.settling = canvas.dataset.wait ?? null;
@@ -3770,13 +3909,11 @@ report.picture = canvas.dataset.wait ?? null;
     assert out["picture"] is None
 
 
-def test_the_prediction_cover_shows_no_sketchbook_and_lies_under_the_card() -> None:
+def test_the_prediction_cover_shows_no_sketchbook() -> None:
     assert "display: grid;" in css_rule('.canvas[data-wait="prediction"] .canvas-wait')
     hidden = css_rule('.canvas[data-wait="prediction"] .canvas-wait .sketchbook')
     assert "display: none;" in hidden
     assert '.canvas[data-wait="prediction"] .canvas-wait-line' not in stylesheet()
-    layers = canvas_layers()
-    assert layers[".canvas-wait"] < layers[".canvas-card"]
 
 
 def test_the_page_reads_the_servers_prediction_label() -> None:

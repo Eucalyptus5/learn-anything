@@ -21,6 +21,7 @@ FRAME = "<!doctype html><title>frame</title><div id=d></div>"
 VISUALS = "export const visuals = true;\n"
 LESSON = "window.lesson = {};\n"
 CUES = "export function createCues() {}\n"
+PANEL = "export function whereLine() {}\n"
 VISUAL_CHECK = "<!doctype html><title>visual check</title><div id=canvas></div>"
 SCENE_REVIEW = "<!doctype html><title>scene review</title><div id=canvas></div>"
 BENCH_MERMAID = "<!doctype html><title>mermaid bench</title><div id=canvas></div>"
@@ -67,6 +68,7 @@ async def client(tmp_path: Path) -> AsyncIterator[TestClient]:
     (tmp_path / "visuals.js").write_text(VISUALS)
     (tmp_path / "lesson.js").write_text(LESSON)
     (tmp_path / "cues.js").write_text(CUES)
+    (tmp_path / "panel.mjs").write_text(PANEL)
     (tmp_path / "visual_check.html").write_text(VISUAL_CHECK)
     (tmp_path / "scene_review.html").write_text(SCENE_REVIEW)
     (tmp_path / "bench_mermaid.html").write_text(BENCH_MERMAID)
@@ -182,6 +184,14 @@ async def test_the_cue_scheduler_is_served_as_a_script_with_no_policy(client: Te
     response = await client.get("/cues.js")
     assert response.status == 200
     assert await response.text() == CUES
+    assert "Content-Security-Policy" not in response.headers
+
+
+async def test_the_panel_module_is_served_as_a_script_with_no_policy(client: TestClient) -> None:
+    response = await client.get("/panel.mjs")
+    assert response.status == 200
+    assert await response.text() == PANEL
+    assert response.headers["Content-Type"].split(";")[0] == "text/javascript"
     assert "Content-Security-Policy" not in response.headers
 
 
