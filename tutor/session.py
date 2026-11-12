@@ -251,10 +251,18 @@ class Waiting(NamedTuple):
     kind: PendingKind | None = None
 
 
-class Card(NamedTuple):
+class Owed(NamedTuple):
+    said: str
     label: str
     text: str
-    hint: bool = False
+    hint: bool
+
+
+class Started(NamedTuple):
+    chunk: Chunk
+    lead_ms: int
+    # on_spoken's clock read, which its lead then counts from; None while the clause is queued
+    at: float | None = None
 
 
 class Coming(NamedTuple):
@@ -269,7 +277,7 @@ class Coming(NamedTuple):
         return (*self.points, *self.steps)
 
 
-Item = str | RawTag | Marker | Question | Aside | ProbeAsk | Card | Flush | Silence
+Item = str | RawTag | Marker | Question | Aside | ProbeAsk | Flush | Silence
 # a sentence cut as retold with the told terms it matched, or held by a reveal with none
 Repeat = tuple[str, tuple[str, ...]]
 Fill = Callable[[asyncio.Queue[Item | None]], Coroutine[Any, Any, None]]
@@ -398,6 +406,14 @@ def _carded(sentence: str) -> str:
     return closed(sentence.rstrip(".! "))
 
 
+def _ahead(clause: str, sentence: str) -> str | None:
+    # the chunker and SENTENCE_END cut at different marks, so either may hold the other
+    if clause in sentence:
+        return ""
+    at = clause.rfind(sentence) if sentence else -1
+    return clause[:at] if at >= 0 else None
+
+
 def _whole(text: str, start: int) -> int:
     ends = [found.end() for found in SENTENCE_END.finditer(text, start)]
     return ends[-1] if ends else start
@@ -482,7 +498,7 @@ async def _queued(queue: asyncio.Queue[Item | None]) -> AsyncIterator[Item]:
 
 class Clause(NamedTuple):
     text: str
-    markers: list[Marker | Question | Aside | ProbeAsk | Card]
+    markers: list[Marker | Question | Aside | ProbeAsk]
     silence: Silence | None = None
 
 
@@ -587,8 +603,9 @@ class TurnLoop:
         self._stagers: dict[str, asyncio.Task[None]] = {}
         self._hushes: dict[str, asyncio.Task[None]] = {}
         self._staging: dict[str, tuple[asyncio.Queue[Clause | None], asyncio.Event]] = {}
-        self._due: dict[str, dict[int, list[Marker | Question | Aside | ProbeAsk | Card]]] = {}
+        self._due: dict[str, dict[int, list[Marker | Question | Aside | ProbeAsk]]] = {}
         self._played: dict[str, Played] = {}
+        self._started: dict[str, list[Started]] = {}
         self._barriers: dict[str, int] = {}
         self._speculations: dict[str, Speculation] = {}
         self._results: dict[str, list[SearchResult]] = {}
@@ -675,8 +692,9 @@ class TurnLoop:
         self._hush: Silence | None = None
         self._hushed = False
         self._stopped: str | None = None
-        self._questions_said: dict[str, str] = {}
         self._card: tuple[str, bool] | None = None
+        # the card a turn's question owes until the first clause of that question starts
+        self._owed: dict[str, Owed] = {}
         self._probe_said: dict[str, str] = {}
         self._terms: list[str] = []
         self._told = Told()
@@ -1045,28 +1063,79 @@ class TurnLoop:
         self._staged = staged
         self._keep(self._visuals.push(staged), "opening-stage")
 
-    def _open_card(self, label: str, text: str, hint: bool, lead_ms: int) -> None:
-        card = QuestionCard(label=label, text=text, hint=hint, lead_ms=lead_ms)
-        self._card = (label, hint)
-        self._keep(self._visuals.push(card), "question-card")
+    def _card_line(self, line: str) -> str | None:
+        line = possessive(line, self._told.protagonist).translate(CARD_QUOTES)
+        return line if line.isascii() and 1 <= len(line) <= CARD_CHARS else None
 
-    def _spoken_card(self, turn_id: str, label: str, text: str, hint: bool, lead_ms: int) -> None:
-        text = possessive(text, self._told.protagonist).translate(CARD_QUOTES)
-        if not text.isascii() or not 1 <= len(text) <= CARD_CHARS:
+    def _open_card(
+        self, turn_id: str, owed: Owed, before: Sequence[str], lead_ms: int
+    ) -> QuestionCard:
+        setup = self._card_line(_last_sentence(" ".join(before)))
+        if setup is None or not self._admits(turn_id, setup, "setup"):
+            setup = ""
+        self._card = (owed.label, owed.hint)
+        return QuestionCard(
+            label=owed.label,
+            setup=setup,
+            text=owed.text,
+            hint=owed.hint,
+            turn_id=turn_id,
+            lead_ms=lead_ms,
+        )
+
+    def _spoken_card(
+        self, turn_id: str, label: str, hint: bool, said: str, again: bool = False
+    ) -> None:
+        text = self._card_line(_carded(said) if again else said)
+        if text is None:
             logger.info("card.refused turn_id=%s", turn_id)
             return
         if not self._admits(turn_id, text, "card"):
             return
-        self._open_card(label, text, hint, lead_ms)
+        # the hook's clauses are scrubbed and have the possessive rewritten, so the sentence is too
+        scrubber = Scrubber()
+        voiced = (scrubber.feed(said) + scrubber.flush()).strip()
+        owed = Owed(possessive(voiced, self._told.protagonist), label, text, hint)
+        # markup hides a path from the scan of the written form, and the speech then withholds it
+        if not self._admits(turn_id, owed.said, "card_said"):
+            return
+        started = self._started.get(turn_id, [])
+        heads = [_ahead(clause.chunk.text, owed.said) for clause in started]
+        first = next((n for n, head in enumerate(heads) if head is not None), None)
+        if first is None:
+            self._owed[turn_id] = owed
+            return
+        # a turn whose barrier has moved has its markers discarded, so its card goes too
+        if self._barriers.get(turn_id) != self._barrier:
+            return
+        clause = started[first]
+        played = self._played.get(turn_id)
+        left = clause.lead_ms
+        if clause.at is not None:
+            left = max(clause.lead_ms - _elapsed_ms(clause.at, self._clock()), 0)
+        elif played is not None:
+            # a clause still being queued sounds once the audio before it has played
+            left = max(played.lead_ms + played.audio_ms - _elapsed_ms(played.at, self._clock()), 0)
+        before = [*(earlier.chunk.text for earlier in started[:first]), heads[first]]
+        card = self._open_card(turn_id, owed, before, left)
+        self._keep(self._visuals.push(card), "question-card")
 
-    async def _recard(self, queue: asyncio.Queue[Item | None], said: str) -> None:
+    async def _recard(self, turn_id: str, queue: asyncio.Queue[Item | None], said: str) -> None:
         sentence = _last_sentence(said)
         if self._card is not None and poses(sentence):
             label, hint = self._card
-            await queue.put(Card(label, _carded(sentence), hint))
+            self._spoken_card(turn_id, label, hint, sentence, again=True)
+            # the chunker keeps a line's last clause until an item follows
+            await queue.put(Flush())
+
+    def _probe_card(self, turn_id: str, said: str, new: bool) -> None:
+        # a new ask is counted once its marker is heard, after its card is owed
+        n = self._probe.questions + 1 if new else self._probe.questions
+        self._spoken_card(turn_id, f"{QUESTION} {n}", True, said, again=not new)
 
     def _close_card(self) -> None:
         self._card = None
+        self._owed.clear()
         self._keep(self._visuals.push(QuestionCard()), "question-card")
 
     def _go(self) -> None:
@@ -1765,6 +1834,15 @@ class TurnLoop:
             if first or self._hushed:
                 first = self._hushed = False
                 await self._visuals.push(self._state("speaking", lead_ms=lead_ms))
+            started = self._started[turn_id]
+            owed = self._owed.get(turn_id)
+            if owed is not None and (ahead := _ahead(chunk.text, owed.said)) is not None:
+                del self._owed[turn_id]
+                # a turn whose barrier has moved has its markers discarded, so its card goes too
+                if self._barriers.get(turn_id) == self._barrier:
+                    before = [*(clause.chunk.text for clause in started), ahead]
+                    await self._visuals.push(self._open_card(turn_id, owed, before, lead_ms))
+            started.append(Started(chunk, lead_ms))
             await self._visuals.push(
                 Caption(turn_id=turn_id, text=chunk.text, lead_ms=lead_ms, scene_id=scene_id)
             )
@@ -1790,6 +1868,10 @@ class TurnLoop:
             facts = self._listed(turn_id, chunk.text, told)
             played = Played(chunk, lead_ms, audio_ms, self._clock())
             self._played[turn_id] = played
+            started = self._started.get(turn_id)
+            # a clause that gave no audio never reached on_play
+            if started and started[-1].chunk == chunk:
+                started[-1] = Started(chunk, lead_ms, played.at)
             end = played.at + (lead_ms + audio_ms) / 1000
             self._audio_end, self._flushed = end, False
             if told or facts:
@@ -1818,7 +1900,7 @@ class TurnLoop:
     async def _trailing(
         self,
         turn_id: str,
-        markers: list[Marker | Question | Aside | ProbeAsk | Card],
+        markers: list[Marker | Question | Aside | ProbeAsk],
         silence: Silence | None,
     ) -> None:
         played = self._played.get(turn_id)
@@ -1853,7 +1935,7 @@ class TurnLoop:
     async def _send_cues(
         self,
         turn_id: str,
-        markers: list[Marker | Question | Aside | ProbeAsk | Card],
+        markers: list[Marker | Question | Aside | ProbeAsk],
         chunk_id: int,
         lead_ms: int,
         audio_ms: int,
@@ -1873,10 +1955,6 @@ class TurnLoop:
                 self._asking[key] = heard_at
                 if key not in self._asks:
                     self._asks[key] = self._ask_state(key)
-                predict = self._phase == "predicting" or self._step(key).kind == "predict"
-                label = YOUR_PREDICTION if predict else QUESTION
-                text = self._questions_said.pop(turn_id)
-                self._spoken_card(turn_id, label, text, False, lead_ms)
                 self._set_window(self._waiting())
                 continue
             if isinstance(marker, Aside):
@@ -1885,19 +1963,11 @@ class TurnLoop:
                     ideas = list(self._view.pairs[marker.pair].ideas)
                 state = AskState(marker.kind, ideas, marker.question, Ladder(), [], None, {})
                 self._aside, self._aside_at = (marker, state), heard_at
-                text = self._questions_said.pop(turn_id)
-                self._spoken_card(turn_id, QUESTION, text, False, lead_ms)
                 self._set_window(self._waiting())
                 continue
             if isinstance(marker, ProbeAsk):
                 self._asked(marker.ask, heard_at)
-                text = self._questions_said.pop(turn_id)
-                label = f"{QUESTION} {self._probe.questions}"
-                self._spoken_card(turn_id, label, text, True, lead_ms)
                 self._set_window(self._waiting())
-                continue
-            if isinstance(marker, Card):
-                self._spoken_card(turn_id, marker.label, marker.text, marker.hint, lead_ms)
                 continue
             if marker.kind == "step":
                 reason = self._lesson.step_tag(marker.n)
@@ -2022,12 +2092,12 @@ class TurnLoop:
             said = await self._end_on_question(
                 turn_id, queue, said, "rung", key, state.question, "hint_again", put=put
             )
-            await self._recard(queue, said)
+            await self._recard(turn_id, queue, said)
         elif turn.rung is not None and poses(_last_sentence(said)):
             logger.info("question.asked turn_id=%s kind=rung key=%s", turn_id, key)
             self._put_on.setdefault(key, []).append(said)
             self._judge(turn_id, "rung", key, state.question, said)
-            await self._recard(queue, said)
+            await self._recard(turn_id, queue, said)
         elif turn.rung == "reveal" and turn.outcome == "hold":
             # the answer is out, but _card stays set for the say-back that may follow
             self._keep(self._visuals.push(QuestionCard()), "question-card")
@@ -2494,8 +2564,8 @@ class TurnLoop:
                 put=put,
                 cuts=cuts,
             )
-            await self._recard(queue, said)
             turn_id = await released
+            await self._recard(turn_id, queue, said)
             clues.append(said)
             self._put_on.setdefault(waiting.key, []).append(said)
             logger.info("question.asked turn_id=%s kind=hint key=%s", turn_id, waiting.key)
@@ -2552,6 +2622,8 @@ class TurnLoop:
         self._staging.pop(turn_id, None)
         self._due.pop(turn_id, None)
         self._played.pop(turn_id, None)
+        self._started.pop(turn_id, None)
+        self._owed.pop(turn_id, None)
         self._barriers.pop(turn_id, None)
         self._results.pop(turn_id, None)
         await self._stop(self._pumps, turn_id)
@@ -2579,6 +2651,7 @@ class TurnLoop:
         demand = asyncio.Event()
         self._staging[turn_id] = (spoken, demand)
         self._due[turn_id] = {}
+        self._started[turn_id] = []
         self._pumps[turn_id] = asyncio.create_task(
             self._pump(turn_id, queue, spoken, demand), name=f"{turn_id}-pump"
         )
@@ -2848,7 +2921,7 @@ class TurnLoop:
     ) -> None:
         scrubber = Scrubber()
         items = clause_chunks(spoken_text(_queued(queue), scrubber))
-        markers: list[Marker | Question | Aside | ProbeAsk | Card] = []
+        markers: list[Marker | Question | Aside | ProbeAsk] = []
         withheld = False
         # A clause is pulled only once the speaker has asked for one, so a stalled speaker still
         # backs the model stream up at SPOKEN_DEPTH deltas rather than at the chunker's buffer.
@@ -3097,16 +3170,16 @@ class TurnLoop:
                         said = await self._end_on_question(
                             turn_id, queue, said, aside[0].kind, key, question
                         )
-                        await self._recard(queue, said)
+                        await self._recard(turn_id, queue, said)
                     elif turn.outcome == "say_back":
                         aside[1].said_back = True
                         question = aside[1].question
                         said = await self._end_on_question(
                             turn_id, queue, said, "say_back", key, question, "say_back"
                         )
-                        await self._recard(queue, said)
+                        await self._recard(turn_id, queue, said)
                     elif label in PUT_AGAIN_LABELS:
-                        await self._recard(queue, said)
+                        await self._recard(turn_id, queue, said)
             elif asking is not None and self._asks[asking].resolved:
                 # a score landed while this reply streamed; the next turn says it was enough
                 chosen = "hold"
@@ -3141,14 +3214,14 @@ class TurnLoop:
                             question,
                             "say_back",
                         )
-                        await self._recard(queue, said)
+                        await self._recard(turn_id, queue, said)
                     elif turn.outcome == "ask_sure":
                         said = await self._end_on_question(
                             turn_id, queue, said, "sure", f"{asking[0]}:{asking[1]}", SURE_QUESTION
                         )
-                    # the sure question stays under the prediction it asks about
-                    elif label in PUT_AGAIN_LABELS and kind != "sure":
-                        await self._recard(queue, said)
+                        await self._recard(turn_id, queue, said)
+                    elif label in PUT_AGAIN_LABELS:
+                        await self._recard(turn_id, queue, said)
             if resolved is not None and chosen != "open":
                 inside = at.scene >= 1 and self._lesson.current().id == resolved[0]
                 pending = pending if inside else None
@@ -3229,15 +3302,17 @@ class TurnLoop:
                     self._wait_said = None
                     said = True
                     if piece.question is not None:
-                        self._questions_said[turn_id] = _last_sentence(line)
-                        await queue.put(piece.question)
                         asked = piece.question
+                        step = self._step((asked.scene_id, asked.n))
+                        label = YOUR_PREDICTION if step.kind == "predict" else QUESTION
+                        self._spoken_card(turn_id, label, False, _last_sentence(line))
+                        await queue.put(piece.question)
                         self._put_on.setdefault(f"{asked.scene_id}:{asked.n}", []).append(line)
                         self._judged.pop(f"{asked.scene_id}:{asked.n}", None)
                         logger.info(
                             "question.asked turn_id=%s kind=%s key=%s:%d",
                             turn_id,
-                            self._step((asked.scene_id, asked.n)).kind,
+                            step.kind,
                             asked.scene_id,
                             asked.n,
                         )
@@ -3536,7 +3611,7 @@ class TurnLoop:
         told = await self._end_on_question(
             turn_id, queue, said, aside.kind, key, aside.question, cuts=cuts
         )
-        self._questions_said[turn_id] = _last_sentence(told)
+        self._spoken_card(turn_id, QUESTION, False, _last_sentence(told))
         await queue.put(aside)
 
     async def _left_behind(self, turn_id: str, n: int) -> bool:
@@ -4041,7 +4116,7 @@ class TurnLoop:
         said, cuts = await self._voice(turn_id, prompt, queue)
         key = f"{ask.idea}:{ask.kind}"
         told = await self._end_on_question(turn_id, queue, said, "probe", key, question, cuts=cuts)
-        self._questions_said[turn_id] = _last_sentence(told)
+        self._probe_card(turn_id, _last_sentence(told), new=True)
         self._enter("probing")
         built = "none" if self._reading is None else str(self._reading.built).lower()
         logger.info("probe.chain ideas=%s built=%s", ",".join(self._probe.chain), built)
@@ -4059,7 +4134,8 @@ class TurnLoop:
         told = await self._end_on_question(
             turn_id, queue, said, "probe", key, question, again, put=put, answer=answer
         )
-        self._questions_said[turn_id] = self._probe_said[key] = _last_sentence(told)
+        self._probe_said[key] = _last_sentence(told)
+        self._probe_card(turn_id, self._probe_said[key], new=True)
         await queue.put(ProbeAsk(ask))
 
     def _asked_put(self, ask: Ask) -> tuple[str, ...]:
@@ -4184,9 +4260,7 @@ class TurnLoop:
             told = await self._end_on_question(turn_id, queue, said, "probe", key, question)
             self._retaught.setdefault(key, []).append(told)
             self._probe_said[key] = _last_sentence(told)
-            await queue.put(
-                Card(f"{QUESTION} {self._probe.questions}", _carded(self._probe_said[key]), True)
-            )
+            self._probe_card(turn_id, self._probe_said[key], new=False)
         elif label == "lost":
             await self._settle(turn_id, queue, said)
         if label not in RESULTS or (drifted and RESULTS[label] != "not_yet"):
@@ -4366,7 +4440,7 @@ class TurnLoop:
         told = await self._end_on_question(
             turn_id, queue, said, "predict", key, question, "predict"
         )
-        self._questions_said[turn_id] = _last_sentence(told)
+        self._spoken_card(turn_id, YOUR_PREDICTION, False, _last_sentence(told))
         await queue.put(Question(self._start, 1))
         self._enter("predicting")
 
@@ -4404,6 +4478,7 @@ class TurnLoop:
             said = await self._end_on_question(
                 turn_id, queue, said, "sure", sure_key, SURE_QUESTION
             )
+            await self._recard(turn_id, queue, said)
         if turn.outcome != "resolve":
             return
         self._enter("waiting")

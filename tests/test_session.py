@@ -152,7 +152,6 @@ from tutor.session import (
     SPOKEN_DEPTH,
     SURE_QUESTION,
     WAIT_TEACH_S,
-    Card,
     Coming,
     Flush,
     TurnLoop,
@@ -6215,12 +6214,6 @@ async def test_the_caption_that_opens_a_scene_names_it() -> None:
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
 
-class LoggedCardRegistry(FakeRegistry):
-    def verify_chunk(self, turn_id: str, text: str, source: str = "model") -> GroundingVerdict:
-        self._log.append(("checked", source))
-        return super().verify_chunk(turn_id, text, source)
-
-
 async def test_a_marker_ahead_of_scene_ones_cue_keeps_the_whole_list_on_on_spoken() -> None:
     log: list[tuple[str, object]] = []
     page = FakePage(log)
@@ -6231,21 +6224,21 @@ async def test_a_marker_ahead_of_scene_ones_cue_keeps_the_whole_list_on_on_spoke
         FakeSpeaker(log),
         page,
         FakeReasoning(log, [], asyncio.Event()),
-        LoggedCardRegistry(log),
+        FakeRegistry(log),
         FakeClock(),
         HeldPace(),
     )
     adopt_built(loop, WATCHED)
     chunk = Chunk(7, "The ratio compares two policies.")
+    markers = [Marker("step", 1), Marker("scene", 1), Marker("step", 2)]
     loop._barriers["turn-1"] = loop._barrier
-    loop._due["turn-1"] = {
-        chunk.id: [Card(QUESTION, "What is the ratio?"), Marker("scene", 1), Marker("step", 2)]
-    }
+    loop._due["turn-1"] = {chunk.id: list(markers)}
+    loop._started["turn-1"] = []
 
     await loop._caption("turn-1")(chunk, 120)
 
     assert sent(log, "lesson.cue") == [] and loop._lesson.sent == []
-    assert ("checked", "card") not in log
+    assert loop._due["turn-1"][chunk.id] == markers
 
     await loop._spoken("turn-1", True)(chunk, 300, 900)
 
@@ -6254,7 +6247,6 @@ async def test_a_marker_ahead_of_scene_ones_cue_keeps_the_whole_list_on_on_spoke
     assert (
         (scene["lead_ms"], scene["audio_ms"]) == (step["lead_ms"], step["audio_ms"]) == (300, 900)
     )
-    assert log.index(("checked", "card")) < log.index(("send_json", scene))
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
 
@@ -6636,6 +6628,37 @@ async def test_a_cue_checked_after_a_failed_ack_in_the_same_reply_is_discarded(
     assert sent(log, "lesson.cue") == [opening]
     assert loop._lesson.sent == [] and loop._lesson.resync
     assert "tag.discarded turn_id=turn-1 count=1 reason=barrier" in session_messages(caplog)
+    await loop.aclose()
+
+
+async def test_a_question_sounding_after_a_failed_ack_opens_no_card(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    hold = asyncio.Event()
+    speaker = FakeSpeaker(log, gate=hold, hold_at=1)
+    page = FakePage(log, syncs=False)
+    reasoning = FakeReasoning(log, [], speaker.received, turns=[spoken_chunks(["go_on"])])
+    loop = concept_loop(
+        log, SerialSource([CONCEPT_TEXT]), speaker, reasoning, transport=page, pace=HeldPace()
+    )
+    adopt_built(loop, LESSON)
+    loop._lesson.scripts = dict(SCRIPTS)
+
+    with caplog.at_level(logging.INFO, logger="tutor.session"):
+        running = asyncio.create_task(loop.run())
+        await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+        page.fail(1, "runtime")
+        hold.set()
+        await asyncio.wait_for(running, HANG_GUARD_S)
+
+    assert speaker.utterances == [PREPARED_OPENING]
+    (sync,) = sent(log, "lesson.sync")
+    (caption,) = [c for c in sent(log, "caption") if c["text"] == PREPARED_QUESTION[-1]]
+    assert log.index(("send_json", sync)) < log.index(("send_json", caption))
+    assert "tag.discarded turn_id=turn-1 count=1 reason=barrier" in session_messages(caplog)
+    assert ("ratio", 2) not in loop._lesson.asked
+    assert sent(log, "question.card") == []
     await loop.aclose()
 
 
@@ -9099,16 +9122,19 @@ async def carded_reply(
     return sent(log, "question.card"), session_messages(caplog)
 
 
-def card_payload(text: str) -> dict[str, object]:
+def card_payload(text: str, setup: str, turn_id: str) -> dict[str, object]:
     return {
         "type": "question.card",
         "label": QUESTION,
-        "setup": "",
+        "setup": setup,
         "text": text,
         "hint": False,
-        "turn_id": "",
+        "turn_id": turn_id,
         "lead_ms": 0,
     }
+
+
+OPENING_CARD = card_payload(PREPARED_QUESTION[1], PREPARED_QUESTION[0], "turn-1")
 
 
 async def test_a_card_naming_an_unsourced_path_is_never_pushed(
@@ -9118,7 +9144,7 @@ async def test_a_card_naming_an_unsourced_path_is_never_pushed(
         "It is a hunch. Which flag in setup.py sets it?", TurnRegistry(), caplog
     )
 
-    assert [without_seq(card) for card in pushed_cards] == [card_payload(PREPARED_QUESTION[-1])]
+    assert [without_seq(card) for card in pushed_cards] == [OPENING_CARD]
     assert "turn.chunk_withheld turn_id=turn-2 source=model ungrounded=1" in messages
     assert "turn.chunk_withheld turn_id=turn-2 source=card ungrounded=1" in messages
 
@@ -9166,7 +9192,7 @@ async def test_a_card_whose_earlier_clause_names_a_path_is_never_pushed(
     caplog.clear()
     pushed_cards, messages = await carded_reply(TWO_CLAUSE_QUESTION, TurnRegistry(), caplog)
 
-    assert [without_seq(card) for card in pushed_cards] == [card_payload(PREPARED_QUESTION[-1])]
+    assert [without_seq(card) for card in pushed_cards] == [OPENING_CARD]
     assert "turn.chunk_withheld turn_id=turn-2 source=card ungrounded=1" in messages
 
 
@@ -9183,8 +9209,41 @@ async def test_a_grounded_card_still_opens(
     pushed_cards, messages = await carded_reply(line, registry(), caplog)
 
     assert [without_seq(card) for card in pushed_cards] == [
-        card_payload(PREPARED_QUESTION[-1]),
-        card_payload(line),
+        OPENING_CARD,
+        card_payload(line, "", "turn-2"),
+    ]
+    assert not [message for message in messages if message.startswith("turn.chunk_withheld")]
+
+
+MARKED_PATH_QUESTION = (
+    "Thinking back over the flags that we looked at a moment ago and the way each one of them "
+    "changes the old policy and the new policy over those three actions as the chances move, "
+    "which of them is the one that **{path}** sets?"
+)
+
+
+async def test_a_card_whose_later_clause_marks_up_an_unsourced_path_is_never_pushed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    line = MARKED_PATH_QUESTION.format(path="setup.py")
+
+    pushed_cards, messages = await carded_reply(line, TurnRegistry(), caplog)
+
+    assert [without_seq(card) for card in pushed_cards] == [OPENING_CARD]
+    assert "turn.chunk_withheld turn_id=turn-2 source=model ungrounded=1" in messages
+    assert "turn.chunk_withheld turn_id=turn-2 source=card_said ungrounded=1" in messages
+
+
+async def test_a_card_whose_later_clause_marks_up_a_sourced_path_still_opens(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    line = MARKED_PATH_QUESTION.format(path=GROUNDED_PATH)
+
+    pushed_cards, messages = await carded_reply(line, SearchedRegistry(), caplog)
+
+    assert [without_seq(card) for card in pushed_cards] == [
+        OPENING_CARD,
+        card_payload(line, "", "turn-2"),
     ]
     assert not [message for message in messages if message.startswith("turn.chunk_withheld")]
 
@@ -22901,10 +22960,27 @@ async def test_the_stage_follows_the_phase(lead: MakeLead, tmp_path: Path) -> No
     assert staged(s) == [(None, 0), ("about", 0), ("check", 0), *CHECKED_THROUGH, ("predict", 5)]
 
 
-async def test_question_markers_open_their_cards(lead: MakeLead, tmp_path: Path) -> None:
+def cards_behind(s: Lead) -> list[dict[str, object]]:
+    behind = []
+    for card in shown_cards(s):
+        said = [
+            n
+            for n, (name, payload) in enumerate(s.log)
+            if name == "send_json"
+            and payload["type"] == "caption"
+            and (payload["turn_id"], payload["text"]) == (card["turn_id"], card["text"])
+        ]
+        if not said or said[0] < s.log.index(("send_json", card)):
+            behind.append(card)
+    return behind
+
+
+async def three_probed(
+    lead: MakeLead, state_dir: Path, speaker_for: Callable[[list[tuple[str, object]]], FakeSpeaker]
+) -> Lead:
     p = await probing(
         lead,
-        tmp_path,
+        state_dir,
         told(FIRST_ANSWER),
         told(SECOND_ANSWER),
         replies=[
@@ -22912,14 +22988,18 @@ async def test_question_markers_open_their_cards(lead: MakeLead, tmp_path: Path)
             probe_reply("answered_partly", POLICY_FOLLOW_UP),
             probe_reply("answered_right"),
         ],
-        speaker_for=heard_late,
+        speaker_for=speaker_for,
         clock=SetClock(),
     )
     for n in range(3):
         await p.turn(n)
     await p.close()
+    return p.s
 
-    s = p.s
+
+async def test_question_markers_open_their_cards(lead: MakeLead, tmp_path: Path) -> None:
+    s = await three_probed(lead, tmp_path, heard_late)
+
     assert s.lines.starting("probe.asked")[:2] == [
         "probe.asked idea=policy kind=explain n=1",
         "probe.asked idea=policy kind=follow_up n=2",
@@ -22933,6 +23013,8 @@ async def test_question_markers_open_their_cards(lead: MakeLead, tmp_path: Path)
     assert cards(s)[4][0] == "Question 3"
     assert [card["hint"] for card in shown_cards(s)] == [True, True, True]
     assert {card["lead_ms"] for card in shown_cards(s)} == {1800}
+    assert [card["turn_id"] for card in shown_cards(s)] == ["turn-2", "turn-3", "turn-4"]
+    assert cards_behind(s) == []
 
     p, clock = await retrieving(
         lead,
@@ -22954,6 +23036,7 @@ async def test_question_markers_open_their_cards(lead: MakeLead, tmp_path: Path)
     lesson = [card for card in shown_cards(s) if card["label"] in (QUESTION, YOUR_PREDICTION)]
     assert [(card["label"], card["text"]) for card in lesson] == [
         (YOUR_PREDICTION, PREDICT),
+        (YOUR_PREDICTION, WRONG_PREDICTION[-1]),
         (QUESTION, ask_text("clip", 3)),
         (QUESTION, ask_text("clip", 5)),
         (YOUR_PREDICTION, ask_text("trust", 1)),
@@ -22964,6 +23047,144 @@ async def test_question_markers_open_their_cards(lead: MakeLead, tmp_path: Path)
     ]
     assert {card["lead_ms"] for card in lesson} == {1800}
     assert not any(card["hint"] for card in lesson)
+    assert cards_behind(s) == []
+
+
+async def test_a_card_takes_the_lead_of_its_questions_clause(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    s = await three_probed(
+        lead, tmp_path, lambda log: FakeSpeaker(log, timings=[(400, 2500)] * 400)
+    )
+
+    assert [card["lead_ms"] for card in shown_cards(s)] == [400, 400, 400]
+
+
+WIDE_SETUP = "Suppose the line doubles" + " again" * 46 + "."
+
+
+async def test_a_card_carries_the_sentence_before_its_question(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    assert len(WIDE_SETUP) == 301
+    asked = asked_text("policy")
+    for name, before, setup in (
+        (
+            "told",
+            ["Maya waits in Austin. ", "Suppose the queue doubles. "],
+            "Suppose the queue doubles.",
+        ),
+        ("alone", [], ""),
+        ("wide", [f"{WIDE_SETUP} "], ""),
+    ):
+        p = await probing(lead, tmp_path / name, replies=[[*before, asked]])
+        await p.turn(0)
+        await p.close()
+
+        s = p.s
+        assert " ".join(s.speaker.utterances[1]) == "".join([*before, asked])
+        card = shown_cards(s)[0]
+        assert (card["setup"], card["text"]) == (setup, asked)
+        assert s.lines.starting("card.refused") == []
+
+
+async def test_a_setup_in_its_questions_own_clause_is_carried(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    asked = asked_text("policy")
+    listed = "It covers states, actions, etc."
+    p = await probing(lead, tmp_path, replies=[["Maya waits in Austin. ", f"{listed} ", asked]])
+    await p.turn(0)
+    await p.close()
+
+    s = p.s
+    assert s.speaker.utterances[1] == ["Maya waits in Austin.", f"{listed} {asked}"]
+    (card,) = shown_cards(s)
+    assert (card["setup"], card["text"]) == (listed, asked)
+
+
+@pytest.mark.parametrize(
+    ("written", "voiced"),
+    [
+        ("a **probability** over", "a probability over"),
+        ("a `probability` over", "a probability over"),
+        ('a {"kind": "soft"} probability over', "a   probability over"),
+    ],
+)
+async def test_a_question_the_speech_scrubs_keeps_its_card(
+    lead: MakeLead, tmp_path: Path, written: str, voiced: str
+) -> None:
+    asked = asked_text("policy").replace("a probability over", written)
+    heard = asked_text("policy").replace("a probability over", voiced)
+    p = await probing(lead, tmp_path, replies=[["Maya waits in Austin. ", asked]])
+    await p.turn(0)
+    await p.close()
+
+    s = p.s
+    assert s.speaker.utterances[1] == ["Maya waits in Austin.", heard]
+    (card,) = shown_cards(s)
+    assert (card["setup"], card["text"]) == ("Maya waits in Austin.", asked)
+    (caption,) = [c for c in sent(s.log, "caption") if c["text"] == heard]
+    assert s.log.index(("send_json", card)) < s.log.index(("send_json", caption))
+
+
+class SetupRefusingRegistry(FakeRegistry):
+    def verify_chunk(self, turn_id: str, text: str, source: str = "model") -> GroundingVerdict:
+        if source != "setup":
+            return GroundingVerdict(ok=True)
+        self._log.append(("refused", text))
+        return GroundingVerdict(ok=False, ungrounded=[Position(path="quickbite.py", line=1)])
+
+
+async def test_a_setup_the_registry_refuses_is_left_off(lead: MakeLead, tmp_path: Path) -> None:
+    asked = asked_text("policy")
+    p = await probing(
+        lead,
+        tmp_path,
+        replies=[["Suppose the queue doubles. ", asked]],
+        registry_for=SetupRefusingRegistry,
+    )
+    await p.turn(0)
+    await p.close()
+
+    s = p.s
+    assert ("refused", "Suppose the queue doubles.") in s.log
+    (card,) = shown_cards(s)
+    assert (card["setup"], card["text"]) == ("", asked)
+    assert s.lines.starting("card.refused") == []
+
+
+async def test_a_question_cut_off_before_it_sounds_leaves_its_card_to_the_page(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    asked = asked_text("policy")
+    p = await probing(
+        lead,
+        tmp_path,
+        [SpeechStarted()],
+        replies=[LEAD_DELTAS],
+        speaker_for=lambda log: UnplayedSpeaker(log, asked, timings=[(400, 2500)] * 400),
+    )
+    s = p.s
+    await pull_past(s.source, p.gates[0])
+    await asyncio.wait_for(s.speaker.held.wait(), HANG_GUARD_S)
+    intro = turn_task("turn-2")
+    await pull_past(s.source, p.gates[1])
+    await asyncio.wait_for(asyncio.wait([intro]), HANG_GUARD_S)
+    await p.close()
+
+    assert intro.cancelled()
+    (card,) = shown_cards(s)
+    assert (card["text"], card["lead_ms"]) == (asked, 400)
+    (caption,) = [c for c in sent(s.log, "caption") if c["text"] == asked]
+    opened = s.log.index(("send_json", card))
+    assert opened < s.log.index(("send_json", caption))
+    states = [
+        payload
+        for name, payload in s.log[opened:]
+        if name == "send_json" and payload["type"] == "state"
+    ]
+    assert states[0]["interrupted"]
 
 
 async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
@@ -23021,6 +23242,7 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
             for card in ((f"Question {n}", asked_text(idea)), CLOSED)
         ),
         (YOUR_PREDICTION, PREDICT),
+        (YOUR_PREDICTION, WRONG_PREDICTION[-1]),
         CLOSED,
         step,
         hinted,
@@ -23028,7 +23250,9 @@ async def test_cards_close_when_settled(lead: MakeLead, tmp_path: Path) -> None:
         CLOSED,
         later,
     ]
-    assert unsure[-1] == (YOUR_PREDICTION, PREDICT)
+    assert unsure[-2:] == [(YOUR_PREDICTION, PREDICT), (YOUR_PREDICTION, WRONG_PREDICTION[-1])]
+    closes = [card for card in sent(s.log, "question.card") if card["text"] is None]
+    assert {(card["setup"], card["turn_id"]) for card in closes} == {("", "")}
     assert cards_in(s.log[held : marks[0]]) == [CLOSED, step]
     assert [cards_in(s.log[a:b]) for a, b in itertools.pairwise(marks)] == [
         [hinted],
@@ -23256,9 +23480,7 @@ async def test_a_prompt_that_asks_nothing_leaves_the_card(lead: MakeLead, tmp_pa
     assert s.lines.starting("question.asked turn_id=turn-12") == []
 
 
-async def test_a_side_question_on_the_sure_ask_keeps_the_prediction_card(
-    lead: MakeLead, tmp_path: Path
-) -> None:
+async def test_the_sure_question_takes_the_card(lead: MakeLead, tmp_path: Path) -> None:
     p, _ = await retrieving(
         lead,
         tmp_path,
@@ -23270,12 +23492,14 @@ async def test_a_side_question_on_the_sure_ask_keeps_the_prediction_card(
     s = p.s
     for k in range(3):
         await answer(p, k)
-    shown = cards(s)
+    unsure = cards(s)
     await answer(p, 3)
     await p.close()
 
-    assert shown[-1] == (YOUR_PREDICTION, ask_text("trust", 1))
-    assert cards(s) == shown
+    sure = (YOUR_PREDICTION, "Sure, or a guess?")
+    assert unsure[-2:] == [(YOUR_PREDICTION, ask_text("trust", 1)), sure]
+    assert cards(s) == [*unsure, sure]
+    assert shown_cards(s)[-1]["setup"] == "It is a hunch."
 
 
 def cards_in(log: list[tuple[str, object]]) -> list[tuple[object, object]]:
@@ -24504,8 +24728,10 @@ TOLD_GREETING = "Hi from Austin."
 
 
 class UnplayedSpeaker(FakeSpeaker):
-    def __init__(self, log: list[tuple[str, object]], text: str) -> None:
-        super().__init__(log)
+    def __init__(
+        self, log: list[tuple[str, object]], text: str, timings: Sequence[tuple[int, int]] = ()
+    ) -> None:
+        super().__init__(log, timings=timings)
         self._text = text
         self.release = asyncio.Event()
 
