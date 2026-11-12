@@ -645,6 +645,8 @@ class TurnLoop:
         self._first_asked: float | None = None
         self._played_end: float | None = None
         self._audio_end: float | None = None
+        # set once a barge-in drops the audio _audio_end closes, so none of it is still to play
+        self._flushed = False
         self._lag: float | None = None
         self._onset_turn: str | None = None
         self._onset_question = False
@@ -728,7 +730,13 @@ class TurnLoop:
         if isinstance(message, LessonCheckpoint):
             self._on_checkpoint(message)
             return
+        cancels = any(not turn.cancelling() for turn in self._turns)
         self._interrupt()
+        # the cancelled turn sends none itself, since the typed line's turn is the newest by then
+        if cancels:
+            self._keep(
+                self._visuals.push(self._state("listening", interrupted=True)), "interrupted"
+            )
         self._dispatch(message.text)
 
     def _on_ack(self, ack: LessonAck) -> None:
@@ -1618,6 +1626,7 @@ class TurnLoop:
             turn.cancel()
         # Playout outlives the turn task, so what is queued drops even with no turn in flight.
         self._transport.flush_playout()
+        self._flushed = True
 
     def _arm(self, barrier: int) -> None:
         self._pending_barrier = barrier
@@ -1740,7 +1749,10 @@ class TurnLoop:
         return TurnState(state=state, interrupted=interrupted, lead_ms=lead_ms)
 
     def _caption(self, turn_id: str) -> OnPlay:
+        first = True
+
         async def on_play(chunk: Chunk, lead_ms: int) -> None:
+            nonlocal first
             logger.info(
                 "chunk.started turn_id=%s chunk_id=%d lead_ms=%d", turn_id, chunk.id, lead_ms
             )
@@ -1750,6 +1762,9 @@ class TurnLoop:
             scenes = [m.n for m in markers if isinstance(m, Marker) and m.kind == "scene"]
             opened = self._lesson.scene_at(scenes[0]) if scenes else None
             scene_id = None if opened is None else opened.id
+            if first or self._hushed:
+                first = self._hushed = False
+                await self._visuals.push(self._state("speaking", lead_ms=lead_ms))
             await self._visuals.push(
                 Caption(turn_id=turn_id, text=chunk.text, lead_ms=lead_ms, scene_id=scene_id)
             )
@@ -1776,7 +1791,7 @@ class TurnLoop:
             played = Played(chunk, lead_ms, audio_ms, self._clock())
             self._played[turn_id] = played
             end = played.at + (lead_ms + audio_ms) / 1000
-            self._audio_end = end
+            self._audio_end, self._flushed = end, False
             if told or facts:
                 self._telling.append((turn_id, end, chunk.text, told, facts))
             # a pump turn leaves the clock on the question, so the answer after it is never fast
@@ -2264,7 +2279,10 @@ class TurnLoop:
         split = self._splitting()
         grounded = await self._claim(turn_id, user_text)
         self._visuals.set_grounding(self._registry, turn_id)
-        await self._visuals.push(self._state("thinking"))
+        unplayed = 0
+        if self._audio_end is not None and not self._flushed:
+            unplayed = max(_elapsed_ms(self._clock(), self._audio_end), 0)
+        await self._visuals.push(self._state("thinking", lead_ms=unplayed))
         spoken = self._spoken(turn_id, not pumped)
         # _played is popped by _stop_turn before listening is sent, so the turn keeps its last chunk
         last: Played | None = None
@@ -2579,9 +2597,6 @@ class TurnLoop:
             if passed is not None and passed is self._hush:
                 self._hush = None
             passed = None
-            if first or self._hushed:
-                self._hushed = False
-                await self._visuals.push(self._state("speaking"))
             if first:
                 first = False
                 logger.info("speak.first_clause turn_id=%s", turn_id)

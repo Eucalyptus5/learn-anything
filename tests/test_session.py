@@ -3748,8 +3748,12 @@ def states(log: list[tuple[str, object]]) -> list[str]:
     return [str(payload["state"]) for payload in sent(log, "state")]
 
 
+def captioned(log: list[tuple[str, object]], text: str) -> int:
+    return log.index(("send_json", next(c for c in sent(log, "caption") if c["text"] == text)))
+
+
 def states_between(log: list[tuple[str, object]], earlier: str, later: str) -> list[str]:
-    return states(log[log.index(("speak", earlier)) : log.index(("speak", later))])
+    return states(log[captioned(log, earlier) : captioned(log, later)])
 
 
 async def test_a_concept_turn_makes_one_call_with_no_tools_and_no_search() -> None:
@@ -3785,7 +3789,7 @@ async def test_a_concept_turn_makes_one_call_with_no_tools_and_no_search() -> No
 
 async def test_a_concept_turn_sends_thinking_then_speaking_then_listening() -> None:
     log: list[tuple[str, object]] = []
-    speaker = FakeSpeaker(log)
+    speaker = FakeSpeaker(log, timings=[(700, 2400)])
     search = FakeSearch(log, found())
     reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
     source = SerialSource([CONCEPT_TEXT])
@@ -3797,18 +3801,17 @@ async def test_a_concept_turn_sends_thinking_then_speaking_then_listening() -> N
         LoggingTransport(log),
         reasoning,
         FakeRegistry(log),
+        SetClock(),
     )
 
     await asyncio.wait_for(loop.run(), HANG_GUARD_S)
 
     assert [without_seq(p) for p in sent(log, "state")] == [
-        {"type": "state", "state": state, "interrupted": False, "lead_ms": 0}
-        for state in ("thinking", "speaking", "listening")
+        {"type": "state", "state": state, "interrupted": False, "lead_ms": lead_ms}
+        for state, lead_ms in (("thinking", 0), ("speaking", 700), ("listening", 0))
     ]
-    speaking = next(
-        i for i, (n, p) in enumerate(log) if n == "send_json" and p.get("state") == "speaking"
-    )
-    assert speaking < log.index(("speak", SPOKEN_CLAUSES[0]))
+    speaking = log.index(("send_json", sent(log, "state")[1]))
+    assert log.index(("speak", SPOKEN_CLAUSES[0])) < speaking < captioned(log, SPOKEN_CLAUSES[0])
     await loop.aclose()
 
 
@@ -4162,6 +4165,36 @@ async def test_listening_waits_for_the_last_chunk_to_sound() -> None:
     await loop.aclose()
 
 
+async def test_thinking_waits_for_audio_still_to_play() -> None:
+    log: list[tuple[str, object]] = []
+    hold = asyncio.Event()
+    speaker = FakeSpeaker(log, gate=hold, timings=[(0, 2400), (300, 4000)])
+    reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
+    clock = SetClock()
+    loop = TurnLoop(
+        concept_cfg(),
+        SerialSource([CONCEPT_TEXT, "why clip"]),
+        FakeSearch(log, found()),
+        speaker,
+        LoggingTransport(log),
+        reasoning,
+        FakeRegistry(log),
+        clock,
+    )
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    clock.now += 1.5
+    hold.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+
+    assert [(p["state"], p["lead_ms"]) for p in sent(log, "state")][2:4] == [
+        ("listening", 4300 - 1500),
+        ("thinking", 4300 - 1500),
+    ]
+    await loop.aclose()
+
+
 async def test_an_interrupted_listening_state_carries_no_lead() -> None:
     log: list[tuple[str, object]] = []
     hold = asyncio.Event()
@@ -4199,6 +4232,59 @@ async def test_an_interrupted_listening_state_carries_no_lead() -> None:
         ("thinking", False, 0),
         ("speaking", False, 0),
         ("listening", True, 0),
+    ]
+    resume.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await loop.aclose()
+
+
+async def test_thinking_after_a_barge_in_carries_no_lead() -> None:
+    log: list[tuple[str, object]] = []
+    hold = asyncio.Event()
+    speaker = FakeSpeaker(log, gate=hold, timings=[(0, 2400), (300, 4000)])
+    gate = asyncio.Event()
+    reasoning = FakeReasoning(
+        log, spoken_chunks(SPOKEN_DELTAS), speaker.received, gate=gate, holds_at=3
+    )
+    barge = asyncio.Event()
+    answered = asyncio.Event()
+    resume = asyncio.Event()
+    source = ScriptedSource(
+        [
+            EndOfTurn(text=CONCEPT_TEXT),
+            barge,
+            SpeechStarted(),
+            answered,
+            EndOfTurn(text=SECOND_TEXT),
+            resume,
+        ]
+    )
+    loop = TurnLoop(
+        concept_cfg(),
+        source,
+        FakeSearch(log, found()),
+        speaker,
+        LoggingTransport(log),
+        reasoning,
+        FakeRegistry(log),
+        SetClock(),
+    )
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(reasoning.started.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(reasoning.streams[0].held.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(speaker.received.wait(), HANG_GUARD_S)
+    turn = turn_task()
+    await pull_past(source, barge)
+    gate.set()
+    hold.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    await pull_past(source, answered)
+    await asyncio.wait_for(asyncio.wait([turn_task("turn-2")]), HANG_GUARD_S)
+
+    assert [(p["state"], p["interrupted"], p["lead_ms"]) for p in sent(log, "state")][2:4] == [
+        ("listening", True, 0),
+        ("thinking", False, 0),
     ]
     resume.set()
     await asyncio.wait_for(running, HANG_GUARD_S)
@@ -4685,6 +4771,43 @@ async def test_a_typed_say_while_speaking_interrupts_first() -> None:
     assert [prompt.user_text for prompt in reasoning.prompts] == [CONCEPT_TEXT, SECOND_TEXT]
     end.set()
     await asyncio.wait_for(running, HANG_GUARD_S)
+    await loop.aclose()
+
+
+async def test_a_typed_say_clears_the_page_first() -> None:
+    log: list[tuple[str, object]] = []
+    hold = asyncio.Event()
+    speaker = FakeSpeaker(log, gate=hold, hold_at=1)
+    gate = asyncio.Event()
+    reasoning = FakeReasoning(
+        log, spoken_chunks(SPOKEN_DELTAS), speaker.received, gate=gate, holds_at=3
+    )
+    transport = LoggingTransport(log)
+    end = asyncio.Event()
+    source = ScriptedSource([EndOfTurn(text=CONCEPT_TEXT), end])
+    loop = concept_loop(log, source, speaker, reasoning, transport=transport)
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(reasoning.started.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(reasoning.streams[0].held.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    turn = turn_task()
+
+    transport.handlers[0]({"type": "say", "text": SECOND_TEXT})
+    second = turn_task("turn-2")
+    gate.set()
+    hold.set()
+    await asyncio.wait_for(asyncio.wait([turn, second]), HANG_GUARD_S)
+    end.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+
+    interrupted = [p for p in sent(log, "state") if p["interrupted"]]
+    assert [(p["state"], p["interrupted"], p["lead_ms"]) for p in interrupted] == [
+        ("listening", True, 0)
+    ]
+    (typed,) = [p for p in sent(log, "transcript") if p["turn_id"] == "turn-2"]
+    cleared = log.index(("send_json", interrupted[0]))
+    assert captioned(log, SPOKEN_CLAUSES[0]) < cleared < log.index(("send_json", typed))
     await loop.aclose()
 
 
@@ -15210,6 +15333,39 @@ async def test_a_hold_waiting_silently_after_its_wait_line_shows_thinking(
     assert quiet == ["thinking", "speaking", "thinking"]
     assert states(s.log)[before:] == ["thinking", "speaking", "thinking", "speaking", "listening"]
     assert s.speaker.utterances[-1][:2] == [WAITED, teach_text("clip", 1)]
+
+
+async def test_speaking_is_sent_again_after_a_hush(lead: MakeLead, tmp_path: Path) -> None:
+    build = asyncio.Event()
+    timings: list[tuple[int, int]] = []
+    p, route_gate = await waiting(
+        lead,
+        tmp_path,
+        scripts=[scene_script(SCENE_ONE)],
+        build_gates=[build],
+        speaker_for=lambda log: FakeSpeaker(log, hold_at=1, timings=timings),
+    )
+    s = p.s
+    before = len(states(s.log))
+    route_gate.set()
+    await s.lines.until("lead.wait_line kind=build")
+    await asyncio.wait_for(s.page.seen("state", before + 3), HANG_GUARD_S)
+    # the speaker times a clause by its place among all it has played, so only the next one leads
+    timings.extend([*[(0, 0)] * len(s.speaker.chunks), (700, 0)])
+    build.set()
+    await s.lines.until("turn.spoken turn_id=turn-10")
+    await p.close()
+
+    sent_states = sent(s.log, "state")[before:]
+    assert [(state["state"], state["lead_ms"]) for state in sent_states] == [
+        ("thinking", 0),
+        ("speaking", 0),
+        ("thinking", 0),
+        ("speaking", 700),
+        ("listening", 0),
+    ]
+    again = s.log.index(("send_json", sent_states[3]))
+    assert again < captioned(s.log, teach_text("clip", 1))
 
 
 GO_ON_DELTAS = ["go_on"]
