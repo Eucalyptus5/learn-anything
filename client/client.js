@@ -8,7 +8,7 @@ import {
   cueCommand,
   landing,
 } from "/motion/host.mjs";
-import { whereLine } from "/panel.mjs";
+import { atFoot, holdsSentence, justTold, whereLine } from "/panel.mjs";
 
 const app = document.querySelector(".app");
 const welcome = document.querySelector(".welcome");
@@ -31,6 +31,8 @@ const wherePlace = where.querySelector(".where-place");
 const whereCount = where.querySelector(".where-count");
 const outline = document.getElementById("outline");
 const lessonList = side.querySelector(".lesson");
+const facts = side.querySelector(".facts");
+const factsList = facts.querySelector("ul");
 const thread = side.querySelector(".thread");
 const questionCard = side.querySelector(".question-card");
 const liveText = side.querySelector(".chip.live").lastElementChild;
@@ -50,6 +52,8 @@ const handlers = new Map();
 const openHandlers = [];
 const turns = [];
 const held = new Set();
+const factTimers = new Set();
+const divided = new Set();
 
 const state = {
   stage: "idle",
@@ -68,7 +72,9 @@ let mic = null;
 let card = null;
 let replyTurn = "";
 let pendingState = null;
-let listeningTimer = null;
+let stateTimer = null;
+let asked = null;
+let told = { seq: 0, facts: [], marked: [] };
 let rows = [];
 let scenes = createScenes();
 let epoch = 0;
@@ -153,18 +159,28 @@ export function sendJson(obj) {
 }
 
 function dropHeld() {
-  for (const timer of held) clearTimeout(timer);
+  for (const timer of [...held, ...factTimers]) clearTimeout(timer);
   held.clear();
+  factTimers.clear();
   cues.drop("barrier");
+  clearTimeout(stateTimer);
   pendingState = null;
 }
 
 function applyState(payload) {
+  pendingState = null;
   liveText.textContent = payload.state;
+  if (payload.state !== "speaking") thread.querySelector(".now")?.classList.remove("now");
+}
+
+function settle(timer) {
+  if (pendingState === null) return;
+  pendingState.waits.delete(timer);
+  if (pendingState.waits.size === 0) applyState(pendingState.payload);
 }
 
 function startTurn(turnId) {
-  dropHeld();
+  cues.drop("barrier");
   replyTurn = turnId;
 }
 
@@ -205,10 +221,16 @@ function begin() {
   sideSubject.textContent = card.subject;
   sideFolder.textContent = card.folder;
   sideFolder.hidden = card.folder === "";
-  startTurn("");
+  dropHeld();
+  clearTimeout(questionTimer);
+  replyTurn = "";
   say.value = "";
   thread.replaceChildren();
+  divided.clear();
   turns.length = 0;
+  told = { seq: 0, facts: [], marked: [] };
+  showFacts({ seq: 0, facts: [] });
+  showQuestion(null);
   rows = [];
   lessonList.replaceChildren();
   where.disabled = true;
@@ -241,13 +263,81 @@ function endLoading() {
   else Promise.all(fades.map((fade) => fade.finished)).then(close, close);
 }
 
+function divide(row) {
+  const follow = atFoot(thread.scrollTop, thread.clientHeight, thread.scrollHeight);
+  const line = document.createElement("div");
+  line.className = "scene";
+  line.dataset.scene = row.id;
+  line.textContent = row.title;
+  thread.append(line);
+  divided.add(row.id);
+  if (follow) thread.scrollTop = thread.scrollHeight;
+}
+
+function leaveOut(line) {
+  for (const sentence of line.children) {
+    sentence.hidden =
+      asked !== null &&
+      line.dataset.turn === asked.turn_id &&
+      holdsSentence(asked.text, sentence.textContent);
+  }
+  line.hidden = [...line.children].every((sentence) => sentence.hidden);
+}
+
+function showSentence(payload) {
+  const row = rows.find((each) => each.id === payload.scene_id);
+  if (row !== undefined && thread.lastElementChild?.dataset.scene !== row.id) divide(row);
+  const follow = atFoot(thread.scrollTop, thread.clientHeight, thread.scrollHeight);
+  let line = thread.lastElementChild;
+  if (line === null || line.dataset.turn !== payload.turn_id) {
+    line = document.createElement("p");
+    line.className = "tutor";
+    line.dataset.turn = payload.turn_id;
+    thread.append(line);
+  }
+  thread.querySelector(".now")?.classList.remove("now");
+  const sentence = document.createElement("span");
+  sentence.className = "now";
+  sentence.textContent = payload.text;
+  line.append(sentence, " ");
+  leaveOut(line);
+  if (follow) thread.scrollTop = thread.scrollHeight;
+}
+
 function showQuestion(payload) {
+  const follow = atFoot(thread.scrollTop, thread.clientHeight, thread.scrollHeight);
+  asked = payload;
+  for (const line of thread.querySelectorAll(".tutor")) leaveOut(line);
   questionCard.hidden = payload === null;
-  if (payload === null) return;
-  const [label, text, hint] = questionCard.children;
-  label.textContent = payload.label;
-  text.textContent = payload.text;
-  hint.hidden = !payload.hint;
+  if (payload !== null) {
+    const [label, setup, text, hint] = ["label", "setup", "text", "hint"].map((part) =>
+      questionCard.querySelector(".question-" + part),
+    );
+    label.textContent = payload.label;
+    setup.textContent = payload.setup;
+    setup.hidden = payload.setup === "";
+    text.textContent = payload.text;
+    hint.hidden = !payload.hint;
+  }
+  if (follow) thread.scrollTop = thread.scrollHeight;
+}
+
+function showFacts(payload) {
+  if (payload.seq < told.seq) return;
+  const follow = atFoot(thread.scrollTop, thread.clientHeight, thread.scrollHeight);
+  const marked = justTold(told.facts, payload.facts, told.marked);
+  told = { seq: payload.seq, facts: payload.facts, marked };
+  factsList.replaceChildren(
+    ...payload.facts.map((fact) => {
+      const item = document.createElement("li");
+      item.textContent = fact;
+      if (marked.includes(fact)) item.className = "new";
+      return item;
+    }),
+  );
+  facts.hidden = payload.facts.length === 0;
+  facts.scrollTop = facts.scrollHeight;
+  if (follow) thread.scrollTop = thread.scrollHeight;
 }
 
 function showWhere() {
@@ -925,22 +1015,14 @@ onPayload("state", (payload) => {
     clearTimeout(questionTimer);
   }
   bargedIn ||= payload.interrupted;
-  pendingState = null;
-  held.delete(listeningTimer);
-  clearTimeout(listeningTimer);
-  const natural = payload.state === "listening" && !payload.interrupted;
-  if (natural && (held.size > 0 || payload.lead_ms > 0)) {
-    pendingState = payload;
-    if (payload.lead_ms > 0) {
-      listeningTimer = setTimeout(() => {
-        held.delete(listeningTimer);
-        if (held.size === 0 && pendingState !== null) applyState(pendingState);
-      }, payload.lead_ms);
-      held.add(listeningTimer);
-    }
-    return;
+  clearTimeout(stateTimer);
+  const waits = new Set(held);
+  if (payload.lead_ms > 0 && !payload.interrupted) {
+    stateTimer = setTimeout(() => settle(stateTimer), payload.lead_ms);
+    waits.add(stateTimer);
   }
-  applyState(payload);
+  if (waits.size === 0) applyState(payload);
+  else pendingState = { payload, waits };
 });
 
 onPayload("caption", (payload) => {
@@ -954,20 +1036,10 @@ onPayload("caption", (payload) => {
   const timer = setTimeout(() => {
     held.delete(timer);
     if (bargedIn && canvas.dataset.wait === "picture") endWait(0);
-    if (held.size === 0 && pendingState !== null) applyState(pendingState);
+    showSentence(payload);
+    settle(timer);
   }, payload.lead_ms);
   held.add(timer);
-  const last = thread.lastElementChild;
-  if (last !== null && last.classList.contains("tutor") && last.dataset.turn === payload.turn_id) {
-    last.textContent += " " + payload.text;
-  } else {
-    const line = document.createElement("p");
-    line.className = "tutor";
-    line.dataset.turn = payload.turn_id;
-    line.textContent = payload.text;
-    thread.append(line);
-  }
-  thread.scrollTop = thread.scrollHeight;
 });
 
 onPayload("transcript", (payload) => {
@@ -1037,6 +1109,8 @@ function moved(next) {
   if (!entered) return;
   markCurrent();
   showWhere();
+  const row = rows.find((each) => each.id === scene_id);
+  if (row !== undefined && !divided.has(row.id)) divide(row);
 }
 
 onPayload("lesson", (payload) => {
@@ -1073,6 +1147,18 @@ onPayload("question", (payload) => {
   }, payload.lead_ms);
 });
 
+onPayload("facts", (payload) => {
+  if (payload.lead_ms === 0) {
+    showFacts(payload);
+    return;
+  }
+  const timer = setTimeout(() => {
+    factTimers.delete(timer);
+    showFacts(payload);
+  }, payload.lead_ms);
+  factTimers.add(timer);
+});
+
 onPayload("stage", (payload) => {
   opening = { stage: payload.stage, filled: payload.filled };
   showWhere();
@@ -1092,6 +1178,7 @@ onJson("lesson.cue", receive);
 onJson("lesson.sync", receive);
 onJson("lesson.state", receive);
 onJson("question.card", receive);
+onJson("example.facts", receive);
 onJson("opening.stage", receive);
 onOpen(reset);
 onOpen(begin);

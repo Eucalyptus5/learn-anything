@@ -302,6 +302,56 @@
     text-align: center;
     color: var(--ink-2);
   }
+  .facts {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: calc(100% / 3);
+    overflow-y: auto;
+    margin: 0 14px;
+    padding: 12px 14px 13px;
+    border-radius: 12px;
+    background: var(--tint);
+    scrollbar-width: thin;
+    scrollbar-color: var(--hair-strong) transparent;
+  }
+  .facts-label {
+    font-size: 10.5px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  .facts ul {
+    display: grid;
+    gap: 5px;
+    margin: 7px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .facts li {
+    position: relative;
+    padding-left: 13px;
+    font-size: 13px;
+    line-height: 1.35;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  .facts li::before {
+    content: "";
+    position: absolute;
+    left: 1px;
+    top: 0.55em;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .facts li.new::after {
+    content: "just told";
+    margin-left: 8px;
+    font-size: 10.5px;
+    letter-spacing: 0.02em;
+    color: var(--accent);
+  }
   .thread {
     flex: 1 1 0;
     min-height: 0;
@@ -316,6 +366,7 @@
     font: 15.5px/1.55 var(--serif);
     color: var(--ink-2);
   }
+  .thread span.now { color: var(--ink); }
   .learner {
     width: fit-content;
     max-width: 88%;
@@ -325,6 +376,22 @@
     background: var(--accent-tint);
     font-size: 13px;
     color: var(--ink);
+  }
+  .thread .scene {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0 12px;
+    font-size: 10.5px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  .thread .scene::before, .thread .scene::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--hair);
   }
   .question-card {
     flex: 0 1 auto;
@@ -344,6 +411,7 @@
     text-transform: uppercase;
     color: var(--ink-3);
   }
+  .question-setup { margin-top: 5px; font: 14.5px/1.4 var(--serif); color: var(--ink-2); }
   .question-text {
     margin-top: 3px;
     font: 16.5px/1.38 var(--serif);
@@ -689,9 +757,14 @@
         <ol class="lesson"></ol>
       </div>
     </div>
+    <div class="facts" hidden>
+      <p class="facts-label">The example</p>
+      <ul></ul>
+    </div>
     <div class="thread"></div>
     <div class="question-card" role="status" hidden>
       <p class="question-label"></p>
+      <p class="question-setup"></p>
       <p class="question-text"></p>
       <p class="question-hint">Not met it yet? Just say 'not yet'.</p>
     </div>

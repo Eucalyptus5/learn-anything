@@ -150,14 +150,19 @@ def test_captions_and_transcript_use_text_content_only() -> None:
         for sink in HTML_SINKS:
             assert not sink.search(path.read_text()), (path.name, sink.pattern)
     client = CLIENT.read_text()
-    for kind in ("caption", "transcript"):
-        handler = re.search(
-            rf'onPayload\("{kind}", \(payload\) => \{{(.*?)\n\}}\);', client, re.DOTALL
-        )
-        assert handler is not None, kind
-        assert "textContent" in handler[1], kind
+    transcript = re.search(
+        r'onPayload\("transcript", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL
+    )
+    assert transcript is not None
+    assert "showSentence(payload);" in caption_handler(client)
+    writers = {
+        "caption": function_body(client, "showSentence(payload)"),
+        "transcript": transcript[1],
+    }
+    for kind, writer in writers.items():
+        assert ".textContent = payload.text;" in writer, kind
         for sink in HTML_SINKS:
-            assert not sink.search(handler[1]), (kind, sink.pattern)
+            assert not sink.search(writer), (kind, sink.pattern)
 
 
 def test_the_page_reads_say_lines_only_to_validate_them() -> None:
@@ -304,23 +309,9 @@ def test_held_captions_drop_only_on_an_interrupted_state() -> None:
     assert "startTurn(payload.turn_id)" in transcript[1]
 
 
-def test_a_natural_listening_state_waits_for_the_held_captions() -> None:
-    client = CLIENT.read_text()
-    state = re.search(r'onPayload\("state", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
-    caption = re.search(r'onPayload\("caption", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
-    drop = re.search(r"function dropHeld\(\) \{(.*?)\n\}", client, re.DOTALL)
-    assert state is not None and caption is not None and drop is not None
-    assert "pendingState = payload" in state[1]
-    stash = state[1].index("pendingState = payload")
-    assert state[1].index("if (payload.interrupted) {\n    dropHeld();") < stash
-    assert state[1].count("applyState(payload)") == 1
-    assert "liveText.textContent" not in state[1]
-    assert "held.size === 0 && pendingState !== null" in caption[1]
-    assert "applyState(pendingState)" in caption[1]
-    assert "pendingState = null" in drop[1]
-
-
-STATE_HARNESS = """
+PANEL_HARNESS = """
+import { atFoot, holdsSentence, justTold } from "PANEL_URL";
+import { coversPicture } from "HOST_URL";
 let now = 0;
 const timers = new Map();
 let nextTimer = 1;
@@ -342,48 +333,220 @@ function tick(ms) {
   }
   now = end;
 }
-const liveText = { textContent: "speaking" };
-const cues = { drop() {} };
+function element(tag, className = "") {
+  const classes = new Set(className.split(" ").filter(Boolean));
+  return {
+    tag,
+    hidden: false,
+    textContent: "",
+    dataset: {},
+    childNodes: [],
+    classList: {
+      add: (name) => classes.add(name),
+      remove: (name) => classes.delete(name),
+      contains: (name) => classes.has(name),
+    },
+    get className() {
+      return [...classes].join(" ");
+    },
+    set className(value) {
+      classes.clear();
+      for (const name of value.split(" ").filter(Boolean)) classes.add(name);
+    },
+    get children() {
+      return this.childNodes.filter((each) => typeof each !== "string");
+    },
+    get lastElementChild() {
+      return this.children.at(-1) ?? null;
+    },
+    append(...nodes) {
+      this.childNodes.push(...nodes);
+    },
+    replaceChildren(...nodes) {
+      this.childNodes = nodes;
+    },
+    querySelectorAll(selector) {
+      const inside = this.children.flatMap((each) => [each, ...each.querySelectorAll("*")]);
+      return inside.filter(
+        (each) => selector === "*" || each.classList.contains(selector.slice(1)),
+      );
+    },
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] ?? null;
+    },
+    setAttribute() {},
+  };
+}
+function scrolling(node, clientHeight, height) {
+  let top = 0;
+  const foot = () => Math.max(0, height() - node.clientHeight);
+  Object.defineProperties(node, {
+    clientHeight: { value: clientHeight, configurable: true },
+    scrollHeight: { get: height },
+    scrollTop: {
+      get: () => Math.min(top, foot()),
+      set: (value) => {
+        top = Math.max(0, Math.min(value, foot()));
+      },
+    },
+  });
+  return node;
+}
+const visible = (nodes) => nodes.filter((each) => !each.hidden);
+const texts = (nodes) => nodes.map((each) => each.textContent);
+const thread = scrolling(element("div"), 400, () =>
+  visible(thread.children).reduce((sum, each) => sum + 60 + 20 * visible(each.children).length, 0),
+);
+const factsList = element("ul");
+const facts = scrolling(element("div"), 100, () => 40 + 23 * factsList.children.length);
+facts.hidden = true;
+const questionCard = element("div");
+questionCard.hidden = true;
+questionCard.append(
+  ...["hint", "text", "setup", "label"].map((part) => element("p", "question-" + part)),
+);
+const document = { createElement: (tag) => element(tag) };
+const liveText = element("span");
+liveText.textContent = "speaking";
+const cues = {
+  drops: 0,
+  drop() {
+    this.drops += 1;
+  },
+};
+const canvas = { dataset: {} };
 function endWait() {}
-let questionTimer = null;
-let bargedIn = false;
+function coverPrediction() {}
+const [sideSubject, sideFolder, say, lessonList, where, welcome, stage, app, side] = Array.from(
+  { length: 9 },
+  () => element("div"),
+);
+const [loading, note, connectButton] = Array.from({ length: 3 }, () => element("div"));
+loading.hidden = true;
+const drawing = { stop() {} };
+const card = { subject: "Bayes' theorem", folder: "" };
+const state = {};
+let statsTimer = null;
+let mic = null;
+let pc = null;
+let holding = false;
+function toggleWhere() {}
+function showWhere() {}
+function markCurrent() {}
+function openWait() {}
+function closeWait() {}
+function unfold() {}
+function render() {}
+const ROWS = [
+  { id: "prior", title: "Maya's Starting Chance", status: "built" },
+  { id: "accuracy", title: "Test accuracy in each group", status: "building" },
+  { id: "rule", title: "Bayes rule for updating beliefs", status: "planned" },
+];
+const at = (scene_id) => ({ scene_id, version: 1, step: 1, revision: 0 });
+const caption = (turn_id, text, lead_ms, scene_id = null) => ({ turn_id, text, lead_ms, scene_id });
 const listening = (lead_ms, interrupted = false) => ({ state: "listening", interrupted, lead_ms });
+const speaking = (lead_ms) => ({ state: "speaking", interrupted: false, lead_ms });
 const thinking = { state: "thinking", interrupted: false, lead_ms: 0 };
+const list = (seq, facts, lead_ms) => ({ type: "example.facts", seq, facts, lead_ms });
+const ask = (turn_id, setup, text, lead_ms, label = "Question 1", hint = true) => ({
+  label, setup, text, hint, turn_id, lead_ms,
+});
+const closed = { label: "", setup: "", text: null, hint: false, turn_id: "", lead_ms: 0 };
 const chip = () => liveText.textContent;
+const sounding = () => texts(thread.querySelectorAll(".now"));
+function entries() {
+  return thread.children.map((each) =>
+    each.classList.contains("tutor")
+      ? [each.dataset.turn, ...texts(visible(each.children))]
+      : [each.className, each.textContent],
+  );
+}
+function leftOut() {
+  return thread.children.flatMap((line) =>
+    texts(line.children.filter((each) => each.hidden)).map((text) => [line.dataset.turn, text]),
+  );
+}
+function seenFacts() {
+  return {
+    hidden: facts.hidden,
+    facts: factsList.children.map((each) => [each.tag, each.textContent, each.className]),
+  };
+}
+function seenCard() {
+  const [label, setup, text, hint] = ["label", "setup", "text", "hint"].map((part) =>
+    questionCard.querySelector(".question-" + part),
+  );
+  return {
+    hidden: questionCard.hidden,
+    label: label.textContent,
+    setup: setup.hidden ? null : setup.textContent,
+    text: text.textContent,
+    hint: !hint.hidden,
+  };
+}
 const report = {};
 """
 
 
-def run_state(probe: str) -> dict:
+def run_panel(probe: str) -> dict:
     client = CLIENT.read_text()
-    functions = [
-        re.search(rf"\nfunction {re.escape(signature)} \{{.*?\n\}}", client, re.DOTALL)
-        for signature in ("dropHeld()", "applyState(payload)")
-    ]
-    bindings = [
-        re.search(rf"\n(?:const|let) {name} = [^\n]*;\n", client)
-        for name in ("held", "pendingState", "listeningTimer")
-    ]
-    state = re.search(r'onPayload\("state", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
-    shown = re.search(
-        r"\n  const timer = setTimeout\(\(\) => \{.*?\n  \}, payload\.lead_ms\);"
-        r"\n  held\.add\(timer\);",
-        caption_handler(client),
-        re.DOTALL,
+    found = {
+        name: re.search(rf"\n(?:const|let) {name} = [^\n]*;\n", client)
+        for name in (
+            "UNPLACED",
+            "turns",
+            "held",
+            "factTimers",
+            "divided",
+            "replyTurn",
+            "pendingState",
+            "stateTimer",
+            "asked",
+            "told",
+            "rows",
+            "position",
+            "opening",
+            "questionTimer",
+            "bargedIn",
+        )
+    }
+    for signature in (
+        "dropHeld()",
+        "applyState(payload)",
+        "settle(timer)",
+        "startTurn(turnId)",
+        "release(reason)",
+        "begin()",
+        "showSentence(payload)",
+        "divide(row)",
+        "leaveOut(line)",
+        "showQuestion(payload)",
+        "showFacts(payload)",
+        "moved(next)",
+    ):
+        found[signature] = re.search(
+            rf"\nfunction {re.escape(signature)} \{{.*?\n\}}", client, re.DOTALL
+        )
+    handlers = {
+        name: re.search(rf'onPayload\("{name}", \(payload\) => \{{(.*?)\n\}}\);', client, re.DOTALL)
+        for name in ("state", "caption", "transcript", "question", "facts", "lesson")
+    }
+    assert [name for name, each in (found | handlers).items() if each is None] == []
+    calls = "".join(
+        f"\nfunction on{name.title()}(payload) {{{handler[1]}\n}}\n"
+        for name, handler in handlers.items()
     )
-    assert all(found is not None for found in [*functions, *bindings, state, shown])
-    handlers = (
-        f"\nfunction onState(payload) {{{state[1]}\n}}\n"
-        f"function onCaption(payload) {{{shown[0]}\n}}\n"
-    )
-    body = STATE_HARNESS + "".join(found[0] for found in [*functions, *bindings]) + handlers + probe
+    harness = PANEL_HARNESS.replace("PANEL_URL", PANEL.as_uri()).replace("HOST_URL", HOST.as_uri())
+    body = harness + "".join(each[0] for each in found.values()) + calls + probe
     source = body + "\nconsole.log(JSON.stringify(report));\n"
-    run = subprocess.run(["node", "-e", source], capture_output=True, text=True, check=True)
+    run = subprocess.run(
+        ["node", "--input-type=module", "-e", source], capture_output=True, text=True, check=True
+    )
     return json.loads(run.stdout)
 
 
 def test_a_natural_listening_state_waits_for_its_lead() -> None:
-    out = run_state("""
+    out = run_panel("""
 onState(listening(4000));
 tick(3999);
 report.early = chip();
@@ -394,7 +557,7 @@ report.due = chip();
 
 
 def test_a_later_state_replaces_a_listening_state_still_waiting_on_its_lead() -> None:
-    out = run_state("""
+    out = run_panel("""
 onState(listening(4000));
 tick(2000);
 onState(thinking);
@@ -408,20 +571,7 @@ report.next = chip();
 
 
 def test_a_release_drops_a_listening_state_still_waiting_on_its_lead() -> None:
-    release = function_body(CLIENT.read_text(), "release(reason)")
-    out = run_state(f"""
-let state = {{}}, statsTimer = null, mic = null, pc = null, holding = false;
-function clearInterval() {{}}
-function unfold() {{}}
-function closeWait() {{}}
-function showQuestion() {{}}
-function render() {{}}
-const part = {{ hidden: false, disabled: false, textContent: "", dataset: {{}} }};
-part.classList = {{ remove() {{}} }};
-part.stop = () => {{}};
-const [app, side, drawing, loading, note, welcome, stage, connectButton] = Array(8).fill(part);
-function release(reason) {{{release}
-}}
+    out = run_panel("""
 onState(listening(4000));
 tick(2000);
 release("connection closed");
@@ -433,8 +583,8 @@ report.after = chip();
 
 
 def test_listening_waits_for_a_caption_held_past_its_lead() -> None:
-    out = run_state("""
-onCaption({ text: "the last clause", lead_ms: 6000 });
+    out = run_panel("""
+onCaption(caption("turn-1", "the last clause", 6000));
 onState(listening(4000));
 tick(4000);
 report.lead = chip();
@@ -447,8 +597,8 @@ report.shown = chip();
 
 
 def test_an_interrupted_listening_state_shows_at_once() -> None:
-    out = run_state("""
-onCaption({ text: "cut off", lead_ms: 3000 });
+    out = run_panel("""
+onCaption(caption("turn-1", "cut off", 3000));
 onState(listening(4000));
 onState(listening(0, true));
 report.at = chip();
@@ -457,6 +607,56 @@ tick(5000);
 report.later = chip();
 """)
     assert out == {"at": "listening", "later": "thinking"}
+
+
+def test_every_state_waits_for_its_lead() -> None:
+    out = run_panel("""
+onState({ ...thinking, lead_ms: 2000 });
+tick(1999);
+report.early = chip();
+tick(1);
+report.due = chip();
+onState(speaking(300));
+onCaption(caption("turn-1", "A.", 300));
+tick(299);
+report.before = [chip(), entries()];
+tick(1);
+report.spoken = [chip(), entries()];
+onCaption(caption("turn-1", "B.", 1000));
+onState(listening(0));
+onCaption(caption("turn-1", "C.", 5000));
+report.held = chip();
+tick(999);
+report.waiting = chip();
+tick(1);
+report.settled = [chip(), entries()];
+onState(speaking(0));
+report.behind = chip();
+tick(4000);
+report.caught = [chip(), entries()];
+onState({ ...thinking, lead_ms: 9000 });
+onState(listening(700));
+report.replaced = [chip(), timers.size];
+onCaption(caption("turn-1", "D.", 3000));
+onState(listening(4000, true));
+report.interrupted = [chip(), timers.size];
+tick(9000);
+report.after = [chip(), entries()];
+onState(speaking(4000));
+begin();
+report.begun = timers.size;
+""")
+    assert out["early"] == "speaking" and out["due"] == "thinking"
+    assert out["before"] == ["thinking", []]
+    assert out["spoken"] == ["speaking", [["turn-1", "A."]]]
+    assert out["held"] == "speaking" and out["waiting"] == "speaking"
+    assert out["settled"] == ["listening", [["turn-1", "A.", "B."]]]
+    assert out["behind"] == "listening"
+    assert out["caught"] == ["speaking", [["turn-1", "A.", "B.", "C."]]]
+    assert out["replaced"] == ["speaking", 1]
+    assert out["interrupted"] == ["listening", 0]
+    assert out["after"] == ["listening", [["turn-1", "A.", "B.", "C."]]]
+    assert out["begun"] == 0
 
 
 def test_the_validator_takes_a_state_lead_only_as_a_non_negative_integer() -> None:
@@ -489,21 +689,6 @@ def test_the_conversation_replaces_the_caption_line() -> None:
     assert side_markup().count('<div class="thread"></div>') == 1
     assert index.count('class="thread"') == 1
     assert 'const thread = side.querySelector(".thread");' in client
-    handler = caption_handler(client)
-    timer = re.search(r"setTimeout\(\(\) => \{(.*?)\n  \}, payload\.lead_ms\);", handler, re.DOTALL)
-    assert timer is not None
-    for duty in (
-        "held.delete(timer);",
-        'if (bargedIn && canvas.dataset.wait === "picture") endWait(0);',
-        "if (held.size === 0 && pendingState !== null) applyState(pendingState);",
-    ):
-        assert duty in timer[1], duty
-    for write in ("textContent", "append(", "createElement", "classList"):
-        assert write not in timer[1], write
-    said = handler[timer.end() :]
-    assert 'last.textContent += " " + payload.text;' in said
-    assert "line.dataset.turn = payload.turn_id;" in said
-    assert "thread.append(line);" in said
     assert 'class="caption"' not in index
     assert ".caption" not in index and ".caption" not in client
     assert ".canvas iframe.landing" in index
@@ -1594,6 +1779,7 @@ def test_the_panel_holds_its_parts_in_order() -> None:
         '<h2 class="side-subject">',
         '<p class="side-folder"',
         '<button class="where"',
+        '<div class="facts"',
         '<div class="thread">',
         '<div class="question-card"',
         '<span class="chip live">',
@@ -1608,7 +1794,7 @@ def test_the_panel_holds_its_parts_in_order() -> None:
         assert markup.count(once) == 1, once
     card = re.search(
         r'<div class="question-card" role="status" hidden>\s*<p class="question-label"></p>\s*'
-        r'<p class="question-text"></p>\s*'
+        r'<p class="question-setup"></p>\s*<p class="question-text"></p>\s*'
         r"<p class=\"question-hint\">Not met it yet\? Just say 'not yet'\.</p>\s*</div>",
         side,
     )
@@ -1620,7 +1806,7 @@ def test_the_panel_holds_its_parts_in_order() -> None:
         r'<div class="outline-pop" id="outline" hidden>\s*<ol class="lesson"></ol>\s*</div>', side
     )
     assert popover is not None
-    assert where.end() < popover.start() < side.index('<div class="thread">')
+    assert where.end() < popover.start() < side.index('<div class="facts"')
     collapse = re.search(r'<button class="[^"]*(?<![\w-])collapse(?![\w-])[^"]*"[^>]*>', side)
     assert collapse is not None
     assert 'aria-label="Hide the panel"' in collapse[0]
@@ -1645,6 +1831,9 @@ def test_the_panel_holds_its_parts_in_order() -> None:
     shown = css_rule(".question-card")
     for prop in ("flex: 0 1 auto;", "min-height: 0;", "max-height: 50%;", "overflow-y: auto;"):
         assert prop in shown, prop
+    told = css_rule(".facts")
+    for prop in ("flex: 0 1 auto;", "min-height: 0;"):
+        assert prop in told, prop
     for gone in (
         'class="history"',
         'class="empty"',
@@ -2495,9 +2684,11 @@ let holding = false;
 let leaving = null;
 let bargedIn = false;
 let pendingState = null;
-let listeningTimer = null;
+let stateTimer = null;
 const held = new Set();
 function applyState() {}
+function settle() {}
+function showSentence() {}
 const loading = element("section", { class: "loading" });
 loading.hidden = true;
 loading.dataset = {};
@@ -3310,7 +3501,16 @@ function tick(ms) {
 function part(name) {
   return { name, hidden: false, textContent: "" };
 }
-const questionCard = { hidden: true, children: [part("label"), part("text"), part("hint")] };
+const parts = Object.fromEntries(
+  ["label", "setup", "text", "hint"].map((name) => [".question-" + name, part(name)]),
+);
+const questionCard = { hidden: true, querySelector: (selector) => parts[selector] };
+const thread = { querySelectorAll: () => [] };
+let asked = null;
+function leaveOut() {}
+function atFoot() {
+  return false;
+}
 const canvas = { dataset: {} };
 const coverClasses = new Set();
 const cover = {
@@ -3345,18 +3545,20 @@ const loading = {
 const drawing = { stop() {} };
 let bargedIn = false;
 let pendingState = null;
-let listeningTimer = null;
+let stateTimer = null;
 const held = new Set();
 function dropHeld() {}
 function applyState() {}
 function matchMedia() {
   return { matches: false };
 }
-const open = (label, text, lead_ms, hint = false) => ({ label, text, hint, lead_ms });
-const closed = { label: "", text: null, hint: false, lead_ms: 0 };
-const interrupted = { state: "listening", interrupted: true };
+const open = (label, text, lead_ms, hint = false) => ({
+  label, setup: "", text, hint, turn_id: "turn-1", lead_ms,
+});
+const closed = { label: "", setup: "", text: null, hint: false, turn_id: "", lead_ms: 0 };
+const interrupted = { state: "listening", interrupted: true, lead_ms: 0 };
 function seen() {
-  const [label, text, hint] = questionCard.children;
+  const [label, text, hint] = ["label", "text", "hint"].map((name) => parts[".question-" + name]);
   return {
     hidden: questionCard.hidden,
     label: label.textContent,
@@ -3535,12 +3737,19 @@ const card = { subject: "Bayes' theorem", folder: "" };
 const say = { value: "" };
 const thread = { replaceChildren() {} };
 const turns = [];
+const divided = new Set();
 const app = { classList: { add() {} } };
 const debug = { hidden: true };
 const loading = { hidden: true, dataset: {} };
 let channel = null;
 let holding = false;
-function startTurn() {}
+let replyTurn = "";
+let questionTimer = null;
+let told = null;
+function dropHeld() {}
+function showFacts() {}
+function showQuestion() {}
+function divide() {}
 function exportSession() {}
 let folds = 0;
 function toggleOutline() {
@@ -3673,7 +3882,7 @@ report.emptied = { disabled: where.disabled, ...popover() };
     assert out["blurred"] == shut
     assert out["emptied"] == {"disabled": True, **shut}
     client = CLIENT.read_text()
-    assert 'import { whereLine } from "/panel.mjs";' in client
+    assert 'import { atFoot, holdsSentence, justTold, whereLine } from "/panel.mjs";' in client
     body = function_body(client, "showWhere()")
     assert "whereLine(opening.stage, opening.filled, rows, position.scene_id)" in body
     assert client.count("whereLine(") == 1
@@ -3918,3 +4127,449 @@ def test_the_prediction_cover_shows_no_sketchbook() -> None:
 
 def test_the_page_reads_the_servers_prediction_label() -> None:
     assert f'const PREDICTION = "{YOUR_PREDICTION}";' in HOST.read_text()
+
+
+def test_a_caption_joins_the_conversation_at_its_lead() -> None:
+    out = run_panel("""
+const read = (line) =>
+  line.childNodes.map((each) => (typeof each === "string" ? each : each.textContent)).join("");
+const made = () =>
+  thread.children.map((line) => [line.tag, line.className, line.children.map((each) => each.tag)]);
+onCaption(caption("turn-1", "A.", 400));
+tick(399);
+report.early = entries();
+tick(1);
+report.first = { thread: entries(), now: sounding(), made: made() };
+onCaption(caption("turn-1", "B.", 0));
+tick(0);
+report.second = { thread: entries(), now: sounding(), made: made() };
+report.read = read(thread.children[0]);
+onState(speaking(0));
+report.speaking = sounding();
+onState(listening(500));
+report.waiting = sounding();
+tick(500);
+report.quiet = sounding();
+""")
+    assert out["early"] == []
+    assert out["first"] == {
+        "thread": [["turn-1", "A."]],
+        "now": ["A."],
+        "made": [["p", "tutor", ["span"]]],
+    }
+    assert out["second"] == {
+        "thread": [["turn-1", "A.", "B."]],
+        "now": ["B."],
+        "made": [["p", "tutor", ["span", "span"]]],
+    }
+    assert out["read"].strip() == "A. B."
+    assert out["speaking"] == ["B."] and out["waiting"] == ["B."]
+    assert out["quiet"] == []
+
+
+def test_a_new_turn_empties_nothing() -> None:
+    out = run_panel("""
+onCaption(caption("turn-1", "A.", 0));
+onCaption(caption("turn-1", "B.", 0));
+tick(0);
+const before = cues.drops;
+onTranscript({ turn_id: "turn-2", text: "Why?" });
+report.cues = cues.drops - before;
+onCaption(caption("turn-2", "C.", 700));
+report.record = structuredClone(turns);
+report.waiting = entries();
+tick(700);
+report.thread = entries();
+""")
+    assert out["cues"] == 1
+    assert out["record"] == [
+        {"turn_id": "turn-1", "learner": "", "tutor": ["A.", "B."]},
+        {"turn_id": "turn-2", "learner": "Why?", "tutor": ["C."]},
+    ]
+    assert out["waiting"] == [["turn-1", "A.", "B."], ["learner", "Why?"]]
+    assert out["thread"] == [["turn-1", "A.", "B."], ["learner", "Why?"], ["turn-2", "C."]]
+    probe = """
+onCaption(caption("turn-1", "A.", 0));
+tick(0);
+onCaption(caption("turn-1", "B.", 2000));
+BETWEEN;
+onCaption(caption("turn-2", "C.", 2500));
+tick(1999);
+report.early = entries();
+tick(1);
+report.first = entries();
+tick(499);
+report.held = entries();
+tick(1);
+report.second = entries();
+"""
+    held = run_panel(probe.replace("BETWEEN", ""))
+    assert held["early"] == [["turn-1", "A."]]
+    assert held["first"] == [["turn-1", "A.", "B."]] == held["held"]
+    assert held["second"] == [["turn-1", "A.", "B."], ["turn-2", "C."]]
+    cut = run_panel(probe.replace("BETWEEN", "onState(listening(0, true))"))
+    assert cut["early"] == [["turn-1", "A."]] == cut["first"] == cut["held"]
+    assert cut["second"] == [["turn-1", "A."], ["turn-2", "C."]]
+    ended = run_panel("""
+onCaption(caption("turn-1", "A.", 0));
+tick(0);
+onCaption(caption("turn-1", "B.", 1000));
+release("connection closed");
+tick(1000);
+report.released = entries();
+onCaption(caption("turn-1", "C.", 1000));
+begin();
+report.begun = entries();
+tick(1000);
+report.later = entries();
+report.record = turns.length;
+""")
+    assert ended["released"] == [["turn-1", "A."]]
+    assert ended["begun"] == [] and ended["later"] == [] and ended["record"] == 0
+    turn = function_body(CLIENT.read_text(), "startTurn(turnId)")
+    assert "dropHeld()" not in turn and 'cues.drop("barrier");' in turn
+
+
+def test_a_divider_precedes_the_sentence_that_opens_its_scene() -> None:
+    out = run_panel("""
+onLesson({ scenes: ROWS, current: null, wait: null });
+onCaption(caption("turn-1", "A.", 300, "prior"));
+tick(299);
+report.early = entries();
+tick(1);
+report.opened = entries();
+onCaption(caption("turn-1", "B.", 0));
+tick(0);
+report.joined = entries();
+onCaption(caption("turn-1", "C.", 0, "gone"));
+tick(0);
+moved(at("gone"));
+report.unknown = entries();
+moved(at("accuracy"));
+report.entered = entries();
+moved(at("prior"));
+report.divided = entries();
+onCaption(caption("turn-1", "D.", 0, "accuracy"));
+tick(0);
+report.after = entries();
+onCaption(caption("turn-1", "E.", 0, "prior"));
+tick(0);
+report.again = entries();
+begin();
+onLesson({ scenes: ROWS, current: null, wait: null });
+moved(at("accuracy"));
+report.begun = entries();
+""")
+    prior = ["scene", "Maya's Starting Chance"]
+    accuracy = ["scene", "Test accuracy in each group"]
+    assert out["early"] == []
+    assert out["opened"] == [prior, ["turn-1", "A."]]
+    assert out["joined"] == [prior, ["turn-1", "A.", "B."]]
+    assert out["unknown"] == [prior, ["turn-1", "A.", "B.", "C."]]
+    assert out["entered"] == [*out["unknown"], accuracy] == out["divided"]
+    assert out["after"] == [*out["entered"], ["turn-1", "D."]]
+    assert out["again"] == [*out["after"], prior, ["turn-1", "E."]]
+    assert out["begun"] == [accuracy]
+
+
+def test_the_thread_follows_the_foot_only_when_it_was_there() -> None:
+    out = run_panel("""
+const foot = () => thread.scrollHeight - thread.clientHeight;
+const place = () => [thread.scrollTop, foot()];
+onLesson({ scenes: ROWS, current: null, wait: null });
+for (let n = 0; n < 12; n += 1) onTranscript({ turn_id: "turn-" + n, text: "line " + n });
+report.start = place();
+onCaption(caption("turn-12", "A.", 0));
+tick(0);
+report.followed = place();
+thread.scrollTop = foot() - 24;
+onCaption(caption("turn-12", "B.", 0));
+tick(0);
+report.near = place();
+thread.scrollTop = foot() - 200;
+report.above = place();
+onCaption(caption("turn-12", "C.", 0, "prior"));
+tick(0);
+report.left = place();
+moved(at("accuracy"));
+report.entered = place();
+onTranscript({ turn_id: "turn-13", text: "Why?" });
+report.returned = place();
+moved(at("rule"));
+report.divided = place();
+""")
+    for there in ("start", "followed", "near", "returned", "divided"):
+        top, foot = out[there]
+        assert top == foot > 0, there
+    assert out["start"][1] < out["followed"][1] < out["near"][1]
+    above = out["above"][0]
+    assert above == out["above"][1] - 200
+    assert out["left"][0] == above and out["left"][1] > out["above"][1]
+    assert out["entered"][0] == above and out["entered"][1] > out["left"][1]
+    assert out["returned"][1] < out["divided"][1]
+
+
+def test_the_thread_keeps_its_foot_when_a_card_takes_its_room() -> None:
+    probe = """
+Object.defineProperty(thread, "clientHeight", {
+  get: () => 400 - (facts.hidden ? 0 : facts.clientHeight) - (questionCard.hidden ? 0 : 40),
+});
+const foot = () => thread.scrollHeight - thread.clientHeight;
+const place = () => [thread.scrollTop, foot()];
+function through(change) {
+  thread.scrollTop = foot() - ABOVE;
+  const from = place();
+  change();
+  return { from, to: place() };
+}
+for (let n = 0; n < 12; n += 1) onTranscript({ turn_id: "turn-" + n, text: "line " + n });
+report.listed = through(() => onFacts(list(1, ["Riverside Clinic"], 0)));
+report.opened = through(() => {
+  onQuestion(ask("turn-12", "", "Why is it smaller?", 0));
+  tick(0);
+});
+onCaption(caption("turn-12", "Why is it smaller?", 0));
+tick(0);
+report.out = leftOut();
+report.closed = through(() => onQuestion(closed));
+"""
+    there = run_panel(probe.replace("ABOVE", "0"))
+    above = run_panel(probe.replace("ABOVE", "200"))
+    assert there["out"] == [["turn-12", "Why is it smaller?"]] == above["out"]
+    for change in ("listed", "opened", "closed"):
+        top, foot = there[change]["from"]
+        assert top == foot > 0, change
+        kept, lower = there[change]["to"]
+        assert lower > foot + 24, change
+        assert kept == lower, change
+        top, foot = above[change]["from"]
+        assert top == foot - 200 > 0, change
+        kept, lower = above[change]["to"]
+        assert lower > foot + 24, change
+        assert kept == top, change
+
+
+def test_facts_show_at_their_lead_with_the_new_ones_marked() -> None:
+    out = run_panel("""
+report.start = seenFacts();
+onFacts(list(1, ["Riverside Clinic", "past year"], 900));
+tick(899);
+report.early = seenFacts();
+tick(1);
+report.told = seenFacts();
+onFacts(list(2, ["Riverside Clinic", "past year", "one in a hundred"], 0));
+report.third = seenFacts();
+report.end = [facts.scrollTop, facts.scrollHeight - facts.clientHeight];
+onFacts(list(3, ["Riverside Clinic"], 0));
+report.one = seenFacts();
+onFacts(list(4, [], 0));
+report.none = seenFacts();
+""")
+    nothing = {"hidden": True, "facts": []}
+    assert out["start"] == nothing and out["early"] == nothing
+    assert out["told"] == {
+        "hidden": False,
+        "facts": [["li", "Riverside Clinic", "new"], ["li", "past year", "new"]],
+    }
+    assert out["third"] == {
+        "hidden": False,
+        "facts": [
+            ["li", "Riverside Clinic", ""],
+            ["li", "past year", ""],
+            ["li", "one in a hundred", "new"],
+        ],
+    }
+    assert out["end"][0] == out["end"][1] > 0
+    assert out["one"] == {"hidden": False, "facts": [["li", "Riverside Clinic", ""]]}
+    assert out["none"] == nothing
+    side = side_markup()
+    card = re.search(
+        r'<div class="facts" hidden>\s*<p class="facts-label">The example</p>\s*<ul></ul>\s*</div>',
+        side,
+    )
+    assert card is not None
+    assert side.index('<button class="where"') < card.start()
+    assert side[: card.start()].rstrip().endswith("</div>")
+    assert side[card.end() :].lstrip().startswith('<div class="thread">')
+    rule = css_rule(".facts")
+    for prop in ("max-height: calc(100% / 3);", "overflow-y: auto;"):
+        assert prop in rule, prop
+    assert 'content: "just told";' in css_rule(".facts li.new::after")
+    client = CLIENT.read_text()
+    routes = re.search(r'(?:\nonJson\("[\w.]+", receive\);)+', client)
+    assert routes is not None
+    assert '\nonJson("example.facts", receive);' in routes[0]
+    assert routes[0].count("onJson(") == len(re.findall(r"\nonJson\(", client))
+
+
+def test_a_stale_or_interrupted_facts_list_is_never_applied() -> None:
+    out = run_panel("""
+const names = () => seenFacts().facts.map((each) => each[1]);
+onFacts(list(5, ["a"], 2000));
+onFacts(list(6, ["a", "b"], 0));
+report.now = names();
+tick(2000);
+report.later = names();
+onFacts(list(7, ["a", "b", "c"], 2000));
+onState(listening(0, true));
+tick(2000);
+report.interrupted = names();
+onFacts(list(8, ["a"], 0));
+onState(listening(0, true));
+report.kept = names();
+onFacts(list(9, ["a", "d"], 500));
+release("connection closed");
+tick(500);
+report.released = names();
+onFacts(list(10, ["a", "e"], 500));
+begin();
+report.begun = seenFacts();
+tick(500);
+report.dropped = seenFacts();
+onFacts(list(1, ["f"], 0));
+report.fresh = names();
+""")
+    assert out["now"] == ["a", "b"] and out["later"] == ["a", "b"]
+    assert out["interrupted"] == ["a", "b"]
+    assert out["kept"] == ["a"] and out["released"] == ["a"]
+    assert out["begun"] == {"hidden": True, "facts": []} == out["dropped"]
+    assert out["fresh"] == ["f"]
+
+
+def test_the_card_opens_with_its_setup() -> None:
+    out = run_panel("""
+onQuestion(ask("turn-2", "Suppose it is one in two.", "Why is it smaller?", 500));
+tick(499);
+report.early = seenCard().hidden;
+tick(1);
+report.shown = seenCard();
+onQuestion(ask("turn-3", "", "And now?", 0, "Question 2", false));
+tick(0);
+report.bare = seenCard();
+onQuestion(closed);
+report.closed = seenCard().hidden;
+onQuestion(ask("turn-4", "", "Why?", 500));
+tick(200);
+onState(listening(0, true));
+tick(500);
+report.dropped = seenCard().hidden;
+onQuestion(ask("turn-4", "", "Why?", 0));
+tick(0);
+onState(listening(0, true));
+tick(1000);
+report.kept = seenCard().hidden;
+onQuestion(ask("turn-5", "", "And then?", 500));
+begin();
+report.begun = seenCard().hidden;
+tick(500);
+report.later = seenCard().hidden;
+""")
+    assert out["early"] is True
+    assert out["shown"] == {
+        "hidden": False,
+        "label": "Question 1",
+        "setup": "Suppose it is one in two.",
+        "text": "Why is it smaller?",
+        "hint": True,
+    }
+    assert out["bare"] == {
+        "hidden": False,
+        "label": "Question 2",
+        "setup": None,
+        "text": "And now?",
+        "hint": False,
+    }
+    assert out["closed"] is True and out["dropped"] is True
+    assert out["kept"] is False
+    assert out["begun"] is True and out["later"] is True
+    setup = css_rule(".question-setup")
+    assert "var(--serif)" in setup and "color: var(--ink-2);" in setup
+
+
+def test_the_cards_question_is_left_out_of_the_conversation() -> None:
+    earlier = """
+const view = () => ({ thread: entries(), out: leftOut() });
+onCaption(caption("turn-1", "Why is it smaller?", 0));
+tick(0);
+onTranscript({ turn_id: "turn-2", text: "Go on." });
+"""
+    first = ["turn-1", "Why is it smaller?"]
+    setup = "Suppose it is one in two."
+    out = run_panel(
+        earlier
+        + """
+onCaption(caption("turn-2", "Suppose it is one in two.", 0));
+onQuestion(ask("turn-2", "Suppose it is one in two.", "Why is it smaller?", 300));
+onCaption(caption("turn-2", "Why is it smaller?", 300));
+tick(300);
+report.open = view();
+onQuestion(closed);
+report.closed = view();
+"""
+    )
+    assert out["open"] == {
+        "thread": [first, ["learner", "Go on."], ["turn-2", setup]],
+        "out": [["turn-2", "Why is it smaller?"]],
+    }
+    assert out["closed"] == {
+        "thread": [first, ["learner", "Go on."], ["turn-2", setup, "Why is it smaller?"]],
+        "out": [],
+    }
+    late = run_panel(
+        earlier
+        + """
+const gone = () => thread.children.map((each) => each.hidden);
+onCaption(caption("turn-2", "Suppose it is one in two.", 0));
+onCaption(caption("turn-2", "Why is it smaller?", 0));
+tick(0);
+onQuestion(ask("turn-2", "", "Why is it smaller?", 200));
+tick(199);
+report.waiting = leftOut();
+tick(1);
+report.open = view();
+onTranscript({ turn_id: "turn-3", text: "Because." });
+onCaption(caption("turn-3", "Why is it smaller?", 0));
+tick(0);
+report.other = leftOut();
+onQuestion(ask("turn-3", "", "Why is it smaller?", 0));
+tick(0);
+report.next = { ...view(), gone: gone() };
+onCaption(caption("turn-3", "Take your time.", 0));
+tick(0);
+report.joined = { ...view(), gone: gone() };
+report.kept = thread.children.map((each) => each.children.length);
+"""
+    )
+    asked = ["turn-2", setup, "Why is it smaller?"]
+    assert late["waiting"] == []
+    assert late["open"] == {
+        "thread": [first, ["learner", "Go on."], ["turn-2", setup]],
+        "out": [["turn-2", "Why is it smaller?"]],
+    }
+    assert late["other"] == [["turn-2", "Why is it smaller?"]]
+    assert late["next"] == {
+        "thread": [first, ["learner", "Go on."], asked, ["learner", "Because."], ["turn-3"]],
+        "out": [["turn-3", "Why is it smaller?"]],
+        "gone": [False, False, False, False, True],
+    }
+    assert late["joined"] == {
+        "thread": [
+            first,
+            ["learner", "Go on."],
+            asked,
+            ["learner", "Because."],
+            ["turn-3", "Take your time."],
+        ],
+        "out": [["turn-3", "Why is it smaller?"]],
+        "gone": [False, False, False, False, False],
+    }
+    assert late["kept"] == [1, 0, 2, 0, 2]
+    spread = run_panel("""
+onCaption(caption("turn-2", "Ten came last year.", 0));
+onCaption(caption("turn-2", "If a thousand more came,", 0));
+onCaption(caption("turn-2", "would ten follow or five hundred?", 0));
+onQuestion(ask("turn-2", "", "If a thousand more came, would ten follow or five hundred?", 0));
+tick(0);
+report.thread = entries();
+""")
+    assert spread["thread"] == [["turn-2", "Ten came last year."]]

@@ -16,3 +16,21 @@ export function whereLine(stage, filled, rows, current) {
     count: stage === "check" ? `question ${asked} of ${QUESTIONS}` : "",
   };
 }
+
+function bare(text) {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+export function holdsSentence(question, sentence) {
+  const run = bare(sentence);
+  return run !== "" && bare(question).includes(run);
+}
+
+export function justTold(before, after, marked) {
+  const added = after.filter((fact) => !before.includes(fact));
+  return added.length > 0 ? added : marked.filter((fact) => after.includes(fact));
+}
+
+export function atFoot(scrollTop, clientHeight, scrollHeight) {
+  return scrollHeight - scrollTop - clientHeight <= 24;
+}

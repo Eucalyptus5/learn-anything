@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { whereLine } from "../../client/panel.mjs";
+import { atFoot, holdsSentence, justTold, whereLine } from "../../client/panel.mjs";
 
 const ROWS = [
   { id: "prior", title: "Maya's Starting Chance", status: "built" },
@@ -46,4 +46,62 @@ test("a current scene wins over the stage and counts its row", () => {
 
 test("a position naming no row falls back to the stage", () => {
   assert.deepEqual(whereLine("picture", 5, ROWS, "gone"), { place: "First picture", count: "" });
+});
+
+test("a question holds its own sentence", () => {
+  assert.equal(holdsSentence("Why does it fall?", "Why does it fall?"), true);
+});
+
+test("a question in straight quotes holds its sentence in curly ones", () => {
+  assert.equal(
+    holdsSentence(
+      "Is 'one in two' what \"likely\" means here?",
+      "Is \u2018one in two\u2019 what \u201clikely\u201d means here?",
+    ),
+    true,
+  );
+});
+
+test("a question holds the clause that ends it, whatever the case", () => {
+  assert.equal(
+    holdsSentence(
+      "If a thousand more came, would ten follow or five hundred?",
+      "would ten follow or five hundred?",
+    ),
+    true,
+  );
+  assert.equal(holdsSentence("Why does it fall?", "WHY does it"), true);
+});
+
+test("a question does not hold another sentence", () => {
+  assert.equal(holdsSentence("Why does it fall?", "Maya waits."), false);
+  assert.equal(holdsSentence("Why does it fall?", "Why does it fall? Maya waits."), false);
+});
+
+test("a sentence with no letter or digit is held by no question", () => {
+  assert.equal(holdsSentence("Why does it fall?", "?"), false);
+  assert.equal(holdsSentence("Why does it fall?", ""), false);
+  assert.equal(holdsSentence("...", " \u2014 "), false);
+});
+
+test("the first list marks every fact", () => {
+  assert.deepEqual(justTold([], ["a", "b"], []), ["a", "b"]);
+});
+
+test("a list that adds facts marks only those", () => {
+  assert.deepEqual(justTold(["a", "b"], ["a", "b", "c"], ["a", "b"]), ["c"]);
+});
+
+test("a list that adds none keeps the marks on the facts it still holds", () => {
+  assert.deepEqual(justTold(["a", "b", "c"], ["a"], ["c"]), []);
+  assert.deepEqual(justTold(["a", "b"], ["a", "b"], ["b"]), ["b"]);
+});
+
+test("the foot is within 24 px of the end", () => {
+  assert.equal(atFoot(576, 400, 1000), true);
+  assert.equal(atFoot(575, 400, 1000), false);
+});
+
+test("a thread shorter than its box is at its foot", () => {
+  assert.equal(atFoot(0, 400, 300), true);
 });
