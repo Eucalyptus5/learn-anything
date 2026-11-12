@@ -8944,7 +8944,15 @@ async def carded_reply(
 
 
 def card_payload(text: str) -> dict[str, object]:
-    return {"type": "question.card", "label": QUESTION, "text": text, "hint": False, "lead_ms": 0}
+    return {
+        "type": "question.card",
+        "label": QUESTION,
+        "setup": "",
+        "text": text,
+        "hint": False,
+        "turn_id": "",
+        "lead_ms": 0,
+    }
 
 
 async def test_a_card_naming_an_unsourced_path_is_never_pushed(

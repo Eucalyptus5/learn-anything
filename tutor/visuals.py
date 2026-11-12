@@ -62,6 +62,10 @@ class TurnState(BaseModel):
     lead_ms: int = Field(default=0, ge=0)
 
 
+SCENE_ID = r"^[a-z][a-z0-9-]{0,31}$"
+SceneId = Annotated[str, Field(pattern=SCENE_ID)]
+
+
 class Caption(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -69,6 +73,7 @@ class Caption(BaseModel):
     turn_id: str = Field(max_length=32)
     text: str = Field(max_length=2000)
     lead_ms: int = Field(ge=0)
+    scene_id: SceneId | None = None
 
 
 class LearnerText(BaseModel):
@@ -79,11 +84,7 @@ class LearnerText(BaseModel):
     text: str = Field(max_length=4000)
 
 
-SCENE_ID = r"^[a-z][a-z0-9-]{0,31}$"
 StepLine = Annotated[str, Field(min_length=1, max_length=120)]
-
-
-SceneId = Annotated[str, Field(pattern=SCENE_ID)]
 STATUS = Literal["planned", "building", "built", "done"]
 AckReason = Literal[
     "stale_epoch",
@@ -226,8 +227,10 @@ class QuestionCard(BaseModel):
 
     type: Literal["question.card"] = "question.card"
     label: str = Field(default="", max_length=40)
+    setup: str = Field(default="", max_length=300)
     text: str | None = Field(default=None, min_length=1, max_length=300)
     hint: bool = False
+    turn_id: str = Field(default="", max_length=32)
     lead_ms: int = Field(default=0, ge=0)
 
 
@@ -237,6 +240,14 @@ class OpeningStage(BaseModel):
     type: Literal["opening.stage"] = "opening.stage"
     stage: Literal["about", "check", "predict", "picture"] | None
     filled: int = Field(ge=0, le=5)
+
+
+class ExampleFacts(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["example.facts"] = "example.facts"
+    facts: list[Annotated[str, Field(min_length=1, max_length=60)]] = Field(max_length=30)
+    lead_ms: int = Field(default=0, ge=0)
 
 
 ChannelPayload = Annotated[
@@ -253,7 +264,8 @@ ChannelPayload = Annotated[
     | LessonSync
     | LessonStatePush
     | QuestionCard
-    | OpeningStage,
+    | OpeningStage
+    | ExampleFacts,
     Field(discriminator="type"),
 ]
 

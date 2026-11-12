@@ -18,6 +18,7 @@ from tutor.visuals import (
     ClientMessage,
     DiagramClear,
     DiagramPush,
+    ExampleFacts,
     LearnerText,
     LessonAck,
     LessonAttach,
@@ -184,7 +185,14 @@ async def test_state_pushes_carry_seq_in_order() -> None:
 
     assert connection.sent == [
         {"type": "state", "state": "thinking", "interrupted": False, "lead_ms": 0, "seq": 1},
-        {"type": "caption", "turn_id": "turn-1", "text": "PPO clips.", "lead_ms": 0, "seq": 2},
+        {
+            "type": "caption",
+            "turn_id": "turn-1",
+            "text": "PPO clips.",
+            "lead_ms": 0,
+            "scene_id": None,
+            "seq": 2,
+        },
         {
             "type": "diagram.push",
             "id": "d1",
@@ -208,6 +216,26 @@ def test_a_caption_requires_a_non_negative_lead() -> None:
         _channel_adapter.validate_python(
             {"type": "caption", "turn_id": "turn-1", "text": "x", "lead_ms": 1.5}
         )
+
+
+def test_a_caption_names_the_scene_it_opens() -> None:
+    plain = Caption(turn_id="turn-1", text="PPO clips.", lead_ms=1200)
+    assert plain.model_dump(mode="json") == {
+        "type": "caption",
+        "turn_id": "turn-1",
+        "text": "PPO clips.",
+        "lead_ms": 1200,
+        "scene_id": None,
+    }
+    opening = Caption(turn_id="turn-1", text="PPO clips.", lead_ms=1200, scene_id="prior-rates")
+    dumped = opening.model_dump(mode="json")
+    assert list(dumped) == ["type", "turn_id", "text", "lead_ms", "scene_id"]
+    assert dumped["scene_id"] == "prior-rates"
+    assert _channel_adapter.validate_python(dumped) == opening
+    with pytest.raises(ValidationError):
+        Caption(turn_id="turn-1", text="PPO clips.", lead_ms=1200, scene_id="Bad Id")
+    with pytest.raises(ValidationError):
+        _channel_adapter.validate_python({**dumped, "scene_id": "Bad Id"})
 
 
 def test_a_state_is_not_interrupted_unless_said_so() -> None:
@@ -963,33 +991,88 @@ async def test_a_push_cancelled_on_the_channel_wait_releases_its_hold_on_the_syn
     await connection.close()
 
 
-def test_the_card_and_stage_payloads() -> None:
-    card = QuestionCard(label="Question 2", text="Why?", hint=True, lead_ms=1800)
-    assert card.model_dump(mode="json") == {
+def test_the_card_carries_its_setup_and_turn() -> None:
+    card = QuestionCard(
+        label="Question 2",
+        setup="Suppose it is one in two.",
+        text="Why?",
+        hint=True,
+        turn_id="turn-4",
+        lead_ms=1800,
+    )
+    dumped = card.model_dump(mode="json")
+    assert dumped == {
         "type": "question.card",
         "label": "Question 2",
+        "setup": "Suppose it is one in two.",
         "text": "Why?",
         "hint": True,
+        "turn_id": "turn-4",
         "lead_ms": 1800,
     }
+    assert list(dumped) == ["type", "label", "setup", "text", "hint", "turn_id", "lead_ms"]
     assert QuestionCard().model_dump(mode="json") == {
         "type": "question.card",
         "label": "",
+        "setup": "",
         "text": None,
         "hint": False,
+        "turn_id": "",
         "lead_ms": 0,
     }
-    for refused in ({"text": "x" * 301}, {"text": ""}, {"label": "x" * 41}, {"lead_ms": -1}):
+    for refused in (
+        {"setup": "x" * 301},
+        {"turn_id": "t" * 33},
+        {"text": "x" * 301},
+        {"text": ""},
+        {"label": "x" * 41},
+        {"lead_ms": -1},
+    ):
         with pytest.raises(ValidationError):
             QuestionCard.model_validate(refused)
     assert len(QuestionCard(text="x" * 300, label="x" * 40).text) == 300
+    assert len(QuestionCard(setup="x" * 300, turn_id="t" * 32).setup) == 300
+    for payload in (card, QuestionCard()):
+        assert _channel_adapter.validate_python(payload.model_dump(mode="json")) == payload
+    with pytest.raises(ValidationError):
+        _channel_adapter.validate_python({**dumped, "extra": 1})
+
+
+def test_the_opening_stage_payload() -> None:
     stage = OpeningStage(stage="check", filled=2)
     assert stage.model_dump(mode="json") == {"type": "opening.stage", "stage": "check", "filled": 2}
     assert OpeningStage(stage=None, filled=0).model_dump(mode="json")["stage"] is None
     for refused in ({"stage": "check", "filled": 6}, {"stage": "probing", "filled": 0}):
         with pytest.raises(ValidationError):
             OpeningStage.model_validate(refused)
-    for payload in (card, QuestionCard(), stage):
-        assert _channel_adapter.validate_python(payload.model_dump(mode="json")) == payload
-    with pytest.raises(ValidationError):
-        _channel_adapter.validate_python({**card.model_dump(mode="json"), "extra": 1})
+    assert _channel_adapter.validate_python(stage.model_dump(mode="json")) == stage
+
+
+def test_example_facts_round_trip_and_are_capped() -> None:
+    facts = ExampleFacts(facts=["Riverside Clinic", "past year"], lead_ms=2400)
+    dumped = facts.model_dump(mode="json")
+    assert dumped == {
+        "type": "example.facts",
+        "facts": ["Riverside Clinic", "past year"],
+        "lead_ms": 2400,
+    }
+    assert list(dumped) == ["type", "facts", "lead_ms"]
+    assert _channel_adapter.validate_python(dumped) == facts
+    assert ExampleFacts(facts=[]).model_dump(mode="json") == {
+        "type": "example.facts",
+        "facts": [],
+        "lead_ms": 0,
+    }
+    assert len(ExampleFacts(facts=["x" * 60] * 30).facts) == 30
+    for refused in (
+        {"facts": ["x"] * 31},
+        {"facts": ["x" * 61]},
+        {"facts": [""]},
+        {"facts": ["x"], "lead_ms": -1},
+        {"facts": ["x"], "extra": 1},
+        {"lead_ms": 0},
+    ):
+        with pytest.raises(ValidationError):
+            ExampleFacts.model_validate(refused)
+        with pytest.raises(ValidationError):
+            _channel_adapter.validate_python({"type": "example.facts", **refused})

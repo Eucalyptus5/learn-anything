@@ -10,17 +10,27 @@ const KEYS = {
   "source.highlight": ["type", "seq", "path", "start_line", "end_line"],
   "app.push": ["type", "seq", "id", "html", "title"],
   "state": ["type", "seq", "state", "interrupted", "lead_ms"],
-  "caption": ["type", "seq", "turn_id", "text", "lead_ms"],
+  "caption": ["type", "seq", "turn_id", "text", "lead_ms", "scene_id"],
   "transcript": ["type", "seq", "turn_id", "text"],
   "lesson.scene": ["type", "seq", "scene_id", "version", "data", "say"],
   "lesson.attach": ["type", "seq", "epoch"],
   "lesson.cue": ["type", "seq", "epoch", "barrier", "cue_id", "chunk_id", "scene_id", "revision", "lead_ms", "audio_ms", "tag"],
   "lesson.sync": ["type", "seq", "epoch", "barrier"],
   "lesson.state": ["type", "seq", "scenes", "current", "wait"],
-  "question.card": ["type", "seq", "label", "text", "hint", "lead_ms"],
+  "question.card": ["type", "seq", "label", "setup", "text", "hint", "turn_id", "lead_ms"],
   "opening.stage": ["type", "seq", "stage", "filled"],
+  "example.facts": ["type", "seq", "facts", "lead_ms"],
 };
-const CAPS = { id: 64, source: 8000, html: 64000, path: 4096, title: 80, turn_id: 32, label: 40 };
+const CAPS = {
+  id: 64,
+  source: 8000,
+  html: 64000,
+  path: 4096,
+  title: 80,
+  turn_id: 32,
+  label: 40,
+  setup: 300,
+};
 const TEXT_CAPS = { caption: 2000, transcript: 4000, card: 300 };
 const OPENING_STAGES = [null, "about", "check", "predict", "picture"];
 const DOTS = 5;
@@ -30,6 +40,8 @@ const SAY_MIN = 3;
 const STEP_MAX = 5;
 const SCENES_MAX = 12;
 const CUE_SCENES_MAX = 24;
+const FACTS_MAX = 30;
+const FACT_CAP = 60;
 const FADE_MS = 450;
 const listeners = new Map();
 const history = [];
@@ -74,6 +86,14 @@ function sayList(value) {
     value.length >= SAY_MIN &&
     value.length <= STEP_MAX &&
     value.every((say) => typeof say === "string" && say !== "" && [...say].length <= STEP_CAP)
+  );
+}
+
+function factList(value) {
+  return (
+    Array.isArray(value) &&
+    value.length <= FACTS_MAX &&
+    value.every((fact) => typeof fact === "string" && fact !== "" && [...fact].length <= FACT_CAP)
   );
 }
 
@@ -150,6 +170,7 @@ export function validate(payload) {
       if (!cappedString(payload, "turn_id")) return reject("bad turn_id");
       if (!cappedString(payload, "text", TEXT_CAPS.caption)) return reject("bad text");
       if (!Number.isInteger(payload.lead_ms) || payload.lead_ms < 0) return reject("bad lead_ms");
+      if (payload.scene_id !== null && !sceneId(payload.scene_id)) return reject("bad scene_id");
       return true;
     case "transcript":
       if (!cappedString(payload, "turn_id")) return reject("bad turn_id");
@@ -192,6 +213,7 @@ export function validate(payload) {
       return true;
     case "question.card":
       if (!cappedString(payload, "label")) return reject("bad label");
+      if (!cappedString(payload, "setup")) return reject("bad setup");
       if (
         payload.text !== null &&
         (payload.text === "" || !cappedString(payload, "text", TEXT_CAPS.card))
@@ -199,11 +221,16 @@ export function validate(payload) {
         return reject("bad text");
       }
       if (typeof payload.hint !== "boolean") return reject("bad hint");
+      if (!cappedString(payload, "turn_id")) return reject("bad turn_id");
       if (!nonNegative(payload.lead_ms)) return reject("bad lead_ms");
       return true;
     case "opening.stage":
       if (!OPENING_STAGES.includes(payload.stage)) return reject("bad stage");
       if (!nonNegative(payload.filled) || payload.filled > DOTS) return reject("bad filled");
+      return true;
+    case "example.facts":
+      if (!factList(payload.facts)) return reject("bad facts");
+      if (!nonNegative(payload.lead_ms)) return reject("bad lead_ms");
       return true;
   }
 }
@@ -324,6 +351,9 @@ export function receive(payload) {
       break;
     case "opening.stage":
       listeners.get("stage")?.(payload);
+      break;
+    case "example.facts":
+      listeners.get("facts")?.(payload);
       break;
     case "state":
     case "caption":

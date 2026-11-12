@@ -239,7 +239,7 @@ def test_the_validator_names_every_channel_payload_type() -> None:
     assert '"diagram.push": ["type", "seq", "id", "kind", "source", "title"]' in keys[1]
     assert '"app.push": ["type", "seq", "id", "html", "title"]' in keys[1]
     assert '"state": ["type", "seq", "state", "interrupted", "lead_ms"]' in keys[1]
-    assert '"caption": ["type", "seq", "turn_id", "text", "lead_ms"]' in keys[1]
+    assert '"caption": ["type", "seq", "turn_id", "text", "lead_ms", "scene_id"]' in keys[1]
     assert '"visual.pending"' not in keys[1]
     assert '"lesson.scene": ["type", "seq", "scene_id", "version", "data", "say"]' in keys[1]
     for gone in ("scene.push", "scene.show", "scene.step"):
@@ -3066,7 +3066,10 @@ report.reopened = coverOwned();
 def test_the_validator_takes_the_card_and_the_stage() -> None:
     keys = re.search(r"const KEYS = \{(.*?)\n\};", VISUALS.read_text(), re.DOTALL)
     assert keys is not None
-    assert '"question.card": ["type", "seq", "label", "text", "hint", "lead_ms"]' in keys[1]
+    assert (
+        '"question.card": ["type", "seq", "label", "setup", "text", "hint", "turn_id", "lead_ms"]'
+        in keys[1]
+    )
     assert '"opening.stage": ["type", "seq", "stage", "filled"]' in keys[1]
     text = VISUAL_CHECK.read_text()
     good = re.search(r"const good = \[(.*?)\n\];", text, re.DOTALL)
@@ -3078,6 +3081,7 @@ def test_the_validator_takes_the_card_and_the_stage() -> None:
         '"question.card text number"',
         '"question.card extra key"',
         '"question.card lead negative"',
+        '"question.card setup of 301"',
         '"opening.stage filled 6"',
         '"opening.stage stage probing"',
     ):
@@ -3086,55 +3090,160 @@ def test_the_validator_takes_the_card_and_the_stage() -> None:
 const got = [];
 const reasons = [];
 console.warn = (line) => reasons.push(line.replace("visual payload rejected: ", ""));
-onPayload("question", (payload) => got.push([payload.label, payload.text]));
+onPayload("question", (payload) => {
+  got.push([payload.label, payload.setup, payload.text, payload.turn_id]);
+});
 onPayload("stage", (payload) => got.push([payload.stage, payload.filled]));
 const card = (seq, extra) => ({
-  type: "question.card", seq, label: "Question 2", text: "Why?", hint: true, lead_ms: 1800, ...extra,
+  type: "question.card", seq, label: "Question 2", setup: "Suppose it is one in two.", text: "Why?",
+  hint: true, turn_id: "turn-4", lead_ms: 1800, ...extra,
 });
 const stage = (seq, extra) => ({ type: "opening.stage", seq, stage: "check", filled: 2, ...extra });
 receive(card(1, {}));
-receive(card(2, { label: "", text: null, hint: false, lead_ms: 0 }));
-receive(card(3, { label: "x".repeat(40), text: "y".repeat(300) }));
+receive(card(2, { label: "", setup: "", text: null, hint: false, turn_id: "", lead_ms: 0 }));
+receive(card(3, {
+  label: "x".repeat(40), setup: "s".repeat(300), text: "y".repeat(300), turn_id: "t".repeat(32),
+}));
 receive(stage(4, {}));
 receive(stage(5, { stage: null, filled: 0 }));
 receive(stage(6, { stage: "picture", filled: 5 }));
 receive(card(7, { label: "x".repeat(41) }));
-receive(card(8, { text: "" }));
-receive(card(9, { text: "y".repeat(301) }));
-receive(card(10, { text: 7 }));
-receive(card(11, { hint: "yes" }));
-receive(card(12, { lead_ms: -1 }));
-receive(card(13, { lead_ms: 1.5 }));
-receive(card(14, { extra: true }));
-receive(stage(15, { filled: 6 }));
-receive(stage(16, { filled: 1.5 }));
-receive(stage(17, { stage: "probing" }));
-receive({ type: "opening.stage", seq: 18, stage: "check" });
+receive(card(8, { setup: "s".repeat(301) }));
+receive(card(9, { setup: 7 }));
+receive(card(10, { text: "" }));
+receive(card(11, { text: "y".repeat(301) }));
+receive(card(12, { text: 7 }));
+receive(card(13, { hint: "yes" }));
+receive(card(14, { turn_id: "t".repeat(33) }));
+receive(card(15, { lead_ms: -1 }));
+receive(card(16, { lead_ms: 1.5 }));
+receive(card(17, { extra: true }));
+receive({
+  type: "question.card", seq: 18, label: "Question 2", text: "Why?", hint: true, lead_ms: 1800,
+});
+receive(stage(19, { filled: 6 }));
+receive(stage(20, { filled: 1.5 }));
+receive(stage(21, { stage: "probing" }));
+receive({ type: "opening.stage", seq: 22, stage: "check" });
 report({ got, reasons });
 """)
     assert out == {
         "got": [
-            ["Question 2", "Why?"],
-            ["", None],
-            ["x" * 40, "y" * 300],
+            ["Question 2", "Suppose it is one in two.", "Why?", "turn-4"],
+            ["", "", None, ""],
+            ["x" * 40, "s" * 300, "y" * 300, "t" * 32],
             ["check", 2],
             [None, 0],
             ["picture", 5],
         ],
         "reasons": [
             "bad label",
+            "bad setup",
+            "bad setup",
             "bad text",
             "bad text",
             "bad text",
             "bad hint",
+            "bad turn_id",
             "bad lead_ms",
             "bad lead_ms",
+            "unexpected keys for question.card",
             "unexpected keys for question.card",
             "bad filled",
             "bad filled",
             "bad stage",
             "unexpected keys for opening.stage",
         ],
+    }
+
+
+def test_the_validator_takes_the_facts() -> None:
+    keys = re.search(r"const KEYS = \{(.*?)\n\};", VISUALS.read_text(), re.DOTALL)
+    assert keys is not None
+    assert '"example.facts": ["type", "seq", "facts", "lead_ms"]' in keys[1]
+    text = VISUAL_CHECK.read_text()
+    good = re.search(r"const good = \[(.*?)\n\];", text, re.DOTALL)
+    hostile = re.search(r"const hostile = \[(.*?)\n\];", text, re.DOTALL)
+    assert good is not None and hostile is not None
+    for name in ('["example.facts", {', '["example.facts empty", {'):
+        assert name in good[1], name
+    assert '["example.facts 31 facts", {' in hostile[1]
+    out = run_staged("""
+const got = [];
+const reasons = [];
+console.warn = (line) => reasons.push(line.replace("visual payload rejected: ", ""));
+onPayload("facts", (payload) => got.push(payload));
+const facts = (seq, extra) => ({
+  type: "example.facts", seq, facts: ["Riverside Clinic", "past year"], lead_ms: 2400, ...extra,
+});
+receive(facts(1, {}));
+receive(facts(2, { facts: [], lead_ms: 0 }));
+receive(facts(3, { facts: Array(30).fill("x".repeat(60)) }));
+receive(facts(4, { facts: Array(31).fill("x") }));
+receive(facts(5, { facts: ["x".repeat(61)] }));
+receive(facts(6, { facts: [""] }));
+receive(facts(7, { facts: ["past year", 7] }));
+receive(facts(8, { facts: "Riverside Clinic" }));
+receive(facts(9, { facts: [""], lead_ms: -1 }));
+receive(facts(10, { lead_ms: -1 }));
+receive(facts(11, { lead_ms: 1.5 }));
+receive(facts(12, { extra: true }));
+report({ got, reasons });
+""")
+    assert out == {
+        "got": [
+            {
+                "type": "example.facts",
+                "seq": 1,
+                "facts": ["Riverside Clinic", "past year"],
+                "lead_ms": 2400,
+            },
+            {"type": "example.facts", "seq": 2, "facts": [], "lead_ms": 0},
+            {"type": "example.facts", "seq": 3, "facts": ["x" * 60] * 30, "lead_ms": 2400},
+        ],
+        "reasons": [
+            "bad facts",
+            "bad facts",
+            "bad facts",
+            "bad facts",
+            "bad facts",
+            "bad facts",
+            "bad lead_ms",
+            "bad lead_ms",
+            "unexpected keys for example.facts",
+        ],
+    }
+
+
+def test_the_validator_takes_a_captions_scene() -> None:
+    keys = re.search(r"const KEYS = \{(.*?)\n\};", VISUALS.read_text(), re.DOTALL)
+    assert keys is not None
+    assert '"caption": ["type", "seq", "turn_id", "text", "lead_ms", "scene_id"]' in keys[1]
+    text = VISUAL_CHECK.read_text()
+    good = re.search(r"const good = \[(.*?)\n\];", text, re.DOTALL)
+    hostile = re.search(r"const hostile = \[(.*?)\n\];", text, re.DOTALL)
+    assert good is not None and hostile is not None
+    assert '"caption opening a scene"' in good[1]
+    assert '"caption scene_id number"' in hostile[1]
+    out = run_staged("""
+const got = [];
+const reasons = [];
+console.warn = (line) => reasons.push(line.replace("visual payload rejected: ", ""));
+onPayload("caption", (payload) => got.push([payload.text, payload.scene_id]));
+const caption = (seq, extra) => ({
+  type: "caption", seq, turn_id: "turn-1", text: "PPO clips.", lead_ms: 1200, scene_id: null,
+  ...extra,
+});
+receive(caption(1, {}));
+receive(caption(2, { scene_id: "prior-rates" }));
+receive(caption(3, { scene_id: "Bad Id" }));
+receive(caption(4, { scene_id: 7 }));
+receive({ type: "caption", seq: 5, turn_id: "turn-1", text: "PPO clips.", lead_ms: 1200 });
+report({ got, reasons });
+""")
+    assert out == {
+        "got": [["PPO clips.", None], ["PPO clips.", "prior-rates"]],
+        "reasons": ["bad scene_id", "bad scene_id", "unexpected keys for caption"],
     }
 
 
