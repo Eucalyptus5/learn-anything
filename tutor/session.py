@@ -191,6 +191,7 @@ from tutor.visuals import (
     QUESTION,
     YOUR_PREDICTION,
     Caption,
+    ExampleFacts,
     LearnerText,
     LessonAck,
     LessonAttach,
@@ -383,6 +384,7 @@ GREETING_QUESTION = MapQuestion(
     ],
 )
 CARD_CHARS = 300
+FACTS_MAX = 30
 CARD_QUOTES = str.maketrans("\u2018\u2019\u201c\u201d", "''\"\"")
 
 
@@ -676,9 +678,11 @@ class TurnLoop:
         self._probe_said: dict[str, str] = {}
         self._terms: list[str] = []
         self._told = Told()
+        # the example card's facts in the order told, each with whether the registry admits it
+        self._facts: dict[str, bool] = {}
         # each clause that told something, by its turn and when its audio ends, which a barge-in
         # before then leaves untold
-        self._telling: list[tuple[str, float, str, list[str]]] = []
+        self._telling: list[tuple[str, float, str, list[str], list[str]]] = []
         self._judged: dict[str, Judging] = {}
         self._start: str | None = None
         self._bracket: list[tuple[str, str]] | None = None
@@ -1578,13 +1582,18 @@ class TurnLoop:
                 if end > now and not self._asks[key].resolved
             )
             self._asking.clear()
-        for turn_id, end, sentence, terms in self._telling:
-            if end > now:
+        for turn_id, end, sentence, terms, facts in self._telling:
+            if end <= now:
+                continue
+            for fact in facts:
+                del self._facts[fact]
+            if terms:
                 self._told.sentences.remove(sentence)
                 for term in terms:
                     self._told.details.remove(term)
                 logger.info("example.untold turn_id=%s n=%d", turn_id, len(self._told.details))
         self._telling.clear()
+        self._keep(self._visuals.push(self._fact_list(0)), "example-facts")
         if self._aside is not None and self._aside_at > self._clock():
             self._aside = None
         if self._pending is not None and self._pending.at > self._clock():
@@ -1737,8 +1746,13 @@ class TurnLoop:
             )
             if self._captions is not None:
                 self._captions.add("tutor", turn_id, chunk.text)
-            await self._visuals.push(Caption(turn_id=turn_id, text=chunk.text, lead_ms=lead_ms))
             markers = self._due.get(turn_id, {}).get(chunk.id, [])
+            scenes = [m.n for m in markers if isinstance(m, Marker) and m.kind == "scene"]
+            opened = self._lesson.scene_at(scenes[0]) if scenes else None
+            scene_id = None if opened is None else opened.id
+            await self._visuals.push(
+                Caption(turn_id=turn_id, text=chunk.text, lead_ms=lead_ms, scene_id=scene_id)
+            )
             head = markers[0] if markers else None
             # a scene cue never reads audio_ms, so the first picture need not wait out the synthesis
             if isinstance(head, Marker) and head.kind == "scene" and head.n == 1:
@@ -1758,12 +1772,13 @@ class TurnLoop:
                 audio_ms,
             )
             told = self._tell(turn_id, chunk.text)
+            facts = self._listed(turn_id, chunk.text, told)
             played = Played(chunk, lead_ms, audio_ms, self._clock())
             self._played[turn_id] = played
             end = played.at + (lead_ms + audio_ms) / 1000
             self._audio_end = end
-            if told:
-                self._telling.append((turn_id, end, chunk.text, told))
+            if told or facts:
+                self._telling.append((turn_id, end, chunk.text, told, facts))
             # a pump turn leaves the clock on the question, so the answer after it is never fast
             if timed:
                 self._played_end = end
@@ -1771,6 +1786,8 @@ class TurnLoop:
                     self._onset_turn, self._onset_question = turn_id, False
             if chunk.text.rstrip().endswith("?"):
                 self._onset_question = True
+            if any(self._facts[fact] for fact in facts):
+                await self._visuals.push(self._fact_list(lead_ms + audio_ms))
             markers = self._due.get(turn_id, {}).pop(chunk.id, [])
             await self._send_cues(
                 turn_id,
@@ -2588,6 +2605,26 @@ class TurnLoop:
             self._told.details.append(term)
             logger.info("example.told turn_id=%s n=%d", turn_id, len(self._told.details))
         return new
+
+    def _listed(self, turn_id: str, sentence: str, told: list[str]) -> list[str]:
+        core = self._core
+        if core is None:
+            return []
+        new: list[str] = []
+        named = told_terms(sentence, [core.protagonist])
+        for fact in [*named, *(term for term in told if term in core.details)]:
+            if fact in self._facts:
+                continue
+            self._facts[fact] = self._admits(turn_id, fact, "fact")
+            if not self._facts[fact]:
+                logger.info("fact.refused turn_id=%s", turn_id)
+            new.append(fact)
+        return new
+
+    def _fact_list(self, lead_ms: int) -> ExampleFacts:
+        facts = [fact for fact, admitted in self._facts.items() if admitted]
+        # a map may hold as many details as the wire holds facts, and the protagonist is one more
+        return ExampleFacts(facts=facts[:FACTS_MAX], lead_ms=lead_ms)
 
     def _cuts(
         self,

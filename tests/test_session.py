@@ -6059,6 +6059,39 @@ async def test_a_later_scenes_cue_waits_for_on_spoken() -> None:
     await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
 
 
+async def test_the_caption_that_opens_a_scene_names_it() -> None:
+    log: list[tuple[str, object]] = []
+    first = said("ratio", 1)[0]
+    speaker = HeldClauseSpeaker(log, first)
+    speaker.play.set()
+    speaker.finish.set()
+    loop = held_clause_loop(log, speaker, FakePage(log))
+
+    await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+    captions = sent(log, "caption")
+    assert [c["scene_id"] for c in captions if c["text"] == first] == ["ratio"]
+    assert {c["scene_id"] for c in captions if c["text"] != first} == {None}
+
+    log = []
+    second = said("clip", 1)[0]
+    speaker = HeldClauseSpeaker(log, second)
+    speaker.play.set()
+    loop = held_clause_loop(log, speaker, FakePage(log), replies=2)
+
+    running = asyncio.create_task(loop.run())
+    await asyncio.wait_for(speaker.played.wait(), HANG_GUARD_S)
+
+    (caption,) = [c for c in sent(log, "caption") if c["text"] == second]
+    assert caption["scene_id"] == "clip"
+    assert scene_cue(2, "clip") not in [cue["tag"] for cue in sent(log, "lesson.cue")]
+
+    speaker.finish.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
+
+
 class LoggedCardRegistry(FakeRegistry):
     def verify_chunk(self, turn_id: str, text: str, source: str = "model") -> GroundingVerdict:
         self._log.append(("checked", source))
@@ -10880,12 +10913,17 @@ async def rest_fault(body: str) -> str:
 
 
 async def keep_small(
-    state_dir: Path, example: str | None = None, protagonist: str = "Maya"
+    state_dir: Path,
+    example: str | None = None,
+    protagonist: str = "Maya",
+    details: list[str] | None = None,
 ) -> None:
     if example is None:
         kept = small()
     else:
-        told = {"protagonist": protagonist, "details": example_terms(example)}
+        if details is None:
+            details = example_terms(example)
+        told = {"protagonist": protagonist, "details": details}
         kept = edited(lambda data: data.update(example=example, **told))
     await MapStore(state_dir / "maps").keep(MAP_KEY, "PPO", kept, MapVerdict(faults=[]))
 
@@ -10993,6 +11031,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
         label_holds: dict[int, asyncio.Event] | None = None,
         voiced_ran_out: dict[str, Sequence[bool]] | None = None,
         voiced_holds: dict[str, Sequence[int]] | None = None,
+        registry_for: Callable[[list[tuple[str, object]]], FakeRegistry] | None = None,
         **update: object,
     ) -> Lead:
         log: list[tuple[str, object]] = []
@@ -11037,7 +11076,7 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
             speaker,
             page,
             reasoning,
-            FakeRegistry(log),
+            FakeRegistry(log) if registry_for is None else registry_for(log),
             time.perf_counter if clock is None else clock,
             pace=recording if pace is None else pace,
             build=FakeBuild(log, gates=build_gates, per_step=True, holds=build_holds),
@@ -24470,6 +24509,270 @@ async def test_a_clause_heard_before_a_barge_in_stays_told(lead: MakeLead, tmp_p
     assert f"- {TOLD_GREETING}" in intro.user_text.splitlines()
     assert s.loop._told.details == ["Austin"]
     assert s.lines.starting("example.told") == ["example.told turn_id=turn-1 n=1"]
+
+
+def facts(s: Lead) -> list[dict[str, object]]:
+    return sent(s.log, "example.facts")
+
+
+def fact_lists(s: Lead) -> list[tuple[object, object]]:
+    return [(message["facts"], message["lead_ms"]) for message in facts(s)]
+
+
+async def test_a_told_detail_reaches_the_page_as_its_clause_ends(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    await keep_small(tmp_path, QUICK_BITE)
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        voiced={GREETING_PROMPT: [spoken_chunks([f"{TOLD_GREETING} Is it A?"])]},
+        speaker_for=lambda log: FakeSpeaker(log, timings=[(0, 0), (200, 1500)]),
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    assert fact_lists(s) == [(["Austin"], 1700)]
+
+    await keep_small(tmp_path / "held", QUICK_BITE)
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        voiced={GREETING_PROMPT: [spoken_chunks([f"{TOLD_GREETING} Is it A?"])]},
+        speaker_for=lambda log: UnplayedSpeaker(log, TOLD_GREETING),
+        state_dir=tmp_path / "held",
+    )
+    speaker = typing.cast(UnplayedSpeaker, s.speaker)
+
+    running = s.start()
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    held = fact_lists(s)
+    speaker.release.set()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    assert held == []
+    assert fact_lists(s) == [(["Austin"], 0)]
+
+
+async def test_the_facts_list_holds_every_told_detail_in_order(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    replies = [
+        [f"{TOLD_INTRO} ", asked_text("advantage")],
+        telling("Order four eight two came back in twelve minutes."),
+        telling(TOLD_DALLAS),
+        probe_reply("answered_wrong"),
+        probe_reply("answered_wrong"),
+        probe_reply("answered_right"),
+    ]
+    p = await probing(
+        lead,
+        tmp_path,
+        *(told(f"answer {n}") for n in range(12)),
+        replies=replies,
+        example=QUICK_BITE,
+    )
+    details = []
+    for n in range(13):
+        await p.turn(n)
+        details += p.s.loop._told.details
+    await p.close()
+
+    *earlier, last = [message["facts"] for message in facts(p.s)]
+    assert last == ["Maya", "Austin", "four eight two", "Dallas"]
+    assert earlier[0] == last[:3]
+    assert earlier == [last[: len(each)] for each in earlier]
+    assert "Dallas" in details and "Maya" not in details
+
+
+async def test_the_protagonist_leaves_with_its_untold_clause(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    await keep_small(tmp_path, QUICK_BITE)
+    clock = SetClock()
+    barged = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [barged, SpeechStarted(), EndOfTurn(text=BARGE_WORDS), stop],
+        side={BACKGROUND_TOOL: [background_call()]},
+        voiced={GREETING_PROMPT: [spoken_chunks([f"{TOLD_INTRO} Is it A?"])]},
+        replies=[["Maya in Austin placed an order. ", asked_text("policy")]],
+        clock=clock,
+        speaker_for=lambda log: FakeSpeaker(log, timings=[(0, 0), (200, 1500)]),
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    clock.now = 1.0
+    barged.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(stop, running)
+
+    assert fact_lists(s) == [
+        (["Maya", "Austin", "four eight two"], 1700),
+        ([], 0),
+        (["Maya", "Austin"], 0),
+    ]
+    assert s.loop._told.details == ["Austin"]
+
+
+async def test_a_protagonist_only_clause_is_untold(lead: MakeLead, tmp_path: Path) -> None:
+    await keep_small(tmp_path, QUICK_BITE)
+    clock = SetClock()
+    barged = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [barged, SpeechStarted(), EndOfTurn(text=BARGE_WORDS), stop],
+        side={BACKGROUND_TOOL: [background_call()]},
+        voiced={GREETING_PROMPT: [spoken_chunks(["Maya waits. Is it A?"])]},
+        replies=[intro_reply("policy")],
+        clock=clock,
+        speaker_for=lambda log: FakeSpeaker(log, timings=[(0, 0), (200, 1500)]),
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    clock.now = 1.0
+    barged.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(stop, running)
+
+    assert fact_lists(s) == [(["Maya"], 1700), ([], 0)]
+    assert s.lines.starting("example.told") == []
+
+
+@pytest.mark.parametrize(("barged_at", "left"), [(1.0, []), (1.7, ["Austin"])])
+async def test_a_barge_in_sends_the_list_as_it_stands(
+    lead: MakeLead, tmp_path: Path, barged_at: float, left: list[str]
+) -> None:
+    await keep_small(tmp_path, QUICK_BITE)
+    clock = SetClock()
+    barged = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [barged, SpeechStarted(), EndOfTurn(text=BARGE_WORDS), stop],
+        side={BACKGROUND_TOOL: [background_call()]},
+        voiced={GREETING_PROMPT: [spoken_chunks([f"{TOLD_GREETING} Is it A?"])]},
+        replies=[intro_reply("policy")],
+        clock=clock,
+        speaker_for=lambda log: FakeSpeaker(log, timings=[(0, 0), (200, 1500)]),
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    clock.now = barged_at
+    barged.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(stop, running)
+
+    assert fact_lists(s) == [(["Austin"], 1700), (left, 0)]
+
+
+async def test_a_term_the_map_does_not_list_sends_no_fact(lead: MakeLead, tmp_path: Path) -> None:
+    await keep_small(tmp_path, QUICK_BITE, details=["Maya", "Austin"])
+    stop = asyncio.Event()
+    greeting = f"{TOLD_GREETING} {TOLD_DALLAS} Is it A?"
+    s = lead([stop], voiced={GREETING_PROMPT: [spoken_chunks([greeting])]})
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    assert s.loop._told.details == ["Austin", "Dallas"]
+    assert fact_lists(s) == [(["Austin"], 0)]
+
+
+class FactRefusingRegistry(FakeRegistry):
+    def __init__(self, log: list[tuple[str, object]]) -> None:
+        super().__init__(log)
+        self.asked: list[tuple[str, str]] = []
+
+    def verify_chunk(self, turn_id: str, text: str, source: str = "model") -> GroundingVerdict:
+        if source != "fact":
+            return GroundingVerdict(ok=True)
+        self.asked.append((turn_id, text))
+        return GroundingVerdict(ok=False, ungrounded=[Position(path="quickbite.py", line=1)])
+
+
+async def test_a_fact_the_registry_refuses_is_left_out(lead: MakeLead, tmp_path: Path) -> None:
+    await keep_small(tmp_path, QUICK_BITE)
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        voiced={GREETING_PROMPT: [spoken_chunks([f"{TOLD_GREETING} Is it A?"])]},
+        speaker_for=lambda log: FakeSpeaker(log, timings=[(0, 0), (200, 1500)]),
+        registry_for=FactRefusingRegistry,
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    assert fact_lists(s) == []
+    assert s.lines.starting("fact.refused") == ["fact.refused turn_id=turn-1"]
+    assert s.loop._told.details == ["Austin"]
+
+
+async def test_a_fact_is_put_to_the_registry_once(lead: MakeLead, tmp_path: Path) -> None:
+    await keep_small(tmp_path, QUICK_BITE)
+    clock = SetClock()
+    barged = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [barged, SpeechStarted(), EndOfTurn(text=BARGE_WORDS), stop],
+        side={BACKGROUND_TOOL: [background_call()]},
+        voiced={GREETING_PROMPT: [spoken_chunks([f"{TOLD_INTRO} Is it A?"])]},
+        replies=[["Maya waits for it. ", asked_text("policy")]],
+        clock=clock,
+        speaker_for=lambda log: FakeSpeaker(log, timings=[(0, 0), (200, 1500)]),
+        registry_for=FactRefusingRegistry,
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    clock.now = 1.7
+    barged.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(stop, running)
+
+    registry = typing.cast(FactRefusingRegistry, s.loop._registry)
+    assert registry.asked == [
+        ("turn-1", "Maya"),
+        ("turn-1", "Austin"),
+        ("turn-1", "four eight two"),
+    ]
+    assert s.lines.starting("fact.refused") == ["fact.refused turn_id=turn-1"] * 3
+    assert fact_lists(s) == [([], 0)]
+    assert s.speaker.utterances[1][0] == "Maya waits for it."
+
+
+async def test_the_facts_list_stops_at_what_the_wire_holds(lead: MakeLead, tmp_path: Path) -> None:
+    example = (
+        "Maya rings Abe, Bea, Cal, Dee, Eli, Fay, Gil, Hal, Ida, Jon, Kai, Lea, Moe, Ned, Ola, "
+        "Pia, Quin, Rex, Sal, Ted, Uma, Vic, Wyn, Xan, Yul, Zed, Ava, Ben, Cy, Dov."
+    )
+    _, *names = example_terms(example)
+    await keep_small(tmp_path, example, details=names)
+    barged = asyncio.Event()
+    stop = asyncio.Event()
+    s = lead(
+        [barged, SpeechStarted(), EndOfTurn(text=BARGE_WORDS), stop],
+        side={BACKGROUND_TOOL: [background_call()]},
+        voiced={GREETING_PROMPT: [spoken_chunks([f"{example} Is it A?"])]},
+        replies=[intro_reply("policy")],
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    barged.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(stop, running)
+
+    assert s.loop._told.details == names and len(names) == 30
+    assert [message["facts"] for message in facts(s)[-2:]] == [["Maya", *names[:29]]] * 2
 
 
 async def test_the_script_input_names_the_ideas_done_with(lead: MakeLead, tmp_path: Path) -> None:
