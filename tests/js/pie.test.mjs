@@ -188,7 +188,7 @@ test("each slice name reaches the labels as text, around its own ink, outside th
   assert.equal(texts.stray, 0);
   for (const off of texts.off) assert.ok(off <= 1e-6, `${off}`);
   const { runtime, surface, clock } = loaded();
-  fired(runtime.show(1));
+  fired(runtime.show(PIE.scene.steps.length));
   clock.advance(FRAME);
   const rim = surface.records.get("budget:rim").points;
   const xs = rim.map(([x]) => x);

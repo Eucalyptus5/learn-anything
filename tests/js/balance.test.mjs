@@ -155,16 +155,27 @@ test("each pan holds its boxes as listed, each written inside its outline", () =
 
 test("the beam stays level while one dial takes the same boxes off both pans", () => {
   const { runtime, surface, clock } = loaded();
+  let shown = null;
   for (const n of [1, 2]) {
     fired(runtime.play(n));
-    settle(clock, runtime);
+    shown = settle(clock, runtime);
   }
-  const before = new Map(
-    [0, 1].flatMap((p) => boxes(surface, p)).map(({ id, box }) => [id, box]),
-  );
+  // Each box is placed inside the balance's own box, since a later step may frame the board anew.
+  const placed = (report) => {
+    const s = report.objects.find(({ name }) => name === "s").box;
+    return new Map(
+      [0, 1]
+        .flatMap((p) => boxes(surface, p))
+        .map(({ id, box }) => [
+          id,
+          [(box.x - s.x) / s.w, (box.y - s.y) / s.h, box.w / s.w, box.h / s.h],
+        ]),
+    );
+  };
+  const before = placed(shown);
   fired(runtime.play(3));
   const seen = new Set();
-  settle(clock, runtime, () => {
+  const end = settle(clock, runtime, () => {
     assert.ok(Math.abs(beam(surface).turn) <= 1e-9, `turn ${beam(surface).turn}`);
     const fading = [0, 1].map((p) =>
       boxes(surface, p).filter(({ record }) => record.opacity < 1 - 1e-9).length,
@@ -173,8 +184,11 @@ test("the beam stays level while one dial takes the same boxes off both pans", (
   });
   assert.ok(seen.has("1,1"), `fading ${[...seen]}`);
   assert.ok(!seen.has("1,0") && !seen.has("0,1"), `fading ${[...seen]}`);
-  for (const p of [0, 1]) {
-    for (const { id, box } of boxes(surface, p)) within(box, before.get(id), id);
+  for (const [id, place] of placed(end)) {
+    place.forEach((value, n) => {
+      const was = before.get(id)[n];
+      assert.ok(Math.abs(value - was) <= 1e-4, `${id} ${n}: ${value} is not ${was}`);
+    });
   }
 });
 

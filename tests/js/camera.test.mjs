@@ -538,7 +538,7 @@ function union(boxes) {
 
 const WHOLE = union([BOARD.stage, BOARD.side]);
 
-function boarded(members, settings = {}) {
+function boarded(members, settings = {}, values = {}) {
   const layout = {
     regions: Object.entries(BOARD).map(([name, box]) => ({ name, box })),
     objects: members,
@@ -549,7 +549,7 @@ function boarded(members, settings = {}) {
     region,
     settings: settings[name] ?? {},
   }));
-  return frameLayout({ layout, values: {}, theme: THEME, objects, board: "side" });
+  return frameLayout({ layout, values, theme: THEME, objects, board: "side" });
 }
 
 const DOCKING = [
@@ -661,6 +661,71 @@ test("a stage member with align keeps the board in the row", () => {
   const [stage, side] = row.regions.map((region) => region.box);
   assert.equal(stage.x + stage.w, side.x);
   close(s.x - (wide.x + wide.w), 2 * PAD, ROUNDED);
+});
+
+const LINED = [
+  { name: "a", region: "stage", box: { x: 100, y: 100, w: 200, h: 100 } },
+  { name: "b", region: "side", box: { x: 1100, y: 100, w: 100, h: 50 } },
+];
+
+test("one half of a row drawn stands alone on the whole board", () => {
+  const part = framing(LINED, { "b.drawn": 0 }, "side");
+  const { a } = boxes(part);
+  close(a.w, 600);
+  close(a.x + a.w / 2, 800);
+  close(a.y + a.h / 2, 450);
+  assert.deepEqual(
+    part.regions.map((region) => region.box),
+    [WHOLE, WHOLE],
+  );
+  assert.equal(part.whole, false);
+  assert.deepEqual(framing(LINED, {}, "side"), rowed({}, {}));
+});
+
+test("a row of what is drawn keeps the row's shape under the limit", () => {
+  const members = [
+    ...LINED,
+    { name: "b2", region: "side", box: { x: 1100, y: 200, w: 400, h: 500 } },
+  ];
+  const part = framing(members, { "b2.drawn": 0 }, "side");
+  const limit = Math.min(SCALE_MAX, (STEP_SCALE_MAX * 692) / 600);
+  close(part.scales.stage, limit);
+  close(part.scales.side, limit);
+  const { a, b } = boxes(part);
+  close(b.x - (a.x + a.w), 2 * PAD, ROUNDED);
+  close((a.x + b.x + b.w) / 2, 800, ROUNDED);
+  const all = framing(members, {}, "side");
+  close(all.scales.stage, 692 / 600);
+  close(all.scales.side, 692 / 600);
+});
+
+test("a docked board frames what is drawn and keeps its arrangement", () => {
+  const finished = boarded(DOCKING);
+  const placed = boxes(finished);
+  const part = boarded(DOCKING, {}, { "wide.drawn": 0 });
+  const { n1, n2, s } = boxes(part);
+  const drawn = union([n1, n2, s]);
+  close(drawn.x + drawn.w / 2, 800, 1);
+  close(drawn.y + drawn.h / 2, 450, 1);
+  close((n1.x - s.x) / s.w, (placed.n1.x - placed.s.x) / placed.s.w);
+  close((n2.y - s.y) / s.h, (placed.n2.y - placed.s.y) / placed.s.h);
+  const scale = part.scales.stage;
+  assert.equal(part.scales.side, scale);
+  const most = Math.min(SCALE_MAX, STEP_SCALE_MAX * finished.scales.stage);
+  assert.ok(scale >= finished.scales.stage && scale <= most, JSON.stringify([scale, most]));
+  const [stage, side] = part.regions.map((region) => region.box);
+  assert.deepEqual(stage, WHOLE);
+  assert.ok(inside(s, side), JSON.stringify([s, side]));
+
+  const bare = boarded(DOCKING, {}, { "wide.drawn": 0, "s.drawn": 0 });
+  assert.deepEqual(
+    bare.regions.map((region) => region.box),
+    [WHOLE, WHOLE],
+  );
+  const hidden = boarded(DOCKING, {}, { "s.drawn": 0 });
+  assert.deepEqual(boxes(hidden), placed);
+  assert.deepEqual(hidden.regions, finished.regions);
+  assert.deepEqual(hidden.views, finished.views);
 });
 
 test("a scene that moves a zoom dial frames each region alone", () => {
@@ -815,6 +880,37 @@ test("text keeps pace with the view", () => {
   for (const { zoom, box } of drawn) close(zoom, box.w / 200, 1e-6);
   const widths = new Set(drawn.map(({ box }) => box.w));
   assert.ok(widths.size > 2, JSON.stringify([...widths]));
+});
+
+test("on a side board the first part stands alone and its text keeps pace with the view", () => {
+  const sizes = { math: { w: 400, h: 200, texts: [30] } };
+  const scene = written("side", { a: "stage", b: "side" }, [[["a"]], [["b"]]]);
+  const stand = standInBlocks(fixedMeasure(sizes));
+  const drawn = [];
+  const math = {
+    ...stand.math,
+    draw(object, ctx) {
+      if (object.name === "a") drawn.push({ zoom: ctx.zoom, box: ctx.box });
+      return stand.math.draw(object, ctx);
+    },
+  };
+  const { clock, runtime } = mount(sizes, scene, { ...stand, math });
+  const { a } = boxes(runtime.show(1).report);
+  close(a.w, 400 * Math.min(SCALE_MAX, (STEP_SCALE_MAX * 1312) / 800), ROUNDED);
+  close(a.x + a.w / 2, 800, CENTRED);
+  close(a.y + a.h / 2, 450, CENTRED);
+  drawn.length = 0;
+  const probes = stepped(runtime, clock, 2);
+  for (const { zoom, box } of drawn) close(zoom, Math.max(1, box.w / 400), 1e-6);
+  const widths = new Set(drawn.map(({ box }) => box.w));
+  assert.ok(widths.size > 2, JSON.stringify([...widths]));
+  for (const probe of probes) {
+    const regions = Object.fromEntries(probe.regions.map(({ name, box }) => [name, box]));
+    for (const object of probe.objects.filter(({ visible }) => visible)) {
+      const off = `${object.name} ${JSON.stringify([object.box, regions[object.region]])}`;
+      assert.ok(inside(object.box, regions[object.region]), `${off} at ${probe.progress}`);
+    }
+  }
 });
 
 function played(scene) {
