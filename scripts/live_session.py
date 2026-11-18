@@ -24,6 +24,7 @@ from pydantic import ValidationError
 from tutor.config import settings
 from tutor.probe import PROBE_CAP_QUESTIONS, RESULTS, WEAK
 from tutor.said import fillers, says_back, stand_ins
+from tutor.visuals import YOUR_PREDICTION
 
 MARKER = "--learn-anything-live-session"
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,12 +39,21 @@ QUIET_S = 5.0
 STOP_S = 5.0
 CONNECT_S = 60.0
 COUNTS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+STAGE_PAD = 14
+QUICK_CHECK = "Quick check"
 
 RECORDER = r"""
 (() => {
   window.__live = [];
   const keys = ["seq", "scene_id", "version", "cue_id", "chunk_id", "barrier", "epoch",
     "outcome", "reason", "step", "revision", "lead_ms", "audio_ms", "turn_id", "tag"];
+  const more = new Map([
+    ["caption", ["text"]],
+    ["transcript", ["text"]],
+    ["question.card", ["label", "setup", "text", "hint"]],
+    ["example.facts", ["facts"]],
+    ["state", ["state", "interrupted"]],
+  ]);
   const note = (dir, raw) => {
     let p;
     try { p = JSON.parse(raw); } catch (e) {
@@ -51,8 +61,7 @@ RECORDER = r"""
       return;
     }
     const r = {t: Date.now(), dir, type: p.type};
-    for (const k of keys) if (k in p) r[k] = p[k];
-    if (p.type === "caption" || p.type === "transcript") r.text = p.text;
+    for (const k of [...keys, ...(more.get(p.type) ?? [])]) if (k in p) r[k] = p[k];
     window.__live.push(r);
   };
   const make = RTCPeerConnection.prototype.createDataChannel;
@@ -83,41 +92,33 @@ SNAP = r"""
     (f.hidden ? ":hidden" : ""));
   const shown = (el) => (el && el.getClientRects().length > 0 ? el.getBoundingClientRect() : null);
   const box = (x, y, w, h) => [x, y, w, h].map((v) => Math.round(v * 100) / 100);
+  const room = (el) => {
+    const rect = shown(el);
+    return rect && box(rect.x, rect.y, rect.width, rect.height);
+  };
   const loading = document.querySelector(".loading");
-  const stage = shown(document.querySelector(".canvas iframe[srcdoc]"));
-  const fit = stage && Math.min(stage.width / 1600, stage.height / 900);
-  const band = shown(document.querySelector(".band"));
-  const title = shown(document.querySelector(".canvas .title"));
+  const frame = shown(document.querySelector(".canvas iframe[srcdoc]"));
+  const fit = frame && Math.min(frame.width / 1600, frame.height / 900);
   const layout = {
     loading: loading && !loading.hidden ? loading.dataset.wait ?? null : null,
-    drawing: stage && box(stage.x + (stage.width - 1600 * fit) / 2,
-      stage.y + (stage.height - 900 * fit) / 2, 1600 * fit, 900 * fit),
-    band: band && box(band.x, band.y, band.width, band.height),
-    title: title && box(title.x, title.y, title.width, title.height),
+    drawing: frame && box(frame.x + (frame.width - 1600 * fit) / 2,
+      frame.y + (frame.height - 900 * fit) / 2, 1600 * fit, 900 * fit),
+    stage: room(document.querySelector(".stage")),
+    panel: room(document.querySelector("aside.side")),
+    foot: room(document.querySelector("#say")?.parentElement),
   };
+  const text = (selector) => document.querySelector(selector)?.textContent ?? null;
+  const where = {place: text(".where-place"), count: text(".where-count")};
+  const question = room(document.querySelector(".question-card"));
+  const card = question && {box: question, label: text(".question-label")};
+  const folded = document.querySelector(".app.collapsed") !== null;
   const tutor = document.getElementById("tutor");
   const audio = tutor &&
     {paused: tutor.paused, muted: tutor.muted, volume: tutor.volume, time: tutor.currentTime};
-  const row = shown(document.querySelector(".loading ol.strip"));
-  const current = document.querySelector('.loading ol.strip li[data-mark="current"]');
-  const strip = row &&
-    {box: box(row.x, row.y, row.width, row.height), stage: current?.dataset.stage ?? null};
-  const open = [
-    ["loading", ".loading .question-card.loading-card"],
-    ["canvas", ".canvas .question-card.canvas-card"],
-  ].map(([place, selector]) => [place, shown(document.querySelector(selector))])
-    .find(([, rect]) => rect) ?? null;
-  const card = open &&
-    {box: box(open[1].x, open[1].y, open[1].width, open[1].height), place: open[0]};
-  const list = document.querySelector(".loading-outline");
-  const outline = loading && !loading.hidden && list.querySelector("li") ? shown(list) : null;
-  const band_on_top = band && document.querySelector(".band")
-    .contains(document.elementFromPoint(band.x + band.width / 2, band.y + band.height / 2));
   const view = [innerWidth, innerHeight];
   const gliding = [...document.querySelectorAll(".canvas iframe")]
     .some((f) => f.getAnimations().some((a) => a.playState === "running"));
-  return JSON.stringify({live, frames, layout, audio, view, strip, card, band_on_top, gliding,
-    outline: outline && box(outline.x, outline.y, outline.width, outline.height),
+  return JSON.stringify({live, frames, layout, where, card, folded, audio, view, gliding,
     msgs: window.__live.splice(0)});
 })()
 """
@@ -327,45 +328,61 @@ def reply_check(messages: list[dict[str, Any]], counts: Path) -> list[str]:
 
 def layout_check(snaps: list[dict[str, Any]]) -> list[str]:
     faults: dict[str, str] = {}
+    earlier: dict[str, Any] | None = None
     for snap in snaps:
         at = f"{snap['elapsed']:g}"
-        layout = snap.get("layout") or {}
-        strip, card, view = snap.get("strip"), snap.get("card"), snap.get("view")
-        if strip is not None and snap.get("band_on_top") is not True:
-            faults.setdefault("band", "the band is hidden over the loading screen")
-        if card is not None and card["place"] == "canvas":
-            (x, y, w, h), drawing = card["box"], layout.get("drawing")
-            if snap.get("gliding"):
-                drawing = None
-            if drawing is not None and (
-                x < drawing[0] + drawing[2]
-                and drawing[0] < x + w
-                and y < drawing[1] + drawing[3]
-                and drawing[1] < y + h
+        layout, card, view = snap.get("layout") or {}, snap.get("card"), snap.get("view")
+        stage, drawing, panel, foot = (layout.get(k) for k in ("stage", "drawing", "panel", "foot"))
+        # The fold glide sets the stage's box at once and moves the drawing and the panel through it.
+        still = not snap.get("gliding")
+        if still and stage is not None and drawing is not None:
+            x, y, w, h = stage
+            fit_w = min(w - 2 * STAGE_PAD, (h - 2 * STAGE_PAD) * 16 / 9)
+            fit = (x + (w - fit_w) / 2, y + (h - fit_w * 9 / 16) / 2, fit_w, fit_w * 9 / 16)
+            if any(abs(have - want) > 1 for have, want in zip(drawing, fit, strict=True)):
+                faults.setdefault(
+                    "largest", f"the drawing is not the largest box in the stage at {at}"
+                )
+        if drawing is not None:
+            if (
+                earlier is not None
+                and still
+                and not earlier.get("gliding")
+                and earlier["view"] == view
+                and earlier.get("folded") == snap.get("folded")
+                and any(
+                    abs(a - b) > 1 for a, b in zip(earlier["layout"]["drawing"][2:], drawing[2:])
+                )
             ):
-                faults.setdefault("overlap", f"the card overlaps the drawing at {at}")
-            if layout.get("title") is not None:
-                faults.setdefault("title", f"the scene title shows under the card at {at}")
-        if strip is not None and view is not None:
-            x, y, w, h = strip["box"]
-            if x < 0 or y < 0 or x + w > view[0] or y + h > view[1]:
-                faults.setdefault("strip", f"the strip leaves the window at {at}")
-        outline, band = snap.get("outline"), layout.get("band")
-        if outline is not None and band is not None and outline[1] + outline[3] > band[1]:
-            faults.setdefault("outline", f"the map list runs under the band at {at}")
+                faults.setdefault("size", f"the drawing changed size at {at}")
+            earlier = snap
+        if panel is not None:
+            px, py, pw, ph = panel
+            if still and drawing is not None:
+                x, y, w, h = drawing
+                if px < x + w and x < px + pw and py < y + h and y < py + ph:
+                    faults.setdefault("overlap", f"the panel overlaps the drawing at {at}")
+            if card is not None:
+                x, y, w, h = card["box"]
+                if x < px or y < py or x + w > px + pw or y + h > py + ph:
+                    faults.setdefault("card", f"the card leaves the panel at {at}")
+        if foot is not None and (foot[1] < 0 or foot[1] + foot[3] > view[1]):
+            faults.setdefault("foot", f"the foot leaves the window at {at}")
     return list(faults.values())
 
 
 def still_times(snaps: list[dict[str, Any]]) -> dict[str, float]:
     times: dict[str, float] = {}
     for snap in snaps:
-        stage = (snap.get("strip") or {}).get("stage")
-        place = (snap.get("card") or {}).get("place")
-        if place == "loading" and stage == "check":
+        card = snap.get("card")
+        if card is None:
+            continue
+        cover = (snap.get("layout") or {}).get("loading") is not None
+        if cover and (snap.get("where") or {}).get("place") == QUICK_CHECK:
             times.setdefault("opening_check", snap["elapsed"])
-        if place == "loading" and stage == "predict":
+        if cover and card.get("label") == YOUR_PREDICTION:
             times.setdefault("opening_predict", snap["elapsed"])
-        if place == "canvas":
+        if not cover:
             times.setdefault("lesson_card", snap["elapsed"])
     return times
 
@@ -648,9 +665,7 @@ async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
                 "frames": [],
                 "layout": None,
                 "view": None,
-                "strip": None,
                 "card": None,
-                "band_on_top": None,
                 "msgs": [],
             }
         else:

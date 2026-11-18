@@ -4,6 +4,7 @@ import importlib.util
 import inspect
 import json
 import re
+import subprocess
 import types
 import wave
 from functools import partial
@@ -477,44 +478,103 @@ def test_the_snapshot_reads_the_chip_without_the_bar() -> None:
     assert ".bar" not in live_session.SNAP
 
 
-def test_the_snapshot_reads_the_layout() -> None:
+def test_the_snapshot_reads_the_panel() -> None:
     names = [
         '".loading"',
         "dataset.wait",
         '".canvas iframe[srcdoc]"',
-        '".band"',
-        '".canvas .title"',
-        '".loading ol.strip"',
-        '[data-mark="current"]',
-        "dataset.stage",
-        '".loading .question-card.loading-card"',
-        '".canvas .question-card.canvas-card"',
+        '"aside.side"',
+        '".stage"',
+        '".where-place"',
+        '".where-count"',
+        '".question-card"',
+        '".question-label"',
+        '".chip.live"',
+        '"#say"',
+        '".app.collapsed"',
         "innerWidth",
         "innerHeight",
-        "band_on_top",
     ]
     for name in names:
         assert name in live_session.SNAP, name
     assert re.search(r"Math\.min\([^)]*1600[^)]*900[^)]*\)", live_session.SNAP)
-    assert live_session.SNAP.count("elementFromPoint") == 1
+    for gone in [".band", ".strip", "loading-card", "canvas-card", "loading-outline"]:
+        assert gone not in live_session.SNAP, gone
     assert re.search(
-        r"elementFromPoint\(band\.x \+ band\.width / 2, band\.y \+ band\.height / 2\)",
-        live_session.SNAP,
+        r"JSON\.stringify\(\{[^}]*\bwhere\b[^}]*\bcard\b[^}]*\bfolded\b", live_session.SNAP
     )
+    returned = re.search(r"JSON\.stringify\(\{([^}]*)\}", live_session.SNAP)
+    assert returned is not None
+    keys = {part.split(":")[0].strip() for part in returned[1].split(",")}
+    assert {"layout", "where", "card", "folded", "view", "gliding"} <= keys
+    objects = {
+        "layout": ["loading", "drawing", "stage", "panel", "foot"],
+        "card": ["box", "label"],
+        "where": ["place", "count"],
+    }
+    for name, names in objects.items():
+        body = re.search(rf"const {name} = [^{{;]*\{{(.*?)\}};", live_session.SNAP, re.DOTALL)
+        assert body is not None, name
+        for key in names:
+            assert re.search(rf"(?:^|,)\s*{key}:", body[1]), f"{name}.{key}"
 
 
-def test_the_snapshot_reads_the_map_list_only_while_it_shows() -> None:
-    list_line = re.search(r"const list = (.*);", live_session.SNAP)
-    outline = re.search(r"const outline = (.*);", live_session.SNAP)
-    assert list_line is not None and outline is not None
-    assert list_line[1] == 'document.querySelector(".loading-outline")'
-    assert "loading && !loading.hidden" in outline[1]
-    assert 'list.querySelector("li")' in outline[1]
-    assert "shown(list)" in outline[1]
-    assert re.search(
-        r"outline: outline && box\(outline\.x, outline\.y, outline\.width, outline\.height\)",
-        live_session.SNAP,
-    )
+RECORDER_STAND_INS = """
+globalThis.window = {};
+const ready = [];
+globalThis.document = {
+  addEventListener: (name, handler) => ready.push(handler),
+  querySelector: () => ({}),
+};
+globalThis.MutationObserver = class { observe() {} };
+class Channel {
+  constructor() { this.handlers = []; }
+  addEventListener(name, handler) { this.handlers.push(handler); }
+  send() {}
+}
+globalThis.RTCPeerConnection = class { createDataChannel() { return new Channel(); } };
+"""
+
+
+def test_the_recorder_keeps_what_the_panel_showed() -> None:
+    sent = [
+        {
+            "type": "question.card",
+            "seq": 3,
+            "label": "Question 1",
+            "setup": "A jar holds 3 red marbles and 2 blue ones.",
+            "text": "What are the odds the first one drawn is red?",
+            "hint": True,
+            "turn_id": "t4",
+            "lead_ms": 120,
+        },
+        {
+            "type": "question.card",
+            "seq": 4,
+            "label": "",
+            "setup": "",
+            "text": None,
+            "hint": False,
+            "turn_id": "",
+            "lead_ms": 0,
+        },
+        {"type": "example.facts", "seq": 5, "facts": ["3 red", "2 blue"], "lead_ms": 40},
+        {"type": "state", "seq": 6, "state": "speaking", "interrupted": True, "lead_ms": 80},
+        {"type": "caption", "seq": 7, "turn_id": "t4", "text": "Three of five.", "lead_ms": 0},
+    ]
+    probe = f"""
+for (const handler of ready) handler();
+const channel = new RTCPeerConnection().createDataChannel("lesson");
+for (const message of {json.dumps(sent)}) {{
+  for (const handler of channel.handlers) handler({{data: JSON.stringify(message)}});
+}}
+process.stdout.write(JSON.stringify(window.__live));
+"""
+    source = RECORDER_STAND_INS + live_session.RECORDER + probe
+    run = subprocess.run(["node", "-e", source], capture_output=True, text=True, check=True)
+    kept = json.loads(run.stdout)
+    assert all(isinstance(row.pop("t"), int) for row in kept)
+    assert kept == [{"dir": "in", **message} for message in sent]
 
 
 def test_the_snapshot_reads_the_tutor_audio_element() -> None:
@@ -637,73 +697,112 @@ def test_reply_check_counts_stand_ins_and_filler(tmp_path: Path) -> None:
     }
 
 
+LAYOUT = {
+    "loading": None,
+    "drawing": [378, 71, 878, 494],
+    "stage": [364, 0, 906, 636],
+    "panel": [0, 0, 364, 636],
+    "foot": [0, 578, 364, 58],
+}
+NARROW = {**LAYOUT, "drawing": [378, 73.31, 870, 489.38], "stage": [364, 0, 898, 636]}
+FOLDED = {
+    "loading": None,
+    "drawing": [94.56, 14, 1080.89, 608],
+    "stage": [0, 0, 1270, 636],
+    "panel": [-364, 0, 364, 636],
+    "foot": [-364, 578, 364, 58],
+}
+
+
 def _snap(elapsed: float, **over: object) -> dict[str, object]:
     row: dict[str, object] = {
         "t": 1.0,
         "elapsed": elapsed,
         "live": "listening",
-        "frames": [],
-        "layout": {"loading": None, "drawing": None, "band": [0, 812, 1440, 88], "title": None},
+        "frames": ["stage"],
+        "layout": LAYOUT,
+        "where": {"place": "Drawing two marbles", "count": "2 of 6"},
+        "card": {"box": [14, 400, 336, 150], "label": "Question 1"},
+        "folded": False,
         "audio": None,
-        "view": [1440, 900],
-        "strip": None,
-        "card": None,
-        "outline": None,
-        "band_on_top": True,
+        "view": [1270, 636],
+        "gliding": False,
     }
     return {**row, **over}
 
 
-LOADING_LAYOUT = {"loading": "map", "drawing": None, "band": [0, 812, 1440, 88], "title": None}
-CANVAS_LAYOUT = {
-    "loading": None,
-    "drawing": [0, 120, 800, 450],
-    "band": [0, 812, 1440, 88],
-    "title": None,
-}
-
-
-def _loading(elapsed: float, stage: str = "check", **over: object) -> dict[str, object]:
-    loading = {
-        "layout": LOADING_LAYOUT,
-        "strip": {"box": [470, 330, 500, 20], "stage": stage},
-        "card": {"box": [420, 372, 600, 150], "place": "loading"},
+def _failed(elapsed: float) -> dict[str, object]:
+    return {
+        "t": 1.0,
+        "elapsed": elapsed,
+        "live": None,
+        "frames": [],
+        "layout": None,
+        "view": None,
+        "card": None,
     }
-    return _snap(elapsed, **{**loading, **over})
-
-
-def _canvas(elapsed: float, **over: object) -> dict[str, object]:
-    canvas = {"layout": CANVAS_LAYOUT, "card": {"box": [0, 12, 800, 100], "place": "canvas"}}
-    return _snap(elapsed, **{**canvas, **over})
 
 
 def test_layout_check() -> None:
     check = live_session.layout_check
-    assert check([_loading(10), _loading(40, "predict"), _canvas(300)]) == []
-    assert check([_loading(10, band_on_top=False), _loading(11, band_on_top=False)]) == [
-        "the band is hidden over the loading screen"
+    assert check([_snap(12)]) == []
+    small = _snap(12, layout={**LAYOUT, "drawing": [378, 71, 800, 450]})
+    assert check([small, {**small, "elapsed": 13}]) == [
+        "the drawing is not the largest box in the stage at 12"
     ]
-    over = _canvas(300, layout={**CANVAS_LAYOUT, "drawing": [0, 50, 800, 450]})
-    assert check([over, {**over, "elapsed": 301}]) == ["the card overlaps the drawing at 300"]
-    titled = _canvas(300, layout={**CANVAS_LAYOUT, "title": [560, 20, 320, 28]})
-    assert check([titled]) == ["the scene title shows under the card at 300"]
-    wide = _loading(300, strip={"box": [900, 330, 600, 20], "stage": "check"})
-    assert check([wide]) == ["the strip leaves the window at 300"]
-    assert check([_snap(5), _snap(6, layout=None, view=None, band_on_top=None)]) == []
-    assert check([_loading(10, band_on_top=None)]) == ["the band is hidden over the loading screen"]
+    off_x = _snap(12, layout={**LAYOUT, "drawing": [380, 71, 878, 494]})
+    assert check([off_x]) == ["the drawing is not the largest box in the stage at 12"]
+    off_y = _snap(12, layout={**LAYOUT, "drawing": [378, 73, 878, 494]})
+    assert check([off_y]) == ["the drawing is not the largest box in the stage at 12"]
+    near = _snap(12, layout={**LAYOUT, "drawing": [378.9, 71.9, 878, 494]})
+    assert check([near]) == []
+    assert check([_snap(12), _snap(13, layout=NARROW)]) == ["the drawing changed size at 13"]
+    assert check([_snap(12), _failed(12.5), _snap(13, layout=NARROW)]) == [
+        "the drawing changed size at 13"
+    ]
+    assert check([_snap(12, gliding=True), _snap(13, layout=NARROW)]) == []
+    assert check([_snap(12), _snap(13, layout=NARROW, gliding=True)]) == []
+    assert check([_snap(12), _snap(13, layout=NARROW, folded=True)]) == []
+    assert check([_snap(12), _snap(13, layout=NARROW, view=[1262, 636])]) == []
+    wide = _snap(12, layout={**LAYOUT, "panel": [0, 0, 400, 636]})
+    assert check([wide]) == ["the panel overlaps the drawing at 12"]
+    out = _snap(12, card={"box": [14, 400, 366, 150], "label": "Question 1"})
+    assert check([out]) == ["the card leaves the panel at 12"]
+    left = _snap(12, card={"box": [-2, 400, 336, 150], "label": "Question 1"})
+    assert check([left]) == ["the card leaves the panel at 12"]
+    top = _snap(12, card={"box": [14, -2, 336, 150], "label": "Question 1"})
+    assert check([top]) == ["the card leaves the panel at 12"]
+    below = _snap(12, card={"box": [14, 500, 336, 150], "label": "Question 1"})
+    assert check([below]) == ["the card leaves the panel at 12"]
+    low = _snap(12, layout={**LAYOUT, "foot": [0, 582, 364, 58]})
+    assert check([low]) == ["the foot leaves the window at 12"]
+    high = _snap(12, layout={**LAYOUT, "foot": [0, -4, 364, 58]})
+    assert check([high]) == ["the foot leaves the window at 12"]
+    assert check([low, _snap(13, layout={**LAYOUT, "panel": [0, 0, 400, 636]})]) == [
+        "the foot leaves the window at 12",
+        "the panel overlaps the drawing at 13",
+    ]
+    folded = _snap(
+        12, layout=FOLDED, folded=True, card={"box": [-350, 400, 336, 150], "label": "Question 1"}
+    )
+    assert check([folded]) == []
+    assert check([_snap(12, layout={**LAYOUT, "loading": "map"}, card=None), _failed(13)]) == []
 
 
 def test_layout_check_skips_a_gliding_drawing() -> None:
     check = live_session.layout_check
-    layout = {**CANVAS_LAYOUT, "drawing": [375.53, 85.1, 790.94, 444.9]}
-    card = {"box": [461.62, 12, 618.76, 92.09], "place": "canvas"}
-    row = _canvas(606.4, layout=layout, card=card)
-    assert check([{**row, "gliding": True}]) == []
-    assert check([{**row, "gliding": False}]) == ["the card overlaps the drawing at 606.4"]
-    assert check([row]) == ["the card overlaps the drawing at 606.4"]
-    titled = {**layout, "title": [560, 20, 320, 28]}
-    assert check([_canvas(606.4, layout=titled, card=card, gliding=True)]) == [
-        "the scene title shows under the card at 606.4"
+    moving = {**LAYOUT, "drawing": [200, 40, 800, 450], "panel": [-120, 0, 364, 636]}
+    inside = {"box": [-106, 400, 336, 150], "label": "Question 1"}
+    assert check([_snap(606.4, layout=moving, card=inside, gliding=True)]) == []
+    assert check([_snap(606.4, layout=moving, card=inside)]) == [
+        "the drawing is not the largest box in the stage at 606.4",
+        "the panel overlaps the drawing at 606.4",
+    ]
+    out = {**moving, "foot": [-120, 600, 364, 58]}
+    card = {"box": [-120, 400, 380, 150], "label": "Question 1"}
+    assert check([_snap(606.4, layout=out, card=card, gliding=True)]) == [
+        "the card leaves the panel at 606.4",
+        "the foot leaves the window at 606.4",
     ]
 
 
@@ -715,19 +814,6 @@ def test_the_snapshot_reads_the_glide_from_the_canvas_frames() -> None:
         r"getAnimations\(\)\.some\(\(\w+\) => \w+\.playState === \"running\"\)", line[1]
     )
     assert re.search(r"JSON\.stringify\(\{[^}]*\bgliding\b", live_session.SNAP)
-
-
-def test_layout_check_sees_the_map_list() -> None:
-    check = live_session.layout_check
-    layout = {**LOADING_LAYOUT, "band": [272, 530, 998, 106]}
-    under = _loading(214, "predict", layout=layout, outline=[300, 400, 400, 200])
-    assert check([under, {**under, "elapsed": 215}]) == ["the map list runs under the band at 214"]
-    assert check([_loading(214, "predict", layout=layout, outline=[300, 300, 400, 200])]) == []
-    assert check([_loading(214, "predict", layout=layout, outline=[300, 330, 400, 200])]) == []
-    assert check([_loading(214, "predict", layout=layout, outline=None)]) == []
-    old = _loading(214, "predict", layout=layout)
-    del old["outline"]
-    assert check([old]) == []
 
 
 async def test_stop_survives_a_group_already_gone(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -750,9 +836,32 @@ async def test_stop_survives_a_group_already_gone(monkeypatch: pytest.MonkeyPatc
 
 def test_still_times() -> None:
     times = live_session.still_times
-    snaps = [_snap(5), _loading(10), _loading(12), _loading(40, "predict"), _canvas(300)]
+    cover = {**LAYOUT, "loading": "map"}
+
+    def opening(elapsed: float, place: str, label: str | None) -> dict[str, object]:
+        card = None if label is None else {"box": [14, 400, 336, 150], "label": label}
+        return _snap(elapsed, layout=cover, where={"place": place, "count": ""}, card=card)
+
+    snaps = [
+        opening(5, "Getting started", None),
+        _failed(6),
+        opening(8, "About you", "About you"),
+        opening(10, "Quick check", "Question 1"),
+        opening(12, "Quick check", "Question 2"),
+        opening(40, "Your prediction", "Your prediction"),
+        opening(41, "Your prediction", "Your prediction"),
+        _snap(250, card=None),
+        _snap(300, card={"box": [14, 400, 336, 150], "label": "Your prediction"}),
+        _snap(310),
+    ]
     assert times(snaps) == {"opening_check": 10, "opening_predict": 40, "lesson_card": 300}
-    assert times(snaps[:-1]) == {"opening_check": 10, "opening_predict": 40}
+    assert times(snaps[:-3]) == {"opening_check": 10, "opening_predict": 40}
+    assert times([opening(10, "Quick check", None)]) == {}
+    predict = {"box": [14, 400, 336, 150], "label": "Your prediction"}
+    late = _snap(300, where={"place": "Quick check", "count": ""}, card=predict)
+    assert times([late]) == {"lesson_card": 300}
+    assert times([opening(40, "First picture", "Your prediction")]) == {"opening_predict": 40}
+    assert times([opening(40, "Your prediction", "Question 5")]) == {}
 
 
 def test_a_missing_run_file_is_a_fault(tmp_path: Path) -> None:
@@ -783,9 +892,7 @@ class _Page:
             "frames": [],
             "layout": None,
             "view": [1440, 900],
-            "strip": None,
             "card": None,
-            "band_on_top": None,
             "msgs": self.inbound,
         }
         self.inbound = []
