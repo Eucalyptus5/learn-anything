@@ -1024,6 +1024,30 @@ test("a label whose text changes between endpoints is mixed as one label", () =>
   assert.deepEqual(mixed[0].box, { x: 130, y: -40, w: 120, h: 30 });
 });
 
+test("a label's size glides with its offset", () => {
+  const subject = { name: "a", box: { x: 0, y: 0, w: 100, h: 100 } };
+  const label = (size, w, h, offset) => ({
+    owner: "a",
+    of: "a",
+    text: "a",
+    size,
+    box: { x: 50 + offset.x, y: 50 + offset.y, w, h },
+    side: "left",
+    moved: 0,
+    leader: false,
+    offset,
+  });
+  const from = [label(60, 200, 40, { x: -100, y: 60 })];
+  const to = [label(30, 100, 20, { x: -50, y: 30 })];
+  const [mixed] = mixLabels(from, to, 0.5, [subject]);
+  assert.equal(mixed.size, 45);
+  assert.deepEqual(mixed.offset, { x: -75, y: 45 });
+  assert.deepEqual(mixed.box, { x: -25, y: 95, w: 150, h: 30 });
+  const [arriving] = mixLabels([], to, 0.5, [subject]);
+  assert.equal(arriving.size, 30);
+  assert.equal(arriving.box.w, 100);
+});
+
 test("a label block's label is never drawn as its owner's own caption", () => {
   const kit = { theme: THEME, glyphs: createGlyphCache(fixedTypeset()) };
   const point = { name: "p", kind: "point", region: "stage", settings: {} };

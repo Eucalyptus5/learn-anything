@@ -46,25 +46,33 @@ export function moved(layout, { x, y }) {
   if (x === 0 && y === 0) return layout;
   const by = (box) => ({ ...box, x: box.x + x, y: box.y + y });
   const objects = layout.objects.map((object) => ({ ...object, box: by(object.box) }));
+  const viewed = (regions) => ({
+    ...layout,
+    regions,
+    objects,
+    views: Object.fromEntries(regions.map(({ name, box }) => [name, box])),
+  });
   const [one, two] = layout.regions;
-  if (two === undefined) return { ...layout, objects };
+  if (two === undefined) return viewed(layout.regions);
   const inner = within(two.box, one.box) ? two : within(one.box, two.box) ? one : null;
   if (inner !== null) {
-    const regions = layout.regions.map((region) =>
-      region === inner ? { ...region, box: by(region.box) } : region,
+    return viewed(
+      layout.regions.map((region) =>
+        region === inner ? { ...region, box: by(region.box) } : region,
+      ),
     );
-    return { ...layout, regions, objects };
   }
   const stacked = one.box.y + one.box.h <= two.box.y || two.box.y + two.box.h <= one.box.y;
   const [axis, size, step] = stacked ? ["y", "h", y] : ["x", "w", x];
   const [first] = [...layout.regions].sort((a, b) => a.box[axis] - b.box[axis]);
-  const regions = layout.regions.map((region) => {
-    const { box } = region;
-    return region === first
-      ? { ...region, box: { ...box, [size]: box[size] + step } }
-      : { ...region, box: { ...box, [axis]: box[axis] + step, [size]: box[size] - step } };
-  });
-  return { ...layout, regions, objects };
+  return viewed(
+    layout.regions.map((region) => {
+      const { box } = region;
+      return region === first
+        ? { ...region, box: { ...box, [size]: box[size] + step } }
+        : { ...region, box: { ...box, [axis]: box[axis] + step, [size]: box[size] - step } };
+    }),
+  );
 }
 
 function key(sceneId, version) {

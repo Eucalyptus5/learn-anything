@@ -462,6 +462,36 @@ test("a region whose blocks hold no text reports no smallest text", () => {
   assert.equal(mixLayout(empty, { ...empty, smallest_text: 30 }, 0.5).smallest_text, 30);
 });
 
+test("a mix carries each region's scale, box and view", () => {
+  const from = {
+    objects: [],
+    regions: [{ name: "stage", box: { x: 0, y: 0, w: 100, h: 100 }, crowding: 0 }],
+    scales: { stage: 3 },
+    views: { stage: { x: 0, y: 0, w: 300, h: 300 } },
+    shown: ["a"],
+    whole: false,
+    smallest_text: null,
+    failed: null,
+  };
+  const to = {
+    ...from,
+    regions: [{ name: "stage", box: { x: 100, y: 0, w: 100, h: 100 }, crowding: 0 }],
+    scales: { stage: 2 },
+    views: { stage: { x: 100, y: 0, w: 100, h: 100 } },
+    shown: ["a", "b"],
+    whole: true,
+  };
+  const mixed = mixLayout(from, to, 0.25);
+  assert.equal(mixed.scales.stage, 2.75);
+  assert.deepEqual(mixed.regions[0].box, { x: 25, y: 0, w: 100, h: 100 });
+  assert.deepEqual(mixed.views.stage, { x: 25, y: 0, w: 250, h: 250 });
+  assert.deepEqual(mixed.shown, ["a", "b"]);
+  assert.equal(mixed.whole, true);
+  const bare = mixLayout({ ...from, scales: {}, views: {} }, to, 0.25);
+  assert.deepEqual(bare.scales, to.scales);
+  assert.deepEqual(bare.views, to.views);
+});
+
 function labelled(characters) {
   const dial = (name, value) => ({ name, owner: name.split(".")[0], value, low: 0, high: 1 });
   const write = (n, name) => ({

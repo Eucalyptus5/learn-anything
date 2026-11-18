@@ -1,3 +1,4 @@
+import { seen } from "./camera.mjs";
 import { caption, flowHang, flowRoom } from "./systems.mjs";
 
 export const PREFERRED_SIDE = {
@@ -177,10 +178,6 @@ export function chain(objects, name) {
 
 function legended(object, byName) {
   return Object.hasOwn(byName.get(object.settings.on.name).settings, "names");
-}
-
-function seen(name, values) {
-  return (values[`${name}.opacity`] ?? 1) > 0 && (values[`${name}.drawn`] ?? 1) > 0;
 }
 
 export function labelInputs({ scene, live, values, computed, layout, positions, extent }) {
@@ -475,18 +472,21 @@ export function mixLabels(from, to, t, objects) {
   const before = new Map(from.map((label) => [pairing(label), label]));
   const after = new Set(to.map(pairing));
   const boxes = new Map(objects.map((object) => [object.name, object.box]));
-  const placed = (label, offset) => {
+  const placed = (label, offset, { w, h } = label.box) => {
     const subject = centre(boxes.get(label.owner));
-    const { w, h } = label.box;
     return { ...label, box: { x: subject.x + offset.x, y: subject.y + offset.y, w, h }, offset };
   };
   const mixed = to.map((label) => {
     const start = before.get(pairing(label));
-    const offset =
-      start === undefined
-        ? label.offset
-        : { x: mix(start.offset.x, label.offset.x, t), y: mix(start.offset.y, label.offset.y, t) };
-    return placed(label, offset);
+    if (start === undefined) return placed(label, label.offset);
+    const offset = {
+      x: mix(start.offset.x, label.offset.x, t),
+      y: mix(start.offset.y, label.offset.y, t),
+    };
+    return placed({ ...label, size: mix(start.size, label.size, t) }, offset, {
+      w: mix(start.box.w, label.box.w, t),
+      h: mix(start.box.h, label.box.h, t),
+    });
   });
   const leaving = from
     .filter((label) => !after.has(pairing(label)) && boxes.has(label.owner))

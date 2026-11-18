@@ -40,14 +40,14 @@ const SIZES = {
   graph: { w: (BOARD.side.w - 2 * PAD) / 2, h: (BOARD.side.h - 2 * PAD) / 2, texts: [24] },
 };
 
-function mount(sizes, scene = ZOOM.scene) {
+function mount(sizes, scene = ZOOM.scene, blocks = standInBlocks(fixedMeasure(sizes))) {
   const clock = manualClock(FRAME);
   const runtime = createRuntime({
     surface: recordingSurface(),
     clock,
     typeset: fixedTypeset(),
     theme: THEME,
-    blocks: standInBlocks(fixedMeasure(sizes)),
+    blocks,
     labels: createLabelSolver({ theme: THEME }),
   });
   const loaded = runtime.load({ scene_id: "zoom", version: 1, data: scene });
@@ -158,6 +158,29 @@ test("the camera is computed per endpoint and interpolated", () => {
   close(label.box.y, after.y, ROUNDED);
 });
 
+test("text keeps pace with a zoom", () => {
+  const stand = standInBlocks(fixedMeasure(SIZES));
+  const drawn = [];
+  const graph = {
+    ...stand.graph,
+    draw(object, ctx) {
+      drawn.push({ zoom: ctx.zoom, box: ctx.box });
+      return stand.graph.draw(object, ctx);
+    },
+  };
+  const { clock, runtime } = mount(SIZES, ZOOM.scene, { ...stand, graph });
+  runtime.show(2);
+  assert.equal(runtime.play(3).outcome, "fired");
+  let report = null;
+  for (let n = 0; n < 120 && report?.settled !== true; n += 1) {
+    clock.advance(FRAME);
+    report = runtime.probe();
+  }
+  assert.equal(report.settled, true);
+  for (const { zoom, box } of drawn) close(zoom, Math.max(1, box.w / SIZES.graph.w), 1e-6);
+  assert.ok(new Set(drawn.map(({ box }) => box.w)).size > 2, JSON.stringify(drawn));
+});
+
 test("the camera's scale counts toward the smallest text and can fail the layout", () => {
   const legible = mount({ axes: { w: 900, h: 740, texts: [27] } }).runtime.show(1);
   assert.equal(legible.outcome, "fired", JSON.stringify(legible.report));
@@ -240,6 +263,20 @@ test("a compare member not yet seen still counts toward its frame", () => {
   close(both.a.w / 400, COMPARE.left.w / (650 + 2 * PAD), ROUNDED);
 });
 
+test("the layout names what is seen and gives each region its view", () => {
+  const members = [
+    { name: "a", region: "left", box: { x: 100, y: 100, w: 400, h: 300 } },
+    { name: "b", region: "left", box: { x: 300, y: 500, w: 450, h: 300 } },
+  ];
+  for (const values of [{ "b.opacity": 0 }, { "b.drawn": 0 }]) {
+    assert.deepEqual(framing(members, values, "compare").shown, ["a"], JSON.stringify(values));
+  }
+  const both = framing(members, {}, "compare");
+  assert.deepEqual(both.shown, ["a", "b"]);
+  assert.equal(both.whole, true);
+  assert.deepEqual(both.views, { left: COMPARE.left, right: COMPARE.right });
+});
+
 test("an overflowing compare region still scales down", () => {
   const box = { x: 0, y: 400, w: 900, h: 100 };
   const { a } = framed([{ name: "a", region: "right", box }], {}, "compare");
@@ -300,7 +337,10 @@ test("every board scales its content up to the ceiling and frames every prepared
     { name: "b", region: "stage", box: { x: 300, y: 500, w: 200, h: 100 } },
   ];
   const both = framing(members, {}, "side");
-  assert.deepEqual(framing(members, { "b.opacity": 0, "b.drawn": 0 }, "side"), both);
+  assert.deepEqual(framing(members, { "b.opacity": 0, "b.drawn": 0 }, "side"), {
+    ...both,
+    shown: ["a"],
+  });
   close(both.scales.stage, BOARD.stage.h / (300 + 2 * PAD));
 });
 
@@ -516,6 +556,17 @@ test("a shift on a stacked board moves its cut down", () => {
   const region = shiftedRegions(strip, { x: 100, y: 30 });
   assert.deepEqual(region.stage, { ...stage, h: stage.h + 30 });
   assert.deepEqual(region.strip, { ...lower, y: lower.y + 30, h: lower.h - 30 });
+});
+
+test("a shift leaves each view on its moved region", () => {
+  const layout = {
+    objects: [],
+    regions: Object.entries(BOARD).map(([name, box]) => ({ name, box })),
+    views: { stage: BOARD.stage, side: BOARD.side },
+  };
+  const { views } = moved(layout, { x: 10, y: 0 });
+  assert.deepEqual(views.stage, { x: 64, y: 64, w: 986, h: 772 });
+  assert.deepEqual(views.side, { x: 1090, y: 64, w: 446, h: 772 });
 });
 
 test("a side group no band has room for stays in the row", () => {

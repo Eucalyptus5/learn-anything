@@ -215,6 +215,10 @@ function dock(layout, objects, pad) {
   };
 }
 
+export function seen(name, values) {
+  return (values[`${name}.opacity`] ?? 1) > 0 && (values[`${name}.drawn`] ?? 1) > 0;
+}
+
 // Every prepared member counts, seen or not, so the frame holds still as members appear, and counts
 // with its reach, so what a step draws past a member's box stays inside the region. A side board
 // whose regions both hold members is docked or framed as one row unless a zoom moves a frame.
@@ -254,15 +258,19 @@ export function frameLayout({ layout, values, theme, objects, board, zooming }) 
     ...text,
     size: text.size * frames.get(text.region).scale,
   }));
+  const regions = layout.regions.map((region) => {
+    if (docked !== null) return { ...region, box: docked.boxes.get(region.name) };
+    return lined === null ? region : { ...region, box: lined.get(region.name).box };
+  });
   return {
     ...layout,
-    regions: layout.regions.map((region) => {
-      if (docked !== null) return { ...region, box: docked.boxes.get(region.name) };
-      return lined === null ? region : { ...region, box: lined.get(region.name).box };
-    }),
+    regions,
     texts,
     scales: Object.fromEntries([...frames].map(([name, frame]) => [name, frame.scale])),
     ...legibility(texts, theme),
+    shown: layout.objects.filter(({ name }) => seen(name, values)).map(({ name }) => name),
+    whole: true,
+    views: Object.fromEntries(regions.map(({ name, box }) => [name, box])),
     objects: laid.map((object) => {
       const { scale, x, y } = frames.get(object.region);
       const { box } = object;

@@ -787,25 +787,38 @@ export function legibility(texts, theme) {
 
 export function mixLayout(from, to, t) {
   const before = new Map(from.objects.map((object) => [object.name, object.box]));
-  const crowded = new Map(from.regions.map((region) => [region.name, region.crowding]));
+  const areas = new Map(from.regions.map((region) => [region.name, region]));
+  const glided = (start, box) =>
+    start === undefined
+      ? box
+      : {
+          x: mix(start.x, box.x, t),
+          y: mix(start.y, box.y, t),
+          w: mix(start.w, box.w, t),
+          h: mix(start.h, box.h, t),
+        };
+  const names = to.regions.map(({ name }) => name);
   return {
-    objects: to.objects.map((object) => {
-      const start = before.get(object.name);
-      if (start === undefined) return object;
-      const { box } = object;
-      const at = {
-        x: mix(start.x, box.x, t),
-        y: mix(start.y, box.y, t),
-        w: mix(start.w, box.w, t),
-        h: mix(start.h, box.h, t),
-      };
-      return { ...object, box: at };
-    }),
-    regions: to.regions.map((region) => ({
-      ...region,
-      crowding: mix(crowded.get(region.name) ?? region.crowding, region.crowding, t),
+    objects: to.objects.map((object) => ({
+      ...object,
+      box: glided(before.get(object.name), object.box),
     })),
-    scales: to.scales,
+    regions: to.regions.map((region) => {
+      const start = areas.get(region.name);
+      return {
+        ...region,
+        box: glided(start?.box, region.box),
+        crowding: mix(start?.crowding ?? region.crowding, region.crowding, t),
+      };
+    }),
+    scales: Object.fromEntries(
+      names.map((name) => [name, mix(from.scales[name] ?? to.scales[name], to.scales[name], t)]),
+    ),
+    views: Object.fromEntries(
+      names.map((name) => [name, glided(from.views[name], to.views[name])]),
+    ),
+    shown: to.shown,
+    whole: to.whole,
     smallest_text:
       from.smallest_text === null || to.smallest_text === null
         ? to.smallest_text
