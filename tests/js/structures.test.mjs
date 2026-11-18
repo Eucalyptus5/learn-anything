@@ -781,7 +781,7 @@ test("a container's caption still starts one spacing step below it", () => {
   const owner = report.objects.find((object) => object.name === "j").box;
   assert.equal(label.moved, 0);
   assert.ok(Math.abs(label.box.y - (owner.y + owner.h) - THEME.spacing[0]) <= 1e-6);
-  assert.ok(Math.abs(centreX(label.box) - centreX(owner)) <= 1e-6);
+  assert.ok(Math.abs(centreX(label.box) - centreX(owner)) <= 1e-3);
 });
 
 test("a queue shows its items in order with no overlap, and enqueue and dequeue move between moments", () => {

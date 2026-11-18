@@ -388,11 +388,13 @@ test("a region's scene content is centred in its region", () => {
   centred(q, strip);
 });
 
-test("no object moves when another appears in its region", () => {
+test("an object holds still until its own region gains a member", () => {
   const runtime = real();
   const first = boxes(runtime.show(1).report).g;
   assert.deepEqual(boxes(runtime.show(2).report).g, first);
-  assert.deepEqual(boxes(runtime.show(3).report).g, first);
+  const { g, m } = boxes(runtime.show(3).report);
+  assert.ok(g.w <= first.w, JSON.stringify([g, first]));
+  centred(spanned(g, m), THEME.boards.strip.stage);
 });
 
 test("crowding is the content's size over the region's, wherever it sits", () => {

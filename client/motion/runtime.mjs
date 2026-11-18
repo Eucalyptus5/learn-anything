@@ -373,7 +373,7 @@ export function createRuntime({
       board: data.board,
       zooming: moves.some(({ dial }) => dial.endsWith(".zoom")),
     });
-    return placeDrawings(moved(framed, shift), theme);
+    return placeDrawings(framed.whole ? moved(framed, shift) : framed, theme);
   }
 
   function inked(record) {
@@ -400,10 +400,11 @@ export function createRuntime({
 
   // Labels and notes the solver places past the boxes the camera frames can leave what a scene
   // draws off the frame's middle, so a scene whose ink sits more than a twentieth of the frame away
-  // is moved until it is centred. The shift is read once per scene from its last step, so the frame
-  // holds still from step to step and a live addition never moves it. Labels are solved again at
-  // each shift tried and may land elsewhere, so the shift kept is the one leaving ink nearest the
-  // middle.
+  // is moved until it is centred. The shift is read once per scene from its last step and so holds
+  // still from step to step; a live addition never moves it. Labels are solved again at each shift
+  // tried and may land elsewhere, so the shift kept is the one leaving ink nearest the middle. A
+  // part frame centres its own part and takes no shift, so when the last step frames a part no
+  // shift tried moves the ink, and the scene takes none at any step, its whole steps included.
   function centring(scene) {
     const none = { x: 0, y: 0 };
     if (scene === null) return none;
@@ -511,9 +512,23 @@ export function createRuntime({
     return rollback("runtime");
   }
 
+  // The least progress among a step's motions stays 0 until its last group starts, so a view that
+  // glides out for a part arriving earlier follows that part's own visibility instead.
+  function leading(now) {
+    const arriving = end.shown.filter((name) => !start.shown.includes(name));
+    if ((start.whole && end.whole) || arriving.length === 0) return now.weight;
+    const held = (value) => Math.min(Math.max(value ?? 1, 0), 1);
+    return Math.max(
+      ...arriving.map((name) =>
+        Math.min(held(now.values[`${name}.opacity`]), held(now.values[`${name}.drawn`])),
+      ),
+    );
+  }
+
   function shown(now) {
     if (now.still) return end;
-    const base = mixLayout(start, end, now.weight);
+    const weight = leading(now);
+    const base = mixLayout(start, end, weight);
     const mixed = composed(
       current(),
       now.values,
@@ -524,7 +539,7 @@ export function createRuntime({
         mixLabels(
           start.labels,
           end.labels,
-          now.weight,
+          weight,
           [...subjects(placed.objects, positions)].map(([name, box]) => ({ name, box })),
         ),
       end.endpoint,
@@ -583,16 +598,21 @@ export function createRuntime({
     return morphScene(change.from, records, curve("default", p), change);
   }
 
+  // Inside a mix a part riding in stands outside its region's end box, so the report gives the view
+  // that rides with it; drawing still reads the region boxes.
   function report(failed = null) {
     const now = sample();
     const scene = current();
     const layout = shown(now);
+    const regions = now.still
+      ? layout.regions
+      : layout.regions.map((region) => ({ ...region, box: layout.views[region.name] }));
     return layoutReport({
       step: book.position().step,
       progress: now.progress,
       settled: now.settled,
       dials: { ...lists(now.values, scene), ...layout.computed },
-      layout,
+      layout: { ...layout, regions },
       blank: scene === null,
       failed,
     });

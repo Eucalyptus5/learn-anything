@@ -3,6 +3,8 @@ import { legibility, named, reached } from "./layout.mjs";
 const STILL = { scale: 1, x: 0, y: 0 };
 const ATTACH = ["on", "of", "into", "from", "between"];
 export const SCALE_MAX = 3;
+export const STEP_SCALE_MAX = 2;
+const SAME = 1e-9;
 
 function union(boxes) {
   const left = Math.min(...boxes.map((box) => box.x));
@@ -48,9 +50,25 @@ function filling(region, box, pad) {
   };
 }
 
-export function frameRegion({ region, active, zooms, theme, ceiling = 1 }) {
+// A part is framed alone, centred, but never smaller than the finished picture frames it and never
+// more than STEP_SCALE_MAX times larger, so text keeps near its finished size as the view glides.
+function framedPart(region, content, pad, finished, ceiling) {
+  const scale = clamp(
+    Math.min(region.w / (content.w + 2 * pad), region.h / (content.h + 2 * pad)),
+    finished,
+    Math.min(ceiling, STEP_SCALE_MAX * finished),
+  );
+  return {
+    scale,
+    x: region.x + region.w / 2 - (content.x + content.w / 2) * scale,
+    y: region.y + region.h / 2 - (content.y + content.h / 2) * scale,
+  };
+}
+
+export function frameRegion({ region, active, zooms, theme, ceiling = 1, part = null }) {
   const pad = theme.spacing[3];
-  const frame = automatic(region, active, pad, ceiling);
+  const finished = automatic(region, active, pad, ceiling);
+  const frame = part === null ? finished : framedPart(region, part, pad, finished.scale, ceiling);
   if (zooms.length === 0) return frame;
   const strongest = zooms.reduce((best, each) => (each.z > best.z ? each : best));
   const target = filling(region, strongest.box, pad);
@@ -219,9 +237,16 @@ export function seen(name, values) {
   return (values[`${name}.opacity`] ?? 1) > 0 && (values[`${name}.drawn`] ?? 1) > 0;
 }
 
-// Every prepared member counts, seen or not, so the frame holds still as members appear, and counts
-// with its reach, so what a step draws past a member's box stays inside the region. A side board
-// whose regions both hold members is docked or framed as one row unless a zoom moves a frame.
+function same(a, b) {
+  return ["x", "y", "w", "h"].every((side) => Math.abs(a[side] - b[side]) <= SAME);
+}
+
+// A region framed alone takes a part frame around what its drawn members cover while that falls
+// short of what all its prepared members cover. With none drawn, or all of it covered, it takes the
+// finished frame, which counts every prepared member. Members count with their reach, so what a
+// step draws past a member's box stays inside the region. A side board whose regions both hold
+// members is docked or framed as one row unless a zoom moves a frame. Legibility reads the finished
+// frames, so a crowded scene fails at load whatever step is shown.
 export function frameLayout({ layout, values, theme, objects, board, zooming }) {
   const pad = theme.spacing[3];
   const anchored = new Map(objects.map((object) => [object.name, anchors(object)]));
@@ -240,8 +265,8 @@ export function frameLayout({ layout, values, theme, objects, board, zooming }) 
   const lined = rowed && docked === null ? row(layout.regions, members, pad) : null;
   const frames = new Map(
     layout.regions.map(({ name, box }) => {
-      if (docked !== null) return [name, docked.frame];
-      if (lined !== null) return [name, lined.get(name).frame];
+      const fixed = docked !== null ? docked.frame : lined?.get(name).frame;
+      if (fixed !== undefined) return [name, { finished: fixed, step: fixed, whole: true }];
       const own = members.get(name);
       const zooms = own
         .filter((object) => (values[`${object.name}.zoom`] ?? 0) > 0)
@@ -251,28 +276,41 @@ export function frameLayout({ layout, values, theme, objects, board, zooming }) 
           return { box: union(boxes), z: values[`${object.name}.zoom`] };
         });
       const active = own.map((object) => reached(object.box, object.reach));
-      return [name, frameRegion({ region: box, active, zooms, theme, ceiling: SCALE_MAX })];
+      const framed = (part) =>
+        frameRegion({ region: box, active, zooms, theme, ceiling: SCALE_MAX, part });
+      const finished = framed(null);
+      const drawn = own.filter((object) => seen(object.name, values)).map(captioned);
+      const whole = drawn.length === 0 || same(union(drawn), union(own.map(captioned)));
+      return [name, { finished, step: whole ? finished : framed(union(drawn)), whole }];
     }),
   );
   const texts = layout.texts.map((text) => ({
     ...text,
-    size: text.size * frames.get(text.region).scale,
+    size: text.size * frames.get(text.region).finished.scale,
   }));
   const regions = layout.regions.map((region) => {
     if (docked !== null) return { ...region, box: docked.boxes.get(region.name) };
     return lined === null ? region : { ...region, box: lined.get(region.name).box };
   });
+  const views = regions.map(({ name, box }) => {
+    const { finished, step, whole } = frames.get(name);
+    if (whole) return [name, box];
+    const k = step.scale / finished.scale;
+    const x = (box.x - finished.x) * k + step.x;
+    const y = (box.y - finished.y) * k + step.y;
+    return [name, { x, y, w: box.w * k, h: box.h * k }];
+  });
   return {
     ...layout,
     regions,
     texts,
-    scales: Object.fromEntries([...frames].map(([name, frame]) => [name, frame.scale])),
+    scales: Object.fromEntries([...frames].map(([name, { step }]) => [name, step.scale])),
     ...legibility(texts, theme),
     shown: layout.objects.filter(({ name }) => seen(name, values)).map(({ name }) => name),
-    whole: true,
-    views: Object.fromEntries(regions.map(({ name, box }) => [name, box])),
+    whole: [...frames.values()].every(({ whole }) => whole),
+    views: Object.fromEntries(views),
     objects: laid.map((object) => {
-      const { scale, x, y } = frames.get(object.region);
+      const { scale, x, y } = frames.get(object.region).step;
       const { box } = object;
       return {
         ...object,
