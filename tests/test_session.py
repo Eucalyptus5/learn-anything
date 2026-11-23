@@ -4440,6 +4440,7 @@ async def test_a_cancelled_turns_listening_push_yields_to_the_next_turn() -> Non
     assert len(reasoning.streams) == 2
     assert ("open_turn", "turn-2") in log
     assert not turn.done()
+    assert states(log) == ["thinking", "speaking", "listening", "thinking", "speaking"]
 
     close_gate.set()
     await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
@@ -4448,7 +4449,14 @@ async def test_a_cancelled_turns_listening_push_yields_to_the_next_turn() -> Non
     hold.set()
     await asyncio.wait_for(running, HANG_GUARD_S)
 
-    assert states(log) == ["thinking", "speaking", "thinking", "speaking", "listening"]
+    assert [(p["state"], p["interrupted"]) for p in sent(log, "state")] == [
+        ("thinking", False),
+        ("speaking", False),
+        ("listening", True),
+        ("thinking", False),
+        ("speaking", False),
+        ("listening", False),
+    ]
     await loop.aclose()
 
 
@@ -4807,6 +4815,287 @@ async def test_a_typed_say_clears_the_page_first() -> None:
     (typed,) = [p for p in sent(log, "transcript") if p["turn_id"] == "turn-2"]
     cleared = log.index(("send_json", interrupted[0]))
     assert captioned(log, SPOKEN_CLAUSES[0]) < cleared < log.index(("send_json", typed))
+    await loop.aclose()
+
+
+async def test_an_end_of_turn_that_cancels_a_turn_clears_the_page_first() -> None:
+    log: list[tuple[str, object]] = []
+    hold = asyncio.Event()
+    speaker = FakeSpeaker(log, gate=hold, hold_at=1)
+    gate = asyncio.Event()
+    reasoning = FakeReasoning(
+        log, spoken_chunks(SPOKEN_DELTAS), speaker.received, gate=gate, holds_at=3
+    )
+    cut = asyncio.Event()
+    end = asyncio.Event()
+    source = ScriptedSource([EndOfTurn(text=CONCEPT_TEXT), cut, EndOfTurn(text=SECOND_TEXT), end])
+    loop = concept_loop(log, source, speaker, reasoning)
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(reasoning.started.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(reasoning.streams[0].held.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    turn = turn_task()
+
+    await pull_past(source, cut)
+    second = turn_task("turn-2")
+    gate.set()
+    hold.set()
+    await asyncio.wait_for(asyncio.wait([turn, second]), HANG_GUARD_S)
+    end.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+
+    assert turn.cancelled()
+    interrupted = [p for p in sent(log, "state") if p["interrupted"]]
+    assert [(p["state"], p["interrupted"], p["lead_ms"]) for p in interrupted] == [
+        ("listening", True, 0)
+    ]
+    (line,) = [p for p in sent(log, "transcript") if p["turn_id"] == "turn-2"]
+    cleared = log.index(("send_json", interrupted[0]))
+    assert captioned(log, SPOKEN_CLAUSES[0]) < cleared < log.index(("send_json", line))
+    await loop.aclose()
+
+
+async def test_a_typed_line_landing_while_a_cut_turn_stops_clears_the_page_first() -> None:
+    log: list[tuple[str, object]] = []
+    hold = asyncio.Event()
+    speaker = FakeSpeaker(log, gate=hold, hold_at=1)
+    gate = asyncio.Event()
+    close_gate = asyncio.Event()
+    reasoning = FakeReasoning(
+        log,
+        spoken_chunks(SPOKEN_DELTAS),
+        speaker.received,
+        gate=gate,
+        holds_at=3,
+        close_gate=close_gate,
+    )
+    transport = LoggingTransport(log)
+    barge = asyncio.Event()
+    end = asyncio.Event()
+    source = ScriptedSource([EndOfTurn(text=CONCEPT_TEXT), barge, SpeechStarted(), end])
+    loop = concept_loop(log, source, speaker, reasoning, transport=transport)
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(reasoning.started.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(reasoning.streams[0].held.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    turn = turn_task()
+    await pull_past(source, barge)
+    await asyncio.wait_for(reasoning.streams[0].closing.wait(), HANG_GUARD_S)
+    assert not turn.done()
+
+    transport.handlers[0]({"type": "say", "text": SECOND_TEXT})
+    second = turn_task("turn-2")
+    await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
+    assert not turn.done()
+    (typed,) = [p for p in sent(log, "transcript") if p["turn_id"] == "turn-2"]
+    (cleared,) = [p for p in sent(log, "state") if p["interrupted"]]
+    assert (cleared["state"], cleared["lead_ms"]) == ("listening", 0)
+    assert log.index(("send_json", cleared)) < log.index(("send_json", typed))
+
+    close_gate.set()
+    gate.set()
+    hold.set()
+    await asyncio.wait_for(asyncio.wait([turn, second]), HANG_GUARD_S)
+    end.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+
+    assert turn.cancelled()
+    assert [p for p in sent(log, "state") if p["interrupted"]] == [cleared]
+    await loop.aclose()
+
+
+async def test_an_end_of_turn_landing_while_a_cut_turn_stops_clears_the_page_first() -> None:
+    log: list[tuple[str, object]] = []
+    hold = asyncio.Event()
+    speaker = FakeSpeaker(log, gate=hold, hold_at=1)
+    gate = asyncio.Event()
+    close_gate = asyncio.Event()
+    reasoning = FakeReasoning(
+        log,
+        spoken_chunks(SPOKEN_DELTAS),
+        speaker.received,
+        gate=gate,
+        holds_at=3,
+        close_gate=close_gate,
+    )
+    barge = asyncio.Event()
+    answered = asyncio.Event()
+    end = asyncio.Event()
+    source = ScriptedSource(
+        [
+            EndOfTurn(text=CONCEPT_TEXT),
+            barge,
+            SpeechStarted(),
+            answered,
+            EndOfTurn(text=SECOND_TEXT),
+            end,
+        ]
+    )
+    loop = concept_loop(log, source, speaker, reasoning)
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(reasoning.started.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(reasoning.streams[0].held.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    turn = turn_task()
+    await pull_past(source, barge)
+    await asyncio.wait_for(reasoning.streams[0].closing.wait(), HANG_GUARD_S)
+    assert not turn.done()
+
+    await pull_past(source, answered)
+    second = turn_task("turn-2")
+    await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
+    assert not turn.done()
+    (line,) = [p for p in sent(log, "transcript") if p["turn_id"] == "turn-2"]
+    (cleared,) = [p for p in sent(log, "state") if p["interrupted"]]
+    assert (cleared["state"], cleared["lead_ms"]) == ("listening", 0)
+    assert log.index(("send_json", cleared)) < log.index(("send_json", line))
+
+    close_gate.set()
+    gate.set()
+    hold.set()
+    await asyncio.wait_for(asyncio.wait([turn, second]), HANG_GUARD_S)
+    end.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+
+    assert turn.cancelled()
+    assert [p for p in sent(log, "state") if p["interrupted"]] == [cleared]
+    await loop.aclose()
+
+
+async def test_a_barge_in_on_a_turn_that_has_not_started_clears_the_page() -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
+    end = asyncio.Event()
+    source = ScriptedSource([EndOfTurn(text=CONCEPT_TEXT), SpeechStarted(), end])
+    loop = concept_loop(log, source, speaker, reasoning)
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(source.blocked.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
+
+    assert speaker.utterances == []
+    (cleared,) = sent(log, "state")
+    assert (cleared["state"], cleared["interrupted"], cleared["lead_ms"]) == ("listening", True, 0)
+    (line,) = sent(log, "transcript")
+    assert log.index(("send_json", line)) < log.index(("send_json", cleared))
+    end.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    assert sent(log, "state") == [cleared]
+    await loop.aclose()
+
+
+@pytest.mark.parametrize("typed", [False, True], ids=["spoken", "typed"])
+async def test_a_barge_in_after_the_turn_ended_clears_the_page_while_its_audio_plays(
+    typed: bool,
+) -> None:
+    log: list[tuple[str, object]] = []
+    hold = asyncio.Event()
+    speaker = FakeSpeaker(log, gate=hold, timings=[(0, 2400), (300, 4000)])
+    reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
+    transport = LoggingTransport(log)
+    clock = SetClock()
+    barge = asyncio.Event()
+    answered = asyncio.Event()
+    end = asyncio.Event()
+    spoken = [barge, SpeechStarted(), answered, EndOfTurn(text=SECOND_TEXT)]
+    source = ScriptedSource([EndOfTurn(text=CONCEPT_TEXT), *([] if typed else spoken), end])
+    loop = TurnLoop(
+        concept_cfg(),
+        source,
+        FakeSearch(log, found()),
+        speaker,
+        transport,
+        reasoning,
+        FakeRegistry(log),
+        clock,
+    )
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    turn = turn_task()
+    clock.now += 1.5
+    hold.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    assert not turn.cancelled()
+    heard = [(p["state"], p["interrupted"], p["lead_ms"]) for p in sent(log, "state")]
+    assert heard == [("thinking", False, 0), ("speaking", False, 0), ("listening", False, 2800)]
+
+    if typed:
+        transport.handlers[0]({"type": "say", "text": SECOND_TEXT})
+    else:
+        await pull_past(source, barge)
+    await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
+    cut = [(p["state"], p["interrupted"], p["lead_ms"]) for p in sent(log, "state")]
+    assert cut[3:4] == [("listening", True, 0)]
+
+    if not typed:
+        await pull_past(source, answered)
+    await asyncio.wait_for(asyncio.wait([turn_task("turn-2")]), HANG_GUARD_S)
+    end.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+
+    interrupted = [p for p in sent(log, "state") if p["interrupted"]]
+    assert [(p["state"], p["interrupted"], p["lead_ms"]) for p in interrupted] == [
+        ("listening", True, 0)
+    ]
+    (line,) = [p for p in sent(log, "transcript") if p["turn_id"] == "turn-2"]
+    assert log.index(("send_json", interrupted[0])) < log.index(("send_json", line))
+    after = [(p["state"], p["interrupted"], p["lead_ms"]) for p in sent(log, "state")]
+    assert after[4:5] == [("thinking", False, 0)]
+    await loop.aclose()
+
+
+async def test_a_barge_in_after_the_audio_ended_sends_no_interrupted_state() -> None:
+    log: list[tuple[str, object]] = []
+    hold = asyncio.Event()
+    speaker = FakeSpeaker(log, gate=hold, timings=[(0, 2400), (300, 4000)])
+    reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
+    clock = SetClock()
+    barge = asyncio.Event()
+    answered = asyncio.Event()
+    end = asyncio.Event()
+    source = ScriptedSource(
+        [
+            EndOfTurn(text=CONCEPT_TEXT),
+            barge,
+            SpeechStarted(),
+            answered,
+            EndOfTurn(text=SECOND_TEXT),
+            end,
+        ]
+    )
+    loop = TurnLoop(
+        concept_cfg(),
+        source,
+        FakeSearch(log, found()),
+        speaker,
+        LoggingTransport(log),
+        reasoning,
+        FakeRegistry(log),
+        clock,
+    )
+    running = asyncio.create_task(loop.run())
+
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    turn = turn_task()
+    clock.now += 1.5
+    hold.set()
+    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
+    assert [(p["state"], p["lead_ms"]) for p in sent(log, "state")][2] == ("listening", 2800)
+
+    clock.now += 3.0
+    await pull_past(source, barge)
+    await pull_past(source, answered)
+    await asyncio.wait_for(asyncio.wait([turn_task("turn-2")]), HANG_GUARD_S)
+    end.set()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+
+    assert ("flush_playout", None) in log
+    assert not [p for p in sent(log, "state") if p["interrupted"]]
     await loop.aclose()
 
 

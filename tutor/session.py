@@ -664,6 +664,8 @@ class TurnLoop:
         self._audio_end: float | None = None
         # set once a barge-in drops the audio _audio_end closes, so none of it is still to play
         self._flushed = False
+        # a barge-in cut speech and its interrupted state has not gone out yet
+        self._barged = False
         self._lag: float | None = None
         self._onset_turn: str | None = None
         self._onset_question = False
@@ -748,13 +750,7 @@ class TurnLoop:
         if isinstance(message, LessonCheckpoint):
             self._on_checkpoint(message)
             return
-        cancels = any(not turn.cancelling() for turn in self._turns)
         self._interrupt()
-        # the cancelled turn sends none itself, since the typed line's turn is the newest by then
-        if cancels:
-            self._keep(
-                self._visuals.push(self._state("listening", interrupted=True)), "interrupted"
-            )
         self._dispatch(message.text)
 
     def _on_ack(self, ack: LessonAck) -> None:
@@ -1568,6 +1564,9 @@ class TurnLoop:
         self._hush, self._hushed = None, False
         self._dispatched += 1
         turn_id = f"turn-{self._dispatched}"
+        # a cut turn still stopping would send it after this line's transcript
+        if self._barged:
+            self._clear_page()
         self._transcript.learner(turn_id, text)
         if text not in LEADS:
             self._answer_hint, self._hint_given = self._hint_given, None
@@ -1686,9 +1685,9 @@ class TurnLoop:
         for speculation in self._speculations.values():
             if not speculation.task.cancelling():
                 speculation.task.cancel()
-        for turn in self._turns:
-            if turn.cancelling():
-                continue
+        playing = self._audio_end is not None and not self._flushed and self._audio_end > now
+        live = [turn for turn in self._turns if not turn.cancelling()]
+        for turn in live:
             drain = self._drains.get(turn.get_name())
             if drain is not None:
                 drain.cancel()
@@ -1696,6 +1695,14 @@ class TurnLoop:
         # Playout outlives the turn task, so what is queued drops even with no turn in flight.
         self._transport.flush_playout()
         self._flushed = True
+        self._barged = self._barged or playing or bool(live)
+        # a turn still stopping sends it once nothing more of its own can follow
+        if self._barged and not self._turns:
+            self._clear_page()
+
+    def _clear_page(self) -> None:
+        self._barged = False
+        self._keep(self._visuals.push(self._state("listening", interrupted=True)), "interrupted")
 
     def _arm(self, barrier: int) -> None:
         self._pending_barrier = barrier
@@ -1716,6 +1723,9 @@ class TurnLoop:
 
     def _turn_done(self, turn: asyncio.Task[None]) -> None:
         self._turns.discard(turn)
+        # a turn cancelled before its try has no handler to send the interrupted state
+        if self._barged and not self._turns:
+            self._clear_page()
         # a turn cancelled before its try skips _stop_turn, which would leave a held hint running
         drain = self._drains.pop(turn.get_name(), None)
         if drain is not None:
@@ -2397,7 +2407,8 @@ class TurnLoop:
             # The drain has to stop before the id is cleared, or a late record() finds no turn.
             await self._stop_turn(turn_id)
             self._registry.abandon(turn_id)
-            if turn_id == f"turn-{self._dispatched}":
+            if self._barged:
+                self._barged = False
                 try:
                     await self._visuals.push(self._state("listening", interrupted=True))
                 except Exception as error:
