@@ -770,6 +770,7 @@ function fold() {
 function toggleOutline() {
   for (const running of [...side.getAnimations(), ...glides]) running.finish();
   const moving = [...canvas.children].filter((each) => each !== cover);
+  if (!loading.hidden) moving.push(...loading.children);
   const first = moving.map((each) => each.getBoundingClientRect());
   if (app.classList.contains("collapsed")) unfold();
   else fold();

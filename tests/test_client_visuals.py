@@ -1978,11 +1978,18 @@ function place(name) {
   const x = styled ? 14 : 378;
   const width = styled ? 1242 : 878;
   const u = Math.min(width / 1600, 608 / 900);
+  const none = { x: 0, y: 0, width: 0, height: 0 };
+  const centred = (wide, y, height) =>
+    loading.hidden ? none : { x: x + (width - wide) / 2, y, width: wide, height };
   return {
     stage: { x, y: 14, width, height: 608 },
     cover: { x, y: 14, width, height: 608 },
-    hidden: { x: 0, y: 0, width: 0, height: 0 },
+    hidden: none,
     expand: { x: x + 12, y: 14 + Math.max(4, 304 - 418 * u - 16), width: 32, height: 32 },
+    loading: centred(width + 28, 0, 636),
+    subject: centred(480, 129, 88),
+    book: centred(420, 249, 220),
+    line: centred(180, 487, 20),
   }[name];
 }
 function element(name, tagName) {
@@ -2017,7 +2024,10 @@ const canvas = {
   children: [element("expand", "BUTTON"), element("hidden", "IFRAME"), element("stage", "IFRAME")],
 };
 const cover = element("cover", "DIV");
-const everything = [side, ...canvas.children];
+const loading = element("loading", "SECTION");
+loading.hidden = true;
+loading.children = [element("subject", "H1"), element("book", "svg"), element("line", "P")];
+const everything = [side, ...canvas.children, loading, ...loading.children];
 const keys = { hidden: false };
 const keysButton = { setAttribute() {} };
 const outline = { hidden: false };
@@ -2060,6 +2070,8 @@ GLIDE = re.compile(r"translate\((-?[\d.e+-]+)px, (-?[\d.e+-]+)px\) scale\(([\d.e
 EASE = "cubic-bezier(0.2, 0.7, 0.2, 1)"
 OPEN_FIT = 878 / 1600
 FOLDED_FIT = 608 / 900
+COVER_UP = "loading.hidden = false;\n"
+COVER_CONTENT = ["subject", "book", "line"]
 
 
 def run_outline(probe: str, *, collapsed: bool = False, reduced: bool = False) -> dict:
@@ -2123,7 +2135,8 @@ def test_the_fold_glides_the_drawing_to_the_whole_window() -> None:
     assert [glide["target"] for glide in pressed["glides"]] == ["expand", "stage"]
     body = function_body(CLIENT.read_text(), "toggleOutline()")
     assert "const moving = [...canvas.children].filter((each) => each !== cover);" in body
-    assert body.count(".children") == 1
+    assert "if (!loading.hidden) moving.push(...loading.children);" in body
+    assert body.count(".children") == 2
 
 
 def test_the_panel_folds_with_one_stage_resize() -> None:
@@ -2200,6 +2213,77 @@ for (const each of [...running]) each.finish();
     assert all(entry[3] is False for entry in second if entry[0] == "measure")
     landed = next(entry for entry in second if entry[0] == "landed")
     assert sorted(landed[1]) == ["expand", "side", "stage"]
+    x, y, scale = glide_of(out, "stage")
+    assert (x, y) == (-182, 0)
+    assert abs(scale - FOLDED_FIT / OPEN_FIT) < 1e-9
+    assert out["classes"] == [] and out["inert"] is False and out["expanded"] == "true"
+    assert out["running"] == [] and out["styled"] == []
+
+
+def test_the_fold_glides_the_loading_cover_with_the_stage() -> None:
+    out = run_outline(COVER_UP + "toggleOutline();")
+    back = run_outline(COVER_UP + "toggleOutline();", collapsed=True)
+    for each, x in ((out, 182), (back, -182)):
+        assert [glide["target"] for glide in each["glides"]] == ["expand", "stage", *COVER_CONTENT]
+        for name in COVER_CONTENT:
+            assert glide_of(each, name) == (x, 0, 1), name
+        for glide in each["glides"]:
+            assert glide["timing"] == {"duration": 460, "easing": EASE}, glide
+        assert sorted(each["running"]) == sorted(["expand", "side", "stage", *COVER_CONTENT])
+        assert each["styled"] == []
+    x, y, scale = glide_of(out, "stage")
+    assert (x, y) == (182, 0)
+    assert abs(scale - OPEN_FIT / FOLDED_FIT) < 1e-9
+    x, y, scale = glide_of(out, "expand")
+    assert x == 364 and abs(y - 418 * (FOLDED_FIT - OPEN_FIT)) < 1e-9
+    assert scale == 1
+    x, y, scale = glide_of(back, "stage")
+    assert (x, y) == (-182, 0)
+    assert abs(scale - FOLDED_FIT / OPEN_FIT) < 1e-9
+    x, y, _ = glide_of(back, "expand")
+    assert x == -364 and abs(y + 418 * (FOLDED_FIT - OPEN_FIT)) < 1e-9
+    for collapsed in (False, True):
+        reduced = run_outline(COVER_UP + "toggleOutline();", collapsed=collapsed, reduced=True)
+        assert reduced["classes"] == ([] if collapsed else ["collapsed"])
+        assert reduced["glides"] == [] and reduced["running"] == [] and reduced["styled"] == []
+
+
+def test_a_hidden_loading_cover_stays_out_of_the_fold_glide() -> None:
+    cover = {"loading", *COVER_CONTENT}
+    for collapsed in (False, True):
+        out = run_outline("toggleOutline();", collapsed=collapsed)
+        assert [glide["target"] for glide in out["glides"]] == ["expand", "stage"], collapsed
+        assert sorted(out["running"]) == ["expand", "side", "stage"]
+        assert cover.isdisjoint(entry[1] for entry in out["log"] if len(entry) > 1)
+        assert out["styled"] == []
+
+
+def test_a_fold_then_an_unfold_mid_glide_leaves_the_loading_cover_at_rest() -> None:
+    out = run_outline(
+        COVER_UP
+        + """
+toggleOutline();
+log.push(["again"]);
+toggleOutline();
+log.push(["landed", [...running].map((each) => each.target.name)]);
+for (const each of [...running]) each.finish();
+"""
+    )
+    gliding = sorted(["expand", "side", "stage", *COVER_CONTENT])
+    assert ["interrupted"] not in out["log"]
+    again = out["log"].index(["again"])
+    second = out["log"][again:]
+    measured = next(i for i, entry in enumerate(second) if entry[0] == "measure")
+    finished = sorted(entry[1] for entry in second[:measured] if entry[0] == "finish")
+    assert finished == gliding
+    measures = [entry for entry in second if entry[0] == "measure"]
+    assert all(entry[3] is False for entry in measures)
+    for name in COVER_CONTENT:
+        assert [entry[2] for entry in measures if entry[1] == name] == [True, False], name
+    landed = next(entry for entry in second if entry[0] == "landed")
+    assert sorted(landed[1]) == gliding
+    for name in COVER_CONTENT:
+        assert glide_of(out, name) == (-182, 0, 1), name
     x, y, scale = glide_of(out, "stage")
     assert (x, y) == (-182, 0)
     assert abs(scale - FOLDED_FIT / OPEN_FIT) < 1e-9
