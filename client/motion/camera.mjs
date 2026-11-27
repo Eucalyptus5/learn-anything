@@ -3,7 +3,7 @@ import { legibility, named, reached } from "./layout.mjs";
 const STILL = { scale: 1, x: 0, y: 0 };
 const ATTACH = ["on", "of", "into", "from", "between"];
 export const SCALE_MAX = 3;
-export const STEP_SCALE_MAX = 2;
+export const STEP_SCALE_MAX = 3;
 const SAME = 1e-9;
 
 function union(boxes) {
