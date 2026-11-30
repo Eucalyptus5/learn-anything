@@ -24,6 +24,7 @@ from tutor.prompt import (
     PROTAGONIST_LINE,
     SEARCH_CODE_TOOL,
     TAKE_UP_LINE,
+    TERM_LINE,
     TOLD_NUMBERS,
     TONE,
     TOOL_CONTEXT_BYTES,
@@ -540,18 +541,15 @@ def test_the_facts_line_reads_the_told_list() -> None:
     assert "the lines you are shown" not in FACTS_LINE
 
 
-def test_told_details_are_not_reattached() -> None:
+def test_the_probe_prompt_sets_its_questions_through_the_facts_line() -> None:
     facts = " ".join(FACTS_LINE.split())
     probe = " ".join(PROBE_PROMPT.split())
 
-    assert "a detail is never attached again" in facts
-    assert "only the protagonist may be named again" in facts
-    assert "never say one of those sentences again" in facts
-    assert "never on a recital of told details" in facts
     assert facts in probe
     rest = probe.replace(facts, "")
     assert "set in the running example" not in rest and "set in the example" not in rest
-    assert rest.count("naming at most the example's main character") == 3
+    assert "main character" not in rest
+    assert rest.count("naming a told detail only where the question leans on it") == 3
 
 
 def test_a_told_number_gets_no_invented_label() -> None:
@@ -587,13 +585,12 @@ def test_told_lines_list_the_told_details_and_name_the_protagonist() -> None:
     assert lines == [
         "Already told this lesson:",
         "- Maya runs the clinic, where 2 in 100 walk-ins carry River flu.",
-        "Told details, never attached again: Maya; the clinic.",
-        "The protagonist is Sam, the one name of the example that may be said again.",
+        "Told details: Maya; the clinic.",
+        "The protagonist is Sam, the person or thing the example follows.",
         f"Told numbers: 2 in 100. {TOLD_NUMBERS}",
     ]
     assert told_lines(Told(protagonist="Sam")) == ["Already told this lesson: nothing yet."]
-    facts = " ".join(FACTS_LINE.split())
-    assert "only the protagonist" in facts and "never attached again" in facts
+    assert not any("said again" in line for line in lines[:4])
 
 
 def test_told_numbers_stand_apart_with_their_own_rule() -> None:
@@ -606,9 +603,8 @@ def test_told_numbers_stand_apart_with_their_own_rule() -> None:
     lines = told_lines(told)
     numbers = lines[-1]
 
-    assert "Told details, never attached again: Austin." in lines
+    assert "Told details: Austin." in lines
     assert numbers.startswith("Told numbers: One in one hundred; ninety percent. ")
-    assert "never attached again" not in numbers
     flat = " ".join(numbers.split())
     assert "only when the question you are putting needs it or the sentence works with it" in flat
     assert "as the number itself; otherwise it is left out" in flat and flat.isascii()
@@ -616,7 +612,7 @@ def test_told_numbers_stand_apart_with_their_own_rule() -> None:
     only = told_lines(
         Told(sentences=["Ruby holds ten red tomatoes."], details=["ten red tomatoes"])
     )
-    assert [line for line in only if "never attached again" in line] == []
+    assert [line for line in only if line.startswith("Told details")] == []
 
 
 def test_told_lines_name_the_subjects_own_words() -> None:
@@ -730,14 +726,13 @@ def test_a_cut_line_says_what_was_cut_and_why() -> None:
         "question",
         "timed",
         "no_answer",
-        "retold",
         "screen",
         "quiet",
         "unfinished",
         "blank",
         "grouped",
+        "untold",
     }
-    assert "already told" in cut_line([("retold", ())])
     assert "blank" not in cut_line([("blank", ())])
     assert "the learner stayed quiet, so the label is not_yet" in cut_line([("quiet", ())])
 
@@ -756,18 +751,6 @@ def test_an_unfinished_cut_asks_for_a_shorter_line() -> None:
     assert CUT_REASONS["unfinished"] in line
     assert "stopped partway through a sentence" in line
     assert "shorter" in line
-
-
-def test_cut_line_names_retold_terms_without_a_label() -> None:
-    told = ("one in a hundred",)
-    line = cut_line([("filler", ()), ("retold", told), ("retold", told)])
-    plain = cut_line([("filler", ())])
-
-    assert line.count("one in a hundred") == 1
-    assert "Leave them out" in line
-    assert "no label or made-up name in their place" in line
-    assert CUT_REASONS["filler"] in plain and CUT_REASONS["retold"] not in plain
-    assert "Leave them out" not in plain and "no label" not in plain
 
 
 def test_facts_line_says_a_told_number_is_said_or_left_out() -> None:
@@ -796,10 +779,42 @@ def test_told_numbers_quote_no_label() -> None:
         assert "that starting chance" not in plain
 
 
-def test_told_numbers_say_a_question_may_carry_told_terms_left_out() -> None:
+def test_told_numbers_say_a_question_may_carry_told_numbers_left_out() -> None:
     rule = " ".join(TOLD_NUMBERS.split())
 
-    assert "may carry told numbers and told details its answer does not work on" in rule
+    assert "may carry told numbers its answer does not work on" in rule
+    assert "told details" not in rule
     assert "leave those out when you put the question" in rule
     assert "with no label or made-up name in their place" in rule
     assert told_lines(Told(sentences=["Maya sells lattes."]))[-1] == TOLD_NUMBERS
+
+
+def test_cut_reasons_hold_untold_not_retold() -> None:
+    told = ("Austin", "one in a hundred")
+    line = cut_line([("untold", told), ("filler", ())])
+
+    assert "untold" in CUT_REASONS and "retold" not in CUT_REASONS
+    assert CUT_REASONS["untold"] == (
+        "it asked about part of the situation the learner has not heard: say that part first"
+    )
+    assert CUT_REASONS["untold"] in line and CUT_REASONS["filler"] in line
+    assert "Austin" not in line and "one in a hundred" not in line
+    assert "told details" not in line and "Leave them out" not in line
+    assert line == cut_line([("untold", ()), ("filler", ())])
+
+
+def test_facts_line_lets_a_detail_be_said_again() -> None:
+    facts = " ".join(FACTS_LINE.split())
+
+    assert "never attached again" not in facts
+    assert "supposition" not in facts.lower()
+    assert "may be said again whenever a question or a hint leans on it" in facts
+    assert "the whole story is never told again" in facts
+    assert "A wait is never a reason to say a fact again" in facts
+    assert "that has not been told" in facts and "say first" in facts
+    for kept in (TERM_LINE, WORDS_LINE, PROTAGONIST_LINE):
+        assert kept in FACTS_LINE
+    assert "comes before the question, never after it" in facts
+    assert "never a point listed under what a full answer covers" in facts
+    for line in told_lines(Told(sentences=["Maya is in Austin."], details=["Austin"])):
+        assert "never" not in line or line == TOLD_NUMBERS

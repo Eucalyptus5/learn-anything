@@ -58,7 +58,7 @@ from tutor.input_path import (
     PartialTranscript,
     SpeechStarted,
 )
-from tutor.ladder import WEAK, AskState, Ladder, PendingKind
+from tutor.ladder import WEAK, AskState
 from tutor.lead_in import lead_in_sentence, lead_in_stages
 from tutor.lesson import (
     GO_ON_TEXT,
@@ -117,6 +117,7 @@ from tutor.opening import (
 from tutor.planner import ROUTE_TOOL, SCENE_PROMPT, SCENE_TOOL, route_fault, scene_fault
 from tutor.probe import PROBE_CAP_S, WHY, Ask, ProbeResult
 from tutor.prompt import (
+    CUT_REASONS,
     LESSON_PROMPT,
     SEARCH_CODE_TOOL,
     TOLD_NUMBERS,
@@ -125,6 +126,7 @@ from tutor.prompt import (
     Told,
     TurnPrompt,
     cut_line,
+    told_lines,
 )
 from tutor.reasoning import ReasoningClient, ToolFailure, TurnChunk
 from tutor.reply import (
@@ -140,8 +142,8 @@ from tutor.reply import (
     SOLID_LINE,
     SURE_PENDING_LINE,
 )
-from tutor.retrieval import CATCH_UP_PROMPT, REWRITE_PROMPT, STEP_PROMPT, Aside, return_aside
-from tutor.said import example_terms, retold
+from tutor.retrieval import CATCH_UP_PROMPT, STEP_PROMPT, Aside, return_aside
+from tutor.said import example_terms, poses, told_terms
 from tutor.scorer import (
     BACKGROUND_PROMPT,
     BACKGROUND_TOOL,
@@ -166,11 +168,10 @@ from tutor.session import (
     SPOKEN_DEPTH,
     SURE_QUESTION,
     WAIT_TEACH_S,
-    Coming,
-    Flush,
     StoryAsk,
     TurnLoop,
     TurnLoopConfig,
+    WaitAsk,
     _logged_fault,
     _story_key,
 )
@@ -215,7 +216,6 @@ HOLD_DELTAS = ["Nearly there. ", "Keep your last guess in mind."]
 HOLD_CLAUSES = ["Nearly there.", "Keep your last guess in mind."]
 CAUGHT_UP = "Look at the same robot from another side."
 STEPPED = "Clipping keeps each update close to the last policy."
-REWRITTEN = "Rover turns there."
 GREETING_SAID = f"Hi, today is PPO. {GREETED}"
 HELLO = "Hello, today we look at PPO."
 OPENED = f"{HELLO} {GREETING_SAID}"
@@ -234,7 +234,6 @@ VOICED = {
     ASK_PROMPT: ["Where does it start?"],
     CATCH_UP_PROMPT: [CAUGHT_UP],
     STEP_PROMPT: [STEPPED],
-    REWRITE_PROMPT: [REWRITTEN],
 }
 # a hint that put the pending question again would be cut, so the fake gives a fresh clue
 HINTED = ["Think of the last bar. ", "Where does it stop?"]
@@ -1013,7 +1012,10 @@ class FakeReasoning:
                 for line in lines
                 if line.startswith("Pending question: ")
             ]
-            chunks = spoken_chunks([put_said(text) for text in pending] or VOICED[prompt.system])
+            said = [put_said(text) for text in pending] or VOICED[prompt.system]
+            if prompt.system == ASK_PROMPT and lines[1] == ASK_KINDS["predict"]:
+                said = [line for text in pending for line in predict_said(text)]
+            chunks = spoken_chunks(said)
         raises = self.voiced_raises.pop(prompt.system, None)
         stream = FakeStream(
             chunks, self._log, self._received, gate, holds_at, raises=raises, ran_out=ran_out
@@ -1136,6 +1138,7 @@ def story_lines(text: str) -> dict[str, list[str]]:
     return found
 
 
+DETAILS = [detail for detail in core().details if detail != core().protagonist]
 PICKS_SAID = {
     "policy": "Is that turn fixed, or drawn by chance?",
     "returns": "Does the score count the next reward alone, or all that follow?",
@@ -1154,7 +1157,9 @@ def story_stand_ins() -> dict[str, str]:
     for kind, pieces in (("piece", STORY.pieces), ("spare", STORY.spare)):
         for number, piece in zip(("one", "two", "three"), pieces):
             first, second = piece.picks
-            said[piece.tells] = f"The story tells {kind} {number}."
+            # a question is cut unless the details it names are told first, so a stand-in tells them
+            named = "".join(f" at the {detail}" for detail in told_terms(piece.asks, DETAILS))
+            said[piece.tells] = f"The story tells {kind} {number}{named}."
             said[first.follows] = f"The first pick of {kind} {number} plays out."
             said[second.follows] = f"The second pick of {kind} {number} plays out."
     return said
@@ -1170,6 +1175,13 @@ def put_said(pending: str) -> str:
     return (
         WHY_SAID if pending.endswith(WHY.partition(". ")[2]) else STORY_SAID.get(pending, pending)
     )
+
+
+def predict_said(question: str) -> list[str]:
+    # a prediction may rest on a figure no line has told yet, so the fake tells it and then asks
+    named = told_terms(question, DETAILS)
+    telling = [f"The run works with {' and '.join(named)} here. "] if named else []
+    return [*telling, put_said(question)]
 
 
 def story_label(text: str) -> str:
@@ -10387,8 +10399,8 @@ async def test_a_script_retry_sees_details_told_after_the_attempt_began() -> Non
     start = retry.index("Already told this lesson:")
     assert retry[start + 1 : start + 4] == [
         f"- {told}",
-        "Told details, never attached again: junction.",
-        "The protagonist is Rover, the one name of the example that may be said again.",
+        "Told details: junction.",
+        "The protagonist is Rover, the person or thing the example follows.",
     ]
 
 
@@ -11511,14 +11523,16 @@ async def keep_small(
     example: str | None = None,
     protagonist: str = "Maya",
     details: list[str] | None = None,
+    terms: list[str] | None = None,
 ) -> None:
-    if example is None:
-        kept = small()
-    else:
-        if details is None:
-            details = example_terms(example)
-        told = {"protagonist": protagonist, "details": details}
-        kept = edited(lambda data: data.update(example=example, **told))
+    def change(data: dict) -> None:
+        if example is not None:
+            told = example_terms(example) if details is None else details
+            data.update(example=example, protagonist=protagonist, details=told)
+        if terms is not None:
+            data["terms"] = terms
+
+    kept = edited(change)
     await MapStore(state_dir / "maps").keep(MAP_KEY, "PPO", kept, MapVerdict(faults=[]))
 
 
@@ -13405,10 +13419,12 @@ async def probing(
     goal: str = READ_GOAL,
     story_answered: bool = True,
     picked: bool = False,
+    spares: int = 0,
+    terms: list[str] | None = None,
     **update: object,
 ) -> Probing:
     if rest_gate is None:
-        await keep_small(state_dir, example)
+        await keep_small(state_dir, example, terms=terms)
     else:
         side = typing.cast(dict[str, object], update.get("side") or {})
         gated = typing.cast(dict[str, object], update.get("gates") or {})
@@ -13435,6 +13451,9 @@ async def probing(
         read = background_call(reaches if built else None, goal)
         update["side"] = {**side, BACKGROUND_TOOL: [read] * reads}
     s = lead([*script, stop], state_dir=state_dir, **update)
+    # the check's fixtures wait in the wait's own lines, so the spare pieces are recorded as told
+    # unless a test asks for them
+    s.loop._spares = len(STORY.spare) - spares
     running = s.start()
     await s.lines.until("turn.spoken turn_id=turn-1")
     return Probing(s, gates, stop, running, story)
@@ -13738,6 +13757,55 @@ async def test_after_a_lost_stop_scene_one_opens_on_its_first_question(
     assert "question.asked turn_id=turn-7 kind=check key=policy:1" in s.lines.lines
     assert s.loop._lesson.asking() == ("policy", 1)
     assert s.loop._lesson.predicted == set()
+
+
+async def test_after_a_lost_stop_a_wait_tells_a_spare_piece_before_scene_one(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    order = ["policy", "returns", "advantage", "ratio", "baseline", "trust", "clip", "ppo"]
+    route = [RouteEntry(idea=idea, depth="full" if idea == "policy" else "brief") for idea in order]
+    scene = lead_scene("policy", {1: "check", 2: "predict", 5: "explain_back"}, 5)
+    route_gate, telling = asyncio.Event(), asyncio.Event()
+    p = await probing(
+        lead,
+        tmp_path,
+        told("I don't follow"),
+        told("still lost, sorry"),
+        replies=[LEAD_DELTAS, probe_reply("lost", PLAINER), probe_reply("lost")],
+        side={ROUTE_TOOL: [route_reply(route, scene)]},
+        gates={ROUTE_TOOL: [route_gate]},
+        scripts=[scene_script(scene)],
+        voiced_gates={STORY_PROMPT: [None, None, telling]},
+        spares=2,
+    )
+    for n in range(2):
+        await p.turn(n)
+    s = p.s
+    await pull_past(s.source, p.gates[2])
+    stream = await voiced_as(s, STORY_PROMPT, 3)
+    await asyncio.wait_for(stream.held.wait(), HANG_GUARD_S)
+    unready = (s.loop._phase, s.loop._ready_one(), s.loop._spares)
+    route_gate.set()
+    await s.lines.until("scene.built scene_id=policy")
+    await asyncio.wait_for(scripted_scene(s, "policy"), HANG_GUARD_S)
+    telling.set()
+    await s.lines.until("turn.spoken turn_id=turn-6")
+    held = (cue_lines(s), s.loop._phase, s.loop._ready_one(), s.loop._dispatched)
+    await p.close()
+
+    (stopped,) = s.lines.starting("probe.stopped")
+    assert stopped.startswith("probe.stopped reason=lost questions=1 s=")
+    wait = story_calls(s)[-1]
+    assert story_lines(wait.user_text) == {"": [SPARE_ONE.tells, SPARE_ONE.asks]}
+    assert wait_calls(s) == 0
+    told_and_asked = said_of(SPARE_ONE.tells, SPARE_ONE.asks)
+    assert s.speaker.utterances[-1][-len(told_and_asked) :] == told_and_asked
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"]
+    assert s.lines.starting("lead.spare") == ["lead.spare turn_id=turn-6 n=1"]
+    assert unready == ("waiting", False, 0)
+    assert held == ([], "waiting", True, 6)
+    assert s.loop._open is not None and s.loop._open[0] == StoryAsk(True, 1)
+    assert cards_in(s.log)[-1] == (QUESTION, SPARE_ONE.asks)
 
 
 async def test_a_probe_answer_gets_a_reply_then_the_next_question(
@@ -14739,12 +14807,13 @@ async def test_landed_tells_a_question_word_detail_once_spoken(
     assert {"junction", "warehouse robot", "0.7"} <= set(s.loop._terms)
     assert s.loop._told.details == ["junction"]
     assert s.loop._uncut("turn-3", "It keeps trying both ways at the junction.") == (
-        "",
-        [("retold", ("junction",))],
+        "It keeps trying both ways at the junction.",
+        [],
     )
 
 
 PREDICT = VIEW.idea("clip").predict.text
+PREDICT_CLAUSES = [said.strip() for said in predict_said(PREDICT)]
 PROBE_ANSWERS = ["the policy", "the advantage", "the clip", "the ratio", "the baseline"]
 PREDICTION_DELTAS = ["not_yet\n", "That is fine. ", "We will see."]
 PREDICTION_CLAUSES = ["That is fine.", "We will see."]
@@ -15182,7 +15251,7 @@ async def test_the_confirmed_start_keeps_its_call(lead: MakeLead, tmp_path: Path
     assert s.lines.starting("commit.dropped") == ["commit.dropped start=advantage"]
     assert closed == [False, True]
     assert len(s.reasoning.side_prompts[ROUTE_TOOL]) == 2
-    assert s.speaker.utterances[-1] == clauses(PREDICT)
+    assert s.speaker.utterances[-1] == PREDICT_CLAUSES
 
 
 class StuckSpeaker(FakeSpeaker):
@@ -15674,7 +15743,7 @@ async def test_the_prediction_is_voice_asked(lead: MakeLead, tmp_path: Path) -> 
         if prompt.system == ASK_PROMPT and ASK_KINDS["predict"] in prompt.user_text.splitlines()
     ]
     assert f"Pending question: {PREDICT}" in asked.user_text.splitlines()
-    assert s.speaker.utterances[-1] == [*REACTION_CLAUSES, *clauses(PREDICT)]
+    assert s.speaker.utterances[-1] == [*REACTION_CLAUSES, *PREDICT_CLAUSES]
     assert "question.asked turn_id=turn-9 kind=predict key=clip:1" in s.lines.lines
     assert ("clip", 1) in s.loop._lesson.asked
     assert cards(s)[-1] == (YOUR_PREDICTION, PREDICT)
@@ -15690,7 +15759,7 @@ async def test_the_prediction_is_asked_at_commit(lead: MakeLead, tmp_path: Path)
 
     assert "probe.start idea=clip" in s.lines.lines
     reaction = " ".join(REACTION_CLAUSES)
-    assert " ".join(s.speaker.utterances[-1]) == f"{reaction} {PREDICT}"
+    assert " ".join(s.speaker.utterances[-1]) == f"{reaction} {' '.join(PREDICT_CLAUSES)}"
     assert ("clip", 1) in s.loop._lesson.asked
     assert s.loop._phase == "predicting"
     assert [prompt.system for prompt in s.voice()] == [STORY_PROMPT, *[PROBE_PROMPT] * 5]
@@ -15726,7 +15795,7 @@ async def test_a_prediction_cut_before_it_plays_is_asked_again(
         LEAD_PROMPT,
     ]
     lead_words = " ".join(LEAD_CLAUSES)
-    assert " ".join(s.speaker.utterances[-1]) == f"{lead_words} {PREDICT}"
+    assert " ".join(s.speaker.utterances[-1]) == f"{lead_words} {' '.join(PREDICT_CLAUSES)}"
     assert ("clip", 1) in s.loop._lesson.asked
     assert s.loop._phase == "predicting"
     assert not [text for text in s.said() if ask_text("clip", 1) in text]
@@ -15850,36 +15919,6 @@ async def test_a_built_scene_one_teaches_its_first_step_live_before_its_script(
     assert "question.asked turn_id=turn-12 kind=check key=clip:2" in s.lines.lines
     assert ("clip", 2) in s.loop._lesson.asked
     assert pushes(s)[-1]["wait"] is None
-
-
-async def test_a_live_step_keeps_a_told_number_its_teach_line_carries(
-    lead: MakeLead, tmp_path: Path
-) -> None:
-    carried = "Willing to pay four dollars a cup is what turns a passerby into demand."
-    named = "The junction is where Rover turns."
-    teach = "Paying four dollars a cup at the junction is what makes a passerby demand."
-    steps = list(CHECKED_ONE.steps)
-    steps[0] = steps[0].model_copy(update={"teach": teach})
-    scene = CHECKED_ONE.model_copy(update={"steps": steps})
-    p, route_gate = await waiting(
-        lead,
-        tmp_path,
-        scene=scene,
-        scripts=[scene_script(scene)],
-        script_gates=[asyncio.Event()],
-        voiced={STEP_PROMPT: [spoken_chunks([f"{carried} ", named])]},
-    )
-    s = p.s
-    s.loop._told.details.extend(["four dollars", "junction"])
-    route_gate.set()
-    await s.lines.until("turn.spoken turn_id=turn-12")
-    await p.close()
-
-    assert s.speaker.utterances[-1][0] == carried
-    assert not [text for text in s.said() if "junction" in text]
-    assert s.lines.starting("said.cut turn_id=turn-12") == [
-        "said.cut turn_id=turn-12 kind=retold terms=junction"
-    ]
 
 
 async def test_a_live_step_reads_the_scenes_earlier_lines_and_the_ideas_points(
@@ -16083,11 +16122,8 @@ async def test_a_go_on_while_holding_is_one_lead_call(lead: MakeLead, tmp_path: 
 
     asked = [prompt for prompt in s.voice() if prompt.system == LEAD_PROMPT][-1]
     lines = asked.user_text.splitlines()
-    titles = {idea.id: idea.title for idea in VIEW.ideas}
-    head = "The lesson teaches these after it, in this order; never teach one now:"
     assert "holding: true" in lines
-    assert f"The idea the lesson comes to next: {titles['clip']}" in lines
-    assert lines[lines.index(head) + 1] == f"- {titles['ppo']}"
+    assert f"The running example: {core().example}" in lines
     assert f"- {WAITED}" in lines
     assert s.speaker.utterances[11] == GO_ON_CLAUSES
     assert [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT) == waits
@@ -16108,23 +16144,21 @@ async def test_a_silent_go_on_still_gets_the_wait_line(lead: MakeLead, tmp_path:
     assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 2
 
 
-async def test_coming_falls_back_to_the_probe_chain(lead: MakeLead, tmp_path: Path) -> None:
+async def test_coming_falls_back_to_the_start_before_the_route(
+    lead: MakeLead, tmp_path: Path
+) -> None:
     p, _ = await waiting(lead, tmp_path)
     s = p.s
-    chain, route = list(s.loop._probe.chain), s.loop._lesson.route
+    route, start = s.loop._lesson.route, s.loop._start
     at_clip = s.loop._coming()
-    s.loop._start = chain[1]
-    at_second = s.loop._coming()
+    s.loop._start = "gone"
+    off_the_map = s.loop._coming()
+    s.loop._start = None
+    unset = s.loop._coming()
     await p.close()
 
-    titles = {idea.id: idea.title for idea in VIEW.ideas}
-    assert route is None
-    assert chain == ["policy", "returns", "advantage", "clip", "ppo"]
-    points = {idea.id: tuple(idea.expectations) for idea in VIEW.ideas}
-    assert at_clip == Coming(titles["clip"], (titles["ppo"],), (), points["clip"])
-    assert at_second == Coming(
-        titles["returns"], tuple(titles[idea] for idea in chain[2:]), (), points["returns"]
-    )
+    assert route is None and start == "clip"
+    assert (at_clip, off_the_map, unset) == (True, False, False)
 
 
 async def test_the_waited_lines_survive_the_route(lead: MakeLead, tmp_path: Path) -> None:
@@ -16185,7 +16219,7 @@ async def test_a_go_on_to_the_prediction_while_scene_one_is_scripted_names_the_f
     assert settled == "settling"
     assert s.speaker.utterances[8] == REACTION_CLAUSES
     assert s.speaker.utterances[9] == LEAD_CLAUSES
-    assert s.speaker.utterances[10] == clauses(PREDICT)
+    assert s.speaker.utterances[10] == PREDICT_CLAUSES
     assert asked == "predicting"
     assert "lead.phase from=predicting to=waiting" in s.lines.lines
     assert silent == [*LEAD_CLAUSES, WAITED]
@@ -16467,7 +16501,7 @@ async def test_reply_cut_counts_chars_after_tags_are_stripped(
     assert s.speaker.utterances[11] == LEAD_CLAUSES
 
 
-async def test_go_on_wait_lines_get_the_coming_scene_idea(lead: MakeLead, tmp_path: Path) -> None:
+async def test_go_on_wait_lines_list_the_lines_already_said(lead: MakeLead, tmp_path: Path) -> None:
     p, _ = await scripting_one(
         lead, tmp_path, told(GO_ON_WORDS), told(GO_ON_WORDS), replies=[GO_ON_DELTAS] * 2
     )
@@ -16481,13 +16515,8 @@ async def test_go_on_wait_lines_get_the_coming_scene_idea(lead: MakeLead, tmp_pa
         for prompt in s.reasoning.voiced
         if prompt.system == WAIT_PROMPT
     ]
-    later = ["The probability ratio", "A baseline cuts the noise", "Staying in a trust region"]
-    head = "The lesson teaches these after it, in this order; never teach one now:"
     assert s.speaker.utterances[11:] == [[WAITED], [WAITED]]
     assert len(waits) == 3
-    for lines in waits[1:]:
-        assert "The idea the lesson comes to next: Clipping the ratio" in lines
-        assert lines[lines.index(head) + 1 : lines.index(head) + 4] == [f"- {t}" for t in later]
     assert waits[1].count(f"- {WAITED}") == 1
     assert waits[2].count(f"- {WAITED}") == 2
     assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 3
@@ -16500,25 +16529,14 @@ async def test_a_mid_lesson_hold_names_the_scene_it_waits_for(
     s = p.s
     lesson = s.loop._lesson
     playing = (lesson.position().scene, lesson.current().id)
-    ahead = s.loop._coming()
+    ahead = (s.loop._coming(), s.loop._wait_gap())
     lesson.insert("advantage", catch_up_scene(s.loop._view, "advantage"))
-    caught = s.loop._coming()
+    caught = (s.loop._coming(), s.loop._wait_gap())
     await p.close()
 
-    titles = {idea.id: idea.title for idea in VIEW.ideas}
     assert playing == (1, "clip")
-    assert ahead == Coming(
-        titles["ratio"],
-        tuple(titles[i] for i in ("baseline", "trust", "ppo")),
-        tuple(step.teach for step in RATIO_SCENE.steps),
-        tuple(VIEW.idea("ratio").expectations),
-    )
-    assert caught == Coming(
-        titles["advantage"],
-        tuple(titles[i] for i in ("ratio", "baseline", "trust", "ppo")),
-        tuple(step.teach for step in catch_up_scene(VIEW, "advantage").steps),
-        tuple(VIEW.idea("advantage").expectations),
-    )
+    assert ahead == (True, WAIT_TEACH_S)
+    assert caught == (True, WAIT_TEACH_S)
 
 
 async def test_a_reply_before_an_orientation_is_spoken_while_it_runs(
@@ -19338,6 +19356,43 @@ async def test_a_reveal_is_held_until_a_sentence_gives_the_answer(
     ]
     assert not [text for text in s.said() if "look again" in text]
     assert s.loop._put_on["clip:3"][-1] == "".join(answered[1:])
+
+
+async def test_a_discarded_reveal_try_tells_no_detail(lead: MakeLead, tmp_path: Path) -> None:
+    answered = ["not_yet\n", "It grows by one more notch. ", "Why does it grow, in your words?"]
+    timeline = Timeline()
+    p = await checking(
+        lead,
+        tmp_path,
+        ([], ["not_yet\n", "It keeps growing. ", "It grows by what?"]),
+        ([], ["not_yet\n", "Rover waits at the junction. ", "What happens at step three?"]),
+        ([], ["not_yet\n", "What does Rover do at the junction?"]),
+        ([], answered),
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    s = p.s
+    untold = "junction" not in s.loop._told.details
+    await fire_pump(s.loop, timeline, "turn-13")
+    await fire_quiet(s.loop, timeline, "turn-14")
+    mark = len(s.voice())
+    await fire_quiet(s.loop, timeline, "turn-15")
+    await release(p)
+
+    first, second, third = [prompt for prompt in s.voice()[mark:] if prompt.system == LIVE_PROMPT]
+    assert untold
+    assert s.lines.starting("said.cut turn_id=turn-15") == [
+        "said.cut turn_id=turn-15 kind=untold terms=junction"
+    ]
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('no_answer', ())])}"
+    cut = cut_line([("no_answer", ()), ("untold", ("junction",))])
+    assert third.user_text == f"{first.user_text}\n\n{cut}"
+    assert s.speaker.utterances[14] == [
+        "It grows by one more notch.",
+        "Why does it grow, in your words?",
+    ]
+    assert not [text for text in s.said() if "junction" in text]
+    assert "junction" not in s.loop._told.details
 
 
 LOST_REVEAL = ["not_yet\n", "It grows by one more notch, since each step adds one."]
@@ -22496,11 +22551,8 @@ async def test_an_unbuilt_catch_up_holds_its_cue_and_its_teaching_for_the_build(
     assert held.caught[2:4] == [teach_text("trust", 3), WAITED]
     (line,) = [line for line in s.lines.starting("speech.held") if "trust-catch-up" in line]
     assert line.endswith(" outcome=built")
-    titles = {idea.id: idea.title for idea in VIEW.ideas}
     wait = [prompt for prompt in s.reasoning.voiced if prompt.system == WAIT_PROMPT][-1]
-    lines = wait.user_text.splitlines()
-    assert f"The idea the lesson comes to next: {titles['trust']}" in lines
-    assert f"- {titles['trust']}" not in lines
+    assert VIEW.idea("trust").title not in wait.user_text
 
 
 async def test_an_unscripted_catch_up_is_taught_by_a_call(lead: MakeLead, tmp_path: Path) -> None:
@@ -24336,37 +24388,6 @@ async def long_wait_due(timeline: Timeline) -> float:
     return due
 
 
-async def test_a_long_route_wait_teaches_on(lead: MakeLead, tmp_path: Path) -> None:
-    timeline = Timeline()
-    p, _ = await waiting(lead, tmp_path, [SpeechStarted()], clock=timeline, pump_pace=timeline.pace)
-    s = p.s
-    phase, coming = s.loop._phase, s.loop._coming().title
-    waits = [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT)
-    due = await long_wait_due(timeline)
-    timeline.advance(WAIT_TEACH_S - 1.0)
-    early = s.loop._dispatched
-    timeline.advance(WAIT_TEACH_S)
-    await s.lines.until("turn.spoken turn_id=turn-12")
-    later = [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT)
-    spoken = s.speaker.utterances[-1]
-    again = await long_wait_due(timeline)
-    timeline.advance(again - 1.0)
-    await pull_past(s.source, p.gates[8])
-    timeline.advance(again + LONG_WAIT_S)
-    await p.close()
-
-    assert phase == "waiting"
-    assert coming is not None
-    assert due == WAIT_TEACH_S
-    assert early == 11
-    assert spoken == [WAITED]
-    assert later == waits + 1
-    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 2
-    assert again == 2 * WAIT_TEACH_S
-    assert s.loop._dispatched == 12
-    assert [prompt.system for prompt in s.reasoning.voiced].count(WAIT_PROMPT) == later
-
-
 async def test_with_no_coming_idea_the_long_wait_stays(lead: MakeLead, tmp_path: Path) -> None:
     timeline = Timeline()
     p, _ = await waiting(lead, tmp_path, clock=timeline, pump_pace=timeline.pace)
@@ -24382,7 +24403,7 @@ async def test_with_no_coming_idea_the_long_wait_stays(lead: MakeLead, tmp_path:
     await p.close()
 
     assert first == WAIT_TEACH_S
-    assert coming == Coming()
+    assert not coming
     assert again == first + LONG_WAIT_S
     assert early == 12
     assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 2
@@ -24709,8 +24730,8 @@ async def test_the_told_list_lasts_the_lesson(lead: MakeLead, tmp_path: Path) ->
     assert last[start + 1 : start + 6] == [
         f"- {TOLD_OPENING}",
         f"- {TOLD_DALLAS}",
-        "Told details, never attached again: Austin; Dallas.",
-        "The protagonist is Maya, the one name of the example that may be said again.",
+        "Told details: Austin; Dallas.",
+        "The protagonist is Maya, the person or thing the example follows.",
         f"Told numbers: four eight two. {TOLD_NUMBERS}",
     ]
     assert not [line for line in last if "came back" in line and line.startswith("- ")]
@@ -24877,78 +24898,6 @@ async def test_a_reask_reply_is_not_a_put_for_the_answer(lead: MakeLead, tmp_pat
     assert_only_the_put_is_asked(s, "side_question")
 
 
-async def test_a_retold_place_is_cut_before_it_is_spoken(lead: MakeLead, tmp_path: Path) -> None:
-    replies = [
-        ["Maya in Austin placed an order. ", asked_text("advantage")],
-        ["picked_right\n", "The order leaves Austin."],
-        probe_reply("picked_right"),
-        probe_reply("answered_right"),
-    ]
-    p = await probing(
-        lead,
-        tmp_path,
-        *(told(f"answer {n}") for n in range(2)),
-        replies=replies,
-        example=QUICK_BITE,
-    )
-    for n in range(3):
-        await p.turn(n)
-    await p.close()
-
-    s = p.s
-    first, second, _ = [prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT]
-    assert second.user_text == f"{first.user_text}\n\n{cut_line([('retold', ('Austin',))])}"
-    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-5 kind=retold terms=Austin"]
-    assert not [text for text in s.said() if "leaves Austin" in text]
-    assert s.speaker.utterances[4][:2] == REACTION_CLAUSES
-    assert s.lines.starting("example.told") == ["example.told turn_id=turn-4 n=1"]
-    assert s.lines.starting("example.retold") == []
-
-
-RIGHT_TOLD = "Rover goes right with 0.3. "
-RIGHT_STATED = "Going right 0.3 of the time keeps it exploring. "
-RIGHT_ASKED = "With 0.3 to the right, why does the return count later rewards?"
-RIGHT_CARRIED = ["It goes right with 0.3 so it keeps exploring."]
-
-
-async def weighed(lead: MakeLead, state_dir: Path, answered: list[str], due: list[str]) -> Lead:
-    p = await probing(
-        lead,
-        state_dir,
-        told(FIRST_ANSWER),
-        replies=[
-            [RIGHT_TOLD, asked_text("policy")],
-            ["answered_right\n", RIGHT_STATED, RIGHT_ASKED],
-        ],
-        picked=True,
-    )
-    await p.turn(0)
-    for idea in p.s.loop._probe.view.ideas:
-        if idea.id == "policy":
-            idea.pick.why = answered
-        else:
-            idea.pick.choices = due
-    await p.turn(1)
-    await p.close()
-    return p.s
-
-
-async def test_a_probe_reply_weighs_its_statements_by_the_answer_and_its_question_by_the_next(
-    lead: MakeLead, tmp_path: Path
-) -> None:
-    s = await weighed(lead, tmp_path, RIGHT_CARRIED, ["An action can pay off later."])
-
-    assert "example.told turn_id=turn-4 n=1" in s.lines.lines
-    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-6 kind=retold terms=0.3"]
-    assert s.speaker.utterances[5][0] == RIGHT_STATED.strip()
-    assert not [text for text in s.said() if "With 0.3" in text]
-
-    s = await weighed(lead, tmp_path / "next", ["It keeps exploring."], RIGHT_CARRIED)
-
-    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-6 kind=retold terms=0.3"]
-    assert s.speaker.utterances[5] == clauses(RIGHT_ASKED)
-
-
 JUNCTION = "Rover stands at the junction. "
 RETOLD_ASK = "At the junction, what does policy do at step 1?"
 CHECKED_FIRST = lead_scene("policy", {1: "check", 2: "predict", 4: "explain_back"}, 4)
@@ -24994,170 +24943,32 @@ async def scripted_after_lost(
     return p.s
 
 
-def rewrites_of(reasoning: FakeReasoning) -> list[TurnPrompt]:
-    return [prompt for prompt in reasoning.voiced if prompt.system == REWRITE_PROMPT]
-
-
-class Rewritten(typing.NamedTuple):
-    log: list[tuple[str, object]]
-    reasoning: FakeReasoning
-    messages: list[str]
-
-    def captions(self) -> list[str]:
-        return [str(caption["text"]) for caption in sent(self.log, "caption")]
-
-    def said_cuts(self) -> list[str]:
-        return [m for m in self.messages if m.startswith("said.cut")]
-
-    def outcomes(self) -> list[str]:
-        found = [REWRITE_LINE.fullmatch(message) for message in self.messages]
-        return [match.group(1) for match in found if match is not None]
-
-
-REWRITE_LINE = re.compile(r"said\.rewrite turn_id=turn-1 outcome=(rewritten|kept) ms=\d+")
 JUNCTION_LINE = "The junction is where Rover turns."
-DOLLARS_LINE = "Suppose each cup now pays less than four dollars a cup."
 
 
-async def watched_rewrite(
+async def test_a_scripted_sentence_says_a_told_detail_again_with_its_cue(
     caplog: pytest.LogCaptureFixture,
-    rewrite: list[TurnChunk],
-    chunk: str = JUNCTION_LINE,
-    term: str = "junction",
-    told_line: str = "Rover stands at the junction.",
-    ran_out: bool = False,
-    raises: BaseException | None = None,
-) -> Rewritten:
+) -> None:
     log: list[tuple[str, object]] = []
-    speaker = FakeSpeaker(log)
-    loop = watched_loop(log, speaker, FakePage(log))
+    loop = watched_loop(log, FakeSpeaker(log), FakePage(log))
     reasoning = typing.cast(FakeReasoning, loop._reasoning)
-    reasoning._voiced[REWRITE_PROMPT] = deque([rewrite])
-    reasoning._voiced_ran_out[REWRITE_PROMPT] = deque([ran_out])
-    if raises is not None:
-        reasoning.voiced_raises[REWRITE_PROMPT] = raises
-    loop._terms = [term]
-    loop._tell("turn-0", told_line)
+    loop._terms = ["junction"]
+    loop._tell("turn-0", "Rover stands at the junction.")
     ratio = list(WATCHED_SCRIPTS["ratio"])
-    ratio[1] = ratio[1].model_copy(update={"text": chunk})
+    ratio[1] = ratio[1].model_copy(update={"text": JUNCTION_LINE})
     loop._lesson.scripts = {**WATCHED_SCRIPTS, "ratio": ratio}
 
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         await asyncio.wait_for(loop.run(), HANG_GUARD_S)
         await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
-    return Rewritten(log, reasoning, session_messages(caplog))
 
-
-async def test_a_retold_sentence_in_a_scripted_chunk_is_rewritten_and_its_cue_kept(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    run = await watched_rewrite(caplog, spoken_chunks([REWRITTEN]))
-
-    assert run.said_cuts() == ["said.cut turn_id=turn-1 kind=retold terms=junction"]
-    assert run.outcomes() == ["rewritten"]
-    assert REWRITTEN in run.captions()
-    assert not [caption for caption in run.captions() if "junction" in caption]
-    cues = sent(run.log, "lesson.cue")
+    messages = session_messages(caplog)
+    assert [m for m in messages if m.startswith(("said.cut", "said.rewrite", "said.kept"))] == []
+    assert JUNCTION_LINE in [str(caption["text"]) for caption in sent(log, "caption")]
+    cues = sent(log, "lesson.cue")
     assert [cue["tag"] for cue in cues] == [scene_cue(1, "ratio"), step_cue(2), step_cue(3)]
-    (asked,) = rewrites_of(run.reasoning)
-    lines = asked.user_text.splitlines()
-    assert f"The chunk it sits in: {JUNCTION_LINE}" in lines
-    assert lines[-1] == cut_line([("retold", ("junction",))])
-
-
-async def test_a_rewrite_cut_again_keeps_the_original(caplog: pytest.LogCaptureFixture) -> None:
-    run = await watched_rewrite(caplog, spoken_chunks(["The junction is the turning point."]))
-
-    assert JUNCTION_LINE in run.captions()
-    assert "The junction is the turning point." not in run.captions()
-    assert len(rewrites_of(run.reasoning)) == 1
-    assert run.outcomes() == ["kept"]
-
-
-async def test_an_empty_rewrite_keeps_the_original(caplog: pytest.LogCaptureFixture) -> None:
-    run = await watched_rewrite(caplog, [])
-
-    assert JUNCTION_LINE in run.captions()
-    assert len(rewrites_of(run.reasoning)) == 1
-    assert run.outcomes() == ["kept"]
-
-
-async def test_a_rewrite_that_ran_out_keeps_the_original(caplog: pytest.LogCaptureFixture) -> None:
-    run = await watched_rewrite(caplog, spoken_chunks(["Rover turns there."]), ran_out=True)
-
-    assert JUNCTION_LINE in run.captions()
-    assert REWRITTEN not in run.captions()
-    assert run.outcomes() == ["kept"]
-
-
-async def test_an_upstream_error_on_a_rewrite_keeps_the_original(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    run = await watched_rewrite(caplog, spoken_chunks(["Rover turns"]), raises=UPSTREAM)
-
-    assert JUNCTION_LINE in run.captions()
-    assert not [caption for caption in run.captions() if caption == "Rover turns"]
-    assert len(rewrites_of(run.reasoning)) == 1
-    assert run.outcomes() == ["kept"]
-    assert "said.rewrite_failed turn_id=turn-1 error=APIError" in run.messages
-
-
-async def test_a_stand_in_rewrite_keeps_the_original(caplog: pytest.LogCaptureFixture) -> None:
-    stand_in = "The first thing is where Rover turns."
-    run = await watched_rewrite(caplog, spoken_chunks([stand_in]))
-
-    assert stand_in not in run.captions()
-    assert JUNCTION_LINE in run.captions()
-    assert len(rewrites_of(run.reasoning)) == 1
-
-
-async def test_a_rewrite_about_the_screen_keeps_the_original(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    screen = "Look at the turn Rover takes."
-    run = await watched_rewrite(caplog, spoken_chunks([screen]))
-
-    assert screen not in run.captions()
-    assert JUNCTION_LINE in run.captions()
-
-
-async def test_a_rewrite_that_adds_a_number_keeps_the_original(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    worse = "Suppose one cup pays five dollars, not four dollars."
-    run = await watched_rewrite(
-        caplog,
-        spoken_chunks([worse]),
-        chunk=DOLLARS_LINE,
-        term="four dollars",
-        told_line="Each cup pays Maya four dollars.",
-    )
-
-    assert retold(worse, ["four dollars"]) == []
-    assert run.said_cuts() == ["said.cut turn_id=turn-1 kind=retold terms=four dollars"]
-    assert DOLLARS_LINE in run.captions()
-    assert worse not in run.captions()
-    assert len(rewrites_of(run.reasoning)) == 1
-
-
-async def test_a_statement_rewritten_as_a_question_keeps_the_original(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    run = await watched_rewrite(caplog, spoken_chunks(["Where does Rover turn?"]))
-
-    assert "Where does Rover turn?" not in run.captions()
-    assert JUNCTION_LINE in run.captions()
-
-
-async def test_a_rewrite_keeps_the_gap_to_the_sentence_after_it(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    run = await watched_rewrite(
-        caplog, spoken_chunks([REWRITTEN]), chunk=f"{JUNCTION_LINE} It speeds up after."
-    )
-
-    captions = run.captions()
-    assert captions[captions.index(REWRITTEN) + 1] == "It speeds up after."
+    assert "example.retold turn_id=turn-1 n=1" in messages
+    assert reasoning.voiced == []
 
 
 async def test_a_filler_sentence_in_a_scripted_chunk_is_dropped(
@@ -25168,71 +24979,48 @@ async def test_a_filler_sentence_in_a_scripted_chunk_is_dropped(
     assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-7 kind=filler"]
     assert not [text for text in s.said() if "your time" in text]
     assert s.speaker.utterances[-1] == [ask_text("policy", 1)]
-    assert rewrites_of(s.reasoning) == []
 
 
-async def test_a_retold_scripted_question_is_rewritten_with_one_marker(
+async def test_a_scripted_question_on_a_told_detail_is_asked_as_written(
     lead: MakeLead, tmp_path: Path
 ) -> None:
-    rewrite = ask_text("policy", 1)
-    s = await scripted_after_lost(
-        lead, tmp_path, RETOLD_ASK, voiced={REWRITE_PROMPT: [spoken_chunks([rewrite])]}
-    )
+    s = await scripted_after_lost(lead, tmp_path, RETOLD_ASK)
 
-    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-7 kind=retold terms=junction"]
-    assert s.speaker.utterances[-1] == clauses(rewrite)
-    (asked,) = rewrites_of(s.reasoning)
-    lines = asked.user_text.splitlines()
-    assert f"The sentence to write again: {RETOLD_ASK}" in lines
-    assert lines[-1] == cut_line([("retold", ("junction",))])
-    systems = [prompt.system for prompt in s.reasoning.voiced]
-    assert ASK_PROMPT not in systems[systems.index(REWRITE_PROMPT) :]
-    assert [text for _, text in cards(s) if text in (RETOLD_ASK, rewrite)] == [rewrite]
+    assert s.lines.starting("said.cut") == []
+    assert s.speaker.utterances[-1] == clauses(RETOLD_ASK)
+    assert ASK_PROMPT not in [prompt.system for prompt in s.reasoning.voiced][-1:]
+    assert [text for _, text in cards(s) if text == RETOLD_ASK] == [RETOLD_ASK]
     assert s.lines.starting("question.asked turn_id=turn-7") == [
         "question.asked turn_id=turn-7 kind=check key=policy:1"
     ]
     assert s.loop._lesson.asking() == ("policy", 1)
 
 
-async def test_a_question_rewritten_as_a_statement_keeps_the_question(
+UNTOLD_ASK = "For the warehouse robot, what does policy do at step 1?"
+
+
+async def test_a_scripted_question_on_an_untold_detail_is_asked_as_written(
     lead: MakeLead, tmp_path: Path
 ) -> None:
-    s = await scripted_after_lost(
-        lead, tmp_path, RETOLD_ASK, voiced={REWRITE_PROMPT: [spoken_chunks(["Rover turns there."])]}
-    )
+    p = await lost_with_a_script(lead, tmp_path, UNTOLD_ASK)
+    s = p.s
+    for n in range(3):
+        await p.turn(n)
+    untold = "warehouse robot" in s.loop._terms and "warehouse robot" not in s.loop._told.details
+    calls = len(s.reasoning.every)
+    await s.lines.until("turn.spoken turn_id=turn-7")
+    await p.close()
 
-    assert s.speaker.utterances[-1] == clauses(RETOLD_ASK)
-    assert len(rewrites_of(s.reasoning)) == 1
-    systems = [prompt.system for prompt in s.reasoning.voiced]
-    assert ASK_PROMPT not in systems[systems.index(REWRITE_PROMPT) :]
+    assert untold
+    assert s.lines.starting("said.cut") == []
+    assert s.speaker.utterances[-1] == clauses(UNTOLD_ASK)
+    assert [name for name, _ in s.reasoning.every[calls:] if name == "voice"] == []
+    assert [text for _, text in cards(s) if text == UNTOLD_ASK] == [UNTOLD_ASK]
     assert s.lines.starting("question.asked turn_id=turn-7") == [
         "question.asked turn_id=turn-7 kind=check key=policy:1"
     ]
-
-
-async def test_a_retold_premise_is_rewritten_ahead_of_its_kept_question(
-    lead: MakeLead, tmp_path: Path
-) -> None:
-    question = "Would Maya still stock eighty cups, or stock fewer?"
-    rewrite = "Suppose each cup now pays less than before."
-    s = await scripted_after_lost(
-        lead,
-        tmp_path,
-        f"{DOLLARS_LINE} {question}",
-        told_too=["four dollars"],
-        voiced={REWRITE_PROMPT: [spoken_chunks([rewrite])]},
-    )
-
-    assert s.lines.starting("said.cut") == [
-        "said.cut turn_id=turn-7 kind=retold terms=four dollars"
-    ]
-    assert s.speaker.utterances[-1] == [rewrite, question]
-    assert len(rewrites_of(s.reasoning)) == 1
-    systems = [prompt.system for prompt in s.reasoning.voiced]
-    assert ASK_PROMPT not in systems[systems.index(REWRITE_PROMPT) :]
-    assert s.lines.starting("question.asked turn_id=turn-7") == [
-        "question.asked turn_id=turn-7 kind=check key=policy:1"
-    ]
+    assert s.loop._lesson.asking() == ("policy", 1)
+    assert "warehouse robot" in s.loop._told.details
 
 
 async def test_a_filler_scripted_question_is_put_live_with_one_marker(
@@ -25248,95 +25036,11 @@ async def test_a_filler_scripted_question_is_put_live_with_one_marker(
     lines = asked.user_text.splitlines()
     assert ASK_KINDS["again"] in lines and f"Pending question: {step}" in lines
     assert lines[-1] == cut_line([("filler", ())])
-    assert rewrites_of(s.reasoning) == []
     assert [text for _, text in cards(s) if text in (filler, step)] == [step]
     assert s.lines.starting("question.asked turn_id=turn-7") == [
         "question.asked turn_id=turn-7 kind=check key=policy:1"
     ]
     assert s.loop._lesson.asking() == ("policy", 1)
-
-
-async def test_chunks_ahead_of_a_rewrite_play_while_it_is_held(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    earlier = said("ratio", 1)
-    rewrite = "Where does the ratio sit?"
-    log: list[tuple[str, object]] = []
-    speaker = UnplayedSpeaker(log, earlier[-1])
-    gate = asyncio.Event()
-    reasoning = FakeReasoning(
-        log,
-        [],
-        speaker.received,
-        turns=[spoken_chunks(["go_on"])],
-        voiced={REWRITE_PROMPT: [spoken_chunks([rewrite])]},
-        voiced_gates={REWRITE_PROMPT: [gate]},
-    )
-    loop = concept_loop(log, SerialSource([CONCEPT_TEXT]), speaker, reasoning, None, FakePage(log))
-    adopt_built(loop, LESSON)
-    loop._terms = ["junction"]
-    loop._tell("turn-0", "Rover stands at the junction.")
-    ratio = [
-        chunk.model_copy(update={"text": "At the junction, where does the ratio sit?"})
-        if chunk.question
-        else chunk
-        for chunk in SCRIPTS["ratio"]
-    ]
-    loop._lesson.scripts = {**SCRIPTS, "ratio": ratio}
-
-    with caplog.at_level(logging.INFO, logger="tutor.session"):
-        running = asyncio.create_task(loop.run())
-        await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
-        await asyncio.wait_for(reasoning.voicing(1), HANG_GUARD_S)
-        await asyncio.wait_for(reasoning.voiced_streams[0].held.wait(), HANG_GUARD_S)
-        held = list(speaker.utterances[-1])
-        asked_while_held = [m for m in session_messages(caplog) if m.startswith("question.asked")]
-        speaker.release.set()
-        gate.set()
-        await asyncio.wait_for(running, HANG_GUARD_S)
-        await asyncio.wait_for(loop.aclose(), HANG_GUARD_S)
-
-    assert held == earlier
-    assert asked_while_held == []
-    assert speaker.utterances[-1] == [*earlier, rewrite]
-    assert len([m for m in session_messages(caplog) if m.startswith("question.asked")]) == 1
-
-
-async def test_barge_in_during_a_rewrite_closes_its_stream_and_takes_the_next_turn(
-    lead: MakeLead, tmp_path: Path
-) -> None:
-    gate = asyncio.Event()
-    rewrite = ask_text("policy", 1)
-    p = await lost_with_a_script(
-        lead,
-        tmp_path,
-        RETOLD_ASK,
-        quick(BARGE_WORDS),
-        voiced={REWRITE_PROMPT: [spoken_chunks(["Held back."]), spoken_chunks([rewrite])]},
-        voiced_gates={REWRITE_PROMPT: [gate, None]},
-    )
-    s = p.s
-    for n in range(3):
-        await p.turn(n)
-    stream = await voiced_as(s, REWRITE_PROMPT, 1)
-    await asyncio.wait_for(stream.held.wait(), HANG_GUARD_S)
-    turn = turn_task("turn-7")
-
-    await pull_past(s.source, p.gates[3])
-    await asyncio.wait_for(asyncio.wait([turn]), HANG_GUARD_S)
-
-    assert turn.cancelled()
-    assert stream.closed
-    assert stream.yielded == 0
-    await s.lines.until("turn.spoken turn_id=turn-8")
-    await p.close()
-    assert s.lines.starting("said.rewrite turn_id=turn-7") == []
-    assert s.lines.starting("question.asked turn_id=turn-7") == []
-    assert s.speaker.utterances[-1][-1] == rewrite
-    assert s.lines.starting("question.asked turn_id=turn-8") == [
-        "question.asked turn_id=turn-8 kind=check key=policy:1"
-    ]
-    assert not [text for text in s.said() if "Held back." in text or RETOLD_ASK in text]
 
 
 async def test_a_cut_clause_tells_nothing(lead: MakeLead, tmp_path: Path) -> None:
@@ -25839,14 +25543,16 @@ async def test_a_question_answered_in_the_lesson_is_done_for_later_scripts(
 RATE = "one in a hundred"
 POSITIVE = "Mara got a positive. "
 RATE_ASKED = "Why does her one in a hundred start keep it low?"
-RATE_CUT = cut_line([("retold", (RATE,))])
+RATE_TOLD = "Her start is one in a hundred. "
+RATE_CUT = cut_line([("untold", (RATE,))])
 HI = "Hi, today is PPO."
 
 
 async def greeted_with(
     lead: MakeLead, state_dir: Path, greeting: list[str], *passes: list[str]
 ) -> Lead:
-    await keep_small(state_dir)
+    # the kept map lands before the greeting, so a question on its untold rate is cut
+    await keep_small(state_dir, f"Mara is tested where {RATE} carry it.", "Mara", [RATE])
     stop = asyncio.Event()
     s = lead(
         [stop],
@@ -25856,7 +25562,6 @@ async def greeted_with(
             ASK_PROMPT: [spoken_chunks(said) for said in passes],
         },
     )
-    s.loop._told.details.append(RATE)
     running = s.start()
     await s.lines.until("turn.spoken turn_id=turn-1")
     await s.close(stop, running)
@@ -25873,7 +25578,7 @@ def last_part(prompt: TurnPrompt) -> str:
 
 async def test_voice_returns_its_cuts(lead: MakeLead) -> None:
     s = lead([], voiced={ASK_PROMPT: [spoken_chunks([POSITIVE, RATE_ASKED])]})
-    s.loop._told.details.append(RATE)
+    s.loop._terms = [RATE]
     prompt = TurnPrompt(system=ASK_PROMPT, user_text="Subject: PPO\nKind: again.")
 
     said, cut = await asyncio.wait_for(
@@ -25882,9 +25587,30 @@ async def test_voice_returns_its_cuts(lead: MakeLead) -> None:
     await asyncio.wait_for(s.loop.aclose(), HANG_GUARD_S)
 
     assert said == POSITIVE
-    assert cut == [("retold", (RATE,))]
-    assert s.lines.starting("said.cut") == [f"said.cut turn_id=turn-1 kind=retold terms={RATE}"]
+    assert cut == [("untold", (RATE,))]
+    assert s.lines.starting("said.cut") == [f"said.cut turn_id=turn-1 kind=untold terms={RATE}"]
     assert len(s.reasoning.voiced) == 1
+
+
+async def test_an_untold_cut_logs_its_terms_before_the_saved_text(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    logged = []
+    for captions in (CaptionLog(tmp_path / "captions.jsonl"), None):
+        s = lead([], voiced={ASK_PROMPT: [spoken_chunks([POSITIVE, RATE_ASKED])]})
+        s.loop._terms = [RATE]
+        s.loop._captions = captions
+        prompt = TurnPrompt(system=ASK_PROMPT, user_text="Subject: PPO\nKind: again.")
+        await asyncio.wait_for(s.loop._voice("turn-1", prompt, asyncio.Queue()), HANG_GUARD_S)
+        await asyncio.wait_for(s.loop.aclose(), HANG_GUARD_S)
+        if captions is not None:
+            await captions.aclose()
+        logged.append(s.lines.starting("said.cut"))
+
+    assert logged == [
+        [f"said.cut turn_id=turn-1 kind=untold terms={RATE} text={RATE_ASKED!r}"],
+        [f"said.cut turn_id=turn-1 kind=untold terms={RATE}"],
+    ]
 
 
 ROMA_KEPT = "Roma drinks little on hot days. "
@@ -25975,6 +25701,27 @@ async def test_a_predict_ask_that_ran_out_mid_sentence_is_retried_with_its_cut(
     ]
 
 
+async def test_a_live_predict_step_on_an_untold_detail_is_rewritten(lead: MakeLead) -> None:
+    told_first = [RATE_TOLD, RATE_ASKED]
+    s = lead([], voiced={ASK_PROMPT: [spoken_chunks([RATE_ASKED]), spoken_chunks(told_first)]})
+    s.loop._terms = [RATE]
+    queue: asyncio.Queue[object] = asyncio.Queue()
+
+    told = await asyncio.wait_for(s.loop._ask_step("turn-1", SCENE_ONE, 1, "", queue), HANG_GUARD_S)
+    await asyncio.wait_for(s.loop.aclose(), HANG_GUARD_S)
+    queued = [queue.get_nowait() for _ in range(queue.qsize())]
+
+    first, retry = s.reasoning.voiced
+    assert ASK_KINDS["predict"] in first.user_text.splitlines()
+    assert retry.user_text == f"{first.user_text}\n\n{RATE_CUT}"
+    assert told == "".join(told_first)
+    assert [item for item in queued if isinstance(item, str)] == told_first
+    assert s.lines.starting("said.cut") == [f"said.cut turn_id=turn-1 kind=untold terms={RATE}"]
+    assert s.lines.starting("reply.followed turn_id=turn-1") == [
+        "reply.followed turn_id=turn-1 n=1"
+    ]
+
+
 async def test_follow_pass_is_told_what_the_last_pass_cut(lead: MakeLead, tmp_path: Path) -> None:
     s = await greeted_with(lead, tmp_path, [HI], [POSITIVE, RATE_ASKED], VOICED[ASK_PROMPT])
 
@@ -26006,7 +25753,7 @@ async def test_first_follow_pass_carries_the_callers_cuts(lead: MakeLead, tmp_pa
     (first,) = follow_passes(s)
     assert last_part(first) == RATE_CUT
     assert first.user_text.splitlines()[-3] == f"{SPOKEN_HEADING} {HI}"
-    assert s.lines.starting("said.cut") == [f"said.cut turn_id=turn-1 kind=retold terms={RATE}"]
+    assert s.lines.starting("said.cut") == [f"said.cut turn_id=turn-1 kind=untold terms={RATE}"]
     assert s.speaker.utterances[0] == [HELLO, HI, *VOICED[ASK_PROMPT]]
 
 
@@ -26033,7 +25780,7 @@ async def test_follow_retries_stay_unbounded(lead: MakeLead, tmp_path: Path) -> 
         f"reply.followed turn_id=turn-1 n={n}" for n in range(1, 7)
     ]
     assert s.speaker.utterances[0][-1] == VOICED[ASK_PROMPT][-1]
-    assert len(s.lines.starting("said.cut turn_id=turn-1 kind=retold")) == 5
+    assert len(s.lines.starting("said.cut turn_id=turn-1 kind=untold")) == 5
 
 
 async def test_a_fully_cut_follow_pass_retries_with_one_cut_line(
@@ -26045,11 +25792,11 @@ async def test_a_fully_cut_follow_pass_retries_with_one_cut_line(
     first, retry = follow_passes(s)
     base = first.user_text.rsplit("\n\n", 1)[0]
     assert first.user_text == f"{base}\n\n{RATE_CUT}"
-    both = cut_line([("retold", (RATE,)), ("filler", ())])
+    both = cut_line([("untold", (RATE,)), ("filler", ())])
     assert retry.user_text == f"{base}\n\n{both}"
     assert retry.user_text.count("Your last try was cut") == 1
     assert s.lines.starting("said.cut") == [
-        f"said.cut turn_id=turn-1 kind=retold terms={RATE}",
+        f"said.cut turn_id=turn-1 kind=untold terms={RATE}",
         "said.cut turn_id=turn-1 kind=filler",
     ]
     assert s.lines.starting("reply.followed turn_id=turn-1") == [
@@ -26058,47 +25805,10 @@ async def test_a_fully_cut_follow_pass_retries_with_one_cut_line(
     assert s.speaker.utterances[0] == [HELLO, HI, *VOICED[ASK_PROMPT]]
 
 
-async def test_all_cut_reply_retry_names_the_terms(lead: MakeLead, tmp_path: Path) -> None:
-    replies = [
-        [f"{TOLD_OPENING} ", asked_text("advantage")],
-        ["picked_right\n", "Order four eight two is late."],
-        probe_reply("picked_right"),
-        probe_reply("answered_right"),
-    ]
-    p = await probing(
-        lead,
-        tmp_path,
-        *(told(f"answer {n}") for n in range(2)),
-        replies=replies,
-        example=QUICK_BITE,
-    )
-    for n in range(3):
-        await p.turn(n)
-    await p.close()
-
-    s = p.s
-    first, second, _ = [prompt for prompt in s.voice() if prompt.system == PROBE_PROMPT]
-    retry = cut_line([("retold", ("four eight two",))])
-    assert second.user_text == f"{first.user_text}\n\n{retry}"
-    assert "four eight two" in retry and "no label or made-up name" in retry
-    assert s.lines.starting("said.cut") == [
-        "said.cut turn_id=turn-5 kind=retold terms=four eight two"
-    ]
-    assert not [text for text in s.said() if "is late" in text]
-
-
 LAST_AUDIO = 100.0
-REPEAT = f"Her {RATE} start keeps it low. "
-PLACE_TERM = "junction"
-JUNCTION_REPEAT = "The junction sits ahead. "
 SECOND_LINE = "Mara got a second test."
 HEARD = "it starts from how common the illness is"
 ECHOED = "It starts from how common the illness is. "
-ASKS = "What does her chance become? "
-NOTCH_POINT = "It grows by one more notch."
-NOTCH_REPEAT = f"{NOTCH_POINT} "
-ELSEWHERE = "Let us look again."
-SEE_WHY = "Can you see why?"
 
 
 async def spoke_earlier(s: Lead, timeline: Timeline, timed: bool = True) -> None:
@@ -26106,284 +25816,8 @@ async def spoke_earlier(s: Lead, timeline: Timeline, timed: bool = True) -> None
     await s.loop._spoken("turn-0", timed)(Chunk(0, "Earlier words."), 0, 0)
 
 
-async def voiced_after(
-    lead: MakeLead,
-    replies: list[list[str]],
-    gap: float,
-    took: float,
-    *,
-    told: Sequence[str] = (RATE,),
-    heard: str | None = None,
-    played: bool = True,
-    timed: bool = True,
-    ask_nothing: bool = False,
-) -> tuple[Lead, str, list[Cut], list[object]]:
-    timeline = Timeline()
-    gate = asyncio.Event()
-    s = lead(
-        [],
-        clock=timeline,
-        voiced={WAIT_PROMPT: [spoken_chunks(reply) for reply in replies]},
-        voiced_gates={WAIT_PROMPT: [gate]},
-    )
-    s.loop._told.details.extend(told)
-    if heard is not None:
-        s.loop._transcript.learner("turn-0", heard)
-    if played:
-        await spoke_earlier(s, timeline, timed)
-    timeline.advance(LAST_AUDIO + gap - took)
-    prompt = TurnPrompt(system=WAIT_PROMPT, user_text="Subject: PPO")
-    queue: asyncio.Queue[object] = asyncio.Queue()
-    voicing = asyncio.create_task(
-        s.loop._voice("turn-1", prompt, queue, screened=True, ask_nothing=ask_nothing)
-    )
-    await asyncio.wait_for(s.reasoning.voicing(1), HANG_GUARD_S)
-    timeline.advance(LAST_AUDIO + gap)
-    gate.set()
-    said, cut = await asyncio.wait_for(voicing, HANG_GUARD_S)
-    await asyncio.wait_for(s.loop.aclose(), HANG_GUARD_S)
-    return s, said, cut, [queue.get_nowait() for _ in range(queue.qsize())]
-
-
 def spoken_items(queued: list[object]) -> list[object]:
     return [item for item in queued if isinstance(item, str)]
-
-
-async def test_a_wait_line_cut_as_retold_stays_when_one_more_try_would_pass_the_bar(
-    lead: MakeLead,
-) -> None:
-    s, said, cut, queued = await voiced_after(lead, [[REPEAT]], gap=22.0, took=12.0)
-
-    assert said == REPEAT
-    assert spoken_items(queued) == [REPEAT]
-    assert isinstance(queued[-1], Flush)
-    assert cut == [("retold", (RATE,))]
-    assert len(s.reasoning.voiced) == 1
-
-
-async def test_a_retold_cut_below_the_bar_retries_and_never_plays(lead: MakeLead) -> None:
-    s, said, cut, queued = await voiced_after(lead, [[REPEAT], [SECOND_LINE]], gap=12.0, took=10.0)
-
-    assert said == SECOND_LINE
-    assert spoken_items(queued) == [SECOND_LINE]
-    assert cut == [("retold", (RATE,))]
-    first, second = s.reasoning.voiced
-    assert second.user_text == f"{first.user_text}\n\n{RATE_CUT}"
-    assert s.lines.starting("said.cut") == [f"said.cut turn_id=turn-1 kind=retold terms={RATE}"]
-    assert s.lines.starting("said.kept") == []
-
-
-async def test_a_retold_cut_exactly_at_the_bar_retries(lead: MakeLead) -> None:
-    s, said, _, queued = await voiced_after(lead, [[REPEAT], [SECOND_LINE]], gap=20.0, took=10.0)
-
-    assert said == SECOND_LINE
-    assert spoken_items(queued) == [SECOND_LINE]
-    assert len(s.reasoning.voiced) == 2
-    assert s.loop._audio_end == LAST_AUDIO
-
-
-async def test_a_retold_cut_just_past_the_bar_stays(lead: MakeLead) -> None:
-    s, said, _, _ = await voiced_after(lead, [[REPEAT]], gap=20.5, took=10.0)
-
-    assert said == REPEAT
-    assert len(s.reasoning.voiced) == 1
-
-
-@pytest.mark.parametrize(
-    ("first", "kind", "heard", "ask_nothing"),
-    [
-        (ECHOED, "say_back", HEARD, False),
-        (ASKS, "question", None, True),
-        ("Got it. ", "filler", None, False),
-    ],
-)
-async def test_a_voice_cut_of_another_kind_past_the_bar_retries(
-    lead: MakeLead, first: str, kind: str, heard: str | None, ask_nothing: bool
-) -> None:
-    s, said, cut, queued = await voiced_after(
-        lead,
-        [[first], [SECOND_LINE]],
-        gap=60.0,
-        took=20.0,
-        heard=heard,
-        ask_nothing=ask_nothing,
-    )
-
-    assert s.loop._audio_end == LAST_AUDIO
-    assert said == SECOND_LINE
-    assert spoken_items(queued) == [SECOND_LINE]
-    assert cut == [(kind, ())]
-    assert len(s.reasoning.voiced) == 2
-    assert s.lines.starting("said.kept") == []
-
-
-async def test_a_try_refused_for_screen_talk_keeps_nothing_past_the_bar(lead: MakeLead) -> None:
-    s, said, _, queued = await voiced_after(
-        lead, [[REPEAT, "Look at the screen. "], [SECOND_LINE]], gap=60.0, took=20.0
-    )
-
-    assert s.loop._audio_end == LAST_AUDIO
-    assert said == SECOND_LINE
-    assert spoken_items(queued) == [SECOND_LINE]
-    assert s.lines.starting("said.kept") == []
-
-
-async def test_no_repeat_stays_before_any_audio_has_played(lead: MakeLead) -> None:
-    s, said, _, _ = await voiced_after(
-        lead, [[REPEAT], [SECOND_LINE]], gap=60.0, took=20.0, played=False
-    )
-
-    assert s.loop._audio_end is None
-    assert said == SECOND_LINE
-    assert len(s.reasoning.voiced) == 2
-
-
-async def test_a_mixed_try_keeps_its_retold_sentences_in_written_order(lead: MakeLead) -> None:
-    s, said, cut, queued = await voiced_after(
-        lead,
-        [[JUNCTION_REPEAT, ECHOED, REPEAT]],
-        gap=40.0,
-        took=10.0,
-        told=(RATE, PLACE_TERM),
-        heard=HEARD,
-    )
-
-    assert said == f"{JUNCTION_REPEAT}{REPEAT}"
-    assert "".join(spoken_items(queued)) == said
-    assert cut == [("retold", (PLACE_TERM,)), ("say_back", ()), ("retold", (RATE,))]
-    assert len(s.reasoning.voiced) == 1
-
-
-async def test_a_kept_repeat_goes_through_the_tags_so_no_raw_tag_is_spoken(lead: MakeLead) -> None:
-    s, said, _, queued = await voiced_after(lead, [[f"<look up>{REPEAT}"]], gap=40.0, took=10.0)
-
-    assert said == REPEAT
-    assert spoken_items(queued) == [REPEAT]
-    assert s.lines.starting("tag.dropped") == [
-        "tag.dropped turn_id=turn-1 kind=look reason=voice_call chars=7"
-    ]
-
-
-async def test_only_the_try_that_passes_the_bar_keeps_its_repeat(lead: MakeLead) -> None:
-    timeline = Timeline()
-    gates = [asyncio.Event(), asyncio.Event()]
-    s = lead(
-        [],
-        clock=timeline,
-        voiced={WAIT_PROMPT: [spoken_chunks([JUNCTION_REPEAT]), spoken_chunks([REPEAT])]},
-        voiced_gates={WAIT_PROMPT: gates},
-    )
-    s.loop._told.details.extend([RATE, PLACE_TERM])
-    await spoke_earlier(s, timeline)
-    prompt = TurnPrompt(system=WAIT_PROMPT, user_text="Subject: PPO")
-    voicing = asyncio.create_task(s.loop._voice("turn-1", prompt, asyncio.Queue(), screened=True))
-    await asyncio.wait_for(s.reasoning.voicing(1), HANG_GUARD_S)
-    timeline.advance(LAST_AUDIO + 10.0)
-    gates[0].set()
-    await asyncio.wait_for(s.reasoning.voicing(2), HANG_GUARD_S)
-    timeline.advance(LAST_AUDIO + 25.0)
-    gates[1].set()
-    said, cut = await asyncio.wait_for(voicing, HANG_GUARD_S)
-    await asyncio.wait_for(s.loop.aclose(), HANG_GUARD_S)
-
-    assert said == REPEAT
-    assert cut == [("retold", (PLACE_TERM,)), ("retold", (RATE,))]
-    assert s.lines.starting("said.kept") == [f"said.kept turn_id=turn-1 terms={RATE} gap_ms=25000"]
-
-
-async def test_a_retry_is_timed_on_its_own(lead: MakeLead) -> None:
-    timeline = Timeline()
-    gates = [asyncio.Event(), asyncio.Event()]
-    replies = [[REPEAT], [REPEAT], [SECOND_LINE]]
-    s = lead(
-        [],
-        clock=timeline,
-        voiced={WAIT_PROMPT: [spoken_chunks(reply) for reply in replies]},
-        voiced_gates={WAIT_PROMPT: gates},
-    )
-    s.loop._told.details.append(RATE)
-    await spoke_earlier(s, timeline)
-    prompt = TurnPrompt(system=WAIT_PROMPT, user_text="Subject: PPO")
-    voicing = asyncio.create_task(s.loop._voice("turn-1", prompt, asyncio.Queue(), screened=True))
-    await asyncio.wait_for(s.reasoning.voicing(1), HANG_GUARD_S)
-    timeline.advance(LAST_AUDIO + 14.0)
-    gates[0].set()
-    await asyncio.wait_for(s.reasoning.voicing(2), HANG_GUARD_S)
-    timeline.advance(LAST_AUDIO + 18.0)
-    gates[1].set()
-    said, _ = await asyncio.wait_for(voicing, HANG_GUARD_S)
-    await asyncio.wait_for(s.loop.aclose(), HANG_GUARD_S)
-
-    assert s.loop._audio_end == LAST_AUDIO
-    assert said == SECOND_LINE
-    assert s.lines.starting("said.kept") == []
-
-
-async def test_a_pump_turns_audio_counts_as_the_last_audio_end(lead: MakeLead) -> None:
-    s, said, _, _ = await voiced_after(lead, [[REPEAT]], gap=22.0, took=12.0, timed=False)
-
-    assert s.loop._played_end is None
-    assert s.loop._audio_end == LAST_AUDIO
-    assert said == REPEAT
-    assert len(s.reasoning.voiced) == 1
-
-
-async def test_a_keep_logs_one_line_with_its_terms_and_gap(lead: MakeLead) -> None:
-    both = f"Her {RATE} start stays at the junction. "
-    s, _, _, _ = await voiced_after(
-        lead,
-        [["Got it. ", both, JUNCTION_REPEAT]],
-        gap=22.0,
-        took=12.0,
-        told=(RATE, PLACE_TERM),
-    )
-
-    assert s.lines.starting("said.kept") == [
-        f"said.kept turn_id=turn-1 terms={RATE}|{PLACE_TERM} gap_ms=22000"
-    ]
-    assert s.lines.starting("said.cut") == [
-        "said.cut turn_id=turn-1 kind=filler",
-        f"said.cut turn_id=turn-1 kind=retold terms={RATE}|{PLACE_TERM}",
-        f"said.cut turn_id=turn-1 kind=retold terms={PLACE_TERM}",
-    ]
-
-
-async def test_a_retold_cut_logs_its_terms_before_the_saved_text(
-    lead: MakeLead, tmp_path: Path
-) -> None:
-    s = lead([])
-    captions = CaptionLog(tmp_path / "captions.jsonl")
-    s.loop._captions = captions
-    s.loop._told.details.append(RATE)
-
-    s.loop._uncut("turn-1", REPEAT)
-    await captions.aclose()
-    await asyncio.wait_for(s.loop.aclose(), HANG_GUARD_S)
-
-    assert s.lines.starting("said.cut") == [
-        f"said.cut turn_id=turn-1 kind=retold terms={RATE} text={REPEAT!r}"
-    ]
-
-
-async def test_a_scripted_retold_cut_logs_its_terms(lead: MakeLead) -> None:
-    s = lead([])
-    s.loop._told.details.append(RATE)
-
-    await asyncio.wait_for(
-        s.loop._put_scripted("turn-1", REPEAT, (), asyncio.Queue(), False), HANG_GUARD_S
-    )
-    await asyncio.wait_for(s.loop.aclose(), HANG_GUARD_S)
-
-    assert s.lines.starting("said.cut") == [f"said.cut turn_id=turn-1 kind=retold terms={RATE}"]
-
-
-def asked_aside(kind: PendingKind, reveal: bool = False) -> tuple[Aside, AskState]:
-    question = MapQuestion(text="What grows at step three?", expects=[NOTCH_POINT])
-    ladder = Ladder()
-    if reveal:
-        ladder.reveal_next()
-    state = AskState(kind, ["clip"], question, ladder, [], None, {})
-    return Aside("recall", "clip", question, None), state
 
 
 async def lived_after(
@@ -26419,269 +25853,13 @@ async def lived_after(
     return s, label, said, [queue.get_nowait() for _ in range(queue.qsize())]
 
 
-async def test_a_live_reply_cut_as_retold_stays_past_the_bar_and_keeps_its_label(
-    lead: MakeLead,
-) -> None:
-    s, label, said, queued = await lived_after(
-        lead, [["answered_partly\n", REPEAT]], gap=22.0, took=12.0
-    )
-
-    assert label == "answered_partly"
-    assert said == REPEAT
-    assert spoken_items(queued) == [REPEAT]
-    assert len(s.reasoning.prompts) == 1
-    assert s.lines.starting("said.kept") == [f"said.kept turn_id=turn-1 terms={RATE} gap_ms=22000"]
-
-
-async def test_a_kept_live_repeat_goes_through_the_tags_so_no_raw_tag_is_spoken(
-    lead: MakeLead,
-) -> None:
-    s, _, said, queued = await lived_after(
-        lead, [["other\n", f"<look up>{REPEAT}"]], gap=40.0, took=10.0
-    )
-
-    assert said == REPEAT
-    assert spoken_items(queued) == [REPEAT]
-    assert s.lines.starting("tag.dropped") == [
-        "tag.dropped turn_id=turn-1 kind=look reason=reaction chars=7"
-    ]
-
-
-async def test_a_live_retold_cut_below_the_bar_retries(lead: MakeLead) -> None:
-    s, label, said, queued = await lived_after(
-        lead,
-        [["answered_partly\n", REPEAT], ["other\n", SECOND_LINE]],
-        gap=20.0,
-        took=10.0,
-    )
-
-    assert label == "answered_partly"
-    assert said == SECOND_LINE
-    assert spoken_items(queued) == [SECOND_LINE]
-    assert len(s.reasoning.prompts) == 2
-    assert s.loop._audio_end == LAST_AUDIO
-
-
-@pytest.mark.parametrize(
-    ("first", "heard", "aside"),
-    [
-        (ECHOED, HEARD, None),
-        ("Got it. ", None, None),
-        (ASKS, None, asked_aside("after_reveal")),
-    ],
-)
-async def test_a_live_cut_of_another_kind_past_the_bar_retries(
-    lead: MakeLead, first: str, heard: str | None, aside: tuple[Aside, AskState] | None
-) -> None:
-    s, label, said, queued = await lived_after(
-        lead,
-        [["answered_right\n", first], ["other\n", SECOND_LINE]],
-        gap=60.0,
-        took=20.0,
-        heard=heard,
-        aside=aside,
-    )
-
-    assert s.loop._audio_end == LAST_AUDIO
-    assert label == "answered_right"
-    assert said == SECOND_LINE
-    assert spoken_items(queued) == [SECOND_LINE]
-    assert len(s.reasoning.prompts) == 2
-    assert s.lines.starting("said.kept") == []
-
-
-async def test_a_quiet_refused_live_try_keeps_nothing_past_the_bar(lead: MakeLead) -> None:
-    s, label, said, _ = await lived_after(
-        lead,
-        [["other\n", REPEAT], ["not_yet\n", SECOND_LINE]],
-        gap=60.0,
-        took=20.0,
-        quiet=True,
-    )
-
-    assert s.loop._audio_end == LAST_AUDIO
-    assert (label, said) == ("not_yet", SECOND_LINE)
-    assert s.lines.starting("said.kept") == []
-
-
-async def test_a_reveal_whose_repeat_states_the_answer_plays_it_past_the_bar(
-    lead: MakeLead,
-) -> None:
-    s, label, said, queued = await lived_after(
-        lead,
-        [["not_yet\n", NOTCH_REPEAT, ELSEWHERE], ["other\n", "It adds one more each step."]],
-        gap=22.0,
-        took=12.0,
-        told=("notch",),
-        aside=asked_aside("check", reveal=True),
-    )
-
-    assert label == "not_yet"
-    assert said == f"{NOTCH_REPEAT}{ELSEWHERE}"
-    assert split_clauses(said, 40) == ([NOTCH_POINT], ELSEWHERE)
-    assert "".join(spoken_items(queued)) == said
-    assert len(s.reasoning.prompts) == 1
-    assert s.lines.starting("reply.unanswered") == []
-    assert s.lines.starting("said.kept") == ["said.kept turn_id=turn-1 terms=notch gap_ms=22000"]
-
-
-async def test_a_kept_reveal_gives_its_answer_first_and_ends_on_its_question(
-    lead: MakeLead,
-) -> None:
-    s, label, said, queued = await lived_after(
-        lead,
-        [["not_yet\n", f"{NOTCH_REPEAT}{SEE_WHY}"], ["other\n", "It adds one more each step."]],
-        gap=22.0,
-        took=12.0,
-        told=("notch",),
-        aside=asked_aside("check", reveal=True),
-    )
-
-    assert label == "not_yet"
-    assert said == f"{NOTCH_REPEAT}{SEE_WHY}"
-    assert "".join(spoken_items(queued)) == said
-    assert len(s.reasoning.prompts) == 1
-    assert s.lines.starting("reply.unanswered") == []
-
-
-@pytest.mark.parametrize(
-    ("reply", "plays"),
-    [
-        ([f"{ELSEWHERE} ", NOTCH_REPEAT, SEE_WHY], f"{ELSEWHERE} {NOTCH_REPEAT}{SEE_WHY}"),
-        ([NOTCH_REPEAT, f"{ELSEWHERE} ", SEE_WHY], f"{NOTCH_REPEAT}{ELSEWHERE} {SEE_WHY}"),
-        ([NOTCH_REPEAT, SEE_WHY, " It is the step."], f"{NOTCH_REPEAT}{SEE_WHY}"),
-        ([NOTCH_REPEAT, "Got it. ", ELSEWHERE], f"{NOTCH_REPEAT}{ELSEWHERE}"),
-    ],
-)
-async def test_a_kept_reveal_plays_what_survives_in_written_order(
-    lead: MakeLead, reply: list[str], plays: str
-) -> None:
-    s, _, said, queued = await lived_after(
-        lead,
-        [["not_yet\n", *reply], ["other\n", "It adds one more each step."]],
-        gap=22.0,
-        took=12.0,
-        told=("notch",),
-        aside=asked_aside("check", reveal=True),
-    )
-
-    assert said == plays
-    assert "".join(spoken_items(queued)) == said
-    assert len(s.reasoning.prompts) == 1
-
-
-async def test_a_kept_reveal_drops_a_held_tag_once_so_no_raw_tag_is_spoken(lead: MakeLead) -> None:
-    s, _, said, queued = await lived_after(
-        lead,
-        [["not_yet\n", NOTCH_REPEAT, f"<look up>{ELSEWHERE}"], ["other\n", NOTCH_POINT]],
-        gap=22.0,
-        took=12.0,
-        told=("notch",),
-        aside=asked_aside("check", reveal=True),
-    )
-
-    assert said == f"{NOTCH_REPEAT}{ELSEWHERE}"
-    assert "".join(spoken_items(queued)) == said
-    assert s.lines.starting("tag.dropped") == [
-        "tag.dropped turn_id=turn-1 kind=look reason=reaction chars=7"
-    ]
-
-
-async def test_a_reveal_whose_repeat_gives_no_answer_retries_past_the_bar(lead: MakeLead) -> None:
-    s, label, said, queued = await lived_after(
-        lead,
-        [["not_yet\n", JUNCTION_REPEAT, ELSEWHERE], ["other\n", NOTCH_POINT]],
-        gap=60.0,
-        took=20.0,
-        told=(PLACE_TERM,),
-        aside=asked_aside("check", reveal=True),
-    )
-
-    assert s.loop._audio_end == LAST_AUDIO
-    assert (label, said) == ("not_yet", NOTCH_POINT)
-    assert spoken_items(queued) == [NOTCH_POINT]
-    assert s.lines.starting("reply.unanswered") == ["reply.unanswered turn_id=turn-1"]
-    assert s.lines.starting("said.kept") == []
-
-
-async def test_a_reveal_repeat_that_states_the_answer_below_the_bar_retries(
-    lead: MakeLead,
-) -> None:
-    answered = "It adds one more each step."
-    s, label, said, queued = await lived_after(
-        lead,
-        [["not_yet\n", NOTCH_REPEAT, ELSEWHERE], ["other\n", answered]],
-        gap=20.0,
-        took=10.0,
-        told=("notch",),
-        aside=asked_aside("check", reveal=True),
-    )
-
-    assert s.loop._audio_end == LAST_AUDIO
-    assert (label, said) == ("not_yet", answered)
-    assert spoken_items(queued) == [answered]
-    assert s.lines.starting("said.kept") == []
-
-
-async def test_the_learners_turn_leaves_the_silence_measured_from_the_last_audio(
-    lead: MakeLead, tmp_path: Path
-) -> None:
-    timeline = Timeline()
-    p = await checking(
-        lead, tmp_path, (quick("it is the rate"), ["answered_partly\n", REPEAT]), clock=timeline
-    )
-    s = p.s
-    s.loop._told.details.append(RATE)
-    end = s.loop._audio_end
-    assert end is not None
-    tries = len(s.reasoning.prompts)
-    timeline.advance(end + 35.0)
-    await answer(p, 0)
-    await p.close()
-
-    assert s.lines.starting("said.kept") == [f"said.kept turn_id=turn-13 terms={RATE} gap_ms=35000"]
-    assert len(s.reasoning.prompts) == tries + 1
-    assert REPEAT.strip() in s.said()[-1]
-
-
-async def test_a_live_call_after_an_empty_one_is_timed_on_its_own(lead: MakeLead) -> None:
-    timeline = Timeline()
-    gates = {0: asyncio.Event(), 1: asyncio.Event()}
-    s = lead(
-        [],
-        clock=timeline,
-        replies=[["other\n", REPEAT], ["other\n", SECOND_LINE]],
-        voice_holds=gates,
-    )
-    # a stream of reasoning alone is an empty reply, and it holds the clock like any other
-    s.reasoning._turns.appendleft([TurnChunk(kind="reasoning", text="Thinking.")])
-    s.loop._told.details.append(RATE)
-    await spoke_earlier(s, timeline)
-    queue: asyncio.Queue[object] = asyncio.Queue()
-    living = asyncio.create_task(
-        s.loop._live("turn-1", "go on", Cursor(), None, None, "open", queue, solid=False)
-    )
-    await asyncio.wait_for(s.reasoning.started.wait(), HANG_GUARD_S)
-    timeline.advance(LAST_AUDIO + 14.0)
-    gates[0].set()
-    await s.lines.until("reply.retried turn_id=turn-1")
-    timeline.advance(LAST_AUDIO + 18.0)
-    gates[1].set()
-    _, said = await asyncio.wait_for(living, HANG_GUARD_S)
-    await asyncio.wait_for(s.loop.aclose(), HANG_GUARD_S)
-
-    assert s.loop._audio_end == LAST_AUDIO
-    assert said == SECOND_LINE
-    assert s.lines.starting("said.kept") == []
-
-
 async def test_a_live_retry_names_every_cut_so_far(lead: MakeLead) -> None:
     s, _, said, _ = await lived_after(
         lead,
         [
-            ["other\n", REPEAT],
+            ["other\n", "Got it. "],
             ["other\n", ECHOED],
-            ["other\n", REPEAT],
+            ["other\n", "Got it. "],
             ["other\n", SECOND_LINE],
         ],
         gap=12.0,
@@ -26690,24 +25868,11 @@ async def test_a_live_retry_names_every_cut_so_far(lead: MakeLead) -> None:
     )
 
     first, second, third, fourth = s.reasoning.prompts
-    both = cut_line([("retold", (RATE,)), ("say_back", ())])
+    both = cut_line([("filler", ()), ("say_back", ())])
     assert said == SECOND_LINE
-    assert second.user_text == f"{first.user_text}\n\n{RATE_CUT}"
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('filler', ())])}"
     assert third.user_text == f"{first.user_text}\n\n{both}"
     assert fourth.user_text == third.user_text
-
-
-CARRIED_NUMBER = "It moves 0.7 a step."
-
-
-async def waiting_for_coming(lead: MakeLead, state_dir: Path) -> Probing:
-    p, _ = await waiting(
-        lead,
-        state_dir,
-        voiced={WAIT_PROMPT: [spoken_chunks([WAITED]), spoken_chunks([CARRIED_NUMBER])]},
-    )
-    p.s.loop._told.details.append("0.7")
-    return p
 
 
 async def waited_line(p: Probing) -> list[object]:
@@ -26715,110 +25880,6 @@ async def waited_line(p: Probing) -> list[object]:
     await asyncio.wait_for(p.s.loop._say_wait("turn-22", queue, []), HANG_GUARD_S)
     await p.close()
     return spoken_items([queue.get_nowait() for _ in range(queue.qsize())])
-
-
-async def test_a_wait_line_keeps_a_told_number_the_coming_idea_carries(
-    lead: MakeLead, tmp_path: Path
-) -> None:
-    p = await waiting_for_coming(lead, tmp_path)
-    loop = p.s.loop
-    coming = next(idea for idea in loop._core.ideas if idea.title == loop._coming().title)
-    coming.expectations[0] = "Each step moves it by 0.7."
-
-    assert await waited_line(p) == [CARRIED_NUMBER]
-    assert p.s.lines.starting("said.cut turn_id=turn-22") == []
-
-
-async def test_a_wait_line_cuts_a_told_number_the_coming_idea_lacks(
-    lead: MakeLead, tmp_path: Path
-) -> None:
-    p = await waiting_for_coming(lead, tmp_path)
-
-    assert await waited_line(p) == [WAITED]
-    assert p.s.lines.starting("said.cut turn_id=turn-22") == [
-        "said.cut turn_id=turn-22 kind=retold terms=0.7"
-    ]
-
-
-async def test_a_wait_line_with_no_coming_idea_has_no_expects(
-    lead: MakeLead, tmp_path: Path
-) -> None:
-    p = await waiting_for_coming(lead, tmp_path)
-    loop = p.s.loop
-    for idea in loop._core.ideas:
-        idea.expectations[0] = "Each step moves it by 0.7."
-    loop._start = "gone"
-    assert loop._coming() == Coming()
-
-    assert await waited_line(p) == [WAITED]
-    assert p.s.lines.starting("said.cut turn_id=turn-22") == [
-        "said.cut turn_id=turn-22 kind=retold terms=0.7"
-    ]
-
-
-CARRIES_NUMBER = "Each step moves it by 0.7."
-
-
-def carried_by_coming(loop: TurnLoop) -> None:
-    loop._told.details.append("0.7")
-    coming = next(idea for idea in loop._core.ideas if idea.title == loop._coming().title)
-    coming.expectations[0] = CARRIES_NUMBER
-
-
-async def lead_line(p: Probing) -> str:
-    queue: asyncio.Queue[object] = asyncio.Queue()
-    _, said = await asyncio.wait_for(
-        p.s.loop._lead_reply("turn-22", "keep going", queue), HANG_GUARD_S
-    )
-    await p.close()
-    return said
-
-
-async def test_a_lead_line_in_the_wait_keeps_a_told_number_the_coming_idea_carries(
-    lead: MakeLead, tmp_path: Path
-) -> None:
-    p, _ = await waiting(lead, tmp_path, told("keep going"), replies=[["go_on\n", CARRIED_NUMBER]])
-    s = p.s
-    carried_by_coming(s.loop)
-    await p.turn(8)
-    await p.close()
-
-    assert s.speaker.utterances[11] == [CARRIED_NUMBER]
-    assert s.loop._wait_lines[-1] == CARRIED_NUMBER
-    assert s.lines.starting("said.cut turn_id=turn-12") == []
-
-
-async def test_the_same_lead_line_outside_the_wait_is_cut(lead: MakeLead, tmp_path: Path) -> None:
-    p, _ = await waiting(lead, tmp_path, replies=[["other\n", CARRIED_NUMBER], ["other\n", WAITED]])
-    carried_by_coming(p.s.loop)
-    p.s.loop._enter("teaching")
-
-    assert await lead_line(p) == WAITED
-    assert p.s.lines.starting("said.cut turn_id=turn-22") == [
-        "said.cut turn_id=turn-22 kind=retold terms=0.7"
-    ]
-
-
-async def test_a_lead_line_with_no_coming_idea_has_no_expects(
-    lead: MakeLead, tmp_path: Path
-) -> None:
-    p, _ = await waiting(lead, tmp_path, replies=[["go_on\n", CARRIED_NUMBER], ["go_on\n", WAITED]])
-    loop = p.s.loop
-    loop._told.details.append("0.7")
-    for idea in loop._core.ideas:
-        idea.expectations[0] = CARRIES_NUMBER
-    loop._start = "gone"
-    assert loop._coming() == Coming()
-
-    assert await lead_line(p) == WAITED
-    assert p.s.lines.starting("said.cut turn_id=turn-22") == [
-        "said.cut turn_id=turn-22 kind=retold terms=0.7"
-    ]
-
-
-TEACH_CARRIES = "Each step moves it by 0.7."
-POINT_CARRIES = "The clip keeps the ratio within 0.2."
-CARRIED_BY_BOTH = ["It moves 0.7 a step. ", "So the ratio stays within 0.2."]
 
 
 async def scene_one_coming(
@@ -26835,81 +25896,7 @@ async def scene_one_coming(
     )
     route_gate.set()
     await p.s.lines.until("scene.build scene_id=clip")
-    loop = p.s.loop
-    loop._told.details += ["0.7", "0.2"]
-    loop._lesson.plan.scenes[0].steps[1].teach = TEACH_CARRIES
-    loop._core.idea("clip").expectations[0] = POINT_CARRIES
     return p
-
-
-def scene_one_lists() -> list[str]:
-    teach = [step.teach for step in SCENE_ONE.steps]
-    points = [POINT_CARRIES, *VIEW.idea("clip").expectations[1:]]
-    return [
-        "Its teach lines, in order:",
-        *(f"- {line}" for line in (teach[0], TEACH_CARRIES, *teach[2:])),
-        "Its points:",
-        *(f"- {point}" for point in points),
-    ]
-
-
-def listed_after(text: str, coming: str) -> list[str]:
-    lines = text.splitlines()
-    at = lines.index(f"The idea the lesson comes to next: {coming}")
-    return lines[at + 1 : lines.index("", at)]
-
-
-async def test_a_wait_line_gets_the_coming_scenes_teach_lines_and_points(
-    lead: MakeLead, tmp_path: Path
-) -> None:
-    voiced = {WAIT_PROMPT: [spoken_chunks([WAITED]), spoken_chunks(CARRIED_BY_BOTH)]}
-    p = await scene_one_coming(lead, tmp_path, voiced=voiced)
-
-    spoken = await waited_line(p)
-
-    wait = [prompt for prompt in p.s.reasoning.voiced if prompt.system == WAIT_PROMPT][-1]
-    listed = listed_after(wait.user_text, "Clipping the ratio")
-    head = "The lesson teaches these after it, in this order; never teach one now:"
-    assert listed[: len(scene_one_lists()) + 1] == [*scene_one_lists(), head]
-    assert spoken == CARRIED_BY_BOTH
-    assert p.s.lines.starting("said.cut turn_id=turn-22") == []
-
-
-async def test_a_wait_line_ahead_of_any_written_scene_gets_the_points_alone(
-    lead: MakeLead, tmp_path: Path
-) -> None:
-    p = await checking(lead, tmp_path, scene_gates=[asyncio.Event()])
-    loop = p.s.loop
-    written = [scene.id for scene in loop._lesson.plan.scenes]
-
-    await waited_line(p)
-
-    wait = [prompt for prompt in p.s.reasoning.voiced if prompt.system == WAIT_PROMPT][-1]
-    ratio = VIEW.idea("ratio")
-    listed = listed_after(wait.user_text, ratio.title)
-    assert "ratio" not in written
-    assert listed[: 1 + len(ratio.expectations)] == [
-        "Its points:",
-        *(f"- {point}" for point in ratio.expectations),
-    ]
-    assert "Its teach lines, in order:" not in wait.user_text.splitlines()
-
-
-async def test_a_go_on_lead_line_gets_the_coming_scenes_teach_lines_and_points(
-    lead: MakeLead, tmp_path: Path
-) -> None:
-    line = CARRIED_BY_BOTH[0].strip()
-    p = await scene_one_coming(lead, tmp_path, told(GO_ON_WORDS), replies=[["go_on\n", line]])
-    s = p.s
-    await p.turn(8)
-    await p.close()
-
-    asked = [prompt for prompt in s.voice() if prompt.system == LEAD_PROMPT][-1]
-    listed = listed_after(asked.user_text, "Clipping the ratio")
-    assert "holding: true" in asked.user_text.splitlines()
-    assert listed[: len(scene_one_lists())] == scene_one_lists()
-    assert s.speaker.utterances[11] == [line]
-    assert s.lines.starting("said.cut turn_id=turn-12") == []
 
 
 RETURNS_SCENE = lead_scene("returns", {2: "predict", 4: "explain_back"}, 4)
@@ -28521,3 +27508,752 @@ async def test_the_check_never_asks_explain(lead: MakeLead, tmp_path: Path) -> N
     assert "follow_up" not in asked and "explain" not in asked
     (stopped,) = s.lines.starting("probe.stopped")
     assert stopped.startswith("probe.stopped reason=rule questions=3 s=")
+
+
+UNTOLD_CUT = cut_line([("untold", ("Dallas",))])
+DALLAS_WHY = "Why does Dallas matter?"
+DALLAS_PICK = "Which matters more, Austin or Dallas?"
+
+
+async def quick_bite(lead: MakeLead, state_dir: Path, *replies: list[str]) -> Lead:
+    # the opening of the check tells Austin and the order, and leaves Dallas untold
+    p = await probing(
+        lead,
+        state_dir,
+        told("answer 0"),
+        replies=[[f"{TOLD_OPENING} ", asked_text("policy")], *replies],
+        example=QUICK_BITE,
+    )
+    for n in range(2):
+        await p.turn(n)
+    await p.close()
+    return p.s
+
+
+async def test_a_told_detail_may_be_said_again(lead: MakeLead, tmp_path: Path) -> None:
+    again = ["picked_right\n", "Maya is still in Austin. ", WHY_SAID]
+    s = await quick_bite(lead, tmp_path, again)
+
+    assert s.loop._told.details[:1] == ["Austin"]
+    assert s.speaker.utterances[-1] == ["Maya is still in Austin.", WHY_SAID]
+    assert s.lines.starting("said.cut") == []
+    assert s.lines.starting("example.retold") == ["example.retold turn_id=turn-5 n=1"]
+    assert len(probe_calls(s)) == 1
+    assert not [line for line in s.lines.lines if line.startswith(("said.kept", "said.rewrite"))]
+
+
+async def test_a_question_on_an_untold_detail_is_rewritten(lead: MakeLead, tmp_path: Path) -> None:
+    told_first = ["picked_right\n", "Maya flew to Dallas. ", DALLAS_WHY]
+    s = await quick_bite(lead, tmp_path, ["picked_right\n", DALLAS_WHY], told_first)
+
+    first, second = probe_calls(s)
+    assert "Dallas" in s.loop._terms
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-5 kind=untold terms=Dallas"]
+    assert second.user_text == f"{first.user_text}\n\n{UNTOLD_CUT}"
+    assert CUT_REASONS["untold"] in second.user_text
+    assert s.speaker.utterances[-1] == ["Maya flew to Dallas.", DALLAS_WHY]
+    assert "example.told turn_id=turn-5 n=3" in s.lines.lines
+
+
+@pytest.mark.parametrize("dallas_told", [False, True])
+async def test_a_check_question_on_an_untold_detail_is_rewritten(
+    lead: MakeLead, tmp_path: Path, dallas_told: bool
+) -> None:
+    telling_dallas = [f"{TOLD_DALLAS} "] if dallas_told else []
+    asked = ["answered_right\n", DALLAS_PICK]
+    told_first = ["answered_right\n", f"{TOLD_DALLAS} ", DALLAS_PICK]
+    p = await probing(
+        lead,
+        tmp_path,
+        told("answer 0"),
+        told("answer 1"),
+        replies=[
+            [f"{TOLD_OPENING} ", *telling_dallas, asked_text("policy")],
+            PICKED_RIGHT_DELTAS,
+            asked,
+            told_first,
+        ],
+        example=QUICK_BITE,
+    )
+    for n in range(3):
+        await p.turn(n)
+    await p.close()
+
+    s = p.s
+    _, *calls = probe_calls(s)
+    assert s.loop._phase == "probing"
+    assert s.speaker.utterances[-1][-1] == DALLAS_PICK
+    assert len(s.lines.starting("question.asked turn_id=turn-6 kind=probe")) == 1
+    if dallas_told:
+        assert len(calls) == 1
+        assert s.lines.starting("said.cut") == []
+        assert s.speaker.utterances[-1] == [DALLAS_PICK]
+        return
+    first, second = calls
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-6 kind=untold terms=Dallas"]
+    assert second.user_text == f"{first.user_text}\n\n{UNTOLD_CUT}"
+    assert CUT_REASONS["untold"] in second.user_text
+    assert s.speaker.utterances[-1] == [TOLD_DALLAS, DALLAS_PICK]
+
+
+EPSILON_TOLD = "The limit on each change is 0.2."
+
+
+async def test_a_prediction_on_an_untold_detail_is_rewritten(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p = await committing(
+        lead, tmp_path, routes=[route_reply()] * 2, route_gates=[asyncio.Event(), asyncio.Event()]
+    )
+    s = p.s
+    untold = "0.2" not in s.loop._told.details
+    s.reasoning._voiced[ASK_PROMPT] = deque(
+        [spoken_chunks([PREDICT]), spoken_chunks([f"{EPSILON_TOLD} ", PREDICT])]
+    )
+    await last_turn(p)
+    await p.close()
+
+    first, second = asked_kind(s, "predict")
+    assert untold and "probe.stopped" in " ".join(s.lines.lines)
+    assert s.loop._path == "check" and s.loop._phase == "predicting"
+    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-9 kind=untold terms=0.2"]
+    assert second.user_text == f"{first.user_text}\n\n{cut_line([('untold', ('0.2',))])}"
+    assert CUT_REASONS["untold"] in second.user_text
+    assert s.speaker.utterances[-1][-2:] == [EPSILON_TOLD, PREDICT]
+    assert s.lines.starting("question.asked turn_id=turn-9 kind=predict") == [
+        "question.asked turn_id=turn-9 kind=predict key=clip:1"
+    ]
+    assert cards_in(s.log)[-1] == (YOUR_PREDICTION, PREDICT)
+
+
+WAIT_ASKED = "In Rover's place, would you go left again, or try the right?"
+WAIT_ANSWER = "I would try the right"
+
+
+async def wait_told(
+    lead: MakeLead,
+    state_dir: Path,
+    *later: list[InputEvent],
+    replies: Sequence[list[str]] = (),
+    **update: object,
+) -> tuple[Probing, asyncio.Event]:
+    route_gate = asyncio.Event()
+    p = await committing(
+        lead,
+        state_dir,
+        told(SECOND_ANSWER),
+        *later,
+        routes=[route_reply()] * 2,
+        route_gates=[route_gate, asyncio.Event()],
+        replies=[PREDICTION_DELTAS, *replies],
+        **update,
+    )
+    await last_turn(p)
+    await p.turn(6)
+    return p, route_gate
+
+
+async def said_turn(p: Probing, k: int, turn: int) -> None:
+    await pull_past(p.s.source, p.gates[k])
+    await p.s.lines.until(f"turn.spoken turn_id=turn-{turn}")
+
+
+async def gap_turn(s: Lead, timeline: Timeline, turn: int) -> float:
+    due = await long_wait_due(timeline)
+    timeline.advance(due)
+    await s.lines.until(f"turn.spoken turn_id=turn-{turn}")
+    return due
+
+
+def wait_prompts(s: Lead) -> list[TurnPrompt]:
+    return [prompt for prompt in s.reasoning.voiced if prompt.system == WAIT_PROMPT]
+
+
+async def test_a_wait_tells_a_spare_piece_before_scene_one(lead: MakeLead, tmp_path: Path) -> None:
+    p, _ = await wait_told(lead, tmp_path, spares=2)
+    s = p.s
+    open_now = (s.loop._phase, s.loop._open, s.loop._spares)
+    await p.close()
+
+    wait = story_calls(s)[-1]
+    assert s.loop._path == "check"
+    assert story_lines(wait.user_text) == {"": [SPARE_ONE.tells, SPARE_ONE.asks]}
+    assert SPARE_TWO.tells not in wait.user_text
+    assert wait_calls(s) == 0
+    assert s.speaker.utterances[9] == [
+        *PREDICTION_CLAUSES,
+        *said_of(SPARE_ONE.tells, SPARE_ONE.asks),
+    ]
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"]
+    assert s.lines.starting("lead.spare") == ["lead.spare turn_id=turn-10 n=1"]
+    assert open_now[0] == "waiting" and open_now[2] == 0
+    assert open_now[1] is not None and open_now[1][0] == StoryAsk(True, 1)
+    assert cards_in(s.log)[-1] == (QUESTION, SPARE_ONE.asks)
+
+
+async def test_a_wait_carries_nothing_of_the_coming_idea(lead: MakeLead, tmp_path: Path) -> None:
+    p = await scene_one_coming(lead, tmp_path)
+    loop = p.s.loop
+    loop._tell("turn-21", "Rover stands at the junction.")
+    spares, coming = loop._spares, loop._coming()
+
+    await waited_line(p)
+
+    wait = wait_prompts(p.s)[-1]
+    lines = wait.user_text.splitlines()
+    clip = VIEW.idea("clip")
+    assert spares == len(STORY.spare) and coming
+    assert lines[:2] == ["Subject: PPO", f"The running example: {core().example}"]
+    assert lines[2 : 2 + len(told_lines(loop._told))] == told_lines(loop._told)
+    assert "- Rover stands at the junction." in lines and "Told details: junction." in lines
+    unwanted = [
+        *(step.teach for step in SCENE_ONE.steps),
+        *clip.expectations,
+        *clip.predict.expects,
+        clip.title,
+    ]
+    assert not [line for line in unwanted if line in wait.user_text]
+    assert "comes to next" not in wait.user_text and "teach lines" not in wait.user_text
+
+
+async def test_a_go_on_in_a_wait_carries_nothing_of_the_coming_idea(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p = await scene_one_coming(lead, tmp_path, told("okay, go on"), replies=[GO_ON_LINE])
+    s = p.s
+    phase, built = s.loop._phase, s.loop._ready_one()
+    await p.turn(8)
+    await p.close()
+
+    asked = [prompt for prompt in s.voice() if prompt.system == LEAD_PROMPT][-1]
+    lines = asked.user_text.splitlines()
+    clip = VIEW.idea("clip")
+    assert (phase, built) == ("waiting", False)
+    assert "holding: true" in lines and lines[-1] == "The learner now says: okay, go on"
+    assert f"The running example: {core().example}" in lines
+    unwanted = [*(step.teach for step in SCENE_ONE.steps), *clip.expectations, clip.title]
+    assert not [line for line in unwanted if line in asked.user_text]
+    assert s.speaker.utterances[11] == GO_ON_CLAUSES
+    flat = " ".join(LEAD_PROMPT.split())
+    teaching_ahead = (
+        "teach the idea the input says the lesson comes to next",
+        "take the step from its teach lines and points",
+        "Teach the first of its teach lines",
+        "teach one of them again from another side of the running example",
+        "Give a result of the example only with the working",
+    )
+    assert not [text for text in teaching_ahead if text in flat]
+    assert "Whatever the label, ask nothing" in flat
+
+
+async def test_a_wait_answer_is_never_scored(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    asked = [spoken_chunks([WAIT_ASKED]), spoken_chunks([WAITED])]
+    p, _ = await wait_told(
+        lead,
+        tmp_path,
+        told(WAIT_ANSWER),
+        replies=[LEAD_DELTAS],
+        voiced={WAIT_PROMPT: asked},
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    s = p.s
+    scored = len(s.reasoning.side_prompts[SCORE_TOOL])
+    judged = len(s.reasoning.side_prompts[JUDGE_TOOL])
+    opened = (s.loop._wait_open, cards_in(s.log)[-1], s.loop._waiting())
+    await said_turn(p, 7, 11)
+    closed = (s.loop._wait_open, cards_in(s.log)[-1], s.loop._waiting())
+    await gap_turn(s, timeline, 12)
+    await p.close()
+
+    first, second = wait_prompts(s)
+    assert opened[0] is not None and opened[0][0] == WaitAsk(1)
+    assert opened[1] == (QUESTION, WAIT_ASKED)
+    assert opened[2] is not None and opened[2].key == "opening.wait:1"
+    assert closed == (None, ("", None), None)
+    assert s.speaker.utterances[10] == LEAD_CLAUSES
+    assert [prompt.system for prompt in s.voice()][-1] == LEAD_PROMPT
+    assert len(s.reasoning.side_prompts[SCORE_TOOL]) == scored
+    assert len(s.reasoning.side_prompts[JUDGE_TOOL]) == judged
+    assert f"Learner: {WAIT_ANSWER}" not in first.user_text
+    assert f"Learner: {WAIT_ANSWER}" in second.user_text.splitlines()
+    assert f"- {WAIT_ASKED}" in second.user_text.splitlines()
+    assert s.speaker.utterances[11] == [WAITED]
+
+
+async def test_knows_it_after_the_check_moves_nothing(lead: MakeLead, tmp_path: Path) -> None:
+    knows = ["knows_it\n", "It does come up a lot. "]
+    p, _ = await wait_told(
+        lead, tmp_path, told("I know this already"), spares=2, story=[None] * 4 + [knows]
+    )
+    s = p.s
+    # the check's own fixture drops the route its wrong pick launched, before the wait
+    dropped = s.lines.starting("commit.dropped")
+    before = (s.loop._probe.questions, s.lines.starting("question.asked"), s.loop._phase)
+    await said_turn(p, 7, 11)
+    after = (s.loop._probe.questions, s.lines.starting("question.asked"), s.loop._phase)
+    await p.close()
+
+    answer = story_calls(s)[-1]
+    assert story_lines(answer.user_text) == {
+        **followed(SPARE_ONE),
+        "other": [SPARE_ONE.asks],
+        "lost": [SPARE_ONE.asks],
+    }
+    assert "knows_it" not in story_lines(answer.user_text)
+    assert s.lines.starting("commit.dropped") == dropped
+    assert s.lines.starting("learner.path") == ["learner.path path=check"]
+    assert after == before and before[2] == "waiting"
+    assert not s.loop._knows and s.loop._path == "check"
+    assert s.speaker.utterances[10] == ["It does come up a lot.", *clauses(SPARE_ONE.asks)]
+    assert f"Pending question: {SPARE_ONE.asks}" in asked_kind(s, "again")[-1].user_text
+    assert s.loop._open is not None and s.loop._open[0] == StoryAsk(True, 1)
+    assert s.loop._spares == 0 and "opening.spare:1" in s.loop._hinted
+
+
+async def test_scene_one_waits_for_an_open_wait_question(lead: MakeLead, tmp_path: Path) -> None:
+    timeline = Timeline()
+    asking = asyncio.Event()
+    p, route_gate = await wait_told(
+        lead,
+        tmp_path,
+        told(PICK_ONE),
+        told(PICK_ONE),
+        told(WAIT_ANSWER),
+        replies=[LEAD_DELTAS],
+        spares=2,
+        scripts=[scene_script(SCENE_ONE)],
+        voiced={WAIT_PROMPT: [spoken_chunks([WAIT_ASKED])]},
+        voiced_gates={WAIT_PROMPT: [asking]},
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    s = p.s
+    await said_turn(p, 7, 11)
+    await gap_turn(s, timeline, 12)
+    await said_turn(p, 8, 13)
+    due = await long_wait_due(timeline)
+    timeline.advance(due)
+    await voiced_as(s, WAIT_PROMPT, 1)
+    route_gate.set()
+    await s.lines.until("scene.built scene_id=clip")
+    await asyncio.wait_for(scripted_scene(s, "clip"), HANG_GUARD_S)
+    asking.set()
+    await s.lines.until("turn.spoken turn_id=turn-14")
+    held = (cue_lines(s), s.loop._phase, s.loop._ready_one(), s.loop._wait_open is not None)
+    await pull_past(s.source, p.gates[9])
+    await s.lines.until("turn.spoken turn_id=turn-16")
+    await p.close()
+
+    assert s.loop._path == "check" and "probe.stopped" in " ".join(s.lines.lines)
+    assert s.lines.starting("lead.spare") == [
+        "lead.spare turn_id=turn-10 n=1",
+        "lead.spare turn_id=turn-12 n=2",
+    ]
+    assert s.speaker.utterances[13] == clauses(WAIT_ASKED)
+    assert held == ([], "waiting", True, True)
+    assert s.speaker.utterances[14] == LEAD_CLAUSES
+    assert not poses(s.speaker.utterances[14][-1])
+    (first, *_) = cue_lines(s)
+    assert first.startswith("lesson.cue turn_id=turn-16 cue_id=1 kind=scene n=1")
+    assert logged_at(s, "turn.spoken turn_id=turn-15") < logged_at(s, first)
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 3
+
+
+async def test_a_silent_wait_question_is_hinted_then_scene_one_starts(lead: MakeLead) -> None:
+    timeline = Timeline()
+    route_gate, asking = asyncio.Event(), asyncio.Event()
+    t = await storied(
+        lead,
+        PICK_ONE,
+        PICK_ONE,
+        PICK_ONE,
+        PICK_TWO,
+        side={ROUTE_TOOL: [new_route()]},
+        gates={ROUTE_TOOL: [route_gate]},
+        scripts=[scene_script(RETURNS_SCENE)],
+        story=[None] * 4 + ["picked_two"],
+        voiced={WAIT_PROMPT: [spoken_chunks([WAIT_ASKED])]},
+        voiced_gates={WAIT_PROMPT: [asking]},
+        clock=timeline,
+        pump_pace=timeline.pace,
+    )
+    s = t.s
+    for n in range(4):
+        await t.turn(n)
+    await pull_past(s.source, t.gates[4])
+    await voiced_as(s, WAIT_PROMPT, 1)
+    told_spares = (s.loop._path, s.loop._phase, s.loop._spares)
+    route_gate.set()
+    await s.lines.until("scene.built scene_id=returns")
+    await asyncio.wait_for(scripted_scene(s, "returns"), HANG_GUARD_S)
+    asking.set()
+    await s.lines.until("turn.spoken turn_id=turn-6")
+    end = s.loop._played_end
+    assert end is not None
+    await timeline.sleeping(end)
+    timeline.advance(end + WAIT_TEACH_S)
+    await timeline.sleeping(end + HINT_AFTER_S)
+    at_the_gap = (s.loop._dispatched, wait_calls(s), cue_lines(s), s.loop._ready_one())
+    timeline.advance(end + HINT_AFTER_S)
+    await s.lines.until("turn.spoken turn_id=turn-7")
+    hinted = (cue_lines(s), s.loop._phase, s.loop._wait_open is not None)
+    await fire_quiet(s.loop, timeline, "turn-8")
+    await t.close()
+
+    assert told_spares == ("new", "waiting", len(STORY.spare))
+    assert s.speaker.utterances[5][-len(clauses(WAIT_ASKED)) :] == clauses(WAIT_ASKED)
+    assert at_the_gap == (6, 1, [], True)
+    (hint,) = asked_kind(s, "wait_again")
+    asked = hint.user_text.splitlines()
+    assert asked[asked.index("Questions already put on this question:") + 1] == f"- {WAIT_ASKED}"
+    assert "Pending question" not in hint.user_text
+    assert s.speaker.utterances[6] == VOICED[ASK_PROMPT]
+    assert "turn.pump key=opening.wait:1" in s.lines.lines
+    assert hinted == ([], "waiting", True)
+    assert s.loop._wait_open is None and wait_calls(s) == 1
+    (first, *_) = cue_lines(s)
+    assert first.startswith("lesson.cue turn_id=turn-8 cue_id=1 kind=scene n=1")
+    assert "lead.phase from=waiting to=teaching" in s.lines.lines
+
+
+async def test_a_wait_line_that_asks_nothing_is_followed_at_the_gap(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    lines = [spoken_chunks([WAITED]), spoken_chunks([WAITED]), spoken_chunks([WAIT_ASKED])]
+    p, _ = await waiting(
+        lead, tmp_path, voiced={WAIT_PROMPT: lines}, clock=timeline, pump_pace=timeline.pace
+    )
+    s = p.s
+    phase, coming = s.loop._phase, s.loop._coming()
+    due = await long_wait_due(timeline)
+    timeline.advance(WAIT_TEACH_S - 1.0)
+    early = s.loop._dispatched
+    timeline.advance(WAIT_TEACH_S)
+    await s.lines.until("turn.spoken turn_id=turn-12")
+    again = await gap_turn(s, timeline, 13)
+    asked = await long_wait_due(timeline)
+    timeline.advance(asked + WAIT_TEACH_S)
+    await timeline.sleeping(asked + HINT_AFTER_S)
+    timer = s.loop._pump_timer
+    after_the_gap = (s.loop._dispatched, wait_calls(s))
+    await p.close()
+
+    assert phase == "waiting" and coming
+    assert due == WAIT_TEACH_S
+    assert early == 11
+    assert s.speaker.utterances[11:] == [[WAITED], clauses(WAIT_ASKED)]
+    assert again == 2 * WAIT_TEACH_S
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 3
+    assert asked == again
+    assert timer is not None and timer.get_name() == "silence-pump"
+    assert after_the_gap == (13, 3)
+
+
+async def build_held(
+    lead: MakeLead, state_dir: Path, *later: list[InputEvent], **update: object
+) -> tuple[Probing, Timeline, asyncio.Event]:
+    # scene one's build is held, and the hold's first wait line asks its either-or question
+    timeline = Timeline()
+    build = asyncio.Event()
+    lines = [spoken_chunks([WAITED]), spoken_chunks([WAIT_ASKED]), spoken_chunks([WAITED])]
+    p, route_gate = await waiting(
+        lead,
+        state_dir,
+        *later,
+        scripts=[scene_script(SCENE_ONE)],
+        build_gates=[build],
+        clock=timeline,
+        pump_pace=timeline.pace,
+        voiced={WAIT_PROMPT: lines},
+        **update,
+    )
+    route_gate.set()
+    await p.s.lines.until("lead.wait_line kind=build")
+    await heard(p.s, clauses(WAIT_ASKED)[-1])
+    return p, timeline, build
+
+
+async def test_a_held_wait_question_is_hinted_then_the_next_wait_line_follows(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p, timeline, build = await build_held(lead, tmp_path)
+    s = p.s
+    hint_due = await long_wait_due(timeline)
+    timeline.advance(WAIT_TEACH_S)
+    at_the_gap = (wait_calls(s), asked_kind(s, "wait_again"), s.loop._wait_open is not None)
+    timeline.advance(hint_due)
+    await heard(s, VOICED[ASK_PROMPT][-1])
+    close_due = await long_wait_due(timeline)
+    hinted = (wait_calls(s), s.loop._wait_open is not None, "opening.wait:1" in s.loop._hinted)
+    timeline.advance(close_due)
+    await s.lines.until("lead.wait_line kind=build", 2)
+    await heard(s, WAITED)
+    next_due = await long_wait_due(timeline)
+    closed = (s.loop._wait_open, cards_in(s.log)[-1])
+    build.set()
+    await s.lines.until("turn.spoken turn_id=turn-12")
+    await p.close()
+
+    assert hint_due == HINT_AFTER_S
+    assert at_the_gap == (2, [], True)
+    assert close_due == 2 * HINT_AFTER_S
+    assert hinted == (2, True, True)
+    assert next_due == 2 * HINT_AFTER_S + WAIT_TEACH_S
+    assert closed == (None, ("", None))
+    (hint,) = asked_kind(s, "wait_again")
+    assert f"- {WAIT_ASKED}" in hint.user_text.splitlines()
+    assert s.lines.starting("question.asked turn_id=turn-12 kind=hint") == [
+        "question.asked turn_id=turn-12 kind=hint key=opening.wait:1"
+    ]
+    played = s.speaker.utterances[-1]
+    start = played.index(clauses(WAIT_ASKED)[0])
+    assert played[start:][: len(clauses(WAIT_ASKED)) + 3] == [
+        *clauses(WAIT_ASKED),
+        *VOICED[ASK_PROMPT],
+        WAITED,
+        teach_text("clip", 1),
+    ]
+
+
+async def test_a_wait_question_closes_when_the_held_scene_goes_on(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p, timeline, build = await build_held(lead, tmp_path)
+    s = p.s
+    await long_wait_due(timeline)
+    opened = (s.loop._wait_open is not None, cards_in(s.log)[-1])
+    build.set()
+    await s.lines.until("turn.spoken turn_id=turn-12")
+    await p.close()
+
+    shown = cards_in(s.log)
+    assert opened == (True, (QUESTION, WAIT_ASKED))
+    assert s.loop._wait_open is None and asked_kind(s, "wait_again") == []
+    assert shown[shown.index((QUESTION, WAIT_ASKED)) + 1] == ("", None)
+    played = s.speaker.utterances[-1]
+    assert played[played.index(clauses(WAIT_ASKED)[-1]) + 1] == teach_text("clip", 1)
+
+
+async def test_a_wait_question_never_opens_after_the_held_scene_goes_on(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    build, call = asyncio.Event(), asyncio.Event()
+    p, route_gate = await waiting(
+        lead,
+        tmp_path,
+        told(EXPLAINED),
+        replies=[RIGHT_DELTAS],
+        scores=[*SCORES, COVERED_BOTH],
+        scripts=[scene_script(SCENE_ONE)],
+        build_gates=[build],
+        clock=timeline,
+        pump_pace=timeline.pace,
+        voiced={WAIT_PROMPT: [spoken_chunks([WAITED]), spoken_chunks([WAIT_ASKED])]},
+        voiced_gates={WAIT_PROMPT: [None, call]},
+    )
+    s = p.s
+    route_gate.set()
+    stream = await voiced_as(s, WAIT_PROMPT, 2)
+    await asyncio.wait_for(stream.held.wait(), HANG_GUARD_S)
+    build.set()
+    await s.lines.until("scene.built scene_id=clip")
+    call.set()
+    await s.lines.until("turn.spoken turn_id=turn-12")
+    waiting_on = s.loop._waiting()
+    ended = (s.loop._wait_open, s.loop._wait_carded, cards_in(s.log)[-1])
+    scored = len(scored_items(s))
+    await pull_past(s.source, p.gates[8])
+    await heard(s, RIGHT_DELTAS[-1])
+    await p.close()
+
+    played = s.speaker.utterances[11]
+    assert played[: len(clauses(WAIT_ASKED)) + 1] == [*clauses(WAIT_ASKED), teach_text("clip", 1)]
+    assert ended == (None, False, (QUESTION, ask_text("clip", 5)))
+    assert waiting_on is not None and waiting_on.key == "clip:5"
+    assert (QUESTION, WAIT_ASKED) not in cards_in(s.log)
+    assert asked_kind(s, "wait_again") == []
+    assert s.voice()[-1].system == LIVE_PROMPT
+    assert {item["answer"] for item in scored_items(s)[scored:]} == {EXPLAINED}
+
+
+async def test_an_answer_to_a_held_wait_question_gets_the_lead_reply(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p, timeline, build = await build_held(lead, tmp_path, quick(WAIT_ANSWER), replies=[LEAD_DELTAS])
+    s = p.s
+    scored = len(s.reasoning.side_prompts[SCORE_TOOL])
+    # the question has played out by the time the learner speaks, so the barge-in leaves it open
+    await long_wait_due(timeline)
+    timeline.advance(WAIT_TEACH_S)
+    await pull_past(s.source, p.gates[8])
+    await heard(s, LEAD_CLAUSES[-1])
+    answered = (s.loop._wait_open, s.loop._phase)
+    build.set()
+    await s.lines.until("turn.spoken turn_id=turn-13")
+    await p.close()
+
+    reply = s.voice()[-1]
+    assert reply.system == LEAD_PROMPT
+    assert reply.user_text.splitlines()[-1] == f"The learner now says: {WAIT_ANSWER}"
+    assert answered == (None, "teaching")
+    assert len(s.reasoning.side_prompts[SCORE_TOOL]) == scored
+    assert s.speaker.utterances[-1][:2] == LEAD_CLAUSES
+    assert teach_text("clip", 1) in s.speaker.utterances[-1]
+    assert ("", None) in cards_in(s.log)[cards_in(s.log).index((QUESTION, WAIT_ASKED)) :]
+
+
+async def test_a_barge_in_before_a_wait_question_ends_leaves_none_open(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    p, _, build = await build_held(lead, tmp_path, quick(WAIT_ANSWER), replies=[LEAD_DELTAS])
+    s = p.s
+    # the learner speaks as the question's last clause reaches the speaker, before it has played
+    carded = (s.loop._wait_open, s.loop._wait_carded)
+    await pull_past(s.source, p.gates[8])
+    await heard(s, LEAD_CLAUSES[-1])
+    cut = (s.loop._wait_open, s.loop._wait_carded, cards_in(s.log)[-1])
+    build.set()
+    await s.lines.until("turn.spoken turn_id=turn-13")
+    await p.close()
+
+    assert carded == (None, True)
+    assert cut == (None, False, ("", None))
+    assert s.voice()[-1].system == LIVE_PROMPT
+    assert s.speaker.utterances[-1][:2] == LEAD_CLAUSES
+    assert asked_kind(s, "wait_again") == []
+
+
+async def test_a_second_silence_on_a_wait_question_goes_on_to_the_next_wait_line(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    timeline = Timeline()
+    lines = [spoken_chunks([WAIT_ASKED]), spoken_chunks([WAITED])]
+    p, _ = await wait_told(
+        lead, tmp_path, voiced={WAIT_PROMPT: lines}, clock=timeline, pump_pace=timeline.pace
+    )
+    s = p.s
+    await fire_pump(s.loop, timeline, "turn-11")
+    hinted = (s.loop._wait_open is not None, s.loop._dispatched, wait_calls(s))
+    await fire_quiet(s.loop, timeline, "turn-12")
+    await s.lines.until("turn.spoken turn_id=turn-12")
+    await p.close()
+
+    assert hinted == (True, 11, 1)
+    assert s.speaker.utterances[10] == VOICED[ASK_PROMPT]
+    assert s.speaker.utterances[11] == [WAITED]
+    assert s.loop._wait_open is None and s.loop._phase == "waiting"
+    assert cards_in(s.log)[-1] == ("", None)
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 2
+    assert cue_lines(s) == []
+
+
+def edited_core(change: Callable[[dict], None]) -> list[TurnChunk]:
+    data = core().model_dump(by_alias=True)
+    change(data)
+    return core_call(json.dumps(data))
+
+
+def early_terms(s: Lead) -> list[str]:
+    return s.lines.starting("term.early")
+
+
+async def test_an_early_term_is_logged(lead: MakeLead, tmp_path: Path) -> None:
+    terms = ["policy", "returns"]
+    route_gate = asyncio.Event()
+    piece_one = ["Rover follows a policy. ", f"{STORY_SAID[PIECE_ONE.tells]} ", PIECE_ONE.asks]
+    spare_two = [
+        "picked_one\n",
+        "Rover keeps to its policy. ",
+        "Rover adds up its returns. ",
+        f"{STORY_SAID[SPARE_TWO.tells]} ",
+        SPARE_TWO.asks,
+    ]
+    t = await storied(
+        lead,
+        PICK_ONE,
+        PICK_ONE,
+        PICK_ONE,
+        PICK_ONE,
+        side={
+            MAP_CORE_TOOL: [edited_core(lambda data: data.update(terms=terms))],
+            ROUTE_TOOL: [new_route()],
+        },
+        gates={ROUTE_TOOL: [route_gate]},
+        scripts=[scene_script(RETURNS_SCENE)],
+        story=[piece_one, None, None, spare_two],
+    )
+    s = t.s
+    for n in range(4):
+        await t.turn(n)
+    route_gate.set()
+    await s.lines.until("scene.built scene_id=returns")
+    await asyncio.wait_for(scripted_scene(s, "returns"), HANG_GUARD_S)
+    await t.turn(4)
+    await s.lines.until("turn.spoken turn_id=turn-7")
+    await t.close()
+
+    assert s.loop._core.terms == terms and s.loop._core.opening.teaching.term == "policy"
+    assert s.speaker.utterances[1][-3:-2] == ["Rover follows a policy."]
+    assert TEACHING[1] in s.speaker.utterances[3]
+    assert s.speaker.utterances[4][:2] == [
+        "Rover keeps to its policy.",
+        "Rover adds up its returns.",
+    ]
+    assert early_terms(s) == ["term.early turn_id=turn-2 n=1", "term.early turn_id=turn-5 n=1"]
+    assert "lead.teach turn_id=turn-4" in s.lines.lines
+    (first, *_) = cue_lines(s)
+    assert first.startswith("lesson.cue turn_id=turn-7 cue_id=1 kind=scene n=1")
+    assert [text for text in s.speaker.utterances[6] if told_terms(str(text), terms)]
+
+    asked = "Will the returns come out larger, or smaller?"
+    probed = [*probe_replies()[:5], probe_reply("picked_wrong", asked)]
+    p = await committing(lead, tmp_path, probed=probed, terms=terms)
+    await last_turn(p)
+    await p.close()
+
+    assert p.s.loop._core.terms == terms and p.s.loop._path == "check"
+    assert p.s.loop._phase == "predicting"
+    assert p.s.speaker.utterances[8][-1] == asked
+    assert "question.asked turn_id=turn-9 kind=predict key=clip:1" in p.s.lines.lines
+    assert early_terms(p.s)[-1] == "term.early turn_id=turn-9 n=1"
+
+
+async def test_a_term_inside_the_taught_term_is_not_early(lead: MakeLead) -> None:
+    names = "Football calls standing past that line offside position."
+
+    def offside(data: dict) -> None:
+        data["terms"] = ["offside", "offside position"]
+        data["opening"]["teaching"].update(term="offside position", names=names)
+
+    spare_two = [
+        "picked_one\n",
+        "Lena was offside. ",
+        f"{STORY_SAID[SPARE_TWO.tells]} ",
+        SPARE_TWO.asks,
+    ]
+    t = await storied(
+        lead,
+        PICK_ONE,
+        PICK_ONE,
+        PICK_ONE,
+        side={MAP_CORE_TOOL: [edited_core(offside)]},
+        story=[None, None, None, spare_two],
+    )
+    s = t.s
+    for n in range(4):
+        await t.turn(n)
+    await t.close()
+
+    assert s.loop._core.opening.teaching.term == "offside position"
+    assert names in s.speaker.utterances[3]
+    assert "lead.teach turn_id=turn-4" in s.lines.lines
+    assert s.speaker.utterances[4][0] == "Lena was offside."
+    assert early_terms(s) == ["term.early turn_id=turn-5 n=1"]
+
+
+def test_a_wait_key_is_no_scene_key() -> None:
+    assert _story_key(WaitAsk(2)) == "opening.wait:2"

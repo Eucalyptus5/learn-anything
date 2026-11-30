@@ -485,7 +485,7 @@ def test_a_first_step_has_no_earlier_teach_lines() -> None:
 
 def test_rewrite_text_holds_the_chunk_the_sentence_and_the_cut_line() -> None:
     chunk = "The junction is where Rover turns. Rover then speeds up."
-    cut = ("retold", ("junction",))
+    cut = ("filler", ())
 
     text = rewrite_text(
         "PPO",

@@ -44,20 +44,17 @@ FACTS_LINE = (
     "Facts. Under Already told this lesson, the input lists the sentences in which the tutor has "
     "already told the learner the running example's facts, then the told details, its names, "
     "places, setting details and numbers, and names the example's protagonist, the person or thing "
-    "it follows. Never tell one of those facts again unless the learner asks for it, and never say "
-    "one of those sentences again, however reworded. Once told, a detail is never attached again: "
-    "only the protagonist may be named again, and a told number is said again only when the "
-    "question you are putting needs it or the sentence works with it, and then as the number "
-    "itself; otherwise it is left out, and it is never referred to by a label or made-up name in "
-    "its place. A question set in the example rests on its protagonist and situation, never on a "
-    "recital of told details. Before any question you put, say in your own words only the part of "
-    "the situation the question rests on that is not on that list, never a point listed under what "
-    "a full answer covers that the learner has not given, unless the input tells you to give that "
-    "answer, and never refer to a fact the learner has not heard as if they had. A question rests "
-    "on facts the example states or a line has told, and any other outcome is put inside it as a "
-    "supposition, never as already so or as something someone said. The part you say comes before "
-    "the question, never after it, because what you say is cut off at the first sentence that ends "
-    f"in a question mark. {TERM_LINE} {WORDS_LINE} {PROTAGONIST_LINE}"
+    "it follows. A told detail may be said again whenever a question or a hint leans on it, and "
+    "the whole story is never told again. A wait is never a reason to say a fact again, and a "
+    "told number is said again only when the question you are putting needs it or the sentence "
+    "works with it, and then as the number itself; otherwise it is left out, and it is never "
+    "referred to by a label or made-up name in its place. Before any question you put, say first, "
+    "in your own words, only the part of the situation the question rests on that has not been "
+    "told, never a point listed under what a full answer covers that the learner has not given, "
+    "unless the input tells you to give that answer, and never refer to a fact the learner has not "
+    "heard as if they had. The part you say comes before the question, never after it, because "
+    "what you say is cut off at the first sentence that ends in a question mark. "
+    f"{TERM_LINE} {WORDS_LINE} {PROTAGONIST_LINE}"
 )
 TAKE_UP_LINE = (
     "Taking up what the learner said. On any label but answered_right and go_on, when the learner "
@@ -86,7 +83,6 @@ CUT_REASONS = {
         "no time"
     ),
     "no_answer": "it never stated the answer plainly, which this reply must do before any question",
-    "retold": "it attached again a detail of the running example that was already told",
     "screen": "it talked about the screen, and this line must teach the lesson instead",
     "quiet": (
         "it was labelled other than not_yet, but the learner stayed quiet, so the label is not_yet"
@@ -102,27 +98,21 @@ CUT_REASONS = {
         "it placed the protagonist in a group of people, so the protagonist stays one person and a "
         "line about other people leaves the name out"
     ),
+    "untold": "it asked about part of the situation the learner has not heard: say that part first",
 }
 
 DONE_HEADING = "Questions already done with, never to be put again:"
 
 
-# a cut's kind, with the told terms a retold cut found
+# a cut's kind, with the details an untold cut found unheard
 Cut = tuple[str, tuple[str, ...]]
 
 
 def cut_line(cuts: Sequence[Cut]) -> str:
     reasons = "; ".join(CUT_REASONS[kind] for kind in dict.fromkeys(kind for kind, _ in cuts))
-    line = (
+    return (
         f"Your last try was cut before it was spoken, because {reasons}. Write the reply afresh "
         "without that."
-    )
-    terms = dict.fromkeys(term for _, found in cuts for term in found)
-    if not terms:
-        return line
-    return (
-        f"{line} The told details it said again: {'; '.join(terms)}. Leave them out, and put no "
-        "label or made-up name in their place."
     )
 
 
@@ -130,8 +120,8 @@ TOLD_NUMBERS = (
     "A told number is said again only when the question you are putting needs it or the sentence "
     "works with it, and then as the number itself; otherwise it is left out, and it is never "
     "referred to by a label or made-up name in its place. A question as the input gives it may "
-    "carry told numbers and told details its answer does not work on: leave those out when you put "
-    "the question, with no label or made-up name in their place."
+    "carry told numbers its answer does not work on: leave those out when you put the question, "
+    "with no label or made-up name in their place."
 )
 
 
@@ -163,11 +153,10 @@ def told_lines(told: Told) -> list[str]:
     numbers = [detail for detail in told.details if number_term(detail)]
     details = [detail for detail in told.details if not number_term(detail)]
     if details:
-        lines.append(f"Told details, never attached again: {'; '.join(details)}.")
+        lines.append(f"Told details: {'; '.join(details)}.")
     if told.protagonist:
         lines.append(
-            f"The protagonist is {told.protagonist}, the one name of the example that may be "
-            "said again."
+            f"The protagonist is {told.protagonist}, the person or thing the example follows."
         )
     if numbers:
         return [*lines, f"Told numbers: {'; '.join(numbers)}. {TOLD_NUMBERS}", *words]

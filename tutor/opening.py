@@ -18,7 +18,7 @@ from tutor.prompt import (
     told_lines,
 )
 from tutor.reply import PREDICT_LINE, RECENT, SURE_PENDING_LINE
-from tutor.said import retold, sentences
+from tutor.said import number_term, retold, sentences
 from tutor.scorer import PUT_POINTS
 from tutor.subject_map import MapCore, MapQuestion, Piece
 
@@ -42,21 +42,6 @@ TEACH_HEADING = (
     "every other label it leaves them out:"
 )
 
-WAIT_LINE = (
-    "teach the idea the input says the lesson comes to next, live, and take the step from its "
-    "teach lines and points as the input lists them. Teach the first of its teach lines that the "
-    "lines the input lists as already said in this stretch have not yet covered, or, when none is "
-    "listed or every one is covered, the first of its points they have not yet covered, in your "
-    "own words and set in the running example. When the lines already said cover every teach line "
-    "and point, teach one of them again from another side of the running example, in a sentence "
-    "unlike any already said. Either way, state only what that teach line or point and the facts "
-    "already told hold: add no cause, result, quantity or fact of the example that they do not "
-    "give, and never teach an idea the input lists as taught after it. Give a result of the "
-    "example only with the working from facts already told that gets there, never as a bare final "
-    "number, and never ask the learner to look at or picture a chart, line or shape. "
-    f"{TERM_LINE}"
-)
-
 LEAD_PROMPT = f"""
 You are the voice of a spoken lesson, talking aloud with one learner before the lesson's teaching
 starts. The learner has just spoken. You label what they said and write the tutor's reply,
@@ -70,16 +55,18 @@ disputes: the learner says the tutor or the lesson is wrong; react by answering 
 go_on: holding is true and the learner only asks to go on, acknowledges or agrees; while holding is false, this is other.
 other: anything else.
 
-On go_on, write a new line after the label, then carry the lesson on in your own words:
-{WAIT_LINE} Never give away the answer to a question the learner has been asked. After any other
-label, write a new line, then the reply: answer what the learner said and build on it without
-saying it back or paraphrasing it. Whatever the label, ask nothing. While probe_over is
+On go_on, write a new line after the label, then a short reply of your own that builds on what
+the learner said and stays inside the running example as the input lists it told: add no fact the
+input does not hold, say no fact again for the wait's sake, and teach nothing of the idea the
+lesson comes to next. Never give away the answer to a question the learner has been asked. After
+any other label, write a new line, then the reply: answer what the learner said and build on it
+without saying it back or paraphrasing it. Whatever the label, ask nothing. While probe_over is
 false, never explain how any part of the subject works, even when asked: no mechanism, step,
-formula or part; say the lesson will get to it. Apart from the go_on line, never say what comes
-next in the lesson. Never mention the screen, a picture, a drawing, waiting or loading, and never
-ask the learner to look at anything. Never tell again a fact of the running example that the input
-lists as already told this lesson. Write plain spoken English in ASCII only: no symbols, no
-markdown, no angle brackets, no tags, and no label name inside the reply.
+formula or part; say the lesson will get to it. Never say what comes next in the lesson, and never
+tell the running example's story again. {TERM_LINE} Never mention the screen, a picture, a
+drawing, waiting or loading, and never ask the learner to look at anything. Write plain spoken
+English in ASCII only: no symbols, no markdown, no angle brackets, no tags, and no label name
+inside the reply.
 
 {TONE} {LENGTH}
 """.strip()
@@ -137,18 +124,18 @@ no other partial or negative verdict word; build on what the answer holds, then 
 When an answer holds part of the idea, open by saying which part is right, in a few words of the
 idea's own rather than the learner's; right and correct are fine words for that part.
 Then end on the question the input names for your label, in your own words, about the running
-example's situation and naming at most the example's main character, with the same best answer;
-where it says ask nothing, ask nothing.
+example's situation, naming a told detail only where the question leans on it, with the same best
+answer; where it says ask nothing, ask nothing.
 
 On lost: teach the idea the pending question is on with the running example, then put the
-pending question again in plainer words, naming at most the example's main character. When the
-input says a lost reply ends the check, teach and ask nothing.
+pending question again in plainer words, naming a told detail only where the question leans on
+it. When the input says a lost reply ends the check, teach and ask nothing.
 
 On unclear, the confirming question is the whole reply. On side_question, disputes, go_on and
 other, open straight on your answer to what the learner said, and leave out every point listed
 under what a full answer covers, so the pending question's answer is not given away. Then end on
-the pending question again in your own words, about the running example's situation and naming at
-most the example's main character, with the same best answer, unless the input says
+the pending question again in your own words, about the running example's situation, naming a
+told detail only where the question leans on it, with the same best answer, unless the input says
 it is not put again.
 
 {TAKE_UP_LINE}
@@ -233,16 +220,24 @@ and never say when anything starts or how long anything takes.
 """.strip()
 
 WAIT_PROMPT = f"""
-You are the voice of a spoken lesson, talking aloud with one learner between questions. You write
+You are the voice of a spoken lesson, talking aloud with one learner between its parts. You write
 what the tutor says now, which is spoken aloud as you write it.
 
-Carry the lesson on in words from the running example: in one or two sentences of your own,
-{WAIT_LINE} Never mention the screen, a picture, a drawing, waiting or loading, and never say
-how the lesson is made. Never tell again a fact of the running example that the input lists as
-already told this lesson. Never give away the answer to a question the learner has been asked, and
-ask nothing.
+Stay inside the running example as the input lists it told. Put one everyday either-or question
+about it, as what the learner would do in the protagonist's place, with both of its answers said
+in it. The question rests only on facts the input lists as already told, and takes no knowledge of
+the subject to answer. Write the question alone, or one short sentence that leads into it: never
+say a fact again for the wait's sake, and never tell the story again. Ask at most one question,
+and never one the input lists as already said or the recent conversation holds. Teach nothing of
+the subject: no idea, step, mechanism or result, since the lesson comes to those. Never state what
+a prediction still to be asked will ask for, and never give away the answer to a question the
+learner has been asked. Add no fact, figure, name or event the input does not hold. Use everyday
+words and name no technical term: the subject's own name is the only term you may use. Never
+mention the screen, a picture, a drawing, waiting or loading, and never say how the lesson is
+made, when anything starts or how long anything takes.
 
 {SPOKEN}
+{QUESTION_MARK}
 
 {TONE}
 """.strip()
@@ -304,8 +299,8 @@ reply has put it yet. You write the turn that puts it, which is spoken aloud as 
 The input gives the kind of turn with its line, the pending question and what a full answer
 covers, the running example and the recent conversation. Follow the kind's line, which wins
 where it differs from what follows. Put the pending question in your own words, about the running
-example's situation and naming at most the example's main character, with the same best answer;
-never give its answer away and never list what a full answer covers.
+example's situation, naming a told detail only where the question leans on it, with the same best
+answer; never give its answer away and never list what a full answer covers.
 {FACTS_LINE} {NUDGE_LINE} End on that one question, closed by a question mark with nothing
 after it, and ask no other. Never put a question listed as already done with, in any words.
 
@@ -326,6 +321,7 @@ AskKind = Literal[
     "say_back",
     "hint_again",
     "story_again",
+    "wait_again",
     "why",
 ]
 ASK_KINDS: dict[AskKind, str] = {
@@ -333,7 +329,11 @@ ASK_KINDS: dict[AskKind, str] = {
         "Kind: probe. This is one of a few quick questions before the lesson, to find out what "
         "the learner already knows. Explain nothing about the idea."
     ),
-    "predict": "Kind: predict. Ask the learner to predict the answer before the lesson shows it.",
+    "predict": (
+        "Kind: predict. Ask the learner to predict the answer before the lesson shows it. Put it "
+        "in everyday words and name no technical term: the subject's own name is the only term you "
+        "may use."
+    ),
     "aside": (
         "Kind: aside. The lesson steps off its main line for a moment; bring in the pending "
         "question as a short aside."
@@ -395,6 +395,15 @@ ASK_KINDS: dict[AskKind, str] = {
         "the same question again in your own words, as what the learner would do in the main "
         "character's place, with both answers said in it."
     ),
+    "wait_again": (
+        "Kind: wait_again. The learner has been quiet since the tutor's last question, the last "
+        "one in the recent conversation: an everyday either-or question about the running example "
+        "with no right answer and no pending map question behind it. Make no comment on their "
+        "quiet. Open on one short hint from the example as told so far that makes the choice "
+        "easier to picture, with no fact, name or number not yet told and no verdict on either "
+        "answer, then put the same question again in your own words, as what the learner would do "
+        "in the protagonist's place, with both answers said in it."
+    ),
 }
 UNEXAMPLED: tuple[AskKind, ...] = ("greeting_again", "background_again")
 NO_EXAMPLE_LINE = "No example has been told, so name no person, place or number."
@@ -421,8 +430,6 @@ TOLD_LEFT_OUT = (
 HELD_HEADING = (
     "Already said in this stretch, oldest first; never say one again or make its point again:"
 )
-# once these lines cover every teach line and point, the wait line teaches one again from another
-# side, so its heading bans only saying a line again
 WAITED_HEADING = "Already said in this stretch, oldest first; never say one again:"
 
 
@@ -431,6 +438,8 @@ def _left_out(question: MapQuestion, told: Told) -> list[str]:
         term
         for sentence in sentences(question.text)
         for term in retold(sentence, told.details, question.expects)
+        # a told name or place may be said again where the question leans on it
+        if number_term(term)
     )
     return [f"{TOLD_LEFT_OUT} {'; '.join(terms)}."] if terms else []
 
@@ -479,43 +488,14 @@ def hold_text(
     return "\n".join([*lines, *_already_said(HELD_HEADING, waited), "", *_recent(history)])
 
 
-def _wait_lists(
-    example: str,
-    told: Told,
-    waited: Sequence[str],
-    coming: str | None,
-    later: Sequence[str],
-    steps: Sequence[str],
-    points: Sequence[str],
-) -> list[str]:
-    lines = [_example(example), *told_lines(told)]
-    if coming is not None:
-        lines.append(f"The idea the lesson comes to next: {coming}")
-    if steps:
-        lines += ["Its teach lines, in order:", *(f"- {step}" for step in steps)]
-    if points:
-        lines += ["Its points:", *(f"- {point}" for point in points)]
-    if later:
-        lines += [
-            "The lesson teaches these after it, in this order; never teach one now:",
-            *(f"- {title}" for title in later),
-        ]
-    return lines + _already_said(WAITED_HEADING, waited)
+def _wait_lists(example: str, told: Told, waited: Sequence[str]) -> list[str]:
+    return [_example(example), *told_lines(told), *_already_said(WAITED_HEADING, waited)]
 
 
 def wait_text(
-    subject: str,
-    example: str,
-    history: list[Message],
-    *,
-    told: Told,
-    waited: Sequence[str],
-    coming: str | None = None,
-    later: Sequence[str] = (),
-    steps: Sequence[str] = (),
-    points: Sequence[str] = (),
+    subject: str, example: str, history: list[Message], *, told: Told, waited: Sequence[str]
 ) -> str:
-    lists = _wait_lists(example, told, waited, coming, later, steps, points)
+    lists = _wait_lists(example, told, waited)
     return "\n".join([f"Subject: {subject}", *lists, "", *_recent(history)])
 
 
@@ -591,18 +571,14 @@ def lead_text(
     told: Told,
     holding: bool = False,
     example: str = "",
-    coming: str | None = None,
-    later: Sequence[str] = (),
     waited: Sequence[str] = (),
-    steps: Sequence[str] = (),
-    points: Sequence[str] = (),
 ) -> str:
     probe = f"probe_over: {'true' if probe_over else 'false'}"
     held = f"holding: {'true' if holding else 'false'}"
     lines = [f"Subject: {subject}", probe, held]
-    # a go_on while holding speaks the next wait line, so the input carries the wait's lists
+    # a go_on while holding stays inside the example, so the input carries the wait's lists
     if holding:
-        lines += _wait_lists(example, told, waited, coming, later, steps, points)
+        lines += _wait_lists(example, told, waited)
     else:
         lines += told_lines(told)
     lines += ["", *_recent(history), "", f"The learner now says: {learner}"]

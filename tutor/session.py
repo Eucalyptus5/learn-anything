@@ -5,7 +5,7 @@ import logging
 import re
 import time
 import traceback
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -131,18 +131,15 @@ from tutor.reply import (
 from tutor.reply import Pending as VoicePending
 from tutor.retrieval import (
     CATCH_UP_PROMPT,
-    REWRITE_PROMPT,
     STEP_PROMPT,
     Aside,
     Retrieval,
     catch_up_text,
-    rewrite_text,
     step_text,
 )
 from tutor.said import (
     QUOTES,
     SENTENCE_END,
-    added_numbers,
     asks,
     blanks,
     closed,
@@ -154,17 +151,15 @@ from tutor.said import (
     possessive,
     puts_again,
     questions,
-    retold,
     says_back,
     screen_talk,
     sentences,
-    stand_ins,
     states,
     times,
     told_terms,
 )
 from tutor.scorer import Background, Scored, judge, read_background, score, score_input
-from tutor.script import screen_phrase, write_script
+from tutor.script import write_script
 from tutor.speech import Chunk, OnPlay, OnSpoken, Speaker
 from tutor.subject_map import (
     CATCH_UP_SUFFIX,
@@ -241,6 +236,10 @@ class StoryAsk(NamedTuple):
     n: int
 
 
+class WaitAsk(NamedTuple):
+    n: int
+
+
 class Telling(NamedTuple):
     lines: list[str]
     ask: StoryAsk | Ask | None = None
@@ -269,6 +268,7 @@ class Waiting(NamedTuple):
     idea: str | None = None
     kind: PendingKind | None = None
     story: bool = False
+    wait: bool = False
 
 
 class Owed(NamedTuple):
@@ -285,22 +285,8 @@ class Started(NamedTuple):
     at: float | None = None
 
 
-class Coming(NamedTuple):
-    title: str | None = None
-    later: tuple[str, ...] = ()
-    steps: tuple[str, ...] = ()
-    points: tuple[str, ...] = ()
-
-    @property
-    def expects(self) -> tuple[str, ...]:
-        # a wait line may work with a told number its lines carry, as a live step does
-        return (*self.points, *self.steps)
-
-
-Cue = Marker | Question | Aside | ProbeAsk | GreetingAsk | StoryAsk
+Cue = Marker | Question | Aside | ProbeAsk | GreetingAsk | StoryAsk | WaitAsk
 Item = str | RawTag | Cue | Flush | Silence
-# a sentence cut as retold with the told terms it matched, or held by a reveal with none
-Repeat = tuple[str, tuple[str, ...]]
 Fill = Callable[[asyncio.Queue[Item | None]], Coroutine[Any, Any, None]]
 Grounded = tuple[TurnPrompt, asyncio.Queue[Item | None]]
 Phase = Literal[
@@ -357,7 +343,6 @@ ANSWER_RUNS = 3
 SINGLE_RUN_KINDS = ("predict", "sure", "after_reveal")
 OPEN_KINDS = ("explain_back", "after_reveal", "recall", "pair", "return")
 HINT_AFTER_S = 20.0
-SILENCE_BAR_S = 30.0
 LONG_WAIT_S = 90.0
 WAIT_TEACH_S = 2.0
 HOLD_GAP_S = 8.0
@@ -460,8 +445,10 @@ def _refused(ask: Ask) -> tuple[str, ...]:
     return tuple(label for label in (PICKED_RIGHT, *RESULTS) if label not in LABELS[ask.kind])
 
 
-def _story_key(put: StoryAsk) -> str:
+def _story_key(put: StoryAsk | WaitAsk) -> str:
     # the dot keeps a story question's key apart from any f"{scene_id}:{n}" or f"{idea}:{kind}"
+    if isinstance(put, WaitAsk):
+        return f"opening.wait:{put.n}"
     return f"opening.{'spare' if put.spare else 'story'}:{put.n}"
 
 
@@ -742,6 +729,8 @@ class TurnLoop:
         # the card a turn's question owes until the first clause of that question starts
         self._owed: dict[str, Owed] = {}
         self._terms: list[str] = []
+        # by turn or hint call, the details its queued sentences name
+        self._named: dict[str, list[str]] = {}
         self._told = Told()
         # the example card's facts in the order told, each with whether the registry admits it
         self._facts: dict[str, bool] = {}
@@ -761,6 +750,11 @@ class TurnLoop:
         self._piece = 0
         self._spares = 0
         self._open: tuple[StoryAsk, float] | None = None
+        # the either-or question a wait line put, open the same way, and how many were put
+        self._wait_open: tuple[WaitAsk, float] | None = None
+        self._wait_asks = 0
+        # a wait question's card is owed or shown and its clause has not yet opened it
+        self._wait_carded = False
         self._teaching: str | None = None
         # when the naming sentence's clause stops playing, or the teaching turn's last clause
         # where none said the term; None until the teaching is said
@@ -1223,6 +1217,9 @@ class TurnLoop:
             self._enter("opening")
             logger.info("lead.greeting")
             self._dispatch(GREETING_TEXT)
+        elif self._wait_asked():
+            # nothing new is put over a wait's open question: its answer or second silence goes on
+            return
         elif self._phase == "settling" and (self._start is not None or self._ready() is not None):
             self._dispatch(GO_ON_TEXT)
         elif self._starts_one():
@@ -1233,6 +1230,19 @@ class TurnLoop:
     def _starts_one(self) -> bool:
         told = self._path == "new" and self._taught is not None and self._open is None
         return (self._phase == "waiting" or (self._phase == "story" and told)) and self._ready_one()
+
+    def _wait_asked(self) -> bool:
+        # a spare piece's question is open outside the story only when a wait told the piece
+        return self._wait_open is not None or (self._open is not None and self._phase != "story")
+
+    def _close_wait(self) -> None:
+        if self._open is not None:
+            self._close_story()
+        elif self._wait_open is not None or self._wait_carded:
+            # a question still to be spoken is closed too: its card is withdrawn, and its marker
+            # then opens nothing
+            self._wait_open, self._wait_carded = None, False
+            self._close_card()
 
     def _ready_one(self) -> bool:
         scene = self._lesson.scene_at(1)
@@ -1788,6 +1798,10 @@ class TurnLoop:
                 self._first_asked = None
         if self._open is not None and self._open[1] > now:
             self._open = None
+        if self._wait_carded or (self._wait_open is not None and self._wait_open[1] > now):
+            # no later turn puts a wait's own question again, so its card goes with it
+            self._wait_open, self._wait_carded = None, False
+            self._close_card()
         unasked = self._phase == "probing" and self._pending is None
         # the check's first question is put by the turn that teaches, or after the story's why by
         # the turn that answers it
@@ -2005,6 +2019,9 @@ class TurnLoop:
             if turn_id == self._teaching and self._names(chunk.text):
                 self._teaching, self._taught = None, end
                 logger.info("lead.teach turn_id=%s", turn_id)
+            early = self._early(chunk.text)
+            if early:
+                logger.info("term.early turn_id=%s n=%d", turn_id, early)
             if told or facts:
                 self._telling.append((turn_id, end, chunk.text, told, facts))
             # a pump turn leaves the clock on the question, so the answer after it is never fast
@@ -2078,7 +2095,12 @@ class TurnLoop:
                     "tag.discarded turn_id=%s count=%d reason=barrier", turn_id, len(markers) - at
                 )
                 return
-            if isinstance(marker, Question | Aside | ProbeAsk | StoryAsk):
+            if isinstance(marker, WaitAsk) and not (
+                self._wait_carded and marker.n == self._wait_asks
+            ):
+                # the lesson went on before this wait question was spoken
+                continue
+            if isinstance(marker, Question | Aside | ProbeAsk | StoryAsk | WaitAsk):
                 self._onset_question = True
             if isinstance(marker, Question):
                 key = (marker.scene_id, marker.n)
@@ -2111,6 +2133,10 @@ class TurnLoop:
                     logger.info("lead.spare turn_id=%s n=%d", turn_id, marker.n)
                 else:
                     logger.info("lead.story turn_id=%s piece=%d", turn_id, marker.n)
+                self._set_window(self._waiting())
+                continue
+            if isinstance(marker, WaitAsk):
+                self._wait_open, self._wait_carded = (marker, self._audio_end), False
                 self._set_window(self._waiting())
                 continue
             if marker.kind == "step":
@@ -2575,8 +2601,8 @@ class TurnLoop:
             last is not None
             and not self._closing
             and self._leads
-            and self._phase in ("teaching", "probing", "opening", "story")
             and waiting is not None
+            and (self._phase in ("teaching", "probing", "opening", "story") or waiting.story)
             and (waiting.key in self._hinted or (self._lost and waiting.kind in LADDERED))
         ):
             end = last.at + (last.lead_ms + last.audio_ms) / 1000
@@ -2595,9 +2621,12 @@ class TurnLoop:
             self._pump_timer = asyncio.create_task(self._long_wait(), name="long-wait")
 
     def _waiting(self) -> Waiting | None:
-        if self._phase == "story" and self._open is not None:
+        if self._open is not None and (self._phase == "story" or self._open[0].spare):
             put = self._open[0]
             return Waiting(_story_key(put), False, self._story_question(put), story=True)
+        if self._wait_open is not None:
+            # a wait's question is the voice's own, so its hint reads it from what was put
+            return Waiting(_story_key(self._wait_open[0]), False, story=True, wait=True)
         if self._phase == "probing" and self._pending is not None:
             ask = self._pending.ask
             question = self._probe.question(ask)
@@ -2670,10 +2699,10 @@ class TurnLoop:
             return
         if self._phase == "teaching" and not self._splitting():
             return
-        # a spare question's second silence closes it, and scene one is not kept waiting
+        # a spare or wait question's second silence closes it, and scene one is not kept waiting
         spare = self._phase == "story" and self._open is not None and self._open[0].spare
-        if spare and self._ready_one():
-            self._close_story()
+        if (spare or self._wait_asked()) and self._ready_one():
+            self._close_wait()
             self._go()
             return
         self._dispatch(PUMP_TEXT)
@@ -2688,7 +2717,7 @@ class TurnLoop:
         question = waiting.question
         kind: AskKind = "background_again" if question is None else "hint"
         if waiting.story:
-            kind = "story_again"
+            kind = "wait_again" if waiting.wait else "story_again"
         clues = [] if waiting.idea is None else self._clues.setdefault(waiting.idea, [])
         put = tuple(self._put_on.get(waiting.key, ()))
         done = self._done_for(question)
@@ -2707,15 +2736,8 @@ class TurnLoop:
                 done=done,
             )
             prompt = TurnPrompt(system=ASK_PROMPT, user_text=text)
-            expects = () if question is None else question.expects
             said, cuts = await self._voice(
-                call_id,
-                prompt,
-                queue,
-                asked=() if waiting.story else put,
-                expects=expects,
-                done=done,
-                retell=waiting.story,
+                call_id, prompt, queue, asked=() if waiting.story else put, done=done
             )
             # a hint that asks nothing is closed by a question alone, never a second hint
             said = await self._end_on_question(
@@ -2725,11 +2747,10 @@ class TurnLoop:
                 "hint",
                 waiting.key,
                 question,
-                "again" if waiting.story else "hint_again",
+                "wait_again" if waiting.wait else "again" if waiting.story else "hint_again",
                 asked=False,
                 put=() if waiting.story else put,
                 cuts=cuts,
-                retell=waiting.story,
             )
             turn_id = await released
             await self._recard(turn_id, queue, said)
@@ -2744,6 +2765,8 @@ class TurnLoop:
                 queue.get_nowait()
             queue.put_nowait(None)
             raise
+        finally:
+            self._named.pop(call_id, None)
         await queue.put(None)
         return said
 
@@ -2759,8 +2782,8 @@ class TurnLoop:
     def _wait_gap(self) -> float:
         if self._core is None:
             return HOLD_GAP_S
-        # with a coming idea to teach, the wait goes on teaching it rather than falling quiet
-        return LONG_WAIT_S if self._coming().title is None else WAIT_TEACH_S
+        # with an idea still to come, the wait stays with the learner rather than falling quiet
+        return WAIT_TEACH_S if self._coming() else LONG_WAIT_S
 
     async def _long_wait(self) -> None:
         since = max(self._clock(), self._played_end or 0.0)
@@ -2794,6 +2817,7 @@ class TurnLoop:
         self._owed.pop(turn_id, None)
         self._barriers.pop(turn_id, None)
         self._results.pop(turn_id, None)
+        self._named.pop(turn_id, None)
         await self._stop(self._pumps, turn_id)
         await self._stop(self._stagers, turn_id)
         await self._stop(self._drains, turn_id)
@@ -2862,6 +2886,32 @@ class TurnLoop:
             logger.info("example.told turn_id=%s n=%d", turn_id, len(self._told.details))
         return new
 
+    def _early(self, sentence: str) -> int:
+        core = self._core
+        if core is None or self._lesson.position().scene:
+            return 0
+        if self._taught is None:
+            return len(told_terms(sentence, list(core.terms)))
+        taught = core.opening.teaching.term
+        others = [term for term in core.terms if term != taught]
+        # once named, the taught term is the story's to say, and so is a term said only inside it
+        words = sentence.split()
+        size = len(taught.split())
+        outside: list[str] = []
+        at = 0
+        while at < len(words):
+            spans = (
+                n
+                for n in range(1, size + 1)
+                if told_terms(" ".join(words[at : at + n]), [taught])
+                and not told_terms(" ".join(words[at + 1 : at + n]), [taught])
+            )
+            span = next(spans, 0)
+            if not span:
+                outside.append(words[at])
+            at += span or 1
+        return len(told_terms(" ".join(outside), others))
+
     def _listed(self, turn_id: str, sentence: str, told: list[str]) -> list[str]:
         core = self._core
         if core is None:
@@ -2886,16 +2936,12 @@ class TurnLoop:
         self,
         text: str,
         asked: Sequence[str] = (),
-        expects: Sequence[str] = (),
         done: Sequence[str] = (),
         ask_nothing: bool = False,
-        asking: Sequence[str] | None = None,
         untimed: bool = False,
-        retell: bool = False,
+        named: list[str] | None = None,
     ) -> list[tuple[str, Cut | None]]:
         heard = [line for line in self._transcript.learner_lines() if line not in LEADS]
-        # a question is weighed against the answer it asks for, a statement against the one it gives
-        weighed = expects if asking is None else asking
         done = [closed(text) for text in done]
         found: list[tuple[str, Cut | None]] = []
         for sentence in sentences(text):
@@ -2919,13 +2965,16 @@ class TurnLoop:
             if kind is not None:
                 found.append((sentence, (kind, ())))
                 continue
-            # the story's own lines say its told details again
-            terms = (
-                []
-                if retell
-                else retold(sentence, self._told.details, weighed if asks(sentence) else expects)
-            )
-            found.append((sentence, ("retold", tuple(terms)) if terms else None))
+            unheard: list[str] = []
+            if named is not None:
+                details = told_terms(sentence, self._terms)
+                if poses(sentence):
+                    told = [*self._told.details, *named]
+                    unheard = [term for term in details if term not in told]
+                if not unheard:
+                    # a sentence that stays tells its details to the ones after it
+                    named += details
+            found.append((sentence, ("untold", tuple(unheard)) if unheard else None))
         return found
 
     def _uncut(
@@ -2933,115 +2982,46 @@ class TurnLoop:
         turn_id: str,
         text: str,
         asked: Sequence[str] = (),
-        expects: Sequence[str] = (),
         done: Sequence[str] = (),
         ask_nothing: bool = False,
-        asking: Sequence[str] | None = None,
         untimed: bool = False,
-        repeats: list[Repeat] | None = None,
-        holding: bool = False,
-        retell: bool = False,
     ) -> tuple[str, list[Cut]]:
         kept: list[str] = []
         cut: list[Cut] = []
-        checked = self._cuts(text, asked, expects, done, ask_nothing, asking, untimed, retell)
-        for sentence, found in checked:
+        # what the turn has queued is heard before any question that follows it
+        named = self._named.setdefault(turn_id, [])
+        for sentence, found in self._cuts(text, asked, done, ask_nothing, untimed, named):
             if found is None:
                 kept.append(sentence)
-                # a reveal's held sentences sit among its repeats, so a keep plays them as written
-                if holding:
-                    repeats.append((sentence, ()))
             else:
                 cut.append(found)
                 self._log_cut(turn_id, found, sentence)
-                if repeats is not None and found[0] == "retold":
-                    repeats.append((sentence, found[1]))
         return "".join(kept), cut
-
-    def _stays(self, turn_id: str, repeats: Sequence[Repeat], tried: float) -> str:
-        now, end = self._clock(), self._audio_end
-        terms = "|".join(dict.fromkeys(term for _, found in repeats for term in found))
-        # a repeat stays once one more try as long as this one would go over the silence bar,
-        # which outranks the repeat
-        if not terms or end is None or (now - end) + (now - tried) <= SILENCE_BAR_S:
-            return ""
-        gap_ms = _elapsed_ms(end, now)
-        logger.info("said.kept turn_id=%s terms=%s gap_ms=%d", turn_id, terms, gap_ms)
-        return "".join(sentence for sentence, _ in repeats)
 
     def _log_cut(self, turn_id: str, cut: Cut, text: str) -> None:
         kind, terms = cut
         named = f"{kind} terms={'|'.join(terms)}" if terms else kind
-        # a term is a detail from the map that the silence measurements need, so it is always
-        # logged; the cut sentence's text is logged only beside saved captions
+        # a term is a detail from the map, so it is always logged; the cut sentence's text is
+        # logged only beside saved captions
         if self._captions is None:
             logger.info("said.cut turn_id=%s kind=%s", turn_id, named)
         else:
             logger.info("said.cut turn_id=%s kind=%s text=%r", turn_id, named, text)
 
     async def _put_scripted(
-        self,
-        turn_id: str,
-        line: str,
-        expects: Sequence[str],
-        queue: asyncio.Queue[Item | None],
-        spaced: bool,
+        self, turn_id: str, line: str, queue: asyncio.Queue[Item | None], spaced: bool
     ) -> tuple[str, list[Cut]]:
         kept: list[str] = []
         dropped: list[Cut] = []
-        for sentence, found in self._cuts(line, expects=expects):
+        for sentence, found in self._cuts(line):
             if found is not None:
                 self._log_cut(turn_id, found, sentence)
-                if found[0] != "retold":
-                    dropped.append(found)
-                    continue
-                # the chunker keeps a line's last clause until an item follows, and the call is slow
-                await queue.put(Flush())
-                sentence = await self._rewritten(turn_id, line, sentence, found, expects)
+                dropped.append(found)
+                continue
             await queue.put(" " + sentence if spaced and not kept else sentence)
             kept.append(sentence)
+            self._named.setdefault(turn_id, []).extend(told_terms(sentence, self._terms))
         return "".join(kept), dropped
-
-    async def _rewritten(
-        self, turn_id: str, chunk: str, sentence: str, cut: Cut, expects: Sequence[str]
-    ) -> str:
-        start = self._clock()
-        text = rewrite_text(self._cfg.subject, self._example, chunk, sentence, cut, told=self._told)
-        stream = self._reasoning.start_turn(TurnPrompt(system=REWRITE_PROMPT, user_text=text))
-        chunks = aiter(stream)
-        written = ""
-        try:
-            async for part in chunks:
-                if part.kind == "spoken":
-                    written += part.text
-            if stream.ran_out:
-                written = ""
-        except CALL_ERRORS as error:
-            logger.warning("said.rewrite_failed turn_id=%s error=%s", turn_id, type(error).__name__)
-            written = ""
-        except BaseException:
-            await chunks.aclose()
-            raise
-        parts = sentences(written)
-        same_form = asks(written) if asks(sentence) else not any(poses(part) for part in parts)
-        fits = (
-            bool(written.strip())
-            and same_form
-            and not stand_ins(written)
-            and screen_phrase(written) is None
-            # a told number beside any other passes the retold check, so a new one must not slip in
-            and not added_numbers(written, sentence)
-            and all(found is None for _, found in self._cuts(written, expects=expects))
-        )
-        logger.info(
-            "said.rewrite turn_id=%s outcome=%s ms=%d",
-            turn_id,
-            "rewritten" if fits else "kept",
-            _elapsed_ms(start, self._clock()),
-        )
-        if not fits:
-            return sentence
-        return written.strip() + sentence[len(sentence.rstrip()) :]
 
     async def _put_uncut(
         self,
@@ -3297,7 +3277,13 @@ class TurnLoop:
                 resolved, asking = asking, None
             ended = aside is not None and aside[1].resolved
             label, said, mode = "open", "", self._lesson.mode or "open"
-            if user_text not in LEADS:
+            waited = self._wait_asked()
+            self._close_wait()
+            if waited and user_text not in LEADS:
+                # a wait question's answer is replied to as before scene one, and the lesson goes on
+                _, said = await self._lead_reply(turn_id, user_text, queue)
+                label = "go_on"
+            elif user_text not in LEADS:
                 overruled, self._overruled = self._overruled, None
                 held = None
                 if ended:
@@ -3309,7 +3295,7 @@ class TurnLoop:
                 label, said = await self._live(
                     turn_id, user_text, at, *live, mode, queue, solid=solid
                 )
-            elif user_text == PUMP_TEXT:
+            elif user_text == PUMP_TEXT and not waited:
                 live = (None, None) if ended else (asking, aside)
                 label, said = await self._quiet(turn_id, at, *live, mode, queue)
             if label == "disputes":
@@ -3452,10 +3438,7 @@ class TurnLoop:
                         line = await self._teach_ahead(turn_id, loose, piece, queue)
                     elif not voiced or piece.question is not None:
                         put = piece.question
-                        expects = () if put is None else self._step(put).expects
-                        line, cut = await self._put_scripted(
-                            turn_id, line, expects, queue, bool(said)
-                        )
+                        line, cut = await self._put_scripted(turn_id, line, queue, bool(said))
                         # a dropped question is put live, so the step still asks exactly one
                         if put is not None and cut and not asks(line):
                             scene = self._scene(put.scene_id)
@@ -3476,6 +3459,8 @@ class TurnLoop:
                         prompt = TurnPrompt(system=CATCH_UP_PROMPT, user_text=text)
                         await self._voice(turn_id, prompt, queue, ask_nothing=True)
                     self._wait_said = None
+                    # the lesson speaking again ends a hold, and a wait question left open with it
+                    self._close_wait()
                     said = True
                     if piece.question is not None:
                         asked = piece.question
@@ -3715,8 +3700,7 @@ class TurnLoop:
             points=self._core.idea(scene.id).expectations,
         )
         prompt = TurnPrompt(system=STEP_PROMPT, user_text=text)
-        # a told number the step's own line holds is one the sentence works with
-        said, _ = await self._voice(turn_id, prompt, queue, expects=[step.teach], ask_nothing=True)
+        said, _ = await self._voice(turn_id, prompt, queue, ask_nothing=True)
         return said
 
     async def _ask_step(
@@ -3781,8 +3765,7 @@ class TurnLoop:
             done=done,
         )
         prompt = TurnPrompt(system=ASK_PROMPT, user_text=text)
-        expects = aside.question.expects
-        said, cuts = await self._voice(turn_id, prompt, queue, expects=expects, done=done)
+        said, cuts = await self._voice(turn_id, prompt, queue, done=done)
         key = f"{aside.idea}:{aside.kind}"
         told = await self._end_on_question(
             turn_id, queue, said, aside.kind, key, aside.question, cuts=cuts
@@ -3856,12 +3839,21 @@ class TurnLoop:
             if not said.fell.is_set():
                 await waits.wait()
                 return
-            due = max(self._wait_ended, self._played_end or 0.0) + self._wait_gap()
+            asked = self._wait_open
+            # an open wait question takes a silence's path in place of the gap: one hint, then on
+            gap = self._wait_gap() if asked is None else HINT_AFTER_S
+            due = max(self._wait_ended, self._played_end or 0.0) + gap
             if self._clock() < due:
                 await self._hush_page()
                 # a pulse can fire before this wait starts, and the map's own event stays set
                 await self._woken_or_due(self._mapped if awaited == "map" else waits, due)
                 return
+            if asked is not None and _story_key(asked[0]) not in self._hinted:
+                await self._wait_hint(turn_id, queue)
+                self._hush = self._wait_said = Silence(asyncio.Event())
+                await queue.put(self._hush)
+                return
+            self._close_wait()
         # a map line is no wait line: the live check reads wait_line as covering a start wait
         if awaited == "map":
             logger.info("lead.hold_line turn_id=%s n=%d", turn_id, len(self._wait_lines) + 1)
@@ -3877,6 +3869,27 @@ class TurnLoop:
         # after a failed line too, or the next call would follow it with no gap
         self._hush = self._wait_said = Silence(asyncio.Event())
         await queue.put(self._hush)
+
+    async def _wait_hint(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
+        key = _story_key(self._wait_open[0])
+        self._hinted.add(key)
+        text = ask_text(
+            self._cfg.subject,
+            self._example,
+            "wait_again",
+            None,
+            self._transcript.history(before=turn_id),
+            told=self._told,
+            puts=_questions(self._put_on[key]),
+        )
+        prompt = TurnPrompt(system=ASK_PROMPT, user_text=text)
+        said, cuts = await self._voice(turn_id, prompt, queue)
+        said = await self._end_on_question(
+            turn_id, queue, said, "hint", key, None, "wait_again", asked=False, cuts=cuts
+        )
+        await self._recard(turn_id, queue, said)
+        self._put_on[key].append(said)
+        logger.info("question.asked turn_id=%s kind=hint key=%s", turn_id, key)
 
     async def _hush_after(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
         # a line written ahead, such as a held hint, plays in a turn not yet dispatched
@@ -3984,9 +3997,10 @@ class TurnLoop:
         refused = unanswered = answered = False
         cut: list[Cut] = []
         so_far: list[Cut] = []
-        repeats: list[Repeat] = []
         said: list[str] = []
         held: list[Item] = []
+        named = self._named.setdefault(turn_id, [])
+        before = len(named)
         status, label, end = "wait", None, 0
         call = prompt
         start = self._clock()
@@ -4055,18 +4069,8 @@ class TurnLoop:
             else:
                 fresh, heard = STRIP.sub("", content[heard:limit]), limit
             dropped = len(text) - limit if over else 0
-            expects = () if pending is None else pending.expects
             holding = pending is not None and rung_of(label) == "reveal" and not answered
-            kept, cuts = self._uncut(
-                turn_id,
-                fresh,
-                checked(label),
-                expects,
-                done,
-                ask_nothing,
-                repeats=repeats,
-                holding=holding,
-            )
+            kept, cuts = self._uncut(turn_id, fresh, checked(label), done, ask_nothing)
             cut.extend(cuts)
             items = [*tags.feed(kept), *(tags.finish() if ended or over else [])]
             if holding:
@@ -4085,7 +4089,6 @@ class TurnLoop:
             return over
 
         while True:
-            tried = self._clock()
             stream = self._reasoning.start_turn(call)
             chunks, empties, over = aiter(stream), 0, False
             try:
@@ -4105,7 +4108,6 @@ class TurnLoop:
                     empties += 1
                     await chunks.aclose()
                     self._empty(turn_id, empties)
-                    tried = self._clock()
                     stream = self._reasoning.start_turn(call)
                     chunks = aiter(stream)
                 if status == "wait":
@@ -4121,14 +4123,6 @@ class TurnLoop:
             except BaseException:
                 await chunks.aclose()
                 raise
-            # a reveal must give the answer, so only a repeat that states it may stand in for one
-            if not "".join(said).strip() and (
-                not unanswered or any(states(line, pending.expects) for line, _ in repeats)
-            ):
-                stays = self._stays(turn_id, repeats, tried)
-                if stays:
-                    await play([*tags.feed(stays), *tags.finish()])
-                    unanswered = False
             if refused:
                 logger.info("reply.refused turn_id=%s label=%s", turn_id, label)
                 cut.append(("quiet", ()))
@@ -4143,13 +4137,18 @@ class TurnLoop:
             # a refused label is read afresh, where any other retry keeps the first call's label
             again, label = not refused, None if refused else label
             tags, content, heard, dropped, cut, said = TagSplitter(), "", 0, 0, [], []
-            repeats.clear()
             held.clear()
+            # a try that is thrown away spoke nothing, so the details it named were never heard
+            del named[before:]
             refused = unanswered = answered = False
             status, end = "wait", 0
 
     async def _lead(self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]) -> None:
         try:
+            if user_text in LEADS and self._wait_asked():
+                # a second silence closes a wait's question, and the lesson goes on from there
+                self._close_wait()
+                user_text = GO_ON_TEXT
             if user_text == GREETING_TEXT:
                 await self._greet(turn_id, queue)
             elif self._phase == "story":
@@ -4178,17 +4177,23 @@ class TurnLoop:
             elif self._phase == "opening":
                 await self._open_story(turn_id, user_text, queue)
             else:
-                label, said = await self._lead_reply(turn_id, user_text, queue)
+                if self._open is not None:
+                    label, said = await self._story_answer(turn_id, user_text, queue)
+                else:
+                    self._close_wait()
+                    label, said = await self._lead_reply(turn_id, user_text, queue)
                 await self._teach_again(turn_id, queue)
-                if self._phase == "settling":
+                # a spare question put again stays open, and nothing is put over it
+                phase = None if self._wait_asked() else self._phase
+                if phase == "settling":
                     await self._settle(turn_id, queue)
-                elif self._phase == "waiting" and label == "go_on" and said.strip():
+                elif phase == "waiting" and label == "go_on" and said.strip():
                     # the lead call wrote the wait line itself, so no wait call follows
                     self._wait_lines.append(said.strip())
-                elif self._phase == "waiting" and label == "go_on":
+                elif phase == "waiting" and label == "go_on":
                     if not self._ready_one():
                         await self._wait_line(turn_id, queue, again=True)
-                elif self._phase == "waiting":
+                elif phase == "waiting":
                     await self._wait_tail(turn_id, queue)
         except BaseException:
             if queue.full():
@@ -4204,7 +4209,6 @@ class TurnLoop:
         probe_over = self._phase not in ("mapping", "opening", "probing", "settling")
         # a wait line of the reply's own would come ahead of a teaching a cut left owed
         holding = self._phase == "waiting" and not self._teach()
-        coming = self._coming() if holding else Coming()
         text = lead_text(
             self._cfg.subject,
             probe_over,
@@ -4213,11 +4217,7 @@ class TurnLoop:
             told=self._told,
             holding=holding,
             example=self._example,
-            coming=coming.title,
-            later=coming.later,
             waited=self._wait_lines,
-            steps=coming.steps,
-            points=coming.points,
         )
         prompt = TurnPrompt(system=LEAD_PROMPT, user_text=text)
         # go_on means "carry on" only while holding; anywhere else it would leave silence
@@ -4228,7 +4228,6 @@ class TurnLoop:
             queue,
             screened=True,
             refuse=refuse,
-            expects=coming.expects,
             done=self._done(),
         )
         if label == "disputes":
@@ -4377,16 +4376,20 @@ class TurnLoop:
                 self._cfg.subject, self._core.example, self._told, None, {"": telling.lines}
             )
             prompt = TurnPrompt(system=STORY_PROMPT, history=self._story_history(), user_text=text)
-            said, cuts = await self._voice(turn_id, prompt, queue, screened=True, retell=True)
+            said, cuts = await self._voice(turn_id, prompt, queue, screened=True)
         await self._story_end(turn_id, queue, said, telling, cuts)
 
     async def _story_answer(
         self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
-    ) -> None:
+    ) -> tuple[str, str]:
         put = None if self._open is None else self._open[0]
         answered = None if put is None else self._story_piece(put)
         piece = self._piece + (put is not None and not put.spare)
-        on = self._story_next(piece, self._spares + (put is not None and put.spare))
+        # a spare piece a wait told is followed by its pick alone, and the next wait goes on
+        waited = self._phase != "story"
+        on = Telling([])
+        if not waited:
+            on = self._story_next(piece, self._spares + (put is not None and put.spare))
         after: dict[str, Telling] = {}
         if answered is not None:
             for label, pick in zip(PICKED, answered.picks, strict=True):
@@ -4401,7 +4404,9 @@ class TurnLoop:
             _story_key(put) in self._hinted or (put.spare and self._ready_one())
         )
         after["other"] = after["lost"] = Telling([answered.asks]) if again else on
-        if not self._knows and not (put is None and isinstance(on.ask, Ask) and not on.teaches):
+        asks_check = put is None and isinstance(on.ask, Ask) and not on.teaches
+        # a wait tells a spare piece only once the check is over, where knowing it moves nothing
+        if not (waited or self._knows or asks_check):
             tells = [untold.tells for untold in self._core.opening.pieces[piece:]]
             after["knows_it"] = self._to_check(tells)
         text = story_text(
@@ -4433,19 +4438,18 @@ class TurnLoop:
                 self._story_why = True
             return label
 
-        label, said = await self._reply(
-            turn_id, prompt, queue, labelled, screened=True, retell=True
-        )
+        label, said = await self._reply(turn_id, prompt, queue, labelled, screened=True)
         if not read:
             label = labelled("other")
         if again and label in ("other", "lost"):
             question = self._story_question(put)
             told = await self._end_on_question(
-                turn_id, queue, said, "story", None, question, asked=False, retell=True
+                turn_id, queue, said, "story", None, question, asked=False
             )
             self._spoken_card(turn_id, QUESTION, False, _last_sentence(told), again=True)
-        else:
+        elif not waited:
             await self._story_end(turn_id, queue, said, after[label])
+        return label, said
 
     async def _story_end(
         self,
@@ -4466,7 +4470,6 @@ class TurnLoop:
                 self._story_question(ask),
                 asked=False,
                 cuts=cuts,
-                retell=True,
             )
             self._spoken_card(turn_id, QUESTION, False, _last_sentence(told))
             await queue.put(ask)
@@ -4535,7 +4538,7 @@ class TurnLoop:
         self._teaching = turn_id
         text = story_text(self._cfg.subject, self._core.example, self._told, None, {"": teach})
         prompt = TurnPrompt(system=STORY_PROMPT, history=self._story_history(), user_text=text)
-        await self._voice(turn_id, prompt, queue, screened=True, retell=True)
+        await self._voice(turn_id, prompt, queue, screened=True)
 
     def _asked_put(self, ask: Ask) -> tuple[str, ...]:
         # a hint, or a reply that taught before it put the question again, stays in _put_on for
@@ -4593,9 +4596,7 @@ class TurnLoop:
                 lambda _: "tell_me",
                 spent=True,
                 asked=self._put_on_idea(ask.idea),
-                expects=question.expects,
                 done=self._done_for(question),
-                retell=bool(teach),
             )
         await self._settle(turn_id, queue, said)
 
@@ -4644,8 +4645,6 @@ class TurnLoop:
         on_label = partial(
             self._probe_label, turn_id, asked, question, user_text, fast, judging, drifted, teach
         )
-        # the reply ends on the question due next, so its told numbers are weighed by that one
-        putting = {label: () if found is None else found.expects for label, found in due.items()}
         label, said = await self._reply(
             turn_id,
             prompt,
@@ -4653,10 +4652,7 @@ class TurnLoop:
             on_label,
             spent=spent,
             refuse=_refused(ask),
-            expects=question.expects,
-            putting=putting,
             done=self._done_for(question),
-            retell=bool(teach),
         )
         if label in (*REASKED, "lost") and self._pending is not None:
             told = await self._end_on_ask(turn_id, queue, said, ask)
@@ -4776,8 +4772,7 @@ class TurnLoop:
         history = self._transcript.history(before=turn_id)
         await self._say_wait(turn_id, queue, history)
 
-    def _coming(self) -> Coming:
-        titles = {idea.id: idea.title for idea in self._core.ideas}
+    def _coming(self) -> bool:
         lesson = self._lesson
         scenes = [] if lesson.plan is None else lesson.plan.scenes
         written = {scene.id for scene in scenes}
@@ -4787,20 +4782,9 @@ class TurnLoop:
         order = [scene.id.removesuffix(CATCH_UP_SUFFIX) for scene in ahead]
         order += [e.idea for e in route if e.depth != "skip" and e.idea not in written]
         if lesson.plan is None:
-            # before the route lands, the probe chain from the start on stands in for it
-            chain = self._probe.chain
-            order = chain[chain.index(self._start) :] if self._start in chain else [self._start]
-        if not order or order[0] not in titles:
-            return Coming()
-        coming, later = order[0], dict.fromkeys(order[1:])
-        # an idea with no scene written yet has only the map's points to take a step from
-        steps = tuple(step.teach for step in ahead[0].steps) if ahead else ()
-        return Coming(
-            titles[coming],
-            tuple(titles[idea] for idea in later if idea in titles and idea != coming),
-            steps,
-            tuple(self._core.idea(coming).expectations),
-        )
+            # before the route lands, the idea the check starts the lesson on stands in for it
+            order = [self._start]
+        return bool(order) and any(idea.id == order[0] for idea in self._core.ideas)
 
     async def _say_wait(
         self, turn_id: str, queue: asyncio.Queue[Item | None], history: list[Message]
@@ -4815,24 +4799,35 @@ class TurnLoop:
             )
             prompt = TurnPrompt(system=HOLD_PROMPT, user_text=text)
             said, _ = await self._voice(turn_id, prompt, queue, screened=True, untimed=True)
-        else:
-            coming = self._coming()
-            text = wait_text(
-                self._cfg.subject,
-                self._core.example,
-                history,
-                told=self._told,
-                waited=self._wait_lines,
-                coming=coming.title,
-                later=coming.later,
-                steps=coming.steps,
-                points=coming.points,
+            self._wait_lines.append(said.strip())
+            return
+        spare = self._core.opening.spare
+        told = self._taught is not None or self._knows
+        if told and self._phase != "teaching" and self._spares < len(spare):
+            # until scene one starts, a wait goes on with the story's spare pieces
+            piece = spare[self._spares]
+            telling = Telling([piece.tells, piece.asks], StoryAsk(True, self._spares + 1))
+            text = story_text(
+                self._cfg.subject, self._core.example, self._told, None, {"": telling.lines}
             )
-            prompt = TurnPrompt(system=WAIT_PROMPT, user_text=text)
-            said, _ = await self._voice(
-                turn_id, prompt, queue, screened=True, expects=coming.expects
-            )
+            prompt = TurnPrompt(system=STORY_PROMPT, history=self._story_history(), user_text=text)
+            said, cuts = await self._voice(turn_id, prompt, queue, screened=True)
+            await self._story_end(turn_id, queue, said, telling, cuts)
+            return
+        text = wait_text(
+            self._cfg.subject, self._core.example, history, told=self._told, waited=self._wait_lines
+        )
+        prompt = TurnPrompt(system=WAIT_PROMPT, user_text=text)
+        said, _ = await self._voice(turn_id, prompt, queue, screened=True)
         self._wait_lines.append(said.strip())
+        question = _last_sentence(said).strip()
+        if poses(question):
+            self._spoken_card(turn_id, QUESTION, False, question)
+            self._wait_carded = True
+            self._wait_asks += 1
+            asked = WaitAsk(self._wait_asks)
+            self._put_on[_story_key(asked)] = [question]
+            await queue.put(asked)
 
     async def _predict(
         self, turn_id: str, queue: asyncio.Queue[Item | None], said: str = ""
@@ -4872,7 +4867,6 @@ class TurnLoop:
             prompt,
             queue,
             asked=tuple(self._put_on.get(f"{key[0]}:{key[1]}", ())),
-            expects=state.question.expects,
             done=self._done_for(state.question),
         )
         if label == "disputes":
@@ -4908,12 +4902,10 @@ class TurnLoop:
         *,
         screened: bool = False,
         asked: Sequence[str] = (),
-        expects: Sequence[str] = (),
         done: Sequence[str] = (),
         ask_nothing: bool = False,
         earlier: Sequence[Cut] = (),
         untimed: bool = False,
-        retell: bool = False,
     ) -> tuple[str, list[Cut]]:
         said: list[str] = []
         so_far: list[Cut] = []
@@ -4923,8 +4915,6 @@ class TurnLoop:
         while True:
             tags = TagSplitter()
             content, heard, over, refused, cut = "", 0, False, False, []
-            repeats: list[Repeat] = []
-            tried = self._clock()
             stream = self._reasoning.start_turn(call)
             chunks = aiter(stream)
             try:
@@ -4944,15 +4934,7 @@ class TurnLoop:
                         break
                     heard = limit
                     kept, cuts = self._uncut(
-                        turn_id,
-                        fresh,
-                        asked,
-                        expects,
-                        done,
-                        ask_nothing,
-                        untimed=untimed,
-                        repeats=repeats,
-                        retell=retell,
+                        turn_id, fresh, asked, done, ask_nothing=ask_nothing, untimed=untimed
                     )
                     cut += cuts
                     items = [*tags.feed(kept), *(tags.finish() if over else [])]
@@ -4972,15 +4954,7 @@ class TurnLoop:
                         cut.append(("unfinished", ()))
                         tail = ""
                     kept, cuts = self._uncut(
-                        turn_id,
-                        tail,
-                        asked,
-                        expects,
-                        done,
-                        ask_nothing,
-                        untimed=untimed,
-                        repeats=repeats,
-                        retell=retell,
+                        turn_id, tail, asked, done, ask_nothing=ask_nothing, untimed=untimed
                     )
                     cut += cuts
                     items = [*tags.feed(kept), *tags.finish()]
@@ -4992,11 +4966,6 @@ class TurnLoop:
                 logger.info("said.screen turn_id=%s", turn_id)
                 cut.append(("screen", ()))
             so_far += cut
-            if not (refused or "".join(said).strip()):
-                stays = self._stays(turn_id, repeats, tried)
-                if stays:
-                    items = [*tags.feed(stays), *tags.finish()]
-                    said += await self._put_voiced(turn_id, items, queue)
             if "".join(said).strip():
                 # the chunker keeps a line's last clause until an item follows, and a wait may
                 # come next
@@ -5039,7 +5008,6 @@ class TurnLoop:
         asked: bool = True,
         put: Sequence[str] = (),
         cuts: Sequence[Cut] = (),
-        retell: bool = False,
         pick: PickQuestion | None = None,
     ) -> str:
         told, n, seen = said, 0, list(dict.fromkeys(cuts))
@@ -5063,16 +5031,8 @@ class TurnLoop:
                 choices=pick is not None,
             )
             prompt = TurnPrompt(system=ASK_PROMPT, user_text=text)
-            expects = () if question is None else question.expects
             said, cut = await self._voice(
-                turn_id,
-                prompt,
-                queue,
-                asked=put,
-                expects=expects,
-                done=done,
-                earlier=seen,
-                retell=retell,
+                turn_id, prompt, queue, asked=put, done=done, earlier=seen
             )
             seen = list(dict.fromkeys([*seen, *cut]))
             told = f"{told} {said}" if told else said
@@ -5166,10 +5126,7 @@ class TurnLoop:
         screened: bool = False,
         refuse: tuple[str, ...] = (),
         asked: Sequence[str] = (),
-        expects: Sequence[str] = (),
-        putting: Mapping[str, Sequence[str]] | None = None,
         done: Sequence[str] = (),
-        retell: bool = False,
     ) -> tuple[str, str]:
         tags = TagSplitter()
         content, spoken, dropped, again, empties = "", 0, 0, False, 0
@@ -5211,11 +5168,7 @@ class TurnLoop:
             if screened and screen_talk(fresh):
                 refused, dropped = True, len(text) - begun
                 return True
-            # a label with no question due of its own puts the pending question again
-            asking = None if putting is None else putting.get(label or "", expects)
-            kept, cuts = self._uncut(
-                turn_id, fresh, asked, expects, done, asking=asking, retell=retell
-            )
+            kept, cuts = self._uncut(turn_id, fresh, asked, done)
             cut.extend(cuts)
             for item in [*tags.feed(kept), *(tags.finish() if ended or over else [])]:
                 if isinstance(item, RawTag):

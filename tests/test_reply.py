@@ -167,7 +167,7 @@ def test_the_live_prompt_takes_up_the_learner_first() -> None:
 def test_the_live_prompt_is_the_prototypes() -> None:
     digest = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()
 
-    assert digest == "9cb198ca1a92da25e26269b946c91b7b60551a2abb9e510eaef541920d7fae93"
+    assert digest == "725007aa99f307980c5d0d08c0d0c3904e21d186ad72b8edaac3184fa4f4a4bd"
 
 
 DIRECTIONS = (

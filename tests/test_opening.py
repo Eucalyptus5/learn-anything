@@ -1,11 +1,13 @@
 import hashlib
+import inspect
 import re
 from typing import get_args
 
 import pytest
 
 from tests.fakes import small
-from tutor import opening, script
+from tutor import opening, script, subject_map
+from tutor import prompt as tutor_prompt
 from tutor.lesson import GO_ON_TEXT, GREETING_TEXT, LEADS, OPENING_TEXT, PUMP_TEXT
 from tutor.opening import (
     ASK_KINDS,
@@ -22,13 +24,14 @@ from tutor.opening import (
     PICK_RIGHT,
     PROBE_PROMPT,
     PUT_HEADING,
+    QUESTION_MARK,
     QUIET_ENDS_LINE,
     SPENT_LINE,
+    SPOKEN,
     SPOKEN_HEADING,
     STORY_PROMPT,
     TOLD_LEFT_OUT,
     UNEXAMPLED,
-    WAIT_LINE,
     WAIT_PROMPT,
     WHY_ASKED,
     WHY_DUE,
@@ -55,6 +58,7 @@ from tutor.prompt import (
     TONE,
     Message,
     Told,
+    told_lines,
 )
 from tutor.reply import LIVE_PROMPT, PREDICT_LINE, QUIET_TEXT, SURE_PENDING_LINE
 from tutor.scorer import PUT_POINTS
@@ -599,11 +603,11 @@ def test_every_prompt_that_puts_a_question_carries_the_facts_line() -> None:
     prompts = (ASK_PROMPT, PROBE_PROMPT)
 
     assert [prompt.count(FACTS_LINE) for prompt in prompts] == [1, 1]
-    assert FACTS_LINE not in STORY_PROMPT
+    assert FACTS_LINE not in STORY_PROMPT and FACTS_LINE not in WAIT_PROMPT
 
 
 def test_prompts_that_put_no_example_question_lack_the_facts_line() -> None:
-    assert not [p for p in (GREETING_PROMPT, HOLD_PROMPT, WAIT_PROMPT) if FACTS_LINE in p]
+    assert not [p for p in (GREETING_PROMPT, HOLD_PROMPT) if FACTS_LINE in p]
 
 
 def test_the_again_line_admits_only_the_facts() -> None:
@@ -670,10 +674,16 @@ def test_every_history_builder_renders_the_told_list() -> None:
     assert "Already told this lesson" not in again and "Maya orders lunch." not in again
 
 
-def test_the_wait_and_lead_prompts_never_retell() -> None:
-    assert "keep them with the running example" not in " ".join(WAIT_PROMPT.split())
-    for prompt in (WAIT_PROMPT, LEAD_PROMPT):
-        assert "already told" in " ".join(prompt.split())
+def test_the_wait_and_lead_prompts_say_no_fact_again_for_the_waits_sake() -> None:
+    wait, lead = " ".join(WAIT_PROMPT.split()), " ".join(LEAD_PROMPT.split())
+
+    assert "never say a fact again for the wait's sake" in wait
+    assert "never tell the story again" in wait
+    assert "say no fact again for the wait's sake" in lead
+    assert "never tell the running example's story again" in lead
+    for prompt in (wait, lead):
+        assert "Never tell again a fact" not in prompt
+        assert "keep them with the running example" not in prompt
 
 
 def test_the_greeting_says_what_and_why_first() -> None:
@@ -714,19 +724,15 @@ def test_the_greeting_prompt_asks_for_what_the_subject_is_before_why() -> None:
     assert [flat.find(mark) for mark in marks] == sorted(flat.find(mark) for mark in marks)
 
 
-def test_the_facts_line_holds_the_term_and_premise_rules() -> None:
+def test_the_facts_line_holds_the_term_rule() -> None:
     term = "A term you name you explain there, or you do not name it."
-    premise = (
-        "A question rests on facts the example states or a line has told, and any other outcome "
-        "is put inside it as a supposition, never as already so or as something someone said."
-    )
 
-    assert term in FACTS_LINE and premise in FACTS_LINE
-    assert FACTS_LINE.index("as if they had") < FACTS_LINE.index(premise)
+    assert term == TERM_LINE and term in FACTS_LINE
+    assert FACTS_LINE.index("as if they had") < FACTS_LINE.index(term)
     for prompt in (PROBE_PROMPT, ASK_PROMPT, LIVE_PROMPT, script.SCRIPT_PROMPT):
         assert FACTS_LINE in prompt
-    assert term in WAIT_LINE
-    assert term in " ".join(WAIT_PROMPT.split()) and term in " ".join(LEAD_PROMPT.split())
+    assert term in " ".join(LEAD_PROMPT.split())
+    assert "name no technical term" in " ".join(WAIT_PROMPT.split())
 
 
 def test_no_prompt_invites_a_moment() -> None:
@@ -791,29 +797,41 @@ def test_the_wait_input_promises_no_picture() -> None:
     ]
     assert "Awaited" not in flat
     assert "what the learner is waiting for" not in flat
-    assert "Carry the lesson on in words from the running example" in flat
+    assert "Stay inside the running example as the input lists it told" in flat
     assert "Never mention the screen, a picture, a drawing, waiting or loading" in flat
 
 
-def test_the_wait_prompt_gives_working_not_a_bare_answer() -> None:
+def test_the_wait_prompt_asks_one_everyday_either_or_question() -> None:
     flat = " ".join(WAIT_PROMPT.split())
-    (rule,) = [s for s in re.split(r"(?<=[.?])\s+", flat) if "working" in s]
 
-    assert "result of the example" in rule and "bare final number" in rule
-    assert "from facts already told" in rule
-    assert "Never give away the answer to a question the learner has been asked" in flat
-    assert WAIT_PROMPT.isascii()
+    assert "Put one everyday either-or question about it" in flat
+    assert "as what the learner would do in the protagonist's place" in flat
+    assert "rests only on facts the input lists as already told" in flat
+    assert "Ask at most one question" in flat
+    assert "Teach nothing of the subject" in flat
+    assert "Never state what a prediction still to be asked will ask for" in flat
+    assert "never give away the answer to a question the learner has been asked" in flat
+    assert "comes to next" not in flat and "teach lines" not in flat and "points" not in flat
+    assert SPOKEN in WAIT_PROMPT and TONE in WAIT_PROMPT
+    assert WAIT_PROMPT.splitlines().count(QUESTION_MARK) == 1
+    assert QUOTED.search(WAIT_PROMPT) is None and WAIT_PROMPT.isascii()
 
 
-def test_the_go_on_line_keeps_the_wait_lines_rules() -> None:
-    for prompt in (WAIT_PROMPT, LEAD_PROMPT):
-        flat = " ".join(prompt.split())
-        (rule,) = [s for s in re.split(r"(?<=[.?])\s+", flat) if "working" in s]
+def test_the_go_on_line_stays_inside_the_example() -> None:
+    lead = " ".join(LEAD_PROMPT.split())
+    (rule,) = [s for s in re.split(r"(?<=[.?])\s+", lead) if s.startswith("On go_on")]
 
-        assert "result of the example" in rule and "bare final number" in rule
-        assert "from facts already told" in rule
-        assert "never ask the learner to look at or picture a chart, line or shape" in rule
-        assert WAIT_LINE in prompt
+    assert "builds on what the learner said" in rule
+    assert "stays inside the running example as the input lists it told" in rule
+    assert "add no fact the input does not hold" in rule
+    assert "teach nothing of the idea the lesson comes to next" in rule
+    assert "teach lines" not in lead and "live" not in rule
+    assert "On go_on, write the label and nothing else" not in lead
+    assert "Whatever the label, ask nothing" in lead
+    assert "Never mention the screen" in lead
+    assert "Never give away the answer to a question the learner has been asked" in lead
+    assert not hasattr(opening, "WAIT_LINE")
+    assert LEAD_PROMPT.isascii()
 
 
 def test_the_wait_input_lists_lines_already_said_in_this_wait() -> None:
@@ -826,23 +844,15 @@ def test_the_wait_input_lists_lines_already_said_in_this_wait() -> None:
     assert "Already said in this stretch" not in wait_text(
         "PPO", VIEW.example, [], told=Told(), waited=[]
     )
-    assert "in a sentence unlike any already said" in " ".join(WAIT_PROMPT.split())
+    assert "never one the input lists as already said" in " ".join(WAIT_PROMPT.split())
 
 
 def test_only_the_hold_input_bans_making_a_said_lines_point_again() -> None:
     waited = ["The robot leans its weight forward."]
     heading = "Already said in this stretch, oldest first; never say one again:"
-    wait = wait_text("PPO", VIEW.example, [], told=Told(), waited=waited, points=COMING_POINTS)
+    wait = wait_text("PPO", VIEW.example, [], told=Told(), waited=waited)
     lead = lead_text(
-        "PPO",
-        True,
-        [],
-        "go on",
-        told=Told(),
-        holding=True,
-        example=VIEW.example,
-        waited=waited,
-        points=COMING_POINTS,
+        "PPO", True, [], "go on", told=Told(), holding=True, example=VIEW.example, waited=waited
     )
     hold = hold_text("PPO", "", [], [], waited=waited)
 
@@ -883,35 +893,25 @@ def test_the_background_hint_never_gets_the_example() -> None:
     assert EXAMPLE_LINE in kept and "- Maya waits." in kept and NO_EXAMPLE_LINE not in kept
 
 
-def test_the_wait_input_names_the_coming_idea_and_earlier_lines() -> None:
+def test_the_wait_input_holds_the_example_and_the_earlier_lines_alone() -> None:
     waited = ["The robot leans its weight forward.", "One foot slides on the wet floor."]
-    later = ["Proximal policy optimization", "Staying in a trust region"]
-    text = wait_text(
-        "PPO",
-        VIEW.example,
-        [],
-        told=Told(),
-        waited=waited,
-        coming="Clipping the ratio",
-        later=later,
-    )
-    lines = text.splitlines()
-    head = lines.index("Already said in this stretch, oldest first; never say one again:")
-    after = lines.index("The lesson teaches these after it, in this order; never teach one now:")
-    flat = " ".join(WAIT_PROMPT.split())
+    told = Told(sentences=["Maya orders lunch."], details=["lunch"], protagonist="Maya")
+    history = [Message(role="user", content="I would walk.")]
 
-    assert "The idea the lesson comes to next: Clipping the ratio" in lines
-    assert lines[after + 1 : after + 3] == [f"- {title}" for title in later]
+    lines = wait_text("PPO", VIEW.example, history, told=told, waited=waited).splitlines()
+
+    head = lines.index("Already said in this stretch, oldest first; never say one again:")
+    assert lines[:2] == ["Subject: PPO", f"The running example: {VIEW.example}"]
+    assert lines[2:head] == told_lines(told)
     assert lines[head + 1 : head + 3] == [f"- {line}" for line in waited]
-    assert "teach the idea the input says the lesson comes to next, live" in flat
-    assert "never teach an idea the input lists as taught after it" in flat
-    alone = wait_text("PPO", VIEW.example, [], told=Told(), waited=[])
-    assert "comes to next" not in alone and "teaches these after it" not in alone
+    assert lines[head + 3 :] == ["", "Recent conversation, oldest first:", "Learner: I would walk."]
+    for name in ("coming", "later", "steps", "points"):
+        assert name not in inspect.signature(wait_text).parameters
+        assert name not in inspect.signature(lead_text).parameters
 
 
 def test_the_lead_input_carries_the_wait_lists() -> None:
     waited = ["The robot leans its weight forward."]
-    later = ("Proximal policy optimization", "Staying in a trust region")
     told = Told(sentences=["Maya orders lunch."])
     history = [Message(role="assistant", content="The robot lifts one leg.")]
     held = lead_text(
@@ -922,159 +922,19 @@ def test_the_lead_input_carries_the_wait_lists() -> None:
         told=told,
         holding=True,
         example=VIEW.example,
-        coming="Clipping the ratio",
-        later=later,
         waited=waited,
     ).splitlines()
-    wait = wait_text(
-        "PPO",
-        VIEW.example,
-        history,
-        told=told,
-        waited=waited,
-        coming="Clipping the ratio",
-        later=later,
-    ).splitlines()
+    wait = wait_text("PPO", VIEW.example, history, told=told, waited=waited).splitlines()
     free = lead_text("PPO", True, history, "go on", told=told)
 
     assert held[:3] == ["Subject: PPO", "probe_over: true", "holding: true"]
     assert held[3 : held.index("")] == wait[1 : wait.index("")]
     assert "- The robot leans its weight forward." in held
     assert held[-1] == "The learner now says: go on"
-    assert not [
-        line
-        for line in (
-            "The running example",
-            "comes to next",
-            "teaches these after it",
-            "Already said",
-        )
-        if line in free
-    ]
-
-
-def test_the_wait_prompt_teaches_the_coming_idea() -> None:
-    flat = " ".join(WAIT_PROMPT.split())
-    lead = " ".join(LEAD_PROMPT.split())
-    rule = (
-        "teach the idea the input says the lesson comes to next, live, and take the step from its "
-        "teach lines and points as the input lists them"
-    )
-
-    assert rule in flat and rule in lead
-    assert "never state the coming idea" not in flat
-    assert "never teach an idea the input lists as taught after it" in lead
-    assert "in a sentence unlike any already said" in lead
-    assert "On go_on, write the label and nothing else" not in lead
-    assert "Never mention the screen" in lead and "ask nothing" in lead.lower()
-    assert "Never give away the answer to a question the learner has been asked" in lead
-    assert LEAD_PROMPT.isascii() and WAIT_PROMPT.isascii()
-
-
-COMING_STEPS = ("The ratio compares the new policy with the old.", "Clipping caps it near one.")
-COMING_POINTS = ("It keeps each update small.", "It takes the smaller of the two terms.")
-
-
-def test_the_wait_and_lead_inputs_list_the_coming_teach_lines_and_points() -> None:
-    coming = "The idea the lesson comes to next: Clipping the ratio"
-    later = ("Proximal policy optimization",)
-    wait = wait_text(
-        "PPO",
-        VIEW.example,
-        [],
-        told=Told(),
-        waited=[],
-        coming="Clipping the ratio",
-        later=later,
-        steps=COMING_STEPS,
-        points=COMING_POINTS,
-    ).splitlines()
-    lead = lead_text(
-        "PPO",
-        True,
-        [],
-        "go on",
-        told=Told(),
-        holding=True,
-        example=VIEW.example,
-        coming="Clipping the ratio",
-        later=later,
-        steps=COMING_STEPS,
-        points=COMING_POINTS,
-    ).splitlines()
-
-    for lines in (wait, lead):
-        at = lines.index(coming)
-        assert lines[at + 1 : at + 8] == [
-            "Its teach lines, in order:",
-            *(f"- {step}" for step in COMING_STEPS),
-            "Its points:",
-            *(f"- {point}" for point in COMING_POINTS),
-            "The lesson teaches these after it, in this order; never teach one now:",
-        ]
-
-
-def test_the_wait_input_lists_no_empty_heading() -> None:
-    coming = "The idea the lesson comes to next: Clipping the ratio"
-    bare = [
-        wait_text("PPO", VIEW.example, [], told=Told(), waited=[], coming="Clipping the ratio"),
-        lead_text(
-            "PPO",
-            True,
-            [],
-            "go on",
-            told=Told(),
-            holding=True,
-            example=VIEW.example,
-            coming="Clipping the ratio",
-        ),
-    ]
-    points = wait_text(
-        "PPO",
-        VIEW.example,
-        [],
-        told=Told(),
-        waited=[],
-        coming="Clipping the ratio",
-        points=COMING_POINTS,
-    ).splitlines()
-
-    for text in bare:
-        assert coming in text.splitlines()
-        assert "Its teach lines" not in text and "Its points" not in text
-    assert points[points.index(coming) + 1 :] == [
-        "Its points:",
-        *(f"- {point}" for point in COMING_POINTS),
-        "",
-        "Recent conversation, oldest first:",
-    ]
-
-
-def test_the_wait_line_takes_its_step_from_the_teach_lines_and_points() -> None:
-    flat = " ".join(WAIT_LINE.split())
-
-    assert "take the step from its teach lines and points as the input lists them" in flat
-    assert (
-        "Teach the first of its teach lines that the lines the input lists as already said in "
-        "this stretch have not yet covered, or, when none is listed or every one is covered, the "
-        "first of its points they have not yet covered"
-    ) in flat
-    assert (
-        "state only what that teach line or point and the facts already told hold: add no cause, "
-        "result, quantity or fact of the example that they do not give"
-    ) in flat
-    assert (
-        "When the lines already said cover every teach line and point, teach one of them again "
-        "from another side of the running example, in a sentence unlike any already said"
-    ) in flat
-    assert "never teach an idea the input lists as taught after it" in flat
-    assert "never ask the learner to look at or picture a chart, line or shape" in flat
-    assert flat.endswith(TERM_LINE)
-    assert "with one new step of it" not in flat
-    assert "never say one again or make its point again" not in flat
-    for prompt in (WAIT_PROMPT, LEAD_PROMPT):
-        assert flat in " ".join(prompt.split())
-    assert "?" not in WAIT_LINE and WAIT_LINE.isascii()
+    assert not [line for line in ("The running example", "Already said") if line in free]
+    for text in ("\n".join(held), "\n".join(wait)):
+        assert "comes to next" not in text and "teach lines" not in text
+        assert "Its points" not in text and "teaches these after it" not in text
 
 
 def test_a_hint_sees_the_questions_already_put() -> None:
@@ -1216,7 +1076,7 @@ def test_again_and_facts_allow_only_the_situation() -> None:
         assert "facts its answer needs" not in line
     assert again.endswith(", never a point listed under what a full answer covers.")
     assert (
-        "the situation the question rests on that is not on that list, never a point listed under "
+        "the situation the question rests on that has not been told, never a point listed under "
         "what a full answer covers that the learner has not given, unless the input tells you to "
         "give that answer, and never refer to a fact the learner has not heard"
     ) in facts
@@ -1387,3 +1247,86 @@ def test_probe_text_says_the_teaching_first() -> None:
     ]
     assert f"- answered_right: {VIEW.idea(state.chain[1]).pick.text}" in lines
     assert "lines the reply says first" in " ".join(PROBE_PROMPT.split())
+
+
+def test_the_predicting_ask_names_no_term() -> None:
+    line = " ".join(ASK_KINDS["predict"].split())
+
+    assert "technical term" in line
+    assert "name no technical term" in line
+    assert line.startswith("Kind: predict. Ask the learner to predict the answer")
+    assert [kind for kind, text in ASK_KINDS.items() if "technical term" in text] == ["predict"]
+
+
+def _constant_texts(value: object) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in _constant_texts(item)]
+    if isinstance(value, list | tuple | set | frozenset):
+        return [text for item in value for text in _constant_texts(item)]
+    return []
+
+
+def test_no_prompt_asks_for_a_supposition() -> None:
+    held = [
+        f"{module.__name__}.{name}"
+        for module in (tutor_prompt, opening, subject_map)
+        for name, value in vars(module).items()
+        if name.isupper()
+        for text in _constant_texts(value)
+        if "supposition" in text.lower()
+    ]
+
+    assert held == []
+    assert subject_map.MAP_CORE_PROMPT in _constant_texts(vars(subject_map)["MAP_CORE_PROMPT"])
+    assert ASK_KINDS["predict"] in _constant_texts(vars(opening)["ASK_KINDS"])
+
+
+def test_no_prompt_limits_a_question_to_the_main_character() -> None:
+    held = [
+        f"{module.__name__}.{name}"
+        for module in (tutor_prompt, opening)
+        for name, value in vars(module).items()
+        if name.isupper()
+        for text in _constant_texts(value)
+        if "naming at most" in " ".join(text.split())
+    ]
+
+    assert held == []
+    assert PROBE_PROMPT in _constant_texts(vars(opening)["PROBE_PROMPT"])
+    for prompt in (PROBE_PROMPT, ASK_PROMPT):
+        assert "A told detail may be said again whenever a question" in " ".join(prompt.split())
+
+
+def test_a_wait_questions_hint_reads_it_from_what_was_put() -> None:
+    line = " ".join(ASK_KINDS["wait_again"].split())
+    put = ("In Rover's place, would you go left again, or try the right?",)
+    told = Told(sentences=["Rover stands at the junction."], details=["junction"])
+
+    lines = ask_text("PPO", VIEW.example, "wait_again", None, [], told=told, puts=put).splitlines()
+
+    assert "wait_again" in get_args(AskKind) and "wait_again" not in UNEXAMPLED
+    assert "everyday either-or question about the running example" in line
+    assert "put the same question again in your own words" in line
+    assert "in the protagonist's place, with both answers said in it" in line
+    assert "no pending map question" in line and QUOTED.search(line) is None
+    assert lines[1] == ASK_KINDS["wait_again"]
+    assert f"The running example: {VIEW.example}" in lines
+    assert "- Rover stands at the junction." in lines
+    assert lines[lines.index("Questions already put on this question:") + 1] == f"- {put[0]}"
+    assert not [line for line in lines if line.startswith("Pending question")]
+
+
+def test_ask_text_lists_no_told_name_as_left_out() -> None:
+    question = MapQuestion(
+        text="Which matters more to Maya, Austin or Dallas?", expects=["Where the order is sent."]
+    )
+    told = Told(
+        sentences=["Maya is in Austin; the server is in Dallas."], details=["Austin", "Dallas"]
+    )
+
+    text = ask_text("Pricing", VIEW.example, "again", question, [], told=told)
+
+    assert TOLD_LEFT_OUT not in text
+    assert "Told details: Austin; Dallas." in text.splitlines()
