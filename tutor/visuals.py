@@ -238,7 +238,7 @@ class OpeningStage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["opening.stage"] = "opening.stage"
-    stage: Literal["about", "check", "predict", "picture"] | None
+    stage: Literal["about", "story", "check", "predict", "picture"] | None
     filled: int = Field(ge=0, le=5)
 
 

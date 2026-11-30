@@ -1048,6 +1048,13 @@ def test_the_opening_stage_payload() -> None:
     assert _channel_adapter.validate_python(stage.model_dump(mode="json")) == stage
 
 
+def test_the_story_stage_crosses_the_channel() -> None:
+    stage = OpeningStage(stage="story", filled=0)
+    dumped = stage.model_dump(mode="json")
+    assert dumped == {"type": "opening.stage", "stage": "story", "filled": 0}
+    assert _channel_adapter.validate_python(dumped) == stage
+
+
 def test_example_facts_round_trip_and_are_capped() -> None:
     facts = ExampleFacts(facts=["Riverside Clinic", "past year"], lead_ms=2400)
     dumped = facts.model_dump(mode="json")

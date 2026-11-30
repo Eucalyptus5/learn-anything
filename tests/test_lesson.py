@@ -233,6 +233,27 @@ def three_scenes() -> LessonState:
     return state
 
 
+def test_dropping_the_plan_clears_its_scenes_and_route() -> None:
+    state = three_scenes()
+    first, second, _ = (scene.id for scene in state.plan.scenes)
+    state.route = [RouteEntry(idea=first, depth="full")]
+    state.mode = "worked"
+    state.committed.update({first, second, "kept"})
+    state.scripting.add(second)
+    state.scripts[first] = [ScriptChunk(step=1, question=False, text="It starts here.")]
+    state.scripts["kept"] = []
+    state.published.update({first: "Old title", "kept": "Kept title"})
+    state.built.update(dict.fromkeys((first, "kept"), built_scene(first, SAY)))
+
+    state.drop_plan()
+
+    assert (state.plan, state.route, state.mode) == (None, None, None)
+    assert state.committed == {"kept"} and state.scripting == set()
+    assert list(state.scripts) == ["kept"] and list(state.built) == ["kept"]
+    assert state.published == {"kept": "Kept title"}
+    assert state.scene_at(1) is None
+
+
 def ack(
     cue_id: int,
     outcome: str = "fired",

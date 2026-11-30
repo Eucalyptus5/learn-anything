@@ -17,15 +17,14 @@ from tutor.opening import (
     HELLO_PROMPT,
     HELLO_SAID_LINE,
     HOLD_PROMPT,
-    INTRO_PROMPT,
     LEAD_PROMPT,
     NO_EXAMPLE_LINE,
     PROBE_PROMPT,
     PUT_HEADING,
     QUIET_ENDS_LINE,
-    QUIET_INTRO_LINE,
     SPENT_LINE,
     SPOKEN_HEADING,
+    STORY_PROMPT,
     TOLD_LEFT_OUT,
     UNEXAMPLED,
     WAIT_LINE,
@@ -35,20 +34,22 @@ from tutor.opening import (
     greeting_text,
     hello_text,
     hold_text,
-    intro_text,
     lead_text,
     prediction_text,
     probe_text,
+    story_text,
     wait_text,
 )
 from tutor.probe import Ask, ProbeState, Result
 from tutor.prompt import (
     DONE_HEADING,
     FACTS_LINE,
+    LENGTH,
     LESSON_PROMPT,
     NUDGE_LINE,
     TAKE_UP_LINE,
     TERM_LINE,
+    TONE,
     Message,
     Told,
 )
@@ -66,6 +67,9 @@ def test_the_opening_lines() -> None:
         "WAIT_LINES",
         "FIRST_LINE",
         "ORIENT_PROMPT",
+        "INTRO_PROMPT",
+        "QUIET_INTRO_LINE",
+        "intro_text",
     )
     assert not [name for name in removed if hasattr(opening, name)]
     assert not hasattr(opening, "background_question")
@@ -173,7 +177,7 @@ def test_the_probe_input() -> None:
     ).splitlines()
     assert "The pending question is a follow-up." in asked
 
-    systems = (PROBE_PROMPT, LEAD_PROMPT, INTRO_PROMPT, LIVE_PROMPT, LESSON_PROMPT)
+    systems = (PROBE_PROMPT, LEAD_PROMPT, STORY_PROMPT, LIVE_PROMPT, LESSON_PROMPT)
     assert not [system for system in systems if "where to start" in system]
     assert not [line for line in (text, *lines, *asked) if "where to start" in line]
     assert PROBE_PROMPT.isascii() and FOLLOW_UP_LINE.isascii()
@@ -405,7 +409,7 @@ def test_every_view_built_input_holds_the_example() -> None:
     built = [
         wait_text("PPO", VIEW.example, history, told=Told(), waited=[]),
         wait_text("PPO", VIEW.example, [], told=Told(), waited=["The robot leans forward."]),
-        intro_text("PPO", VIEW.example, "I want to train a robot", question, told=Told()),
+        story_text("PPO", VIEW.example, Told(), None, {"": [VIEW.opening.pieces[0].tells]}),
         *(
             ask_text("PPO", VIEW.example, kind, question, history, "hint", told=Told())
             for kind in kinds
@@ -617,7 +621,7 @@ def test_the_probe_prompt_has_lost_and_no_tutor_after_you() -> None:
         HELLO_PROMPT,
         HOLD_PROMPT,
         WAIT_PROMPT,
-        INTRO_PROMPT,
+        STORY_PROMPT,
         ASK_PROMPT,
     )
     for prompt in prompts:
@@ -627,25 +631,25 @@ def test_the_probe_prompt_has_lost_and_no_tutor_after_you() -> None:
         assert "show you noticed it" not in flat
         assert prompt.isascii()
     line = "End every question you ask with a question mark."
-    for prompt in (PROBE_PROMPT, GREETING_PROMPT, INTRO_PROMPT, ASK_PROMPT):
+    for prompt in (PROBE_PROMPT, GREETING_PROMPT, STORY_PROMPT, ASK_PROMPT):
         assert prompt.splitlines().count(line) == 1
     assert "build on it without saying it back" in " ".join(LEAD_PROMPT.split())
 
 
 def test_the_new_prompts_supply_no_sentence() -> None:
-    prompts = (GREETING_PROMPT, HELLO_PROMPT, HOLD_PROMPT, WAIT_PROMPT, INTRO_PROMPT, ASK_PROMPT)
+    prompts = (GREETING_PROMPT, HELLO_PROMPT, HOLD_PROMPT, WAIT_PROMPT, STORY_PROMPT, ASK_PROMPT)
     for prompt in prompts:
         assert QUOTED.search(prompt) is None
-    flat = " ".join(INTRO_PROMPT.split())
+    flat = " ".join(STORY_PROMPT.split())
     assert re.search(r"\d", flat) is None
-    assert re.search(r"\bwords\b", flat.replace("own words", "")) is None
-    assert "Do not end with a question" not in flat
+    assert "in words of your own, never as written" in flat
 
 
 def test_every_prompt_that_puts_a_question_carries_the_facts_line() -> None:
-    prompts = (INTRO_PROMPT, ASK_PROMPT, PROBE_PROMPT)
+    prompts = (ASK_PROMPT, PROBE_PROMPT)
 
-    assert [prompt.count(FACTS_LINE) for prompt in prompts] == [1, 1, 1]
+    assert [prompt.count(FACTS_LINE) for prompt in prompts] == [1, 1]
+    assert FACTS_LINE not in STORY_PROMPT
 
 
 def test_prompts_that_put_no_example_question_lack_the_facts_line() -> None:
@@ -701,7 +705,7 @@ def told_inputs(sentences: list[str]) -> list[str]:
         lead_text("PPO", True, history, "it acts", told=told),
         wait_text("PPO", VIEW.example, history, told=told, waited=[]),
         prediction_text("PPO", VIEW.idea("clip").predict, history, "it grows", told=told),
-        intro_text("PPO", VIEW.example, "I want to train a robot", question, told=told),
+        story_text("PPO", VIEW.example, told, VIEW.opening.pieces[0], {"other": ["a"]}),
     ]
 
 
@@ -721,14 +725,6 @@ def test_the_wait_and_lead_prompts_never_retell() -> None:
     assert "keep them with the running example" not in " ".join(WAIT_PROMPT.split())
     for prompt in (WAIT_PROMPT, LEAD_PROMPT):
         assert "already told" in " ".join(prompt.split())
-
-
-def test_the_intro_sets_the_stage_in_order() -> None:
-    flat = " ".join(INTRO_PROMPT.split())
-    marks = ("Do not open on", "Tie the introduction to", "story once", "first question")
-    places = [flat.find(mark) for mark in marks]
-
-    assert -1 not in places and places == sorted(places)
 
 
 def test_the_greeting_says_what_and_why_first() -> None:
@@ -769,31 +765,6 @@ def test_the_greeting_prompt_asks_for_what_the_subject_is_before_why() -> None:
     assert [flat.find(mark) for mark in marks] == sorted(flat.find(mark) for mark in marks)
 
 
-def test_the_intro_does_not_repeat_what_and_why() -> None:
-    flat = " ".join(INTRO_PROMPT.split())
-
-    assert "story once" in flat and "first question" in flat
-    assert "what the subject is" not in flat and "why it matters" not in flat
-    assert "The greeting has already told the learner" in flat
-
-
-def test_the_intro_still_explains_no_mechanism() -> None:
-    flat = " ".join(INTRO_PROMPT.split())
-    sentences = re.split(r"(?<=[.?])\s+", flat)
-    (never,) = [s for s in sentences if s.startswith("Never say how")]
-
-    assert all(word in never for word in ("mechanism", "step", "formula"))
-    assert "two or three sentences" not in flat
-    assert QUOTED.search(INTRO_PROMPT) is None
-
-
-def test_the_intro_names_no_part_of_the_subject() -> None:
-    flat = " ".join(INTRO_PROMPT.split())
-
-    assert "main parts" not in flat
-    assert "You may name the subject, but no part of it and no technical term." in flat
-
-
 def test_the_facts_line_holds_the_term_and_premise_rules() -> None:
     term = "A term you name you explain there, or you do not name it."
     premise = (
@@ -803,7 +774,7 @@ def test_the_facts_line_holds_the_term_and_premise_rules() -> None:
 
     assert term in FACTS_LINE and premise in FACTS_LINE
     assert FACTS_LINE.index("as if they had") < FACTS_LINE.index(premise)
-    for prompt in (INTRO_PROMPT, PROBE_PROMPT, ASK_PROMPT, LIVE_PROMPT, script.SCRIPT_PROMPT):
+    for prompt in (PROBE_PROMPT, ASK_PROMPT, LIVE_PROMPT, script.SCRIPT_PROMPT):
         assert FACTS_LINE in prompt
     assert term in WAIT_LINE
     assert term in " ".join(WAIT_PROMPT.split()) and term in " ".join(LEAD_PROMPT.split())
@@ -811,8 +782,16 @@ def test_the_facts_line_holds_the_term_and_premise_rules() -> None:
 
 def test_no_prompt_invites_a_moment() -> None:
     invites = re.compile(r"\btake\s+(?:a\s+(?:moment|second|minute)|your\s+time)\b|\bwelcome\b")
-    held = (PROBE_PROMPT, INTRO_PROMPT, ASK_PROMPT)
-    voiced = (*held, LEAD_PROMPT, HELLO_PROMPT, GREETING_PROMPT, HOLD_PROMPT, WAIT_PROMPT)
+    held = (PROBE_PROMPT, ASK_PROMPT)
+    voiced = (
+        *held,
+        STORY_PROMPT,
+        LEAD_PROMPT,
+        HELLO_PROMPT,
+        GREETING_PROMPT,
+        HOLD_PROMPT,
+        WAIT_PROMPT,
+    )
 
     for text in held:
         assert NUDGE_LINE in text
@@ -1149,20 +1128,6 @@ def test_the_wait_line_takes_its_step_from_the_teach_lines_and_points() -> None:
     assert "?" not in WAIT_LINE and WAIT_LINE.isascii()
 
 
-def test_the_quiet_intro_line_comes_only_for_a_silence() -> None:
-    question = VIEW.idea("policy").explain
-
-    def intro(answer: str) -> list[str]:
-        return intro_text("PPO", VIEW.example, answer, question, told=Told()).splitlines()
-
-    quiet = intro(QUIET_TEXT)
-    assert quiet[
-        quiet.index(f"Asked what brings them to PPO, the learner said: {QUIET_TEXT}") + 1
-    ] == (QUIET_INTRO_LINE)
-    assert QUIET_INTRO_LINE not in intro("I build robots")
-    assert "no comment on their quiet" in QUIET_INTRO_LINE
-
-
 def test_a_hint_sees_the_questions_already_put() -> None:
     question = VIEW.idea("policy").explain
     puts = ("Why does Rover pick left?",)
@@ -1292,19 +1257,6 @@ def test_probe_text_lists_told_terms_beside_pending_and_due_questions() -> None:
     assert not [line for line in plain if TOLD_LEFT_OUT in line]
 
 
-def test_intro_text_lists_told_terms_beside_the_first_question() -> None:
-    question = MapQuestion(text=COMMUTERS, expects=["A higher price loses buyers."])
-
-    lines = intro_text(
-        "Pricing", VIEW.example, "I run a cafe", question, told=TOLD_COMMUTERS
-    ).splitlines()
-    plain = intro_text("Pricing", VIEW.example, "I run a cafe", question, told=Told())
-
-    at = lines.index(f"The first question: {COMMUTERS}")
-    assert lines[at + 1] == LEFT_OUT_COMMUTERS
-    assert TOLD_LEFT_OUT not in plain
-
-
 def test_again_and_facts_allow_only_the_situation() -> None:
     again = " ".join(ASK_KINDS["again"].split())
     facts = " ".join(FACTS_LINE.split())
@@ -1362,3 +1314,63 @@ def test_probe_text_for_a_silence_ends_the_check_on_every_label() -> None:
     assert "not_yet" in QUIET_ENDS_LINE and "no comment on their quiet" in QUIET_ENDS_LINE
     assert FOLLOW_UP_LINE not in lines and SPENT_LINE not in lines
     assert lines[-1] == f"The learner now says: {QUIET_TEXT}"
+
+
+def test_story_text_lists_what_each_label_says() -> None:
+    piece = VIEW.opening.pieces[0]
+    first, second = piece.picks
+
+    lines = story_text(
+        "PPO", VIEW.example, Told(), piece, {"picked_one": ["a", "b"], "other": ["c"]}
+    ).splitlines()
+    bare = story_text("PPO", VIEW.example, Told(), None, {"": ["d"]})
+
+    assert lines[:2] == ["Subject: PPO", EXAMPLE_LINE]
+    picks = [
+        next(n for n, line in enumerate(lines) if says in line)
+        for says in (first.says, second.says)
+    ]
+    assert picks == sorted(picks) and picks[1] < lines.index("picked_one:")
+    assert f"- told: {piece.tells}" in lines and f"- asked: {piece.asks}" in lines
+    at = lines.index("picked_one:")
+    assert lines[at : at + 5] == ["picked_one:", "- a", "- b", "other:", "- c"]
+    assert first.follows not in lines and second.follows not in lines
+    assert "- d" in bare.splitlines()
+    assert re.search(r"\b(picked_one|picked_two|knows_it|lost|other)\b", bare) is None
+    assert piece.asks not in bare and first.says not in bare
+
+
+def test_story_text_marks_a_label_that_says_nothing_more() -> None:
+    piece = VIEW.opening.spare[0]
+
+    lines = story_text(
+        "PPO", VIEW.example, Told(), piece, {"picked_one": ["a"], "other": []}
+    ).splitlines()
+
+    assert lines[lines.index("other:") + 1] == opening.NOTHING_MORE
+    assert lines[lines.index("picked_one:") + 1] == "- a"
+
+
+def test_the_story_prompt_labels_every_answer_and_gives_no_verdict() -> None:
+    flat = " ".join(STORY_PROMPT.split())
+    labels = [line.split(":")[0] for line in STORY_PROMPT.splitlines() if ":" in line]
+
+    assert {"picked_one", "picked_two", "knows_it", "lost", "other"} <= set(labels)
+    for text in (opening.SPOKEN, opening.QUESTION_MARK, TONE):
+        assert STORY_PROMPT.count(text) == 1
+    assert LENGTH not in STORY_PROMPT
+    assert "give no verdict on the pick" in flat and "never say why" in flat
+    assert "what the learner would do in the main character's place" in flat
+    assert "add no fact, figure, name or event the lines do not hold" in flat
+    assert "never thank the learner, never say their words back" in flat
+    assert "never ahead of them, with its term kept exactly as written" in flat
+    assert STORY_PROMPT.isascii()
+
+
+def test_the_story_silence_kind_puts_the_same_question_again() -> None:
+    kind = ASK_KINDS["story_again"]
+
+    assert kind.startswith("Kind: story_again.")
+    assert "put the same question again in your own words" in kind
+    assert "no comment on their quiet" in kind and "no verdict on either answer" in kind
+    assert "story_again" not in UNEXAMPLED

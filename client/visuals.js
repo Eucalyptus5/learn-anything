@@ -32,7 +32,7 @@ const CAPS = {
   setup: 300,
 };
 const TEXT_CAPS = { caption: 2000, transcript: 4000, card: 300 };
-const OPENING_STAGES = [null, "about", "check", "predict", "picture"];
+const OPENING_STAGES = [null, "about", "story", "check", "predict", "picture"];
 const DOTS = 5;
 const SCENE_DATA_CAP = 120000;
 const STEP_CAP = 120;

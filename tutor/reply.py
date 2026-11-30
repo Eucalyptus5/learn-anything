@@ -30,12 +30,14 @@ LABELS = (
     "lost",
     "other",
 )
+STORY_LABELS = ("picked_one", "picked_two", "knows_it")
+READ = (*LABELS, *STORY_LABELS)
 BRIDGED = ("go_on",)
-RELAXED = re.compile(r"\s*(?:label\s*:\s*)?(" + "|".join(LABELS) + r")\b\s*:?", re.IGNORECASE)
-STARTS = (*LABELS, *(f"label:{label}" for label in LABELS))
+RELAXED = re.compile(r"\s*(?:label\s*:\s*)?(" + "|".join(READ) + r")\b\s*:?", re.IGNORECASE)
+STARTS = (*READ, *(f"label:{label}" for label in READ))
 STRIP = re.compile(
     r"\blabel\s*:|\bother\s*:|\blost\s*:|\b(?:"
-    + "|".join(label for label in LABELS if "_" in label)
+    + "|".join(label for label in READ if "_" in label)
     + r")\b\s*:?",
     re.IGNORECASE,
 )

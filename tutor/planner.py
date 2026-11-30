@@ -354,9 +354,13 @@ Scene one teaches the start idea, and only it. The input says whether its predic
 already asked. When it was, at the probe's end the tutor asked the learner the start idea's
 predict question from the map, and the learner answered it. Step 1 carries that question: its
 ask is the map's predict question text, its kind is predict, its idea is the start. Step 1's
-teach line teaches the answer to that prediction. When the prediction is not yet asked, scene
-one first teaches the running example, and a later step, step 2 or after, carries the map's
-predict question as its ask, with kind predict and the start as its idea.
+teach line teaches the answer to that prediction. When the prediction is not yet asked, a later
+step, step 2 or after, carries the map's predict question as its ask, with kind predict and the
+start as its idea. Before that step, when the input names no idea taught in the opening story,
+scene one first teaches the running example. When the input names one, the tutor has already
+told the running example in pieces and has taught and named that idea: mark it skip, and in
+scene one neither tell the example over again nor teach that idea again; scene one may use its
+term.
 
 Scenes. A scene has a heading under eight words, a show line saying what the picture must show
 as a whole, and its steps: 4 or 5 for a full idea, 3 for a brief one, and exactly 5 for a
@@ -541,6 +545,7 @@ async def write_route(
     mode: Mode,
     fault: str | None,
     predicted: bool = True,
+    taught: str | None = None,
     *,
     model: str,
     effort: str,
@@ -578,6 +583,8 @@ async def write_route(
         f"Held ideas: {', '.join(report.held) or 'none'}",
         f"Prediction {asked} on {start}: {core.idea(start).predict.text}",
     ]
+    if taught is not None:
+        lines.append(f"Taught in the opening story: {taught}")
     if fault is not None:
         lines.append(
             f"Your previous call was rejected: {fault}. "

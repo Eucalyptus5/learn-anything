@@ -230,6 +230,15 @@ class LessonState:
     def adopt(self, plan: LessonPlan) -> None:
         self.plan = plan
 
+    def drop_plan(self) -> None:
+        for scene in self.plan.scenes:
+            self.built.pop(scene.id, None)
+            self.scripts.pop(scene.id, None)
+            self.published.pop(scene.id, None)
+            self.committed.discard(scene.id)
+            self.scripting.discard(scene.id)
+        self.plan = self.route = self.mode = None
+
     def append(self, scene: Scene) -> None:
         if any(s.id == scene.id for s in self.plan.scenes):
             raise ValueError(f"scene {scene.id} is already in the plan")

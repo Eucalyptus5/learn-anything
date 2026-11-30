@@ -1,5 +1,6 @@
 const PLACES = {
   about: "About you",
+  story: "The story",
   check: "Quick check",
   predict: "Your prediction",
   picture: "First picture",

@@ -8,9 +8,9 @@ from tutor.lesson import LESSON_DONE, Figure, LessonPlan, Scene, Step
 from tutor.opening import (
     ASK_KINDS,
     FOLLOW_UP_LINE,
-    INTRO_PROMPT,
     LEAD_PROMPT,
     PROBE_PROMPT,
+    STORY_PROMPT,
     UNEXAMPLED,
     AskKind,
     ask_text,
@@ -442,7 +442,7 @@ def test_the_voice_prompt_says_it_speaks_only_without_a_plan_or_after_the_last_s
 
 
 def test_the_tone_rule_ends_every_voice_prompt() -> None:
-    for prompt in (LIVE_PROMPT, LESSON_PROMPT, INTRO_PROMPT, LEAD_PROMPT, PROBE_PROMPT):
+    for prompt in (LIVE_PROMPT, LESSON_PROMPT, STORY_PROMPT, LEAD_PROMPT, PROBE_PROMPT):
         assert TONE in prompt
     assert TONE.isascii()
     assert "never from praise" in TONE and "never in accuracy" in TONE
@@ -450,7 +450,7 @@ def test_the_tone_rule_ends_every_voice_prompt() -> None:
 
 def test_only_the_no_plan_voice_names_wrong_answers() -> None:
     assert NAME_IT in LESSON_PROMPT
-    for prompt in (LIVE_PROMPT, INTRO_PROMPT, LEAD_PROMPT, PROBE_PROMPT):
+    for prompt in (LIVE_PROMPT, STORY_PROMPT, LEAD_PROMPT, PROBE_PROMPT):
         assert NAME_IT not in prompt
 
 
@@ -500,8 +500,7 @@ def test_no_reply_rule_counts_sentences() -> None:
 def test_the_length_guide_and_kept_lines() -> None:
     for prompt in (LEAD_PROMPT, PROBE_PROMPT, LIVE_PROMPT, LESSON_PROMPT):
         assert prompt.endswith(LENGTH)
-    assert LENGTH not in INTRO_PROMPT
-    assert "why it is worth learning" in " ".join(INTRO_PROMPT.split())
+    assert LENGTH not in STORY_PROMPT
     assert "ask nothing" in " ".join(LEAD_PROMPT.split())
     assert "say it is a common mistake" in " ".join(LESSON_PROMPT.split())
     assert "sure or guessing" in PREDICT_LINE

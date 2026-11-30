@@ -42,6 +42,7 @@ from tutor.reply import (
     RUNG_TEXT,
     SAY_BACK_LINE,
     SOLID_LINE,
+    STORY_LABELS,
     STRIP,
     SURE_PENDING_LINE,
     End,
@@ -815,6 +816,14 @@ def test_new_labels_are_read() -> None:
         assert read_label(text, False)[:2] == ("label", label)
     assert STRIP.sub("", "not_yet: I have not met it") == " I have not met it"
     assert all(line in LIVE_PROMPT.splitlines() for line in NEW_LABEL_LINES)
+
+
+def test_the_story_labels_are_read_and_kept_out_of_the_live_labels() -> None:
+    for label in STORY_LABELS:
+        assert read_label(f"{label}\nRover goes left.", False)[:2] == ("label", label)
+        assert label not in LABELS and label not in LIVE_PROMPT
+    assert read_label("picked", False)[0] == "wait"
+    assert STRIP.sub("", "knows_it: let us check") == " let us check"
 
 
 def scripted(plan: LessonPlan) -> dict[str, list[ScriptChunk]]:

@@ -21,6 +21,10 @@ test("the about stage is named and counts nothing", () => {
   assert.deepEqual(whereLine("about", 0, [], null), { place: "About you", count: "" });
 });
 
+test("the story stage crosses the channel", () => {
+  assert.deepEqual(whereLine("story", 0, [], null), { place: "The story", count: "" });
+});
+
 test("the quick check counts the question being asked and stops at five", () => {
   assert.deepEqual(whereLine("check", 0, [], null), {
     place: "Quick check",

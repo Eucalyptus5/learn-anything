@@ -461,7 +461,7 @@ def test_a_start_in_the_brief_set_is_brief() -> None:
 
 CALL = {"model": "muse", "effort": "high", "max_tokens": 16000, "timeout_s": 120.0}
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
-ROUTE_PROMPT_SHA = "661965595012b449cecdf4bef7695a526f6de8e7adee46a6d34d1c0e8718299b"
+ROUTE_PROMPT_SHA = "257efdd6dd249b8261827352ea72585646487cb581601e952c90404c195a22cd"
 SCENE_PROMPT_SHA = "eea887029c45111c3fae42c1870399d0e10cd2868bcb9e4c4d72b06116113f59"
 REPORT = ProbeReport(
     results=[
@@ -509,11 +509,23 @@ async def routed(
     folder: bool = False,
     predicted: bool = True,
     m: MapCore | None = None,
+    taught: str | None = None,
 ) -> tuple[Commit | ToolFailure, FakeWriter]:
     writer = FakeWriter([stream])
     given = core() if m is None else m
     done = await write_route(
-        writer, "PPO", folder, given, REPORT, reading, start, "open", fault, predicted, **CALL
+        writer,
+        "PPO",
+        folder,
+        given,
+        REPORT,
+        reading,
+        start,
+        "open",
+        fault,
+        predicted,
+        taught,
+        **CALL,
     )
     return done, writer
 
@@ -583,6 +595,26 @@ async def test_write_route_returns_a_commit() -> None:
     (prompt,) = writer.prompts
     assert prompt.system == ROUTE_PROMPT
     assert writer.calls[0]["tools"] == ROUTE_TOOLS
+
+
+async def test_the_route_is_told_what_the_story_taught() -> None:
+    _, told = await routed(
+        tool_call(ROUTE_TOOL, commit_args()), start="returns", predicted=False, taught="policy"
+    )
+    _, plain = await routed(tool_call(ROUTE_TOOL, commit_args()), start="returns", predicted=False)
+
+    lines = told.prompts[0].user_text.splitlines()
+    assert "Taught in the opening story: policy" in lines
+    assert lines.index("Taught in the opening story: policy") == len(lines) - 1
+    assert "Taught in the opening story" not in plain.prompts[0].user_text
+    flat = " ".join(ROUTE_PROMPT.split())
+    assert "the tutor has already told the running example in pieces" in flat
+    assert "has taught and named that idea: mark it skip" in flat
+    assert "neither tell the example over again nor teach that idea again" in flat
+    assert "a later step, step 2 or after, carries the map's predict question" in flat
+    untold = "when the input names no idea taught in the opening story, scene one first teaches"
+    assert untold in flat
+    assert "not yet asked, scene one first teaches the running example" not in flat
 
 
 async def test_the_route_prompt() -> None:

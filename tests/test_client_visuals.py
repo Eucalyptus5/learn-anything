@@ -3470,6 +3470,22 @@ report({ got, reasons });
     }
 
 
+def test_the_story_stage_crosses_the_channel() -> None:
+    good = re.search(r"const good = \[(.*?)\n\];", VISUAL_CHECK.read_text(), re.DOTALL)
+    assert good is not None
+    assert '"opening.stage story"' in good[1]
+    out = run_staged("""
+const got = [];
+const reasons = [];
+console.warn = (line) => reasons.push(line.replace("visual payload rejected: ", ""));
+onPayload("stage", (payload) => got.push([payload.stage, payload.filled]));
+receive({ type: "opening.stage", seq: 1, stage: "story", filled: 0 });
+receive({ type: "opening.stage", seq: 2, stage: "stories", filled: 0 });
+report({ got, reasons });
+""")
+    assert out == {"got": [["story", 0]], "reasons": ["bad stage"]}
+
+
 def test_the_validator_takes_the_facts() -> None:
     keys = re.search(r"const KEYS = \{(.*?)\n\};", VISUALS.read_text(), re.DOTALL)
     assert keys is not None

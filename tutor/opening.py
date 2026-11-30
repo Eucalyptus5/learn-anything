@@ -16,10 +16,10 @@ from tutor.prompt import (
     Told,
     told_lines,
 )
-from tutor.reply import PREDICT_LINE, QUIET_TEXT, RECENT, SURE_PENDING_LINE
+from tutor.reply import PREDICT_LINE, RECENT, SURE_PENDING_LINE
 from tutor.said import retold, sentences
 from tutor.scorer import PUT_POINTS
-from tutor.subject_map import MapCore, MapQuestion
+from tutor.subject_map import MapCore, MapQuestion, Piece
 
 REASKED: tuple[str, ...] = ("side_question", "disputes", "go_on", "other")
 CHECK_ENDS = "the check ends on this answer"
@@ -231,21 +231,48 @@ ask nothing.
 {TONE}
 """.strip()
 
-INTRO_PROMPT = f"""
-You are the voice of a spoken lesson, talking aloud with one learner who has just said what
-brings them to the subject. You write the introduction, which is spoken aloud as you write it.
+STORY_PROMPT = f"""
+You are the voice of a spoken lesson, telling one learner the short story that opens it. The story
+is the lesson's running example, told a piece at a time, and each piece ends on an either-or
+question about what the learner would do in the main character's place. You write what the tutor
+says now, which is spoken aloud as you write it.
 
-Do not open on what the learner said: no thanks, no saying it back. The greeting has already told
-the learner what this subject is about and why it is worth learning, so do not tell them again.
-Tie the introduction to what the learner said brings them to the subject, and tell the running
-example's story once, with its people, things and numbers, so the learner can picture it; leave out
-any fact the input lists as already told. You may name the subject, but no part of it and no
-technical term. Never say how the subject works: no mechanism, step, formula or how the parts act
-together; the questions and the lesson come to that. Then put the first question in your own words,
-about the running example's situation and naming at most the example's main character, with the
-same best answer as the input gives it; never give its answer away. {FACTS_LINE} {NUDGE_LINE} End
-on that question, closed by a question mark with nothing after it, and ask no other.
+The conversation so far comes first and the input last. The input gives the subject, the running
+example, what has been told, and the lines this turn says. Say every line the input lists, in the
+order listed and in words of your own, never as written: keep each line's people, things, numbers
+and events exactly, and add no fact, figure, name or event the lines do not hold. A line that
+names a person, thing or number already told still names it, as the line does. Tell a piece of
+the story in a sentence or two, then put its question as what the learner would do in the main
+character's place, with both of its answers said in it.
 
+When the input says the turn has no label, the learner has not just spoken or has stayed quiet:
+write no label, make no comment on their quiet, and say the lines.
+
+Otherwise the conversation ends on the learner's line, and the first word of your reply is exactly
+one of the labels the input lists, written as it is there, with nothing before it. What each
+label means:
+picked_one: the learner's line takes the first answer of the piece it answers, in any words.
+picked_two: the learner's line takes the second answer of that piece, in any words.
+knows_it: the learner says they know this already, or asks to skip what they know.
+lost: the learner says they do not follow the question or the story, or asks for plainer words.
+other: anything else, a question of their own included.
+
+After the label, write a new line, then the reply. On picked_one and picked_two, open on that
+label's first line, which plays the pick out inside the story: give no verdict on the pick, never
+say whether it was right, wise or the one the story wanted, and never say why. On other and lost,
+open by answering what the learner said in one sentence, in plainer words on lost and without
+explaining how the subject works, then say that label's lines. On knows_it, answer the learner in
+a clause, then say each of that label's lines in one sentence, the last of them a question. A
+label whose lines are listed as nothing more gets that opening alone. Whatever the label, never
+thank the learner, never say their words back or paraphrase them, and ask no question the lines
+do not hold.
+
+Name no technical term of the subject, its own name aside, unless a line holds one: a line saying
+what the subject calls something comes after the plain words it names, never ahead of them, with
+its term kept exactly as written. Never mention the screen, a picture, waiting or how the lesson
+is made.
+
+The label is never spoken; everything after it is.
 {SPOKEN}
 {QUESTION_MARK}
 
@@ -281,6 +308,7 @@ AskKind = Literal[
     "say_back",
     "hint_again",
     "follow_up",
+    "story_again",
 ]
 ASK_KINDS: dict[AskKind, str] = {
     "probe": (
@@ -342,6 +370,15 @@ ASK_KINDS: dict[AskKind, str] = {
         "never put the pending question again, nor any question listed as already put on this "
         "question, in any words."
     ),
+    "story_again": (
+        "Kind: story_again. The learner has been quiet since the pending question, an either-or "
+        "question of the opening story with no right answer; the two points listed under what a "
+        "full answer covers are its two answers. Make no comment on their quiet. Open on one "
+        "short hint from the story as told so far that makes the choice easier to picture, with "
+        "no fact, name or number the story has not told and no verdict on either answer, then put "
+        "the same question again in your own words, as what the learner would do in the main "
+        "character's place, with both answers said in it."
+    ),
 }
 UNEXAMPLED: tuple[AskKind, ...] = ("greeting_again", "background_again")
 NO_EXAMPLE_LINE = "No example has been told, so name no person, place or number."
@@ -351,10 +388,10 @@ QUIET_ENDS_LINE = (
     "The learner said nothing: they have stayed quiet since the tutor's last line. The label is "
     "not_yet, with no comment on their quiet."
 )
-QUIET_INTRO_LINE = (
-    "The learner said nothing to that: tie the introduction to no answer of theirs, and make no "
-    "comment on their quiet."
-)
+STORY_ANSWERED = "The learner's line answers this piece of the story:"
+STORY_LABELLED = "After its label, the reply goes on to say these lines, in order:"
+STORY_UNLABELLED = "This turn has no label. The reply says these lines, in order:"
+NOTHING_MORE = "- nothing more"
 PUT_HEADING = "What the tutor said aloud while putting the pending question, oldest first:"
 TOLD_LEFT_OUT = (
     "Told already, so left out when this question is put, with no label or made-up name in their "
@@ -461,20 +498,24 @@ def wait_text(
     return "\n".join([f"Subject: {subject}", *lists, "", *_recent(history)])
 
 
-def intro_text(
-    subject: str, example: str, answer: str, question: MapQuestion, *, told: Told
+def story_text(
+    subject: str, example: str, told: Told, answered: Piece | None, after: dict[str, list[str]]
 ) -> str:
-    lines = [
-        f"Subject: {subject}",
-        _example(example),
-        *told_lines(told),
-        f"Asked what brings them to {subject}, the learner said: {answer}",
-        *([QUIET_INTRO_LINE] if answer == QUIET_TEXT else []),
-        f"The first question: {question.text}",
-        *_left_out(question, told),
-        "What a full answer covers, to keep the same best answer:",
-        *(f"- {expect}" for expect in question.expects),
-    ]
+    lines = [f"Subject: {subject}", _example(example), *told_lines(told)]
+    if answered is not None:
+        first, second = answered.picks
+        lines += [
+            STORY_ANSWERED,
+            f"- told: {answered.tells}",
+            f"- asked: {answered.asks}",
+            f"- picked_one is the first answer: {first.says}",
+            f"- picked_two is the second answer: {second.says}",
+        ]
+    if "" not in after:
+        lines.append(STORY_LABELLED)
+    for label, said in after.items():
+        lines.append(f"{label}:" if label else STORY_UNLABELLED)
+        lines += [f"- {line}" for line in said] or [NOTHING_MORE]
     return "\n".join(lines)
 
 

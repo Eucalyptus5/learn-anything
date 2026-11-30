@@ -57,20 +57,20 @@ from tutor.opening import (
     GREETING_PROMPT,
     HELLO_PROMPT,
     HOLD_PROMPT,
-    INTRO_PROMPT,
     LEAD_PROMPT,
     PROBE_PROMPT,
     REASKED,
+    STORY_PROMPT,
     WAIT_PROMPT,
     AskKind,
     ask_text,
     greeting_text,
     hello_text,
     hold_text,
-    intro_text,
     lead_text,
     prediction_text,
     probe_text,
+    story_text,
     wait_text,
 )
 from tutor.planner import (
@@ -180,6 +180,7 @@ from tutor.subject_map import (
     write_map_core,
     write_map_rest,
 )
+from tutor.subject_map import Piece as StoryPiece
 from tutor.tags import Marker, RawTag, TagSplitter, tag_name
 from tutor.tools.models import SearchBudget, SearchResult
 from tutor.tools.provenance import TurnRegistry
@@ -231,6 +232,17 @@ class GreetingAsk(NamedTuple):
     pass
 
 
+class StoryAsk(NamedTuple):
+    spare: bool
+    n: int
+
+
+class Telling(NamedTuple):
+    lines: list[str]
+    ask: StoryAsk | Ask | None = None
+    teaches: bool = False
+
+
 class Pending(NamedTuple):
     index: int
     ask: Ask
@@ -253,6 +265,7 @@ class Waiting(NamedTuple):
     ladder: Ladder | None = None
     idea: str | None = None
     kind: PendingKind | None = None
+    story: bool = False
 
 
 class Owed(NamedTuple):
@@ -281,23 +294,28 @@ class Coming(NamedTuple):
         return (*self.points, *self.steps)
 
 
-Cue = Marker | Question | Aside | ProbeAsk | GreetingAsk
+Cue = Marker | Question | Aside | ProbeAsk | GreetingAsk | StoryAsk
 Item = str | RawTag | Cue | Flush | Silence
 # a sentence cut as retold with the told terms it matched, or held by a reveal with none
 Repeat = tuple[str, tuple[str, ...]]
 Fill = Callable[[asyncio.Queue[Item | None]], Coroutine[Any, Any, None]]
 Grounded = tuple[TurnPrompt, asyncio.Queue[Item | None]]
-Phase = Literal["opening", "mapping", "probing", "settling", "predicting", "waiting", "teaching"]
-STAGES: dict[Phase, Literal["about", "check", "predict", "picture"] | None] = {
+Phase = Literal[
+    "opening", "mapping", "story", "probing", "settling", "predicting", "waiting", "teaching"
+]
+STAGES: dict[Phase, Literal["about", "story", "check", "predict", "picture"] | None] = {
     "mapping": None,
     "opening": "about",
+    "story": "story",
     "probing": "check",
     "settling": "check",
     "predicting": "predict",
     "waiting": "picture",
     "teaching": "picture",
 }
-STAGE_ORDER = (None, "about", "check", "predict", "picture")
+STAGE_ORDER = (None, "about", "story", "check", "predict", "picture")
+
+PICKED = ("picked_one", "picked_two")
 
 SEARCH_CODE = "search_code"
 TURN_TOOLS: list[dict[str, object]] = [SEARCH_CODE_TOOL, *VOICE_VISUAL_TOOLS]
@@ -426,6 +444,11 @@ def _whole(text: str, start: int) -> int:
 
 def _recut(prompt: TurnPrompt, cut: Sequence[Cut]) -> TurnPrompt:
     return prompt.model_copy(update={"user_text": f"{prompt.user_text}\n\n{cut_line(cut)}"})
+
+
+def _story_key(put: StoryAsk) -> str:
+    # the dot keeps a story question's key apart from any f"{scene_id}:{n}" or f"{idea}:{kind}"
+    return f"opening.{'spare' if put.spare else 'story'}:{put.n}"
 
 
 def _step_of(piece: Piece) -> tuple[int, bool]:
@@ -720,6 +743,19 @@ class TurnLoop:
         self._routes: dict[str, asyncio.Task[Commit]] = {}
         self._report: ProbeReport | None = None
         self._committed = False
+        self._new_route: asyncio.Task[None] | None = None
+        # story and spare pieces whose question is closed, and the question now open with when
+        # its clause stops playing
+        self._piece = 0
+        self._spares = 0
+        self._open: tuple[StoryAsk, float] | None = None
+        self._teaching: str | None = None
+        # when the naming sentence's clause stops playing, or the teaching turn's last clause
+        # where none said the term; None until the teaching is said
+        self._taught: float | None = None
+        self._knows = False
+        self._chained = False
+        self._versions: dict[str, int] = {}
         self._later: asyncio.Task[None] | None = None
         self._retrieval: Retrieval | None = None
         self._early_fronts: list[str] = []
@@ -832,10 +868,7 @@ class TurnLoop:
     async def run(self) -> None:
         self._keep(self._visuals.push(LessonAttach(epoch=self._epoch)), "lesson-attach")
         if self._cfg.planned:
-            self._scripter = asyncio.create_task(self._script_loop(), name="lesson-scripter")
-            self._scripter.add_done_callback(self._scripter_done)
-            self._builder = asyncio.create_task(self._build_loop(), name="lesson-builder")
-            self._builder.add_done_callback(lambda _: self._release_build_waits())
+            self._start_planned()
         if self._leads:
             await self._connect()
         elif self._cfg.lesson is not None:
@@ -872,6 +905,12 @@ class TurnLoop:
         for task in pending:
             task.cancel()
         await asyncio.gather(*self._turns, *pending, return_exceptions=True)
+
+    def _start_planned(self) -> None:
+        self._scripter = asyncio.create_task(self._script_loop(), name="lesson-scripter")
+        self._scripter.add_done_callback(self._scripter_done)
+        self._builder = asyncio.create_task(self._build_loop(), name="lesson-builder")
+        self._builder.add_done_callback(lambda _: self._release_build_waits())
 
     def _scripter_done(self, task: asyncio.Task[None]) -> None:
         if not task.cancelled() and task.exception() is not None:
@@ -1005,7 +1044,10 @@ class TurnLoop:
         built = answer != "" and first is not None and first.built
         self._path = "check" if built else "new"
         logger.info("learner.path path=%s", self._path)
+        opening = self._core.opening
+        logger.info("story.right piece=%d pick=%d", len(opening.pieces), opening.right + 1)
         if not built:
+            self._launch_new()
             return
         placing = first
         # a fresh core's first reading saw no chain, so a learner with background is read again
@@ -1161,10 +1203,14 @@ class TurnLoop:
             self._dispatch(GREETING_TEXT)
         elif self._phase == "settling" and (self._start is not None or self._ready() is not None):
             self._dispatch(GO_ON_TEXT)
-        elif self._phase == "waiting" and self._ready_one():
+        elif self._starts_one():
             self._enter("teaching")
             self._publish()
             self._dispatch(OPENING_TEXT)
+
+    def _starts_one(self) -> bool:
+        told = self._path == "new" and self._taught is not None and self._open is None
+        return (self._phase == "waiting" or (self._phase == "story" and told)) and self._ready_one()
 
     def _ready_one(self) -> bool:
         scene = self._lesson.scene_at(1)
@@ -1237,6 +1283,34 @@ class TurnLoop:
         for start, why in self._bracket:
             self._routes[start] = self._route(start, why, report)
 
+    def _launch_new(self) -> None:
+        # the story teaches the chain's first idea, so a new learner's route starts at the second
+        start = self._probe.chain[1]
+        self._report = ProbeReport([], [], [], [])
+        self._committed = True
+        self._routes[start] = self._route(start, "new", self._report)
+        self._new_route = self._keep(self._choose(start, self._report), "commit")
+
+    def _drop_new(self) -> None:
+        routes, self._routes = self._routes, {}
+        for start, task in routes.items():
+            task.cancel()
+            logger.info("commit.dropped start=%s", start)
+        self._new_route.cancel()
+        self._new_route = None
+        self._report, self._committed = None, False
+        if self._lesson.route is None:
+            return
+        for task in (self._later, self._builder, self._scripter):
+            task.cancel()
+        self._later = None
+        self._lesson.drop_plan()
+        self._start_planned()
+        self._publish()
+
+    def _predicted(self) -> bool:
+        return self._path != "new" and self._stopped != "lost"
+
     def _route(
         self, start: str, why: str, report: ProbeReport, fault: str | None = None
     ) -> asyncio.Task[Commit]:
@@ -1266,7 +1340,8 @@ class TurnLoop:
             self._reading,
             start,
             mode_for(self._probe.chain, start),
-            predicted=self._stopped != "lost",
+            predicted=self._predicted(),
+            taught=self._probe.chain[0] if self._path == "new" else None,
             **self._plan_limits(),
         )
         commit = await self._until_valid(event, write, fault)
@@ -1340,7 +1415,7 @@ class TurnLoop:
                 [],
                 True,
                 start in brief,
-                self._stopped != "lost",
+                self._predicted(),
             )
         if fault is not None:
             logger.info(
@@ -1700,9 +1775,18 @@ class TurnLoop:
             self._pending = None
             if not self._probe.questions:
                 self._first_asked = None
-        # a bridge cut before its question was recorded leaves nothing asked
-        if self._phase == "probing" and self._pending is None:
-            self._enter("settling")
+        if self._open is not None and self._open[1] > now:
+            self._open = None
+        unasked = self._phase == "probing" and self._pending is None
+        # the check's first question is put by the turn that teaches
+        first = unasked and not self._probe.questions
+        if (first or self._phase == "story") and self._taught is not None and self._taught > now:
+            self._taught = None
+        # a bridge cut before its question was recorded leaves nothing asked, and one cut before
+        # its naming sentence leaves the teaching to the story's next turn
+        if unasked:
+            untaught = first and self._taught is None and not self._knows
+            self._enter("story" if untaught else "settling")
         if self._phase == "predicting" and (self._start, 1) not in self._lesson.asked:
             self._enter("settling")
         for speculation in self._speculations.values():
@@ -1905,6 +1989,9 @@ class TurnLoop:
                 started[-1] = Started(chunk, lead_ms, played.at)
             end = played.at + (lead_ms + audio_ms) / 1000
             self._audio_end, self._flushed = end, False
+            if turn_id == self._teaching and self._names(chunk.text):
+                self._teaching, self._taught = None, end
+                logger.info("lead.teach turn_id=%s", turn_id)
             if told or facts:
                 self._telling.append((turn_id, end, chunk.text, told, facts))
             # a pump turn leaves the clock on the question, so the answer after it is never fast
@@ -1978,7 +2065,7 @@ class TurnLoop:
                     "tag.discarded turn_id=%s count=%d reason=barrier", turn_id, len(markers) - at
                 )
                 return
-            if isinstance(marker, Question | Aside | ProbeAsk):
+            if isinstance(marker, Question | Aside | ProbeAsk | StoryAsk):
                 self._onset_question = True
             if isinstance(marker, Question):
                 key = (marker.scene_id, marker.n)
@@ -2002,6 +2089,14 @@ class TurnLoop:
                 continue
             if isinstance(marker, GreetingAsk):
                 self._greeting_put = self._audio_end
+                continue
+            if isinstance(marker, StoryAsk):
+                self._open = (marker, self._audio_end)
+                if marker.spare:
+                    logger.info("lead.spare turn_id=%s n=%d", turn_id, marker.n)
+                else:
+                    logger.info("lead.story turn_id=%s piece=%d", turn_id, marker.n)
+                self._set_window(self._waiting())
                 continue
             if marker.kind == "step":
                 reason = self._lesson.step_tag(marker.n)
@@ -2424,6 +2519,12 @@ class TurnLoop:
             await self._speaker.speak(
                 self._utterance(turn_id, feed), self._caption(turn_id), on_spoken
             )
+            # the voice may teach in words that never match the term, and only a barge-in leaves
+            # the teaching untold
+            if turn_id == self._teaching and last is not None:
+                end = last.at + (last.lead_ms + last.audio_ms) / 1000
+                self._teaching, self._taught = None, end
+                logger.info("lead.teach turn_id=%s", turn_id)
             await self._await_drain(turn_id)
             if hint is not None and hint.exception() is None:
                 self._hint_given = (key, hint.result())
@@ -2459,7 +2560,7 @@ class TurnLoop:
             last is not None
             and not self._closing
             and self._leads
-            and self._phase in ("teaching", "probing", "opening")
+            and self._phase in ("teaching", "probing", "opening", "story")
             and waiting is not None
             and (waiting.key in self._hinted or (self._lost and waiting.kind in LADDERED))
         ):
@@ -2479,6 +2580,9 @@ class TurnLoop:
             self._pump_timer = asyncio.create_task(self._long_wait(), name="long-wait")
 
     def _waiting(self) -> Waiting | None:
+        if self._phase == "story" and self._open is not None:
+            put = self._open[0]
+            return Waiting(_story_key(put), False, self._story_question(put), story=True)
         if self._phase == "probing" and self._pending is not None:
             ask = self._pending.ask
             long = ask.kind in ("predict", "explain")
@@ -2553,6 +2657,12 @@ class TurnLoop:
             return
         if self._phase == "teaching" and not self._splitting():
             return
+        # a spare question's second silence closes it, and scene one is not kept waiting
+        spare = self._phase == "story" and self._open is not None and self._open[0].spare
+        if spare and self._ready_one():
+            self._close_story()
+            self._go()
+            return
         self._dispatch(PUMP_TEXT)
 
     async def _hint(
@@ -2564,6 +2674,8 @@ class TurnLoop:
     ) -> str:
         question = waiting.question
         kind: AskKind = "background_again" if question is None else "hint"
+        if waiting.story:
+            kind = "story_again"
         clues = [] if waiting.idea is None else self._clues.setdefault(waiting.idea, [])
         put = tuple(self._put_on.get(waiting.key, ()))
         done = self._done_for(question)
@@ -2584,7 +2696,13 @@ class TurnLoop:
             prompt = TurnPrompt(system=ASK_PROMPT, user_text=text)
             expects = () if question is None else question.expects
             said, cuts = await self._voice(
-                call_id, prompt, queue, asked=put, expects=expects, done=done
+                call_id,
+                prompt,
+                queue,
+                asked=() if waiting.story else put,
+                expects=expects,
+                done=done,
+                retell=waiting.story,
             )
             # a hint that asks nothing is closed by a question alone, never a second hint
             said = await self._end_on_question(
@@ -2594,17 +2712,19 @@ class TurnLoop:
                 "hint",
                 waiting.key,
                 question,
-                "hint_again",
+                "again" if waiting.story else "hint_again",
                 asked=False,
-                put=put,
+                put=() if waiting.story else put,
                 cuts=cuts,
+                retell=waiting.story,
             )
             turn_id = await released
             await self._recard(turn_id, queue, said)
             clues.append(said)
             self._put_on.setdefault(waiting.key, []).append(said)
             logger.info("question.asked turn_id=%s kind=hint key=%s", turn_id, waiting.key)
-            if question is not None:
+            # a story question has no planned answer for a hint to drift from
+            if question is not None and not waiting.story:
                 self._judge(turn_id, "hint", waiting.key, question, said)
         except BaseException:
             if queue.full():
@@ -2758,6 +2878,7 @@ class TurnLoop:
         ask_nothing: bool = False,
         asking: Sequence[str] | None = None,
         untimed: bool = False,
+        retell: bool = False,
     ) -> list[tuple[str, Cut | None]]:
         heard = [line for line in self._transcript.learner_lines() if line not in LEADS]
         # a question is weighed against the answer it asks for, a statement against the one it gives
@@ -2785,7 +2906,12 @@ class TurnLoop:
             if kind is not None:
                 found.append((sentence, (kind, ())))
                 continue
-            terms = retold(sentence, self._told.details, weighed if asks(sentence) else expects)
+            # the story's own lines say its told details again
+            terms = (
+                []
+                if retell
+                else retold(sentence, self._told.details, weighed if asks(sentence) else expects)
+            )
             found.append((sentence, ("retold", tuple(terms)) if terms else None))
         return found
 
@@ -2801,10 +2927,12 @@ class TurnLoop:
         untimed: bool = False,
         repeats: list[Repeat] | None = None,
         holding: bool = False,
+        retell: bool = False,
     ) -> tuple[str, list[Cut]]:
         kept: list[str] = []
         cut: list[Cut] = []
-        for sentence, found in self._cuts(text, asked, expects, done, ask_nothing, asking, untimed):
+        checked = self._cuts(text, asked, expects, done, ask_nothing, asking, untimed, retell)
+        for sentence, found in checked:
             if found is None:
                 kept.append(sentence)
                 # a reveal's held sentences sit among its repeats, so a keep plays them as written
@@ -4011,6 +4139,8 @@ class TurnLoop:
         try:
             if user_text == GREETING_TEXT:
                 await self._greet(turn_id, queue)
+            elif self._phase == "story":
+                await self._story(turn_id, user_text, queue)
             elif user_text == GO_ON_TEXT and self._phase == "waiting":
                 await self._wait_line(turn_id, queue, again=True)
             elif user_text == GO_ON_TEXT and self._start is not None:
@@ -4029,11 +4159,11 @@ class TurnLoop:
                 await self._prediction_answer(turn_id, user_text, queue)
             elif user_text == PUMP_TEXT and self._phase == "opening":
                 logger.info("turn.pump key=background kind=no_answer")
-                await self._introduce(turn_id, QUIET_TEXT, queue)
+                await self._open_story(turn_id, QUIET_TEXT, queue)
             elif self._phase == "opening" and self._reader is None and self._greeting_put is None:
                 await self._ask_again(turn_id, user_text, queue)
             elif self._phase == "opening":
-                await self._introduce(turn_id, user_text, queue)
+                await self._open_story(turn_id, user_text, queue)
             else:
                 label, said = await self._lead_reply(turn_id, user_text, queue)
                 if self._phase == "settling":
@@ -4127,7 +4257,7 @@ class TurnLoop:
         await self._end_on_question(turn_id, queue, said, "greeting", None, None, "greeting_again")
         await queue.put(GreetingAsk())
 
-    async def _introduce(
+    async def _open_story(
         self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
     ) -> None:
         if user_text.strip() and user_text != QUIET_TEXT:
@@ -4151,25 +4281,189 @@ class TurnLoop:
             # no later hold quiets the page once the line playing at landing ends
             if self._wait_said is not None:
                 await self._hush_after(turn_id, queue)
+        # a seeded map lands before the answer, so the path is chosen once the reading returns
+        if self._path is None:
+            await asyncio.wait([self._reader])
+        self._enter("story")
+        await self._story_tell(turn_id, queue)
+
+    def _story_piece(self, put: StoryAsk) -> StoryPiece:
+        opening = self._core.opening
+        return (opening.spare if put.spare else opening.pieces)[put.n - 1]
+
+    def _story_question(self, put: StoryAsk) -> MapQuestion:
+        piece = self._story_piece(put)
+        return MapQuestion(text=piece.asks, expects=[pick.says for pick in piece.picks])
+
+    def _names(self, clause: str) -> bool:
+        return bool(told_terms(clause, [self._core.opening.teaching.term]))
+
+    def _close_story(self) -> None:
+        put, _ = self._open
+        self._open = None
+        self._close_card()
+        if put.spare:
+            self._spares += 1
+        else:
+            self._piece += 1
+
+    def _to_check(self, lines: list[str], teaches: bool = False) -> Telling:
         ask = self._first()
-        question = self._probe.question(ask)
-        text = intro_text(
+        return Telling([*lines, self._probe.question(ask).text], ask, teaches)
+
+    def _story_next(self, piece: int, spares: int) -> Telling:
+        opening = self._core.opening
+        if self._knows:
+            return self._to_check([])
+        if piece < len(opening.pieces):
+            told = opening.pieces[piece]
+            return Telling([told.tells, told.asks], StoryAsk(False, piece + 1))
+        teaches = self._taught is None
+        lines = [opening.teaching.plain, opening.teaching.names] if teaches else []
+        if self._path == "check":
+            return self._to_check(lines, teaches)
+        if spares < len(opening.spare) and not self._ready_one():
+            told = opening.spare[spares]
+            return Telling([*lines, told.tells, told.asks], StoryAsk(True, spares + 1), teaches)
+        return Telling(lines, None, teaches)
+
+    def _story_history(self) -> list[Message]:
+        # no turn bears this id, so the turn in flight is read too: its line and any hold line
+        said = self._transcript.history(before="")
+        return [m for m in said if m.content not in LEADS][-RECENT:]
+
+    def _know(self) -> None:
+        self._knows = True
+        if self._path == "new":
+            self._drop_new()
+        self._path = "check"
+        logger.info("learner.path path=check")
+
+    async def _story(self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]) -> None:
+        if user_text not in LEADS:
+            await self._story_answer(turn_id, user_text, queue)
+            return
+        if self._open is not None:
+            put, _ = self._open
+            if not put.spare:
+                logger.info("story.pick turn_id=%s piece=%d pick=none", turn_id, put.n)
+            self._close_story()
+        await self._story_tell(turn_id, queue)
+
+    async def _story_tell(self, turn_id: str, queue: asyncio.Queue[Item | None]) -> None:
+        telling = self._story_next(self._piece, self._spares)
+        said, cuts = "", []
+        if telling.lines:
+            if telling.teaches:
+                self._teaching = turn_id
+            text = story_text(
+                self._cfg.subject, self._core.example, self._told, None, {"": telling.lines}
+            )
+            prompt = TurnPrompt(system=STORY_PROMPT, history=self._story_history(), user_text=text)
+            said, cuts = await self._voice(turn_id, prompt, queue, screened=True, retell=True)
+        await self._story_end(turn_id, queue, said, telling, cuts)
+
+    async def _story_answer(
+        self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
+    ) -> None:
+        put = None if self._open is None else self._open[0]
+        answered = None if put is None else self._story_piece(put)
+        piece = self._piece + (put is not None and not put.spare)
+        on = self._story_next(piece, self._spares + (put is not None and put.spare))
+        after: dict[str, Telling] = {}
+        if answered is not None:
+            for label, pick in zip(PICKED, answered.picks, strict=True):
+                after[label] = on._replace(lines=[pick.follows, *on.lines])
+        # a question is put again once; with scene one ready a spare question is never put again
+        again = put is not None and not (
+            _story_key(put) in self._hinted or (put.spare and self._ready_one())
+        )
+        after["other"] = after["lost"] = Telling([answered.asks]) if again else on
+        if not self._knows and not (put is None and isinstance(on.ask, Ask) and not on.teaches):
+            tells = [untold.tells for untold in self._core.opening.pieces[piece:]]
+            after["knows_it"] = self._to_check(tells)
+        text = story_text(
             self._cfg.subject,
             self._core.example,
-            self._background_answer or QUIET_TEXT,
-            question,
-            told=self._told,
+            self._told,
+            answered,
+            {label: telling.lines for label, telling in after.items()},
         )
-        logger.info("lead.intro idea=%s", ask.idea)
-        prompt = TurnPrompt(system=INTRO_PROMPT, user_text=text)
-        said, cuts = await self._voice(turn_id, prompt, queue)
-        key = f"{ask.idea}:{ask.kind}"
-        told = await self._end_on_question(turn_id, queue, said, "probe", key, question, cuts=cuts)
-        self._probe_card(turn_id, _last_sentence(told), new=True)
-        self._enter("probing")
-        built = "none" if self._reading is None else str(self._reading.built).lower()
-        logger.info("probe.chain ideas=%s built=%s", ",".join(self._probe.chain), built)
-        await queue.put(ProbeAsk(ask))
+        prompt = TurnPrompt(system=STORY_PROMPT, history=self._story_history(), user_text=text)
+        read: list[str] = []
+
+        def labelled(label: str) -> str:
+            label = label if label in after else "other"
+            read.append(label)
+            if label == "knows_it":
+                self._know()
+            stays = again and label in ("other", "lost")
+            if stays:
+                self._hinted.add(_story_key(put))
+            elif put is not None:
+                if not put.spare and label != "knows_it":
+                    pick = PICKED.index(label) + 1 if label in PICKED else "none"
+                    logger.info("story.pick turn_id=%s piece=%d pick=%s", turn_id, put.n, pick)
+                self._close_story()
+            if after[label].teaches:
+                self._teaching = turn_id
+            return label
+
+        label, said = await self._reply(
+            turn_id, prompt, queue, labelled, screened=True, retell=True
+        )
+        if not read:
+            label = labelled("other")
+        if again and label in ("other", "lost"):
+            question = self._story_question(put)
+            told = await self._end_on_question(
+                turn_id, queue, said, "story", None, question, asked=False, retell=True
+            )
+            self._spoken_card(turn_id, QUESTION, False, _last_sentence(told), again=True)
+        else:
+            await self._story_end(turn_id, queue, said, after[label])
+
+    async def _story_end(
+        self,
+        turn_id: str,
+        queue: asyncio.Queue[Item | None],
+        said: str,
+        telling: Telling,
+        cuts: Sequence[Cut] = (),
+    ) -> None:
+        ask = telling.ask
+        if isinstance(ask, StoryAsk):
+            told = await self._end_on_question(
+                turn_id,
+                queue,
+                said,
+                "story",
+                None,
+                self._story_question(ask),
+                asked=False,
+                cuts=cuts,
+                retell=True,
+            )
+            self._spoken_card(turn_id, QUESTION, False, _last_sentence(told))
+            await queue.put(ask)
+        elif ask is not None:
+            question = self._probe.question(ask)
+            key = f"{ask.idea}:{ask.kind}"
+            told = await self._end_on_question(
+                turn_id, queue, said, "probe", key, question, cuts=cuts
+            )
+            self._probe_card(turn_id, _last_sentence(told), new=True)
+            self._enter("probing")
+            if not self._chained:
+                self._chained = True
+                built = "none" if self._reading is None else str(self._reading.built).lower()
+                logger.info("probe.chain ideas=%s built=%s", ",".join(self._probe.chain), built)
+            await queue.put(ProbeAsk(ask))
+        elif self._taught is not None and not self._ready_one():
+            # a new learner's spare pieces are told, so the waits take over until scene one
+            self._enter("waiting")
+            self._publish()
+            await self._wait_tail(turn_id, queue)
 
     async def _put_ask(
         self, turn_id: str, queue: asyncio.Queue[Item | None], ask: Ask, said: str = ""
@@ -4552,6 +4846,7 @@ class TurnLoop:
         ask_nothing: bool = False,
         earlier: Sequence[Cut] = (),
         untimed: bool = False,
+        retell: bool = False,
     ) -> tuple[str, list[Cut]]:
         said: list[str] = []
         so_far: list[Cut] = []
@@ -4590,6 +4885,7 @@ class TurnLoop:
                         ask_nothing,
                         untimed=untimed,
                         repeats=repeats,
+                        retell=retell,
                     )
                     cut += cuts
                     items = [*tags.feed(kept), *(tags.finish() if over else [])]
@@ -4617,6 +4913,7 @@ class TurnLoop:
                         ask_nothing,
                         untimed=untimed,
                         repeats=repeats,
+                        retell=retell,
                     )
                     cut += cuts
                     items = [*tags.feed(kept), *tags.finish()]
@@ -4676,6 +4973,7 @@ class TurnLoop:
         put: Sequence[str] = (),
         answer: str = "",
         cuts: Sequence[Cut] = (),
+        retell: bool = False,
     ) -> str:
         told, n, seen = said, 0, list(dict.fromkeys(cuts))
         done = self._done_for(question)
@@ -4700,7 +4998,14 @@ class TurnLoop:
             prompt = TurnPrompt(system=ASK_PROMPT, user_text=text)
             expects = () if question is None else question.expects
             said, cut = await self._voice(
-                turn_id, prompt, queue, asked=put, expects=expects, done=done, earlier=seen
+                turn_id,
+                prompt,
+                queue,
+                asked=put,
+                expects=expects,
+                done=done,
+                earlier=seen,
+                retell=retell,
             )
             seen = list(dict.fromkeys([*seen, *cut]))
             told = f"{told} {said}" if told else said
@@ -4798,6 +5103,7 @@ class TurnLoop:
         expects: Sequence[str] = (),
         putting: Mapping[str, Sequence[str]] | None = None,
         done: Sequence[str] = (),
+        retell: bool = False,
     ) -> tuple[str, str]:
         tags = TagSplitter()
         content, spoken, dropped, again, empties = "", 0, 0, False, 0
@@ -4844,7 +5150,9 @@ class TurnLoop:
             held = (*asked, *(follow_up if label == "answered_partly" else ()))
             # a label with no question due of its own puts the pending question again
             asking = None if putting is None else putting.get(label or "", expects)
-            kept, cuts = self._uncut(turn_id, fresh, held, expects, done, asking=asking)
+            kept, cuts = self._uncut(
+                turn_id, fresh, held, expects, done, asking=asking, retell=retell
+            )
             cut.extend(cuts)
             for item in [*tags.feed(kept), *(tags.finish() if ended or over else [])]:
                 if isinstance(item, RawTag):
@@ -5158,8 +5466,10 @@ class TurnLoop:
         if await asyncio.to_thread(named_paths, built.say):
             return "position", DRAFT_POSITION
         await self._wait_for_the_slot(scene)
+        # the page keeps a scene it holds at this version or above, so a rebuilt one goes out higher
+        version = self._versions[scene.id] = self._versions.get(scene.id, 0) + 1
         await self._visuals.push(
-            LessonScene(scene_id=scene.id, version=built.version, data=built.data, say=built.say)
+            LessonScene(scene_id=scene.id, version=version, data=built.data, say=built.say)
         )
         self._lesson.built[scene.id] = built
         logger.info("scene.built scene_id=%s steps=%d", scene.id, len(built.say))
