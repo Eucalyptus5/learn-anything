@@ -41,6 +41,9 @@ CONNECT_S = 60.0
 COUNTS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 STAGE_PAD = 14
 QUICK_CHECK = "Quick check"
+THE_STORY = "The story"
+OPENING = "opening"
+SCENE_COUNT = re.compile(r"\d+ of \d+")
 
 RECORDER = r"""
 (() => {
@@ -53,6 +56,7 @@ RECORDER = r"""
     ["question.card", ["label", "setup", "text", "hint"]],
     ["example.facts", ["facts"]],
     ["state", ["state", "interrupted"]],
+    ["opening.stage", ["stage"]],
   ]);
   const note = (dir, raw) => {
     let p;
@@ -172,6 +176,13 @@ def _find(events: list[Event], name: str, start: int | None = 0, **want: str | N
     return None
 
 
+def _scene_one(events: list[Event]) -> str | None:
+    if _find(events, "lesson.cue", kind=OPENING) is None:
+        return "1"
+    cue = _find(events, "lesson.cue", kind="scene", n="1")
+    return None if cue is None else events[cue].fields["cue_id"]
+
+
 def timeline(lines: Iterable[str]) -> Timeline:
     events = _events(lines)
     find = partial(_find, events)
@@ -197,7 +208,7 @@ def timeline(lines: Iterable[str]) -> Timeline:
     stopped = find("probe.stopped")
     questions = field(stopped, "questions")
     begun = find("probe.start")
-    acked = find("lesson.ack", cue_id="1")
+    acked = find("lesson.ack", cue_id=_scene_one(events))
     return Timeline(
         script_one_s=seconds(field(find("script.written", script, scene_id=scene), "ms")),
         build_one_s=span(build, find("scene.built", build, scene_id=scene)),
@@ -244,12 +255,13 @@ def probe_check(lines: Iterable[str]) -> list[str]:
         )
     if "probe.stopped" not in names:
         faults.append("the probe never stopped")
-    scene = _find(events, "lesson.ack", cue_id="1")
+    one = _scene_one(events)
+    scene = _find(events, "lesson.ack", cue_id=one)
     before = events[: len(events) if scene is None else scene]
     waited = any(e.name == "lead.wait" and e.fields.get("kind") != "map" for e in before)
     if waited and not any(e.name == "lead.wait_line" for e in before):
         faults.append("a wait went uncovered")
-    if _find(events, "lesson.ack", cue_id="1", outcome="fired") is None:
+    if _find(events, "lesson.ack", cue_id=one, outcome="fired") is None:
         faults.append("scene one never played")
     return faults + _climb(events)
 
@@ -377,12 +389,15 @@ def still_times(snaps: list[dict[str, Any]]) -> dict[str, float]:
         card = snap.get("card")
         if card is None:
             continue
-        cover = (snap.get("layout") or {}).get("loading") is not None
-        if cover and (snap.get("where") or {}).get("place") == QUICK_CHECK:
+        where = snap.get("where") or {}
+        place, count = where.get("place"), where.get("count") or ""
+        if place == THE_STORY:
+            times.setdefault("story_card", snap["elapsed"])
+        if place == QUICK_CHECK:
             times.setdefault("opening_check", snap["elapsed"])
-        if cover and card.get("label") == YOUR_PREDICTION:
+        if card.get("label") == YOUR_PREDICTION and not count:
             times.setdefault("opening_predict", snap["elapsed"])
-        if not cover:
+        if SCENE_COUNT.fullmatch(count):
             times.setdefault("lesson_card", snap["elapsed"])
     return times
 
@@ -655,6 +670,7 @@ async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
     last_live, quiet_since, spoke, turns = None, None, False, 0
     received, acks, last_shot = 0, 0, -SHOT_S
     code, seen = 0, ""
+    scene_one: int | None = None
     while True:
         elapsed = time.monotonic() - start
         value = await cdp.evaluate(SNAP)
@@ -674,11 +690,19 @@ async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
             append(out / "channel.jsonl", message)
             if message["dir"] == "in":
                 received += 1
+                tag = message.get("tag") or {}
+                if (
+                    scene_one is None
+                    and message.get("type") == "lesson.cue"
+                    and tag.get("kind") == "scene"
+                    and tag.get("scene_id") != OPENING
+                ):
+                    scene_one = message["cue_id"]
             if message["dir"] == "out" and message.get("type") == "lesson.ack":
                 acks += 1
-                if message.get("cue_id") == 1 and args.expect_ack and not seen:
+                if message.get("cue_id") == scene_one and args.expect_ack and not seen:
                     outcome, reason = message.get("outcome"), message.get("reason")
-                    seen = f"page acked cue 1 outcome={outcome} reason={reason}"
+                    seen = f"page acked cue {scene_one} outcome={outcome} reason={reason}"
                     code = 0 if outcome == "fired" else 1
         append(out / "snaps.jsonl", {"t": time.time(), "elapsed": round(elapsed, 1), **snap})
         if seen:
@@ -720,8 +744,9 @@ async def drive(args: argparse.Namespace, cdp: Cdp, url: str) -> int:
             break
         if elapsed >= args.seconds:
             if args.expect_ack:
+                cue = "scene one's cue" if scene_one is None else f"cue {scene_one}"
                 seen = (
-                    f"no ack for cue 1 in {args.seconds:g} s; page sent {acks} lesson.ack,"
+                    f"no ack for {cue} in {args.seconds:g} s; page sent {acks} lesson.ack,"
                     f" received {received} messages, live={live}"
                 )
                 code = 1

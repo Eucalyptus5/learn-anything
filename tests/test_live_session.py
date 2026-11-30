@@ -431,6 +431,48 @@ def test_a_cached_map_log_parses() -> None:
     assert live_session.probe_check(_without(lines, "lead.wait kind=start")) == []
 
 
+def test_scene_one_is_read_from_its_own_cue() -> None:
+    picture = _log(
+        [
+            (
+                "10:01:37,000 INFO tutor.session lesson.cue turn_id=turn-2 cue_id=1 kind=opening"
+                " n=1 chunk_id=0 lead_ms=0"
+            ),
+            "10:01:37,400 INFO tutor.session lesson.ack cue_id=1 outcome=fired reason=None",
+            (
+                "10:01:38,000 INFO tutor.session lesson.cue turn_id=turn-3 cue_id=2 kind=opening"
+                " n=2 chunk_id=0 lead_ms=0"
+            ),
+            "10:01:38,400 INFO tutor.session lesson.ack cue_id=2 outcome=fired reason=None",
+        ]
+    )
+    cue = _log(
+        [
+            (
+                "10:05:50,700 INFO tutor.session lesson.cue turn_id=turn-7 cue_id=3 kind=scene n=1"
+                " chunk_id=1 lead_ms=120"
+            )
+        ]
+    )
+    at = _at(LEAD, "probe.chain")
+    told = [*LEAD[:at], *picture, *LEAD[at:-1]]
+    ack = "10:05:51,000 INFO tutor.session lesson.ack cue_id=3 outcome={} reason={}"
+    played = [*told, *cue, *_log([ack.format("fired", "None")])]
+    got = live_session.timeline(played)
+    assert got.cue_one_acked == "fired"
+    assert got.scene_one_s == 351.0
+    assert live_session.probe_check(played) == []
+    assert live_session.probe_check(_without(played, "lead.wait_line")) == ["a wait went uncovered"]
+    dropped = [*told, *cue, *_log([ack.format("dropped", "stale_revision")])]
+    assert live_session.timeline(dropped).cue_one_acked == "dropped"
+    assert live_session.probe_check(dropped) == ["scene one never played"]
+    for unplayed in (told, [*told, *cue]):
+        got = live_session.timeline(unplayed)
+        assert got.cue_one_acked is None
+        assert got.scene_one_s is None
+        assert live_session.probe_check(unplayed) == ["scene one never played"]
+
+
 def test_answers_are_typed_in_order(tmp_path: Path) -> None:
     answers = ["a", "b"]
     line = live_session.reply_line
@@ -575,6 +617,31 @@ process.stdout.write(JSON.stringify(window.__live));
     kept = json.loads(run.stdout)
     assert all(isinstance(row.pop("t"), int) for row in kept)
     assert kept == [{"dir": "in", **message} for message in sent]
+
+
+def test_the_recorder_keeps_the_stage() -> None:
+    sent = [
+        {"type": "opening.stage", "seq": 2, "stage": "story", "filled": 0},
+        {"type": "opening.stage", "seq": 9, "stage": None, "filled": 3},
+    ]
+    probe = f"""
+for (const handler of ready) handler();
+const channel = new RTCPeerConnection().createDataChannel("lesson");
+for (const message of {json.dumps(sent)}) {{
+  for (const handler of channel.handlers) handler({{data: JSON.stringify(message)}});
+}}
+process.stdout.write(JSON.stringify(window.__live));
+"""
+    source = RECORDER_STAND_INS + live_session.RECORDER + probe
+    run = subprocess.run(["node", "-e", source], capture_output=True, text=True, check=True)
+    kept = json.loads(run.stdout)
+    assert all(isinstance(row.pop("t"), int) for row in kept)
+    assert [(row["type"], row["seq"]) for row in kept] == [
+        ("opening.stage", 2),
+        ("opening.stage", 9),
+    ]
+    assert kept[0].get("stage", "dropped") == "story"
+    assert kept[1].get("stage", "dropped") is None
 
 
 def test_the_snapshot_reads_the_tutor_audio_element() -> None:
@@ -834,34 +901,70 @@ async def test_stop_survives_a_group_already_gone(monkeypatch: pytest.MonkeyPatc
     assert proc.waits == 2
 
 
+def _carded(
+    elapsed: float, place: str, count: str, label: str | None, loading: str | None = None
+) -> dict[str, object]:
+    card = None if label is None else {"box": [14, 400, 336, 150], "label": label}
+    layout = {**LAYOUT, "loading": loading}
+    return _snap(elapsed, layout=layout, where={"place": place, "count": count}, card=card)
+
+
+def _opening(loading: str | None) -> list[dict[str, object]]:
+    return [
+        _carded(5, "Getting started", "", None, loading),
+        _failed(6),
+        _carded(20, "The story", "", "Question", loading),
+        _carded(30, "The story", "", "Question", loading),
+        _carded(60, "Quick check", "question 1 of 5", "Question 1", loading),
+        _carded(70, "Quick check", "question 2 of 5", "Question 2", loading),
+        _carded(90, "Your prediction", "", "Your prediction", loading),
+        _carded(95, "Your prediction", "", "Your prediction", loading),
+        _carded(250, "Drawing two marbles", "1 of 6", None, loading),
+        _carded(300, "Drawing two marbles", "1 of 6", "Question", loading),
+        _carded(310, "Drawing two marbles", "2 of 6", "Question", loading),
+    ]
+
+
+def test_still_times_takes_the_story() -> None:
+    times = live_session.still_times
+    snaps = _opening(None)
+    assert all(snap["layout"]["loading"] is None for snap in snaps if snap["layout"])
+    got = times(snaps)
+    assert got.get("story_card") == 20
+    assert got.get("opening_check") == 60
+    assert got.get("opening_predict") == 90
+    assert got.get("lesson_card") == 300
+    assert "lesson_card" not in times(snaps[:-2])
+    assert len(got) == 4
+    late = times(_opening("map"))
+    assert late.get("story_card") == 20
+    assert late.get("opening_check") == 60
+    assert late.get("opening_predict") == 90
+    assert late.get("lesson_card") == 300
+    assert "lesson_card" not in times(_opening("map")[:-2])
+    assert len(late) == 4
+
+
 def test_still_times() -> None:
     times = live_session.still_times
-    cover = {**LAYOUT, "loading": "map"}
-
-    def opening(elapsed: float, place: str, label: str | None) -> dict[str, object]:
-        card = None if label is None else {"box": [14, 400, 336, 150], "label": label}
-        return _snap(elapsed, layout=cover, where={"place": place, "count": ""}, card=card)
-
-    snaps = [
-        opening(5, "Getting started", None),
-        _failed(6),
-        opening(8, "About you", "About you"),
-        opening(10, "Quick check", "Question 1"),
-        opening(12, "Quick check", "Question 2"),
-        opening(40, "Your prediction", "Your prediction"),
-        opening(41, "Your prediction", "Your prediction"),
-        _snap(250, card=None),
-        _snap(300, card={"box": [14, 400, 336, 150], "label": "Your prediction"}),
-        _snap(310),
-    ]
-    assert times(snaps) == {"opening_check": 10, "opening_predict": 40, "lesson_card": 300}
-    assert times(snaps[:-3]) == {"opening_check": 10, "opening_predict": 40}
-    assert times([opening(10, "Quick check", None)]) == {}
-    predict = {"box": [14, 400, 336, 150], "label": "Your prediction"}
-    late = _snap(300, where={"place": "Quick check", "count": ""}, card=predict)
-    assert times([late]) == {"lesson_card": 300}
-    assert times([opening(40, "First picture", "Your prediction")]) == {"opening_predict": 40}
-    assert times([opening(40, "Your prediction", "Question 5")]) == {}
+    assert times([_failed(6)]) == {}
+    assert times([_carded(20, "The story", "", None)]) == {}
+    assert times([_carded(10, "Quick check", "question 1 of 5", None, "map")]) == {}
+    assert times([_carded(8, "About you", "", "About you", "map")]) == {}
+    assert times([_carded(40, "Your prediction", "", "Question 5", "map")]) == {}
+    assert times([_carded(40, "First picture", "", "Your prediction", "map")]) == {
+        "opening_predict": 40
+    }
+    assert times([_carded(300, "Quick check", "", "Your prediction")]) == {
+        "opening_check": 300,
+        "opening_predict": 300,
+    }
+    assert times([_carded(50, "Quick check", "question 5 of 5", "Your prediction")]) == {
+        "opening_check": 50
+    }
+    assert times([_carded(300, "Drawing two marbles", "2 of 6", "Your prediction")]) == {
+        "lesson_card": 300
+    }
 
 
 def test_a_missing_run_file_is_a_fault(tmp_path: Path) -> None:
@@ -900,7 +1003,10 @@ class _Page:
 
 
 async def _drive(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inbound: list[dict[str, Any]]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    inbound: list[dict[str, Any]],
+    expect_ack: bool = False,
 ) -> tuple[int, list[dict[str, Any]], list[dict[str, Any]]]:
     clock = types.SimpleNamespace(now=1000.0)
 
@@ -921,7 +1027,7 @@ async def _drive(
         subject="s",
         starting="t",
         turns=0,
-        expect_ack=False,
+        expect_ack=expect_ack,
         seconds=900.0,
     )
     code = await live_session.drive(args, _Page(inbound), "http://127.0.0.1:8080/")
@@ -952,3 +1058,72 @@ async def test_drive_runs_on_once_the_page_connects(
     assert code == 0
     assert events[-1] == {"t": 0.0, "event": "done", "code": 0}
     assert snaps[-1]["elapsed"] == 900.0
+
+
+def _cue(cue_id: int, kind: str, n: int, to: str | None = None) -> dict[str, Any]:
+    tag = {"kind": kind, "n": n} if to is None else {"kind": kind, "n": n, "scene_id": to}
+    return {"t": 1, "dir": "in", "type": "lesson.cue", "cue_id": cue_id, "tag": tag}
+
+
+def _acked(cue_id: int, outcome: str = "fired", reason: str | None = None) -> dict[str, Any]:
+    return {
+        "t": 1,
+        "dir": "out",
+        "type": "lesson.ack",
+        "cue_id": cue_id,
+        "outcome": outcome,
+        "reason": reason,
+    }
+
+
+PICTURE = [
+    _cue(1, "scene", 1, "opening"),
+    _acked(1),
+    _cue(2, "step", 2),
+    _acked(2),
+]
+SCENE_ONE = _cue(3, "scene", 1, "clip-one")
+UNACKED = "no ack for {} in 900 s; page sent 2 lesson.ack, received {} messages, live=None"
+
+
+@pytest.mark.parametrize(
+    ("inbound", "code", "elapsed", "said"),
+    [
+        ([_cue(1, "scene", 1, "clip-one"), _acked(1)], 0, 0.0, ""),
+        (
+            [
+                PICTURE[0],
+                _acked(1, "dropped", "stale_barrier"),
+                _cue(2, "scene", 1, "clip-one"),
+                _acked(2),
+            ],
+            0,
+            0.0,
+            "",
+        ),
+        ([*PICTURE, SCENE_ONE, _acked(3)], 0, 0.0, ""),
+        (
+            [*PICTURE, SCENE_ONE, _acked(3, "dropped", "stale_revision")],
+            1,
+            0.0,
+            "page acked cue 3 outcome=dropped reason=stale_revision\n",
+        ),
+        ([*PICTURE, SCENE_ONE], 1, 900.0, UNACKED.format("cue 3", 3) + "\n"),
+        (PICTURE, 1, 900.0, UNACKED.format("scene one's cue", 2) + "\n"),
+    ],
+    ids=["no-opening", "opening-dropped", "played", "dropped", "unacked", "never-cued"],
+)
+async def test_drive_takes_scene_ones_ack_not_the_openings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    inbound: list[dict[str, Any]],
+    code: int,
+    elapsed: float,
+    said: str,
+) -> None:
+    got, events, snaps = await _drive(tmp_path, monkeypatch, list(inbound), expect_ack=True)
+    assert got == code
+    assert events[-1] == {"t": 0.0, "event": "done", "code": code}
+    assert snaps[-1]["elapsed"] == elapsed
+    assert capsys.readouterr().err == said
