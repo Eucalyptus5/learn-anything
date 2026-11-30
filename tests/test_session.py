@@ -20097,31 +20097,38 @@ async def test_a_quiet_map_wait_starts_no_second_question_and_holds_at_the_gap(
     assert s.loop._background_answer == ""
 
 
-async def test_the_hold_lines_of_a_quiet_map_wait_pose_no_question(lead: MakeLead) -> None:
-    line = "Games and robots both lean on it."
+async def test_a_silence_after_a_hold_question_gets_the_next_hold_line_at_the_gap(
+    lead: MakeLead,
+) -> None:
+    asked = "Where did you first come across it?"
+    line = "Work is where a lot of people first need it."
     q = await quiet_core(
-        lead,
-        voiced={
-            HOLD_PROMPT: [
-                spoken_chunks(["Why does it matter?"]),
-                spoken_chunks([HELD]),
-                spoken_chunks([line]),
-            ]
-        },
+        lead, voiced={HOLD_PROMPT: [spoken_chunks([asked]), spoken_chunks([line])]}
     )
     s = q.s
     q.timeline.advance(q.due)
     await s.lines.until("lead.hold_line", 1)
-    q.timeline.advance(await long_wait_due(q.timeline))
+    due = await long_wait_due(q.timeline)
+    q.timeline.advance(due - 0.1)
+    await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
+    early = len(hold_lines(s))
+    q.timeline.advance(due)
     await s.lines.until("lead.hold_line", 2)
     await heard(s, line)
     held = list(s.speaker.utterances[-1])
+    put = s.lines.starting("question.asked")
     q.released.set()
     await s.lines.until("turn.spoken turn_id=turn-2")
     await s.close(q.stop, q.running)
 
-    assert held == [HELD, line]
-    assert s.lines.starting("said.cut") == ["said.cut turn_id=turn-2 kind=question"]
+    assert held == [asked, line]
+    assert (early, due) == (1, q.due + HOLD_GAP_S)
+    assert s.lines.starting("said.cut") == []
+    assert put == ["question.asked turn_id=turn-1 kind=greeting key=none"]
+    assert s.lines.starting("turn.pump") == ["turn.pump key=background kind=no_answer"]
+    assert s.lines.starting("greeting.answered") == ["greeting.answered turn_id=turn-2"]
+    assert f"- {asked}" in hold_lines(s)[1].user_text.splitlines()
+    assert s.loop._background_answer == ""
     assert s.loop._hinted == set()
     assert s.loop._held_hint is None
 
@@ -20269,7 +20276,7 @@ async def test_each_subject_line_lists_the_earlier_lines(lead: MakeLead) -> None
     assert f"- {HELD}" not in first.user_text.splitlines()
     history = h.s.loop._transcript.history(before="turn-2")
     assert second.user_text == hold_text(
-        "PPO", h.s.loop._cfg.starting_from, GREETING_REPLY, history, waited=[HELD]
+        "PPO", h.s.loop._cfg.starting_from, [GREETING_REPLY], history, waited=[HELD]
     )
     assert f"- {HELD}" in second.user_text.splitlines()
     assert "The running example" not in first.user_text + second.user_text
@@ -20278,7 +20285,6 @@ async def test_each_subject_line_lists_the_earlier_lines(lead: MakeLead) -> None
 @pytest.mark.parametrize(
     ("line", "kind", "row"),
     [
-        ("Why does it matter?", "question", "said.cut turn_id=turn-2 kind=question"),
         ("We start in a moment.", "timed", "said.cut turn_id=turn-2 kind=timed"),
         ("Look at the screen while it draws.", "screen", "said.screen turn_id=turn-2"),
     ],
@@ -20314,7 +20320,10 @@ async def test_a_learner_speaking_in_the_gap_gets_the_next_line_at_once(lead: Ma
 
     assert moved == unmoved
     _, again = hold_lines(h.s)
-    assert f"the learner said: {GREETING_REPLY} {LATER_WORDS}" in again.user_text
+    assert again.user_text.splitlines()[2:4] == [
+        f"Asked what brings them to PPO, the learner said: {GREETING_REPLY}",
+        f"After that the learner said: {LATER_WORDS}",
+    ]
     assert f"- {HELD}" in again.user_text.splitlines()
     assert h.s.lines.lines.count("lead.hold") == 1
     assert h.s.lines.starting("lead.hold_line") == [
@@ -20323,6 +20332,89 @@ async def test_a_learner_speaking_in_the_gap_gets_the_next_line_at_once(lead: Ma
     ]
     (intro,) = h.s.voice()
     assert f"the learner said: {GREETING_REPLY} {LATER_WORDS}" in intro.user_text
+
+
+async def test_a_hold_line_may_ask_about_the_learner(lead: MakeLead) -> None:
+    asked = "Where did you first come across it?"
+    released = asyncio.Event()
+    g = await answered(
+        lead,
+        gates={MAP_CORE_TOOL: [released]},
+        replies=[intro_reply("policy")],
+        voiced={HOLD_PROMPT: [spoken_chunks([asked])]},
+    )
+    s = g.s
+    await s.lines.until("lead.map_wait turn_id=turn-2")
+    await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
+    held = (s.lines.starting("map.result"), sent(s.log, "question.card"), staged(s)[-1])
+    released.set()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await g.close()
+
+    assert s.speaker.utterances[1][0] == asked
+    assert len(hold_lines(s)) == 1
+    assert s.lines.starting("said.cut") == []
+    assert held == ([], [], ("about", 0))
+    assert asked not in [text for _, text in cards(s)]
+
+
+async def test_a_hold_line_ends_on_its_first_question(lead: MakeLead) -> None:
+    asked, more = "Where did you first come across it?", " Was it at work?"
+    h = await core_held(lead, voiced={HOLD_PROMPT: [spoken_chunks([asked, more])]})
+    await long_wait_due(h.timeline)
+    h.released.set()
+    await h.s.lines.until("turn.spoken turn_id=turn-2")
+    await h.s.close(h.stop, h.running)
+
+    assert h.s.said()[1] == " ".join([asked, INTRO_CLAUSE, *clauses(asked_text("policy"))])
+    assert len(hold_lines(h.s)) == 1
+    assert h.s.lines.starting("said.cut") == []
+    assert h.s.lines.starting("reply.cut") == [f"reply.cut turn_id=turn-2 chars={len(more)}"]
+
+
+async def test_a_learner_line_in_the_hold_gets_the_next_hold_line(lead: MakeLead) -> None:
+    line = "I want to use it at work."
+    spoke = asyncio.Event()
+    h = await core_held(lead, spoke, EndOfTurn(text=line))
+    s = h.s
+    await long_wait_due(h.timeline)
+    await pull_past(s.source, spoke)
+    await voiced_as(s, HOLD_PROMPT, 2)
+    await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
+    history = s.loop._transcript.history(before="turn-3")
+    held = (calls(s, MAP_CORE_PROMPT), calls(s, BACKGROUND_PROMPT))
+    await long_wait_due(h.timeline)
+    h.released.set()
+    await s.lines.until("turn.spoken turn_id=turn-3")
+    await s.close(h.stop, h.running)
+
+    _, built_on = hold_lines(s)
+    assert line in built_on.user_text
+    assert built_on.user_text == hold_text(
+        "PPO", s.loop._cfg.starting_from, [GREETING_REPLY, line], history, waited=[HELD]
+    )
+    assert [len(sent_to) for sent_to in held] == [1, 1]
+    assert len(calls(s, MAP_CORE_PROMPT)) == 1
+    assert s.lines.lines.count("map.started") == 1
+    assert s.lines.starting("greeting.answered") == ["greeting.answered turn_id=turn-2"]
+
+
+async def test_an_empty_line_in_the_hold_is_no_learner_line(lead: MakeLead) -> None:
+    spoke = asyncio.Event()
+    h = await core_held(lead, spoke, EndOfTurn(text=""))
+    await long_wait_due(h.timeline)
+    await pull_past(h.s.source, spoke)
+    await voiced_as(h.s, HOLD_PROMPT, 2)
+    await long_wait_due(h.timeline)
+    h.released.set()
+    await h.s.lines.until("turn.spoken turn_id=turn-3")
+    await h.s.close(h.stop, h.running)
+
+    _, again = hold_lines(h.s)
+    assert [line for line in again.user_text.splitlines() if "the learner said:" in line] == [
+        f"Asked what brings them to PPO, the learner said: {GREETING_REPLY}"
+    ]
+    assert h.s.loop._background_answer == GREETING_REPLY
 
 
 async def test_barge_in_during_a_subject_line_stops_it(lead: MakeLead) -> None:

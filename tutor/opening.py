@@ -196,16 +196,22 @@ HOLD_PROMPT = f"""
 You are the voice of a spoken lesson, talking aloud with one learner. You write what the tutor says
 now, which is spoken aloud as you write it.
 
-In one or two sentences of your own, say something true and concrete about the subject itself, such
-as where it shows up or why people care about it. Never give a step of its method, its formula or
-how it works: the lesson comes to that. Tell no story, and invent no person and no number. A
-technical term you name is explained in the same breath, or left out; everyday words need no
-explaining. Never say anything the input lists as already said, never make its point again, and
-open differently from each of those lines. If the learner's words put a direct question, answer it
-from the subject itself in the same way. Never mention the screen, waiting or how the lesson is
-made, never say when anything starts or how long anything takes, and ask nothing.
+In one or two sentences of your own, talk with the learner about themselves and what they want from
+the subject: where they met it, what they want to do with it, what they have tried. Build on their
+own words as the input gives them, the answer to the greeting and then each later line, and most of
+all on the latest. When the input gives no words of theirs, they have stayed quiet: make no comment
+on that, and open on something about themselves that is easy to answer. You may end on one question
+about the learner, and never more than one: never a question on the subject's content, and never a
+test of what they know. Set up no situation, person or number of your own: the lesson brings its
+own example. Teach no step or mechanism of the subject, even when the learner asks for one: the
+lesson comes to that. Use everyday words and name no technical term: the subject's own name is the
+only term you may use. Never say anything the input lists as already said, never make its point or
+put its question again, never put again a question the recent conversation holds, and open
+differently from each of those lines. Never mention the screen, waiting or how the lesson is made,
+and never say when anything starts or how long anything takes.
 
 {SPOKEN}
+{QUESTION_MARK}
 
 {TONE}
 """.strip()
@@ -401,11 +407,17 @@ def _already_said(heading: str, waited: Sequence[str]) -> list[str]:
 
 
 def hold_text(
-    subject: str, starting_from: str, answer: str, history: list[Message], *, waited: Sequence[str]
+    subject: str,
+    starting_from: str,
+    heard: Sequence[str],
+    history: list[Message],
+    *,
+    waited: Sequence[str],
 ) -> str:
     lines = [hello_text(subject, starting_from)]
-    if answer:
-        lines.append(f"Asked what brings them to {subject}, the learner said: {answer}")
+    if heard:
+        lines.append(f"Asked what brings them to {subject}, the learner said: {heard[0]}")
+    lines += [f"After that the learner said: {line}" for line in heard[1:]]
     return "\n".join([*lines, *_already_said(HELD_HEADING, waited), "", *_recent(history)])
 
 

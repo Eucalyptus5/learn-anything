@@ -662,7 +662,7 @@ class TurnLoop:
         self._attempts: dict[str, int] = {}
         self._probe: ProbeState | None = None
         self._record = LearnerRecord()
-        self._background_answer = ""
+        self._opening_heard: list[str] = []
         self._hold_said = False
         self._pending: Pending | None = None
         self._unclear: str | None = None
@@ -1176,6 +1176,10 @@ class TurnLoop:
         if not self._leads or scene is None or scene.id in self._lesson.scripts:
             return None
         return scene if scene.id in self._lesson.built else None
+
+    @property
+    def _background_answer(self) -> str:
+        return " ".join(self._opening_heard)
 
     @property
     def _example(self) -> str:
@@ -2512,7 +2516,7 @@ class TurnLoop:
 
     async def _silence_pump(self, waiting: Waiting) -> None:
         await self._pump_pace(self._played_end - self._clock())
-        # while the map is written the voice holds on the subject and asks nothing past the greeting
+        # before the core lands a silence gets a hold line at the hold's gap, never a hint
         if self._core is None:
             await self._pump_pace(self._played_end + HOLD_GAP_S - self._clock())
             self._pump_timer = None
@@ -4125,8 +4129,8 @@ class TurnLoop:
     async def _introduce(
         self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
     ) -> None:
-        if user_text != QUIET_TEXT:
-            self._background_answer = f"{self._background_answer} {user_text}".lstrip()
+        if user_text.strip() and user_text != QUIET_TEXT:
+            self._opening_heard.append(user_text)
         if self._reader is None:
             logger.info("greeting.answered turn_id=%s", turn_id)
             answer = "" if user_text == QUIET_TEXT else user_text
@@ -4443,14 +4447,12 @@ class TurnLoop:
             text = hold_text(
                 self._cfg.subject,
                 self._cfg.starting_from,
-                self._background_answer,
+                self._opening_heard,
                 history,
                 waited=self._wait_lines,
             )
             prompt = TurnPrompt(system=HOLD_PROMPT, user_text=text)
-            said, _ = await self._voice(
-                turn_id, prompt, queue, screened=True, ask_nothing=True, untimed=True
-            )
+            said, _ = await self._voice(turn_id, prompt, queue, screened=True, untimed=True)
         else:
             coming = self._coming()
             text = wait_text(

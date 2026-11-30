@@ -677,7 +677,7 @@ def test_a_line_with_no_told_lines_holds_no_figures(kind: AskKind) -> None:
     asked = ask_text("Markets", "Maya", kind, None, [], told=told)
 
     assert "figures" not in asked and "80 cups" not in asked
-    held = hold_text("Markets", "", "", [], waited=[])
+    held = hold_text("Markets", "", [], [], waited=[])
     assert "figures" not in held and "80 cups" not in held
 
 
