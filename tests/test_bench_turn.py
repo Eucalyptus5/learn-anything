@@ -16,6 +16,7 @@ import pytest
 
 from tests.fakes import core, rest, strict
 from tests.test_session import HANG_GUARD_S, LESSON, SCRIPTS, WATCHED, taught
+from tutor import session
 from tutor.app import Models
 from tutor.chunker import Scrubber, clause_chunks, spoken_text
 from tutor.config import Settings
@@ -27,7 +28,7 @@ from tutor.opening import GREETING_PROMPT, HELLO_PROMPT
 from tutor.prompt import Message, TurnPrompt
 from tutor.reasoning import TurnChunk
 from tutor.reply import LIVE_PROMPT
-from tutor.scorer import JUDGE_TOOL
+from tutor.scorer import BACKGROUND_TOOL, JUDGE_TOOL
 from tutor.script import SCRIPT_PROMPT, SCRIPT_TOOL
 from tutor.signaling import SessionRequest
 from tutor.subject_map import MAP_CORE_TOOL, MAP_CORE_TOOLS, MAP_REST_FORMAT
@@ -1329,33 +1330,19 @@ async def test_the_page_records_each_lesson_scene_and_answers_none() -> None:
 
 
 class HeardSynth(bench_turn.SilentSynth):
-    def __init__(self, whole: int) -> None:
+    def __init__(self) -> None:
         super().__init__()
         self.texts: list[str] = []
-        self._whole = whole
-        self._loop = asyncio.get_running_loop()
-        self.heard_whole = asyncio.Event()
 
     def stream(self, text: str, stop: threading.Event) -> Iterator[np.ndarray]:
         self.texts.append(text)
-        if len(self.texts) == self._whole:
-            self._loop.call_soon_threadsafe(self.heard_whole.set)
         yield from super().stream(text, stop)
 
 
-class HeldStream(ScriptedStream):
-    def __init__(self, chunks: list[TurnChunk], gate: asyncio.Event) -> None:
-        super().__init__(chunks)
-        self._gate = gate
-
-    async def __aiter__(self) -> AsyncIterator[TurnChunk]:
-        await self._gate.wait()
-        for chunk in self._chunks:
-            yield chunk
-
-
 async def test_connect_times_the_greeting_and_the_map(
-    capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     landed = TurnChunk(
         kind="tool_call",
@@ -1365,14 +1352,17 @@ async def test_connect_times_the_greeting_and_the_map(
     )
     hello = "Hello, today we look at PPO."
     greeted = "Hi. What brings you to PPO?"
-    # the sample closes the session once the map lands, so the map waits for the whole greeting
-    heard = HeardSynth(whole=3)
+    # a sample has no learner, so the map starts on the quiet gap after the greeting
+    monkeypatch.setattr(session, "HOLD_GAP_S", 0.0)
+    heard = HeardSynth()
     inner = ScriptedReasoning(
         [
             ScriptedStream(_spoken(hello)),
             ScriptedStream(_spoken(greeted)),
-            HeldStream([landed], heard.heard_whole),
             ScriptedStream(_spoken("")),
+            ScriptedStream(_spoken("It trains agents by trial and error.")),
+            ScriptedStream(_spoken("")),
+            ScriptedStream([landed]),
             ScriptedStream(_spoken(strict(rest())), finish_reason="stop"),
         ]
     )
@@ -1381,7 +1371,7 @@ async def test_connect_times_the_greeting_and_the_map(
     with caplog.at_level(logging.INFO, logger="tutor.session"):
         sample, _ = await bench_turn.connect_sample(CFG, models, inner, REQUEST, HANG_GUARD_S)
 
-    assert inner.tools[:4] == [None, None, MAP_CORE_TOOL, JUDGE_TOOL]
+    assert inner.tools[:6] == [None, None, JUDGE_TOOL, None, BACKGROUND_TOOL, MAP_CORE_TOOL]
     assert [prompt.system for prompt in inner.prompts[:2]] == [HELLO_PROMPT, GREETING_PROMPT]
     assert sample.first_audio_frame_ms is not None and sample.map_ms is not None
     assert sample.map_source == "fresh"

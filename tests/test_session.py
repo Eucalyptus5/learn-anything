@@ -131,6 +131,7 @@ from tutor.reply import (
 from tutor.retrieval import CATCH_UP_PROMPT, REWRITE_PROMPT, STEP_PROMPT, Aside, return_aside
 from tutor.said import example_terms, retold
 from tutor.scorer import (
+    BACKGROUND_PROMPT,
     BACKGROUND_TOOL,
     FILL_IN_ASKED,
     HINT_GIVEN,
@@ -162,6 +163,7 @@ from tutor.speech import Chunk, OnPlay, OnSpoken
 from tutor.subject_map import (
     CATCH_UP_SUFFIX,
     MAP_CHECK_FORMAT,
+    MAP_CORE_PROMPT,
     MAP_CORE_TOOL,
     MAP_REST_FORMAT,
     MapQuestion,
@@ -7220,18 +7222,18 @@ async def test_a_planned_session_leads(tmp_path: Path) -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log, hold_at=1)
     page = FakePage(log)
-    released = asyncio.Event()
     reasoning = FakeReasoning(
         log,
         spoken_chunks(LEAD_DELTAS),
         speaker.received,
         side={MAP_CORE_TOOL: [core_call()]},
-        side_gates={MAP_CORE_TOOL: [released]},
     )
+    answers = asyncio.Event()
     stop = asyncio.Event()
+    source = ScriptedSource([answers, EndOfTurn(text=GREETING_REPLY), stop])
     loop = TurnLoop(
         concept_cfg().model_copy(update={"planned": True, "state_dir": tmp_path}),
-        ScriptedSource([stop]),
+        source,
         FakeSearch(log, found()),
         speaker,
         page,
@@ -7248,9 +7250,10 @@ async def test_a_planned_session_leads(tmp_path: Path) -> None:
     running = asyncio.create_task(loop.run())
     try:
         await lines.until("turn.spoken turn_id=turn-1")
-        await asyncio.wait_for(reasoning.sided(MAP_CORE_TOOL, 1), HANG_GUARD_S)
         held = [" ".join(utterance) for utterance in speaker.utterances]
-        released.set()
+        voiced = [prompt.system for prompt in reasoning.voiced]
+        unmapped = (list(reasoning.side_prompts[MAP_CORE_TOOL]), loop._phase)
+        await pull_past(source, answers)
         await lines.until("map.result")
         stop.set()
         await asyncio.wait_for(running, HANG_GUARD_S)
@@ -7262,13 +7265,11 @@ async def test_a_planned_session_leads(tmp_path: Path) -> None:
         watched.setLevel(level)
 
     assert held == [OPENED]
-    assert [" ".join(utterance) for utterance in speaker.utterances] == [OPENED]
-    assert [prompt.system for prompt in reasoning.voiced[:2]] == [HELLO_PROMPT, GREETING_PROMPT]
-    assert HOLD_PROMPT not in [prompt.system for prompt in reasoning.voiced]
+    assert voiced == [HELLO_PROMPT, GREETING_PROMPT]
+    assert unmapped == ([], "opening")
     assert sent(log, "lesson.state")[0]["wait"] == "map"
     assert lines.starting("map.result source=fresh")
     assert lines.starting("lead.greeting") == ["lead.greeting"]
-    assert loop._phase == "opening"
     assert not [name for name, _ in reasoning.every if name in (ROUTE_TOOL, "write_plan")]
 
 
@@ -11343,8 +11344,10 @@ def wrong_fault(category: str = "wrong_point") -> ReviewFault:
     )
 
 
-def background_call(reaches: str | None = "advantage", goal: str = READ_GOAL) -> list[TurnChunk]:
-    text = Background(goal=goal, built=True, reaches=reaches).model_dump_json()
+def background_call(
+    reaches: str | None = "advantage", goal: str = READ_GOAL, built: bool = True
+) -> list[TurnChunk]:
+    text = Background(goal=goal, built=built, reaches=reaches).model_dump_json()
     return [
         TurnChunk(kind="tool_call", text=text, tool_call_id="call-bg", tool_name=BACKGROUND_TOOL)
     ]
@@ -11357,6 +11360,7 @@ async def core_fault(body: str) -> str:
         "PPO",
         False,
         None,
+        answer="",
         model="m",
         effort="e",
         max_tokens=1,
@@ -11537,7 +11541,9 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
         handlers.append(lines)
         watched.addHandler(lines)
         folder = tmp_path if state_dir is None else state_dir
-        cfg = lead_cfg(folder).model_copy(update=update)
+        # a map kept in the folder before the lesson is made is there for the lesson to load
+        seeded = (folder / "maps").exists()
+        cfg = lead_cfg(folder).model_copy(update={"seeded_maps": seeded, **update})
         source = ScriptedSource(script)
         recording = RecordingPace()
         loop = TurnLoop(
@@ -11572,13 +11578,69 @@ def lead(tmp_path: Path) -> Iterator[MakeLead]:
     assert leaked == []
 
 
+NEW_TO_IT = "I'm new to it."
+GREETING_LINE = (
+    "Asked what brings them to PPO and whether they have built or used anything like it, "
+    "the learner said: "
+)
+REFUSED_READING = [
+    TurnChunk(kind="tool_call", text="{}", tool_call_id="call-bg", tool_name=BACKGROUND_TOOL)
+]
+
+
+class Greeted(typing.NamedTuple):
+    s: Lead
+    answers: asyncio.Event
+    stop: asyncio.Event
+    running: asyncio.Task[None]
+    leaves: asyncio.Event | None
+
+    async def answer(self) -> None:
+        await pull_past(self.s.source, self.answers)
+
+    async def close(self) -> None:
+        if self.leaves is not None:
+            await pull_past(self.s.source, self.leaves)
+        await self.s.close(self.stop, self.running)
+
+
+async def greeted(
+    lead: MakeLead,
+    answer: str = NEW_TO_IT,
+    side: dict[str, Sequence[list[TurnChunk] | BaseException]] | None = None,
+    unmapped: bool = False,
+    **update: object,
+) -> Greeted:
+    answers, stop = asyncio.Event(), asyncio.Event()
+    # a turn holding for a map that never lands is cut by the learner before the lesson closes
+    leaves = asyncio.Event() if unmapped else None
+    cut = [] if leaves is None else [leaves, SpeechStarted()]
+    s = lead(
+        [answers, EndOfTurn(text=answer), *cut, stop],
+        side={MAP_CORE_TOOL: [core_call()], **(side or {})},
+        **update,
+    )
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    return Greeted(s, answers, stop, running, leaves)
+
+
+async def answered(lead: MakeLead, answer: str = NEW_TO_IT, **update: object) -> Greeted:
+    g = await greeted(lead, answer, **update)
+    await g.answer()
+    return g
+
+
+def calls(s: Lead, system: str) -> list[str]:
+    return [prompt.user_text for _, prompt in s.reasoning.every if prompt.system == system]
+
+
 async def test_the_greeting_does_not_wait_for_the_map(lead: MakeLead) -> None:
     stop = asyncio.Event()
-    s = lead([stop], side={MAP_CORE_TOOL: [core_call()]}, gates={MAP_CORE_TOOL: [asyncio.Event()]})
+    s = lead([stop], side={MAP_CORE_TOOL: [core_call()]})
 
     running = s.start()
     await s.lines.until("turn.spoken turn_id=turn-1")
-    await asyncio.wait_for(s.reasoning.sided(MAP_CORE_TOOL, 1), HANG_GUARD_S)
     await s.close(stop, running)
 
     assert s.said() == [OPENED]
@@ -11588,6 +11650,7 @@ async def test_the_greeting_does_not_wait_for_the_map(lead: MakeLead) -> None:
     assert s.reasoning.every[:2] == [("voice", hello), ("voice", greeting)]
     assert s.lines.starting("lead.greeting") == ["lead.greeting"]
     assert "lead.hold" not in s.lines.lines
+    assert s.reasoning.side_prompts[MAP_CORE_TOOL] == []
     assert not s.lines.starting("map.result")
     assert s.loop._phase == "opening"
 
@@ -11929,13 +11992,11 @@ async def test_the_lead_path_runs_the_scripter_and_builder_without_the_planner(
     assert not [name for name, _ in s.reasoning.every if name == "write_plan"]
 
 
-async def test_the_map_call_starts_at_connect(lead: MakeLead, tmp_path: Path) -> None:
-    stop = asyncio.Event()
-    s = lead([stop], side={MAP_CORE_TOOL: [core_call()]})
-
-    running = s.start()
+async def test_the_map_call_carries_the_map_limits(lead: MakeLead, tmp_path: Path) -> None:
+    g = await answered(lead)
+    s = g.s
     await s.lines.until("map.result")
-    await s.close(stop, running)
+    await g.close()
 
     cfg = s.loop._cfg
     assert s.reasoning.side_requests[MAP_CORE_TOOL] == [
@@ -11946,46 +12007,36 @@ async def test_the_map_call_starts_at_connect(lead: MakeLead, tmp_path: Path) ->
     (result,) = s.lines.starting("map.result")
     assert re.fullmatch(r"map\.result source=fresh ms=\d+ attempts=1", result)
 
-    timed_stop = asyncio.Event()
-    timed = lead(
-        [timed_stop],
-        side={MAP_CORE_TOOL: [core_call()]},
+    timed = await answered(
+        lead,
+        unmapped=True,
         gates={MAP_CORE_TOOL: [asyncio.Event()]},
         state_dir=tmp_path / "timed",
         pace=HeldPace(),
         map_timeout_s=1e-6,
     )
-    running = timed.start()
-    await timed.lines.until("map.attempt_failed call=core attempt=1 reason=timeout")
-    await timed.close(timed_stop, running)
+    await timed.s.lines.until("map.attempt_failed call=core attempt=1 reason=timeout")
+    await timed.close()
 
 
 async def test_the_first_answer_is_read_at_its_own_effort(lead: MakeLead) -> None:
-    released = asyncio.Event()
-    greeted = asyncio.Event()
-    stop = asyncio.Event()
-    s = lead(
-        [greeted, EndOfTurn(text=GREETING_REPLY), stop],
-        side={MAP_CORE_TOOL: [core_call()], BACKGROUND_TOOL: [background_call()]},
-        gates={MAP_CORE_TOOL: [released]},
+    g = await answered(
+        lead,
+        GREETING_REPLY,
+        side={BACKGROUND_TOOL: [background_call(), background_call()]},
         replies=[intro_reply("advantage")],
         planner_effort="high",
         reading_effort="low",
     )
-
-    running = s.start()
-    await s.lines.until("turn.spoken turn_id=turn-1")
-    released.set()
-    await pull_past(s.source, greeted)
-    await asyncio.wait_for(s.reasoning.sided(BACKGROUND_TOOL, 1), HANG_GUARD_S)
+    s = g.s
+    await s.lines.until("probe.placed")
     await s.lines.until("turn.spoken turn_id=turn-2")
-    await s.close(stop, running)
+    await g.close()
 
     cfg = s.loop._cfg
     assert [request["effort"] for request in s.reasoning.side_requests[MAP_CORE_TOOL]] == ["high"]
-    assert s.reasoning.side_requests[BACKGROUND_TOOL] == [
-        {"model": cfg.planner_model, "effort": "low", "max_tokens": cfg.scorer_max_tokens}
-    ]
+    read = {"model": cfg.planner_model, "effort": "low", "max_tokens": cfg.scorer_max_tokens}
+    assert s.reasoning.side_requests[BACKGROUND_TOOL] == [read, read]
 
 
 async def test_a_cached_map_greets_without_the_hold(lead: MakeLead, tmp_path: Path) -> None:
@@ -12010,6 +12061,225 @@ async def test_a_cached_map_greets_without_the_hold(lead: MakeLead, tmp_path: Pa
     assert "lead.hold" not in s.lines.lines
     assert s.loop._map == small()
     assert s.loop._view == map_view(small())
+
+
+async def test_the_core_waits_for_the_greeting_answer(lead: MakeLead) -> None:
+    g = await greeted(lead)
+    s = g.s
+    before = calls(s, MAP_CORE_PROMPT)
+    await g.answer()
+    await s.lines.until("map.result")
+    await g.close()
+
+    assert before == []
+    (sent,) = calls(s, MAP_CORE_PROMPT)
+    assert sent.splitlines() == ["Subject: PPO", f"{GREETING_LINE}{NEW_TO_IT}"]
+    lines = s.lines.lines
+    assert s.lines.starting("greeting.answered") == ["greeting.answered turn_id=turn-2"]
+    assert lines.index("greeting.answered turn_id=turn-2") < lines.index("map.started")
+    assert lines.count("map.started") == 1
+
+
+async def test_a_line_before_the_question_is_heard_is_not_the_answer(lead: MakeLead) -> None:
+    barged, answers, stop = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    s = lead(
+        [barged, SpeechStarted(), EndOfTurn(text="S."), answers, EndOfTurn(text="I'm new"), stop],
+        side={MAP_CORE_TOOL: [core_call()]},
+        voiced={ASK_PROMPT: [spoken_chunks([GREETED])]},
+        speaker_for=lambda log: UnplayedSpeaker(log, HELLO),
+    )
+    speaker = typing.cast(UnplayedSpeaker, s.speaker)
+
+    running = s.start()
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    await pull_past(s.source, barged)
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    early = (calls(s, MAP_CORE_PROMPT), calls(s, BACKGROUND_PROMPT), s.loop._background_answer)
+    await pull_past(s.source, answers)
+    await s.lines.until("map.result")
+    await s.close(stop, running)
+
+    assert s.lines.starting("greeting.early") == ["greeting.early turn_id=turn-2"]
+    assert early == ([], [], "")
+    assert s.said()[:2] == [HELLO, f"{' '.join(LEAD_CLAUSES)} {GREETED}"]
+    assert len(asked_kind(s, "greeting_again")) == 1
+    assert "question.asked turn_id=turn-2 kind=greeting key=none" in s.lines.lines
+    assert s.lines.starting("greeting.answered") == ["greeting.answered turn_id=turn-3"]
+    (sent,) = calls(s, MAP_CORE_PROMPT)
+    assert sent.splitlines()[1] == f"{GREETING_LINE}I'm new"
+
+
+async def test_a_quiet_answer_starts_the_plan_as_nothing(lead: MakeLead) -> None:
+    q = await quiet_core(lead)
+    s = q.s
+    before = calls(s, MAP_CORE_PROMPT)
+    q.timeline.advance(q.due)
+    await asyncio.wait_for(s.reasoning.sided(MAP_CORE_TOOL, 1), HANG_GUARD_S)
+    q.released.set()
+    await s.lines.until("map.result")
+    await s.close(q.stop, q.running)
+
+    assert before == []
+    assert s.lines.starting("turn.pump") == ["turn.pump key=background kind=no_answer"]
+    assert s.lines.starting("greeting.answered") == ["greeting.answered turn_id=turn-2"]
+    (sent,) = calls(s, MAP_CORE_PROMPT)
+    assert sent.endswith("the learner said: nothing")
+    assert s.loop._background_answer == ""
+
+
+@pytest.mark.parametrize(
+    ("first", "path", "placed"),
+    [
+        (background_call(None, built=False), "new", None),
+        (background_call(None), "check", "advantage"),
+        (REFUSED_READING, "new", None),
+    ],
+    ids=["not_built", "built", "refused"],
+)
+async def test_the_reading_runs_with_no_chain_once_the_answer_is_taken(
+    lead: MakeLead, first: list[TurnChunk], path: str, placed: str | None
+) -> None:
+    landed = asyncio.Event()
+    g = await greeted(
+        lead,
+        GREETING_REPLY,
+        side={BACKGROUND_TOOL: [first, background_call("advantage")]},
+        gates={MAP_CORE_TOOL: [landed]},
+    )
+    s = g.s
+    await g.answer()
+    await asyncio.wait_for(s.reasoning.sided(BACKGROUND_TOOL, 1), HANG_GUARD_S)
+    await asyncio.wait_for(s.reasoning.side_streams[BACKGROUND_TOOL][0].ended.wait(), HANG_GUARD_S)
+    await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
+    early = (len(calls(s, BACKGROUND_PROMPT)), s.lines.starting("map.result"))
+    unplaced = s.lines.starting("learner.path")
+    landed.set()
+    await s.lines.until("learner.path")
+    if path == "check":
+        await s.lines.until("probe.placed")
+    await g.close()
+
+    chain = [f"- {idea}: {s.loop._core.idea(idea).title}" for idea in s.loop._probe.chain]
+    empty, *second = calls(s, BACKGROUND_PROMPT)
+    assert (early, unplaced) == ((1, []), [])
+    assert f"Answer: {GREETING_REPLY}" in empty.splitlines()
+    assert empty.splitlines()[-1] == "Main chain, simplest first:"
+    assert s.lines.starting("learner.path") == [f"learner.path path={path}"]
+    (result,) = s.lines.starting("map.result")
+    assert s.lines.lines.index(result) < s.lines.lines.index(f"learner.path path={path}")
+    assert [text.splitlines()[-len(chain) :] for text in second] == [chain] * (path == "check")
+    assert s.loop._path == path
+    assert s.loop._probe.placed == placed
+    assert s.lines.starting("probe.placed") == ["probe.placed idea=advantage"] * (path == "check")
+
+
+@pytest.mark.parametrize(("seeded", "source", "cores"), [(False, "fresh", 1), (True, "cache", 0)])
+async def test_a_lesson_with_a_learner_never_loads_a_saved_map(
+    lead: MakeLead, tmp_path: Path, seeded: bool, source: str, cores: int
+) -> None:
+    await keep_small(tmp_path)
+    g = await greeted(lead, replies=[intro_reply("policy")], seeded_maps=seeded)
+    s = g.s
+    loaded = s.lines.starting("map.result")
+    await g.answer()
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await g.close()
+
+    assert len(loaded) == (1 if seeded else 0)
+    (result,) = s.lines.starting("map.result")
+    assert result.startswith(f"map.result source={source} ")
+    assert len(calls(s, MAP_CORE_PROMPT)) == cores
+    assert (s.loop._map == small()) is seeded
+    assert s.lines.lines.count("map.started") == cores
+
+
+@pytest.mark.parametrize(
+    ("spoke_at", "taken"), [(0.5, "greeting.early"), (1.0, "greeting.answered")]
+)
+async def test_a_question_cut_before_its_end_has_not_been_put(
+    lead: MakeLead, spoke_at: float, taken: str
+) -> None:
+    clock = SetClock()
+    spoke, stop = asyncio.Event(), asyncio.Event()
+    s = lead(
+        [spoke, SpeechStarted(), EndOfTurn(text=NEW_TO_IT), stop],
+        side={MAP_CORE_TOOL: [core_call()]},
+        clock=clock,
+        speaker_for=lambda log: FakeSpeaker(log, timings=[(0, 1000)] * 4),
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    ends = s.loop._greeting_put
+    clock.now = spoke_at
+    await pull_past(s.source, spoke)
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(stop, running)
+
+    assert ends == 1.0
+    assert [line for line in s.lines.lines if line.startswith("greeting.")] == [
+        f"{taken} turn_id=turn-2"
+    ]
+    assert len(calls(s, MAP_CORE_PROMPT)) == (1 if taken == "greeting.answered" else 0)
+
+
+async def test_only_the_first_line_after_the_question_is_the_answer(lead: MakeLead) -> None:
+    released = asyncio.Event()
+    answers, more, stop = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    s = lead(
+        [answers, EndOfTurn(text=GREETING_REPLY), more, SpeechStarted()]
+        + [EndOfTurn(text=LATER_WORDS), stop],
+        side={
+            MAP_CORE_TOOL: [core_call()],
+            BACKGROUND_TOOL: [background_call(None), background_call("advantage")],
+        },
+        gates={MAP_CORE_TOOL: [released]},
+        replies=[intro_reply("policy")],
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await pull_past(s.source, answers)
+    await s.lines.until("lead.map_wait turn_id=turn-2")
+    await pull_past(s.source, more)
+    await s.lines.until("lead.map_wait turn_id=turn-3")
+    released.set()
+    await s.lines.until("probe.placed")
+    await s.lines.until("turn.spoken turn_id=turn-3")
+    await s.close(stop, running)
+
+    assert s.lines.starting("greeting.answered") == ["greeting.answered turn_id=turn-2"]
+    assert s.lines.lines.count("map.started") == 1
+    (sent,) = calls(s, MAP_CORE_PROMPT)
+    assert sent.splitlines()[1] == f"{GREETING_LINE}{GREETING_REPLY}"
+    first, second = calls(s, BACKGROUND_PROMPT)
+    assert f"Answer: {GREETING_REPLY}" in first.splitlines()
+    assert f"Answer: {GREETING_REPLY} {LATER_WORDS}" in second.splitlines()
+    assert s.loop._background_answer == f"{GREETING_REPLY} {LATER_WORDS}"
+    assert s.loop._probe.placed == "advantage"
+
+
+@pytest.mark.parametrize(("built", "path"), [(True, "check"), (False, "new")])
+async def test_a_seeded_lesson_reads_the_answer_once_with_the_chain(
+    lead: MakeLead, tmp_path: Path, built: bool, path: str
+) -> None:
+    await keep_small(tmp_path)
+    reading = [background_call("advantage", built=built)]
+    g = await greeted(lead, GREETING_REPLY, side={BACKGROUND_TOOL: reading})
+    s = g.s
+    await g.answer()
+    await s.lines.until("probe.placed")
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await g.close()
+
+    chain = [f"- {idea}: {s.loop._core.idea(idea).title}" for idea in s.loop._probe.chain]
+    (read,) = calls(s, BACKGROUND_PROMPT)
+    assert read.splitlines()[-len(chain) :] == chain
+    assert s.lines.starting("learner.path") == [f"learner.path path={path}"]
+    assert s.loop._path == path
+    assert s.loop._probe.placed == "advantage"
+    assert calls(s, MAP_CORE_PROMPT) == []
+    assert "map.started" not in s.lines.lines
 
 
 async def test_the_reply_to_the_greeting_is_the_background_answer(
@@ -12046,7 +12316,7 @@ async def test_the_reply_to_the_greeting_is_the_background_answer(
     assert "lead.phase from=opening to=probing" in s.lines.lines
 
 
-async def test_a_barge_in_during_the_greeting_is_the_background_answer(
+async def test_a_barge_in_during_the_greeting_gets_its_question_again(
     lead: MakeLead, tmp_path: Path
 ) -> None:
     await keep_small(tmp_path)
@@ -12056,6 +12326,7 @@ async def test_a_barge_in_during_the_greeting_is_the_background_answer(
     s = lead(
         [speaker_held, SpeechStarted(), EndOfTurn(text=BARGE_WORDS), stop],
         side={BACKGROUND_TOOL: [background_call()]},
+        voiced={ASK_PROMPT: [spoken_chunks([GREETED])]},
         speaker_for=lambda log: FakeSpeaker(log, gate=gate, hold_at=2),
     )
     held = s.speaker.held
@@ -12066,23 +12337,23 @@ async def test_a_barge_in_during_the_greeting_is_the_background_answer(
 
     relaying = asyncio.create_task(relay())
     running = s.start()
-    await s.lines.until("lead.phase from=opening to=probing")
+    await s.lines.until("greeting.early")
     gate.set()
     await s.lines.until("turn.spoken turn_id=turn-2")
     await relaying
-    await s.lines.until("probe.placed idea=advantage")
     await s.close(stop, running)
 
-    (read,) = s.reasoning.side_prompts[BACKGROUND_TOOL]
-    assert f"Answer: {BARGE_WORDS}" in read.user_text
+    assert s.lines.starting("greeting.early") == ["greeting.early turn_id=turn-2"]
+    assert s.reasoning.side_prompts[BACKGROUND_TOOL] == []
+    assert s.loop._background_answer == ""
     assert len(s.speaker.utterances[0]) == 2
     assert OPENED.startswith(" ".join(s.speaker.utterances[0]))
-    assert s.speaker.utterances[1] == intro_said("policy")
-    assert [prompt.system for prompt in s.voice()] == [INTRO_PROMPT]
-    assert s.loop._phase == "probing"
-    assert s.loop._reading == Background(
-        goal="train a walking robot", built=True, reaches="advantage"
-    )
+    assert s.said()[1] == f"{' '.join(LEAD_CLAUSES)} {GREETED}"
+    assert [prompt.system for prompt in s.voice()] == [LEAD_PROMPT]
+    assert len(asked_kind(s, "greeting_again")) == 1
+    assert s.lines.starting("greeting.answered") == []
+    assert s.loop._phase == "opening"
+    assert s.loop._reading is None
 
 
 async def test_the_background_is_read_once(lead: MakeLead, tmp_path: Path) -> None:
@@ -12157,20 +12428,36 @@ async def test_answers_before_the_map_join_one_introduction(lead: MakeLead) -> N
 
 async def test_the_map_landing_while_idle_says_nothing_more(lead: MakeLead) -> None:
     released = asyncio.Event()
-    stop = asyncio.Event()
-    s = lead([stop], side={MAP_CORE_TOOL: [core_call()]}, gates={MAP_CORE_TOOL: [released]})
+    spoke = asyncio.Event()
+    answers, stop = asyncio.Event(), asyncio.Event()
+    s = lead(
+        [answers, EndOfTurn(text=GREETING_REPLY), spoke, SpeechStarted(), stop],
+        side={MAP_CORE_TOOL: [core_call()]},
+        gates={MAP_CORE_TOOL: [released]},
+    )
 
     running = s.start()
     await s.lines.until("turn.spoken turn_id=turn-1")
+    await pull_past(s.source, answers)
+    await s.lines.until("lead.map_wait turn_id=turn-2")
+    await heard(s, HELD)
+    holding = turn_task("turn-2")
+    await pull_past(s.source, spoke)
+    await asyncio.wait_for(asyncio.wait([holding]), HANG_GUARD_S)
     released.set()
     await s.lines.until("map.result")
+    await asyncio.wait_for(HOPS.settled(), HANG_GUARD_S)
     await s.close(stop, running)
 
-    assert s.said() == [OPENED]
+    assert s.said() == [OPENED, HELD]
     assert s.loop._phase == "opening"
     assert s.voice() == []
+    assert s.loop._dispatched == 2
     history = s.loop._transcript.history(before="none")
-    assert [message.content for message in history if message.role == "user"] == [GREETING_TEXT]
+    assert [message.content for message in history if message.role == "user"] == [
+        GREETING_TEXT,
+        GREETING_REPLY,
+    ]
 
 
 async def test_the_map_landing_mid_hold_introduces_after_it(lead: MakeLead) -> None:
@@ -12242,15 +12529,14 @@ async def test_lead_texts_stay_off_the_page_and_out_of_history(lead: MakeLead) -
 
 async def test_the_page_hears_the_wait(lead: MakeLead) -> None:
     released = asyncio.Event()
-    stop = asyncio.Event()
-    s = lead([stop], side={MAP_CORE_TOOL: [core_call()]}, gates={MAP_CORE_TOOL: [released]})
-
-    running = s.start()
+    g = await greeted(lead, gates={MAP_CORE_TOOL: [released]})
+    s = g.s
     await asyncio.wait_for(s.page.state_where(waits_on("map")), HANG_GUARD_S)
     assert not [payload for payload in sent(s.log, "lesson.state") if payload["wait"] == "start"]
+    await g.answer()
     released.set()
     await asyncio.wait_for(s.page.state_where(waits_on("start")), HANG_GUARD_S)
-    await s.close(stop, running)
+    await g.close()
 
     waits = [payload["wait"] for payload in sent(s.log, "lesson.state")]
     assert waits[0] == "map"
@@ -12259,40 +12545,36 @@ async def test_the_page_hears_the_wait(lead: MakeLead) -> None:
 
 async def test_each_page_wait_is_logged(lead: MakeLead) -> None:
     released = asyncio.Event()
-    stop = asyncio.Event()
-    s = lead(
-        [stop],
-        side={MAP_CORE_TOOL: [core_call()], ROUTE_TOOL: [route_reply()]},
+    g = await greeted(
+        lead,
+        side={ROUTE_TOOL: [route_reply()]},
         gates={MAP_CORE_TOOL: [released], ROUTE_TOOL: [asyncio.Event()]},
     )
-
-    running = s.start()
+    s = g.s
     await s.lines.until("lead.wait kind=map")
     assert not s.lines.starting("lead.wait kind=start")
+    await g.answer()
     released.set()
     await s.lines.until("lead.wait kind=start")
-    await s.close(stop, running)
+    await g.close()
 
-    assert s.lines.starting("lead.wait") == ["lead.wait kind=map", "lead.wait kind=start"]
+    assert s.lines.starting("lead.wait kind=") == ["lead.wait kind=map", "lead.wait kind=start"]
 
 
 async def test_a_fresh_map_is_checked_and_kept(lead: MakeLead, tmp_path: Path) -> None:
     async def run_check(
         name: str, review: list[TurnChunk] | None, line: str, body: str | None = None
     ) -> tuple[Lead, asyncio.Event, asyncio.Task[None]]:
-        stop = asyncio.Event()
         side: dict[str, Sequence[list[TurnChunk] | BaseException]] = {
-            MAP_CORE_TOOL: [core_call()],
-            REST_FORMAT: [rest_call(body)],
+            REST_FORMAT: [rest_call(body)]
         }
         if review is not None:
             side[REVIEW_FORMAT] = [review]
-        s = lead([stop], side=side, state_dir=tmp_path / name)
-        running = s.start()
-        await asyncio.wait_for(s.reasoning.sided(REVIEW_FORMAT, 1), HANG_GUARD_S)
+        g = await answered(lead, side=side, state_dir=tmp_path / name)
+        await asyncio.wait_for(g.s.reasoning.sided(REVIEW_FORMAT, 1), HANG_GUARD_S)
         if line:
-            await s.lines.until(line)
-        return s, stop, running
+            await g.s.lines.until(line)
+        return g.s, g.stop, g.running
 
     passing, stop, running = await run_check("pass", review_call(), "map.checked")
     await passing.close(stop, running)
@@ -12343,14 +12625,12 @@ async def test_a_fresh_map_is_checked_and_kept(lead: MakeLead, tmp_path: Path) -
 
 
 async def test_a_refused_core_is_retried_until_valid(lead: MakeLead) -> None:
-    stop = asyncio.Event()
-    s = lead(
-        [stop], side={MAP_CORE_TOOL: [*(core_call(body) for body in REFUSED_CORES), core_call()]}
+    g = await answered(
+        lead, side={MAP_CORE_TOOL: [*(core_call(body) for body in REFUSED_CORES), core_call()]}
     )
-
-    running = s.start()
+    s = g.s
     await s.lines.until("map.result")
-    await s.close(stop, running)
+    await g.close()
 
     faults = [await core_fault(body) for body in REFUSED_CORES]
     assert len(set(faults)) == 3
@@ -12362,6 +12642,7 @@ async def test_a_refused_core_is_retried_until_valid(lead: MakeLead) -> None:
             f"Your previous call was rejected: {fault}. "
             "Call write_map_core again with the whole core."
         )
+    assert all(f"{GREETING_LINE}{NEW_TO_IT}" in prompt.user_text for prompt in prompts)
     assert s.lines.starting("map.attempt_failed") == [
         f"map.attempt_failed call=core attempt={n} reason=refused fault={fault!r}"
         for n, fault in enumerate(faults, start=1)
@@ -12369,19 +12650,17 @@ async def test_a_refused_core_is_retried_until_valid(lead: MakeLead) -> None:
     assert s.pace.waits == []
     (result,) = s.lines.starting("map.result")
     assert re.fullmatch(r"map\.result source=fresh ms=\d+ attempts=4", result)
-    assert s.said() == [OPENED]
-    assert s.lines.starting("lead.phase") == ["lead.phase from=mapping to=opening"]
+    assert s.said()[0] == OPENED
+    assert s.lines.lines.count("map.started") == 1
 
 
 async def test_a_raised_core_backs_off(lead: MakeLead, tmp_path: Path) -> None:
-    stop = asyncio.Event()
-    s = lead(
-        [stop], side={MAP_CORE_TOOL: [UPSTREAM, RateLimited("slow down"), UPSTREAM, core_call()]}
+    g = await answered(
+        lead, side={MAP_CORE_TOOL: [UPSTREAM, RateLimited("slow down"), UPSTREAM, core_call()]}
     )
-
-    running = s.start()
+    s = g.s
     await s.lines.until("map.result")
-    await s.close(stop, running)
+    await g.close()
 
     assert s.pace.waits == [2.0, 4.0, 8.0]
     assert s.lines.starting("map.attempt_failed") == [
@@ -12391,17 +12670,16 @@ async def test_a_raised_core_backs_off(lead: MakeLead, tmp_path: Path) -> None:
     ]
     assert all("rejected" not in p.user_text for p in s.reasoning.side_prompts[MAP_CORE_TOOL])
 
-    mixed_stop = asyncio.Event()
-    mixed = lead(
-        [mixed_stop],
+    again = await answered(
+        lead,
         side={
             MAP_CORE_TOOL: [UPSTREAM, UPSTREAM, core_call(REFUSED_CORES[0]), UPSTREAM, core_call()]
         },
         state_dir=tmp_path / "mixed",
     )
-    running = mixed.start()
+    mixed = again.s
     await mixed.lines.until("map.result")
-    await mixed.close(mixed_stop, running)
+    await again.close()
 
     assert mixed.pace.waits == [2.0, 4.0, 2.0]
     fault = await core_fault(REFUSED_CORES[0])
@@ -12411,90 +12689,72 @@ async def test_a_raised_core_backs_off(lead: MakeLead, tmp_path: Path) -> None:
 
 
 async def test_the_backoff_caps_at_a_minute(lead: MakeLead) -> None:
-    stop = asyncio.Event()
-    s = lead([stop], side={MAP_CORE_TOOL: [*([UPSTREAM] * 7), core_call()]})
+    g = await answered(lead, side={MAP_CORE_TOOL: [*([UPSTREAM] * 7), core_call()]})
+    await g.s.lines.until("map.result")
+    await g.close()
 
-    running = s.start()
-    await s.lines.until("map.result")
-    await s.close(stop, running)
-
-    assert s.pace.waits == [2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 60.0]
+    assert g.s.pace.waits == [2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 60.0]
 
 
 async def test_no_prompt_but_the_check_carries_a_transfer_question(lead: MakeLead) -> None:
-    released = asyncio.Event()
-    greeted = asyncio.Event()
-    stop = asyncio.Event()
-    s = lead(
-        [greeted, EndOfTurn(text=GREETING_REPLY), stop],
+    g = await greeted(
+        lead,
+        GREETING_REPLY,
         side={
-            MAP_CORE_TOOL: [core_call()],
             REST_FORMAT: [rest_call()],
             REVIEW_FORMAT: [review_call()],
-            BACKGROUND_TOOL: [background_call()],
+            BACKGROUND_TOOL: [background_call(), background_call()],
         },
-        gates={MAP_CORE_TOOL: [released]},
     )
-
-    running = s.start()
-    await s.lines.until("turn.spoken turn_id=turn-1")
-    released.set()
-    await s.lines.until("map.result")
-    await turn_after(s.source, greeted, "turn-2")
+    s = g.s
+    await turn_after(s.source, g.answers, "turn-2")
     await s.lines.until("map.checked")
-    await s.close(stop, running)
+    await s.lines.until("probe.placed")
+    await g.close()
 
-    assert s.said()[-1] == " ".join(intro_said("policy"))
+    assert s.said()[-1] == " ".join([HELD, *intro_said("policy")])
     (review,) = s.reasoning.side_prompts[REVIEW_FORMAT]
     assert all(text in review.user_text for text in TRANSFER_TEXTS)
-    assert len(s.reasoning.side_prompts[BACKGROUND_TOOL]) == 1
+    assert len(s.reasoning.side_prompts[BACKGROUND_TOOL]) == 2
 
 
 async def test_the_rest_starts_when_the_core_lands(lead: MakeLead) -> None:
     released = asyncio.Event()
-    stop = asyncio.Event()
-    s = lead(
-        [stop],
-        side={MAP_CORE_TOOL: [core_call()], REST_FORMAT: [rest_call()]},
+    g = await answered(
+        lead,
+        side={REST_FORMAT: [rest_call()]},
         gates={MAP_CORE_TOOL: [released], REST_FORMAT: [asyncio.Event()]},
     )
-
-    running = s.start()
-    await s.lines.until("turn.spoken turn_id=turn-1")
+    s = g.s
     released.set()
     await s.lines.until("map.result source=fresh")
     assert s.loop._core == core()
     assert s.loop._view is None
     await asyncio.wait_for(s.reasoning.sided(REST_FORMAT, 1), HANG_GUARD_S)
-    await s.close(stop, running)
+    await g.close()
 
     (prompt,) = s.reasoning.side_prompts[REST_FORMAT]
     assert core().model_dump_json(by_alias=True) in prompt.user_text
-    assert s.said() == [OPENED]
+    assert GREETING_LINE not in prompt.user_text
+    assert s.said()[0] == OPENED
     assert s.loop._view is None
 
 
 async def test_the_check_and_cache_wait_for_the_join(lead: MakeLead) -> None:
     joined = asyncio.Event()
-    stop = asyncio.Event()
-    s = lead(
-        [stop],
-        side={
-            MAP_CORE_TOOL: [core_call()],
-            REST_FORMAT: [rest_call()],
-            REVIEW_FORMAT: [review_call()],
-        },
+    g = await answered(
+        lead,
+        side={REST_FORMAT: [rest_call()], REVIEW_FORMAT: [review_call()]},
         gates={REST_FORMAT: [joined]},
     )
-
-    running = s.start()
+    s = g.s
     await asyncio.wait_for(s.reasoning.sided(REST_FORMAT, 1), HANG_GUARD_S)
-    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.lines.until("turn.spoken turn_id=turn-2")
     assert s.reasoning.side_prompts[REVIEW_FORMAT] == []
     assert not s.kept().exists()
     joined.set()
     await s.lines.until("map.checked")
-    await s.close(stop, running)
+    await g.close()
 
     (rested,) = s.lines.starting("map.rest")
     assert re.fullmatch(r"map\.rest ms=\d+ attempts=1", rested)
@@ -12505,12 +12765,10 @@ async def test_the_check_and_cache_wait_for_the_join(lead: MakeLead) -> None:
 
 
 async def test_a_failed_core_logs_its_fault(lead: MakeLead) -> None:
-    stop = asyncio.Event()
-    s = lead([stop], side={MAP_CORE_TOOL: [core_call(REFUSED_CORES[0]), [], core_call()]})
-
-    running = s.start()
+    g = await answered(lead, side={MAP_CORE_TOOL: [core_call(REFUSED_CORES[0]), [], core_call()]})
+    s = g.s
     await s.lines.until("map.result")
-    await s.close(stop, running)
+    await g.close()
 
     refused = await core_fault(REFUSED_CORES[0])
     assert s.lines.starting("map.attempt_failed") == [
@@ -12525,18 +12783,15 @@ async def test_a_failed_core_logs_its_fault(lead: MakeLead) -> None:
 async def test_a_timed_out_core_warns_with_its_fault(
     lead: MakeLead, caplog: pytest.LogCaptureFixture
 ) -> None:
-    stop = asyncio.Event()
-    s = lead(
-        [stop],
-        side={MAP_CORE_TOOL: [core_call()]},
+    g = await answered(
+        lead,
+        unmapped=True,
         gates={MAP_CORE_TOOL: [asyncio.Event()]},
         pace=HeldPace(),
         map_timeout_s=1e-6,
     )
-
-    running = s.start()
-    await s.lines.until("map.attempt_failed")
-    await s.close(stop, running)
+    await g.s.lines.until("map.attempt_failed")
+    await g.close()
 
     (record,) = [r for r in caplog.records if r.getMessage().startswith("map.attempt_failed")]
     assert record.levelno == logging.WARNING
@@ -12549,12 +12804,12 @@ async def test_a_raised_exception_logs_its_type_and_never_its_message(
     lead: MakeLead, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.INFO)
-    stop = asyncio.Event()
-    s = lead([stop], side={MAP_CORE_TOOL: [RateLimited("words a provider wrote"), core_call()]})
-
-    running = s.start()
+    g = await answered(
+        lead, side={MAP_CORE_TOOL: [RateLimited("words a provider wrote"), core_call()]}
+    )
+    s = g.s
     await s.lines.until("map.result")
-    await s.close(stop, running)
+    await g.close()
 
     assert s.lines.starting("map.attempt_failed") == [
         "map.attempt_failed call=core attempt=1 reason=RateLimited"
@@ -12569,12 +12824,10 @@ async def test_a_long_fault_is_capped_on_one_line_and_whole_in_the_reask(lead: M
     fault = await core_fault(refused)
     assert len(fault) > 300
     assert "\n" in fault[:300]
-    stop = asyncio.Event()
-    s = lead([stop], side={MAP_CORE_TOOL: [core_call(refused), core_call()]})
-
-    running = s.start()
+    g = await answered(lead, side={MAP_CORE_TOOL: [core_call(refused), core_call()]})
+    s = g.s
     await s.lines.until("map.result")
-    await s.close(stop, running)
+    await g.close()
 
     (line,) = s.lines.starting("map.attempt_failed")
     assert before_fault([line]) == ["map.attempt_failed call=core attempt=1 reason=refused"]
@@ -12606,30 +12859,20 @@ async def test_a_long_fault_is_capped_on_one_line_and_whole_in_the_reask(lead: M
 async def test_a_failed_map_check_logs_its_fault(
     lead: MakeLead, review: list[TurnChunk] | BaseException, line: str
 ) -> None:
-    stop = asyncio.Event()
-    s = lead(
-        [stop],
-        side={MAP_CORE_TOOL: [core_call()], REST_FORMAT: [rest_call()], REVIEW_FORMAT: [review]},
-    )
-
-    running = s.start()
+    g = await answered(lead, side={REST_FORMAT: [rest_call()], REVIEW_FORMAT: [review]})
+    s = g.s
     await s.lines.until("map.check_failed")
-    await s.close(stop, running)
+    await g.close()
 
     assert s.lines.starting("map.check_failed") == [line]
 
 
 async def test_a_long_map_check_fault_is_capped(lead: MakeLead) -> None:
     review = [TurnChunk(kind="spoken", text=json.dumps({"faults": [{}] * 60}))]
-    stop = asyncio.Event()
-    s = lead(
-        [stop],
-        side={MAP_CORE_TOOL: [core_call()], REST_FORMAT: [rest_call()], REVIEW_FORMAT: [review]},
-    )
-
-    running = s.start()
+    g = await answered(lead, side={REST_FORMAT: [rest_call()], REVIEW_FORMAT: [review]})
+    s = g.s
     await s.lines.until("map.check_failed")
-    await s.close(stop, running)
+    await g.close()
 
     (line,) = s.lines.starting("map.check_failed")
     assert before_fault([line]) == ["map.check_failed reason=refused"]
@@ -12641,9 +12884,8 @@ async def test_a_failed_map_attempt_never_logs_the_subject(
 ) -> None:
     caplog.set_level(logging.INFO)
     subject = "the tax law of the quince orchards of Zephyrine"
-    stop = asyncio.Event()
-    s = lead(
-        [stop],
+    g = await answered(
+        lead,
         side={
             MAP_CORE_TOOL: [core_call(REFUSED_CORES[0]), core_call()],
             REST_FORMAT: [rest_call(REFUSED_RESTS[0]), rest_call()],
@@ -12651,10 +12893,9 @@ async def test_a_failed_map_attempt_never_logs_the_subject(
         },
         subject=subject,
     )
-
-    running = s.start()
+    s = g.s
     await s.lines.until("map.check_failed")
-    await s.close(stop, running)
+    await g.close()
 
     assert subject in s.reasoning.side_prompts[MAP_CORE_TOOL][1].user_text
     assert subject in s.reasoning.side_prompts[REST_FORMAT][1].user_text
@@ -12689,16 +12930,14 @@ async def test_a_core_refused_on_the_subject_logs_a_mark_and_reasks_it_whole(
     body = refused(phrase)
     fault = await core_fault(body)
     assert phrase in fault
-    stop = asyncio.Event()
-    s = lead(
-        [stop],
+    g = await answered(
+        lead,
         side={MAP_CORE_TOOL: [core_call(body), core_call()]},
         subject=f"the tax law of {phrase}",
     )
-
-    running = s.start()
+    s = g.s
     await s.lines.until("map.result")
-    await s.close(stop, running)
+    await g.close()
 
     (line,) = s.lines.starting("map.attempt_failed")
     assert logged_fault(line) == fault.replace(phrase, "<learner>")[:300]
@@ -12709,16 +12948,12 @@ async def test_a_core_refused_on_the_subject_logs_a_mark_and_reasks_it_whole(
 
 
 async def test_a_failed_call_logs_no_run_of_the_subject(lead: MakeLead) -> None:
-    stop = asyncio.Event()
-    s = lead(
-        [stop],
-        side={MAP_CORE_TOOL: [UPSTREAM, core_call()]},
-        subject="why the call failed",
+    g = await answered(
+        lead, side={MAP_CORE_TOOL: [UPSTREAM, core_call()]}, subject="why the call failed"
     )
-
-    running = s.start()
+    s = g.s
     await s.lines.until("map.result")
-    await s.close(stop, running)
+    await g.close()
 
     assert s.lines.starting("map.attempt_failed") == [
         "map.attempt_failed call=core attempt=1 reason=call fault='<learner>: APIError'"
@@ -12726,20 +12961,17 @@ async def test_a_failed_call_logs_no_run_of_the_subject(lead: MakeLead) -> None:
 
 
 async def test_a_failed_map_check_logs_no_run_of_the_subject(lead: MakeLead) -> None:
-    stop = asyncio.Event()
-    s = lead(
-        [stop],
+    g = await answered(
+        lead,
         side={
-            MAP_CORE_TOOL: [core_call()],
             REST_FORMAT: [rest_call()],
             REVIEW_FORMAT: [[TurnChunk(kind="spoken", text="{}")]],
         },
         subject="why the review does not fit",
     )
-
-    running = s.start()
+    s = g.s
     await s.lines.until("map.check_failed")
-    await s.close(stop, running)
+    await g.close()
 
     assert s.lines.starting("map.check_failed") == [
         "map.check_failed reason=refused fault='<learner> write_review: faults: Field required'"
@@ -12802,19 +13034,14 @@ def test_a_logged_fault_is_capped_with_no_learner_texts() -> None:
 
 async def test_a_refused_rest_is_retried_while_the_probe_runs(lead: MakeLead) -> None:
     third = asyncio.Event()
-    greeted = asyncio.Event()
-    stop = asyncio.Event()
-    s = lead(
-        [greeted, EndOfTurn(text=GREETING_REPLY), stop],
-        side={
-            MAP_CORE_TOOL: [core_call()],
-            REST_FORMAT: [*(rest_call(body) for body in REFUSED_RESTS), rest_call()],
-        },
+    g = await greeted(
+        lead,
+        GREETING_REPLY,
+        side={REST_FORMAT: [*(rest_call(body) for body in REFUSED_RESTS), rest_call()]},
         gates={REST_FORMAT: [None, None, third]},
     )
-
-    running = s.start()
-    await s.lines.until("turn.spoken turn_id=turn-1")
+    s = g.s
+    await turn_after(s.source, g.answers, "turn-2")
     await asyncio.wait_for(s.reasoning.sided(REST_FORMAT, 3), HANG_GUARD_S)
     assert before_fault(s.lines.starting("map.attempt_failed")) == [
         "map.attempt_failed call=rest attempt=1 reason=refused",
@@ -12822,16 +13049,13 @@ async def test_a_refused_rest_is_retried_while_the_probe_runs(lead: MakeLead) ->
     ]
     for line in s.lines.starting("map.attempt_failed"):
         assert logged_fault(line).startswith("map: error: the rest does not fit write_map_rest: ")
-    assert s.loop._core == core()
-    assert s.loop._view is None
-    await turn_after(s.source, greeted, "turn-2")
     assert s.loop._phase == "probing"
-    assert s.speaker.utterances[1] == intro_said("policy")
+    assert s.speaker.utterances[1] == [HELD, *intro_said("policy")]
     assert s.loop._core == core()
     assert s.loop._view is None
     third.set()
     await s.lines.until("map.rest")
-    await s.close(stop, running)
+    await g.close()
 
     fault = await rest_fault(REFUSED_RESTS[1])
     prompts = s.reasoning.side_prompts[REST_FORMAT]
@@ -12982,7 +13206,9 @@ async def probing(
     reading = asyncio.Event() if built else None
     if reading is not None:
         side = typing.cast(dict[str, object], update.get("side") or {})
-        update["side"] = {**side, BACKGROUND_TOOL: [background_call(reaches, goal)]}
+        # a fresh core is read twice: with no chain at the answer, with the chain at its landing
+        reads = 1 if rest_gate is None else 2
+        update["side"] = {**side, BACKGROUND_TOOL: [background_call(reaches, goal)] * reads}
         update["voice_holds"] = {0: reading}
     s = lead([*script, stop], state_dir=state_dir, **update)
     running = s.start()
@@ -14464,13 +14690,11 @@ async def test_a_landed_map_passes_its_terms(lead: MakeLead, tmp_path: Path) -> 
 
     assert cached.source.keyterms == [list(map_view(small()).terms)]
 
-    fresh_stop = asyncio.Event()
-    fresh = lead([fresh_stop], side={MAP_CORE_TOOL: [core_call()]}, state_dir=tmp_path / "fresh")
-    running = fresh.start()
-    await fresh.lines.until("map.result")
-    await fresh.close(fresh_stop, running)
+    g = await answered(lead, state_dir=tmp_path / "fresh")
+    await g.s.lines.until("map.result")
+    await g.close()
 
-    assert fresh.source.keyterms == [list(core().terms)]
+    assert g.s.source.keyterms == [list(core().terms)]
 
 
 async def test_landed_tells_a_question_word_detail_once_spoken(
@@ -19951,25 +20175,15 @@ async def test_a_core_kept_before_the_greeting_keeps_the_hint_at_twenty_seconds(
     assert "question.asked turn_id=turn-2 kind=hint key=background" in s.lines.lines
 
 
-async def test_a_core_landing_while_the_greeting_plays_keeps_the_hint(lead: MakeLead) -> None:
+async def test_a_map_landed_before_the_greeting_keeps_the_hint(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    await keep_small(tmp_path)
     timeline = Timeline()
-    released = asyncio.Event()
     stop = asyncio.Event()
-    s = lead(
-        [stop],
-        side={MAP_CORE_TOOL: [core_call()]},
-        gates={MAP_CORE_TOOL: [released]},
-        replies=[intro_reply("policy")],
-        clock=timeline,
-        pump_pace=timeline.pace,
-    )
+    s = lead([stop], replies=[intro_reply("policy")], clock=timeline, pump_pace=timeline.pace)
     running = s.start()
     await s.lines.until("turn.spoken turn_id=turn-1")
-    end = s.loop._played_end
-    assert end is not None
-    await timeline.sleeping(end)
-    released.set()
-    await asyncio.wait_for(s.loop._mapped.wait(), HANG_GUARD_S)
     due, held, dispatched = await landed_hint_due(s, timeline)
     await s.close(stop, running)
 
@@ -20023,30 +20237,13 @@ async def test_a_quiet_gap_ending_while_the_learner_is_heard_or_closing_stays_qu
     assert s.lines.starting("turn.pump") == []
 
 
-async def test_a_core_landing_in_the_quiet_gap_goes_on_to_the_intro(lead: MakeLead) -> None:
-    q = await quiet_core(lead)
-    s = q.s
-    q.released.set()
-    await asyncio.wait_for(s.loop._mapped.wait(), HANG_GUARD_S)
-    q.timeline.advance(q.due)
-    await s.lines.until("turn.spoken turn_id=turn-2")
-    await s.close(q.stop, q.running)
-
-    assert hold_lines(s) == []
-    assert asked_kind(s, "background_again") == []
-    assert s.lines.starting("turn.pump") == ["turn.pump key=background kind=no_answer"]
-    assert s.lines.starting("lead.intro") == ["lead.intro idea=policy"]
-    assert s.loop._phase == "probing"
-
-
-async def test_a_core_landed_before_the_answer_gets_no_hold_line(lead: MakeLead) -> None:
+async def test_a_map_landed_before_the_answer_gets_no_hold_line(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    await keep_small(tmp_path)
     greeted = asyncio.Event()
     stop = asyncio.Event()
-    s = lead(
-        [greeted, EndOfTurn(text=GREETING_REPLY), stop],
-        side={MAP_CORE_TOOL: [core_call()]},
-        replies=[intro_reply("policy")],
-    )
+    s = lead([greeted, EndOfTurn(text=GREETING_REPLY), stop], replies=[intro_reply("policy")])
 
     running = s.start()
     await s.lines.until("turn.spoken turn_id=turn-1")
@@ -23966,10 +24163,10 @@ async def test_the_opening_is_voice_written(lead: MakeLead) -> None:
 
     running = s.start()
     await s.lines.until("turn.spoken turn_id=turn-1")
-    greeted_first = s.said() == [OPENED] and not s.lines.starting("map.result")
+    greeted_first = s.said() == [OPENED] and "map.started" not in s.lines.lines
     released.set()
-    await s.lines.until("map.result")
     await pull_past(s.source, greeted)
+    await s.lines.until("map.result")
     await asyncio.wait_for(s.reasoning.sided(BACKGROUND_TOOL, 1), HANG_GUARD_S)
     reading.set()
     await s.lines.until("turn.spoken turn_id=turn-2")
@@ -23989,7 +24186,7 @@ async def test_the_opening_is_voice_written(lead: MakeLead) -> None:
     assert intro.system == INTRO_PROMPT
     told = Told(terms=list(core().terms), figures=list(core().figures))
     assert intro.user_text == intro_text("PPO", core().example, GREETING_REPLY, question, told=told)
-    assert s.speaker.utterances[1] == [INTRO_CLAUSE, *clauses(question.text)]
+    assert s.speaker.utterances[1] == [HELD, INTRO_CLAUSE, *clauses(question.text)]
     assert "question.asked turn_id=turn-2 kind=probe key=policy:explain" in s.lines.lines
     queued = " ".join(s.said())
     assert not [line for line in REMOVED_LINES if line in queued]
@@ -25084,8 +25281,9 @@ async def test_a_clause_cut_off_before_it_plays_tells_nothing(
     await s.close(stop, running)
 
     assert ("speak_cancelled", 2) in s.log
-    (intro,) = s.voice()
-    assert "Already told this lesson: nothing yet." in intro.user_text.splitlines()
+    (reply,) = s.voice()
+    assert reply.system == LEAD_PROMPT
+    assert "Already told this lesson: nothing yet." in reply.user_text.splitlines()
     assert s.lines.starting("said.cut") == []
     assert speaker.utterances[1][0] == again
     assert s.loop._told.sentences == [again]

@@ -80,6 +80,7 @@ def build_loop(
         planner_timeout_s=cfg.planner_timeout_s,
         lesson=lesson,
         state_dir=cfg.state_dir,
+        seeded_maps=cfg.seeded_maps,
         map_max_tokens=cfg.map_max_tokens,
         map_timeout_s=cfg.map_timeout_s,
         scorer_max_tokens=cfg.scorer_max_tokens,

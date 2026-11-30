@@ -695,6 +695,21 @@ async def test_the_app_wires_the_settings(tmp_path: Path) -> None:
     ) == (31000, 240.0, 4000, 45.0)
 
 
+async def test_the_app_hands_seeded_maps_to_the_session(tmp_path: Path) -> None:
+    request = SessionRequest(subject="PPO")
+    reasoning = FakeReasoning([], [], asyncio.Event())
+
+    def built(cfg: Settings) -> TurnLoop:
+        return build_loop(
+            cfg, fake_models(), reasoning, EndOfTurnSource([]), FakeTransport(), request
+        )
+
+    plain = built(settings_for(tmp_path))
+    seeded = built(settings_for(tmp_path, SEEDED_MAPS="1"))
+
+    assert (plain._cfg.seeded_maps, seeded._cfg.seeded_maps) == (False, True)
+
+
 async def test_build_loop_hands_the_scene_model_to_the_builder_only(tmp_path: Path) -> None:
     voice = settings_for(tmp_path).reasoning_model
     cfg = settings_for(tmp_path, SCENE_MODEL="draw-1")

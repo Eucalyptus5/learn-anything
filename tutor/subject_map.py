@@ -1432,12 +1432,18 @@ async def write_map_core(
     folder: bool,
     fault: str | None,
     *,
+    answer: str,
     model: str,
     effort: str,
     max_tokens: int,
     timeout_s: float,
 ) -> MapCore | ToolFailure:
-    lines = _lines(subject, folder)
+    named, *attached = _lines(subject, folder)
+    greeted = (
+        f"Asked what brings them to {subject} and whether they have built or used anything like "
+        f"it, the learner said: {answer or 'nothing'}"
+    )
+    lines = [named, greeted, *attached]
     if fault is not None:
         lines.append(
             f"Your previous call was rejected: {fault}. "

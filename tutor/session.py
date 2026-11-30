@@ -227,6 +227,10 @@ class ProbeAsk(NamedTuple):
     ask: Ask
 
 
+class GreetingAsk(NamedTuple):
+    pass
+
+
 class Pending(NamedTuple):
     index: int
     ask: Ask
@@ -277,7 +281,8 @@ class Coming(NamedTuple):
         return (*self.points, *self.steps)
 
 
-Item = str | RawTag | Marker | Question | Aside | ProbeAsk | Flush | Silence
+Cue = Marker | Question | Aside | ProbeAsk | GreetingAsk
+Item = str | RawTag | Cue | Flush | Silence
 # a sentence cut as retold with the told terms it matched, or held by a reveal with none
 Repeat = tuple[str, tuple[str, ...]]
 Fill = Callable[[asyncio.Queue[Item | None]], Coroutine[Any, Any, None]]
@@ -498,7 +503,7 @@ async def _queued(queue: asyncio.Queue[Item | None]) -> AsyncIterator[Item]:
 
 class Clause(NamedTuple):
     text: str
-    markers: list[Marker | Question | Aside | ProbeAsk]
+    markers: list[Cue]
     silence: Silence | None = None
 
 
@@ -539,6 +544,7 @@ class TurnLoopConfig(BaseModel):
     cue_ack_grace_s: float = Field(default=10.0, ge=0)
     lesson: LessonPlan | None = None
     state_dir: Path | None = None
+    seeded_maps: bool = False
     map_max_tokens: int = Field(default=42000, gt=0)
     map_timeout_s: float = Field(default=450.0, gt=0)
     scorer_max_tokens: int = Field(default=5000, gt=0)
@@ -603,7 +609,7 @@ class TurnLoop:
         self._stagers: dict[str, asyncio.Task[None]] = {}
         self._hushes: dict[str, asyncio.Task[None]] = {}
         self._staging: dict[str, tuple[asyncio.Queue[Clause | None], asyncio.Event]] = {}
-        self._due: dict[str, dict[int, list[Marker | Question | Aside | ProbeAsk]]] = {}
+        self._due: dict[str, dict[int, list[Cue]]] = {}
         self._played: dict[str, Played] = {}
         self._started: dict[str, list[Started]] = {}
         self._barriers: dict[str, int] = {}
@@ -644,7 +650,9 @@ class TurnLoop:
         self._core: MapCore | None = None
         self._reading: Background | None = None
         self._reader: asyncio.Task[None] | None = None
-        self._greeting_called: asyncio.Event | None = None
+        self._path: Literal["new", "check"] | None = None
+        # when the clause that put the greeting's question stops playing; None until it is spoken
+        self._greeting_put: float | None = None
         self._mapped = asyncio.Event()
         self._rested = asyncio.Event()
         # work that reads the map's rest, held until the rest lands
@@ -880,17 +888,15 @@ class TurnLoop:
         self._push_stage()
         self._map_key = map_key(self._cfg.subject, map_prompt_text())
         start = self._clock()
-        cached = None if self._store is None else await self._store.load(self._map_key)
+        cached = None
+        if self._cfg.seeded_maps and self._store is not None:
+            cached = await self._store.load(self._map_key)
         if cached is not None:
             self._map, self._view = cached, map_view(cached)
             self._landed(self._view)
             logger.info("map.result source=cache ms=%d", _elapsed_ms(start, self._clock()))
-            self._publish()
-            self._go()
-            return
         self._publish()
         self._go()
-        self._keep(self._write_map(), "lead-map")
 
     def _landed(self, core: MapCore) -> None:
         self._core = core
@@ -911,16 +917,15 @@ class TurnLoop:
             "timeout_s": self._cfg.map_timeout_s,
         }
 
-    async def _write_map(self) -> None:
-        # the greeting's call goes out first, so its audio is not queued behind the core's
-        if self._greeting_called is not None:
-            await self._greeting_called.wait()
+    async def _write_map(self, answer: str) -> None:
         start = self._clock()
         subject, folder = self._cfg.subject, self._cfg.root is not None
         event = "map.attempt_failed call=core"
-        core = await self._until_valid(
-            event, partial(write_map_core, self._reasoning, subject, folder, **self._map_limits())
+        logger.info("map.started")
+        write = partial(
+            write_map_core, self._reasoning, subject, folder, answer=answer, **self._map_limits()
         )
+        core = await self._until_valid(event, write)
         self._landed(core)
         logger.info(
             "map.result source=fresh ms=%d attempts=%d",
@@ -971,7 +976,22 @@ class TurnLoop:
             _elapsed_ms(start, self._clock()),
         )
 
-    async def _read(self, answer: str, history: list[Message]) -> None:
+    async def _background_read(self, greeted: str, answer: str, chained: bool) -> Background | None:
+        chain = self._probe.chain if chained else []
+        return await read_background(
+            self._reasoning,
+            self._cfg.subject,
+            greeted,
+            answer,
+            self._cfg.starting_from,
+            [(idea, self._core.idea(idea).title) for idea in chain],
+            model=self._cfg.planner_model,
+            effort=self._cfg.reading_effort,
+            max_tokens=self._cfg.scorer_max_tokens,
+            timeout_s=self._cfg.scorer_timeout_s,
+        )
+
+    async def _read(self, answer: str, history: list[Message], seeded: bool) -> None:
         greeted = next(
             (
                 said.content
@@ -980,22 +1000,19 @@ class TurnLoop:
             ),
             "",
         )
-        found = await read_background(
-            self._reasoning,
-            self._cfg.subject,
-            greeted,
-            answer,
-            self._cfg.starting_from,
-            [(idea, self._core.idea(idea).title) for idea in self._probe.chain],
-            model=self._cfg.planner_model,
-            effort=self._cfg.reading_effort,
-            max_tokens=self._cfg.scorer_max_tokens,
-            timeout_s=self._cfg.scorer_timeout_s,
-        )
-        if found is not None:
-            self._reading = found
-            self._probe.placed = found.reaches
-            logger.info("probe.placed idea=%s", found.reaches or "none")
+        placing = self._reading = await self._background_read(greeted, answer, seeded)
+        await self._mapped.wait()
+        built = answer != "" and placing is not None and placing.built
+        self._path = "check" if built else "new"
+        logger.info("learner.path path=%s", self._path)
+        if not seeded:
+            # the first reading saw no chain, so only a learner with background is read again
+            placing = None
+            if built:
+                placing = await self._background_read(greeted, self._background_answer, True)
+        if placing is not None:
+            self._probe.placed = placing.reaches
+            logger.info("probe.placed idea=%s", placing.reaches or "none")
 
     async def _until_valid[T](
         self,
@@ -1140,7 +1157,6 @@ class TurnLoop:
         if self._phase == "mapping" and self._leads:
             self._enter("opening")
             logger.info("lead.greeting")
-            self._greeting_called = asyncio.Event()
             self._dispatch(GREETING_TEXT)
         elif self._phase == "settling" and (self._start is not None or self._ready() is not None):
             self._dispatch(GO_ON_TEXT)
@@ -1672,6 +1688,8 @@ class TurnLoop:
         self._keep(self._visuals.push(self._fact_list(0)), "example-facts")
         if self._aside is not None and self._aside_at > self._clock():
             self._aside = None
+        if self._greeting_put is not None and self._greeting_put > now:
+            self._greeting_put = None
         if self._pending is not None and self._pending.at > self._clock():
             self._probe.unheard(self._pending.index)
             self._pending = None
@@ -1730,8 +1748,6 @@ class TurnLoop:
         drain = self._drains.pop(turn.get_name(), None)
         if drain is not None:
             self._discard(drain)
-        if self._greeting_called is not None:
-            self._greeting_called.set()
         self._go()
         if turn.cancelled():
             return
@@ -1910,7 +1926,7 @@ class TurnLoop:
     async def _trailing(
         self,
         turn_id: str,
-        markers: list[Marker | Question | Aside | ProbeAsk],
+        markers: list[Cue],
         silence: Silence | None,
     ) -> None:
         played = self._played.get(turn_id)
@@ -1945,7 +1961,7 @@ class TurnLoop:
     async def _send_cues(
         self,
         turn_id: str,
-        markers: list[Marker | Question | Aside | ProbeAsk],
+        markers: list[Cue],
         chunk_id: int,
         lead_ms: int,
         audio_ms: int,
@@ -1978,6 +1994,9 @@ class TurnLoop:
             if isinstance(marker, ProbeAsk):
                 self._asked(marker.ask, heard_at)
                 self._set_window(self._waiting())
+                continue
+            if isinstance(marker, GreetingAsk):
+                self._greeting_put = self._audio_end
                 continue
             if marker.kind == "step":
                 reason = self._lesson.step_tag(marker.n)
@@ -2932,7 +2951,7 @@ class TurnLoop:
     ) -> None:
         scrubber = Scrubber()
         items = clause_chunks(spoken_text(_queued(queue), scrubber))
-        markers: list[Marker | Question | Aside | ProbeAsk] = []
+        markers: list[Cue] = []
         withheld = False
         # A clause is pulled only once the speaker has asked for one, so a stalled speaker still
         # backs the model stream up at SPOKEN_DEPTH deltas rather than at the chunker's buffer.
@@ -4006,6 +4025,8 @@ class TurnLoop:
             elif user_text == PUMP_TEXT and self._phase == "opening":
                 logger.info("turn.pump key=background kind=no_answer")
                 await self._introduce(turn_id, QUIET_TEXT, queue)
+            elif self._phase == "opening" and self._reader is None and self._greeting_put is None:
+                await self._ask_again(turn_id, user_text, queue)
             elif self._phase == "opening":
                 await self._introduce(turn_id, user_text, queue)
             else:
@@ -4078,7 +4099,6 @@ class TurnLoop:
 
         # the greeting is written while the hello plays, and held until the hello's stream ends
         written = asyncio.create_task(greeting(), name=f"{turn_id}-greeting")
-        self._greeting_called.set()
         try:
             await self._voice(turn_id, hello, queue, ask_nothing=True, untimed=True)
             await self._hush_after(turn_id, queue)
@@ -4092,12 +4112,29 @@ class TurnLoop:
         await self._end_on_question(
             turn_id, queue, said, "greeting", None, None, "greeting_again", cuts=cuts
         )
+        await queue.put(GreetingAsk())
+
+    async def _ask_again(
+        self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
+    ) -> None:
+        logger.info("greeting.early turn_id=%s", turn_id)
+        _, said = await self._lead_reply(turn_id, user_text, queue)
+        await self._end_on_question(turn_id, queue, said, "greeting", None, None, "greeting_again")
+        await queue.put(GreetingAsk())
 
     async def _introduce(
         self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
     ) -> None:
         if user_text != QUIET_TEXT:
             self._background_answer = f"{self._background_answer} {user_text}".lstrip()
+        if self._reader is None:
+            logger.info("greeting.answered turn_id=%s", turn_id)
+            answer = "" if user_text == QUIET_TEXT else user_text
+            seeded = self._core is not None
+            if not seeded:
+                self._keep(self._write_map(answer), "lead-map")
+            history = self._transcript.history(before=turn_id)
+            self._reader = self._keep(self._read(answer, history, seeded), "lead-background")
         if self._core is None:
             if not self._hold_said:
                 self._hold_said = True
@@ -4109,10 +4146,6 @@ class TurnLoop:
             # no later hold quiets the page once the line playing at landing ends
             if self._wait_said is not None:
                 await self._hush_after(turn_id, queue)
-        if self._reader is None:
-            history = self._transcript.history(before=turn_id)
-            reading = self._read(self._background_answer, history)
-            self._reader = self._keep(reading, "lead-background")
         ask = self._first()
         question = self._probe.question(ask)
         text = intro_text(

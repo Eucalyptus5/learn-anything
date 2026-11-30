@@ -716,6 +716,16 @@ def test_the_greeting_says_what_and_why_first() -> None:
     assert "without saying it back" in flat
 
 
+def test_the_greeting_promises_no_check() -> None:
+    flat = " ".join(GREETING_PROMPT.split())
+
+    assert "quick questions" not in flat
+    assert "not yet" not in flat
+    assert "name no technical term" in flat
+    assert "what brings them to the subject" in flat
+    assert "whether they have built or used anything like it" in flat
+
+
 def test_the_greeting_prompt_asks_for_what_the_subject_is_before_why() -> None:
     flat = " ".join(GREETING_PROMPT.split())
     sentences = re.split(r"(?<=[.?])\s+", flat)
@@ -789,7 +799,7 @@ def test_the_greeting_and_probe_kind_are_unchanged() -> None:
         return hashlib.sha256(text.encode()).hexdigest()
 
     assert digest(GREETING_PROMPT) == (
-        "a752edbfac80224cd27787724c947b8aa652225a53c8f332417c76e8ee40f3a8"
+        "5a43f1fca648b7b974430caf5ba803dcb46984a1057d6c235100d01e5f9c907e"
     )
     assert digest(ASK_KINDS["probe"]) == (
         "9caa9abf436155440a6df4091d2f79ffe85d9d9f766441bbfab0da4246e09964"

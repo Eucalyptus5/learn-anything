@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     look_dir: str = "scratch/look"
     state_dir: Path = Path(__file__).resolve().parent.parent / "state"
     save_captions: bool = False
+    seeded_maps: bool = False
 
 
 @lru_cache(maxsize=1)

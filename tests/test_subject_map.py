@@ -443,10 +443,16 @@ def without_trust(data: dict) -> None:
     data["ideas"] = [entry for entry in data["ideas"] if entry["id"] != "trust"]
 
 
+GREETING_LINE = (
+    "Asked what brings them to PPO and whether they have built or used anything like it, "
+    "the learner said: "
+)
+
+
 async def wrote_core(
-    stream: FakeStream, fault: str | None = None, folder: bool = False
+    stream: FakeStream, fault: str | None = None, folder: bool = False, answer: str = ""
 ) -> MapCore | ToolFailure:
-    return await write_map_core(FakeWriter([stream]), "PPO", folder, fault, **CHECK)
+    return await write_map_core(FakeWriter([stream]), "PPO", folder, fault, answer=answer, **CHECK)
 
 
 async def wrote_rest(
@@ -818,10 +824,31 @@ async def test_a_fault_is_fed_back() -> None:
     assert fed.prompt.user_text.endswith(
         "\nYour previous call was rejected: x. Call write_map_core again with the whole core."
     )
-    assert plain.prompt.user_text == "Subject: PPO"
+    assert plain.prompt.user_text == f"Subject: PPO\n{GREETING_LINE}nothing"
     assert attached.prompt.user_text == (
-        "Subject: PPO\nA folder of source code is attached; the tutor can search it while teaching."
+        f"Subject: PPO\n{GREETING_LINE}nothing\n"
+        "A folder of source code is attached; the tutor can search it while teaching."
     )
+
+
+async def test_the_core_is_given_the_greeting_answer_after_the_subject() -> None:
+    good = core().model_dump(by_alias=True)
+    answered = core_call(good)
+    refed = core_call(good)
+
+    await wrote_core(answered, answer="I trained a walker in gym")
+    await wrote_core(refed, fault="x", folder=True, answer="I'm new to it.")
+
+    assert answered.prompt.user_text.splitlines() == [
+        "Subject: PPO",
+        f"{GREETING_LINE}I trained a walker in gym",
+    ]
+    assert refed.prompt.user_text.splitlines() == [
+        "Subject: PPO",
+        f"{GREETING_LINE}I'm new to it.",
+        "A folder of source code is attached; the tutor can search it while teaching.",
+        "Your previous call was rejected: x. Call write_map_core again with the whole core.",
+    ]
 
 
 def test_the_core_serves_the_probe() -> None:
@@ -902,7 +929,9 @@ async def test_a_raise_is_not_a_refusal() -> None:
     assert (await wrote_core(raising_core)).code == "call"
     assert (await wrote_rest(raising_rest)).code == "call"
     held = {**CHECK, "timeout_s": 0.01}
-    timed_core = await write_map_core(FakeWriter([held_core]), "PPO", False, None, **held)
+    timed_core = await write_map_core(
+        FakeWriter([held_core]), "PPO", False, None, answer="", **held
+    )
     timed_rest = await write_map_rest(FakeWriter([held_rest]), "PPO", False, core(), None, **held)
     assert timed_core.code == "timeout" and timed_rest.code == "timeout"
 

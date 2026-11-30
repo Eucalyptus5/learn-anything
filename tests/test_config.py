@@ -241,3 +241,12 @@ def test_captions_are_off_unless_the_env_file_turns_them_on(tmp_path: Path) -> N
     assert Settings(_env_file=_filled_template(tmp_path)).save_captions is False
     assert Settings(_env_file=_write(tmp_path, "on.env", f"{key}SAVE_CAPTIONS=1\n")).save_captions
     assert "# SAVE_CAPTIONS=0" in (REPO_ROOT / ".env.example").read_text().splitlines()
+
+
+def test_seeded_maps_is_off_unless_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REASONING_API_KEY", FAKE_KEY)
+    monkeypatch.delenv("SEEDED_MAPS", raising=False)
+
+    assert Settings(_env_file=None).seeded_maps is False
+    monkeypatch.setenv("SEEDED_MAPS", "1")
+    assert Settings(_env_file=None).seeded_maps is True
