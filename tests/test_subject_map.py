@@ -68,7 +68,7 @@ REVIEW_PROMPT_SHA = "daa515d3e1fdf450d649eea71a2aa4f16e8d465586ec8aa49edc9cbc64d
 REVIEW_FORMAT_SHA = "adda5f49ca9aa784208200c91b982c7ac688c5e8ffbf13a173a3d48c3f5748a5"
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
-CORE_PROMPT_SHA = "187b9ab5e8e288e89f5ab02dbbacf84d1c31898e5fa4fcd20a557c6864b53a6e"
+CORE_PROMPT_SHA = "d53e2300e8dc5d581e2d04de4280fd4a4098f8876d08e34b36c6aab67d370dfd"
 REST_PROMPT_SHA = "8566b6ffc9c62e5c57d62d5304640cd1b204d384807090247103ccbf8d9088dc"
 CORE_TOOL_SHA = "a41e13fb58dcdfcc52f66e039cbd4c8e003309c0a4ab1d7efe5706dfcf70d6ab"
 REST_FORMAT_SHA = "fa4b76054c448299c1ea5b9e46b85b5399c5f920860fd58654bb0d9544e56ec3"
@@ -1289,9 +1289,27 @@ def test_the_core_prompt_asks_for_one_pass() -> None:
     order_ends = "The call still writes example first, since every later field is set in it."
 
     assert said.count(one_pass) == 1
-    assert f"{order_ends} {one_pass} Register." in said
+    assert f"{order_ends} {one_pass} Room for the call." in said
     assert "One pass." not in MAP_REST_PROMPT
     assert "One pass." not in MAP_CHECK_PROMPT
+
+
+def test_the_core_prompt_leaves_room_for_the_call() -> None:
+    said = " ".join(MAP_CORE_PROMPT.split())
+    room = (
+        "Room for the call. Your thinking and the call come out of one length limit, and the call "
+        "is long. A reply that is still thinking when the limit is near has no room left to write "
+        "the call: the call is cut off part way and lost, and the whole of it is asked for again. "
+        "So begin the call while most of the limit is still unspent, and settle the wording of "
+        "each field as you write it there. Do not count characters in the opening's fields or the "
+        "card lines: those limits are roomy, and text written at its natural length fits them."
+    )
+    one_pass_ends = "one that is refused comes back with the reason."
+
+    assert said.count(room) == 1
+    assert f"{one_pass_ends} {room} Register." in said
+    assert "Room for the call." not in MAP_REST_PROMPT
+    assert "Room for the call." not in MAP_CHECK_PROMPT
 
 
 async def test_the_check_sees_the_whole_core() -> None:

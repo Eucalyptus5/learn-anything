@@ -1108,6 +1108,13 @@ and how the first idea shows in the story. Then make the call. Do not write the 
 the call, and do not go back over them rule by rule: the call is checked when it arrives, and one
 that is refused comes back with the reason.
 
+Room for the call. Your thinking and the call come out of one length limit, and the call is long.
+A reply that is still thinking when the limit is near has no room left to write the call: the call
+is cut off part way and lost, and the whole of it is asked for again. So begin the call while most
+of the limit is still unspent, and settle the wording of each field as you write it there. Do not
+count characters in the opening's fields or the card lines: those limits are roomy, and text
+written at its natural length fits them.
+
 Register. The map is written for an adult. Its examples come from the subject's real uses, or
 else from adult everyday life; never toys, children's settings or farmyard puzzles.
 
