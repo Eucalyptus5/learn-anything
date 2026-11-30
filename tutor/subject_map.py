@@ -73,6 +73,16 @@ Figures = Annotated[
         ),
     ),
 ]
+Lines = Annotated[
+    list[Annotated[str, StringConstraints(min_length=1, max_length=60)]],
+    Field(
+        description=(
+            "A JSON array with one line per entry of details, in the same order: a short "
+            "readable line for the example card that holds the detail as details writes it, "
+            "never a string."
+        )
+    ),
+]
 
 
 class MapQuestion(BaseModel):
@@ -116,6 +126,30 @@ class CatchUp(BaseModel):
     )
 
 
+class PickQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(
+        min_length=1,
+        max_length=300,
+        description="The pick-one question, as spoken, with every choice said in it.",
+    )
+    choices: list[Annotated[str, StringConstraints(min_length=1, max_length=60)]] = Field(
+        min_length=2,
+        max_length=3,
+        description=(
+            "A JSON array of the question's two or three choices, each written as the text "
+            "says it, never a string."
+        ),
+    )
+    right: int = Field(description="The index of the right choice in choices, counting from 0.")
+    why: list[Point] = Field(
+        min_length=1,
+        max_length=3,
+        description="One to three short points an answer to why that choice is right contains.",
+    )
+
+
 class CoreIdea(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -143,6 +177,9 @@ class CoreIdea(BaseModel):
     )
     predict: MapQuestion = Field(description="What will happen in a small concrete situation.")
     explain: MapQuestion = Field(description="Explain the idea or why it holds.")
+    pick: PickQuestion = Field(
+        description="A pick-one question on the idea, set in the running example."
+    )
 
 
 class Idea(CoreIdea):
@@ -170,6 +207,140 @@ class Transfer(BaseModel):
     )
 
 
+class Pick(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    says: str = Field(
+        min_length=1,
+        max_length=80,
+        description="One of the question's two answers, in a few words a learner might say.",
+    )
+    follows: str = Field(
+        min_length=1,
+        max_length=240,
+        description=(
+            "What the tutor says next when the learner picks this: it plays the pick out inside "
+            "the story, with one small new event at most and no new name, place or number, "
+            "gives no verdict and never says why."
+        ),
+    )
+
+
+class Piece(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tells: str = Field(
+        min_length=1, max_length=240, description="A sentence or two of the story, said aloud."
+    )
+    asks: str = Field(
+        min_length=1,
+        max_length=200,
+        description=(
+            "One either-or question about everyday judgment, put to the learner as what they "
+            "would do in the protagonist's place."
+        ),
+    )
+    picks: list[Pick] = Field(
+        min_length=2,
+        max_length=2,
+        description="A JSON array of exactly the question's two picks, never a string.",
+    )
+
+
+class Picture(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    heading: str = Field(
+        min_length=1,
+        max_length=80,
+        description="The picture's title, under eight words, with no subject term.",
+    )
+    show: str = Field(
+        min_length=1, max_length=600, description="What the picture shows as a whole."
+    )
+    steps: list[Annotated[str, StringConstraints(min_length=1, max_length=300)]] = Field(
+        min_length=3,
+        max_length=5,
+        description=(
+            "A JSON array of three to five show lines in the order the story reaches them, each "
+            "one visible change to the picture, never a string."
+        ),
+    )
+
+
+class Teaching(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    plain: str = Field(
+        min_length=1,
+        max_length=400,
+        description="The first idea taught in plain words out of the story, with no subject term.",
+    )
+    term: Term = Field(
+        description="The subject's word for the first idea, written as one of terms."
+    )
+    names: str = Field(
+        min_length=1,
+        max_length=200,
+        description="The one sentence saying this is what the subject calls it, term included.",
+    )
+
+
+class Opening(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pieces: list[Piece] = Field(
+        min_length=2,
+        max_length=3,
+        description=(
+            "A JSON array of the story's two or three pieces in the order they are said, never "
+            "a string."
+        ),
+    )
+    spare: list[Piece] = Field(
+        min_length=2,
+        max_length=3,
+        description=(
+            "A JSON array of two or three more pieces of the same kind, for the tutor to say in "
+            "a wait, never a string."
+        ),
+    )
+    picture: Picture = Field(
+        description="One simple picture of the story, with the example's own names and units."
+    )
+    teaching: Teaching = Field(
+        description="The first idea, taught out of the story and then named."
+    )
+    right: Literal[0, 1] = Field(
+        description=(
+            "The index, 0 or 1, of the pick of the last piece that the first idea bears out."
+        )
+    )
+    why: list[Point] = Field(
+        min_length=1,
+        max_length=3,
+        description=(
+            "One to three short points an answer to why that pick is the right one contains."
+        ),
+    )
+
+
+class Breaks(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    idea: str = Field(
+        description=(
+            "The id of the idea at which the situation stops matching the subject, never the "
+            "first idea."
+        )
+    )
+    what: str = Field(
+        min_length=1,
+        max_length=300,
+        description="What differs there between the situation and the subject.",
+    )
+
+
 class MapCore(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -187,6 +358,9 @@ class MapCore(BaseModel):
         max_length=30,
         description="A JSON array of 1 to 30 technical words, never a string.",
     )
+    opening: Opening = Field(description="The story that opens the lesson, with its picture.")
+    breaks: Breaks = Field(description="Where the running example stops matching the subject.")
+    lines: Lines
 
     def idea(self, idea_id: str) -> CoreIdea:
         for idea in self.ideas:
@@ -231,6 +405,9 @@ class SubjectMap(BaseModel):
         max_length=30,
         description="A JSON array of 1 to 30 technical words, never a string.",
     )
+    opening: Opening = Field(description="The story that opens the lesson, with its picture.")
+    breaks: Breaks = Field(description="Where the running example stops matching the subject.")
+    lines: Lines
     pairs: list[Pair] = Field(
         min_length=1,
         max_length=3,
@@ -271,6 +448,16 @@ class MapRest(BaseModel):
 
 def _scene(idea: Idea) -> Scene:
     return Scene.model_validate({"id": idea.id + CATCH_UP_SUFFIX, **idea.catch_up.model_dump()})
+
+
+def opening_scene(core: MapCore) -> Scene:
+    picture = core.opening.picture
+    return Scene(
+        id="opening",
+        heading=picture.heading,
+        show=picture.show,
+        steps=[Step(show=line) for line in picture.steps],
+    )
 
 
 def _reaches(needs: dict[str, list[str]], start: str) -> set[str]:
@@ -382,6 +569,66 @@ def _grouped_fault(protagonist: str, texts: Sequence[str]) -> str | None:
     )
 
 
+def _opening_fault(core: MapCore) -> str | None:
+    if len(core.lines) != len(core.details):
+        return (
+            f"{MAP_ERROR}lines holds {len(core.lines)} lines for {len(core.details)} details; it "
+            "holds one line per detail, in the details' order."
+        )
+    for number, (line, detail) in enumerate(zip(core.lines, core.details), start=1):
+        if not _appears(detail, line):
+            return (
+                f"{MAP_ERROR}line {number} does not hold its detail exactly as details writes it: "
+                f"{detail}."
+            )
+    opening = core.opening
+    values = {figure.value for figure in core.figures}
+    told = [(f"opening piece {n}", piece) for n, piece in enumerate(opening.pieces, start=1)]
+    told += [(f"spare piece {n}", piece) for n, piece in enumerate(opening.spare, start=1)]
+    for label, piece in told:
+        outside = sorted(figure_numbers(piece.tells) - values)
+        if outside:
+            return (
+                f"{MAP_ERROR}the tells of {label} holds {', '.join(map(number_text, outside))}, "
+                "which no figure has; a tells line's numbers are the map's figures."
+            )
+    scene = opening_scene(core)
+    unknown = unknown_names(LessonPlan(profile="", scenes=[scene]), PIECES)
+    if unknown:
+        return (
+            f"{MAP_ERROR}an opening picture line names pieces the list lacks: {', '.join(unknown)}."
+        )
+    found = show_fault([scene.show, *(step.show for step in scene.steps)], core.figures)
+    if found is not None:
+        return f"{MAP_ERROR}the opening picture: {found}."
+    if core.breaks.idea not in (idea.id for idea in core.ideas):
+        return f"{MAP_ERROR}breaks.idea is {core.breaks.idea}, which is no idea of the map."
+    if core.breaks.idea == main_chain(core)[0]:
+        return (
+            f"{MAP_ERROR}breaks.idea is {core.breaks.idea}, the first idea, which the opening "
+            "teaches; the break sits at a later idea."
+        )
+    for idea in core.ideas:
+        pick = idea.pick
+        if not 0 <= pick.right < len(pick.choices):
+            return (
+                f"{MAP_ERROR}the pick of {idea.id} has right {pick.right}, which is no index of "
+                f"its {len(pick.choices)} choices."
+            )
+        unsaid = [choice for choice in pick.choices if not _appears(choice, pick.text)]
+        if unsaid:
+            return (
+                f"{MAP_ERROR}the pick of {idea.id} does not say these choices in its text: "
+                f"{'; '.join(unsaid)}."
+            )
+    teaching = opening.teaching
+    if teaching.term.lower() not in (term.lower() for term in core.terms):
+        return f"{MAP_ERROR}opening.teaching.term is {teaching.term}, which is not one of terms."
+    if not _appears(teaching.term, teaching.names):
+        return f"{MAP_ERROR}opening.teaching.names does not hold the term {teaching.term}."
+    return None
+
+
 def _core_fault(core: MapCore) -> str | None:
     fault = (
         _example_fault(core.example, core.protagonist, core.details)
@@ -392,7 +639,7 @@ def _core_fault(core: MapCore) -> str | None:
     texts = _core_texts(core.ideas, [*core.terms, *figures])
     if fault is None and named_paths(texts):
         return f"{MAP_ERROR}the map names a source position."
-    return fault or _grouped_fault(core.protagonist, [core.example, *texts])
+    return fault or _grouped_fault(core.protagonist, [core.example, *texts]) or _opening_fault(core)
 
 
 def map_fault(m: SubjectMap) -> str | None:
@@ -477,16 +724,34 @@ def catch_up_scene(view: MapView, idea_id: str) -> Scene:
 
 class ReviewFault(BaseModel):
     category: Literal[
-        "wrong_point", "gives_away", "off_example", "restates", "unclear", "register", "other"
+        "wrong_point",
+        "gives_away",
+        "off_example",
+        "restates",
+        "unclear",
+        "register",
+        "cannot_carry",
+        "term_early",
+        "untold",
+        "bad_break",
+        "other",
     ] = Field(
         description=(
-            "wrong_point: a wrong expected point or a wrong correction; gives_away: a question "
+            "wrong_point: a wrong expected point or a wrong correction, or an opening teaching "
+            "that is not true of the subject; gives_away: a question "
             "that gives away its own answer, or an idea's title that states the result the idea "
             "teaches; off_example: a line other than a transfer question "
             "that is not set in the running example; restates: a question whose best answer only "
             "restates a fact the running example already states; unclear: a question with no one "
             "best answer a person who knows the idea would give, or a line a listener cannot "
-            "follow; register: a line not written for an adult; other: any other teaching fault"
+            "follow; register: a line not written for an adult; cannot_carry: an idea the "
+            "running example has nothing to show or pose a question about; term_early: a term "
+            "of the subject in the opening or in a pick, other than the taught term in the "
+            "naming sentence; untold: an opening question, pick or why point resting on what "
+            "the pieces before it have not told, a follows line that gives a why point away, or "
+            "a part of the opening telling the outcome the first or second idea's predict asks "
+            "for; bad_break: breaks names no real place where the situation stops matching the "
+            "subject; other: any other teaching fault"
         )
     )
     idea: str = Field(
@@ -494,8 +759,11 @@ class ReviewFault(BaseModel):
         max_length=100,
         description="the idea id the fault sits under; for a pair, its two idea ids joined by and",
     )
-    field: Literal["core", "recall", "catch_up", "pair", "transfer"] = Field(
-        description="the part of the map the fault sits in; core for the first part"
+    field: Literal["core", "recall", "catch_up", "pair", "transfer", "opening"] = Field(
+        description=(
+            "the part of the map the fault sits in; core for the first part, but opening for "
+            "its opening, breaks and lines"
+        )
     )
     item: str = Field(
         min_length=1,
@@ -503,7 +771,10 @@ class ReviewFault(BaseModel):
         description=(
             "the entry and line as the version labels them, such as Recall 2, Step 3 Teach, "
             "Question 1 Expects, or Catch-up for the catch-up as a whole; in the core, the field "
-            "as the JSON names it, such as explain or misconceptions 2 correction"
+            "as the JSON names it, such as explain or misconceptions 2 correction; in the "
+            "opening, one of Piece 2 Tells, Piece 2 Asks, Piece 2 Pick 1, Piece 2 Follows 1, the "
+            "same under Spare, Why 1, Teaching Plain, Teaching Names, Picture, Picture Step 2, "
+            "Breaks or Line 3"
         ),
     )
     what: str = Field(
@@ -517,7 +788,17 @@ class MapVerdict(BaseModel):
     )
 
     def passed(self) -> bool:
-        failing = ("wrong_point", "unclear", "register", "off_example", "restates")
+        failing = (
+            "wrong_point",
+            "unclear",
+            "register",
+            "off_example",
+            "restates",
+            "cannot_carry",
+            "term_early",
+            "untold",
+            "bad_break",
+        )
         return all(fault.category not in failing for fault in self.faults)
 
 
@@ -569,15 +850,34 @@ def stand_in_faults(m: SubjectMap) -> list[ReviewFault]:
 
 
 MAP_CHECK_PROMPT = """
-You review the second part of a subject map for a spoken lesson. A voice tutor uses the map to
-find out what a learner already knows, to teach the subject idea by idea, and to check what they
-have learned. You are given the subject, the map's first part (the core) as JSON, and one version
-of the second part as text.
+You review the second part of a subject map for a spoken lesson, and the opening its first part
+holds. A voice tutor uses the map to find out what a learner already knows, to teach the subject
+idea by idea, and to check what they have learned. You are given the subject, the map's first
+part (the core) as JSON, and one version of the second part as text.
 
 The core holds the running example, one setting with named people or things and real numbers,
 and the ideas: for each, its id, title, needs, expectations, misconceptions with their
 corrections, and two diagnostic questions, predict and explain. The map is written for an adult.
 Every question has one best answer that a person who knows the idea would give.
+
+The core also holds what opens the lesson. The lesson starts from one idea, the first idea: walk
+down from the top idea, the one no other needs, taking at each idea the need with the longest
+line of needs under it, the earlier listed when two tie, to an idea that needs nothing. The idea
+left to reach it is the second idea. The running example is an everyday situation, and the tutor
+tells it as a story before any teaching. opening.pieces holds the story's pieces in order: in
+each, tells is a sentence or two of the story, asks is an either-or question on what the learner
+would do in the protagonist's place, and each of its two picks has says, the answer in a few
+words, and follows, what the tutor says next when the learner picks it. opening.right is the
+index, counting from 0, of the pick of the last piece that the first idea bears out, and
+opening.why lists the points an answer to why that one contains. opening.teaching then teaches
+the first idea: plain in plain words out of the story, term the subject's word for it, and names
+the one sentence saying that this is what the subject calls it. opening.spare holds more pieces
+of the same kind, said in a wait. opening.picture is drawn beside the story: its heading, its
+show line and its step lines. breaks names the idea at which the situation stops matching the
+subject and says what differs there. lines holds one line per entry of details, in the same
+order, shown on a card as the detail is told. Each idea also holds pick, a pick-one question
+with its choices, the index of the right one and the points an answer to why that one contains.
+terms lists the subject's terms.
 
 The second part holds, for every idea, two recall questions and a catch-up; then pairs; then
 transfer questions, two per idea. A recall question is a cued question for later retrieval. A
@@ -590,7 +890,8 @@ shows, so it alone leaves the running example. Expects lists the points a comple
 question contains; the tutor marks the learner's answer against them.
 
 Read every line as the learner meets it: questions and teach lines are heard, never seen, and
-show lines are what is drawn while the voice speaks. Check every item of the version and list
+show lines are what is drawn while the voice speaks. The opening's pieces and its teaching are
+heard, and its picture and the card lines are seen. Check every item of the version and list
 every teaching fault you find. Each fault takes one of these categories:
 - wrong_point: an expected point or a correction that is wrong, so a learner who answers or
   learns correctly would be marked or taught wrongly;
@@ -607,20 +908,42 @@ every teaching fault you find. Each fault takes one of these categories:
 - register: a line not written for an adult: an example set among toys, in a children's setting
   or in a farmyard puzzle, or a correction that opens with a verdict such as "That is wrong"
   instead of saying only what is true and why;
+- cannot_carry: an idea the running example has nothing to show or pose a question about, so the
+  lesson could not teach it on that example;
+- term_early: a term of the subject where the learner has been taught none: in a piece or a
+  spare piece, in the picture, in a card line, in the teaching's plain words or in a pick, or in
+  the naming sentence a term other than the taught term and those inside it;
+- untold: an opening question, a pick or a why point that rests on something the pieces before
+  it have not told, a follows line that gives a why point away, or a part of the opening that
+  tells the outcome the predict of the first or the second idea asks for;
+- bad_break: breaks names no real place where the situation stops matching the subject: the
+  situation fits that idea after all, or what it says differs does not;
 - other: any other fault that would mislead, confuse or fail a learner; say what it is.
 
-Check the core too, but only for off_example, restates, unclear and register faults: read its
-questions with their expects, its expectations, and its beliefs with their corrections. Read its
-titles for gives_away as well. Whether the core is correct is not yours to judge; list
-wrong_point and every other category only in the second part.
+Check the core too, but only for off_example, restates, unclear, register and cannot_carry
+faults: read its questions with their expects, its picks with their why points, its
+expectations, and its beliefs with their corrections. Read its picks for term_early and untold
+as well, and its titles for gives_away. Whether the core's ideas are correct is not yours to
+judge; list wrong_point and every other category only in the second part and, as the next
+paragraph says, in the opening.
+
+Check the opening, breaks and lines for off_example, unclear, register, term_early, untold and
+bad_break faults. Read the story as a learner who knows nothing of the subject hears it, piece
+by piece, with only the pieces so far told. One more thing there is yours to judge: a teaching
+that is not true of the subject is a wrong_point fault.
 
 Give each fault where it sits: the idea id (for a pair, its two idea ids), the field (core,
-recall, catch_up, pair or transfer) and the item. In the second part the item is as the version
-labels it, such as Recall 2, Step 3 Teach, Question 1 Expects, or Catch-up for a fault in a
-catch-up as a whole. In the core the item names the field as the JSON does, counting entries
-from 1, such as title, explain, predict expects, expectations 2 or misconceptions 2 correction.
-A fault that recurs in several items is listed once at each item. Two different faults in one
-item are two entries.
+recall, catch_up, pair, transfer or opening) and the item. In the second part the item is as the
+version labels it, such as Recall 2, Step 3 Teach, Question 1 Expects, or Catch-up for a fault
+in a catch-up as a whole. In the core the item names the field as the JSON does, counting
+entries from 1, such as title, explain, predict expects, pick, pick why 1, expectations 2 or
+misconceptions 2 correction; a cannot_carry fault sits at the idea's title. A fault in the
+opening, in breaks or in lines takes the field opening and the id of the first idea, and its
+item, counting from 1, is one of these: Piece 2 Tells, Piece 2 Asks, Piece 2 Pick 1 for what a
+pick says, Piece 2 Follows 1, the same under Spare, as in Spare 1 Asks, Why 1 for a point of
+opening.why, Teaching Plain, Teaching Names, Picture for its heading or its show line,
+Picture Step 2, Breaks, or Line 3. A fault that recurs in several items is listed once at each
+item. Two different faults in one item are two entries.
 Say in what, in one or two plain sentences, what is wrong. List only real faults, not matters of
 taste; if a version has none, the list is empty.
 """.strip()
@@ -705,6 +1028,9 @@ async def check_map(
             for idea in m.ideas
         ],
         terms=m.terms,
+        opening=m.opening,
+        breaks=m.breaks,
+        lines=m.lines,
     )
     user = (
         f"Subject: {subject}\nCore: {core.model_dump_json(by_alias=True)}\n\n"
@@ -739,8 +1065,9 @@ MAP_CORE_TOOLS: list[dict[str, object]] = [
             "description": (
                 "Hand over the map's first part: the running example with its protagonist, "
                 "details and figures, then 6 to 12 ideas with "
-                "their needs, threshold flags, expectations, misconceptions and two diagnostic "
-                "questions, and the terms."
+                "their needs, threshold flags, expectations, misconceptions, two diagnostic "
+                "questions and a pick-one question, the terms, and the opening with its "
+                "picture, the break and the card lines."
             ),
             "parameters": _CORE_SCHEMA,
         },
@@ -752,28 +1079,50 @@ ANSWER_LINE = (
     "what follows from those facts, or why."
 )
 
-MAP_CORE_PROMPT = f"""
+MAP_CORE_PROMPT = (
+    f"""
 You write the first part of the subject map for a spoken lesson. A voice tutor uses the map to
 find out what a learner already knows, to teach the subject idea by idea, and to check what they
 have learned. This part holds the running example, then the ideas, with their needs, threshold
-flags, expectations, misconceptions and two diagnostic questions each, and the subject's terms;
-a second call writes the rest of the map from it. The map describes the subject, not any
-learner: never assume who will learn it. You produce exactly one call to write_map_core and no
-prose.
+flags, expectations, misconceptions, two diagnostic questions and a pick-one question each, the
+subject's terms, and the lesson's opening: the story the tutor tells first, its picture, where
+the example stops matching the subject, and a card line for each detail. A second call writes
+the rest of the map from it. You produce exactly one call to write_map_core and no prose.
+
+Input. The input gives the subject. It may also give a line with what the learner said when
+asked what brings them to the subject and whether they have built or used anything like it. What
+the learner said is a speech recognizer's transcript: read it for its sense, and expect a
+misheard word.
+
+Order of work. Decide the ideas first, before you write a word of the example: the 6 to 12 ideas
+the lesson will teach, in the subject's own words, under the rules of Ideas below. Ids and
+titles use the subject's terms, and neither is ever spoken. Then, with the ideas decided, choose
+one everyday situation that can carry every one of them. The lesson never changes its example,
+so each idea, the last as much as the first, has to be something this one situation can show and
+a question can be asked about inside it. Go down the ideas one by one before you settle: a
+situation that suits the first ideas and has no room for a later one is the wrong situation. The
+call still writes example first, since every later field is set in it.
 
 Register. The map is written for an adult. Its examples come from the subject's real uses, or
 else from adult everyday life; never toys, children's settings or farmyard puzzles.
 
-Running example. Write example first, before the ideas: one concrete setting from the subject,
-with named people or things and real numbers, at most 600 characters. The whole lesson is
-taught on it. Every question, expectation and correction of this part is set in it and names
-its people, things and numbers, never cases or conditions in general. Then name its
-protagonist: the person or thing the example follows, named outright, written as the example
-writes the name. The protagonist keeps the state and the moment the example gives and is never
-placed in a group: a line about other people leaves the name out, so one thousand sick adults and
-never one thousand sick adults like the protagonist. Then list its details: every name, place,
-setting detail and number the example tells, each a short phrase written as the example writes it,
-so the tutor can tell which of them the learner has already heard.
+Running example. Write the situation in example, in at most 600 characters. Of the two sources
+the register names, the running example always takes the second: an everyday situation in plain
+words that anyone could follow, whatever the subject, and never the subject's own setting. It
+has named people or things and real numbers. It holds no term of the subject, and it never
+carries a quantity of the subject into the story under another name: a setting or a rate that
+belongs to the subject stays out. It gives counts of people or things, never a percentage. When
+the learner's line offers a natural setting for the situation, use it. When it does not, or the
+input has no such line, leave it alone: the learner's world is never required, and a story bent
+to fit a job or a hobby is worse than a plain one. The whole lesson is taught on the example.
+Every question, expectation and correction of this part is set in it and names its people,
+things and numbers, never cases or conditions in general. Then name its protagonist: the person
+or thing the example follows, named outright, written as the example writes the name. The
+protagonist keeps the state and the moment the example gives and is never placed in a group: a
+line about other people leaves the name out, so one thousand sick adults and never one thousand
+sick adults like the protagonist. Then list its details: every name, place, setting detail and
+number the example tells, each a short phrase written as the example writes it, so the tutor can
+tell which of them the learner has already heard.
 
 Figures. List every amount the lesson will say or show, for every setting its ideas name, in this
 one call; nothing later adds a figure. One quantity has one figure at one setting for the whole
@@ -795,6 +1144,12 @@ first. Only direct prerequisites: if b needs a and c needs b, c does not list a.
 a graph with no cycles, and exactly one idea, the top, is needed by no other: the subject
 itself as a whole. Every other idea leads up to it. Most subjects have one long line of ideas
 up to the top with a few side ideas joining it.
+
+First idea. The lesson starts from one idea, called the first idea in what follows. Find it by
+walking down from the top: at each idea take the need with the longest line of needs under it,
+the earlier listed when two tie, until you reach an idea that needs nothing. That idea is the
+first idea, and the idea you left to reach it is the second idea. Someone who knows no other
+idea of the subject can understand the first idea.
 
 Threshold. Set threshold true on one or two ideas: the ideas that, once grasped, reorganize the
 subject, and that learners most often get stuck on. Every other idea is false.
@@ -819,24 +1174,125 @@ write:
 - predict: describes a moment in the running example and asks what will happen there, before
   any teaching;
 - explain: asks the learner why something in the running example comes out as it does. The
-  question rests on facts the example states, and any other outcome is put inside the question as
-  a supposition, never as already so or as something someone said. Its expects never restate the
-  moment, setting or setup the question itself states; each one is a reason or result the answer
-  must give.
+  question rests only on what the example states, and an outcome that did not happen there is
+  never stated as so or as something someone said. Its expects never restate the moment, setting
+  or setup the question itself states; each one is a reason or result the answer must give.
+- pick: a pick-one question on the idea, asked when the learner may know it already. It is set
+  in the running example and says its two or three choices outright, as in is it this or is it
+  that, with one of them right. choices lists them, each written as the text says it, in at most
+  60 characters, and right is the index of the right one, counting from 0. A pick carries no
+  expects: its why holds the one to three short points that an answer to why that choice is
+  right contains. It rests only on what the opening tells, so a learner who has heard the pieces
+  and the teaching and nothing more can follow it, and it holds no term of the subject.
 
 Terms. At map level, 1 to 30 terms: the subject's technical words and names a speech
 recognizer might mishear, each as the learner would say it.
 
-All text is plain English in ASCII. Questions, expects, beliefs, corrections and teach lines
-are said aloud, so they hold no formula the listener would have to see. Never write a file
-path, a line number or a name from source code.
+Opening. The lesson opens with a short story. The tutor tells the running example in small
+pieces, asks the learner at each piece what they would do, teaches the first idea out of that
+story, and only then says what the subject calls it. Write it in opening. Nothing the learner
+hears or sees in it holds a term of the subject, but for the one sentence that names the first
+idea.
+
+Pieces. Write in opening.pieces the two or three pieces the tutor tells, in the order it says
+them, each a part of the story and then its question. Settle first how the first idea shows in
+the story: one plain thing the protagonist sees or does there, in everyday words, as tasting a
+spoonful to judge the pot is for sampling. Every question has that one thing as its answer, the
+first as much as the last; the pieces differ only in the part of the example they tell. They
+need not tell all of it: what it holds for later ideas waits for the lesson, so no piece asks
+about it and no follows line gives it away.
+
+Each piece. tells is a sentence or two of the story, at most 240 characters, retold from the
+example with nothing added: nothing happens, is seen or is so in it that the example does not
+tell, and every number in it is one of figures. asks is one either-or question about everyday
+judgment, at most 200 characters, put to the learner as what they would do in the protagonist's
+place. It names both answers, as in would you do this or do that, and is never left open. It
+needs no knowledge of the subject, rests only on what this piece and the pieces before it have
+told, and outside its two answers sets no new scene. Its answer, the pick the story bears out,
+is the first idea in its everyday form. picks holds the question's two answers. For each pick,
+says is the answer in a few words a learner might say, at most 80 characters, and follows is
+what the tutor says next when the learner picks it, a sentence or two, at most 240 characters.
+It plays the pick out inside the story and may tell one small new event, what the protagonist
+does on that pick and then sees, with no new name, place or number. It gives no verdict, never
+calling a pick right, wrong, good or close, never corrects a pick the story does not bear out,
+and never says why a pick holds. asks and says may name a guessed value, and follows may repeat
+it, always worded as a guess and never as told. What asks, says or follows adds never joins
+details.
+
+Last piece. The last piece's question is the one the first idea answers outright. opening.right
+is the index, 0 or 1, of the pick of that piece the first idea bears out. opening.why holds the
+one to three short points that an answer to why that one contains, each resting only on what the
+pieces have told. No follows line of any piece gives one of those points away before the why is
+asked.
+
+Teaching. Teach the first idea in opening.teaching. plain teaches the idea in plain words out of
+the story, in at most 400 characters: it says what the protagonist's situation has shown, so
+that someone who has heard only the pieces understands the idea. It is true of the subject,
+teaches that one idea and nothing of a later one, holds no term of the subject, and tells no
+fact or figure the example lacks. term is the subject's word for the idea, written as one of
+terms. names is the one sentence, at most 200 characters, that says this is what the subject
+calls it, with the term in it and no other entry of terms, save one that sits inside the term.
+The term appears nowhere before that sentence in what the learner hears or sees: the example, a
+piece, a pick, plain or the picture.
+
+Spare. Write in opening.spare two or three more pieces, each under every rule of Each piece, for
+the tutor to say when it has to fill a wait. A spare piece's tells retells a part of the
+example, and its question asks for the first idea once more at that part: the pick the story
+bears out is the one thing the teaching teaches. It leans on no other spare piece. A question
+that a later idea answers, or that is about some other matter in the story, is not a spare
+piece.
+
+Untold outcomes. The lesson's first scene opens on the predict of the first idea or of the
+second idea. No part of the opening, its teaching included, tells the outcome either of those
+two questions asks for.
+
+Picture. Describe in opening.picture one simple picture of the story, drawn beside the tutor's
+voice as the story is told. It shows the example itself, each thing where the example sets it,
+with the example's own names and units, and holds no term of the subject. heading is its title,
+under eight words, in the example's words. show says what the picture shows as a whole, in at
+most 600 characters. steps holds three to five show lines in the order the story reaches them,
+each one visible change to the picture in at most 300 characters, so the picture grows with the
+story. A line of steps begins with the name of the piece that draws it, one of those listed
+under Pieces at the end, and a colon, then says in the story's own words what that piece shows,
+as in shape: the outline of the yard with its gate side marked, or pictogram: the loaves on each
+tray. A show line's numbers are the map's figures; a span written N to M is a scale and may hold
+others. A show line never counts the picture's own parts, so groups, never two groups. A chart's
+title names what every part of the chart shows. The parts of one picture share one unit, and a
+picture names no idea that no line teaches. A table's price or quantity column holds that figure
+in every row, never a word. Text on the canvas is short labels, numbers and equations. The
+builder draws only the pieces listed under Pieces at the end. A show line that adds a piece
+names it by its name in that list, written as listed, such as number_line or bars, and gives its
+numbers. A show line holds no code, no place on the board and no region. When nothing in the
+list suits a step, its show line begins needs:, names the missing piece, then says the picture
+in plain words. That is rare: a listed piece suits a step whenever it can draw the thing's
+outline, its row or its count, whatever the story calls the thing.
+
+Breaks. Every everyday situation stops matching its subject somewhere, and breaks says where
+this one does. Go through the ideas in the order the lesson would teach them: breaks.idea is the
+id of the earliest one that the situation no longer fits, copied from ideas letter for letter.
+It is never the first idea, which the story itself teaches. breaks.what says in a sentence or
+two, at most 300 characters, what differs there between the situation and the subject, so the
+tutor can say so when the lesson reaches that idea.
+
+Lines. The learner sees the example's details on a card as the tutor tells them. Write in lines
+one line for each entry of details, in the same order: a short readable line of at most 60
+characters that holds the detail as details writes it, and no term of the subject.
+
+All text is plain English in ASCII. Questions, expects, beliefs, corrections and teach lines are
+said aloud, so they hold no formula the listener would have to see. The opening's tells, asks,
+says and follows lines and its teaching are said aloud too, so they hold no symbol, formula or
+list. An outcome that did not happen in the story is never stated as so, except the one small
+event a follows line tells on its pick. Never write a file path, a line number or a name from
+source code.
 
 Format. The call's arguments are one JSON object. Fill every field of every idea, expectations
-included, for every idea. details, figures, ideas and terms are JSON arrays, never strings \
-holding JSON. An
-id is one to three short words joined by hyphens, at most 23 characters in all, such as
-light-capture or base-rates.
+included, for every idea, and every field of the opening. details, figures, ideas, terms and
+lines are JSON arrays, never strings holding JSON. An id is one to three short words joined by
+hyphens, at most 23 characters in all, such as light-capture or base-rates.
 """.strip()
+    + "\n\nPieces:\n"
+    + PIECES
+)
 
 MAP_REST_FORMAT = response_format("write_map_rest", MapRest)
 
@@ -846,14 +1302,17 @@ You write the second part of the subject map for a spoken lesson. A voice tutor 
 find out what a learner already knows, to teach the subject idea by idea, and to check what they
 have learned. You are given the subject and the map's first part as JSON: its running example,
 its ideas, each with its id, title, needs, threshold flag, expectations, misconceptions and
-two diagnostic questions, and its terms. Write, for every idea of the first part, in the same
-order and under the same id, its two recall questions and its catch-up; then the map's pairs
-and one transfer entry per idea. Keep to what the first part says each idea is. Every recall
-question, catch-up line and pair is set in the running example and names its people, things
-and numbers, never cases or conditions in general. The protagonist keeps the state and the moment
-the example gives and is never placed in a group: a line about other people leaves the name out,
-so one thousand sick adults and never one thousand sick adults like the protagonist. You produce
-exactly one call to write_map_rest and no prose.
+two diagnostic questions, and its terms. The first part also holds the lesson's opening, a
+pick-one question for each idea, the place where the example stops matching the subject, and the
+card lines. All of that is written already: write nothing for it, and keep to its facts, so that
+nothing you write contradicts what the opening tells. Write, for every idea of the first part,
+in the same order and under the same id, its two recall questions and its catch-up; then the
+map's pairs and one transfer entry per idea. Keep to what the first part says each idea is.
+Every recall question, catch-up line and pair is set in the running example and names its
+people, things and numbers, never cases or conditions in general. The protagonist keeps the
+state and the moment the example gives and is never placed in a group: a line about other people
+leaves the name out, so one thousand sick adults and never one thousand sick adults like the
+protagonist. You produce exactly one call to write_map_rest and no prose.
 
 Register. The map is written for an adult. Its examples come from the subject's real uses, or
 else from adult everyday life; never toys, children's settings or farmyard puzzles.
@@ -939,6 +1398,9 @@ def join_map(core: MapCore, rest: MapRest) -> SubjectMap | str:
             "figures": core.figures,
             "ideas": [{**idea.model_dump(by_alias=True), **extra[idea.id]} for idea in core.ideas],
             "terms": core.terms,
+            "opening": core.opening,
+            "breaks": core.breaks,
+            "lines": core.lines,
             **rest.model_dump(by_alias=True, include={"pairs", "transfer"}),
         }
     )

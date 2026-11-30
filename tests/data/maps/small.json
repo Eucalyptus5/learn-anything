@@ -55,6 +55,12 @@
         "text": "Why does a learning agent keep a probability over actions rather than one fixed choice?",
         "expects": ["It keeps exploring actions it is unsure of."]
       },
+      "pick": {
+        "text": "At the junction, does Rover take a fixed turn or draw its turn by chance?",
+        "choices": ["a fixed turn", "draw its turn by chance"],
+        "right": 1,
+        "why": ["Rover's turn comes out of its chances afresh at every visit."]
+      },
       "recall": [
         {
           "text": "What does a policy give for each action in a state?",
@@ -106,6 +112,12 @@
       "explain": {
         "text": "Why does the return count rewards that come after the action, and not only the next one?",
         "expects": ["An action can pay off later."]
+      },
+      "pick": {
+        "text": "When Rover's run is scored, does the score count only the next reward or every reward that follows?",
+        "choices": ["only the next reward", "every reward that follows"],
+        "right": 1,
+        "why": ["A turn can pay off later in the run."]
       },
       "recall": [
         {
@@ -164,6 +176,12 @@
         "text": "Why does the update use the advantage rather than the raw return?",
         "expects": ["It measures the action against the usual outcome."]
       },
+      "pick": {
+        "text": "Turning right earned 5 where the junction is worth 7 on average: was that turn better than usual or worse than usual?",
+        "choices": ["better than usual", "worse than usual"],
+        "right": 1,
+        "why": ["5 is less than 7."]
+      },
       "recall": [
         {
           "text": "What is subtracted from the return to give the advantage?",
@@ -215,6 +233,12 @@
       "explain": {
         "text": "Why does the ratio let the old samples be reused to judge the new policy?",
         "expects": ["It reweights each sample by how much more likely the new policy makes it."]
+      },
+      "pick": {
+        "text": "The chance of that turn went from 0.3 to 0.2: does the new chance divided by the old come out above 1 or below 1?",
+        "choices": ["above 1", "below 1"],
+        "right": 1,
+        "why": ["0.2 is smaller than 0.3."]
       },
       "recall": [
         {
@@ -273,6 +297,12 @@
         "text": "Why does the objective take the minimum of the clipped and unclipped terms?",
         "expects": ["It keeps the more pessimistic estimate."]
       },
+      "pick": {
+        "text": "When a change to a turn's chance grows past the limit, is the extra change counted in full or held at the limit?",
+        "choices": ["counted in full", "held at the limit"],
+        "right": 1,
+        "why": ["The limit keeps each change small."]
+      },
       "recall": [
         {
           "text": "Between which two numbers is the ratio held when epsilon is 0.2?",
@@ -324,6 +354,12 @@
       "explain": {
         "text": "Why can PPO take several gradient steps on one batch when a plain policy gradient cannot?",
         "expects": ["The clip removes the gain from moving far from the old policy."]
+      },
+      "pick": {
+        "text": "With a wider limit, will each change move Rover's turns more or less?",
+        "choices": ["more", "less"],
+        "right": 0,
+        "why": ["A wider limit lets each change go further."]
       },
       "recall": [
         {
@@ -377,6 +413,12 @@
         "text": "Why does a good baseline make learning faster without changing what is learned?",
         "expects": ["It lowers the variance of the gradient."]
       },
+      "pick": {
+        "text": "After the usual score is taken away from each score, are the scores more spread out or less spread out?",
+        "choices": ["more spread out", "less spread out"],
+        "right": 1,
+        "why": ["Taking the usual score away removes what the scores share."]
+      },
       "recall": [
         {
           "text": "What is the baseline subtracted from?",
@@ -424,6 +466,12 @@
         "text": "Why is it risky to trust one batch of samples for a large change to the policy?",
         "expects": ["The samples only describe the old policy's behaviour."]
       },
+      "pick": {
+        "text": "If a single change moves Rover's turns very far, will the next run's rewards hold steady or collapse?",
+        "choices": ["hold steady", "collapse"],
+        "right": 1,
+        "why": ["A large change made from a single batch of runs can be wrong."]
+      },
       "recall": [
         {
           "text": "What does a trust region limit?",
@@ -465,6 +513,70 @@
     "clipped objective",
     "trust region",
     "PPO"
+  ],
+  "opening": {
+    "pieces": [
+      {
+        "tells": "A warehouse robot named Rover stands at a junction, where it can go left or go right.",
+        "asks": "In Rover's place, would you take the same turn on every visit, or leave the turn to chance?",
+        "picks": [
+          {"says": "The same turn every visit", "follows": "Rover goes left on every visit, and whatever lies to the right stays unseen."},
+          {"says": "Leave it to chance", "follows": "Rover goes left on some visits and right on others, and comes to see both ways."}
+        ]
+      },
+      {
+        "tells": "At the junction Rover goes left with probability 0.7 and right with 0.3.",
+        "asks": "Rover went left on its last visit. On the next visit, would you count on left again, or say it could go either way?",
+        "picks": [
+          {"says": "Count on left again", "follows": "Rover comes back to the junction, and you wait to see whether it goes left again."},
+          {"says": "It could go either way", "follows": "Rover comes back to the junction, and this time it goes right."}
+        ]
+      }
+    ],
+    "spare": [
+      {
+        "tells": "Rover is a warehouse robot, and the junction is where it has to turn.",
+        "asks": "Watching Rover at the junction all day, would you expect every turn to match, or a mix of left and right?",
+        "picks": [
+          {"says": "Every turn would match", "follows": "You watch Rover go left, and you wait to see whether the next turn matches."},
+          {"says": "A mix of left and right", "follows": "You watch Rover go left, then left again, then right."}
+        ]
+      },
+      {
+        "tells": "At the junction Rover goes right with probability 0.3.",
+        "asks": "Would you bet that Rover never goes right, or that it goes right now and then?",
+        "picks": [
+          {"says": "It never goes right", "follows": "Rover goes left as you watch, and you keep watching for a right turn."},
+          {"says": "Right now and then", "follows": "Rover goes left as you watch, and some visits later it goes right."}
+        ]
+      }
+    ],
+    "picture": {
+      "heading": "Rover at the junction",
+      "show": "Rover's junction, with the chance of each turn",
+      "steps": [
+        "shape: the junction where Rover stands, with a way left and a way right",
+        "number_line: the chance of going left, marked at 0.7 on a scale 0 to 1",
+        "bars: Rover's turns at the junction, left at 0.7 and right at 0.3"
+      ]
+    },
+    "teaching": {
+      "plain": "At the junction Rover holds to no fixed turn. It carries a chance for each way, 0.7 for left and 0.3 for right, and on every visit it draws its turn from those chances.",
+      "term": "policy",
+      "names": "That rule, a chance for each turn in each place, is what the subject calls a policy."
+    },
+    "right": 1,
+    "why": ["With 0.7 for left and 0.3 for right, neither turn is ruled out.", "The turn is drawn afresh on every visit, so the last turn settles nothing."]
+  },
+  "breaks": {"idea": "returns", "what": "A real warehouse robot is sent down a planned route, where Rover's run is scored by the rewards that come after each turn."},
+  "lines": [
+    "Rover, the warehouse robot",
+    "The robot is named Rover",
+    "Rover stands at a junction",
+    "Rover goes left with probability 0.7",
+    "Rover goes right with probability 0.3",
+    "The run's gamma is 0.5",
+    "The clip's epsilon is 0.2"
   ],
   "pairs": [
     {

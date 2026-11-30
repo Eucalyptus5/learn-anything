@@ -247,12 +247,18 @@ def core() -> MapCore:
     data = small().model_dump(by_alias=True)
     for idea in data["ideas"]:
         del idea["recall"], idea["catch_up"]
-    return MapCore.model_validate(
-        {
-            key: data[key]
-            for key in ("example", "protagonist", "details", "figures", "ideas", "terms")
-        }
+    keys = (
+        "example",
+        "protagonist",
+        "details",
+        "figures",
+        "ideas",
+        "terms",
+        "opening",
+        "breaks",
+        "lines",
     )
+    return MapCore.model_validate({key: data[key] for key in keys})
 
 
 def rest() -> MapRest:

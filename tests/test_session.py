@@ -11307,7 +11307,7 @@ GREETING_REPLY = "I want to train a walking robot and I have used gym"
 READ_GOAL = "train a walking robot"
 BARGE_WORDS = "sorry, I build robots"
 MAP_KEY = map_key("PPO", map_prompt_text())
-REFUSED_CORES = ["{}", '{"ideas": []}', '{"ideas": [], "terms": []}']
+REFUSED_CORES = ["{}", '{"ideas": []}', '{"terms": []}']
 REFUSED_RESTS = ["{}", '{"ideas": []}']
 
 

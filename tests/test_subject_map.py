@@ -15,6 +15,7 @@ from pydantic import BaseModel, ValidationError
 from tests.fakes import FakeStream, FakeWriter, core, edited, rest, small, strict
 from tutor import subject_map
 from tutor.lesson import Scene
+from tutor.planner import PIECES
 from tutor.reasoning import ToolFailure, TurnChunk
 from tutor.subject_map import (
     ANSWER_LINE,
@@ -46,6 +47,7 @@ from tutor.subject_map import (
     map_fault,
     map_prompt_text,
     map_view,
+    opening_scene,
     prerequisites,
     rest_text,
     stand_in_faults,
@@ -56,19 +58,19 @@ from tutor.visuals import SCENE_ID
 
 DRAFT_SCHEMAS = {
     Misconception: "3fa76fc9bcc74ff3237d814eb0262ea07ee50e7193af38e9b004cebd3cc3a638",
-    CoreIdea: "5351674bc371d67b862ff3b972a99b97803705072ee635499fda5b4350f16d49",
-    MapCore: "76260bc1f59f82b124e26d97907cae776684cbd5f3a6d67548d688da9af950a8",
+    CoreIdea: "d22eb286661f479a8d7ffaa9e7f1923c00b514d7d64368267f9e78ab70e12ce0",
+    MapCore: "ff9ed020efc5cb6846ae92a4140387aca067176036ef5bbf391309e69e6ba899",
     RestIdea: "cd1aeac9168a904c7c8b75ccc9aef88cfcb50ef3c72e7d411fc6e3b3299fffb8",
     MapRest: "4c6bb14f57eba8e15bb58a331a587f700de9677e2fa653eb1ba994b3e719a085",
 }
 POSITION = "see tutor/session.py:12"
-REVIEW_PROMPT_SHA = "ba3fc364d0e6094ec3e3031497341eeb971aab281df39cf3174fb52073e20a6e"
-REVIEW_FORMAT_SHA = "3983615bbaa0b4625beabb169d0579ae8e57eb06a368ef2ca42a4597bd1d2d42"
+REVIEW_PROMPT_SHA = "daa515d3e1fdf450d649eea71a2aa4f16e8d465586ec8aa49edc9cbc64db0ff7"
+REVIEW_FORMAT_SHA = "adda5f49ca9aa784208200c91b982c7ac688c5e8ffbf13a173a3d48c3f5748a5"
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
-CORE_PROMPT_SHA = "897f5e24d572ea9616f3f61be7d41d9abb3904d8f4888c6ce0d7d258b2da612d"
-REST_PROMPT_SHA = "91b57eb8d79a2d2d06b2c0dac7c9e13827e79a24e8968986dd00538f4d3d29f8"
-CORE_TOOL_SHA = "4dc6e26064b542707b7b8302a55e302c842cb256b30070940de384038d3f86b3"
+CORE_PROMPT_SHA = "a40782c701e7549248934ff5b3b205e3dfbad2ecddf3afb2af2351c8c217e7eb"
+REST_PROMPT_SHA = "8566b6ffc9c62e5c57d62d5304640cd1b204d384807090247103ccbf8d9088dc"
+CORE_TOOL_SHA = "a41e13fb58dcdfcc52f66e039cbd4c8e003309c0a4ab1d7efe5706dfcf70d6ab"
 REST_FORMAT_SHA = "fa4b76054c448299c1ea5b9e46b85b5399c5f920860fd58654bb0d9544e56ec3"
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
 
@@ -392,6 +394,9 @@ async def test_check_map_sends_the_review() -> None:
             CoreIdea.model_validate(i.model_dump(exclude={"recall", "catch_up"})) for i in m.ideas
         ],
         terms=m.terms,
+        opening=m.opening,
+        breaks=m.breaks,
+        lines=m.lines,
     )
 
     verdict = await checked(stream)
@@ -457,11 +462,12 @@ def test_the_map_prompts_are_the_drafts() -> None:
 
 def test_the_map_explain_question_rests_on_told_facts() -> None:
     flat = " ".join(MAP_CORE_PROMPT.split())
-    bullet = flat[flat.index("- explain:") : flat.index("Terms. At map level")]
+    bullet = flat[flat.index("- explain:") : flat.index("- pick:")]
 
     assert (
-        "The question rests on facts the example states, and any other outcome is put inside the "
-        "question as a supposition, never as already so or as something someone said."
+        "asks the learner why something in the running example comes out as it does. The "
+        "question rests only on what the example states, and an outcome that did not happen "
+        "there is never stated as so or as something someone said."
     ) in bullet
 
 
@@ -684,7 +690,10 @@ async def test_one_quantity_at_two_settings_is_allowed() -> None:
 async def test_a_number_in_details_needs_a_figure() -> None:
     told = core().example + " It sells eighty cups and one cup spills."
     missing = with_figures(
-        *FIGURES, example=told, details=[*core().details, "eighty cups", "one cup"]
+        *FIGURES,
+        example=told,
+        details=[*core().details, "eighty cups", "one cup"],
+        lines=[*core().lines, "It sells eighty cups", "Then one cup spills"],
     )
     wrote = await wrote_core(core_call(missing))
     assert wrote.code == "refused"
@@ -700,6 +709,7 @@ def test_a_per_million_detail_needs_only_its_quantity_as_a_figure() -> None:
     data = core().model_dump(by_alias=True)
     data["example"] += f" The air holds {detail}."
     data["details"].append(detail)
+    data["lines"].append(f"The air holds {detail}")
     without = MapCore.model_validate(data)
     data["figures"].append(figure("carbon dioxide", "in the air", 420, "parts per million"))
 
@@ -981,3 +991,333 @@ def test_explain_expects_never_restate_the_question_setup() -> None:
 
     assert "expects never restate the moment, setting or setup the question itself states" in said
     assert "each one is a reason or result the answer must give" in said
+
+
+ABSENT = object()
+PICK = {"says": "Go left", "follows": "Rover goes left."}
+PIECE = {"tells": "Rover stands at a junction.", "asks": "Left or right?", "picks": [PICK, PICK]}
+SEVENTEEN = "Rover has stood at the junction seventeen times."
+REGISTER_PARAGRAPH = (
+    "Register. The map is written for an adult. Its examples come from the subject's real uses, "
+    "or\nelse from adult everyday life; never toys, children's settings or farmyard puzzles."
+)
+Where = tuple[str | int, ...]
+
+
+def put(data: dict, path: Where, value: object) -> None:
+    *parents, last = path
+    for key in parents:
+        data = data[key]
+    if value is ABSENT:
+        del data[last]
+    else:
+        data[last] = value
+
+
+def cored(*changes: tuple[Where, object]) -> MapCore:
+    data = core().model_dump(by_alias=True)
+    for path, value in changes:
+        put(data, path, value)
+    return MapCore.model_validate(data)
+
+
+def test_a_core_with_an_opening_has_no_fault() -> None:
+    written = cored()
+
+    opening = written.opening
+    assert written == core()
+    assert len(opening.pieces) == len(opening.spare) == 2
+    assert len(opening.picture.steps) == 3 and "number_line" in opening.picture.steps[1]
+    assert opening.right == 1 and len(opening.why) == 2
+    assert opening.teaching.term == written.terms[0]
+    assert written.breaks.idea == main_chain(written)[1]
+    assert len(written.lines) == len(written.details)
+    for each in written.ideas:
+        assert len(each.pick.choices) == 2
+        assert not [term for term in written.terms if subject_map._appears(term, each.pick.text)]
+    assert subject_map._core_fault(written) is None
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        pytest.param(("opening", "pieces", 0, "picks"), [PICK] * 3, id="three picks"),
+        pytest.param(("opening", "pieces"), [PIECE], id="one piece"),
+        pytest.param(("opening", "spare"), [PIECE] * 4, id="four spare pieces"),
+        pytest.param(("opening", "picture", "steps"), ["bars: left"] * 2, id="two steps"),
+        pytest.param(("opening", "picture", "steps"), ["bars: left"] * 6, id="six steps"),
+        pytest.param(("lines", 0), "x" * 61, id="a line of 61"),
+        pytest.param(("ideas", 0, "pick", "choices"), ["left"], id="one choice"),
+        pytest.param(("ideas", 0, "pick", "choices"), ["left"] * 4, id="four choices"),
+        pytest.param(("breaks", "what"), "x" * 301, id="a what of 301"),
+        pytest.param(("opening", "right"), 2, id="a right of 2"),
+        pytest.param(("opening", "why"), [], id="no why point"),
+        pytest.param(("opening", "why"), ["a"] * 4, id="four why points"),
+        pytest.param(("opening", "teaching", "plain"), "x" * 401, id="a plain of 401"),
+        pytest.param(("opening", "teaching"), ABSENT, id="no teaching"),
+    ],
+)
+def test_the_opening_bounds_hold(path: Where, value: object) -> None:
+    with pytest.raises(ValidationError) as refused:
+        cored((path, value))
+
+    assert [error["loc"] for error in refused.value.errors()] == [path]
+
+
+@pytest.mark.parametrize(
+    ("path", "limit"),
+    [
+        (("opening", "pieces", 0, "tells"), 240),
+        (("opening", "pieces", 0, "asks"), 200),
+        (("opening", "pieces", 0, "picks", 0, "says"), 80),
+        (("opening", "pieces", 0, "picks", 0, "follows"), 240),
+        (("opening", "spare", 0, "tells"), 240),
+        (("opening", "picture", "heading"), 80),
+        (("opening", "picture", "show"), 600),
+        (("opening", "picture", "steps", 0), 300),
+        (("opening", "teaching", "plain"), 400),
+        (("opening", "teaching", "term"), 60),
+        (("opening", "teaching", "names"), 200),
+        (("opening", "why", 0), 200),
+        (("breaks", "what"), 300),
+        (("lines", 0), 60),
+        (("ideas", 0, "pick", "text"), 300),
+        (("ideas", 0, "pick", "choices", 0), 60),
+        (("ideas", 0, "pick", "why", 0), 200),
+    ],
+)
+def test_an_opening_text_ends_at_its_bound(path: Where, limit: int) -> None:
+    cored((path, "x" * limit))
+    for unfit in ("", "x" * (limit + 1)):
+        with pytest.raises(ValidationError) as refused:
+            cored((path, unfit))
+        assert [error["loc"] for error in refused.value.errors()] == [path]
+
+
+def test_an_opening_part_takes_no_other_key() -> None:
+    for path in [
+        ("opening", "stray"),
+        ("opening", "pieces", 0, "stray"),
+        ("opening", "pieces", 0, "picks", 0, "stray"),
+        ("opening", "picture", "stray"),
+        ("opening", "teaching", "idea"),
+        ("breaks", "stray"),
+        ("ideas", 0, "pick", "stray"),
+    ]:
+        with pytest.raises(ValidationError):
+            cored((path, "x"))
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "part"),
+    [
+        pytest.param(("lines", 6), ABSENT, "lines holds 6 lines for 7 details", id="a line fewer"),
+        pytest.param(
+            ("lines", 2),
+            "Rover waits at a crossing",
+            "line 3 does not hold its detail exactly as details writes it: junction",
+            id="a line without its detail",
+        ),
+        pytest.param(
+            ("opening", "pieces", 0, "tells"),
+            SEVENTEEN,
+            "the tells of opening piece 1 holds 17, which no figure has",
+            id="a number in a piece",
+        ),
+        pytest.param(
+            ("opening", "spare", 1, "tells"),
+            SEVENTEEN,
+            "the tells of spare piece 2 holds 17, which no figure has",
+            id="a number in a spare piece",
+        ),
+        pytest.param(
+            ("opening", "picture", "steps", 1),
+            "no_such_piece: the chance of going left",
+            "an opening picture line names pieces the list lacks: no_such_piece",
+            id="an unknown piece",
+        ),
+        pytest.param(
+            ("opening", "picture", "steps", 2),
+            "bars: left at 0.7 and right at 44, on a scale 0 to 99",
+            "the opening picture: a show line holds 44,",
+            id="a picture number",
+        ),
+        pytest.param(
+            ("breaks", "idea"), "nowhere", "breaks.idea is nowhere, which", id="breaks nowhere"
+        ),
+        pytest.param(
+            ("breaks", "idea"), "policy", "breaks.idea is policy, the first", id="breaks first"
+        ),
+        pytest.param(
+            ("ideas", 1, "pick", "right"),
+            2,
+            "the pick of returns has right 2, which is no index of its 2 choices",
+            id="a right past the choices",
+        ),
+        pytest.param(
+            ("ideas", 1, "pick", "choices", 0),
+            "the last reward",
+            "the pick of returns does not say these choices in its text: the last reward",
+            id="a choice not said",
+        ),
+        pytest.param(
+            ("opening", "teaching", "term"),
+            "momentum",
+            "opening.teaching.term is momentum, which is not one of terms",
+            id="a term not listed",
+        ),
+        pytest.param(
+            ("opening", "teaching", "names"),
+            "That rule is what the subject calls it.",
+            "opening.teaching.names does not hold the term policy",
+            id="a naming sentence without the term",
+        ),
+    ],
+)
+def test_a_core_is_refused_for_each_broken_opening_part(
+    path: Where, value: object, part: str
+) -> None:
+    found = subject_map._core_fault(cored((path, value)))
+
+    assert found is not None
+    assert found.startswith(MAP_ERROR) and found.endswith(".")
+    assert part in found
+
+
+async def test_a_broken_opening_is_fed_back_as_a_refusal() -> None:
+    body = cored((("breaks", "idea"), "nowhere")).model_dump(by_alias=True)
+
+    refused = await wrote_core(core_call(body))
+
+    assert isinstance(refused, ToolFailure) and refused.code == "refused"
+    assert refused.detail.startswith(f"{MAP_ERROR}breaks.idea is nowhere")
+    assert not refused.detail.endswith(".")
+
+
+def test_the_first_opening_fault_wins() -> None:
+    ordered = [
+        (("protagonist",), "Sam", "the protagonist Sam"),
+        (("ideas", 0, "explain", "text"), "Why do robots like Rover turn?", "in a group"),
+        (("lines", 6), ABSENT, "lines holds 6 lines"),
+        (("lines", 2), "Rover waits at a crossing", "line 3 does not hold its detail"),
+        (("opening", "pieces", 1, "tells"), SEVENTEEN, "opening piece 2 holds 17"),
+        (("opening", "spare", 0, "tells"), SEVENTEEN, "spare piece 1 holds 17"),
+        (("opening", "picture", "steps", 0), "no_such_piece: the junction", "no_such_piece"),
+        (("opening", "picture", "show"), "the junction, 44 times", "a show line holds 44,"),
+        (("breaks", "idea"), "policy", "breaks.idea is policy"),
+        (("ideas", 7, "pick", "right"), -1, "the pick of trust has right -1"),
+        (("opening", "teaching", "term"), "momentum", "opening.teaching.term is momentum"),
+    ]
+
+    for k, (_, _, part) in enumerate(ordered):
+        found = subject_map._core_fault(cored(*((path, value) for path, value, _ in ordered[k:])))
+        assert found is not None and part in found
+
+
+def test_a_plain_number_in_the_teaching_is_not_refused() -> None:
+    figures = [each.model_dump() for each in core().figures if each.value != 2]
+    plain = "Over two mornings at the junction Rover goes left on some visits and right on others."
+    taught = cored((("figures",), figures), (("opening", "teaching", "plain"), plain))
+    told = cored((("figures",), figures), (("opening", "pieces", 0, "tells"), plain))
+
+    assert subject_map._core_fault(taught) is None
+    assert "opening piece 1 holds 2, which no figure has" in subject_map._core_fault(told)
+
+
+def test_a_guessed_number_in_a_question_is_not_refused() -> None:
+    guessed = cored(
+        (("opening", "pieces", 0, "asks"), "Would you guess near seventeen visits, or far fewer?"),
+        (("opening", "pieces", 0, "picks", 0, "says"), "Near seventeen"),
+        (("opening", "pieces", 0, "picks", 1, "follows"), "Rover makes about seventeen visits."),
+    )
+
+    assert 17 not in {figure.value for figure in guessed.figures}
+    assert subject_map._core_fault(guessed) is None
+
+
+def test_the_taught_term_is_matched_whatever_its_case() -> None:
+    named = "That rule is what the subject calls a Policy."
+    shouted = cored(
+        (("opening", "teaching", "term"), "POLICY"), (("opening", "teaching", "names"), named)
+    )
+
+    assert subject_map._core_fault(shouted) is None
+
+
+def test_the_map_keeps_the_opening() -> None:
+    joined = join_map(core(), rest())
+
+    assert isinstance(joined, SubjectMap)
+    for held in (joined, map_view(joined)):
+        assert held.opening == core().opening
+        assert held.breaks == core().breaks
+        assert held.lines == core().lines
+        assert [each.pick for each in held.ideas] == [each.pick for each in core().ideas]
+
+
+def test_an_opening_scene_is_its_picture() -> None:
+    picture = core().opening.picture
+
+    scene = opening_scene(core())
+
+    assert isinstance(scene, Scene)
+    assert scene.id == "opening"
+    assert scene.title == picture.heading
+    assert scene.show == picture.show
+    assert [step.show for step in scene.steps] == picture.steps
+    assert len(scene.steps) == 3
+    assert all(step.teach == "" and step.ask == "" for step in scene.steps)
+
+
+def test_the_core_prompt_carries_the_rules() -> None:
+    said = " ".join(MAP_CORE_PROMPT.split())
+
+    assert f"\n\n{REGISTER_PARAGRAPH}\n\n" in MAP_CORE_PROMPT
+    assert MAP_CORE_PROMPT.endswith("\n\nPieces:\n" + PIECES)
+    assert "never assume who will learn it" not in said
+    assert "supposition" not in said.lower()
+
+
+async def test_the_check_sees_the_whole_core() -> None:
+    m = small()
+    stream = review()
+
+    await checked(stream)
+
+    sent = stream.prompt.user_text.split("\n\nSecond part, one version:")[0]
+    assert m.opening.pieces[0].tells in sent
+    assert m.breaks.what in sent
+    assert m.lines[0] in sent
+    assert m.opening.teaching.plain in sent
+    assert m.opening.why[0] in sent
+    assert json.loads(sent.split("\nCore: ")[1]) == core().model_dump(by_alias=True)
+
+
+def test_the_new_categories_fail_the_check() -> None:
+    for category, field, item in [
+        ("cannot_carry", "core", "title"),
+        ("term_early", "opening", "Piece 1 Asks"),
+        ("untold", "opening", "Piece 1 Asks"),
+        ("bad_break", "opening", "Piece 1 Asks"),
+    ]:
+        found = review_fault(category) | {"field": field, "item": item}
+        verdict = MapVerdict.model_validate({"faults": [found]})
+        assert not verdict.passed(), category
+        assert f"\n- {category}:" in MAP_CHECK_PROMPT
+        assert f"{category}:" in ReviewFault.model_fields["category"].description
+    taught = review_fault("wrong_point") | {"field": "opening", "item": "Teaching Plain"}
+    assert ReviewFault.model_validate(taught).item == "Teaching Plain"
+    for item in ("Teaching Plain", "Teaching Names", "Why 1"):
+        assert item in MAP_CHECK_PROMPT
+        assert item in ReviewFault.model_fields["item"].description
+
+
+def test_the_core_tool_requires_the_new_fields() -> None:
+    parameters = MAP_CORE_TOOLS[0]["function"]["parameters"]
+    defs = parameters["$defs"]
+
+    assert {"opening", "breaks", "lines"} <= set(parameters["required"])
+    assert "pick" in defs["CoreIdea"]["required"]
+    assert {"teaching", "right", "why"} <= set(defs["Opening"]["required"])
+    assert set(defs["Opening"]["required"]) == set(defs["Opening"]["properties"])
+    assert defs["Opening"]["properties"]["right"]["enum"] == [0, 1]
