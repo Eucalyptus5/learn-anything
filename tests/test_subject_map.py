@@ -68,7 +68,7 @@ REVIEW_PROMPT_SHA = "daa515d3e1fdf450d649eea71a2aa4f16e8d465586ec8aa49edc9cbc64d
 REVIEW_FORMAT_SHA = "adda5f49ca9aa784208200c91b982c7ac688c5e8ffbf13a173a3d48c3f5748a5"
 SMALL_REST = Path(__file__).parent / "data" / "maps" / "small.rest.txt"
 CHECK = {"model": "muse", "effort": "high", "max_tokens": 28000, "timeout_s": 300.0}
-CORE_PROMPT_SHA = "a40782c701e7549248934ff5b3b205e3dfbad2ecddf3afb2af2351c8c217e7eb"
+CORE_PROMPT_SHA = "187b9ab5e8e288e89f5ab02dbbacf84d1c31898e5fa4fcd20a557c6864b53a6e"
 REST_PROMPT_SHA = "8566b6ffc9c62e5c57d62d5304640cd1b204d384807090247103ccbf8d9088dc"
 CORE_TOOL_SHA = "a41e13fb58dcdfcc52f66e039cbd4c8e003309c0a4ab1d7efe5706dfcf70d6ab"
 REST_FORMAT_SHA = "fa4b76054c448299c1ea5b9e46b85b5399c5f920860fd58654bb0d9544e56ec3"
@@ -1276,6 +1276,22 @@ def test_the_core_prompt_carries_the_rules() -> None:
     assert MAP_CORE_PROMPT.endswith("\n\nPieces:\n" + PIECES)
     assert "never assume who will learn it" not in said
     assert "supposition" not in said.lower()
+
+
+def test_the_core_prompt_asks_for_one_pass() -> None:
+    said = " ".join(MAP_CORE_PROMPT.split())
+    one_pass = (
+        "One pass. Think only as far as these decisions need: the ideas, the situation that "
+        "carries them, and how the first idea shows in the story. Then make the call. Do not "
+        "write the fields out before the call, and do not go back over them rule by rule: the "
+        "call is checked when it arrives, and one that is refused comes back with the reason."
+    )
+    order_ends = "The call still writes example first, since every later field is set in it."
+
+    assert said.count(one_pass) == 1
+    assert f"{order_ends} {one_pass} Register." in said
+    assert "One pass." not in MAP_REST_PROMPT
+    assert "One pass." not in MAP_CHECK_PROMPT
 
 
 async def test_the_check_sees_the_whole_core() -> None:

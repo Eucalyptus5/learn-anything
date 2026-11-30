@@ -1103,6 +1103,11 @@ a question can be asked about inside it. Go down the ideas one by one before you
 situation that suits the first ideas and has no room for a later one is the wrong situation. The
 call still writes example first, since every later field is set in it.
 
+One pass. Think only as far as these decisions need: the ideas, the situation that carries them,
+and how the first idea shows in the story. Then make the call. Do not write the fields out before
+the call, and do not go back over them rule by rule: the call is checked when it arrives, and one
+that is refused comes back with the reason.
+
 Register. The map is written for an adult. Its examples come from the subject's real uses, or
 else from adult everyday life; never toys, children's settings or farmyard puzzles.
 
