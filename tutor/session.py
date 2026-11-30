@@ -1000,16 +1000,17 @@ class TurnLoop:
             ),
             "",
         )
-        placing = self._reading = await self._background_read(greeted, answer, seeded)
+        first = self._reading = await self._background_read(greeted, answer, seeded)
         await self._mapped.wait()
-        built = answer != "" and placing is not None and placing.built
+        built = answer != "" and first is not None and first.built
         self._path = "check" if built else "new"
         logger.info("learner.path path=%s", self._path)
+        if not built:
+            return
+        placing = first
+        # a fresh core's first reading saw no chain, so a learner with background is read again
         if not seeded:
-            # the first reading saw no chain, so only a learner with background is read again
-            placing = None
-            if built:
-                placing = await self._background_read(greeted, self._background_answer, True)
+            placing = await self._background_read(greeted, self._background_answer, True)
         if placing is not None:
             self._probe.placed = placing.reaches
             logger.info("probe.placed idea=%s", placing.reaches or "none")

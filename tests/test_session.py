@@ -12173,6 +12173,28 @@ async def test_the_reading_runs_with_no_chain_once_the_answer_is_taken(
     assert s.lines.starting("probe.placed") == ["probe.placed idea=advantage"] * (path == "check")
 
 
+async def test_a_quiet_answer_is_new_whatever_the_reading_says(lead: MakeLead) -> None:
+    q = await quiet_core(
+        lead, side={BACKGROUND_TOOL: [background_call(None), background_call("advantage")]}
+    )
+    s = q.s
+    q.timeline.advance(q.due)
+    await asyncio.wait_for(s.reasoning.sided(BACKGROUND_TOOL, 1), HANG_GUARD_S)
+    (reader,) = [task for task in s.loop._background if task.get_name() == "lead-background"]
+    q.released.set()
+    await asyncio.wait_for(reader, HANG_GUARD_S)
+    await s.lines.until("turn.spoken turn_id=turn-2")
+    await s.close(q.stop, q.running)
+
+    assert s.lines.starting("turn.pump") == ["turn.pump key=background kind=no_answer"]
+    (read,) = calls(s, BACKGROUND_PROMPT)
+    assert "Answer: " in read.splitlines()
+    assert s.lines.starting("learner.path") == ["learner.path path=new"]
+    assert s.loop._path == "new"
+    assert s.loop._probe.placed is None
+    assert s.lines.starting("probe.placed") == []
+
+
 @pytest.mark.parametrize(("seeded", "source", "cores"), [(False, "fresh", 1), (True, "cache", 0)])
 async def test_a_lesson_with_a_learner_never_loads_a_saved_map(
     lead: MakeLead, tmp_path: Path, seeded: bool, source: str, cores: int
@@ -12259,16 +12281,20 @@ async def test_only_the_first_line_after_the_question_is_the_answer(lead: MakeLe
     assert s.loop._probe.placed == "advantage"
 
 
-@pytest.mark.parametrize(("built", "path"), [(True, "check"), (False, "new")])
+@pytest.mark.parametrize(
+    ("built", "path", "placed"), [(True, "check", "advantage"), (False, "new", None)]
+)
 async def test_a_seeded_lesson_reads_the_answer_once_with_the_chain(
-    lead: MakeLead, tmp_path: Path, built: bool, path: str
+    lead: MakeLead, tmp_path: Path, built: bool, path: str, placed: str | None
 ) -> None:
     await keep_small(tmp_path)
     reading = [background_call("advantage", built=built)]
     g = await greeted(lead, GREETING_REPLY, side={BACKGROUND_TOOL: reading})
     s = g.s
     await g.answer()
-    await s.lines.until("probe.placed")
+    await asyncio.wait_for(s.reasoning.sided(BACKGROUND_TOOL, 1), HANG_GUARD_S)
+    (reader,) = [task for task in s.loop._background if task.get_name() == "lead-background"]
+    await asyncio.wait_for(reader, HANG_GUARD_S)
     await s.lines.until("turn.spoken turn_id=turn-2")
     await g.close()
 
@@ -12277,7 +12303,8 @@ async def test_a_seeded_lesson_reads_the_answer_once_with_the_chain(
     assert read.splitlines()[-len(chain) :] == chain
     assert s.lines.starting("learner.path") == [f"learner.path path={path}"]
     assert s.loop._path == path
-    assert s.loop._probe.placed == "advantage"
+    assert s.loop._probe.placed == placed
+    assert s.lines.starting("probe.placed") == ["probe.placed idea=advantage"] * built
     assert calls(s, MAP_CORE_PROMPT) == []
     assert "map.started" not in s.lines.lines
 
@@ -20043,14 +20070,17 @@ class QuietCore(typing.NamedTuple):
 
 
 async def quiet_core(
-    lead: MakeLead, *script: InputEvent | asyncio.Event, **options: object
+    lead: MakeLead,
+    *script: InputEvent | asyncio.Event,
+    side: dict[str, Sequence[list[TurnChunk] | BaseException]] | None = None,
+    **options: object,
 ) -> QuietCore:
     timeline = Timeline()
     released = asyncio.Event()
     stop = asyncio.Event()
     s = lead(
         [*script, stop],
-        side={MAP_CORE_TOOL: [core_call()]},
+        side={MAP_CORE_TOOL: [core_call()], **(side or {})},
         gates={MAP_CORE_TOOL: [released]},
         replies=[intro_reply("policy")],
         clock=timeline,

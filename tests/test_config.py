@@ -250,3 +250,4 @@ def test_seeded_maps_is_off_unless_set(monkeypatch: pytest.MonkeyPatch) -> None:
     assert Settings(_env_file=None).seeded_maps is False
     monkeypatch.setenv("SEEDED_MAPS", "1")
     assert Settings(_env_file=None).seeded_maps is True
+    assert "# SEEDED_MAPS=0" in (REPO_ROOT / ".env.example").read_text().splitlines()
