@@ -12,13 +12,14 @@ from tutor.opening import (
     ASK_PROMPT,
     CHECK_ENDS,
     DRIFTED_ENDS,
-    FOLLOW_UP_LINE,
     GREETING_PROMPT,
     HELLO_PROMPT,
     HELLO_SAID_LINE,
     HOLD_PROMPT,
     LEAD_PROMPT,
     NO_EXAMPLE_LINE,
+    PICK_HEADING,
+    PICK_RIGHT,
     PROBE_PROMPT,
     PUT_HEADING,
     QUIET_ENDS_LINE,
@@ -29,6 +30,8 @@ from tutor.opening import (
     UNEXAMPLED,
     WAIT_LINE,
     WAIT_PROMPT,
+    WHY_ASKED,
+    WHY_DUE,
     AskKind,
     ask_text,
     greeting_text,
@@ -40,7 +43,7 @@ from tutor.opening import (
     story_text,
     wait_text,
 )
-from tutor.probe import Ask, ProbeState, Result
+from tutor.probe import LABELS, PICKED_RIGHT, RESULTS, Ask, ProbeState
 from tutor.prompt import (
     DONE_HEADING,
     FACTS_LINE,
@@ -132,14 +135,13 @@ def test_the_probe_input() -> None:
     question = state.question(ask)
     history = [Message(role="assistant", content=question.text)]
 
-    nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
+    nothing = dict.fromkeys(LABELS["pick"])
     text = probe_text(
         "PPO",
         view,
         ask,
         question,
         nothing,
-        False,
         False,
         "",
         history,
@@ -148,79 +150,62 @@ def test_the_probe_input() -> None:
     )
 
     policy = view.idea("policy")
-    assert ask == Ask("policy", "explain")
+    assert ask == Ask("policy", "pick")
     assert question.text in text
-    assert all(expect in text for expect in question.expects)
+    assert all(choice in text for choice in policy.pick.choices)
     assert all(m.belief in text for m in policy.misconceptions)
     assert all(term in text for term in view.terms)
     others = [
         q.text
         for idea in view.ideas
-        for q in (idea.predict, idea.explain, *idea.recall)
+        for q in (idea.predict, idea.explain, idea.pick, *idea.recall)
         if q.text != question.text
     ]
     assert not [other for other in others if other in text]
     transfer = [q.text for entry in small().transfer for q in entry.questions]
     assert not [t for t in transfer if t in text]
     assert text.endswith("The learner now says: it picks actions")
-    assert FOLLOW_UP_LINE not in text
-    assert "The pending question is a follow-up." not in text
-
-    lines = probe_text(
-        "PPO", view, ask, question, nothing, True, False, "", [], "x", told=Told()
-    ).splitlines()
-    assert FOLLOW_UP_LINE in lines
-
-    follow_up = Ask("policy", "follow_up")
-    asked = probe_text(
-        "PPO", view, follow_up, question, nothing, False, False, "", [], "x", told=Told()
-    ).splitlines()
-    assert "The pending question is a follow-up." in asked
+    assert "follow-up" not in text
 
     systems = (PROBE_PROMPT, LEAD_PROMPT, STORY_PROMPT, LIVE_PROMPT, LESSON_PROMPT)
     assert not [system for system in systems if "where to start" in system]
-    assert not [line for line in (text, *lines, *asked) if "where to start" in line]
-    assert PROBE_PROMPT.isascii() and FOLLOW_UP_LINE.isascii()
+    assert "where to start" not in text
+    assert "follow-up" not in PROBE_PROMPT
+    assert PROBE_PROMPT.isascii()
 
 
-def test_the_partly_follow_up_asks_only_the_missing_piece() -> None:
-    state = ProbeState(VIEW)
-    ask = state.first()
-    state.asked(ask, 0.0)
-    question = state.question(ask)
-    nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
-    args = ("PPO", VIEW, ask, question, nothing, True, False, "a bot", [], "it acts")
-    lines = probe_text(*args, told=Told()).splitlines()
-    follow_up = " ".join(FOLLOW_UP_LINE.split())
+def test_a_partly_right_answer_is_built_on() -> None:
     flat = " ".join(PROBE_PROMPT.split())
     (built,) = [s for s in re.split(r"(?<=[.?])\s+", flat) if "which part" in s]
 
-    assert FOLLOW_UP_LINE in lines
-    assert "which part of the answer is right" in follow_up
-    assert "asks only for one point under what a full answer covers that the answer left out" in (
-        follow_up
-    )
-    assert "never put the pending question again in other words" in follow_up
-    assert re.search(r"\b(partly|missing|half|incomplete)\b", follow_up) is None
     assert "right" in built and "correct" in built and "never" not in built.lower()
-    assert FOLLOW_UP_LINE.isascii() and PROBE_PROMPT.isascii()
 
 
-def test_the_probe_input_lists_the_points_under_both_asks_on_an_idea() -> None:
+def test_the_probe_input_lists_the_points_under_a_why_alone() -> None:
     state = ProbeState(VIEW)
-    ask = state.first()
-    state.asked(ask, 0.0)
-    question = state.question(ask)
-    nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
+    pick = state.first()
+    state.asked(pick, 0.0)
+    why = Ask(pick.idea, "why")
+    points = VIEW.idea(pick.idea).pick.why
 
-    for asked in (ask, Ask(ask.idea, "follow_up")):
+    for asked in (pick, why):
+        question = state.question(asked)
         lines = probe_text(
-            "PPO", VIEW, asked, question, nothing, False, False, "a bot", [], "it acts", told=Told()
+            "PPO",
+            VIEW,
+            asked,
+            question,
+            dict.fromkeys(LABELS[asked.kind]),
+            False,
+            "a bot",
+            [],
+            "it acts",
+            told=Told(),
         ).splitlines()
-        at = lines.index("What a full answer covers:")
-        assert lines[at + 1 : at + 1 + len(question.expects)] == [
-            f"- {expect}" for expect in question.expects
-        ]
+        listed = [line for line in lines if line in [f"- {point}" for point in points]]
+        assert listed == ([f"- {point}" for point in points] if asked == why else [])
+        assert ("What a full answer covers:" in lines) == (asked == why)
+        assert (WHY_ASKED in lines) == (asked == why)
 
 
 def test_a_hedged_or_asking_answer_with_every_point_is_right() -> None:
@@ -241,8 +226,8 @@ def test_probe_text_carries_the_voiced_put() -> None:
     ask = state.first()
     state.asked(ask, 0.0)
     question = state.question(ask)
-    nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
-    args = ("PPO", VIEW, ask, question, nothing, False, False, "a bot", [], "it acts")
+    nothing = dict.fromkeys(LABELS["pick"])
+    args = ("PPO", VIEW, ask, question, nothing, False, "a bot", [], "it acts")
     puts = (
         f"Picture Rover at its very first step, before any reward has come in. {question.text}",
         f"Rover has not moved yet. {question.text}",
@@ -283,43 +268,6 @@ def test_probe_label_lines_agree_with_put_points() -> None:
     assert labels["answered_partly"].endswith(f"; {own}, {said} is never the one left out.")
     assert "an answer that gives no listed point of its own holds none of them" in PUT_POINTS
     assert labels["answered_wrong"] == "the answer is wrong."
-
-
-def test_the_follow_up_line_asks_only_what_the_answer_left_out() -> None:
-    line = " ".join(FOLLOW_UP_LINE.split())
-
-    assert "asks only for one point under what a full answer covers that the answer left out" in (
-        line
-    )
-    assert "naming in your own words what that point is about" in line
-    assert "nor any question already put on this idea in the recent lines" in line
-    assert "never ask again for what the answer already holds" in line
-
-
-def test_a_follow_up_ask_sees_the_answer_and_never_puts_the_question_again() -> None:
-    question = VIEW.idea("policy").explain
-    puts = ("Why does Rover pick left?",)
-    lines = ask_text(
-        "PPO",
-        VIEW.example,
-        "follow_up",
-        question,
-        [],
-        told=Told(),
-        puts=puts,
-        answer="it picks the move it likes",
-    ).splitlines()
-    plain = ask_text("PPO", VIEW.example, "hint", question, [], told=Told()).splitlines()
-    line = " ".join(ASK_KINDS["follow_up"].split())
-
-    assert ASK_KINDS["follow_up"] in lines
-    assert "The learner's answer: it picks the move it likes" in lines
-    assert not [text for text in plain if text.startswith("The learner's answer")]
-    assert "- Why does Rover pick left?" in lines
-    assert "asks only for one point under what a full answer covers" in line
-    assert "never put the pending question again" in line
-    assert "already put on this question" in line
-    assert ASK_KINDS["follow_up"].isascii()
 
 
 def test_probe_questions_end_with_a_question_mark() -> None:
@@ -405,7 +353,7 @@ def test_every_view_built_input_holds_the_example() -> None:
     question = VIEW.idea("policy").explain
     history = [Message(role="assistant", content=question.text)]
     kinds: tuple[AskKind, ...] = get_args(AskKind)
-    nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
+    nothing = dict.fromkeys(LABELS["why"])
     built = [
         wait_text("PPO", VIEW.example, history, told=Told(), waited=[]),
         wait_text("PPO", VIEW.example, [], told=Told(), waited=["The robot leans forward."]),
@@ -418,10 +366,9 @@ def test_every_view_built_input_holds_the_example() -> None:
         probe_text(
             "PPO",
             VIEW,
-            Ask("policy", "explain"),
+            Ask("policy", "why"),
             question,
             nothing,
-            False,
             False,
             "a robot",
             history,
@@ -550,31 +497,38 @@ def test_the_greeting_follow_up_says_the_greeting_never_asked() -> None:
     assert "Pending question" not in text
 
 
-def test_the_probe_input_names_the_question_due_per_result() -> None:
+def test_the_probe_input_names_the_question_due_per_label() -> None:
     state = ProbeState(VIEW)
-    ask = state.first()
-    state.asked(ask, 0.0)
+    state.placed = "advantage"
+    state.asked(Ask("policy", "why"), 0.0)
+    state.answered(0, "solid")
+    ask = Ask("advantage", "pick")
+    state.asked(ask, 1.0)
     question = state.question(ask)
-    returns, ratio = VIEW.idea("returns").explain, VIEW.idea("ratio").explain
-    due: dict[Result, MapQuestion | None] = {
-        "solid": returns,
-        "partial": None,
-        "wrong": ratio,
-        "not_yet": None,
+    returns = state.question(Ask("returns", "pick"))
+    due: dict[str, MapQuestion | None] = {
+        PICKED_RIGHT: state.question(Ask("advantage", "why")),
+        "picked_wrong": returns,
+        "not_yet": returns,
+        "tell_me": returns,
     }
 
-    text = probe_text(
-        "PPO", VIEW, ask, question, due, False, False, "a bot", [], "it acts", told=Told()
-    )
-    ended = probe_text(
-        "PPO", VIEW, ask, question, due, False, True, "a bot", [], "it acts", told=Told()
-    )
+    text = probe_text("PPO", VIEW, ask, question, due, False, "a bot", [], "it acts", told=Told())
+    ended = probe_text("PPO", VIEW, ask, question, due, True, "a bot", [], "it acts", told=Told())
+    why = dict.fromkeys(LABELS["why"])
+    why["answered_right"] = returns
+    after = probe_text(
+        "PPO", VIEW, Ask("policy", "why"), question, why, False, "a bot", [], "x", told=Told()
+    ).splitlines()
 
     lines = text.splitlines()
-    assert f"- answered_right: {returns.text}" in lines
-    assert f"- answered_wrong: {ratio.text}" in lines
-    assert f"- answered_partly: {CHECK_ENDS}" in lines
-    assert f"- not_yet, tell_me: {CHECK_ENDS}" in lines
+    assert f"- picked_right: {WHY_DUE}" in lines
+    assert f"- picked_wrong: {returns.text}" in lines
+    assert f"- not_yet, tell_me: {returns.text}" in lines
+    assert f"- answered_right: {returns.text}" in after
+    assert f"- answered_partly: {CHECK_ENDS}" in after
+    assert f"- answered_wrong: {CHECK_ENDS}" in after
+    assert f"- not_yet, tell_me: {CHECK_ENDS}" in after
     assert "Asked what brings them to PPO, the learner said: a bot" in lines
     lost = [line for line in ended.splitlines() if line not in lines]
     assert len(lost) == 1 and "lost" in lost[0] and "ask nothing" in lost[0]
@@ -586,14 +540,8 @@ def test_the_probe_input_says_when_the_question_is_spent() -> None:
     ask = state.first()
     state.asked(ask, 0.0)
     question = state.question(ask)
-    returns = VIEW.idea("returns").explain
-    due: dict[Result, MapQuestion | None] = {
-        "solid": returns,
-        "partial": returns,
-        "wrong": returns,
-        "not_yet": None,
-    }
-    args = ("PPO", VIEW, ask, question, due, False, False, "a bot", [], "it acts")
+    drifting: dict[str, MapQuestion | None] = dict.fromkeys(LABELS["pick"])
+    args = ("PPO", VIEW, ask, question, drifting, False, "a bot", [], "it acts")
 
     fresh = probe_text(*args, told=Told()).splitlines()
     spent = probe_text(*args, told=Told(), spent=True).splitlines()
@@ -603,9 +551,11 @@ def test_the_probe_input_says_when_the_question_is_spent() -> None:
     assert line == SPENT_LINE
     assert "side_question" in line and "disputes" in line and "tell_me" in line
     assert "short" in line and "not put again" in line
+    assert f"- picked_right: {CHECK_ENDS}" in fresh
     assert f"- not_yet, tell_me: {CHECK_ENDS}" in fresh
     assert f"- not_yet, tell_me: {CHECK_ENDS}" in drifted
-    assert f"- answered_wrong: {VIEW.idea('returns').explain.text}" in drifted
+    assert f"- picked_right: {DRIFTED_ENDS}" in drifted
+    assert f"- picked_wrong: {DRIFTED_ENDS}" in drifted
     assert DRIFTED_ENDS.startswith("ask nothing") and "no part of its answer" in DRIFTED_ENDS
     assert CHECK_ENDS in PROBE_PROMPT and "not put again" in PROBE_PROMPT
     assert SPENT_LINE.isascii() and PROBE_PROMPT.isascii()
@@ -685,8 +635,8 @@ def told_inputs(sentences: list[str]) -> list[str]:
     told = Told(sentences=sentences)
     question = VIEW.idea("policy").explain
     history = [Message(role="assistant", content=question.text)]
-    nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
-    ask = Ask("policy", "explain")
+    nothing = dict.fromkeys(LABELS["why"])
+    ask = Ask("policy", "why")
     return [
         ask_text("PPO", VIEW.example, "hint", question, history, "hint", told=told),
         probe_text(
@@ -695,7 +645,6 @@ def told_inputs(sentences: list[str]) -> list[str]:
             ask,
             question,
             nothing,
-            False,
             False,
             "a robot",
             history,
@@ -1235,13 +1184,14 @@ def test_probe_text_lists_told_terms_beside_pending_and_due_questions() -> None:
         text="How many of the two hundred commuters a day buy before nine?",
         expects=["Most of the two hundred commuters a day buy before nine."],
     )
-    due: dict[Result, MapQuestion | None] = {
-        "solid": due_question,
-        "partial": stated,
-        "wrong": None,
+    due: dict[str, MapQuestion | None] = {
+        "answered_right": due_question,
+        "answered_partly": stated,
+        "answered_wrong": None,
         "not_yet": None,
+        "tell_me": None,
     }
-    args = ("Pricing", VIEW, Ask("policy", "explain"), pending, due, False, False, "a stall", [])
+    args = ("Pricing", VIEW, Ask("policy", "why"), pending, due, False, "a stall", [])
 
     lines = probe_text(*args, "it sells", told=TOLD_COMMUTERS).splitlines()
     plain = probe_text(*args, "it sells", told=Told()).splitlines()
@@ -1283,36 +1233,29 @@ def test_the_probe_prompt_takes_up_the_learner_first() -> None:
     )
 
 
-def test_probe_text_for_a_silence_ends_the_check_on_every_label() -> None:
+@pytest.mark.parametrize("kind", ["pick", "why"])
+def test_probe_text_for_a_silence_ends_the_check_on_every_label(kind: str) -> None:
     state = ProbeState(VIEW)
-    ask = state.first()
+    ask = Ask(state.chain[0], kind)
     state.asked(ask, 0.0)
     question = state.question(ask)
-    nothing: dict[Result, None] = dict.fromkeys(get_args(Result))
+    nothing = dict.fromkeys(LABELS[ask.kind])
+    args = ("PPO", VIEW, ask, question, nothing, True, "a bot", [], QUIET_TEXT)
 
-    lines = probe_text(
-        "PPO",
-        VIEW,
-        ask,
-        question,
-        nothing,
-        False,
-        True,
-        "a bot",
-        [],
-        QUIET_TEXT,
-        told=Told(),
-        quiet=True,
-    ).splitlines()
-    plain = probe_text(
-        "PPO", VIEW, ask, question, nothing, False, True, "a bot", [], QUIET_TEXT, told=Told()
-    ).splitlines()
+    lines = probe_text(*args, told=Told(), quiet=True).splitlines()
+    plain = probe_text(*args, told=Told()).splitlines()
 
-    for labels in ("answered_right", "answered_partly", "answered_wrong", "not_yet, tell_me"):
-        assert f"- {labels}: {CHECK_ENDS}" in lines
+    ends = {
+        "pick": ("picked_right", "picked_wrong", "not_yet, tell_me"),
+        "why": ("answered_right", "answered_partly", "answered_wrong", "not_yet, tell_me"),
+    }
+    at = lines.index("The question due next, by label:")
+    assert lines[at + 1 : at + 1 + len(ends[kind])] == [
+        f"- {labels}: {CHECK_ENDS}" for labels in ends[kind]
+    ]
     assert [line for line in lines if line not in plain] == [QUIET_ENDS_LINE]
     assert "not_yet" in QUIET_ENDS_LINE and "no comment on their quiet" in QUIET_ENDS_LINE
-    assert FOLLOW_UP_LINE not in lines and SPENT_LINE not in lines
+    assert SPENT_LINE not in lines
     assert lines[-1] == f"The learner now says: {QUIET_TEXT}"
 
 
@@ -1374,3 +1317,73 @@ def test_the_story_silence_kind_puts_the_same_question_again() -> None:
     assert "put the same question again in your own words" in kind
     assert "no comment on their quiet" in kind and "no verdict on either answer" in kind
     assert "story_again" not in UNEXAMPLED
+
+
+def test_the_probe_prompt_labels_a_pick() -> None:
+    labels = dict(line.split(": ", 1) for line in PROBE_PROMPT.splitlines() if ": " in line)
+    flat = " ".join(PROBE_PROMPT.split())
+    state = ProbeState(VIEW)
+    ask = state.first()
+    state.asked(ask, 0.0)
+    question = state.question(ask)
+    pick = VIEW.idea(ask.idea).pick
+    due = dict.fromkeys(LABELS["pick"])
+    due[PICKED_RIGHT] = state.question(Ask(ask.idea, "why"))
+
+    lines = probe_text(
+        "PPO", VIEW, ask, question, due, False, "a bot", [], "by chance", told=Told()
+    ).splitlines()
+
+    assert "pick-one question" in labels["picked_right"]
+    assert "the choice the input names as the right one" in labels["picked_right"]
+    assert "pick-one question" in labels["picked_wrong"]
+    assert "On picked_right, the whole reply is one short question" in flat
+    assert "no verdict on the pick" in flat and "no reason for it" in flat
+    at = lines.index(PICK_HEADING)
+    block = lines[at : at + len(pick.choices) + 2]
+    assert block[1:-1] == [f"- {choice}" for choice in pick.choices]
+    assert block[-1] == f"{PICK_RIGHT} {pick.choices[pick.right]}"
+    assert re.search(r"\d", " ".join(block)) is None
+    assert "What a full answer covers:" not in lines
+    assert not [line for line in lines for point in pick.why if point in line]
+    assert f"- picked_right: {WHY_DUE}" in lines
+    assert f"- picked_wrong: {CHECK_ENDS}" in lines
+    assert f"- not_yet, tell_me: {CHECK_ENDS}" in lines
+    assert not [line for line in lines if line.startswith("- answered_")]
+    assert PROBE_PROMPT.isascii() and "\n".join(lines).isascii()
+
+
+def test_probe_text_says_the_teaching_first() -> None:
+    state = ProbeState(VIEW)
+    ask = Ask(state.chain[0], "why")
+    state.asked(ask, 0.0)
+    question = state.question(ask)
+    due: dict[str, MapQuestion | None] = dict.fromkeys(LABELS["why"])
+    due["answered_right"] = state.question(Ask(state.chain[1], "pick"))
+    args = ("PPO", VIEW, ask, question, due, False, "a bot", [], "it could go either way")
+
+    lines = probe_text(*args, told=Told(), teach=["f", "p", "n"]).splitlines()
+    plain = probe_text(*args, told=Told()).splitlines()
+
+    said = [lines.index(f"- {line}") for line in ("f", "p", "n")]
+    assert said == sorted(said) and said[2] == said[0] + 2
+    heading = lines[said[0] - 1]
+    asked = [label for label in RESULTS if label in LABELS["why"]]
+    assert asked == [label for label in RESULTS if label != "picked_wrong"]
+    for label in asked:
+        (at,) = [n for n, line in enumerate(lines) if re.match(rf"- (\w+, )*{label}\b", line)]
+        assert said[2] < at
+        assert label in heading
+    assert not [line for line in lines if line.startswith("- ") and "picked_wrong" in line]
+    assert "picked_wrong" not in heading
+    assert "on every other label it leaves them out" in heading
+    assert "in your own words" in heading
+    assert [line for line in lines if line not in plain] == [heading, "- f", "- p", "- n"]
+    assert not [line for line in plain if line in ("- f", "- p", "- n")]
+    assert "What a full answer covers:" in lines
+    at = lines.index("What a full answer covers:")
+    assert lines[at + 1 : at + 1 + len(question.expects)] == [
+        f"- {point}" for point in VIEW.opening.why
+    ]
+    assert f"- answered_right: {VIEW.idea(state.chain[1]).pick.text}" in lines
+    assert "lines the reply says first" in " ".join(PROBE_PROMPT.split())

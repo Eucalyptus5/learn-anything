@@ -6,7 +6,7 @@ import pytest
 from tests.fakes import small
 from tests.test_lesson import ASKS_FIRST, DIRECTED, shaped
 from tests.test_session import LESSON, SCRIPTS
-from tutor import reply
+from tutor import probe, reply
 from tutor.ladder import Rung
 from tutor.lesson import (
     GO_ON_TEXT,
@@ -34,6 +34,7 @@ from tutor.reply import (
     FILL_IN_LINE,
     LABELS,
     LIVE_PROMPT,
+    PICK_LABELS,
     PREDICT_LINE,
     QUIET_LINE,
     QUIET_TEXT,
@@ -824,6 +825,14 @@ def test_the_story_labels_are_read_and_kept_out_of_the_live_labels() -> None:
         assert label not in LABELS and label not in LIVE_PROMPT
     assert read_label("picked", False)[0] == "wait"
     assert STRIP.sub("", "knows_it: let us check") == " let us check"
+
+
+def test_the_pick_labels_are_read_and_kept_out_of_the_live_labels() -> None:
+    for label in PICK_LABELS:
+        assert read_label(f"{label}\nWhy that one?", False)[:2] == ("label", label)
+        assert label not in LABELS and label not in LIVE_PROMPT
+    assert set(PICK_LABELS) == {label for label in probe.LABELS["pick"] if "picked" in label}
+    assert STRIP.sub("", "picked_right: why that one?") == " why that one?"
 
 
 def scripted(plan: LessonPlan) -> dict[str, list[ScriptChunk]]:

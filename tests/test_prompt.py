@@ -7,7 +7,6 @@ import pytest
 from tutor.lesson import LESSON_DONE, Figure, LessonPlan, Scene, Step
 from tutor.opening import (
     ASK_KINDS,
-    FOLLOW_UP_LINE,
     LEAD_PROMPT,
     PROBE_PROMPT,
     STORY_PROMPT,
@@ -488,7 +487,6 @@ def test_no_reply_rule_counts_sentences() -> None:
         PREDICT_LINE,
         SURE_PENDING_LINE,
         AFTER_REVEAL_LINE,
-        FOLLOW_UP_LINE,
         LESSON_DONE,
     ]
     for rule in rules:

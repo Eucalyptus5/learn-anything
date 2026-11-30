@@ -31,7 +31,8 @@ LABELS = (
     "other",
 )
 STORY_LABELS = ("picked_one", "picked_two", "knows_it")
-READ = (*LABELS, *STORY_LABELS)
+PICK_LABELS = ("picked_right", "picked_wrong")
+READ = (*LABELS, *STORY_LABELS, *PICK_LABELS)
 BRIDGED = ("go_on",)
 RELAXED = re.compile(r"\s*(?:label\s*:\s*)?(" + "|".join(READ) + r")\b\s*:?", re.IGNORECASE)
 STARTS = (*READ, *(f"label:{label}" for label in READ))

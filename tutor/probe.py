@@ -1,21 +1,13 @@
 import copy
-from typing import Literal, NamedTuple, get_args
+from typing import Literal, NamedTuple
 
 from tutor.scorer import Scored
-from tutor.subject_map import (
-    MapCore,
-    MapQuestion,
-    QuestionKind,
-    branches,
-    main_chain,
-    prerequisites,
-)
+from tutor.subject_map import MapCore, MapQuestion, branches, main_chain, prerequisites
 
 PROBE_CAP_QUESTIONS = 5
 PROBE_CAP_S = 240.0
 FAST_S = 5.0
 LOST_STOP = 2
-NOT_SURE_STOP = 2
 PUTS = 2
 
 Result = Literal["solid", "partial", "wrong", "not_yet"]
@@ -23,15 +15,23 @@ RESULTS: dict[str, Result] = {
     "answered_right": "solid",
     "answered_partly": "partial",
     "answered_wrong": "wrong",
+    "picked_wrong": "wrong",
     "not_yet": "not_yet",
     "tell_me": "not_yet",
 }
+PICKED_RIGHT = "picked_right"
+AskKind = Literal["pick", "why"]
+LABELS: dict[AskKind, tuple[str, ...]] = {
+    "pick": (PICKED_RIGHT, "picked_wrong", "not_yet", "tell_me"),
+    "why": ("answered_right", "answered_partly", "answered_wrong", "not_yet", "tell_me"),
+}
 WEAK = {"partial", "wrong", "not_yet"}
+WHY = 'Asked "{asked}", the learner picked "{choice}". Why that one?'
 
 
 class Ask(NamedTuple):
     idea: str
-    kind: QuestionKind | Literal["follow_up"]
+    kind: AskKind
 
 
 class ProbeResult(NamedTuple):
@@ -56,7 +56,7 @@ class _Record(NamedTuple):
     undone: bool = False
     lost: int = 0
     puts: int = 1
-    quiet: bool = False
+    right: bool = False
 
     @property
     def result(self) -> Result | None:
@@ -64,10 +64,10 @@ class _Record(NamedTuple):
 
     @property
     def settled(self) -> Result | None:
-        # a silence after a spent hint is never scored, so its not_yet stands as settled
         if self.scored is not None:
             return self.scored.status
-        return self.label if self.quiet else None
+        # only a why's answer is scored, so a pick's label and a not sure stand as they are
+        return self.label if self.ask.kind == "pick" or self.label == "not_yet" else None
 
 
 class ProbeState:
@@ -86,7 +86,9 @@ class ProbeState:
 
     @property
     def questions(self) -> int:
-        return len(self._live())
+        live = self._live()
+        picked = {r.ask.idea for r in live if r.ask.kind == "pick"}
+        return sum(r.ask.kind == "pick" or r.ask.idea not in picked for r in live)
 
     @property
     def answers(self) -> int:
@@ -96,14 +98,8 @@ class ProbeState:
     def lost_answers(self) -> int:
         return sum(r.lost for r in self._live())
 
-    @property
-    def not_sure(self) -> bool:
-        labels = [r.label for r in self._live() if r.label is not None and not r.quiet]
-        run = labels[-NOT_SURE_STOP:]
-        return len(run) == NOT_SURE_STOP and all(label == "not_yet" for label in run)
-
     def first(self) -> Ask:
-        return self._ask(self.chain[0])
+        return Ask(self.chain[0], "pick")
 
     def asked(self, ask: Ask, at: float) -> int:
         self._records.append(_Record(ask, at))
@@ -119,14 +115,14 @@ class ProbeState:
         record = self._records[index]
         self._records[index] = record._replace(puts=record.puts + 1)
 
-    def spent(self, idea: str) -> bool:
-        return sum(r.puts for r in self._records if r.ask.idea == idea) >= PUTS
+    def spent(self, ask: Ask) -> bool:
+        return sum(r.puts for r in self._records if r.ask == ask) >= PUTS
+
+    def picked(self, index: int) -> None:
+        self._records[index] = self._records[index]._replace(right=True)
 
     def answered(self, index: int, result: Result) -> None:
         self._records[index] = self._records[index]._replace(label=result)
-
-    def passed(self, index: int) -> None:
-        self._records[index] = self._records[index]._replace(label="not_yet", quiet=True)
 
     def confirmed(self, index: int, scored: Scored) -> None:
         self._records[index] = self._records[index]._replace(scored=scored)
@@ -136,26 +132,30 @@ class ProbeState:
         self._records[index] = record._replace(lost=record.lost + 1)
         return self.lost_answers
 
-    def follow_up_allowed(self, index: int, now: float) -> bool:
-        return not self._cap(now) and not self.spent(self._records[index].ask.idea)
-
-    def moves(self, index: int, now: float) -> dict[Result, Ask | None]:
-        moves: dict[Result, Ask | None] = {}
-        for result in get_args(Result):
-            if result == "partial" and self.follow_up_allowed(index, now):
-                moves[result] = Ask(self._records[index].ask.idea, "follow_up")
+    def moves(self, index: int, now: float) -> dict[str, Ask | None]:
+        ask = self._records[index].ask
+        moves: dict[str, Ask | None] = {}
+        for label in LABELS[ask.kind]:
+            if label == PICKED_RIGHT:
+                moves[label] = Ask(ask.idea, "why")
                 continue
             after = copy.copy(self)
             after._records = list(self._records)
-            after.answered(index, result)
-            moves[result] = after.next_ask(now)
+            after.answered(index, RESULTS[label])
+            moves[label] = after.next_ask(now)
         return moves
 
     def next_ask(self, now: float) -> Ask | None:
-        if self._cap(now) or self.not_sure:
-            return None
+        owed = self._owed()
+        if owed is not None:
+            return owed
         results = self._effective()
+        if self._cap(now) or self._end(results) is not None:
+            return None
         h = self._highest_solid(results)
+        weak = self._weak(results, h)
+        if weak:
+            return Ask(self.chain[weak[0] - 1], "pick")
         asked = {r.ask.idea for r in self._live()}
         # the reading lands while the first question is out, so it places the climb from the second
         if (
@@ -165,33 +165,32 @@ class ProbeState:
             and self.chain.index(self.placed) > h
             and not WEAK & set(results.values())
         ):
-            return self._ask(self.placed)
-        if self._bracketed(results, h):
-            open_branches = self._open_branches(results, h)
-            return next((self._ask(b) for b in open_branches if b not in asked), None)
-        above = range(h + 1, len(self.chain))
-        weak = [i for i in above if results.get(self.chain[i]) in WEAK]
-        if weak:
-            return self._ask(self.chain[weak[0] - 1])
-        return self._ask(self.chain[min(h + 1, len(self.chain) - 1)])
+            return Ask(self.placed, "pick")
+        return Ask(self.chain[h + 1], "pick")
 
     def question(self, ask: Ask) -> MapQuestion:
-        kind = ask.kind
-        if kind == "follow_up":
-            kinds = [r.ask.kind for r in self._live() if r.ask.idea == ask.idea]
-            kind = [k for k in kinds if k != "follow_up"][-1]
-        return getattr(self.view.idea(ask.idea), kind)
+        pick = self.view.idea(ask.idea).pick
+        if ask.kind == "pick":
+            return MapQuestion(text=pick.text, expects=pick.choices)
+        asked, choice, points = pick.text, pick.choices[pick.right], pick.why
+        if all(r.ask != Ask(ask.idea, "pick") for r in self._records):
+            opening = self.view.opening
+            last = opening.pieces[-1]
+            asked, choice, points = last.asks, last.picks[opening.right].says, opening.why
+        # the line is the voice's and the scorer's input, never spoken or shown as written, so it
+        # may run past the length a spoken question keeps to
+        return MapQuestion.model_construct(
+            text=WHY.format(asked=asked, choice=choice), expects=list(points)
+        )
 
     def label_start(self) -> str | None:
-        results = self._effective()
-        h = self._highest_solid(results)
-        if not self._bracketed(results, h):
+        if self._owed() is not None:
             return None
-        return self.chain[min(h + 1, len(self.chain) - 1)]
+        end = self._end(self._effective())
+        return None if end is None else self.chain[end]
 
     def bracket_settled(self) -> bool:
-        settled = self._settled()
-        return self._bracketed(settled, self._highest_solid(settled))
+        return not self._scoring() and self._end(self._settled()) is not None
 
     def stopped(self, now: float) -> Literal["rule", "cap", "lost"] | None:
         stop = self._stop(self._cap(now))
@@ -205,26 +204,27 @@ class ProbeState:
 
     def report(self) -> ProbeReport:
         settled = self._settled()
-        capped = self._capped or len(self._live()) >= PROBE_CAP_QUESTIONS
-        stop = self._stop(capped)
-        start = self._start(stop)
-        unsettled = {
+        capped = self._capped or self.questions >= PROBE_CAP_QUESTIONS
+        start = self._start(self._stop(capped))
+        split = {
             idea
             for idea, r in self._latest().items()
             if r.scored is not None and not r.scored.agreed
         }
-        if stop in ("cap", "lost"):
-            if start is not None and start not in self._latest():
-                unsettled.add(start)
-            open_branches = self._open_branches(settled, self._highest_solid(settled))
-            unsettled.update(b for b in open_branches if b not in settled)
+        # a route launched at the label bracket is written on the labels, so the branches still
+        # open are read from them, and its brief set is the stop's unless a score overturns one
+        effective = self._effective()
+        open_branches = self._open_branches(effective, self._highest_solid(effective))
+        # teaching starts at the start, so no stop leaves it to be taught brief, and a branch
+        # nobody asked is taught brief whatever the stop is
+        unasked = {b for b in open_branches if b not in effective}
+        unsettled = (split | unasked) - {start, self.label_start()}
         held: set[str] = set()
         if start is not None:
-            effective = self._effective()
             held = {
                 idea
                 for idea in prerequisites(self.view, start)
-                if effective.get(idea) in WEAK or idea in unsettled
+                if effective.get(idea) in WEAK or idea in split
             }
         results = [
             ProbeResult(
@@ -241,21 +241,31 @@ class ProbeState:
         )
 
     def _stop(self, capped: bool) -> Literal["rule", "cap", "lost"] | None:
-        if self._rule():
+        if self.bracket_settled():
             return "rule"
-        if self.lost_answers >= LOST_STOP or self.not_sure:
+        if self.lost_answers >= LOST_STOP:
             return "lost"
+        # a right pick's why is asked past either cap, so the cap waits for its label
+        if self._owed() is not None:
+            return None
         return "cap" if capped else None
 
     def _live(self) -> list[_Record]:
         return [r for r in self._records if not r.undone]
 
-    def _ask(self, idea: str) -> Ask:
-        return Ask(idea, "explain")
+    def _owed(self) -> Ask | None:
+        live = self._live()
+        answered = {r.ask.idea for r in live if r.ask.kind == "why" and r.result is not None}
+        return next(
+            (Ask(r.ask.idea, "why") for r in live if r.right and r.ask.idea not in answered), None
+        )
+
+    def _scoring(self) -> bool:
+        return any(r.label is not None and r.settled is None for r in self._live())
 
     def _cap(self, now: float) -> bool:
         live = self._live()
-        if len(live) >= PROBE_CAP_QUESTIONS:
+        if self.questions >= PROBE_CAP_QUESTIONS:
             return True
         return bool(live) and now - min(r.at for r in live) >= PROBE_CAP_S
 
@@ -272,8 +282,18 @@ class ProbeState:
         solid = [i for i, idea in enumerate(self.chain) if results.get(idea) == "solid"]
         return max(solid, default=-1)
 
-    def _bracketed(self, results: dict[str, Result], h: int) -> bool:
-        return h == len(self.chain) - 1 or results.get(self.chain[h + 1]) in WEAK
+    def _weak(self, results: dict[str, Result], h: int) -> list[int]:
+        return [i for i in range(h + 1, len(self.chain)) if results.get(self.chain[i]) in WEAK]
+
+    def _end(self, results: dict[str, Result]) -> int | None:
+        h = self._highest_solid(results)
+        if h == len(self.chain) - 1:
+            return h
+        weak = self._weak(results, h)
+        # a miss on the idea the reading placed, with an idea unasked below it, steps down once
+        if not weak or (self.chain[weak[0]] == self.placed and weak[0] - 1 > h):
+            return None
+        return weak[0]
 
     def _known(self, results: dict[str, Result]) -> set[str]:
         solid = [idea for idea in self.chain if results.get(idea) == "solid"]
@@ -283,17 +303,12 @@ class ProbeState:
         known = self._known(results)
         return [b for b, join in self._branches if self.chain.index(join) > h and b not in known]
 
-    def _rule(self) -> bool:
-        settled = self._settled()
-        h = self._highest_solid(settled)
-        return self.bracket_settled() and all(b in settled for b in self._open_branches(settled, h))
-
     def _start(self, stop: Literal["rule", "cap", "lost"] | None) -> str | None:
-        if stop is None:
-            return None
-        if any(r.label is not None and r.settled is None for r in self._live()):
+        if stop is None or self._scoring():
             return None
         settled = self._settled()
+        if stop == "rule":
+            return self.chain[self._end(settled)]
         return self.chain[min(self._highest_solid(settled) + 1, len(self.chain) - 1)]
 
     def _ordered(self, ideas: set[str]) -> list[str]:

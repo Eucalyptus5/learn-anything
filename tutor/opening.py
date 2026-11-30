@@ -1,9 +1,10 @@
 from collections.abc import Sequence
-from typing import Literal, get_args
+from itertools import groupby
+from typing import Literal
 
 from tutor.ladder import Rung
 from tutor.lesson import LEADS
-from tutor.probe import RESULTS, Ask, Result
+from tutor.probe import PICKED_RIGHT, RESULTS, Ask
 from tutor.prompt import (
     DONE_HEADING,
     FACTS_LINE,
@@ -29,13 +30,16 @@ SPENT_LINE = (
     "disputes, answer the learner in one short sentence first. Then, on side_question, disputes, "
     "go_on and other, go on as on tell_me and end as the line for tell_me says."
 )
-FOLLOW_UP_LINE = (
-    "On answered_partly, first say which part of the answer is right and build on that part. "
-    "Then end on one follow-up question in your own words that asks only for one point under "
-    "what a full answer covers that the answer left out, naming in your own words what that "
-    "point is about; never put the pending question again in other words, nor any question "
-    "already put on this idea in the recent lines, and never ask again for what the answer "
-    "already holds."
+PICK_HEADING = "The pending question is a pick-one question. Its choices:"
+PICK_RIGHT = "The right choice:"
+WHY_ASKED = (
+    "The pending question asks why, after the learner picked the right choice: label the answer "
+    "answered_right, answered_partly or answered_wrong, never picked_right or picked_wrong."
+)
+WHY_DUE = "ask why they picked that one, in a few words of your own, and nothing else"
+TEACH_HEADING = (
+    "On {labels}, the reply first says these lines, in this order and in your own words; on "
+    "every other label it leaves them out:"
 )
 
 WAIT_LINE = (
@@ -93,6 +97,8 @@ The labels:
 answered_right: the answer holds every point listed under what a full answer covers, even when it is hedged with maybe or I think, or put as a question; once the answer gives a listed point of its own, a point the tutor said aloud while putting the pending question is held already.
 answered_partly: the answer holds part of it, and a point listed under what a full answer covers is left out or wrong; once the answer gives a listed point of its own, a point the tutor said aloud while putting the pending question is never the one left out.
 answered_wrong: the answer is wrong.
+picked_right: the pending question is a pick-one question and the learner takes the choice the input names as the right one, in any words, even when it is hedged with maybe or I think.
+picked_wrong: the pending question is a pick-one question and the learner takes another of its choices.
 not_yet: a question is pending and the learner says they do not know yet or have not met it.
 tell_me: the learner asks to be told the answer.
 lost: the learner says they do not follow the question or what is wanted, or asks for an example or plainer words; an attempt that also says they do not follow is lost.
@@ -103,16 +109,27 @@ go_on: the learner acknowledges or comments without answering.
 other: anything else.
 
 An answer holds a point when it gives the point's idea in any words; a number or name already
-told need not be said again. {PUT_POINTS}
+told need not be said again. {PUT_POINTS} An answer to a pick-one question is labelled
+picked_right or picked_wrong, never answered_right, answered_partly or answered_wrong, and an
+answer to any other question is never labelled picked_right or picked_wrong.
 
 After the label, write a new line, then the reply. The input gives the running example, and
 names for each answer label the question due next, or says to ask nothing or that {CHECK_ENDS}.
 
-On answered_right, answered_partly, answered_wrong, not_yet and tell_me: give real content about the
-idea the pending question is on, in the running example's situation and built on what the learner
-said without saying it back. Open straight on that content: never restate or paraphrase what the
-learner said, and never reassure them about guessing, hesitation or not knowing. Never say
-incorrect, and never give away the pending question's answer. Where the input's line for your
+When the input lists lines the reply says first, say them ahead of everything else your label
+calls for, in the order listed and in words of your own, never as written: keep each line's
+people, things, numbers and events exactly, and keep a term a line names as it is written.
+
+On picked_right, the whole reply is one short question that asks the learner why they picked
+that one, in your own words: give no verdict on the pick and no reason for it, and teach nothing.
+Where the input's line for picked_right says to ask nothing, say only a few words that neither
+confirm nor correct the pick.
+
+On answered_right, answered_partly, answered_wrong, picked_wrong, not_yet and tell_me: give real
+content about the idea the pending question is on, in the running example's situation and built
+on what the learner said without saying it back. Open straight on that content: never restate or
+paraphrase what the learner said, and never reassure them about guessing, hesitation or not
+knowing. Never say incorrect, and never give away the pending question's answer. Where the input's line for your
 label says {CHECK_ENDS}, teach that answer in full instead, in your own words and built on what the
 learner said, and ask nothing; when the answer was right, a few words confirming it are enough.
 Never call an answer partly right, missing something, half there, incomplete or wrong aloud, and use
@@ -121,8 +138,7 @@ When an answer holds part of the idea, open by saying which part is right, in a 
 idea's own rather than the learner's; right and correct are fine words for that part.
 Then end on the question the input names for your label, in your own words, about the running
 example's situation and naming at most the example's main character, with the same best answer;
-where it says ask nothing, ask nothing. When the input gives a line for a follow-up, follow that
-line on answered_partly.
+where it says ask nothing, ask nothing.
 
 On lost: teach the idea the pending question is on with the running example, then put the
 pending question again in plainer words, naming at most the example's main character. When the
@@ -259,7 +275,9 @@ other: anything else, a question of their own included.
 
 After the label, write a new line, then the reply. On picked_one and picked_two, open on that
 label's first line, which plays the pick out inside the story: give no verdict on the pick, never
-say whether it was right, wise or the one the story wanted, and never say why. On other and lost,
+say whether it was right, wise or the one the story wanted, and never say why. A label whose one
+line says to ask the learner why they picked that one gets that question alone, in a few words of
+your own: play nothing out, give no verdict and no reason, and teach nothing. On other and lost,
 open by answering what the learner said in one sentence, in plainer words on lost and without
 explaining how the subject works, then say that label's lines. On knows_it, answer the learner in
 a clause, then say each of that label's lines in one sentence, the last of them a question. A
@@ -307,8 +325,8 @@ AskKind = Literal[
     "greeting_again",
     "say_back",
     "hint_again",
-    "follow_up",
     "story_again",
+    "why",
 ]
 ASK_KINDS: dict[AskKind, str] = {
     "probe": (
@@ -362,13 +380,11 @@ ASK_KINDS: dict[AskKind, str] = {
         "that follows from that clue, with nothing before it; never put the pending question "
         "itself, nor any question listed as already put on this question."
     ),
-    "follow_up": (
-        "Kind: follow_up. The learner's answer held part of the pending question's answer, and "
-        "the turn so far built on that part but asked nothing. Put one short question, with "
-        "nothing before it, that asks only for one point under what a full answer covers that "
-        "the learner's answer left out, naming in your own words what that point is about; "
-        "never put the pending question again, nor any question listed as already put on this "
-        "question, in any words."
+    "why": (
+        "Kind: why. The learner has just picked the choice the pending line names, and no reply "
+        "has asked them why. Ask why they picked that one, in a few words of your own and with "
+        "nothing before it: give no verdict on the pick, say no reason for it, and say none of "
+        "the points listed under what a full answer covers."
     ),
     "story_again": (
         "Kind: story_again. The learner has been quiet since the pending question, an either-or "
@@ -387,6 +403,11 @@ LOST_ENDS_LINE = "This check ends on a lost reply: on lost, teach and ask nothin
 QUIET_ENDS_LINE = (
     "The learner said nothing: they have stayed quiet since the tutor's last line. The label is "
     "not_yet, with no comment on their quiet."
+)
+STORY_WHY = "Ask the learner why they picked that one."
+CHOICES_HEADING = (
+    "The pending question's choices, each said in the question as you put it, with no sign of "
+    "which is right:"
 )
 STORY_ANSWERED = "The learner's line answers this piece of the story:"
 STORY_LABELLED = "After its label, the reply goes on to say these lines, in order:"
@@ -530,9 +551,9 @@ def ask_text(
     told: Told,
     clues: tuple[str, ...] = (),
     puts: tuple[str, ...] = (),
-    answer: str = "",
     done: Sequence[str] = (),
     spoken: str = "",
+    choices: bool = False,
 ) -> str:
     lines = [f"Subject: {subject}", ASK_KINDS[kind]]
     # the map can land before these silences, and its example is still untold
@@ -550,11 +571,11 @@ def ask_text(
         lines += [
             f"Pending question: {question.text}",
             *_left_out(question, told),
-            "What a full answer covers, to keep the same best answer:",
+            CHOICES_HEADING
+            if choices
+            else "What a full answer covers, to keep the same best answer:",
             *(f"- {expect}" for expect in question.expects),
         ]
-    if answer:
-        lines.append(f"The learner's answer: {answer}")
     if rung is not None:
         lines.append(f"Help so far on this question: {rung}")
     turn = [f"{SPOKEN_HEADING} {' '.join(spoken.split())}"] if spoken.strip() else []
@@ -593,8 +614,7 @@ def probe_text(
     view: MapCore,
     ask: Ask,
     question: MapQuestion,
-    due: dict[Result, MapQuestion | None],
-    follow_up: bool,
+    due: dict[str, MapQuestion | None],
     ends_check: bool,
     first_answer: str,
     history: list[Message],
@@ -605,8 +625,18 @@ def probe_text(
     drifted: bool = False,
     put: Sequence[str] = (),
     quiet: bool = False,
+    teach: Sequence[str] = (),
 ) -> str:
     idea = view.idea(ask.idea)
+    if ask.kind == "pick":
+        pick = idea.pick
+        asked = [
+            PICK_HEADING,
+            *(f"- {choice}" for choice in pick.choices),
+            f"{PICK_RIGHT} {pick.choices[pick.right]}",
+        ]
+    else:
+        asked = [WHY_ASKED, "What a full answer covers:", *(f"- {e}" for e in question.expects)]
     lines = [
         f"Subject: {subject}",
         _example(view.example),
@@ -615,28 +645,35 @@ def probe_text(
         f"The pending question is on {idea.title} ({idea.id}): {question.text}",
         *_left_out(question, told),
         *([PUT_HEADING, *(f"- {text}" for text in put)] if put else []),
-        *(["The pending question is a follow-up."] if ask.kind == "follow_up" else []),
-        "What a full answer covers:",
-        *(f"- {expect}" for expect in question.expects),
+        *asked,
         "What learners often get wrong about this idea:",
         *(f"- {m.belief} In fact: {m.correction}" for m in idea.misconceptions),
         *([] if idea.misconceptions else ["- nothing listed"]),
         f"Terms of the subject: {', '.join(view.terms)}",
-        "The question due next, by label:",
     ]
-    for result in get_args(Result):
-        if result == "partial" and follow_up:
-            continue
-        labels = ", ".join(label for label, found in RESULTS.items() if found == result)
-        next_question = due[result]
-        ends = DRIFTED_ENDS if drifted and result != "not_yet" else CHECK_ENDS
+    if teach:
+        # a spent re-ask goes on as tell_me does and a lost stop teaches, so both say the lines
+        said = [
+            *(label for label in due if label in RESULTS),
+            *(["lost"] if ends_check else []),
+            *(REASKED if spent else ()),
+        ]
+        labels = f"{', '.join(said[:-1])} and {said[-1]}"
+        lines += [TEACH_HEADING.format(labels=labels), *(f"- {line}" for line in teach)]
+    lines.append("The question due next, by label:")
+    for _, group in groupby(due, key=lambda label: RESULTS.get(label, label)):
+        labels = list(group)
+        next_question = due[labels[0]]
+        named = ", ".join(labels)
         if next_question is None:
-            lines.append(f"- {labels}: {ends}")
-            continue
-        lines.append(f"- {labels}: {next_question.text}")
-        lines += [f"  {line}" for line in _left_out(next_question, told)]
+            unasked = drifted and RESULTS.get(labels[0]) != "not_yet"
+            lines.append(f"- {named}: {DRIFTED_ENDS if unasked else CHECK_ENDS}")
+        elif labels == [PICKED_RIGHT]:
+            lines.append(f"- {named}: {WHY_DUE}")
+        else:
+            lines.append(f"- {named}: {next_question.text}")
+            lines += [f"  {line}" for line in _left_out(next_question, told)]
     lines += [
-        *([FOLLOW_UP_LINE] if follow_up else []),
         *([SPENT_LINE] if spent else []),
         *([LOST_ENDS_LINE] if ends_check else []),
         *([QUIET_ENDS_LINE] if quiet else []),
