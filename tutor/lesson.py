@@ -207,6 +207,7 @@ class SentCue(NamedTuple):
 class LessonState:
     def __init__(self) -> None:
         self.plan: LessonPlan | None = None
+        self.opening: Scene | None = None
         self.acked = Cursor()
         self.revision = 0
         self.sent: list[SentCue] = []
@@ -343,11 +344,31 @@ class LessonState:
         elif n > len(self.plan.scenes):
             reason = "past_end"
         else:
-            here = self.scene_at(at.scene)
+            here = self.opening if at.scene == 0 and at.step else self.scene_at(at.scene)
             cue = SceneCue(n=n, scene_id=self.plan.scenes[n - 1].id)
             self._accept(cue, None if here is None else here.id, Cursor(scene=n, step=1))
             return None
         logger.info("scene.dropped n=%d reason=%s", n, reason)
+        return reason
+
+    def opening_tag(self, n: int) -> str | None:
+        at = self.position()
+        if self.opening is None:
+            reason = "no_opening"
+        elif at.scene:
+            reason = "over"
+        elif n <= at.step:
+            reason = "not_rising"
+        elif n > len(self.opening.steps):
+            reason = "past_end"
+        else:
+            to = Cursor(scene=0, step=n)
+            if n == 1:
+                self._accept(SceneCue(n=1, scene_id=self.opening.id), None, to)
+            else:
+                self._accept(StepCue(n=n), self.opening.id, to)
+            return None
+        logger.info("opening.dropped n=%d reason=%s", n, reason)
         return reason
 
     def _accept(self, tag: StepCue | SceneCue, scene_id: str | None, to: Cursor) -> None:
@@ -357,6 +378,8 @@ class LessonState:
     def _at(self, scene_id: str | None, step: int) -> Cursor | None:
         if scene_id is None:
             return Cursor()
+        if self.opening is not None and scene_id == self.opening.id:
+            return Cursor(scene=0, step=step)
         for n, scene in enumerate(self.plan.scenes if self.plan else [], start=1):
             if scene.id == scene_id:
                 return Cursor(scene=n, step=step)

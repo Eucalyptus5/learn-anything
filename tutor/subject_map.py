@@ -24,6 +24,7 @@ from tutor.said import grouped, number_text, stand_ins
 
 IDEA_ID = r"^[a-z][a-z0-9-]{0,22}$"
 CATCH_UP_SUFFIX = "-catch-up"
+OPENING_ID = "opening"
 MAP_ERROR = "map: error: "
 FIGURES_MAX = 80
 
@@ -453,7 +454,7 @@ def _scene(idea: Idea) -> Scene:
 def opening_scene(core: MapCore) -> Scene:
     picture = core.opening.picture
     return Scene(
-        id="opening",
+        id=OPENING_ID,
         heading=picture.heading,
         show=picture.show,
         steps=[Step(show=line) for line in picture.steps],
@@ -635,6 +636,11 @@ def _core_fault(core: MapCore) -> str | None:
         or _figure_fault(core.figures, core.details)
         or _graph_fault(core.ideas)
     )
+    if fault is None and OPENING_ID in (idea.id for idea in core.ideas):
+        return (
+            f"{MAP_ERROR}an idea has the id {OPENING_ID}, which is the opening picture's; the "
+            "idea takes another id."
+        )
     figures = [figure.text() for figure in core.figures]
     texts = _core_texts(core.ideas, [*core.terms, *figures])
     if fault is None and named_paths(texts):
@@ -1426,6 +1432,13 @@ def _lines(subject: str, folder: bool) -> list[str]:
     return lines
 
 
+def greeting_line(subject: str, answer: str) -> str:
+    return (
+        f"Asked what brings them to {subject} and whether they have built or used anything like "
+        f"it, the learner said: {answer or 'nothing'}"
+    )
+
+
 async def write_map_core(
     reasoning: ReasoningClient,
     subject: str,
@@ -1439,11 +1452,7 @@ async def write_map_core(
     timeout_s: float,
 ) -> MapCore | ToolFailure:
     named, *attached = _lines(subject, folder)
-    greeted = (
-        f"Asked what brings them to {subject} and whether they have built or used anything like "
-        f"it, the learner said: {answer or 'nothing'}"
-    )
-    lines = [named, greeted, *attached]
+    lines = [named, greeting_line(subject, answer), *attached]
     if fault is not None:
         lines.append(
             f"Your previous call was rejected: {fault}. "

@@ -360,7 +360,8 @@ start as its idea. Before that step, when the input names no idea taught in the 
 scene one first teaches the running example. When the input names one, the tutor has already
 told the running example in pieces and has taught and named that idea: mark it skip, and in
 scene one neither tell the example over again nor teach that idea again; scene one may use its
-term.
+term. When the input says where the example stops matching the subject, one teach line of scene
+one says in plain words where the example stops matching the subject.
 
 Scenes. A scene has a heading under eight words, a show line saying what the picture must show
 as a whole, and its steps: 4 or 5 for a full idea, 3 for a brief one, and exactly 5 for a
@@ -442,7 +443,8 @@ with its depth and whether it is a threshold idea and whether the probe left it 
 
 The scene teaches the given idea, and only it, at the given depth. Build on the scenes so far
 and on what the record shows: where the record shows a misconception, address it where it would
-arise.
+arise. When the input says where the example stops matching the subject, one teach line of the
+scene says in plain words where the example stops matching the subject.
 
 Route and mode. You may revise the rest of the route and the mode for this learner. To revise
 the route, return the whole route: every idea of the map exactly once, every entry up to and
@@ -583,6 +585,8 @@ async def write_route(
         f"Held ideas: {', '.join(report.held) or 'none'}",
         f"Prediction {asked} on {start}: {core.idea(start).predict.text}",
     ]
+    if start == core.breaks.idea:
+        lines.append(f"Where the example stops matching the subject: {core.breaks.what}")
     if taught is not None:
         lines.append(f"Taught in the opening story: {taught}")
     if fault is not None:
@@ -657,6 +661,8 @@ async def write_scene(
         f"Pieces already shown this lesson: {', '.join(shown) or 'none'}",
         f"Next idea: {idea} ({flags})",
     ]
+    if idea == view.breaks.idea:
+        lines.append(f"Where the example stops matching the subject: {view.breaks.what}")
     if fault is not None:
         lines.append(
             f"Your previous call was rejected: {fault}. "

@@ -1298,6 +1298,22 @@ def test_an_opening_scene_is_its_picture() -> None:
     assert all(step.teach == "" and step.ask == "" for step in scene.steps)
 
 
+def test_a_core_idea_named_as_the_opening_picture_is_refused() -> None:
+    picture = opening_scene(core()).id
+
+    def renamed(to: str) -> MapCore:
+        return cored((("ideas", 7, "id"), to), (("ideas", 5, "needs"), ["clip", to]))
+
+    found = subject_map._core_fault(renamed(picture))
+
+    assert core().ideas[7].id == "trust" and core().ideas[5].needs == ["clip", "trust"]
+    assert subject_map._core_fault(cored()) is None
+    assert subject_map._core_fault(renamed("region")) is None
+    assert found is not None
+    assert found.startswith(MAP_ERROR) and found.endswith(".")
+    assert f"an idea has the id {picture}, which is the opening picture's" in found
+
+
 def test_the_core_prompt_carries_the_rules() -> None:
     said = " ".join(MAP_CORE_PROMPT.split())
 

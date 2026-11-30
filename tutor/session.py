@@ -170,9 +170,11 @@ from tutor.subject_map import (
     SubjectMap,
     catch_up_scene,
     check_map,
+    greeting_line,
     main_chain,
     map_prompt_text,
     map_view,
+    opening_scene,
     prerequisites,
     stand_in_faults,
     write_map_core,
@@ -246,6 +248,10 @@ class Telling(NamedTuple):
     teaches: bool = False
 
 
+class Tells(NamedTuple):
+    keys: tuple[str, ...]
+
+
 class Pending(NamedTuple):
     index: int
     ask: Ask
@@ -285,7 +291,7 @@ class Started(NamedTuple):
     at: float | None = None
 
 
-Cue = Marker | Question | Aside | ProbeAsk | GreetingAsk | StoryAsk | WaitAsk
+Cue = Marker | Question | Aside | ProbeAsk | GreetingAsk | StoryAsk | WaitAsk | Tells
 Item = str | RawTag | Cue | Flush | Silence
 Fill = Callable[[asyncio.Queue[Item | None]], Coroutine[Any, Any, None]]
 Grounded = tuple[TurnPrompt, asyncio.Queue[Item | None]]
@@ -404,6 +410,7 @@ GREETING_QUESTION = MapQuestion(
         "asks whether they have built or used anything like it",
     ],
 )
+TEACHING_KEY = "opening.teaching"
 CARD_CHARS = 300
 FACTS_MAX = 30
 CARD_QUOTES = str.maketrans("\u2018\u2019\u201c\u201d", "''\"\"")
@@ -450,6 +457,13 @@ def _story_key(put: StoryAsk | WaitAsk) -> str:
     if isinstance(put, WaitAsk):
         return f"opening.wait:{put.n}"
     return f"opening.{'spare' if put.spare else 'story'}:{put.n}"
+
+
+def _told_by(telling: Telling) -> Tells:
+    keys = [TEACHING_KEY] if telling.teaches else []
+    if isinstance(telling.ask, StoryAsk):
+        keys.append(_story_key(telling.ask))
+    return Tells(tuple(keys))
 
 
 def _step_of(piece: Piece) -> tuple[int, bool]:
@@ -732,7 +746,8 @@ class TurnLoop:
         # by turn or hint call, the details its queued sentences name
         self._named: dict[str, list[str]] = {}
         self._told = Told()
-        # the example card's facts in the order told, each with whether the registry admits it
+        # the example card's facts in the order told, the protagonist by name and a detail as its
+        # card line, each with whether the registry admits it
         self._facts: dict[str, bool] = {}
         # each clause that told something, by its turn and when its audio ends, which a barge-in
         # before then leaves untold
@@ -762,6 +777,9 @@ class TurnLoop:
         # the last piece's right pick on path check, whose why opens the check ahead of the teaching
         self._story_why = False
         self._knows = False
+        # the opening picture's step the story has reached, and the tellings that moved it there
+        self._reached = 0
+        self._drawn: set[str] = set()
         self._chained = False
         self._versions: dict[str, int] = {}
         self._later: asyncio.Task[None] | None = None
@@ -941,6 +959,8 @@ class TurnLoop:
         if cached is not None:
             self._map, self._view = cached, map_view(cached)
             self._landed(self._view)
+            # a seeded map lands before the greeting is put, so its picture is built on no answer
+            self._start_opening("")
             logger.info("map.result source=cache ms=%d", _elapsed_ms(start, self._clock()))
         self._publish()
         self._go()
@@ -974,6 +994,7 @@ class TurnLoop:
         )
         core = await self._until_valid(event, write)
         self._landed(core)
+        self._start_opening(answer)
         logger.info(
             "map.result source=fresh ms=%d attempts=%d",
             _elapsed_ms(start, self._clock()),
@@ -2139,39 +2160,75 @@ class TurnLoop:
                 self._wait_open, self._wait_carded = (marker, self._audio_end), False
                 self._set_window(self._waiting())
                 continue
+            if isinstance(marker, Tells):
+                if not self._lesson.position().scene:
+                    # a piece told again after a barge-in moves the picture no further
+                    if self._drawn.isdisjoint(marker.keys):
+                        self._reached = min(self._reached + 1, len(self._lesson.opening.steps))
+                    self._drawn.update(marker.keys)
+                    await self._show_opening(turn_id, chunk_id, lead_ms, audio_ms)
+                continue
             if marker.kind == "step":
                 reason = self._lesson.step_tag(marker.n)
             else:
                 reason = self._lesson.scene_tag(marker.n)
             if reason is not None:
                 continue
-            entry = self._lesson.sent[-1]
-            await self._visuals.push(
-                LessonCue(
-                    epoch=self._epoch,
-                    barrier=self._barrier,
-                    cue_id=entry.cue_id,
-                    chunk_id=chunk_id,
-                    scene_id=entry.scene_id,
-                    revision=entry.revision,
-                    lead_ms=lead_ms,
-                    audio_ms=audio_ms,
-                    tag=entry.tag,
-                )
+            await self._push_cue(turn_id, marker.kind, chunk_id, lead_ms, audio_ms)
+
+    async def _push_cue(
+        self, turn_id: str | None, kind: str, chunk_id: int, lead_ms: int, audio_ms: int
+    ) -> None:
+        entry = self._lesson.sent[-1]
+        await self._visuals.push(
+            LessonCue(
+                epoch=self._epoch,
+                barrier=self._barrier,
+                cue_id=entry.cue_id,
+                chunk_id=chunk_id,
+                scene_id=entry.scene_id,
+                revision=entry.revision,
+                lead_ms=lead_ms,
+                audio_ms=audio_ms,
+                tag=entry.tag,
             )
-            logger.info(
-                "lesson.cue turn_id=%s cue_id=%d kind=%s n=%d chunk_id=%d lead_ms=%d",
-                turn_id,
-                entry.cue_id,
-                marker.kind,
-                marker.n,
-                chunk_id,
-                lead_ms,
+        )
+        logger.info(
+            "lesson.cue turn_id=%s cue_id=%d kind=%s n=%d chunk_id=%d lead_ms=%d",
+            turn_id,
+            entry.cue_id,
+            kind,
+            entry.tag.n,
+            chunk_id,
+            lead_ms,
+        )
+        if self._cfg.cue_ack_grace_s:
+            self._keep(
+                self._watch_cue(self._epoch, entry.cue_id, kind, entry.tag.n, lead_ms),
+                "lesson-cue-watch",
             )
-            if self._cfg.cue_ack_grace_s:
-                self._keep(
-                    self._watch_cue(self._epoch, entry.cue_id, marker, lead_ms), "lesson-cue-watch"
-                )
+
+    async def _show_opening(
+        self, turn_id: str | None, chunk_id: int, lead_ms: int, audio_ms: int
+    ) -> None:
+        lesson = self._lesson
+        # the page opens a scene at its first step, so a later step follows as a second cue
+        for _ in range(2):
+            at = lesson.position()
+            if lesson.opening.id not in lesson.built or at.scene or at.step >= self._reached:
+                return
+            lesson.opening_tag(self._reached if at.step else 1)
+            await self._push_cue(turn_id, "opening", chunk_id, lead_ms, audio_ms)
+
+    def _start_opening(self, answer: str) -> None:
+        self._lesson.opening = opening_scene(self._core)
+        self._keep(self._build_opening(greeting_line(self._cfg.subject, answer)), "opening-build")
+
+    async def _build_opening(self, profile: str) -> None:
+        await self._build(self._lesson.opening, profile)
+        # a sync the page still owes would clear the cues sent ahead of its answer
+        await self._settled.wait()
+        await self._show_opening(None, 0, 0, 0)
 
     def _scene(self, scene_id: str) -> Scene:
         return next(scene for scene in self._lesson.plan.scenes if scene.id == scene_id)
@@ -2492,7 +2549,7 @@ class TurnLoop:
         logger.info("probe.asked idea=%s kind=%s n=%d", ask.idea, ask.kind, self._probe.questions)
         self._enter("probing")
 
-    async def _watch_cue(self, epoch: int, cue_id: int, marker: Marker, lead_ms: int) -> None:
+    async def _watch_cue(self, epoch: int, cue_id: int, kind: str, n: int, lead_ms: int) -> None:
         grace = self._cfg.cue_ack_grace_s
         await self._pace(lead_ms / 1000 + grace)
         if epoch != self._epoch or all(cue.cue_id != cue_id for cue in self._lesson.sent):
@@ -2501,8 +2558,8 @@ class TurnLoop:
             "lesson.cue_unacked epoch=%d cue_id=%d kind=%s n=%d waited_ms=%d",
             epoch,
             cue_id,
-            marker.kind,
-            marker.n,
+            kind,
+            n,
             lead_ms + round(grace * 1000),
         )
         # Only a parked voice is synced: mid-speech it drops cues up to the next scene opening.
@@ -2918,7 +2975,8 @@ class TurnLoop:
             return []
         new: list[str] = []
         named = told_terms(sentence, [core.protagonist])
-        for fact in [*named, *(term for term in told if term in core.details)]:
+        lines = [core.lines[core.details.index(term)] for term in told if term in core.details]
+        for fact in [*named, *lines]:
             if fact in self._facts:
                 continue
             self._facts[fact] = self._admits(turn_id, fact, "fact")
@@ -4372,12 +4430,17 @@ class TurnLoop:
         if telling.lines:
             if telling.teaches:
                 self._teaching = turn_id
+            await self._mark(queue, _told_by(telling))
             text = story_text(
                 self._cfg.subject, self._core.example, self._told, None, {"": telling.lines}
             )
             prompt = TurnPrompt(system=STORY_PROMPT, history=self._story_history(), user_text=text)
             said, cuts = await self._voice(turn_id, prompt, queue, screened=True)
         await self._story_end(turn_id, queue, said, telling, cuts)
+
+    async def _mark(self, queue: asyncio.Queue[Item | None], told: Tells) -> None:
+        if told.keys:
+            await queue.put(told)
 
     async def _story_answer(
         self, turn_id: str, user_text: str, queue: asyncio.Queue[Item | None]
@@ -4405,10 +4468,13 @@ class TurnLoop:
         )
         after["other"] = after["lost"] = Telling([answered.asks]) if again else on
         asks_check = put is None and isinstance(on.ask, Ask) and not on.teaches
+        marks = {label: _told_by(telling) for label, telling in after.items()}
         # a wait tells a spare piece only once the check is over, where knowing it moves nothing
         if not (waited or self._knows or asks_check):
-            tells = [untold.tells for untold in self._core.opening.pieces[piece:]]
-            after["knows_it"] = self._to_check(tells)
+            pieces = self._core.opening.pieces
+            after["knows_it"] = self._to_check([untold.tells for untold in pieces[piece:]])
+            left = range(piece + 1, len(pieces) + 1)
+            marks["knows_it"] = Tells(tuple(_story_key(StoryAsk(False, n)) for n in left))
         text = story_text(
             self._cfg.subject,
             self._core.example,
@@ -4438,9 +4504,17 @@ class TurnLoop:
                 self._story_why = True
             return label
 
-        label, said = await self._reply(turn_id, prompt, queue, labelled, screened=True)
+        def on_label(label: str) -> str:
+            label = labelled(label)
+            # a label is its reply's first word, so nothing of the turn is queued ahead of it
+            if marks[label].keys:
+                queue.put_nowait(marks[label])
+            return label
+
+        label, said = await self._reply(turn_id, prompt, queue, on_label, screened=True)
         if not read:
             label = labelled("other")
+            await self._mark(queue, marks[label])
         if again and label in ("other", "lost"):
             question = self._story_question(put)
             told = await self._end_on_question(
@@ -4536,6 +4610,7 @@ class TurnLoop:
         if not teach:
             return
         self._teaching = turn_id
+        await self._mark(queue, Tells((TEACHING_KEY,)))
         text = story_text(self._cfg.subject, self._core.example, self._told, None, {"": teach})
         prompt = TurnPrompt(system=STORY_PROMPT, history=self._story_history(), user_text=text)
         await self._voice(turn_id, prompt, queue, screened=True)
@@ -4587,6 +4662,7 @@ class TurnLoop:
             )
             if teach:
                 self._teaching = turn_id
+                await self._mark(queue, Tells((TEACHING_KEY,)))
             # a silence is no answer, so the label is never read and nothing is scored; tell_me on
             # a spent reply is what asks an empty teaching line again
             _, said = await self._reply(
@@ -4642,9 +4718,17 @@ class TurnLoop:
             teach=teach,
         )
         prompt = TurnPrompt(system=PROBE_PROMPT, user_text=text)
-        on_label = partial(
+        label_probe = partial(
             self._probe_label, turn_id, asked, question, user_text, fast, judging, drifted, teach
         )
+
+        def on_label(label: str) -> str:
+            label = label_probe(label)
+            # a label is its reply's first word, so nothing of the turn is queued ahead of it
+            if self._teaching == turn_id:
+                queue.put_nowait(Tells((TEACHING_KEY,)))
+            return label
+
         label, said = await self._reply(
             turn_id,
             prompt,
@@ -4807,6 +4891,7 @@ class TurnLoop:
             # until scene one starts, a wait goes on with the story's spare pieces
             piece = spare[self._spares]
             telling = Telling([piece.tells, piece.asks], StoryAsk(True, self._spares + 1))
+            await self._mark(queue, _told_by(telling))
             text = story_text(
                 self._cfg.subject, self._core.example, self._told, None, {"": telling.lines}
             )
@@ -5411,7 +5496,7 @@ class TurnLoop:
                 continue
             await self._build(scene)
 
-    async def _build(self, scene: Scene) -> None:
+    async def _build(self, scene: Scene, profile: str | None = None) -> None:
         self._lesson.committed.add(scene.id)
         self._publish()
         # a plan holds model text, so like a cut's words it is logged only beside saved captions
@@ -5428,7 +5513,8 @@ class TurnLoop:
             logger.info("scene.build scene_id=%s attempt=%d", scene.id, attempt)
             # gather returns any raise as the value, a cancel inside the attempt included.
             (failure,) = await asyncio.gather(
-                self._attempt(scene, error, figures, check_figures), return_exceptions=True
+                self._attempt(scene, profile, error, figures, check_figures),
+                return_exceptions=True,
             )
             if isinstance(failure, BaseException) and not isinstance(failure, Exception):
                 raise failure
@@ -5461,16 +5547,24 @@ class TurnLoop:
                 logger.info("scene.figures_waived scene_id=%s", scene.id)
 
     async def _attempt(
-        self, scene: Scene, error: str, figures: list[Figure] | None, check_figures: bool
+        self,
+        scene: Scene,
+        profile: str | None,
+        error: str,
+        figures: list[Figure] | None,
+        check_figures: bool,
     ) -> tuple[str, str] | None:
-        plan = self._lesson.plan
-        ids = [each.id for each in plan.scenes]
-        position = ids.index(scene.id) if self._routed(scene.id) else 0
-        previous = self._lesson.built.get(ids[position - 1]) if position else None
+        previous = None
+        if profile is None:
+            plan = self._lesson.plan
+            ids = [each.id for each in plan.scenes]
+            position = ids.index(scene.id) if self._routed(scene.id) else 0
+            previous = self._lesson.built.get(ids[position - 1]) if position else None
+            profile = plan.profile
         built = await self._build_scene(
             self._reasoning,
             self._cfg.subject,
-            plan.profile,
+            profile,
             scene,
             previous,
             error,
@@ -5499,6 +5593,8 @@ class TurnLoop:
         return None
 
     async def _wait_for_the_slot(self, scene: Scene) -> None:
+        if scene is self._lesson.opening:
+            return
         logged = False
         while True:
             ids = [each.id for each in self._lesson.plan.scenes]

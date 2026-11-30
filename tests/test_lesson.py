@@ -27,7 +27,7 @@ from tutor.lesson import (
 )
 from tutor.motion.language import SCRIPT_MAX_CHARS
 from tutor.planner import SceneDraft
-from tutor.subject_map import CoreIdea, catch_up_scene, map_view
+from tutor.subject_map import CoreIdea, catch_up_scene, map_view, opening_scene
 from tutor.visuals import (
     LessonAck,
     LessonCheckpoint,
@@ -424,6 +424,121 @@ def test_each_cue_expects_the_acked_revision_plus_the_cues_ahead_of_it() -> None
     state.acknowledge(ack(2, step=2, revision=2))
     assert state.step_tag(2) is None
     assert state.sent[-1].scene_id == "scene-2" and state.sent[-1].revision == 4
+
+
+def pictured() -> LessonState:
+    state = LessonState()
+    state.opening = opening_scene(small())
+    return state
+
+
+def two_steps_told() -> LessonState:
+    state = pictured()
+    for n in (1, 2):
+        assert state.opening_tag(n) is None
+        state.acknowledge(ack(n, scene_id="opening", step=n, revision=n))
+    return state
+
+
+def test_an_opening_ack_moves_the_cursor_to_scene_zero() -> None:
+    state = pictured()
+    assert len(state.opening.steps) == 3
+
+    assert state.opening_tag(1) is None
+    assert state.sent == [
+        SentCue(1, SceneCue(n=1, scene_id="opening"), None, 0, Cursor(scene=0, step=1))
+    ]
+    assert state.acked == Cursor()
+    state.acknowledge(ack(1, scene_id="opening", step=1, revision=1))
+    assert state.sent == []
+    assert state.acked == Cursor(scene=0, step=1)
+    assert state.revision == 1
+
+    assert state.opening_tag(2) is None
+    assert state.sent == [SentCue(2, StepCue(n=2), "opening", 1, Cursor(scene=0, step=2))]
+    state.acknowledge(ack(2, scene_id="opening", step=2, revision=2))
+    assert state.sent == []
+    assert state.acked == Cursor(scene=0, step=2)
+    assert state.revision == 2
+
+    assert state.opening_tag(2) == "not_rising"
+    assert state.sent == [] and state.acked == Cursor(scene=0, step=2)
+
+
+def test_scene_one_is_stamped_from_the_opening() -> None:
+    state = two_steps_told()
+    state.adopt(LessonPlan.model_validate(plan(3)))
+
+    assert state.scene_tag(1) is None
+    (cue,) = state.sent
+    assert cue.tag == SceneCue(n=1, scene_id="scene-1")
+    assert cue.scene_id == "opening"
+    assert cue.revision == 2
+    state.acknowledge(ack(3, scene_id="scene-1", step=1, revision=3))
+    assert state.acked == Cursor(scene=1, step=1) and state.sent == []
+    assert state.opening_tag(3) == "over"
+    assert state.sent == []
+
+
+def test_an_opening_tag_is_refused_outside_its_steps(caplog) -> None:
+    state = pictured()
+    with caplog.at_level(logging.INFO, logger="tutor.lesson"):
+        assert LessonState().opening_tag(1) == "no_opening"
+        assert state.opening_tag(4) == "past_end"
+        assert state.opening_tag(0) == "not_rising"
+        assert state.opening_tag(3) is None
+        assert state.opening_tag(3) == "not_rising"
+        assert state.opening_tag(1) == "not_rising"
+    assert state.sent == [SentCue(1, StepCue(n=3), "opening", 0, Cursor(scene=0, step=3))]
+    assert [message for message in caplog.messages if message.startswith("opening.")] == [
+        "opening.dropped n=1 reason=no_opening",
+        "opening.dropped n=4 reason=past_end",
+        "opening.dropped n=0 reason=not_rising",
+        "opening.dropped n=3 reason=not_rising",
+        "opening.dropped n=1 reason=not_rising",
+    ]
+
+
+def test_scene_one_from_an_untold_opening_is_stamped_from_no_scene() -> None:
+    state = pictured()
+    state.adopt(LessonPlan.model_validate(plan(3)))
+
+    assert state.scene_tag(1) is None
+    assert state.sent[-1].scene_id is None and state.sent[-1].revision == 0
+
+
+def test_a_sync_and_a_checkpoint_naming_the_opening_keep_scene_zero(caplog) -> None:
+    state = two_steps_told()
+    with caplog.at_level(logging.INFO, logger="tutor.lesson"):
+        state.synced(
+            LessonSynced(epoch=1, barrier=1, scene_id="opening", step=2, revision=2, last_cue=2)
+        )
+        assert state.acked == Cursor(scene=0, step=2) and state.revision == 2
+        state.retain(LessonCheckpoint(epoch=1, scene_id="opening", version=1, step=2, revision=2))
+        assert state.acked == Cursor(scene=0, step=2) and not state.resync
+        state.adopt(LessonPlan.model_validate(plan(3)))
+        state.retain(LessonCheckpoint(epoch=1, scene_id="opening", version=1, step=3, revision=3))
+        assert state.acked == Cursor(scene=0, step=3) and state.revision == 3
+        LessonState().synced(
+            LessonSynced(epoch=1, barrier=1, scene_id="opening", step=1, revision=1, last_cue=1)
+        )
+    assert caplog.messages.count("lesson.unknown_scene scene_id=opening") == 1
+    assert state.statuses()[1] is None
+    assert [row.id for row in state.statuses()[0]] == ["scene-1", "scene-2", "scene-3"]
+
+
+def test_dropping_the_plan_keeps_the_opening_and_its_cursor() -> None:
+    state = two_steps_told()
+    state.adopt(LessonPlan.model_validate(plan(3)))
+    state.committed.update({"opening", "scene-1"})
+    state.built["opening"] = built_scene("opening", SAY)
+
+    state.drop_plan()
+
+    assert state.opening == opening_scene(small())
+    assert state.committed == {"opening"} and list(state.built) == ["opening"]
+    assert state.acked == Cursor(scene=0, step=2) and state.revision == 2
+    assert state.opening_tag(3) is None
 
 
 def test_a_dropped_head_takes_every_later_cue_with_it(caplog) -> None:

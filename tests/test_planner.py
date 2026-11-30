@@ -461,8 +461,8 @@ def test_a_start_in_the_brief_set_is_brief() -> None:
 
 CALL = {"model": "muse", "effort": "high", "max_tokens": 16000, "timeout_s": 120.0}
 UPSTREAM = APIError("upstream", httpx2.Request("POST", "https://reasoning.invalid"), body=None)
-ROUTE_PROMPT_SHA = "257efdd6dd249b8261827352ea72585646487cb581601e952c90404c195a22cd"
-SCENE_PROMPT_SHA = "eea887029c45111c3fae42c1870399d0e10cd2868bcb9e4c4d72b06116113f59"
+ROUTE_PROMPT_SHA = "e26ecedb17f62f327ee08a0c86d22288025a92fff6859b6e8490b6293a3ee742"
+SCENE_PROMPT_SHA = "c7335fbc7ee70e794ce8ec11c7920b1ce61c5d6bf385694120f85229216eee5a"
 REPORT = ProbeReport(
     results=[
         ProbeResult("advantage", "solid", True, True),
@@ -660,6 +660,28 @@ async def test_the_route_input_is_the_map_core() -> None:
         assert [idea.id for idea in core().ideas] == [
             idea["id"] for idea in json.loads(line.removeprefix("Map: "))["ideas"]
         ]
+
+
+async def test_the_break_reaches_its_scene() -> None:
+    line = f"Where the example stops matching the subject: {VIEW.breaks.what}"
+    returns = scene("returns", {1: ("predict", "returns"), 3: ("explain_back", "returns")}, 3)
+    assert VIEW.breaks.idea == "returns"
+
+    _, on_it = await scened(tool_call(SCENE_TOOL, {"scene": draft(returns)}), idea="returns")
+    _, off_it = await scened(tool_call(SCENE_TOOL, {"scene": draft(TRUST)}))
+    _, started = await routed(
+        tool_call(ROUTE_TOOL, commit_args()), start="returns", predicted=False, taught="policy"
+    )
+    _, elsewhere = await routed(tool_call(ROUTE_TOOL, commit_args()))
+
+    assert on_it.prompts[0].user_text.split("\n")[-1] == line
+    assert "Where the example stops matching the subject" not in off_it.prompts[0].user_text
+    assert line in started.prompts[0].user_text.split("\n")
+    assert "Where the example stops matching the subject" not in elsewhere.prompts[0].user_text
+    given = "When the input says where the example stops matching the subject, one teach line of"
+    said = "says in plain words where the example stops matching the subject"
+    assert f"{given} the scene {said}." in " ".join(SCENE_PROMPT.split())
+    assert f"{given} scene one {said}." in " ".join(ROUTE_PROMPT.split())
 
 
 def test_the_route_prompt_names_no_pairs() -> None:

@@ -190,6 +190,7 @@ from tutor.subject_map import (
     main_chain,
     map_prompt_text,
     map_view,
+    opening_scene,
     rest_text,
     write_map_core,
     write_map_rest,
@@ -665,6 +666,16 @@ VISUAL_PAYLOAD_TYPES = frozenset(
 
 def sent(log: list[tuple[str, object]], kind: str) -> list[dict[str, object]]:
     return [p for name, p in log if name == "send_json" and p["type"] == kind]
+
+
+def plan_cues(log: list[tuple[str, object]]) -> list[dict[str, object]]:
+    # the opening picture's cues name it in a scene tag, or are step tags stamped from it
+    return [
+        cue
+        for cue in sent(log, "lesson.cue")
+        if cue["tag"].get("scene_id") != "opening"
+        and not (cue["tag"]["kind"] == "step" and cue["scene_id"] == "opening")
+    ]
 
 
 def without_seq(payload: dict[str, object]) -> dict[str, object]:
@@ -4775,7 +4786,8 @@ class FakeBuild:
         self.ended.append(False)
         self._log.append(("build", scene.id))
         self.started.set()
-        gate = self._gates.popleft() if self._gates else None
+        # the gates hold the plan's scenes in build order; the opening picture is held by its id
+        gate = self._gates.popleft() if self._gates and scene.id != "opening" else None
         gate = self._holds.get(scene.id, gate)
         if not self._answers:
             gate = asyncio.Event()
@@ -7661,7 +7673,7 @@ def cue_scene(cue: dict[str, object]) -> object:
 def scene_cues(log: list[tuple[str, object]]) -> list[dict[str, object]]:
     return [
         cue
-        for cue in sent(log, "lesson.cue")
+        for cue in plan_cues(log)
         if typing.cast(dict[str, object], cue["tag"])["kind"] == "scene"
     ]
 
@@ -9782,9 +9794,7 @@ def scene_cue(n: int, scene_id: str) -> dict[str, object]:
 
 def cued(log: list[tuple[str, object]], speaker: FakeSpeaker) -> list[tuple[object, str]]:
     texts = {chunk.id: chunk.text for chunk in speaker.chunks}
-    return [
-        (cue["tag"], texts[typing.cast(int, cue["chunk_id"])]) for cue in sent(log, "lesson.cue")
-    ]
+    return [(cue["tag"], texts[typing.cast(int, cue["chunk_id"])]) for cue in plan_cues(log)]
 
 
 def ask_on(
@@ -11518,6 +11528,10 @@ async def rest_fault(body: str) -> str:
     return found.detail
 
 
+def card_line(detail: str) -> str:
+    return f"The order has {detail} in it"
+
+
 async def keep_small(
     state_dir: Path,
     example: str | None = None,
@@ -11528,7 +11542,8 @@ async def keep_small(
     def change(data: dict) -> None:
         if example is not None:
             told = example_terms(example) if details is None else details
-            data.update(example=example, protagonist=protagonist, details=told)
+            lines = [card_line(detail) for detail in told]
+            data.update(example=example, protagonist=protagonist, details=told, lines=lines)
         if terms is not None:
             data["terms"] = terms
 
@@ -15589,10 +15604,10 @@ async def test_route_and_catch_up_builds_receive_the_figures(
     await last_turn(p)
     await s.lines.until("catch_up.queued idea=policy")
     route.set()
-    await asyncio.wait_for(s.page.seen("lesson.scene", 2), HANG_GUARD_S)
+    await asyncio.wait_for(s.page.seen("lesson.scene", 3), HANG_GUARD_S)
     await p.close()
 
-    calls = s.loop._build_scene.calls
+    calls = [s.loop._build_scene.calls[n] for n in plan_builds(s)]
     assert [call.scene.id for call in calls[:2]] == ["clip", "policy-catch-up"]
     assert [call.figures for call in calls[:2]] == [core().figures, core().figures]
     assert core().figures
@@ -15611,15 +15626,18 @@ async def test_a_catch_up_builds_behind_the_window(lead: MakeLead, tmp_path: Pat
     await last_turn(p)
     await s.lines.until("catch_up.queued idea=policy")
     assert queued(s) == ["policy-catch-up"]
-    assert s.loop._lesson.committed == set()
+    assert s.loop._lesson.committed == {"opening"}
     route.set()
-    await asyncio.wait_for(s.page.seen("lesson.scene", 2), HANG_GUARD_S)
+    await asyncio.wait_for(s.page.seen("lesson.scene", 3), HANG_GUARD_S)
     await p.close()
 
-    calls = s.loop._build_scene.calls
+    calls = [s.loop._build_scene.calls[n] for n in plan_builds(s)]
     assert [call.scene.id for call in calls[:2]] == ["clip", "policy-catch-up"]
     assert calls[1].previous is None and calls[1].profile == PROFILE
-    assert pushed(s.log)[:2] == ["clip", "policy-catch-up"]
+    assert [scene for scene in pushed(s.log) if scene != "opening"][:2] == [
+        "clip",
+        "policy-catch-up",
+    ]
     assert s.loop._lesson.acked.scene == 0
     assert [scene.id for scene in s.loop._lesson.plan.scenes] == ["clip"]
 
@@ -15881,7 +15899,8 @@ async def test_scene_one_plays_once_built_ahead_of_a_held_catch_up(
     await p.close()
 
     assert held == ["policy"]
-    cues = [line for line in s.lines.lines if line.startswith(("lesson.cue", "catch_up.played"))]
+    played = [line for line in s.lines.lines if line.startswith(("lesson.cue", "catch_up.played"))]
+    cues = [line for line in played if " kind=opening " not in line]
     assert "kind=scene n=1" in cues[0]
     assert s.speaker.utterances[-1][0] == STEPPED
 
@@ -22045,7 +22064,7 @@ async def test_a_catch_up_return_question_never_holds_scene_one(
     await p.close()
 
     assert s.loop._report.held == ["policy"]
-    assert [cue["tag"] for cue in sent(s.log, "lesson.cue")][:1] == [scene_cue(1, "clip")]
+    assert [cue["tag"] for cue in plan_cues(s.log)][:1] == [scene_cue(1, "clip")]
     assert s.lines.starting("catch_up.played") == []
     assert not [line for line in s.lines.starting("question.asked") if "kind=return" in line]
     assert s.speaker.utterances[-1][-len(SCENE_ONE_OPENED) :] == SCENE_ONE_OPENED
@@ -22963,7 +22982,7 @@ def scene_inputs(s: Lead) -> list[list[str]]:
 
 
 def scene_tags(s: Lead) -> list[dict[str, object]]:
-    return [cue["tag"] for cue in sent(s.log, "lesson.cue") if cue["tag"]["kind"] == "scene"]
+    return [cue["tag"] for cue in scene_cues(s.log)]
 
 
 def plan_ids(s: Lead) -> list[str]:
@@ -25250,7 +25269,7 @@ async def test_a_told_detail_reaches_the_page_as_its_clause_ends(
     await s.lines.until("turn.spoken turn_id=turn-1")
     await s.close(stop, running)
 
-    assert fact_lists(s) == [(["Austin"], 1700)]
+    assert fact_lists(s) == [([card_line("Austin")], 1700)]
 
     await keep_small(tmp_path / "held", QUICK_BITE)
     stop = asyncio.Event()
@@ -25270,7 +25289,7 @@ async def test_a_told_detail_reaches_the_page_as_its_clause_ends(
     await s.close(stop, running)
 
     assert held == []
-    assert fact_lists(s) == [(["Austin"], 0)]
+    assert fact_lists(s) == [([card_line("Austin")], 0)]
 
 
 async def test_the_facts_list_holds_every_told_detail_in_order(
@@ -25296,7 +25315,7 @@ async def test_the_facts_list_holds_every_told_detail_in_order(
     await p.close()
 
     *earlier, last = [message["facts"] for message in facts(p.s)]
-    assert last == ["Maya", "Austin", "four eight two", "Dallas"]
+    assert last == ["Maya", *map(card_line, ("Austin", "four eight two", "Dallas"))]
     assert earlier[0] == last[:3]
     assert earlier == [last[: len(each)] for each in earlier]
     assert "Dallas" in details and "Maya" not in details
@@ -25326,9 +25345,9 @@ async def test_the_protagonist_leaves_with_its_untold_clause(
     await s.close(stop, running)
 
     assert fact_lists(s) == [
-        (["Maya", "Austin", "four eight two"], 1700),
+        (["Maya", card_line("Austin"), card_line("four eight two")], 1700),
         ([], 0),
-        (["Maya", "Austin"], 0),
+        (["Maya", card_line("Austin")], 0),
     ]
     assert s.loop._told.details == ["Austin"]
 
@@ -25357,7 +25376,7 @@ async def test_a_protagonist_only_clause_is_untold(lead: MakeLead, tmp_path: Pat
     assert s.lines.starting("example.told") == []
 
 
-@pytest.mark.parametrize(("barged_at", "left"), [(1.0, []), (1.7, ["Austin"])])
+@pytest.mark.parametrize(("barged_at", "left"), [(1.0, []), (1.7, [card_line("Austin")])])
 async def test_a_barge_in_sends_the_list_as_it_stands(
     lead: MakeLead, tmp_path: Path, barged_at: float, left: list[str]
 ) -> None:
@@ -25380,7 +25399,7 @@ async def test_a_barge_in_sends_the_list_as_it_stands(
     await s.lines.until("turn.spoken turn_id=turn-2")
     await s.close(stop, running)
 
-    assert fact_lists(s) == [(["Austin"], 1700), (left, 0)]
+    assert fact_lists(s) == [([card_line("Austin")], 1700), (left, 0)]
 
 
 async def test_a_term_the_map_does_not_list_sends_no_fact(lead: MakeLead, tmp_path: Path) -> None:
@@ -25394,7 +25413,7 @@ async def test_a_term_the_map_does_not_list_sends_no_fact(lead: MakeLead, tmp_pa
     await s.close(stop, running)
 
     assert s.loop._told.details == ["Austin", "Dallas"]
-    assert fact_lists(s) == [(["Austin"], 0)]
+    assert fact_lists(s) == [([card_line("Austin")], 0)]
 
 
 class FactRefusingRegistry(FakeRegistry):
@@ -25425,6 +25444,8 @@ async def test_a_fact_the_registry_refuses_is_left_out(lead: MakeLead, tmp_path:
 
     assert fact_lists(s) == []
     assert s.lines.starting("fact.refused") == ["fact.refused turn_id=turn-1"]
+    registry = typing.cast(FactRefusingRegistry, s.loop._registry)
+    assert registry.asked == [("turn-1", card_line("Austin"))]
     assert s.loop._told.details == ["Austin"]
 
 
@@ -25453,8 +25474,8 @@ async def test_a_fact_is_put_to_the_registry_once(lead: MakeLead, tmp_path: Path
     registry = typing.cast(FactRefusingRegistry, s.loop._registry)
     assert registry.asked == [
         ("turn-1", "Maya"),
-        ("turn-1", "Austin"),
-        ("turn-1", "four eight two"),
+        ("turn-1", card_line("Austin")),
+        ("turn-1", card_line("four eight two")),
     ]
     assert s.lines.starting("fact.refused") == ["fact.refused turn_id=turn-1"] * 3
     assert fact_lists(s) == [([], 0)]
@@ -25483,7 +25504,8 @@ async def test_the_facts_list_stops_at_what_the_wire_holds(lead: MakeLead, tmp_p
     await s.close(stop, running)
 
     assert s.loop._told.details == names and len(names) == 30
-    assert [message["facts"] for message in facts(s)[-2:]] == [["Maya", *names[:29]]] * 2
+    listed = ["Maya", *map(card_line, names[:29])]
+    assert [message["facts"] for message in facts(s)[-2:]] == [listed] * 2
 
 
 async def test_the_script_input_names_the_ideas_done_with(lead: MakeLead, tmp_path: Path) -> None:
@@ -25938,7 +25960,21 @@ def picking_one(said: Sequence[str]) -> list[str]:
 
 
 def cue_lines(s: Lead) -> list[str]:
-    return s.lines.starting("lesson.cue")
+    return [line for line in s.lines.starting("lesson.cue") if " kind=opening " not in line]
+
+
+def opens_one(line: str, turn_id: str) -> bool:
+    # the opening picture's cues go ahead of scene one's, so its cue id is not pinned
+    return line.startswith(f"lesson.cue turn_id={turn_id} ") and " kind=scene n=1 " in line
+
+
+def opening_lines(s: Lead) -> list[str]:
+    return [line for line in s.lines.starting("lesson.cue") if " kind=opening " in line]
+
+
+def plan_builds(s: Lead) -> list[int]:
+    calls = s.loop._build_scene.calls
+    return [n for n, call in enumerate(calls) if call.scene.id != "opening"]
 
 
 def logged_at(s: Lead, prefix: str) -> int:
@@ -26158,7 +26194,7 @@ async def test_scene_one_starts_after_the_teaching_on_path_new(lead: MakeLead) -
     assert s.speaker.utterances[3] == said_of(PIECE_TWO.picks[0].follows, *TEACHING)
     taught = logged_at(s, "lead.teach turn_id=turn-4")
     (first, *_) = cue_lines(s)
-    assert first.startswith("lesson.cue turn_id=turn-5 cue_id=1 kind=scene n=1")
+    assert opens_one(first, "turn-5")
     assert taught < logged_at(s, "turn.spoken turn_id=turn-4") < logged_at(s, first)
     assert taught < logged_at(s, "lead.phase from=story to=teaching")
     assert s.lines.starting("lead.spare") == []
@@ -26207,7 +26243,10 @@ async def test_a_barge_in_before_the_teaching_plays_teaches_it_again(lead: MakeL
     assert "lead.teach turn_id=turn-4" not in s.lines.lines
     assert s.speaker.utterances[4] == [STORY_REACTION, *said_of(*TEACHING)]
     (first, *_) = cue_lines(s)
-    assert first.startswith("lesson.cue turn_id=turn-6 cue_id=1 kind=scene n=1")
+    assert opens_one(first, "turn-6")
+    # the page fired nothing before the cut, so the turn telling it again shows the picture afresh
+    shown = [line for line in opening_lines(s) if " turn_id=turn-5 " in line]
+    assert [line.split(" kind=opening ")[1].split()[0] for line in shown] == ["n=1", "n=3"]
     spoken = logged_at(s, "turn.spoken turn_id=turn-5")
     assert logged_at(s, "lead.teach turn_id=turn-5") < spoken < logged_at(s, first)
 
@@ -26265,7 +26304,7 @@ async def test_a_teaching_that_never_says_the_term_still_counts_once_played(
     ]
     assert len(played) == len(said) and played[-1] < taught
     (first, *_) = cue_lines(s)
-    assert first.startswith("lesson.cue turn_id=turn-5 cue_id=1 kind=scene n=1")
+    assert opens_one(first, "turn-5")
     assert taught < logged_at(s, "lead.phase from=story to=teaching") < logged_at(s, first)
 
 
@@ -26370,7 +26409,7 @@ async def test_spare_pieces_fill_the_wait_for_scene_one(lead: MakeLead) -> None:
     assert [line for line in story_logs(s) if line.startswith(("lead.spare", "story.pick"))] == [
         line for line in waited if line.startswith(("lead.spare", "story.pick"))
     ]
-    assert cue_lines(s)[0].startswith("lesson.cue turn_id=turn-7 cue_id=1 kind=scene n=1")
+    assert opens_one(cue_lines(s)[0], "turn-7")
 
 
 @pytest.mark.parametrize("silent", [False, True])
@@ -26407,7 +26446,7 @@ async def test_scene_one_waits_for_an_open_spare_question(lead: MakeLead, silent
 
     assert open_still == ([], "story", "lead.spare turn_id=turn-4 n=1")
     (first, *_) = cue_lines(s)
-    assert first.startswith("lesson.cue turn_id=turn-6 cue_id=1 kind=scene n=1")
+    assert opens_one(first, "turn-6")
     assert s.lines.starting("lead.spare") == ["lead.spare turn_id=turn-4 n=1"]
     assert "lead.phase from=story to=teaching" in s.lines.lines
     if silent:
@@ -26464,7 +26503,7 @@ async def test_a_second_silence_on_a_spare_question_starts_scene_one_after_an_un
     (hint,) = asked_kind(s, "story_again")
     assert f"Pending question: {SPARE_ONE.asks}" in hint.user_text.splitlines()
     (first, *_) = cue_lines(s)
-    assert first.startswith("lesson.cue turn_id=turn-6 cue_id=1 kind=scene n=1")
+    assert opens_one(first, "turn-6")
     assert "lead.phase from=story to=teaching" in s.lines.lines
 
 
@@ -26532,7 +26571,8 @@ async def dropped_on_a_spare(lead: MakeLead, build: asyncio.Event) -> Storied:
         await t.turn(n)
     await s.lines.until("commit.adopted")
     await asyncio.wait_for(s.reasoning.sided(SCENE_TOOL, 1), HANG_GUARD_S)
-    await asyncio.wait_for(s.loop._build_scene.held[0].wait(), HANG_GUARD_S)
+    await asyncio.wait_for(s.loop._build_scene.held[plan_builds(s)[0]].wait(), HANG_GUARD_S)
+    await s.lines.until("scene.built scene_id=opening")
     return t
 
 
@@ -26549,7 +26589,7 @@ async def test_knows_it_on_a_spare_piece_starts_the_check(lead: MakeLead) -> Non
     dropped = (
         s.loop._lesson.plan,
         s.loop._lesson.route,
-        list(s.loop._build_scene.ended),
+        [s.loop._build_scene.ended[n] for n in plan_builds(s)],
         s.reasoning.side_streams[SCENE_TOOL][0].closed,
         s.lines.starting("commit.adopted"),
         s.lines.starting("scene.built"),
@@ -26565,8 +26605,9 @@ async def test_knows_it_on_a_spare_piece_starts_the_check(lead: MakeLead) -> Non
         [True],
         True,
         ["commit.adopted start=returns route_minutes=23.5 mode=worked"],
-        [],
+        ["scene.built scene_id=opening steps=3"],
     )
+    assert "opening" in s.loop._lesson.built and s.loop._lesson.opening is not None
     assert s.lines.starting("commit.dropped")[0] == "commit.dropped start=returns"
     assert s.lines.starting("learner.path") == ["learner.path path=new", "learner.path path=check"]
     assert s.speaker.utterances[4] == [STORY_REACTION, *said_of(asked_text("policy"))]
@@ -26599,10 +26640,10 @@ async def test_a_scene_rebuilt_after_the_drop_goes_out_at_a_higher_version(
     await s.lines.until("scene.built scene_id=returns", 2)
     await t.close()
 
-    assert before == [("returns", 1)]
+    assert before == [("opening", 1), ("returns", 1)]
     assert asked == ("story", [])
     after = [(push["scene_id"], push["version"]) for push in sent(s.log, "lesson.scene")]
-    assert after == [("returns", 1), ("returns", 2)]
+    assert after == [("opening", 1), ("returns", 1), ("returns", 2)]
     titled = [row for row in rows(pushes(s)[-1]) if row[0] == "returns"]
     assert [title for _, title, _ in titled] == [RETOLD_SCENE.title]
 
@@ -27856,7 +27897,7 @@ async def test_scene_one_waits_for_an_open_wait_question(lead: MakeLead, tmp_pat
     assert s.speaker.utterances[14] == LEAD_CLAUSES
     assert not poses(s.speaker.utterances[14][-1])
     (first, *_) = cue_lines(s)
-    assert first.startswith("lesson.cue turn_id=turn-16 cue_id=1 kind=scene n=1")
+    assert opens_one(first, "turn-16")
     assert logged_at(s, "turn.spoken turn_id=turn-15") < logged_at(s, first)
     assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"] * 3
 
@@ -27914,7 +27955,7 @@ async def test_a_silent_wait_question_is_hinted_then_scene_one_starts(lead: Make
     assert hinted == ([], "waiting", True)
     assert s.loop._wait_open is None and wait_calls(s) == 1
     (first, *_) = cue_lines(s)
-    assert first.startswith("lesson.cue turn_id=turn-8 cue_id=1 kind=scene n=1")
+    assert opens_one(first, "turn-8")
     assert "lead.phase from=waiting to=teaching" in s.lines.lines
 
 
@@ -28206,7 +28247,7 @@ async def test_an_early_term_is_logged(lead: MakeLead, tmp_path: Path) -> None:
     assert early_terms(s) == ["term.early turn_id=turn-2 n=1", "term.early turn_id=turn-5 n=1"]
     assert "lead.teach turn_id=turn-4" in s.lines.lines
     (first, *_) = cue_lines(s)
-    assert first.startswith("lesson.cue turn_id=turn-7 cue_id=1 kind=scene n=1")
+    assert opens_one(first, "turn-7")
     assert [text for text in s.speaker.utterances[6] if told_terms(str(text), terms)]
 
     asked = "Will the returns come out larger, or smaller?"
@@ -28257,3 +28298,416 @@ async def test_a_term_inside_the_taught_term_is_not_early(lead: MakeLead) -> Non
 
 def test_a_wait_key_is_no_scene_key() -> None:
     assert _story_key(WaitAsk(2)) == "opening.wait:2"
+
+
+OPENING_CUE = {"kind": "scene", "n": 1, "scene_id": "opening"}
+
+
+def cue_stamps(s: Lead) -> list[tuple[object, object, object]]:
+    return [(cue["tag"], cue["scene_id"], cue["revision"]) for cue in sent(s.log, "lesson.cue")]
+
+
+async def pictured(
+    lead: MakeLead, *lines: str | list[InputEvent], fires: bool = True, **update: object
+) -> Storied:
+    # the story's first call is held until the opening picture is admitted
+    opens = asyncio.Event()
+    t = await storied(lead, *lines, voiced_gates={STORY_PROMPT: [opens]}, fires=fires, **update)
+    await pull_past(t.s.source, t.gates[0])
+    await t.s.lines.until("scene.built scene_id=opening")
+    opens.set()
+    await asyncio.wait_for(asyncio.wait([turn_task("turn-2")]), HANG_GUARD_S)
+    return t
+
+
+@pytest.mark.parametrize("built", [False, True])
+async def test_the_opening_picture_builds_when_the_core_lands(lead: MakeLead, built: bool) -> None:
+    t = await storied(lead, built=built)
+    s = t.s
+    await t.turn(0)
+    await s.lines.until("scene.built scene_id=opening")
+    await t.close()
+
+    (call,) = s.loop._build_scene.calls
+    assert call.scene == opening_scene(core())
+    assert call.profile == f"{GREETING_LINE}{NEW_TO_IT}"
+    assert call.figures == core().figures
+    assert (call.subject, call.previous, call.error) == ("PPO", None, "")
+    assert s.log.index(("build", "opening")) < s.log.index(("speak", STORY_OPENS[0]))
+    assert s.lines.starting("scene.build ") == ["scene.build scene_id=opening attempt=1"]
+    assert s.lines.starting("scene.attempt_failed") == []
+    assert s.lines.starting("scene.built") == ["scene.built scene_id=opening steps=3"]
+    assert s.lines.starting("scene.plan") == []
+    assert s.loop._path == ("check" if built else "new")
+    lesson = s.loop._lesson
+    assert lesson.plan is None and lesson.opening == opening_scene(core())
+    assert lesson.committed == {"opening"} and list(lesson.built) == ["opening"]
+    assert lesson.statuses() == ([], None) and lesson.published == {}
+    assert [(push["scene_id"], push["version"]) for push in sent(s.log, "lesson.scene")] == [
+        ("opening", 1)
+    ]
+    assert not [push for push in sent(s.log, "lesson.state") if push["scenes"]]
+
+
+async def test_a_seeded_lessons_picture_is_built_on_no_answer(
+    lead: MakeLead, tmp_path: Path
+) -> None:
+    await keep_small(tmp_path)
+    t = await storied(lead)
+    s = t.s
+    await s.lines.until("scene.built scene_id=opening")
+    before = (len(s.loop._build_scene.calls), s.loop._dispatched)
+    await t.turn(0)
+    await t.close()
+
+    (call,) = s.loop._build_scene.calls
+    assert before == (1, 1)
+    assert call.scene == opening_scene(small())
+    assert call.profile == f"{GREETING_LINE}nothing"
+    assert s.reasoning.side_prompts[MAP_CORE_TOOL] == []
+
+
+@pytest.mark.parametrize("case", ["new", "hint", "check"])
+async def test_each_story_turn_moves_the_picture_one_step(lead: MakeLead, case: str) -> None:
+    timeline = Timeline()
+    if case == "new":
+        t = await pictured(lead, PICK_ONE, PICK_ONE, PICK_ONE)
+        for n in (1, 2, 3):
+            await t.turn(n)
+        firsts = [
+            STORY_OPENS[0],
+            STORY_SAID[PIECE_ONE.picks[0].follows],
+            STORY_SAID[PIECE_TWO.picks[0].follows],
+        ]
+        turns = ["turn-2", "turn-3", "turn-4"]
+    elif case == "hint":
+        t = await pictured(lead, clock=timeline, pump_pace=timeline.pace)
+        await fire_pump(t.s.loop, timeline, "turn-3")
+        hinted = (cue_stamps(t.s), t.s.speaker.utterances[2])
+        await fire_quiet(t.s.loop, timeline, "turn-4")
+        firsts = [STORY_OPENS[0], STORY_SAID[PIECE_TWO.tells]]
+        turns = ["turn-2", "turn-4"]
+    else:
+        t = await pictured(
+            lead,
+            PICK_ONE,
+            "the second",
+            WHY_ANSWER,
+            built=True,
+            story=RIGHT_STORY,
+            replies=[probe_reply("answered_right", asked_text("returns"))],
+            side={SCORE_TOOL: [COVERED_BOTH] * 3},
+        )
+        await t.turn(1)
+        await t.turn(2)
+        asked = (cue_stamps(t.s), t.s.speaker.utterances[3], t.s.lines.starting("story.why"))
+        await t.turn(3)
+        firsts = [STORY_OPENS[0], STORY_SAID[PIECE_ONE.picks[0].follows]]
+        turns = ["turn-2", "turn-3", "turn-5"]
+    await t.close()
+
+    s = t.s
+    stamps = [(OPENING_CUE, None, 0), (step_cue(2), "opening", 1), (step_cue(3), "opening", 2)]
+    if case == "hint":
+        assert hinted == (stamps[:1], said_of(PIECE_ONE.asks))
+        assert s.lines.starting("lead.story") == [
+            "lead.story turn_id=turn-2 piece=1",
+            "lead.story turn_id=turn-4 piece=2",
+        ]
+    if case == "check":
+        assert asked == (stamps[:2], [WHY_SAID], ["story.why turn_id=turn-4"])
+        assert s.lines.starting("lead.teach") == ["lead.teach turn_id=turn-5"]
+        firsts.append(s.speaker.utterances[4][0])
+    if case == "new":
+        assert s.lines.starting("lead.spare") == [
+            "lead.spare turn_id=turn-4 n=1",
+            "lead.spare turn_id=turn-5 n=2",
+        ]
+        assert s.loop._reached == 3 and len(s.speaker.utterances) == 5
+    assert cue_stamps(s) == stamps[: len(turns)]
+    texts = {chunk.id: chunk.text for chunk in s.speaker.chunks}
+    assert [texts[cue["chunk_id"]] for cue in sent(s.log, "lesson.cue")] == firsts
+    assert cue_lines(s) == []
+    assert [line.split(" chunk_id=")[0] for line in opening_lines(s)] == [
+        f"lesson.cue turn_id={turn} cue_id={n} kind=opening n={n}"
+        for n, turn in enumerate(turns, start=1)
+    ]
+    assert s.loop._lesson.acked == Cursor(scene=0, step=len(turns))
+    assert s.loop._lesson.revision == len(turns) and s.loop._lesson.sent == []
+    assert not [line for line in s.lines.lines if line.startswith(("opening.dropped", "tag."))]
+
+
+async def test_a_piece_told_again_after_a_barge_in_moves_the_picture_no_further(
+    lead: MakeLead,
+) -> None:
+    held: list[HeldOnSpeaker] = []
+
+    def speaker_for(log: list[tuple[str, object]]) -> FakeSpeaker:
+        held.append(HeldOnSpeaker(log, STORY_SAID[PIECE_ONE.picks[0].follows]))
+        return held[0]
+
+    barge = [SpeechStarted(), EndOfTurn(text=BARGE_WORDS)]
+    t = await pictured(lead, PICK_ONE, barge, PICK_ONE, speaker_for=speaker_for)
+    s = t.s
+    await pull_past(s.source, t.gates[1])
+    await asyncio.wait_for(held[0].held.wait(), HANG_GUARD_S)
+    cut = (cue_stamps(s), s.loop._reached, s.lines.starting("lead.story"))
+    await t.turn(2, 4)
+    again = (cue_stamps(s), s.loop._reached, s.lines.starting("lead.story"))
+    await t.turn(3, 5)
+    await t.close()
+
+    stamps = [(OPENING_CUE, None, 0), (step_cue(2), "opening", 1), (step_cue(3), "opening", 2)]
+    assert cut == (stamps[:2], 2, ["lead.story turn_id=turn-2 piece=1"])
+    assert again == (
+        stamps[:2],
+        2,
+        ["lead.story turn_id=turn-2 piece=1", "lead.story turn_id=turn-4 piece=2"],
+    )
+    assert s.speaker.utterances[3] == [STORY_REACTION, *said_of(PIECE_TWO.tells, PIECE_TWO.asks)]
+    assert cue_stamps(s) == stamps
+    assert [line.split(" cue_id=")[0] for line in opening_lines(s)] == [
+        "lesson.cue turn_id=turn-2",
+        "lesson.cue turn_id=turn-3",
+        "lesson.cue turn_id=turn-5",
+    ]
+    assert s.loop._lesson.acked == Cursor(scene=0, step=3)
+
+
+@pytest.mark.parametrize(("label", "step"), [("other", 1), ("lost", 1), ("knows_it", 2)])
+async def test_only_a_turn_that_tells_moves_the_picture(
+    lead: MakeLead, label: str, step: int
+) -> None:
+    t = await pictured(lead, "Why a warehouse?", story=[None, label])
+    s = t.s
+    await t.turn(1)
+    await t.close()
+
+    stamps = [(OPENING_CUE, None, 0), (step_cue(2), "opening", 1)]
+    assert cue_stamps(s) == stamps[:step]
+    assert s.loop._reached == step and s.loop._lesson.acked == Cursor(scene=0, step=step)
+    if label == "knows_it":
+        assert s.speaker.utterances[2][0] == STORY_REACTION
+        assert opening_lines(s)[-1].startswith("lesson.cue turn_id=turn-3 cue_id=2 kind=opening ")
+        assert s.lines.starting("commit.dropped") == ["commit.dropped start=returns"]
+        assert s.loop._lesson.plan is None and s.loop._lesson.opening == opening_scene(core())
+        assert list(s.loop._lesson.built) == ["opening"]
+    else:
+        assert s.speaker.utterances[2] == [STORY_REACTION, *said_of(PIECE_ONE.asks)]
+
+
+async def test_a_spare_piece_moves_the_picture_until_its_steps_run_out(lead: MakeLead) -> None:
+    fourth = "bars: Rover's turns at the junction, right at 0.3 and left at 0.7"
+
+    def four_steps(data: dict) -> None:
+        data["opening"]["picture"]["steps"].append(fourth)
+
+    t = await pictured(
+        lead,
+        PICK_ONE,
+        PICK_ONE,
+        PICK_ONE,
+        PICK_ONE,
+        side={MAP_CORE_TOOL: [edited_core(four_steps)]},
+    )
+    s = t.s
+    for n in (1, 2, 3, 4):
+        await t.turn(n)
+    await t.close()
+
+    assert s.loop._lesson.opening.steps[3].show == fourth
+    assert s.lines.starting("lead.spare") == [
+        "lead.spare turn_id=turn-4 n=1",
+        "lead.spare turn_id=turn-5 n=2",
+    ]
+    assert [line.split(" chunk_id=")[0] for line in opening_lines(s)] == [
+        "lesson.cue turn_id=turn-2 cue_id=1 kind=opening n=1",
+        "lesson.cue turn_id=turn-3 cue_id=2 kind=opening n=2",
+        "lesson.cue turn_id=turn-4 cue_id=3 kind=opening n=3",
+        "lesson.cue turn_id=turn-5 cue_id=4 kind=opening n=4",
+    ]
+    assert s.loop._reached == 4 and s.loop._lesson.acked == Cursor(scene=0, step=4)
+    assert s.loop._phase == "waiting" and len(s.speaker.utterances) == 6
+    assert s.lines.starting("opening.dropped") == []
+
+
+@pytest.mark.parametrize("case", ["spare", "line"])
+async def test_a_wait_turn_telling_a_spare_piece_moves_the_picture(
+    lead: MakeLead, case: str
+) -> None:
+    more = [
+        "bars: Rover's turns at the junction, right at 0.3 and left at 0.7",
+        "number_line: the chance of going right, marked at 0.3 on a scale 0 to 1",
+    ]
+
+    def longer(data: dict) -> None:
+        data["opening"]["picture"]["steps"] += more if case == "line" else more[:1]
+
+    side = {MAP_CORE_TOOL: [edited_core(longer)]}
+    if case == "spare":
+        t = await pictured(
+            lead,
+            PICK_ONE,
+            PICK_ONE,
+            "I don't follow",
+            "still lost, sorry",
+            built=True,
+            replies=[LEAD_DELTAS, probe_reply("lost", PLAINER), probe_reply("lost")],
+            side=side,
+        )
+        for n in (1, 2, 3):
+            await t.turn(n)
+        stood = (cue_stamps(t.s), t.s.lines.starting("lead.wait_line"))
+        await t.turn(4)
+    else:
+        # a wait line is said once both spare pieces are told, which is step 4 at the earliest, so
+        # only a fifth step leaves it one to move to
+        t = await pictured(lead, PICK_ONE, PICK_ONE, PICK_ONE, PICK_ONE, side=side)
+        for n in (1, 2, 3, 4):
+            await t.turn(n)
+    await t.close()
+
+    s = t.s
+    stamps = [
+        (OPENING_CUE, None, 0),
+        (step_cue(2), "opening", 1),
+        (step_cue(3), "opening", 2),
+        (step_cue(4), "opening", 3),
+    ]
+    texts = {chunk.id: chunk.text for chunk in s.speaker.chunks}
+    last = sent(s.log, "lesson.cue")[-1]
+    told_in = "turn-6" if case == "spare" else "turn-5"
+    assert s.lines.starting("lead.wait_line") == ["lead.wait_line kind=picture"]
+    assert s.loop._phase == "waiting" and len(s.speaker.utterances) == 6
+    assert cue_stamps(s) == stamps
+    assert opening_lines(s)[3].startswith(
+        f"lesson.cue turn_id={told_in} cue_id=4 kind=opening n=4 "
+    )
+    assert cue_lines(s) == [] and s.lines.starting("opening.dropped") == []
+    assert s.loop._lesson.acked == Cursor(scene=0, step=4) and s.loop._lesson.revision == 4
+    if case == "spare":
+        telling = said_of(SPARE_ONE.tells, SPARE_ONE.asks)
+        assert s.loop._path == "check" and len(s.loop._lesson.opening.steps) == 4
+        assert stood == (stamps[:3], [])
+        assert wait_calls(s) == 0
+        assert s.lines.starting("lead.spare") == ["lead.spare turn_id=turn-6 n=1"]
+        assert s.speaker.utterances[5][-len(telling) :] == telling
+        assert s.speaker.utterances[5][0] != telling[0]
+        assert texts[last["chunk_id"]] == telling[0]
+    else:
+        assert s.loop._path == "new" and len(s.loop._lesson.opening.steps) == 5
+        assert wait_calls(s) == 1 and s.speaker.utterances[5][-1] == WAITED
+        assert s.lines.starting("lead.spare") == [
+            "lead.spare turn_id=turn-4 n=1",
+            "lead.spare turn_id=turn-5 n=2",
+        ]
+
+
+async def test_a_late_picture_shows_where_the_story_is(lead: MakeLead) -> None:
+    follows = STORY_SAID[PIECE_TWO.picks[0].follows]
+    admit = asyncio.Event()
+    held: list[HeldOnSpeaker] = []
+
+    def speaker_for(log: list[tuple[str, object]]) -> FakeSpeaker:
+        held.append(HeldOnSpeaker(log, follows))
+        return held[0]
+
+    t = await storied(
+        lead,
+        PICK_ONE,
+        PICK_ONE,
+        build_holds={"opening": admit},
+        speaker_for=speaker_for,
+        fires=True,
+    )
+    s = t.s
+    await t.turn(0)
+    await t.turn(1)
+    await pull_past(s.source, t.gates[2])
+    await asyncio.wait_for(held[0].held.wait(), HANG_GUARD_S)
+    before = (cue_stamps(s), s.loop._reached, list(s.loop._lesson.built))
+    admit.set()
+    await asyncio.wait_for(s.page.seen("lesson.cue", 2), HANG_GUARD_S)
+    held[0].release.set()
+    await asyncio.wait_for(asyncio.wait([turn_task("turn-4")]), HANG_GUARD_S)
+    await t.close()
+
+    assert before == ([], 3, [])
+    cues = sent(s.log, "lesson.cue")
+    assert cue_stamps(s) == [(OPENING_CUE, None, 0), (step_cue(3), "opening", 1)]
+    assert [(cue["chunk_id"], cue["lead_ms"], cue["audio_ms"]) for cue in cues] == [(0, 0, 0)] * 2
+    assert opening_lines(s) == [
+        "lesson.cue turn_id=None cue_id=1 kind=opening n=1 chunk_id=0 lead_ms=0",
+        "lesson.cue turn_id=None cue_id=2 kind=opening n=3 chunk_id=0 lead_ms=0",
+    ]
+    pushes = [payload["type"] for name, payload in s.log if name == "send_json"]
+    assert pushes.index("lesson.scene") < pushes.index("lesson.cue")
+    assert s.loop._lesson.acked == Cursor(scene=0, step=3) and s.loop._lesson.revision == 2
+    assert (s.page.scene_id, s.page.step) == ("opening", 3)
+    assert s.lines.starting("opening.dropped") == []
+    assert "lead.teach turn_id=turn-4" in s.lines.lines
+
+
+async def test_the_first_cue_is_the_opening_picture(lead: MakeLead) -> None:
+    t = await pictured(
+        lead,
+        PICK_ONE,
+        PICK_ONE,
+        side={ROUTE_TOOL: [new_route()]},
+        scripts=[scene_script(RETURNS_SCENE)],
+    )
+    s = t.s
+    await s.lines.until("scene.built scene_id=returns")
+    await asyncio.wait_for(scripted_scene(s, "returns"), HANG_GUARD_S)
+    await t.turn(1)
+    await t.turn(2)
+    await s.lines.until("turn.spoken turn_id=turn-5")
+    await t.close()
+
+    scene_one = {"kind": "scene", "n": 1, "scene_id": "returns"}
+    stamps = cue_stamps(s)
+    assert stamps[:4] == [
+        (OPENING_CUE, None, 0),
+        (step_cue(2), "opening", 1),
+        (step_cue(3), "opening", 2),
+        (scene_one, "opening", 3),
+    ]
+    assert [tag for tag, _, _ in stamps].count(scene_one) == 1
+    assert not [tag for tag, _, _ in stamps[4:] if tag == OPENING_CUE]
+    lines = s.lines.starting("lesson.cue")
+    assert lines[0].startswith("lesson.cue turn_id=turn-2 cue_id=1 kind=opening n=1 ")
+    assert lines[3].startswith("lesson.cue turn_id=turn-5 cue_id=4 kind=scene n=1 ")
+    pushed_scenes = [push["scene_id"] for push in sent(s.log, "lesson.scene")]
+    assert pushed_scenes == ["opening", "returns"]
+    assert s.loop._lesson.acked.scene == 1 and s.page.scene_id == "returns"
+    assert "opening" in s.loop._lesson.built and "opening" in s.loop._lesson.committed
+    assert rows(pushes(s)[-1])[0][0] == "returns"
+    assert "opening" not in [row[0] for push in pushes(s) for row in rows(push)]
+
+
+@pytest.mark.parametrize(
+    ("greeting", "listed"),
+    [
+        (TOLD_GREETING, [card_line("Austin")]),
+        (TOLD_OPENING, ["Maya", card_line("Austin"), card_line("four eight two")]),
+    ],
+)
+async def test_the_card_shows_each_told_detail_as_its_line(
+    lead: MakeLead, tmp_path: Path, greeting: str, listed: list[str]
+) -> None:
+    await keep_small(tmp_path, QUICK_BITE)
+    stop = asyncio.Event()
+    s = lead(
+        [stop],
+        voiced={GREETING_PROMPT: [spoken_chunks([f"{greeting} Is it A?"])]},
+        speaker_for=lambda log: FakeSpeaker(log, timings=[(0, 0), (200, 1500)]),
+    )
+
+    running = s.start()
+    await s.lines.until("turn.spoken turn_id=turn-1")
+    await s.close(stop, running)
+
+    details = s.loop._core.details
+    assert card_line("Austin") == s.loop._core.lines[details.index("Austin")]
+    assert fact_lists(s) == [(listed, 1700)]
+    assert s.loop._told.details == [fact for fact in details if card_line(fact) in listed]
