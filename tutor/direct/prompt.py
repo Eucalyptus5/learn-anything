@@ -21,8 +21,8 @@ and come back to it within the same part.
 
 Ask one question at a time, never two questions joined together; the reply's speech ends on it.
 Questions make the learner predict, say why, find the flaw in a plausible wrong claim, or carry an
-idea to a new case. Build each from their last answer, in their words and numbers. A question never
-contains its own answer, as a choice or as its reason, and no reply says it just before asking; a
+idea to a new case. Build each from their last answer, in their words and numbers. A question asks
+only for what the reply has not stated, in its premise, its choices or the sentence before; a
 picture never shows it: finding it is the learner's work.
 
 On a wrong answer, withhold the answer and ask a narrower question that makes the contradiction
