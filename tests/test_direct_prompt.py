@@ -100,7 +100,7 @@ def test_a_question_carries_no_answer() -> None:
 
 def test_first_reply_speaks_only_the_problem() -> None:
     assert "Your first reply speaks only the real problem with real values" in FLAT
-    assert "for a request too broad for one sitting, the branch it covers" in FLAT
+    assert "only for a request too broad for one sitting and outline, the branch it covers" in FLAT
     assert "never two questions joined together" in FLAT
     assert "before the second reply's question, that they can ask to be told directly" in FLAT
 
