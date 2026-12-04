@@ -96,3 +96,9 @@ def test_a_question_carries_no_answer() -> None:
     assert "contains its own answer, as a choice or as its reason" in FLAT
     assert "no reply says the answer just before asking" in FLAT
     assert "named by topic, not by finding" in FLAT
+
+
+def test_first_reply_speaks_only_the_problem() -> None:
+    assert "Your first reply speaks only the real problem with real values" in FLAT
+    assert "never two questions joined together" in FLAT
+    assert "before the second reply's question, that they can ask to be told directly" in FLAT
