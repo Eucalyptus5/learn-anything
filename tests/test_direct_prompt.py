@@ -108,3 +108,9 @@ def test_no_verdict_word_and_the_fill_in_ends_the_lesson() -> None:
     assert "a verdict or quality word with nothing specific behind it" in FLAT
     assert "fill in only what their account left out, part by part" in FLAT
     assert "ending that same reply with END" in FLAT
+
+
+def test_a_correct_reason_is_not_asked_again() -> None:
+    assert "accepted in the learner's own words and passes its part" in FLAT
+    assert "never asked for again until the close" in FLAT
+    assert "you mark it passed; code only records it" in FLAT
