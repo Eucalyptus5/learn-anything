@@ -1,0 +1,91 @@
+import re
+
+import pytest
+
+from tutor.direct import board as limits
+from tutor.direct.board import Board
+from tutor.direct.prompt import DIRECT_PROMPT, WORD_BUDGET
+from tutor.direct.reply import BARE, KEYWORDS, Data, read_reply
+
+SENTENCES = re.split(r"(?<=[.?!])\s+", DIRECT_PROMPT)
+
+LIMITS = {
+    "outline": (
+        limits.OUTLINE_PARTS_MIN,
+        limits.OUTLINE_PARTS_FIRST_MAX,
+        limits.OUTLINE_PARTS_MAX,
+        limits.OUTLINE_GROUPS_MAX,
+        limits.OUTLINE_PART_NAME_CHARS_MAX,
+        limits.OUTLINE_GROUP_NAME_CHARS_MAX,
+    ),
+    "array": (
+        limits.ARRAY_CELLS_MIN,
+        limits.ARRAY_CELLS_MAX,
+        limits.ARRAY_CELL_CHARS_MAX,
+        limits.ARRAY_ARROWS_MAX,
+        limits.ARRAY_ARROW_LABEL_CHARS_MAX,
+    ),
+    "table": (
+        limits.TABLE_COLUMNS_MIN,
+        limits.TABLE_COLUMNS_MAX,
+        limits.TABLE_HEADER_CELL_CHARS_MAX,
+        limits.TABLE_ROW_CELL_CHARS_MAX,
+        limits.TABLE_ROWS_MAX,
+    ),
+    "chain": (limits.CHAIN_STEPS_MAX, limits.CHAIN_STEP_CHARS_MAX),
+}
+
+
+def test_inside_the_word_budget() -> None:
+    assert WORD_BUDGET == 1200
+    assert len(DIRECT_PROMPT.split()) <= WORD_BUDGET
+
+
+def test_ascii() -> None:
+    assert DIRECT_PROMPT.isascii()
+
+
+@pytest.mark.parametrize("keyword", KEYWORDS + BARE)
+def test_names_every_keyword(keyword: str) -> None:
+    assert re.search(rf"\b{keyword}\b", DIRECT_PROMPT)
+
+
+@pytest.mark.parametrize(("kind", "numbers"), LIMITS.items())
+def test_names_every_limit(kind: str, numbers: tuple[int, ...]) -> None:
+    assert any(
+        kind in sentence.lower()
+        and set(numbers) <= {int(number) for number in re.findall(r"\b\d+\b", sentence)}
+        for sentence in SENTENCES
+    )
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "That holds",
+        "Someone says",
+        "Not quite",
+        "Great",
+        "Good question",
+        "Diagnostic",
+        "as you can see",
+    ],
+)
+def test_no_stock_phrase(phrase: str) -> None:
+    assert phrase.lower() not in DIRECT_PROMPT.lower()
+
+
+def test_names_the_room() -> None:
+    assert "[room:" in DIRECT_PROMPT
+
+
+def test_no_story_no_score() -> None:
+    assert "story" in DIRECT_PROMPT
+    assert "score" in DIRECT_PROMPT
+
+
+def test_every_example_line_is_drawn() -> None:
+    lines = [piece for piece in read_reply(DIRECT_PROMPT) if isinstance(piece, Data)]
+    board = Board()
+    assert [board.apply(line) for line in lines] == [None] * len(lines)
+    assert sorted(line.keyword for line in lines) == sorted(KEYWORDS + BARE)
