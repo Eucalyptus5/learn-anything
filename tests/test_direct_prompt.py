@@ -8,6 +8,7 @@ from tutor.direct.prompt import DIRECT_PROMPT, WORD_BUDGET
 from tutor.direct.reply import BARE, KEYWORDS, Data, read_reply
 
 SENTENCES = re.split(r"(?<=[.?!])\s+", DIRECT_PROMPT)
+FLAT = " ".join(DIRECT_PROMPT.split())
 
 LIMITS = {
     "outline": (
@@ -89,3 +90,9 @@ def test_every_example_line_is_drawn() -> None:
     board = Board()
     assert [board.apply(line) for line in lines] == [None] * len(lines)
     assert sorted(line.keyword for line in lines) == sorted(KEYWORDS + BARE)
+
+
+def test_a_question_carries_no_answer() -> None:
+    assert "contains its own answer, as a choice or as its reason" in FLAT
+    assert "no reply says the answer just before asking" in FLAT
+    assert "named by topic, not by finding" in FLAT
