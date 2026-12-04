@@ -1,11 +1,10 @@
-import re
 from typing import Literal
 
 from pydantic import BaseModel
 
 from tutor.direct.board import Board, Refusal
 from tutor.direct.prompt import DIRECT_PROMPT
-from tutor.direct.reply import BARE, Data, read_reply, spoken
+from tutor.direct.reply import BARE, Data, _read_with_starts, spoken
 
 Followup = Literal["close_refused", "no_outline", "no_question"]
 LONG_AT_TOKENS = 150_000
@@ -15,9 +14,6 @@ NO_OUTLINE = "your first reply gave no outline; give the OUTLINE line now and sa
 NO_QUESTION = "your reply asked nothing; ask your one question now"
 STILL_OPEN = "these parts are still open: {parts}; go on with the lesson"
 LONG = "this lesson is near its length limit; offer to close"
-
-# reply.py ends a line at a carriage return as well as at a newline
-_CLOSE_LINE = re.compile(r"(?<![^\r\n])CLOSE:")
 
 
 class Turn(BaseModel):
@@ -50,25 +46,21 @@ class Lesson:
         self._notes.append(f"[room: {text}]")
 
     def take(self, reply: str) -> Turn:
-        pieces = read_reply(reply)
+        read = _read_with_starts(reply)
+        pieces = [piece for _, piece in read]
         may_ask, first = not self._followed, self._first
         self._first = False
         refusals: list[Refusal] = []
         kept = reply
         followup: Followup | None = None
-        for at, piece in enumerate(pieces):
+        for at, (start, piece) in enumerate(read):
             if not isinstance(piece, Data):
                 continue
             if (piece.keyword, piece.body) == ("CLOSE", "done") and self.board.open_parts():
                 if may_ask and not self._close_refused:
                     self._close_refused = True
                     followup = "close_refused"
-                    earlier = sum(
-                        isinstance(before, Data) and before.keyword == "CLOSE"
-                        for before in pieces[:at]
-                    )
-                    cut = [line.start() for line in _CLOSE_LINE.finditer(reply)][earlier]
-                    kept = reply[:cut].rstrip()
+                    kept = reply[:start].rstrip("\r\n")
                     pieces = pieces[:at]
                     break
                 self._count("close_open")

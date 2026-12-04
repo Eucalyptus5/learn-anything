@@ -1,7 +1,10 @@
+import pytest
+
 from tests.test_direct_board import SEVEN, SIX_CELLS
 from tutor.direct.board import Refusal
 from tutor.direct.lesson import LONG_AT_TOKENS, Lesson
 from tutor.direct.prompt import DIRECT_PROMPT
+from tutor.direct.reply import read_reply, spoken
 
 REQUEST = "Teach me two pointers. I know loops."
 ASKED = "The row is sorted and the target is twelve. Which arrow moves when the sum is too small?"
@@ -217,6 +220,28 @@ def test_refused_close_is_cut_at_its_own_line() -> None:
     assert (turn.spoken, turn.followup) == ("You stop here.", "close_refused")
     assert made.board.closing == "stopped"
     assert made.messages()[-2] == tutor("CLOSE: stopped\nYou stop here.")
+
+
+@pytest.mark.parametrize("line", ["CLEAR ", "END "])
+def test_a_spoken_line_before_a_refused_close_is_recorded_as_written(line: str) -> None:
+    made = answered(TWO_PASSED)
+    turn = made.take(f"Which?\r\n{line}\r\nCLOSE: done\r\n")
+    assert (turn.spoken, turn.followup, turn.over) == (
+        f"Which? {line.strip()}",
+        "close_refused",
+        False,
+    )
+    assert made.board.picture is not None
+    assert made.messages()[-2] == tutor(f"Which?\r\n{line}")
+
+
+def test_refused_close_is_cut_where_the_reader_reads_it() -> None:
+    made = answered(TWO_PASSED)
+    before = "So.\n CLOSE: done\nclose: done\nCLOSE : done\nNot yet CLOSE: done"
+    turn = made.take(f"{before}\nCLOSE: done\nWhat moves?")
+    assert turn.followup == "close_refused"
+    assert turn.spoken == spoken(read_reply(before))
+    assert made.messages()[-2] == tutor(before)
 
 
 def test_second_close_done_is_accepted_and_counted() -> None:

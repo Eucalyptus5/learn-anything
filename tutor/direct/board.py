@@ -79,8 +79,8 @@ class _Refused(Exception):
         self.reason: Reason = reason
 
 
-def _fields(text: str, mark: str | None = None) -> list[str]:
-    fields = [field.strip() for field in text.split(mark)]
+def _fields(text: str, sep: str | None = None) -> list[str]:
+    fields = [field.strip() for field in text.split(sep)]
     if not fields or not all(fields):
         raise _Refused("shape")
     return fields

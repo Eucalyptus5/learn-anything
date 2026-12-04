@@ -30,6 +30,10 @@ class Data(BaseModel):
 ReplyPiece = Speech | Data
 
 
+def _lines(text: str) -> list[str]:
+    return text.replace("\r", "\n").split("\n")
+
+
 def _may_be_data(start: str) -> bool:
     return any(bare.startswith(start) for bare in BARE) or any(
         f"{keyword}:".startswith(start[: len(keyword) + 1]) for keyword in KEYWORDS
@@ -42,7 +46,7 @@ class ReplyReader:
         self._speaking = False
 
     def feed(self, text: str) -> list[ReplyPiece]:
-        *ended, rest = text.replace("\r", "\n").split("\n")
+        *ended, rest = _lines(text)
         pieces: list[ReplyPiece] = []
         for line in ended:
             self._held += line
@@ -70,9 +74,19 @@ class ReplyReader:
         return [Speech(text=said)] if said else []
 
 
-def read_reply(text: str) -> list[ReplyPiece]:
+def _read_with_starts(text: str) -> list[tuple[int, ReplyPiece]]:
     reader = ReplyReader()
-    return reader.feed(text) + reader.close()
+    *ended, rest = _lines(text)
+    read: list[tuple[int, ReplyPiece]] = []
+    start = 0
+    for line in ended:
+        read += [(start, piece) for piece in reader.feed(f"{line}\n")]
+        start += len(line) + 1
+    return read + [(start, piece) for piece in reader.feed(rest) + reader.close()]
+
+
+def read_reply(text: str) -> list[ReplyPiece]:
+    return [piece for _, piece in _read_with_starts(text)]
 
 
 def spoken(pieces: Iterable[ReplyPiece]) -> str:

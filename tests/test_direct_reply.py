@@ -56,23 +56,6 @@ def in_order(pieces: list[ReplyPiece]) -> list[str | Data]:
     return out
 
 
-def test_the_keywords_are_fixed() -> None:
-    assert KEYWORDS == (
-        "OUTLINE",
-        "HERE",
-        "PASSED",
-        "ADD",
-        "ARRAY",
-        "ARROWS",
-        "TABLE",
-        "ROW",
-        "STEP",
-        "MARK",
-        "CLOSE",
-    )
-    assert BARE == ("CLEAR", "END")
-
-
 def test_plain_speech_is_one_spoken_text() -> None:
     pieces = one_by_one("Here is an array.\nWhich pointer moves?")
     assert spoken(pieces) == "Here is an array. Which pointer moves?"

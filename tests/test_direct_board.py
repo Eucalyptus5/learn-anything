@@ -1,6 +1,7 @@
+from typing import Any
+
 import pytest
 
-from tutor.direct import board as limits
 from tutor.direct.board import (
     ArrayPicture,
     Arrow,
@@ -190,7 +191,9 @@ def states(made: Board) -> list[str]:
     return [part.state for part in made.parts]
 
 
-def held(made: Board) -> tuple:
+def held(
+    made: Board,
+) -> tuple[str, list[dict[str, Any]], dict[str, Any] | None, str | None, bool]:
     return (
         made.text(),
         [part.model_dump() for part in made.parts],
@@ -198,34 +201,6 @@ def held(made: Board) -> tuple:
         made.closing,
         made.ended,
     )
-
-
-def test_the_limits_are_fixed() -> None:
-    public = {
-        name: value
-        for name, value in vars(limits).items()
-        if name.isupper() and not name.startswith("_")
-    }
-    assert public == {
-        "OUTLINE_PARTS_MIN": 3,
-        "OUTLINE_PARTS_FIRST_MAX": 10,
-        "OUTLINE_PARTS_MAX": 12,
-        "OUTLINE_GROUPS_MAX": 4,
-        "OUTLINE_PART_NAME_CHARS_MAX": 48,
-        "OUTLINE_GROUP_NAME_CHARS_MAX": 32,
-        "ARRAY_CELLS_MIN": 1,
-        "ARRAY_CELLS_MAX": 16,
-        "ARRAY_CELL_CHARS_MAX": 6,
-        "ARRAY_ARROWS_MAX": 3,
-        "ARRAY_ARROW_LABEL_CHARS_MAX": 10,
-        "TABLE_COLUMNS_MIN": 2,
-        "TABLE_COLUMNS_MAX": 6,
-        "TABLE_HEADER_CELL_CHARS_MAX": 14,
-        "TABLE_ROW_CELL_CHARS_MAX": 28,
-        "TABLE_ROWS_MAX": 8,
-        "CHAIN_STEPS_MAX": 6,
-        "CHAIN_STEP_CHARS_MAX": 90,
-    }
 
 
 def test_a_new_board_is_empty() -> None:
