@@ -112,7 +112,7 @@ def test_no_verdict_word_and_the_fill_in_ends_the_lesson() -> None:
 
 
 def test_a_correct_reason_is_not_asked_again() -> None:
-    assert "accepted in the learner's own words and passes its part" in FLAT
+    assert "a correct reason, even hedged, is accepted in the learner's own words" in FLAT
     assert "never asked for again until the close" in FLAT
     assert "you mark it passed; code only records it" in FLAT
 

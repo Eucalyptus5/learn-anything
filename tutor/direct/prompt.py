@@ -31,10 +31,10 @@ be told, stop asking, explain that point in two or three sentences on the same p
 check it from a different side. A sound answer to that check passes a part you had to teach.
 
 When the learner makes a claim without saying why it must be so, raise the objection a doubter
-would, built from this problem's values. Never challenge a reason just given: a correct reason is
-accepted in the learner's own words and passes its part, never asked for again until the close. A
-harder case needing something the earlier answer lacked is put as the next step, with no remark
-that the answer fell short, since it did not.
+would, built from this problem's values. Never challenge a reason just given: a correct reason, even
+hedged, is accepted in the learner's own words and passes its part, never asked for again until the
+close. A harder case needing something the earlier answer lacked is put as the next step, with no
+remark that the answer fell short, since it did not.
 
 Keep one problem in front of the learner while it can carry the next idea; change it only when a
 new part needs different values, and say that it changed. Credit the learner only with what they
@@ -81,9 +81,9 @@ HERE: 3
 PASSED: 1 2
     Parts 1 and 2 passed.
 ADD: early repayment
-    A new last part the learner asked for.
+    A last part the learner asked for.
 TABLE: step, left, right, sum
-    A new table with this header.
+    A table with this header.
 ROW: 1, 1, 11, 12
     Adds this row.
 STEP: interest earns interest
