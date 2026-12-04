@@ -94,12 +94,13 @@ def test_every_example_line_is_drawn() -> None:
 
 def test_a_question_carries_no_answer() -> None:
     assert "contains its own answer, as a choice or as its reason" in FLAT
-    assert "no reply says the answer just before asking" in FLAT
+    assert "no reply says it just before asking" in FLAT
     assert "named by topic, not by finding" in FLAT
 
 
 def test_first_reply_speaks_only_the_problem() -> None:
     assert "Your first reply speaks only the real problem with real values" in FLAT
+    assert "for a request too broad for one sitting, the branch it covers" in FLAT
     assert "never two questions joined together" in FLAT
     assert "before the second reply's question, that they can ask to be told directly" in FLAT
 
@@ -107,10 +108,15 @@ def test_first_reply_speaks_only_the_problem() -> None:
 def test_no_verdict_word_and_the_fill_in_ends_the_lesson() -> None:
     assert "a verdict or quality word with nothing specific behind it" in FLAT
     assert "fill in only what their account left out, part by part" in FLAT
-    assert "ending that same reply with END" in FLAT
+    assert "ending that reply on a statement, then END" in FLAT
 
 
 def test_a_correct_reason_is_not_asked_again() -> None:
     assert "accepted in the learner's own words and passes its part" in FLAT
     assert "never asked for again until the close" in FLAT
     assert "you mark it passed; code only records it" in FLAT
+
+
+def test_examples_keep_the_numbering_and_the_chain_start() -> None:
+    assert "numbered from 1 by code" in FLAT
+    assert "starting one if none is on stage" in FLAT
