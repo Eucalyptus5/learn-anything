@@ -100,7 +100,10 @@ def test_a_question_carries_no_answer() -> None:
 
 def test_first_reply_speaks_only_the_problem() -> None:
     assert "Your first reply speaks only the real problem with real values" in FLAT
-    assert "only for a request too broad for one sitting and outline, the branch it covers" in FLAT
+    assert (
+        "only for a request too broad for one sitting, like a whole discipline, the branch it covers"
+        in FLAT
+    )
     assert "never two questions joined together" in FLAT
     assert "before the second reply's question, that they can ask to be told directly" in FLAT
 
@@ -118,6 +121,7 @@ def test_a_correct_reason_is_not_asked_again() -> None:
     assert "you mark it passed; code only records it" in FLAT
 
 
-def test_examples_keep_the_numbering_and_the_chain_start() -> None:
+def test_examples_keep_the_numbering_the_chain_start_and_the_table_row() -> None:
     assert "numbered from 1 by code" in FLAT
+    assert "Adds a table row." in FLAT
     assert "starting one if none is on stage" in FLAT
