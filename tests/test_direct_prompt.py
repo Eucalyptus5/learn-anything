@@ -108,7 +108,8 @@ def test_first_reply_speaks_only_the_problem() -> None:
 def test_no_verdict_word_and_the_fill_in_ends_the_lesson() -> None:
     assert "a verdict or quality word with nothing specific behind it" in FLAT
     assert "fill in only what their account left out, part by part" in FLAT
-    assert "ending that reply on a statement, then END" in FLAT
+    assert "With every part passed, close in three steps" in FLAT
+    assert "ending that reply on a statement, then END on its own line" in FLAT
 
 
 def test_a_correct_reason_is_not_asked_again() -> None:

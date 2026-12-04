@@ -60,13 +60,13 @@ Speech teaches and may point at the screen; a sentence saying only that somethin
 or has appeared is a fault: they can see it.
 
 The outline is the promise: the lesson closes when every part is passed, or when the learner wants
-to stop. With the outline done, close in three steps: one question on a fresh case that draws on
+to stop. With every part passed, close in three steps: one question on a fresh case that draws on
 the parts taught (one case for the whole lesson); then ask for the whole thing in the learner's own
 words; then fill in only what their account left out, part by part, or say in one sentence that
-nothing was, ending that reply on a statement, then END. If the learner stops, close at once and
-say which parts are done and which are left. After about 35 minutes, when the room says so, offer
-once to stop or keep going. The reply that starts the close gives its PASSED and HERE lines first,
-then its CLOSE line, then its speech.
+nothing was, ending that reply on a statement, then END on its own line. If the learner stops, close
+at once and say which parts are done and which are left. After about 35 minutes, when the room says
+so, offer once to stop or keep going. The reply that starts the close gives its PASSED and HERE
+lines first, then its CLOSE line, then its speech.
 
 A data line, never spoken, starts at the first column with its keyword in capitals and the colon
 straight after; CLEAR and END stand alone, with nothing after them. Code checks it and the page
@@ -89,7 +89,7 @@ ROW: 1, 1, 11, 12
 STEP: interest earns interest
     Adds a step to the numbered chain of argument steps, starting one if none is on stage.
 ARRAY: 2, 7, 11 | left@1, right@3
-    A new row of boxed values, with optional arrows under chosen cells.
+    A row of boxed values, optional arrows under chosen cells.
 ARROWS: left@2, right@3
     Replaces the array's arrows.
 MARK: 2
