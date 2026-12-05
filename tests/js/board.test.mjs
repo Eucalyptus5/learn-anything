@@ -96,16 +96,33 @@ function colored(layout, role) {
   return layout.records.map(({ record }) => record).filter((record) => record.role === role);
 }
 
-function covers(record, box) {
+function extent(record) {
   const xs = record.points.map(([x]) => x);
   const ys = record.points.map(([, y]) => y);
-  const reach = {
+  return {
     x: Math.min(...xs),
     y: Math.min(...ys),
     w: Math.max(...xs) - Math.min(...xs),
     h: Math.max(...ys) - Math.min(...ys),
   };
-  return past(box, reach) <= TOLERANCE;
+}
+
+function covers(record, box) {
+  return past(box, extent(record)) <= TOLERANCE;
+}
+
+function ringed(layout) {
+  const rings = colored(layout, "accent").filter(
+    (record) => record.kind === "stroke" && record.closed && record.width === "bold",
+  );
+  assert.equal(rings.length, 1);
+  return rings[0];
+}
+
+// How far ink stays, left and right, from the inner edge of a stroke drawn on a rect.
+function clear(ink, rect, width) {
+  const half = THEME.widths[width] / 2;
+  return Math.min(ink.x - (rect.x + half), rect.x + rect.w - half - (ink.x + ink.w));
 }
 
 // A column with room to spare is as wide as its widest cell and the padding every cell has.
@@ -360,6 +377,40 @@ test("a marked item carries the accent", async () => {
   assert.deepEqual(colored(laid({ ...climbed, mark: null }, glyphs), "accent"), []);
   assert.equal(colored(laid({ ...ARRAY, mark: null, arrows: [] }, glyphs), "accent").length, 0);
   assert.ok(colored(laid({ ...ARRAY, arrows: [] }, glyphs), "accent").length > 0);
+});
+
+test("a marked cell's ring sits on the cell's edge", async () => {
+  const layout = laid(ARRAY, await real());
+  const records = layout.records.map(({ record }) => record);
+  const ring = ringed(layout);
+  const { box } = layout.boxes.find(({ name }) => name === `cell ${ARRAY.mark}`);
+  const rect = extent(ring);
+  assert.equal(ring.points.length, 4);
+  for (const key of ["x", "y", "w", "h"]) {
+    assert.ok(Math.abs(rect[key] - box[key]) < 1e-9, `${key} is ${rect[key]}, not ${box[key]}`);
+  }
+  const border = records.findLastIndex(
+    (record) => record.kind === "stroke" && record.role === "primary",
+  );
+  assert.ok(border >= 0 && records.indexOf(ring) > border);
+});
+
+test("a marked cell's number keeps clear of its ring", async () => {
+  const glyphs = await real();
+  for (const picture of [ARRAY, wide(ARRAY)]) {
+    const unmarked = named(laid({ ...picture, mark: null }, glyphs), /^cell/);
+    assert.equal(unmarked.length, LIMITS.ARRAY_CELLS_MAX);
+    for (const [i, { name, box, ink }] of unmarked.entries()) {
+      const layout = laid({ ...picture, mark: i + 1 }, glyphs);
+      const marked = layout.boxes.find((each) => each.name === name);
+      const gap = clear(marked.ink, extent(ringed(layout)), "bold");
+      const usual = clear(ink, box, "regular");
+      assert.ok(
+        gap >= usual / 2 && gap >= 3,
+        `${name} of ${picture.cells[i]} keeps ${gap} from its ring and ${usual} unmarked`,
+      );
+    }
+  }
 });
 
 test("a table grows by a row without moving its header", async () => {

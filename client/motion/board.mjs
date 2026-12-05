@@ -362,9 +362,7 @@ function drawArray(picture, { theme, glyphs }) {
   }
   sheet.stroke(rect(left, top, count * side, side), "regular", "primary", { closed: true });
   if (picture.mark !== null) {
-    const inset = (theme.widths.regular + theme.widths.bold) / 2;
-    const x = left + (picture.mark - 1) * side + inset;
-    const ring = rect(x, top + inset, side - 2 * inset, side - 2 * inset);
+    const ring = rect(left + (picture.mark - 1) * side, top, side, side);
     sheet.stroke(ring, "bold", "accent", { closed: true });
   }
   for (const [i, cell] of cells.entries()) {
