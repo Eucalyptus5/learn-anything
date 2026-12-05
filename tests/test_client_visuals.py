@@ -5226,6 +5226,87 @@ report.later = seen();
         assert prop in notice and prop in folder, prop
 
 
+def test_a_state_after_the_lesson_is_over_leaves_the_chip() -> None:
+    out = run_direct("""
+const dimmed = [];
+thread.querySelector = (selector) => ({
+  classList: { remove: (name) => dimmed.push([selector, name]) },
+});
+const seen = () => [liveText.textContent, dimmed.length, timers.size];
+const stateOf = (seq, word, lead_ms) => ({
+  type: "state", seq, state: word, interrupted: false, lead_ms,
+});
+receive(stateOf(1, "listening", 4000));
+receive(noticeOf(2, "over"));
+report.over = seen();
+tick(4000);
+report.waited = seen();
+receive(stateOf(3, "listening", 0));
+report.at_once = seen();
+receive(stateOf(4, "speaking", 4000));
+tick(4000);
+report.after_its_lead = seen();
+receive({ ...stateOf(5, "listening", 0), interrupted: true });
+report.interrupted = seen();
+report.dimmed = dimmed[0];
+""")
+    assert out["refused"] == [] and out["markup"] == []
+    moments = ("over", "waited", "at_once", "after_its_lead", "interrupted")
+    assert [out[each][0] for each in moments] == ["lesson over"] * 5
+    assert out["over"][1:] == [0, 1]
+    assert out["waited"][1:] == [1, 0]
+    assert out["at_once"][1:] == [2, 0]
+    assert out["after_its_lead"][1:] == [2, 0]
+    assert out["interrupted"][1:] == [3, 0]
+    assert out["dimmed"] == [".now", "now"]
+
+
+def test_the_over_chip_shows_no_moving_bars() -> None:
+    out = run_direct("""
+const mark = () => app.dataset.lesson ?? null;
+report.start = mark();
+receive(noticeOf(1, "waiting"));
+report.waiting = mark();
+receive(noticeOf(2, null));
+report.cleared = mark();
+receive(noticeOf(3, "over"));
+report.over = mark();
+""")
+    assert out["refused"] == [] and out["markup"] == []
+    assert out["start"] is None and out["waiting"] is None and out["cleared"] is None
+    assert out["over"] == "over"
+    assert css_rule('.app[data-lesson="over"] .bars').strip() == "display: none;"
+    sheet = stylesheet()
+    assert sheet.count("data-lesson") == 1
+    assert "animation: bar 0.9s ease-in-out infinite;" in css_rule(".bars i")
+    index = INDEX.read_text()
+    markup = index[index.index('<div class="app">') :]
+    assert "data-lesson" not in markup
+    assert markup.count('class="bars"') == 1
+    assert '<span class="chip live"><span class="bars">' in side_markup()
+    assert 'const app = document.querySelector(".app");' in CLIENT.read_text()
+
+
+def test_leaving_the_lesson_gives_the_chip_back() -> None:
+    out = run_direct("""
+const seen = () => ({ chip: liveText.textContent, mark: app.dataset.lesson ?? null });
+receive(noticeOf(1, "over"));
+report.over = seen();
+release("connection closed");
+report.left = seen();
+receive({ type: "state", seq: 2, state: "thinking", interrupted: false, lead_ms: 0 });
+report.next = seen();
+receive({ type: "state", seq: 3, state: "speaking", interrupted: false, lead_ms: 4000 });
+tick(4000);
+report.led = seen();
+""")
+    assert out["refused"] == [] and out["markup"] == []
+    assert out["left"] == {"chip": "listening", "mark": None}
+    assert out["over"] == {"chip": "lesson over", "mark": "over"}
+    assert out["next"] == {"chip": "thinking", "mark": None}
+    assert out["led"] == {"chip": "speaking", "mark": None}
+
+
 def test_picture_waits_for_its_lead_then_reports() -> None:
     hostile = {"kind": "chain", "steps": ["<img src=x onerror=alert(1)>", "a < b && b > c"]}
     out = run_direct(

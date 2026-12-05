@@ -184,7 +184,7 @@ function dropHeld() {
 
 function applyState(payload) {
   pendingState = null;
-  liveText.textContent = payload.state;
+  if (app.dataset.lesson !== "over") liveText.textContent = payload.state;
   if (payload.state !== "speaking") thread.querySelector(".now")?.classList.remove("now");
 }
 
@@ -234,6 +234,8 @@ function release(reason) {
   partsNav.replaceChildren();
   directNotice.hidden = true;
   delete app.dataset.path;
+  if (app.dataset.lesson === "over") liveText.textContent = "listening";
+  delete app.dataset.lesson;
   render();
 }
 
@@ -1241,9 +1243,7 @@ onPayload("picture", (payload) => {
 onPayload("notice", (payload) => {
   directNotice.hidden = payload.kind !== "waiting";
   if (payload.kind !== "over") return;
-  // A state still waiting on its lead would write over the words.
-  clearTimeout(stateTimer);
-  pendingState = null;
+  app.dataset.lesson = "over";
   liveText.textContent = "lesson over";
 });
 
