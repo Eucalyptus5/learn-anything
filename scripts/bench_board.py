@@ -26,8 +26,7 @@ sys.path.insert(0, str(REPO))
 
 from scripts.live_session import LOADED, Cdp, _chrome_args, devtools_port, silent_wav, stop
 from tutor.config import Settings
-from tutor.direct.board import Board
-from tutor.direct.reply import ReplyReader, read_reply
+from tutor.direct.lesson import Lesson
 from tutor.signaling import HOST, SessionRequest, create_app
 from tutor.transport import Connection
 from tutor.visuals import DirectDrawn, DirectOutline, DirectPicture, VisualChannel
@@ -58,9 +57,8 @@ def p90(values: list[int]) -> int:
 
 
 def summary(times: list[int]) -> str:
-    median = str(statistics.median(times)).removesuffix(".0")
     return (
-        f"data line to direct.drawn  n={len(times)} median={median}ms "
+        f"data line to direct.drawn  n={len(times)} median={int(statistics.median(times))}ms "
         f"p90={p90(times)}ms max={max(times)}ms\n"
         f"(plus {WARMUPS} discarded warm-ups)"
     )
@@ -106,14 +104,11 @@ async def run(connection: Connection, plan: list[Draw], out: Path, bound_s: floa
         for n, draw in enumerate(plan):
             # VisualChannel numbers its pushes from 1, and the outline took the first.
             seq = n + 2
-            board = Board()
-            for piece in read_reply("\n".join(draw.before)):
-                board.apply(piece)
-            reader = ReplyReader()
+            draft = Lesson("board bench").draft()
+            draft.feed("".join(f"{line}\n" for line in draw.before))
             start = time.perf_counter()
-            for piece in reader.feed(draw.line) + reader.close():
-                board.apply(piece)
-            await channel.push(DirectPicture(picture=board.picture, lead_ms=0))
+            (shown,) = draft.feed(draw.line) + draft.close()
+            await channel.push(DirectPicture(picture=shown.picture, lead_ms=0))
             try:
                 at, ok = await asyncio.wait_for(_answer(answers, seq), bound_s)
             except TimeoutError:

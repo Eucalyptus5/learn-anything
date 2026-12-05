@@ -6,7 +6,8 @@ import pytest
 
 from tests.fakes import FakeTransport
 from tutor.direct.board import Board
-from tutor.direct.reply import read_reply
+from tutor.direct.lesson import Draft, Lesson, Shown
+from tutor.direct.reply import Speech, read_reply
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "bench_board.py"
 _spec = importlib.util.spec_from_file_location("bench_board", SCRIPT)
@@ -51,17 +52,20 @@ def test_summary_names_its_sample() -> None:
     first, second = bench_board.summary(list(range(1, 25))).splitlines()
 
     assert "n=24" in first
-    assert "median=12.5ms" in first
+    assert "median=12ms" in first
     assert "p90=22ms" in first
     assert "max=24ms" in first
     assert second == "(plus 3 discarded warm-ups)"
 
 
-def test_summary_keeps_a_half_millisecond_median() -> None:
+def test_summary_prints_the_median_in_whole_milliseconds() -> None:
     times = list(range(20, 44))
 
+    first = bench_board.summary(times).splitlines()[0]
+
     assert sorted(times)[11:13] == [31, 32]
-    assert "median=31.5ms" in bench_board.summary(times)
+    assert "median=31ms" in first
+    assert "31.5" not in first
     assert "median=17ms" in bench_board.summary([5, 17, 17, 40])
     assert "median=17ms" in bench_board.summary([5, 17, 40])
 
@@ -154,6 +158,47 @@ async def test_a_run_sends_each_state_s_picture_and_keeps_a_row_a_draw(
     out = capsys.readouterr().out
     assert "n=6 " in out
     assert "(plus 3 discarded warm-ups)" in out
+
+
+async def test_run_reads_each_line_through_a_draft(tmp_path: Path, monkeypatch) -> None:
+    lessons: list[Lesson] = []
+    drafts: list[Draft] = []
+    reads: list[tuple[Draft, str | None, list[Speech | Shown]]] = []
+    draft, feed, close = Lesson.draft, Draft.feed, Draft.close
+
+    def drafted(lesson: Lesson) -> Draft:
+        lessons.append(lesson)
+        drafts.append(draft(lesson))
+        return drafts[-1]
+
+    def fed(reader: Draft, text: str) -> list[Speech | Shown]:
+        reads.append((reader, text, feed(reader, text)))
+        return reads[-1][2]
+
+    def closed(reader: Draft) -> list[Speech | Shown]:
+        reads.append((reader, None, close(reader)))
+        return reads[-1][2]
+
+    monkeypatch.setattr(Lesson, "draft", drafted)
+    monkeypatch.setattr(Draft, "feed", fed)
+    monkeypatch.setattr(Draft, "close", closed)
+    plan = bench_board.draws(fixture_states(), 7)
+    page = AnsweringPage()
+
+    code = await bench_board.run(page, plan, tmp_path)
+
+    pictures = [sent["picture"] for sent in page.sent if sent["type"] == "direct.picture"]
+    assert code == 0
+    assert len(drafts) == len(plan)
+    assert len({id(lesson) for lesson in lessons}) == len(plan)
+    assert all(reader in drafts for reader, _, _ in reads)
+    for draw, made, picture in zip(plan, drafts, pictures, strict=True):
+        *earlier, timed, last = [(text, pieces) for reader, text, pieces in reads if reader is made]
+        assert "".join(text for text, _ in earlier) == "".join(f"{line}\n" for line in draw.before)
+        assert (timed[0], last[0]) == (draw.line, None)
+        (shown,) = timed[1] + last[1]
+        assert shown.data.keyword == draw.line.partition(":")[0]
+        assert shown.picture.model_dump() == picture
 
 
 async def test_a_message_that_is_no_drawn_answer_is_passed_over(tmp_path: Path) -> None:
