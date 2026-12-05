@@ -13,6 +13,7 @@ from aiohttp import web
 from tutor import signaling
 from tutor.captions import CaptionLog
 from tutor.config import Settings, settings
+from tutor.direct.live import DirectLoop, request_from
 from tutor.input_path import InputPath
 from tutor.lesson import LessonPlan
 from tutor.loop_lag import watch_loop_lag
@@ -63,8 +64,11 @@ def build_loop(
     lesson: LessonPlan | None = None,
     *,
     captions: CaptionLog | None = None,
-) -> TurnLoop:
+) -> TurnLoop | DirectLoop:
     speaker = Speaker(models.synth, transport)
+    if cfg.lesson_path == "direct":
+        asked = request_from(request.subject, request.starting_from)
+        return DirectLoop(cfg, asked, source, speaker, transport, reasoning, captions=captions)
     loop_cfg = TurnLoopConfig(
         system=LESSON_PROMPT,
         subject=request.subject,

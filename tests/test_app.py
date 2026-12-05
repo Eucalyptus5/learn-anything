@@ -14,7 +14,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from tests.direct_fakes import ScriptedReasoning
 from tests.fakes import FakeSynthesizer, FakeTransport, fake_chunk_lengths
+from tests.test_direct_lesson import FIRST
 from tests.test_input_path import CANONICAL, FakeRecognizer, FakeVad, scripted_frames
 from tests.test_session import (
     SPOKEN_DELTAS,
@@ -25,6 +27,7 @@ from tests.test_session import (
 from tutor import app
 from tutor.app import Models, Sessions, build_loop
 from tutor.config import Settings
+from tutor.direct.live import DirectLoop
 from tutor.input_path import EndOfTurn, InputEvent, InputPath
 from tutor.motion.builder import build_scene, builder_settings
 from tutor.prompt import LESSON_PROMPT
@@ -739,3 +742,30 @@ async def test_build_loop_builds_through_the_library_unless_handed_a_build(tmp_p
 
     assert real._build_scene is build_scene
     assert stubbed._build_scene is stub
+
+
+async def test_app_builds_the_named_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, vads: list[RecordingVad]
+) -> None:
+    built: list[type] = []
+    build = app.build_loop
+
+    def recording(*args: object, **kwargs: object) -> TurnLoop | DirectLoop:
+        loop = build(*args, **kwargs)
+        built.append(type(loop))
+        return loop
+
+    monkeypatch.setattr(app, "build_loop", recording)
+    voice = ScriptedReasoning([FIRST, "Right. Why is no pair missed?"])
+    direct = Sessions(settings_for(tmp_path, LESSON_PATH="direct"), fake_models(), voice)
+    planner = FakeReasoning([], spoken_chunks(SPOKEN_DELTAS), asyncio.Event())
+    planned = Sessions(settings_for(tmp_path), fake_models(), planner, planned=False)
+
+    for sessions in (direct, planned):
+        task = sessions.start(FakeConnection(scripted_frames(len(CANONICAL))), REQUEST)
+        await asyncio.wait_for(task, HANG_GUARD_S)
+
+    assert built == [DirectLoop, TurnLoop]
+    assert voice.messages[0][-1] == {"role": "user", "content": SUBJECT}
+    assert voice.messages[1][-1] == {"role": "user", "content": USER_TEXT}
+    assert len(planner.prompts) == 1
