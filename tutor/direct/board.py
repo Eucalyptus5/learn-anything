@@ -79,9 +79,13 @@ class _Refused(Exception):
         self.reason: Reason = reason
 
 
+def _plain(text: str) -> bool:
+    return all(" " <= char <= "~" for char in text)
+
+
 def _fields(text: str, sep: str | None = None) -> list[str]:
     fields = [field.strip() for field in text.split(sep)]
-    if not fields or not all(fields):
+    if not fields or not all(field and _plain(field) for field in fields):
         raise _Refused("shape")
     return fields
 
@@ -239,7 +243,7 @@ class Board:
         ]
 
     def _add(self, body: str) -> None:
-        if not body:
+        if not body or not _plain(body):
             raise _Refused("shape")
         if len(body) > OUTLINE_PART_NAME_CHARS_MAX or len(self.parts) >= OUTLINE_PARTS_MAX:
             raise _Refused("limit")
@@ -296,7 +300,7 @@ class Board:
         self.picture = table.model_copy(update={"rows": [*table.rows, cells]})
 
     def _step(self, body: str) -> None:
-        if not body:
+        if not body or not _plain(body):
             raise _Refused("shape")
         chain = self.picture
         if not isinstance(chain, ChainPicture):

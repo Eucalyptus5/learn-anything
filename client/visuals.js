@@ -1,4 +1,5 @@
 import { mountRuntime } from "./motion/host.mjs";
+import { checkParts, checkPicture } from "./motion/board.mjs";
 
 const KINDS = new Set(["flowchart", "sequence"]);
 const STATES = new Set(["listening", "thinking", "speaking"]);
@@ -20,6 +21,9 @@ const KEYS = {
   "question.card": ["type", "seq", "label", "setup", "text", "hint", "turn_id", "lead_ms"],
   "opening.stage": ["type", "seq", "stage", "filled"],
   "example.facts": ["type", "seq", "facts", "lead_ms"],
+  "direct.outline": ["type", "seq", "parts", "lead_ms", "settle"],
+  "direct.picture": ["type", "seq", "picture", "lead_ms", "settle"],
+  "direct.notice": ["type", "seq", "kind"],
 };
 const CAPS = {
   id: 64,
@@ -232,6 +236,19 @@ export function validate(payload) {
       if (!factList(payload.facts)) return reject("bad facts");
       if (!nonNegative(payload.lead_ms)) return reject("bad lead_ms");
       return true;
+    case "direct.outline":
+      if (!checkParts(payload.parts)) return reject("bad parts");
+      if (!nonNegative(payload.lead_ms)) return reject("bad lead_ms");
+      if (typeof payload.settle !== "boolean") return reject("bad settle");
+      return true;
+    case "direct.picture":
+      if (!checkPicture(payload.picture)) return reject("bad picture");
+      if (!nonNegative(payload.lead_ms)) return reject("bad lead_ms");
+      if (typeof payload.settle !== "boolean") return reject("bad settle");
+      return true;
+    case "direct.notice":
+      if (![null, "waiting", "over"].includes(payload.kind)) return reject("bad kind");
+      return true;
   }
 }
 
@@ -354,6 +371,15 @@ export function receive(payload) {
       break;
     case "example.facts":
       listeners.get("facts")?.(payload);
+      break;
+    case "direct.outline":
+      listeners.get("outline")?.(payload);
+      break;
+    case "direct.picture":
+      listeners.get("picture")?.(payload);
+      break;
+    case "direct.notice":
+      listeners.get("notice")?.(payload);
       break;
     case "state":
     case "caption":

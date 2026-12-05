@@ -192,6 +192,7 @@ from tutor.visuals import (
     QUESTION,
     YOUR_PREDICTION,
     Caption,
+    DirectDrawn,
     ExampleFacts,
     LearnerText,
     LessonAck,
@@ -819,6 +820,9 @@ class TurnLoop:
             return
         if isinstance(message, LessonCheckpoint):
             self._on_checkpoint(message)
+            return
+        if isinstance(message, DirectDrawn):
+            logger.warning("client.message_rejected type=%s", message.type)
             return
         self._interrupt()
         self._dispatch(message.text)

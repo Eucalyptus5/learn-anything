@@ -1,7 +1,32 @@
+from collections.abc import Iterable
+from itertools import groupby
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
+from tutor.direct.board import (
+    ARRAY_ARROW_LABEL_CHARS_MAX,
+    ARRAY_ARROWS_MAX,
+    ARRAY_CELL_CHARS_MAX,
+    ARRAY_CELLS_MAX,
+    ARRAY_CELLS_MIN,
+    CHAIN_STEP_CHARS_MAX,
+    CHAIN_STEPS_MAX,
+    OUTLINE_GROUP_NAME_CHARS_MAX,
+    OUTLINE_GROUPS_MAX,
+    OUTLINE_PART_NAME_CHARS_MAX,
+    OUTLINE_PARTS_MAX,
+    TABLE_COLUMNS_MAX,
+    TABLE_COLUMNS_MIN,
+    TABLE_HEADER_CELL_CHARS_MAX,
+    TABLE_ROW_CELL_CHARS_MAX,
+    TABLE_ROWS_MAX,
+    ArrayPicture,
+    ChainPicture,
+    Part,
+    Picture,
+    TablePicture,
+)
 from tutor.motion.schema import SceneData
 from tutor.tools.models import Position
 from tutor.tools.provenance import TurnRegistry
@@ -250,6 +275,86 @@ class ExampleFacts(BaseModel):
     lead_ms: int = Field(default=0, ge=0)
 
 
+def _sized(texts: Iterable[str], cap: int) -> bool:
+    return all(1 <= len(text) <= cap for text in texts)
+
+
+def _within(numbers: Iterable[int | None], count: int) -> bool:
+    return all(number is None or 1 <= number <= count for number in numbers)
+
+
+class DirectOutline(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["direct.outline"] = "direct.outline"
+    parts: list[Part] = Field(max_length=OUTLINE_PARTS_MAX)
+    lead_ms: int = Field(default=0, ge=0)
+    settle: bool = False
+
+    @field_validator("parts")
+    @classmethod
+    def _inside_the_limits(cls, parts: list[Part]) -> list[Part]:
+        groups = [group for group, _ in groupby(parts, lambda part: part.group)]
+        named = [group for group in groups if group is not None]
+        if (
+            [part.n for part in parts] != list(range(1, len(parts) + 1))
+            or len(groups) > OUTLINE_GROUPS_MAX
+            or not _sized((part.name for part in parts), OUTLINE_PART_NAME_CHARS_MAX)
+            or not _sized(named, OUTLINE_GROUP_NAME_CHARS_MAX)
+        ):
+            raise ValueError("an outline no board holds")
+        return parts
+
+
+class DirectPicture(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["direct.picture"] = "direct.picture"
+    picture: Picture | None
+    lead_ms: int = Field(default=0, ge=0)
+    settle: bool = False
+
+    @field_validator("picture")
+    @classmethod
+    def _inside_the_limits(cls, picture: Picture | None) -> Picture | None:
+        match picture:
+            case ArrayPicture(cells=cells, arrows=arrows, mark=mark):
+                fits = (
+                    ARRAY_CELLS_MIN <= len(cells) <= ARRAY_CELLS_MAX
+                    and _sized(cells, ARRAY_CELL_CHARS_MAX)
+                    and len(arrows) <= ARRAY_ARROWS_MAX
+                    and _sized((arrow.label for arrow in arrows), ARRAY_ARROW_LABEL_CHARS_MAX)
+                    and _within([mark, *(arrow.cell for arrow in arrows)], len(cells))
+                )
+            case TablePicture(header=header, rows=rows, mark=mark):
+                fits = (
+                    TABLE_COLUMNS_MIN <= len(header) <= TABLE_COLUMNS_MAX
+                    and _sized(header, TABLE_HEADER_CELL_CHARS_MAX)
+                    and len(rows) <= TABLE_ROWS_MAX
+                    and all(len(row) == len(header) for row in rows)
+                    and all(_sized(row, TABLE_ROW_CELL_CHARS_MAX) for row in rows)
+                    and _within([mark], len(rows))
+                )
+            case ChainPicture(steps=steps, mark=mark):
+                fits = (
+                    len(steps) <= CHAIN_STEPS_MAX
+                    and _sized(steps, CHAIN_STEP_CHARS_MAX)
+                    and _within([mark], len(steps))
+                )
+            case None:
+                fits = True
+        if not fits:
+            raise ValueError("a picture no board holds")
+        return picture
+
+
+class DirectNotice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["direct.notice"] = "direct.notice"
+    kind: Literal["waiting", "over"] | None
+
+
 ChannelPayload = Annotated[
     DiagramPush
     | DiagramClear
@@ -265,7 +370,10 @@ ChannelPayload = Annotated[
     | LessonStatePush
     | QuestionCard
     | OpeningStage
-    | ExampleFacts,
+    | ExampleFacts
+    | DirectOutline
+    | DirectPicture
+    | DirectNotice,
     Field(discriminator="type"),
 ]
 
@@ -289,8 +397,16 @@ class SayMessage(BaseModel):
         return value.strip() if isinstance(value, str) else value
 
 
+class DirectDrawn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["direct.drawn"] = "direct.drawn"
+    seq: int = Field(ge=1)
+    ok: bool
+
+
 ClientMessage = Annotated[
-    ThemeMessage | SayMessage | LessonAck | LessonSynced | LessonCheckpoint,
+    ThemeMessage | SayMessage | LessonAck | LessonSynced | LessonCheckpoint | DirectDrawn,
     Field(discriminator="type"),
 ]
 CLIENT_MESSAGE = TypeAdapter(ClientMessage)

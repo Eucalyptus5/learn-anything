@@ -5325,6 +5325,26 @@ async def test_an_invalid_client_message_is_logged_and_ignored(
     await loop.aclose()
 
 
+async def test_a_drawn_message_never_interrupts_the_planned_session(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log: list[tuple[str, object]] = []
+    speaker = FakeSpeaker(log)
+    reasoning = FakeReasoning(log, spoken_chunks(SPOKEN_DELTAS), speaker.received)
+    transport = LoggingTransport(log)
+    loop = concept_loop(log, ScriptedSource([]), speaker, reasoning, transport=transport)
+
+    with caplog.at_level(logging.WARNING, logger="tutor.session"):
+        transport.handlers[0]({"type": "direct.drawn", "seq": 8, "ok": True})
+        await asyncio.wait_for(loop.run(), HANG_GUARD_S)
+
+    assert session_messages(caplog) == ["client.message_rejected type=direct.drawn"]
+    assert reasoning.prompts == []
+    assert sent(log, "transcript") == []
+    assert ("flush_playout", None) not in log
+    await loop.aclose()
+
+
 async def test_a_typed_turn_and_a_spoken_turn_share_the_id_sequence() -> None:
     log: list[tuple[str, object]] = []
     speaker = FakeSpeaker(log)

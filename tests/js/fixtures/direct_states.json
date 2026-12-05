@@ -1,0 +1,673 @@
+[
+ {
+  "name": "open",
+  "lines": [
+   "OUTLINE: Opposite: which moves; why none missed; variants | Same: read and write; window; fast and slow | Both: the pattern",
+   "HERE: 1",
+   "ARRAY: 1, 3, 4, 6, 8, 11 | left@1, right@6"
+  ],
+  "parts": [
+   {
+    "n": 1,
+    "name": "which moves",
+    "group": "Opposite",
+    "state": "here"
+   },
+   {
+    "n": 2,
+    "name": "why none missed",
+    "group": "Opposite",
+    "state": "left"
+   },
+   {
+    "n": 3,
+    "name": "variants",
+    "group": "Opposite",
+    "state": "left"
+   },
+   {
+    "n": 4,
+    "name": "read and write",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 5,
+    "name": "window",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 6,
+    "name": "fast and slow",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 7,
+    "name": "the pattern",
+    "group": "Both",
+    "state": "left"
+   }
+  ],
+  "picture": {
+   "kind": "array",
+   "cells": [
+    "1",
+    "3",
+    "4",
+    "6",
+    "8",
+    "11"
+   ],
+   "arrows": [
+    {
+     "label": "left",
+     "cell": 1
+    },
+    {
+     "label": "right",
+     "cell": 6
+    }
+   ],
+   "mark": null
+  }
+ },
+ {
+  "name": "climbed",
+  "lines": [
+   "OUTLINE: Opposite: which moves; why none missed; variants | Same: read and write; window; fast and slow | Both: the pattern",
+   "PASSED: 1 2",
+   "HERE: 4",
+   "TABLE: step, read sees, new or repeat, write, kept so far",
+   "ROW: 1, 1, a repeat, stays, 1",
+   "ROW: 2, 3, new, moves up, 1 3",
+   "ROW: 3, 3, a repeat, stays, 1 3",
+   "MARK: 2"
+  ],
+  "parts": [
+   {
+    "n": 1,
+    "name": "which moves",
+    "group": "Opposite",
+    "state": "passed"
+   },
+   {
+    "n": 2,
+    "name": "why none missed",
+    "group": "Opposite",
+    "state": "passed"
+   },
+   {
+    "n": 3,
+    "name": "variants",
+    "group": "Opposite",
+    "state": "left"
+   },
+   {
+    "n": 4,
+    "name": "read and write",
+    "group": "Same",
+    "state": "here"
+   },
+   {
+    "n": 5,
+    "name": "window",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 6,
+    "name": "fast and slow",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 7,
+    "name": "the pattern",
+    "group": "Both",
+    "state": "left"
+   }
+  ],
+  "picture": {
+   "kind": "table",
+   "header": [
+    "step",
+    "read sees",
+    "new or repeat",
+    "write",
+    "kept so far"
+   ],
+   "rows": [
+    [
+     "1",
+     "1",
+     "a repeat",
+     "stays",
+     "1"
+    ],
+    [
+     "2",
+     "3",
+     "new",
+     "moves up",
+     "1 3"
+    ],
+    [
+     "3",
+     "3",
+     "a repeat",
+     "stays",
+     "1 3"
+    ]
+   ],
+   "mark": 2
+  }
+ },
+ {
+  "name": "chain",
+  "lines": [
+   "OUTLINE: Opposite: which moves; why none missed; variants | Same: read and write; window; fast and slow | Both: the pattern",
+   "PASSED: 1",
+   "HERE: 2",
+   "STEP: The row is sorted, so moving the right marker inward can only make the sum smaller.",
+   "STEP: One and eleven make twelve, and one is the smallest partner eleven has.",
+   "STEP: So eleven fits in no pair that makes ten, and we can drop it.",
+   "STEP: Each move drops one number that fits no pair, so no pair is skipped.",
+   "MARK: 2"
+  ],
+  "parts": [
+   {
+    "n": 1,
+    "name": "which moves",
+    "group": "Opposite",
+    "state": "passed"
+   },
+   {
+    "n": 2,
+    "name": "why none missed",
+    "group": "Opposite",
+    "state": "here"
+   },
+   {
+    "n": 3,
+    "name": "variants",
+    "group": "Opposite",
+    "state": "left"
+   },
+   {
+    "n": 4,
+    "name": "read and write",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 5,
+    "name": "window",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 6,
+    "name": "fast and slow",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 7,
+    "name": "the pattern",
+    "group": "Both",
+    "state": "left"
+   }
+  ],
+  "picture": {
+   "kind": "chain",
+   "steps": [
+    "The row is sorted, so moving the right marker inward can only make the sum smaller.",
+    "One and eleven make twelve, and one is the smallest partner eleven has.",
+    "So eleven fits in no pair that makes ten, and we can drop it.",
+    "Each move drops one number that fits no pair, so no pair is skipped."
+   ],
+   "mark": 2
+  }
+ },
+ {
+  "name": "closing",
+  "lines": [
+   "OUTLINE: Opposite: which moves; why none missed; variants | Same: read and write; window; fast and slow | Both: the pattern",
+   "PASSED: 1 2 3 4 5 6 7",
+   "CLEAR"
+  ],
+  "parts": [
+   {
+    "n": 1,
+    "name": "which moves",
+    "group": "Opposite",
+    "state": "passed"
+   },
+   {
+    "n": 2,
+    "name": "why none missed",
+    "group": "Opposite",
+    "state": "passed"
+   },
+   {
+    "n": 3,
+    "name": "variants",
+    "group": "Opposite",
+    "state": "passed"
+   },
+   {
+    "n": 4,
+    "name": "read and write",
+    "group": "Same",
+    "state": "passed"
+   },
+   {
+    "n": 5,
+    "name": "window",
+    "group": "Same",
+    "state": "passed"
+   },
+   {
+    "n": 6,
+    "name": "fast and slow",
+    "group": "Same",
+    "state": "passed"
+   },
+   {
+    "n": 7,
+    "name": "the pattern",
+    "group": "Both",
+    "state": "passed"
+   }
+  ],
+  "picture": null
+ },
+ {
+  "name": "limits-array",
+  "lines": [
+   "OUTLINE: Opposite: which moves; why none missed; variants | Same: read and write; window; fast and slow | Both: the pattern",
+   "PASSED: 1",
+   "HERE: 2",
+   "ARRAY: 100003, 104729, 111317, 124847, 139901, 152003, 167449, 181081, 200003, 224737, 250007, 271129, 300007, 350003, 419999, 500009 | left start@8, the middle@9, right edge@10",
+   "MARK: 9"
+  ],
+  "parts": [
+   {
+    "n": 1,
+    "name": "which moves",
+    "group": "Opposite",
+    "state": "passed"
+   },
+   {
+    "n": 2,
+    "name": "why none missed",
+    "group": "Opposite",
+    "state": "here"
+   },
+   {
+    "n": 3,
+    "name": "variants",
+    "group": "Opposite",
+    "state": "left"
+   },
+   {
+    "n": 4,
+    "name": "read and write",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 5,
+    "name": "window",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 6,
+    "name": "fast and slow",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 7,
+    "name": "the pattern",
+    "group": "Both",
+    "state": "left"
+   }
+  ],
+  "picture": {
+   "kind": "array",
+   "cells": [
+    "100003",
+    "104729",
+    "111317",
+    "124847",
+    "139901",
+    "152003",
+    "167449",
+    "181081",
+    "200003",
+    "224737",
+    "250007",
+    "271129",
+    "300007",
+    "350003",
+    "419999",
+    "500009"
+   ],
+   "arrows": [
+    {
+     "label": "left start",
+     "cell": 8
+    },
+    {
+     "label": "the middle",
+     "cell": 9
+    },
+    {
+     "label": "right edge",
+     "cell": 10
+    }
+   ],
+   "mark": 9
+  }
+ },
+ {
+  "name": "limits-table",
+  "lines": [
+   "OUTLINE: Opposite: which moves; why none missed; variants | Same: read and write; window; fast and slow | Both: the pattern",
+   "PASSED: 1 2 3",
+   "HERE: 4",
+   "TABLE: step in search, the left value, the right item, sum of the two, against target, what moves now",
+   "ROW: step 1 of the careful search, left rests on the value 1024, right rests on the cell 9973, the two add up to just 10997, over the target by about 397, right steps in by one square",
+   "ROW: step 2 of the careful search, left rests on the value 1024, right rests on the cell 9712, the two add up to just 10736, over the target by about 136, right steps in by one square",
+   "ROW: step 3 of the careful search, left rests on the value 1024, right rests on the cell 9401, the two add up to just 10425, under the target by some 175, left steps up by one more go",
+   "ROW: step 4 of the careful search, left rests on the value 1310, right rests on the cell 9401, the two add up to just 10711, over the target by about 111, right steps in by one square",
+   "ROW: step 5 of the careful search, left rests on the value 1310, right rests on the cell 9150, the two add up to just 10460, under the target by some 140, left steps up by one more go",
+   "ROW: step 6 of the careful search, left rests on the value 1602, right rests on the cell 9150, the two add up to just 10752, over the target by about 152, right steps in by one square",
+   "ROW: step 7 of the careful search, left rests on the value 1602, right rests on the cell 9120, the two add up to just 10722, over the target by about 122, right steps in by one square",
+   "ROW: step 8 of the careful search, left rests on the value 1602, right rests on the cell 9108, the two add up to just 10710, over the target by about 110, right steps in by one square",
+   "MARK: 5"
+  ],
+  "parts": [
+   {
+    "n": 1,
+    "name": "which moves",
+    "group": "Opposite",
+    "state": "passed"
+   },
+   {
+    "n": 2,
+    "name": "why none missed",
+    "group": "Opposite",
+    "state": "passed"
+   },
+   {
+    "n": 3,
+    "name": "variants",
+    "group": "Opposite",
+    "state": "passed"
+   },
+   {
+    "n": 4,
+    "name": "read and write",
+    "group": "Same",
+    "state": "here"
+   },
+   {
+    "n": 5,
+    "name": "window",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 6,
+    "name": "fast and slow",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 7,
+    "name": "the pattern",
+    "group": "Both",
+    "state": "left"
+   }
+  ],
+  "picture": {
+   "kind": "table",
+   "header": [
+    "step in search",
+    "the left value",
+    "the right item",
+    "sum of the two",
+    "against target",
+    "what moves now"
+   ],
+   "rows": [
+    [
+     "step 1 of the careful search",
+     "left rests on the value 1024",
+     "right rests on the cell 9973",
+     "the two add up to just 10997",
+     "over the target by about 397",
+     "right steps in by one square"
+    ],
+    [
+     "step 2 of the careful search",
+     "left rests on the value 1024",
+     "right rests on the cell 9712",
+     "the two add up to just 10736",
+     "over the target by about 136",
+     "right steps in by one square"
+    ],
+    [
+     "step 3 of the careful search",
+     "left rests on the value 1024",
+     "right rests on the cell 9401",
+     "the two add up to just 10425",
+     "under the target by some 175",
+     "left steps up by one more go"
+    ],
+    [
+     "step 4 of the careful search",
+     "left rests on the value 1310",
+     "right rests on the cell 9401",
+     "the two add up to just 10711",
+     "over the target by about 111",
+     "right steps in by one square"
+    ],
+    [
+     "step 5 of the careful search",
+     "left rests on the value 1310",
+     "right rests on the cell 9150",
+     "the two add up to just 10460",
+     "under the target by some 140",
+     "left steps up by one more go"
+    ],
+    [
+     "step 6 of the careful search",
+     "left rests on the value 1602",
+     "right rests on the cell 9150",
+     "the two add up to just 10752",
+     "over the target by about 152",
+     "right steps in by one square"
+    ],
+    [
+     "step 7 of the careful search",
+     "left rests on the value 1602",
+     "right rests on the cell 9120",
+     "the two add up to just 10722",
+     "over the target by about 122",
+     "right steps in by one square"
+    ],
+    [
+     "step 8 of the careful search",
+     "left rests on the value 1602",
+     "right rests on the cell 9108",
+     "the two add up to just 10710",
+     "over the target by about 110",
+     "right steps in by one square"
+    ]
+   ],
+   "mark": 5
+  }
+ },
+ {
+  "name": "limits-chain",
+  "lines": [
+   "OUTLINE: Opposite: which moves; why none missed; variants | Same: read and write; window; fast and slow | Both: the pattern",
+   "PASSED: 1",
+   "HERE: 2",
+   "STEP: The row is sorted from small to large, so moving the right marker in can only cut the sum.",
+   "STEP: One and eleven make twelve, which is over ten, and one is the smallest partner eleven has.",
+   "STEP: So eleven cannot be in any pair that makes ten, and dropping eleven throws no answer away.",
+   "STEP: The same holds on the other side: a sum that is too small rules out the value on the left.",
+   "STEP: Each move removes exactly one number that could never have been part of any matching pair.",
+   "STEP: So when the markers meet, each pair was either checked or ruled out, and none was skipped.",
+   "MARK: 4"
+  ],
+  "parts": [
+   {
+    "n": 1,
+    "name": "which moves",
+    "group": "Opposite",
+    "state": "passed"
+   },
+   {
+    "n": 2,
+    "name": "why none missed",
+    "group": "Opposite",
+    "state": "here"
+   },
+   {
+    "n": 3,
+    "name": "variants",
+    "group": "Opposite",
+    "state": "left"
+   },
+   {
+    "n": 4,
+    "name": "read and write",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 5,
+    "name": "window",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 6,
+    "name": "fast and slow",
+    "group": "Same",
+    "state": "left"
+   },
+   {
+    "n": 7,
+    "name": "the pattern",
+    "group": "Both",
+    "state": "left"
+   }
+  ],
+  "picture": {
+   "kind": "chain",
+   "steps": [
+    "The row is sorted from small to large, so moving the right marker in can only cut the sum.",
+    "One and eleven make twelve, which is over ten, and one is the smallest partner eleven has.",
+    "So eleven cannot be in any pair that makes ten, and dropping eleven throws no answer away.",
+    "The same holds on the other side: a sum that is too small rules out the value on the left.",
+    "Each move removes exactly one number that could never have been part of any matching pair.",
+    "So when the markers meet, each pair was either checked or ruled out, and none was skipped."
+   ],
+   "mark": 4
+  }
+ },
+ {
+  "name": "limits-outline",
+  "lines": [
+   "OUTLINE: Markers that start from each end: which marker moves after the sum comes out wrong; why no pair is ever skipped by moving one marker; three numbers, where one is held still each time; the widest tank, when the shorter wall must move | Markers that travel the same way: a reader and a writer who tidy a row in one pass; a window that grows on the right, closes on left; a slow marker and a fast one that meet in a loop | Markers on two rows side by side: merging two sorted rows by taking the lesser one; finding what two sorted rows share, in one sweep | Seeing the one idea beneath them: what each version throws away and why it is safe",
+   "ADD: spotting when a new problem fits this same shape",
+   "ADD: when a row is not sorted, and what to do instead",
+   "PASSED: 1 2 3 4 5",
+   "HERE: 6"
+  ],
+  "parts": [
+   {
+    "n": 1,
+    "name": "which marker moves after the sum comes out wrong",
+    "group": "Markers that start from each end",
+    "state": "passed"
+   },
+   {
+    "n": 2,
+    "name": "why no pair is ever skipped by moving one marker",
+    "group": "Markers that start from each end",
+    "state": "passed"
+   },
+   {
+    "n": 3,
+    "name": "three numbers, where one is held still each time",
+    "group": "Markers that start from each end",
+    "state": "passed"
+   },
+   {
+    "n": 4,
+    "name": "the widest tank, when the shorter wall must move",
+    "group": "Markers that start from each end",
+    "state": "passed"
+   },
+   {
+    "n": 5,
+    "name": "a reader and a writer who tidy a row in one pass",
+    "group": "Markers that travel the same way",
+    "state": "passed"
+   },
+   {
+    "n": 6,
+    "name": "a window that grows on the right, closes on left",
+    "group": "Markers that travel the same way",
+    "state": "here"
+   },
+   {
+    "n": 7,
+    "name": "a slow marker and a fast one that meet in a loop",
+    "group": "Markers that travel the same way",
+    "state": "left"
+   },
+   {
+    "n": 8,
+    "name": "merging two sorted rows by taking the lesser one",
+    "group": "Markers on two rows side by side",
+    "state": "left"
+   },
+   {
+    "n": 9,
+    "name": "finding what two sorted rows share, in one sweep",
+    "group": "Markers on two rows side by side",
+    "state": "left"
+   },
+   {
+    "n": 10,
+    "name": "what each version throws away and why it is safe",
+    "group": "Seeing the one idea beneath them",
+    "state": "left"
+   },
+   {
+    "n": 11,
+    "name": "spotting when a new problem fits this same shape",
+    "group": "Seeing the one idea beneath them",
+    "state": "left"
+   },
+   {
+    "n": 12,
+    "name": "when a row is not sorted, and what to do instead",
+    "group": "Seeing the one idea beneath them",
+    "state": "left"
+   }
+  ],
+  "picture": null
+ }
+]

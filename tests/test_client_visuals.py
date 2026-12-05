@@ -15,6 +15,7 @@ CUES = CLIENT_ROOT / "cues.js"
 PANEL = CLIENT_ROOT / "panel.mjs"
 MOTION = sorted((CLIENT_ROOT / "motion").glob("*.mjs"))
 HOST = CLIENT_ROOT / "motion" / "host.mjs"
+BOARD = CLIENT_ROOT / "motion" / "board.mjs"
 SHADOWED = "fetch, XMLHttpRequest, WebSocket, EventSource, importScripts, indexedDB, caches"
 GUARDED = [CLIENT, VISUALS, FRAME, CUES, PANEL, *MOTION]
 HOST_POLICY = {
@@ -1228,10 +1229,14 @@ const report = (value) => console.log(JSON.stringify(value));
 """
 
 
+def from_disk(visuals: str) -> str:
+    return visuals.replace('"./motion/board.mjs"', f'"{BOARD.as_uri()}"', 1)
+
+
 def run_visuals(probe: str) -> object:
     text = VISUALS.read_text()
     assert text.startswith(HOST_IMPORT)
-    source = VISUALS_HARNESS + text.removeprefix(HOST_IMPORT) + probe
+    source = VISUALS_HARNESS + from_disk(text.removeprefix(HOST_IMPORT)) + probe
     run = subprocess.run(
         ["node", "--input-type=module", "-e", source], capture_output=True, text=True, check=True
     )
@@ -1614,7 +1619,7 @@ def run_staged(probe: str) -> object:
     assert text.startswith(HOST_IMPORT)
     url = HOST.as_uri()
     harness = STAGE_HARNESS.replace("HOST_URL", url)
-    visuals = text.replace(HOST_IMPORT, f'import {{ mountRuntime }} from "{url}";', 1)
+    visuals = from_disk(text.replace(HOST_IMPORT, f'import {{ mountRuntime }} from "{url}";', 1))
     run = subprocess.run(
         ["node", "--input-type=module", "-e", harness + visuals + probe],
         capture_output=True,
@@ -4673,3 +4678,59 @@ tick(0);
 report.thread = entries();
 """)
     assert spread["thread"] == [["turn-2", "Ten came last year."]]
+
+
+DIRECT_WIRE = """[
+{"type":"direct.outline","seq":7,"lead_ms":0,"settle":false,
+ "parts":[{"n":1,"name":"which moves","group":"Opposite","state":"here"}]},
+{"type":"direct.picture","seq":8,"lead_ms":640,"settle":false,
+ "picture":{"kind":"array","cells":["1","3"],"arrows":[{"label":"left","cell":1}],"mark":null}},
+{"type":"direct.picture","seq":9,"lead_ms":0,"settle":true,"picture":null},
+{"type":"direct.notice","seq":10,"kind":"waiting"}
+]"""
+
+
+def test_page_validates_direct_payloads() -> None:
+    out = run_visuals(
+        """
+const wire = WIRE;
+const got = [];
+const reasons = [];
+for (const name of ["outline", "picture", "notice"]) {
+  onPayload(name, (payload) => got.push([name, payload.seq]));
+}
+const passed = wire.map(validate);
+console.warn = (line) => reasons.push(line.replace("visual payload rejected: ", ""));
+for (const payload of wire) receive(payload);
+const [outline, picture, , notice] = wire;
+const cells = Array(17).fill("7");
+const part = outline.parts[0];
+const thirteen = Array.from({ length: 13 }, (_, i) => ({ ...part, n: i + 1 }));
+receive({ ...picture, seq: 11, extra: true });
+receive({ ...picture, seq: 12, lead_ms: "640" });
+receive({ ...notice, seq: 13, kind: "late" });
+receive({ ...picture, seq: 14, picture: { ...picture.picture, cells } });
+receive({ ...picture, seq: 15, settle: 1 });
+receive({ ...outline, seq: 16, parts: thirteen });
+receive({ ...outline, seq: 17, parts: [{ ...part, name: "which\\tmoves" }] });
+receive({ ...outline, seq: 18, lead_ms: -1 });
+receive({ type: "direct.outline", seq: 19, parts: outline.parts });
+receive({ ...notice, seq: 20, kind: null });
+report({ passed, got, reasons });
+""".replace("WIRE", DIRECT_WIRE)
+    )
+    assert out == {
+        "passed": [True, True, True, True],
+        "got": [["outline", 7], ["picture", 8], ["picture", 9], ["notice", 10], ["notice", 20]],
+        "reasons": [
+            "unexpected keys for direct.picture",
+            "bad lead_ms",
+            "bad kind",
+            "bad picture",
+            "bad settle",
+            "bad parts",
+            "bad parts",
+            "bad lead_ms",
+            "unexpected keys for direct.outline",
+        ],
+    }

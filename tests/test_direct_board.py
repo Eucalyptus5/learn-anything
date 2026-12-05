@@ -1,7 +1,11 @@
+import json
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+import tutor.direct.board as board_module
 from tutor.direct.board import (
     ArrayPicture,
     Arrow,
@@ -11,8 +15,12 @@ from tutor.direct.board import (
     TablePicture,
 )
 from tutor.direct.reply import Data, read_reply
+from tutor.signaling import CLIENT_ROOT
 
 Case = tuple[tuple[str, ...], str]
+
+STATES_PATH = Path(__file__).parent / "js" / "fixtures" / "direct_states.json"
+PAGE_BOARD = CLIENT_ROOT / "motion" / "board.mjs"
 
 SEVEN = (
     "OUTLINE: Opposite: which moves; why none missed; variants"
@@ -39,6 +47,7 @@ SECOND_OUTLINES: list[Case] = [
     ((SEVEN,), SEVEN),
     ((SEVEN,), "OUTLINE: a; b"),
     ((SEVEN,), "OUTLINE: a; ; c"),
+    ((SEVEN,), "OUTLINE: a; b\tc; d"),
 ]
 OUTLINE_LIMITS: list[Case] = [
     ((), "OUTLINE: a; b"),
@@ -137,6 +146,19 @@ EMPTY_FIELDS: list[Case] = [
     ((TABLE,), "ROW: 1, 1, , 12"),
     ((), "STEP:"),
     ((FIVE_CELLS,), "MARK:"),
+]
+NOT_PLAIN: list[Case] = [
+    ((TABLE,), "ROW: 1, caf\u00e9, 11, 12"),
+    ((), "STEP: move the reader\u2019s marker"),
+    ((), "OUTLINE: a; b\tc; d"),
+    ((), "OUTLINE: Sam\u00e9: a; b; c"),
+    ((SEVEN,), "ADD: the na\u00efve way"),
+    ((), "ARRAY: 1, \u00bd"),
+    ((), "ARRAY: 1, 2 | l\u00e9ft@1"),
+    ((FIVE_CELLS,), "ARROWS: \u2190@1"),
+    ((), "TABLE: step, r\u00e9sum\u00e9"),
+    ((), f"STEP: {'x' * 91}\x7f"),
+    ((TABLE, *[ROW] * 8), "ROW: 1, 1, 11, \u00bd"),
 ]
 MISREAD: list[Case] = [
     ((), "OUTLINE: a: b: c; d; e"),
@@ -687,3 +709,51 @@ def test_text_of_a_table_a_chain_and_nothing() -> None:
         "  2. add the two",
         "Marked: step 1",
     ]
+
+
+def test_state_fixtures_are_the_boards() -> None:
+    fixtures = json.loads(STATES_PATH.read_text())
+    assert [state["name"] for state in fixtures] == [
+        "open",
+        "climbed",
+        "chain",
+        "closing",
+        "limits-array",
+        "limits-table",
+        "limits-chain",
+        "limits-outline",
+    ]
+    for state in fixtures:
+        made, refusals = board(*state["lines"])
+        assert refusals == [], state["name"]
+        assert [part.model_dump() for part in made.parts] == state["parts"], state["name"]
+        assert (made.picture and made.picture.model_dump()) == state["picture"], state["name"]
+
+
+def test_a_field_outside_plain_ascii_is_refused() -> None:
+    for before, line in NOT_PLAIN:
+        made, refusals = board(*before)
+        assert refusals == []
+        was = held(made)
+        [data] = read_reply(line)
+        assert made.apply(data) == Refusal(keyword=data.keyword, body=data.body, reason="shape")
+        assert held(made) == was
+    taken, refusals = board("ARRAY: 2, 7 | left@1")
+    assert refusals == []
+    assert taken.picture == ArrayPicture(
+        kind="array", cells=["2", "7"], arrows=[Arrow(label="left", cell=1)], mark=None
+    )
+
+
+def test_page_limits_equal_the_boards() -> None:
+    limits = {
+        name: value for name, value in vars(board_module).items() if name.endswith(("_MIN", "_MAX"))
+    }
+    assert len(limits) == 18
+    probe = (
+        f'import {{ LIMITS }} from "{PAGE_BOARD.as_uri()}"; console.log(JSON.stringify(LIMITS));'
+    )
+    run = subprocess.run(
+        ["node", "--input-type=module", "-e", probe], capture_output=True, text=True, check=True
+    )
+    assert json.loads(run.stdout) == limits

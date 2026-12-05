@@ -301,6 +301,19 @@ def test_the_module_list_is_exactly_the_runtime_modules_on_disk() -> None:
     assert len(set(signaling.MOTION_MODULES)) == len(signaling.MOTION_MODULES)
 
 
+async def test_board_module_is_routed() -> None:
+    board_client = TestClient(TestServer(create_app(CLIENT_ROOT)))
+    await board_client.start_server()
+    try:
+        response = await board_client.get("/motion/board.mjs", headers={"Origin": "null"})
+        assert response.status == 200
+        assert response.headers["Content-Type"].split(";")[0] == "text/javascript"
+        assert response.headers["Access-Control-Allow-Origin"] == "*"
+        assert "export function checkPicture(" in await response.text()
+    finally:
+        await board_client.close()
+
+
 def test_the_theme_route_reads_the_library_theme() -> None:
     assert signaling.THEME_PATH is theme.THEME_PATH
 

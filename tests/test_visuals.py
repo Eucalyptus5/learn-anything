@@ -1,5 +1,6 @@
 import asyncio
 import json
+from pathlib import Path
 from typing import get_args
 
 import pytest
@@ -18,6 +19,10 @@ from tutor.visuals import (
     ClientMessage,
     DiagramClear,
     DiagramPush,
+    DirectDrawn,
+    DirectNotice,
+    DirectOutline,
+    DirectPicture,
     ExampleFacts,
     LearnerText,
     LessonAck,
@@ -45,6 +50,9 @@ from tutor.visuals import (
 _adapter = TypeAdapter(VisualPayload)
 _channel_adapter = TypeAdapter(ChannelPayload)
 _client_adapter = TypeAdapter(ClientMessage)
+DIRECT_STATES = json.loads(
+    (Path(__file__).parent / "js" / "fixtures" / "direct_states.json").read_text()
+)
 SAY = ["The axes and the bowl.", "The start point and the rule.", "The walk down."]
 
 
@@ -1083,3 +1091,103 @@ def test_example_facts_round_trip_and_are_capped() -> None:
             ExampleFacts.model_validate(refused)
         with pytest.raises(ValidationError):
             _channel_adapter.validate_python({"type": "example.facts", **refused})
+
+
+def test_direct_payloads_round_trip() -> None:
+    assert len(DIRECT_STATES) == 8
+    for state in DIRECT_STATES:
+        outline = DirectOutline.model_validate({"parts": state["parts"]})
+        dumped = outline.model_dump(mode="json")
+        assert dumped == {
+            "type": "direct.outline",
+            "parts": state["parts"],
+            "lead_ms": 0,
+            "settle": False,
+        }, state["name"]
+        assert _channel_adapter.validate_python(dumped) == outline
+        picture = DirectPicture.model_validate({"picture": state["picture"]})
+        dumped = picture.model_dump(mode="json")
+        assert dumped == {
+            "type": "direct.picture",
+            "picture": state["picture"],
+            "lead_ms": 0,
+            "settle": False,
+        }, state["name"]
+        assert _channel_adapter.validate_python(dumped) == picture
+    held = DirectPicture.model_validate({"picture": None, "lead_ms": 640, "settle": True})
+    assert held.model_dump(mode="json") == {
+        "type": "direct.picture",
+        "picture": None,
+        "lead_ms": 640,
+        "settle": True,
+    }
+    for kind in ("waiting", "over", None):
+        notice = DirectNotice(kind=kind)
+        assert notice.model_dump(mode="json") == {"type": "direct.notice", "kind": kind}
+        assert _channel_adapter.validate_python(notice.model_dump(mode="json")) == notice
+    for refused in ({"kind": "late"}, {}, {"kind": "waiting", "lead_ms": 0}):
+        with pytest.raises(ValidationError):
+            DirectNotice.model_validate(refused)
+
+
+def test_direct_payloads_refuse_past_a_limit() -> None:
+    by_name = {state["name"]: state for state in DIRECT_STATES}
+    twelve = by_name["limits-outline"]["parts"]
+    array = by_name["limits-array"]["picture"]
+    table = by_name["limits-table"]["picture"]
+    chain = by_name["limits-chain"]["picture"]
+    assert len(twelve) == 12 and len(twelve[0]["name"]) == 48
+    assert len(array["cells"]) == 16 and len(table["header"]) == 6
+    assert len(table["rows"]) == 8 and len(chain["steps"]) == 6
+    outlines = [
+        {"parts": [*twelve, {**twelve[-1], "n": 13}]},
+        {"parts": [{**twelve[0], "name": "x" * 49}, *twelve[1:]]},
+        {"parts": [{**twelve[0], "name": ""}, *twelve[1:]]},
+        {"parts": [{**twelve[0], "group": "g" * 33}, *twelve[1:]]},
+        {"parts": [{**part, "group": f"group {part['n'] // 3}"} for part in twelve]},
+        {"parts": twelve[1:]},
+        {"parts": twelve, "extra": 1},
+        {"parts": twelve, "lead_ms": -1},
+    ]
+    pictures = [
+        {"picture": {**array, "cells": [*array["cells"], "7"]}},
+        {"picture": {**array, "cells": ["1000003", *array["cells"][1:]]}},
+        {"picture": {**array, "cells": [], "arrows": [], "mark": None}},
+        {"picture": {**array, "arrows": [{"label": "a", "cell": cell} for cell in (1, 2, 3, 4)]}},
+        {"picture": {**array, "arrows": [{"label": "x" * 11, "cell": 1}]}},
+        {"picture": {**array, "arrows": [{"label": "left", "cell": 17}]}},
+        {"picture": {**array, "mark": 0}},
+        {"picture": {**table, "rows": [[*table["rows"][0], "one more"], *table["rows"][1:]]}},
+        {"picture": {**table, "rows": [*table["rows"], table["rows"][0]]}},
+        {"picture": {**table, "rows": [["x" * 29, *table["rows"][0][1:]]], "mark": None}},
+        {"picture": {**table, "header": ["step"], "rows": [], "mark": None}},
+        {"picture": {**table, "header": ["x" * 15, *table["header"][1:]]}},
+        {"picture": {**table, "mark": 0}},
+        {"picture": {**chain, "steps": [*chain["steps"], "one more"]}},
+        {"picture": {**chain, "steps": ["x" * 91], "mark": None}},
+        {"picture": {**chain, "mark": 7}},
+        {"picture": array, "extra": 1},
+        {"picture": array, "lead_ms": -1},
+    ]
+    for model, kind, bodies in (
+        (DirectOutline, "direct.outline", outlines),
+        (DirectPicture, "direct.picture", pictures),
+    ):
+        for body in bodies:
+            with pytest.raises(ValidationError):
+                model.model_validate(body)
+            with pytest.raises(ValidationError):
+                _channel_adapter.validate_python({"type": kind, **body})
+
+
+def test_drawn_is_a_client_message() -> None:
+    drawn = CLIENT_MESSAGE.validate_python({"type": "direct.drawn", "seq": 8, "ok": True})
+    assert drawn == DirectDrawn(seq=8, ok=True)
+    assert drawn.model_dump(mode="json") == {"type": "direct.drawn", "seq": 8, "ok": True}
+    for refused in (
+        {"type": "direct.drawn", "seq": 0, "ok": True},
+        {"type": "direct.drawn", "seq": 8},
+        {"type": "direct.drawn", "seq": 8, "ok": True, "extra": 1},
+    ):
+        with pytest.raises(ValidationError):
+            CLIENT_MESSAGE.validate_python(refused)
