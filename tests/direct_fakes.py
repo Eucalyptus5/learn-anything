@@ -17,6 +17,7 @@ class ScriptedSource:
         self._events = events
         self._free = 0
         self._changed = asyncio.Event()
+        self.drained = asyncio.Event()
 
     def release(self, count: int = 1) -> None:
         self._free += count
@@ -32,15 +33,21 @@ class ScriptedSource:
                 await self._changed.wait()
             if at < len(self._events):
                 yield self._events[at]
+        self.drained.set()
 
 
 class TimedSpeaker:
     def __init__(
-        self, timings: Sequence[tuple[int, int]] = (), hold_before: int | None = None
+        self,
+        timings: Sequence[tuple[int, int]] = (),
+        hold_before: int | None = None,
+        fail_before: int | None = None,
     ) -> None:
         self._timings = timings
         self._hold_before = hold_before
+        self._fail_before = fail_before
         self._gate = asyncio.Event()
+        self._busy = False
         self.held = asyncio.Event()
         self.spoken: list[str] = []
         self.cancelled: list[int] = []
@@ -51,6 +58,9 @@ class TimedSpeaker:
     async def speak(
         self, chunks: AsyncIterator[Chunk], on_play: OnPlay, on_spoken: OnSpoken
     ) -> None:
+        if self._busy:
+            raise RuntimeError("an utterance is already in flight")
+        self._busy = True
         pulled = 0
         try:
             async for chunk in chunks:
@@ -60,11 +70,28 @@ class TimedSpeaker:
                 if at + 1 == self._hold_before:
                     self.held.set()
                     await self._gate.wait()
+                if at + 1 == self._fail_before:
+                    raise RuntimeError("synthesis failed")
                 lead_ms, audio_ms = self._timings[at] if at < len(self._timings) else (0, 0)
                 await on_play(chunk, lead_ms)
                 await on_spoken(chunk, lead_ms, audio_ms)
         except asyncio.CancelledError:
             self.cancelled.append(pulled)
+            raise
+        finally:
+            self._busy = False
+
+
+class Hold(asyncio.Event):
+    def __init__(self) -> None:
+        super().__init__()
+        self.dropped = 0
+
+    async def wait(self) -> bool:
+        try:
+            return await super().wait()
+        except asyncio.CancelledError:
+            self.dropped += 1
             raise
 
 
@@ -103,11 +130,18 @@ class Timeline:
 
 
 class Page(FakeTransport):
-    def __init__(self) -> None:
+    def __init__(self, closed: bool = False) -> None:
         super().__init__()
         self._changed = asyncio.Event()
+        self._opened = asyncio.Event()
+        if not closed:
+            self._opened.set()
+
+    def open(self) -> None:
+        self._opened.set()
 
     async def send_json(self, payload: dict[str, object]) -> None:
+        await self._opened.wait()
         await super().send_json(payload)
         self._changed.set()
 

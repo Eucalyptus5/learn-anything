@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,6 +10,7 @@ import pytest
 
 from tests.direct_fakes import (
     HANG_GUARD_S,
+    Hold,
     Page,
     ScriptedReasoning,
     ScriptedSource,
@@ -27,6 +28,7 @@ from tutor.direct.lesson import NOT_DRAWN, STILL_OPEN
 from tutor.direct.live import DirectLoop, request_from
 from tutor.direct.prompt import DIRECT_PROMPT
 from tutor.input_path import EndOfTurn, InputEvent
+from tutor.speech import Chunk
 
 SUBJECT = "the two-pointer technique"
 SYSTEM = {"role": "system", "content": DIRECT_PROMPT}
@@ -53,15 +55,17 @@ def loop(
     *,
     timings: Sequence[tuple[int, int]] = (),
     hold_before: int | None = None,
+    fail_before: int | None = None,
+    closed: bool = False,
     request: str = SUBJECT,
     captions: CaptionLog | None = None,
 ) -> Room:
     cfg = Settings(_env_file=None, reasoning_api_base="http://x", reasoning_api_key="k")
     source = ScriptedSource(events)
-    speaker = TimedSpeaker(timings, hold_before)
+    speaker = TimedSpeaker(timings, hold_before, fail_before)
     timeline = Timeline()
     reasoning = ScriptedReasoning(replies)
-    page = Page()
+    page = Page(closed)
     made = DirectLoop(
         cfg, request, source, speaker, page, reasoning, timeline, timeline.pace, captions=captions
     )
@@ -436,3 +440,135 @@ async def test_a_cancelled_run_stops_the_reply() -> None:
 
     assert room.speaker.cancelled == [2]
     assert asyncio.all_tasks() == {asyncio.current_task()}
+
+
+async def test_a_failed_speaker_stops_the_reply() -> None:
+    gate = Hold()
+    stalled = FakeStream([], finish_reason="stop", hold=gate, content=[FIRST])
+    room = loop([stalled], fail_before=1)
+
+    with pytest.raises(RuntimeError, match="synthesis failed"):
+        await asyncio.wait_for(room.loop.run(), HANG_GUARD_S)
+
+    assert room.speaker.spoken == [SORTED]
+    assert (gate.is_set(), gate.dropped) == (False, 1)
+    assert asyncio.all_tasks() == {asyncio.current_task()}
+
+
+async def test_a_failed_stream_lets_its_clauses_play() -> None:
+    broken = FakeStream([], raises=RuntimeError("stream broke"), content=[f"{ASKED}\n"])
+    room = loop([broken], hold_before=2)
+
+    running = asyncio.create_task(room.loop.run())
+    await asyncio.wait_for(room.speaker.held.wait(), HANG_GUARD_S)
+    early = texts(room, "caption")
+    room.speaker.release()
+    with pytest.raises(RuntimeError, match="stream broke"):
+        await asyncio.wait_for(running, HANG_GUARD_S)
+
+    assert early == [SORTED]
+    assert texts(room, "caption") == [SORTED, WHICH]
+    assert room.speaker.cancelled == []
+    assert asyncio.all_tasks() == {asyncio.current_task()}
+
+
+async def test_closing_a_running_loop_ends_run_without_a_cancel() -> None:
+    room = loop([FIRST], hold_before=2)
+
+    running = asyncio.create_task(room.loop.run())
+    await asyncio.wait_for(room.speaker.held.wait(), HANG_GUARD_S)
+    await room.loop.aclose()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+
+    assert not running.cancelled()
+    assert room.speaker.cancelled == [2]
+    assert asyncio.all_tasks() == {asyncio.current_task()}
+
+
+async def test_input_is_read_before_the_channel_opens() -> None:
+    room = loop([FIRST, WHY], [EndOfTurn(text=LEFT)], closed=True)
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.end()
+    await asyncio.wait_for(room.source.drained.wait(), HANG_GUARD_S)
+    parked = (sent(room), len(room.reasoning.calls))
+    room.page.open()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+
+    outline = {"type": "direct.outline", "seq": 1, "parts": [], "lead_ms": 0, "settle": False}
+    cleared = {"type": "direct.picture", "seq": 2, "picture": None, "lead_ms": 0, "settle": True}
+    assert parked == ([], 0)
+    assert sent(room)[:3] == [outline, cleared, {**THINKING, "seq": 3}]
+    assert texts(room, "transcript") == [LEFT]
+    assert last_user(room, 1) == user(LEFT)
+
+
+async def test_the_timed_speaker_refuses_a_second_utterance() -> None:
+    speaker = TimedSpeaker(hold_before=1)
+    calls: list[str] = []
+
+    async def clauses() -> AsyncIterator[Chunk]:
+        yield Chunk(1, SORTED)
+
+    async def on_play(chunk: Chunk, lead_ms: int) -> None:
+        calls.append("play")
+
+    async def on_spoken(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
+        calls.append("spoken")
+
+    first = asyncio.create_task(speaker.speak(clauses(), on_play, on_spoken))
+    await asyncio.wait_for(speaker.held.wait(), HANG_GUARD_S)
+    first.cancel()
+    with pytest.raises(RuntimeError, match="an utterance is already in flight"):
+        await speaker.speak(clauses(), on_play, on_spoken)
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    await speaker.speak(clauses(), on_play, on_spoken)
+
+    assert speaker.cancelled == [1]
+    assert calls == ["play", "spoken"]
+
+
+async def test_speaking_carries_its_clause_lead() -> None:
+    room = loop([FIRST], timings=[(250, 0)])
+
+    running = asyncio.create_task(room.loop.run())
+    room.timeline.advance(await room.timeline.parked())
+    await finished(room, running)
+
+    speaking = {"type": "state", "state": "speaking", "interrupted": False, "lead_ms": 250}
+    assert [without_seq(state) for state in sent(room, "state")] == [THINKING, speaking, LISTENING]
+
+
+async def test_the_opening_first_sound_runs_from_its_call(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.direct.live")
+    room = loop([FIRST], timings=[(250, 0)], hold_before=1)
+
+    room.timeline.advance(1.0)
+    running = asyncio.create_task(room.loop.run())
+    await asyncio.wait_for(room.speaker.held.wait(), HANG_GUARD_S)
+    room.timeline.advance(2.5)
+    room.speaker.release()
+    room.timeline.advance(await room.timeline.parked())
+    await finished(room, running)
+
+    assert "direct.first_sound turn_id=turn-1 ms=1750" in caplog.messages
+
+
+async def test_a_drawn_report_is_timed_from_its_push(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.direct.live")
+    room = loop([FIRST], hold_before=1)
+
+    running = asyncio.create_task(room.loop.run())
+    await asyncio.wait_for(room.speaker.held.wait(), HANG_GUARD_S)
+    room.timeline.advance(1.0)
+    room.speaker.release()
+    await room.page.saw(**LISTENING)
+    room.timeline.advance(1.75)
+    seq = sent(room, "direct.picture")[-1]["seq"]
+    room.page.handlers[0]({"type": "direct.drawn", "seq": seq, "ok": True})
+    await finished(room, running)
+
+    assert f"direct.drawn seq={seq} ok=true ms=750" in caplog.messages

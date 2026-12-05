@@ -95,9 +95,6 @@ class DirectLoop:
         transport.on_json(self._on_json)
 
     async def run(self) -> None:
-        await self._push(DirectOutline(parts=[]))
-        await self._push(DirectPicture(picture=None, settle=True))
-        await self._push(TurnState(state="thinking"))
         self._listening = asyncio.create_task(self._listen(), name="direct-listen")
         self._teaching = asyncio.create_task(self._teach(), name="direct-teach")
         try:
@@ -105,7 +102,8 @@ class DirectLoop:
                 {self._listening, self._teaching}, return_when=asyncio.FIRST_EXCEPTION
             )
             for task in done:
-                task.result()
+                if not task.cancelled():
+                    task.result()
         finally:
             await self.aclose()
 
@@ -155,6 +153,9 @@ class DirectLoop:
         self._lines.put_nowait(None)
 
     async def _teach(self) -> None:
+        await self._push(DirectOutline(parts=[]))
+        await self._push(DirectPicture(picture=None, settle=True))
+        await self._push(TurnState(state="thinking"))
         turns = 1
         self._since = self._clock()
         over = await self._answer("turn-1")
@@ -194,7 +195,12 @@ class DirectLoop:
         reply = _Reply(turn_id, stream, self._lesson.draft())
         self._reading = asyncio.create_task(self._read(reply, start), name="direct-read")
         self._speaking = asyncio.create_task(self._speak(reply), name="direct-speak")
-        await asyncio.wait({self._reading, self._speaking})
+        await asyncio.wait({self._reading, self._speaking}, return_when=asyncio.FIRST_EXCEPTION)
+        if not self._reading.done():
+            self._reading.cancel()
+            await asyncio.wait({self._reading})
+            self._speaking.result()
+        await asyncio.wait({self._speaking})
         self._reading.result()
         self._speaking.result()
         end = reply.heard.end()
