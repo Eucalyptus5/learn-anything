@@ -58,8 +58,9 @@ def p90(values: list[int]) -> int:
 
 
 def summary(times: list[int]) -> str:
+    median = str(statistics.median(times)).removesuffix(".0")
     return (
-        f"data line to direct.drawn  n={len(times)} median={int(statistics.median(times))}ms "
+        f"data line to direct.drawn  n={len(times)} median={median}ms "
         f"p90={p90(times)}ms max={max(times)}ms\n"
         f"(plus {WARMUPS} discarded warm-ups)"
     )
@@ -145,10 +146,15 @@ def sample_count(text: str) -> int:
     return count
 
 
+def out_folder(text: str) -> Path:
+    # Chrome does not read a relative fake-microphone file.
+    return Path(text).resolve()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
     parser.add_argument("--samples", type=sample_count, default=SAMPLES)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=out_folder, required=True)
     return parser
 
 

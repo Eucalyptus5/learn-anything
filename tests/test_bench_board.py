@@ -51,10 +51,19 @@ def test_summary_names_its_sample() -> None:
     first, second = bench_board.summary(list(range(1, 25))).splitlines()
 
     assert "n=24" in first
-    assert "median=12ms" in first
+    assert "median=12.5ms" in first
     assert "p90=22ms" in first
     assert "max=24ms" in first
     assert second == "(plus 3 discarded warm-ups)"
+
+
+def test_summary_keeps_a_half_millisecond_median() -> None:
+    times = list(range(20, 44))
+
+    assert sorted(times)[11:13] == [31, 32]
+    assert "median=31.5ms" in bench_board.summary(times)
+    assert "median=17ms" in bench_board.summary([5, 17, 17, 40])
+    assert "median=17ms" in bench_board.summary([5, 17, 40])
 
 
 def test_lines_cycle_the_states() -> None:
@@ -188,3 +197,11 @@ async def test_a_composer_that_does_not_start_the_lesson_is_not_called_a_slow_lo
 def test_the_parser_refuses_a_run_of_no_samples(tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
         bench_board.build_parser().parse_args(["--samples", "0", "--out", str(tmp_path)])
+
+
+def test_out_folder_is_absolute_before_chrome_sees_it(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    args = bench_board.build_parser().parse_args(["--out", "runs/m6"])
+
+    assert args.out == tmp_path / "runs" / "m6"
