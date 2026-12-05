@@ -1,10 +1,19 @@
+import copy
 from typing import Literal
 
 from pydantic import BaseModel
 
-from tutor.direct.board import Board, Refusal
+from tutor.direct.board import Board, Part, Picture, Refusal
 from tutor.direct.prompt import DIRECT_PROMPT
-from tutor.direct.reply import BARE, Data, _read_with_starts, spoken
+from tutor.direct.reply import (
+    BARE,
+    Data,
+    ReplyPiece,
+    ReplyReader,
+    Speech,
+    _read_with_starts,
+    spoken,
+)
 
 Followup = Literal["close_refused", "no_outline", "no_question"]
 LONG_AT_TOKENS = 150_000
@@ -14,6 +23,16 @@ NO_OUTLINE = "your first reply gave no outline; give the OUTLINE line now and sa
 NO_QUESTION = "your reply asked nothing; ask your one question now"
 STILL_OPEN = "these parts are still open: {parts}; go on with the lesson"
 LONG = "this lesson is near its length limit; offer to close"
+CUT_BY_LEARNER = "the learner spoke before your reply finished; only the words above were heard"
+CUT_BY_FAULT = (
+    "your reply was cut off by a fault; only the words above were heard; go on from there"
+)
+NO_WORDS = "a sound stopped your reply but no words were made out; go on from where you stopped"
+SILENT = (
+    "the learner has been silent since your question;"
+    " give one small hint tied to the problem in front of them, then wait"
+)
+MINUTES = "about 35 minutes have passed"
 
 
 class Turn(BaseModel):
@@ -21,6 +40,46 @@ class Turn(BaseModel):
     refusals: list[Refusal]
     followup: Followup | None
     over: bool
+
+
+class Shown(BaseModel):
+    data: Data
+    parts: list[Part]
+    picture: Picture | None
+
+
+def _early_close(data: Data, board: Board) -> bool:
+    return (data.keyword, data.body) == ("CLOSE", "done") and bool(board.open_parts())
+
+
+class Draft:
+    def __init__(self, board: Board, refuses: bool) -> None:
+        self.refused = False
+        self._board = board
+        self._refuses = refuses
+        self._reader = ReplyReader()
+
+    def feed(self, text: str) -> list[Speech | Shown]:
+        return self._show(self._reader.feed(text))
+
+    def close(self) -> list[Speech | Shown]:
+        return self._show(self._reader.close())
+
+    def _show(self, pieces: list[ReplyPiece]) -> list[Speech | Shown]:
+        shown: list[Speech | Shown] = []
+        for piece in pieces:
+            if self.refused:
+                break
+            if isinstance(piece, Speech):
+                shown.append(piece)
+            elif self._refuses and _early_close(piece, self._board):
+                self.refused = True
+            else:
+                self._board.apply(piece)
+                shown.append(
+                    Shown(data=piece, parts=self._board.parts, picture=self._board.picture)
+                )
+        return shown
 
 
 class Lesson:
@@ -32,6 +91,7 @@ class Lesson:
         self._notes: list[str] = []
         self._first = True
         self._followed = False
+        self._hint = False
         self._close_refused = False
         self._long = False
 
@@ -45,20 +105,66 @@ class Lesson:
     def note(self, text: str) -> None:
         self._notes.append(f"[room: {text}]")
 
+    def draft(self) -> Draft:
+        # a shallow copy is enough: Board replaces its parts and picture, never changes them
+        return Draft(copy.copy(self.board), self._refuses())
+
     def take(self, reply: str) -> Turn:
+        may_ask, first, hint = not self._followed, self._first, self._hint
+        self._first = self._hint = False
+        turn = self._record(reply, self._refuses())
+        if turn.followup == "close_refused":
+            self._close_refused = True
+            still = "; ".join(f"{part.n} {part.name}" for part in self.board.open_parts())
+            self.note(STILL_OPEN.format(parts=still))
+        elif may_ask and not self.board.ended:
+            if first and not self.board.parts:
+                turn.followup = "no_outline"
+                self.note(NO_OUTLINE)
+            elif self.board.closing is None and not hint and not turn.spoken.endswith("?"):
+                turn.followup = "no_question"
+                self.note(NO_QUESTION)
+        if turn.followup is not None:
+            self._count(turn.followup)
+        self._followed = turn.followup is not None
+        return turn
+
+    def cut(self, heard: str, by: Literal["learner", "fault"]) -> Turn:
+        turn = self._record(heard, False)
+        self.note(CUT_BY_LEARNER if by == "learner" else CUT_BY_FAULT)
+        self._count(f"cut_{by}")
+        self._followed = self._hint = False
+        return turn
+
+    def silent(self) -> None:
+        self.note(SILENT)
+        self._hint = True
+
+    def withdraw(self) -> None:
+        undone = [f"[room: {text}]" for text in (NO_OUTLINE, NO_QUESTION, SILENT)]
+        self._first = self._first or undone[0] in self._notes
+        self._notes = [note for note in self._notes if note not in undone]
+        self._followed = self._hint = False
+
+    def sized(self, prompt_tokens: int) -> None:
+        if prompt_tokens >= LONG_AT_TOKENS and not self._long:
+            self._long = True
+            self.note(LONG)
+
+    def _refuses(self) -> bool:
+        return not (self._followed or self._close_refused)
+
+    def _record(self, reply: str, refuses: bool) -> Turn:
         read = _read_with_starts(reply)
         pieces = [piece for _, piece in read]
-        may_ask, first = not self._followed, self._first
-        self._first = False
         refusals: list[Refusal] = []
         kept = reply
         followup: Followup | None = None
         for at, (start, piece) in enumerate(read):
             if not isinstance(piece, Data):
                 continue
-            if (piece.keyword, piece.body) == ("CLOSE", "done") and self.board.open_parts():
-                if may_ask and not self._close_refused:
-                    self._close_refused = True
+            if _early_close(piece, self.board):
+                if refuses:
                     followup = "close_refused"
                     kept = reply[:start].rstrip("\r\n")
                     pieces = pieces[:at]
@@ -75,26 +181,9 @@ class Lesson:
             keyword = refused.keyword
             line = keyword if keyword in BARE else f"{keyword}: {refused.body}"
             self.note(NOT_DRAWN.format(line=line, reason=refused.reason))
-        said = spoken(pieces)
-        if followup == "close_refused":
-            still = "; ".join(f"{part.n} {part.name}" for part in self.board.open_parts())
-            self.note(STILL_OPEN.format(parts=still))
-        elif may_ask and not self.board.ended:
-            if first and not self.board.parts:
-                followup = "no_outline"
-                self.note(NO_OUTLINE)
-            elif self.board.closing is None and not said.endswith("?"):
-                followup = "no_question"
-                self.note(NO_QUESTION)
-        if followup is not None:
-            self._count(followup)
-        self._followed = followup is not None
-        return Turn(spoken=said, refusals=refusals, followup=followup, over=self.board.ended)
-
-    def sized(self, prompt_tokens: int) -> None:
-        if prompt_tokens >= LONG_AT_TOKENS and not self._long:
-            self._long = True
-            self.note(LONG)
+        return Turn(
+            spoken=spoken(pieces), refusals=refusals, followup=followup, over=self.board.ended
+        )
 
     def _open_turn(self) -> list[tuple[str, str]]:
         if not (self._words or self._notes):

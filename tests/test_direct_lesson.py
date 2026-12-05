@@ -1,10 +1,13 @@
+from itertools import groupby
+
 import pytest
 
-from tests.test_direct_board import SEVEN, SIX_CELLS
+import tutor.direct.lesson as lesson_module
+from tests.test_direct_board import ROW, SEVEN, SIX_CELLS, TABLE
 from tutor.direct.board import Refusal
-from tutor.direct.lesson import LONG_AT_TOKENS, Lesson
+from tutor.direct.lesson import LONG_AT_TOKENS, Draft, Lesson, Shown, Turn
 from tutor.direct.prompt import DIRECT_PROMPT
-from tutor.direct.reply import read_reply, spoken
+from tutor.direct.reply import Data, Speech, read_reply, spoken
 
 REQUEST = "Teach me two pointers. I know loops."
 ASKED = "The row is sorted and the target is twelve. Which arrow moves when the sum is too small?"
@@ -21,6 +24,26 @@ FIVE_OPEN = (
     " 6 fast and slow; 7 the pattern; go on with the lesson]"
 )
 LONG = "[room: this lesson is near its length limit; offer to close]"
+CUT_BY_LEARNER = (
+    "[room: the learner spoke before your reply finished; only the words above were heard]"
+)
+CUT_BY_FAULT = (
+    "[room: your reply was cut off by a fault; only the words above were heard; go on from there]"
+)
+NO_WORDS = (
+    "[room: a sound stopped your reply but no words were made out; go on from where you stopped]"
+)
+SILENT = (
+    "[room: the learner has been silent since your question; give one small hint"
+    " tied to the problem in front of them, then wait]"
+)
+MINUTES = "[room: about 35 minutes have passed]"
+
+HEARD = "HERE: 2\nNow the window."
+WINDOW = f"{HEARD}\n{ROW}\nWhat next?"
+EARLY_CLOSE = "PASSED: 1 2\nCLOSE: done\nLast case. What is it?"
+ALL_PASSED = "PASSED: 1 2 3 4 5 6 7\nWhat ties them together?"
+STOPPED = "CLOSE: stopped\nYou have parts one and two.\nEND"
 
 
 def user(content: str) -> dict[str, str]:
@@ -47,6 +70,30 @@ def answered(reply: str) -> Lesson:
 
 def states(made: Lesson) -> list[str]:
     return [part.state for part in made.board.parts]
+
+
+def listened() -> Lesson:
+    made = lesson()
+    made.hear("the left one")
+    return made
+
+
+def read(draft: Draft, reply: str) -> list[Speech | Shown]:
+    pieces: list[Speech | Shown] = []
+    for at in range(0, len(reply), 5):
+        pieces += draft.feed(reply[at : at + 5])
+    pieces += draft.close()
+    joined: list[Speech | Shown] = []
+    for is_speech, run in groupby(pieces, lambda piece: isinstance(piece, Speech)):
+        if is_speech:
+            joined.append(Speech(text="".join(piece.text for piece in run)))
+        else:
+            joined.extend(run)
+    return joined
+
+
+def in_order(pieces: list[Speech | Shown]) -> list[str | Data]:
+    return [piece.text if isinstance(piece, Speech) else piece.data for piece in pieces]
 
 
 def test_first_request() -> None:
@@ -344,3 +391,226 @@ def test_counts() -> None:
     assert made.counts == {}
     made.take("ROW: 1, 2\nThat is the rule.")
     assert made.counts == {"no_target": 1, "no_question": 1}
+
+
+def test_draft_yields_speech_and_lines_in_order() -> None:
+    here, said, row, asked = read(listened().draft(), WINDOW)
+    assert here.data == Data(keyword="HERE", body="2")
+    assert [part.state for part in here.parts][:3] == ["left", "here", "left"]
+    assert said == Speech(text="Now the window. ")
+    assert row.data == Data(keyword="ROW", body="1, 1, 11, 12")
+    assert asked == Speech(text="What next?")
+
+
+def test_draft_leaves_the_lesson_alone() -> None:
+    made = listened()
+    board, sent = made.board.text(), made.messages()
+    passed, table = read(made.draft(), f"PASSED: 1 2\n{TABLE}")
+    assert [part.state for part in passed.parts][:3] == ["passed", "passed", "left"]
+    assert passed.picture == made.board.picture
+    assert table.picture.kind == "table"
+    assert (made.board.text(), made.messages()) == (board, sent)
+
+
+def test_draft_shows_a_refused_line_unchanged() -> None:
+    made = listened()
+    here, row = read(made.draft(), f"HERE: 2\n{ROW}")
+    assert row.data == Data(keyword="ROW", body="1, 1, 11, 12")
+    assert row.picture == here.picture == made.board.picture
+    assert row.picture.kind == "array"
+    assert row.parts == here.parts
+
+
+def test_draft_stops_at_a_close_the_lesson_would_refuse() -> None:
+    passed, close = Data(keyword="PASSED", body="1 2"), Data(keyword="CLOSE", body="done")
+    whole = [passed, close, "Last case. What is it?"]
+    made = listened()
+    draft = made.draft()
+    assert in_order(read(draft, EARLY_CLOSE)) == [passed]
+    assert draft.refused
+    assert draft.feed("\nWhich arrow moves?\n") + draft.close() == []
+
+    done = answered(ALL_PASSED).draft()
+    assert in_order(read(done, EARLY_CLOSE)) == whole
+    assert not done.refused
+
+    asked = listened()
+    assert asked.take("That is the rule.").followup == "no_question"
+    followup = asked.draft()
+    assert in_order(read(followup, EARLY_CLOSE)) == whole
+    assert not followup.refused
+
+    assert made.take(EARLY_CLOSE).followup == "close_refused"
+    made.take("Which variant keeps both arrows on one side?")
+    made.hear("I would rather wrap up")
+    later = made.draft()
+    assert in_order(read(later, EARLY_CLOSE)) == whole
+    assert not later.refused
+
+
+def test_draft_agrees_with_take() -> None:
+    replies = [
+        FIRST,
+        "Which arrow moves next?",
+        f"{TABLE}\n{ROW}\nMARK: 1\nWhat does the row say?",
+        "ARROWS: mid@3\nWhere would it sit?",
+        EARLY_CLOSE,
+        STOPPED,
+    ]
+    made = Lesson(REQUEST)
+    turns = []
+    for reply in replies:
+        draft = made.draft()
+        shown = [piece for piece in read(draft, reply) if isinstance(piece, Shown)]
+        last = shown[-1] if shown else made.board
+        turn = made.take(reply)
+        assert (last.parts, last.picture) == (made.board.parts, made.board.picture)
+        assert draft.refused == (turn.followup == "close_refused")
+        turns.append((len(turn.refusals), turn.followup, turn.over))
+        made.hear("go on")
+    assert turns == [
+        (0, None, False),
+        (0, None, False),
+        (0, None, False),
+        (1, None, False),
+        (0, "close_refused", False),
+        (0, None, True),
+    ]
+
+
+def test_cut_records_what_was_heard() -> None:
+    made = listened()
+    turn = made.cut(HEARD, "learner")
+    assert turn == Turn(spoken="Now the window.", refusals=[], followup=None, over=False)
+    assert states(made)[:3] == ["left", "here", "left"]
+    assert made.messages()[-3:] == [user("the left one"), tutor(HEARD), user(CUT_BY_LEARNER)]
+    assert made.counts == {"cut_learner": 1}
+
+
+def test_cut_by_fault_carries_its_note() -> None:
+    made = listened()
+    turn = made.cut(HEARD, "fault")
+    assert (turn.followup, turn.over) == (None, False)
+    assert states(made)[:3] == ["left", "here", "left"]
+    assert made.messages()[-3:] == [user("the left one"), tutor(HEARD), user(CUT_BY_FAULT)]
+    assert made.counts == {"cut_fault": 1}
+
+
+def test_cut_asks_nothing() -> None:
+    made = listened()
+    assert made.cut("So the left arrow moves.", "learner").followup is None
+    assert made.messages()[-1] == user(CUT_BY_LEARNER)
+    made.hear("and then")
+    closing = "Good.\nCLOSE: done\nOne last"
+    turn = made.cut(closing, "learner")
+    assert (turn.followup, turn.over) == (None, False)
+    assert made.board.closing == "done"
+    assert made.messages()[-2:] == [tutor(closing), user(CUT_BY_LEARNER)]
+    made.hear("wait")
+    assert made.take(CLOSE).followup == "close_refused"
+    assert made.counts == {"cut_learner": 2, "close_open": 1, "close_refused": 1}
+
+
+def test_cut_with_nothing_heard_records_no_turn() -> None:
+    made = listened()
+    turn = made.cut("", "learner")
+    assert (turn.spoken, turn.followup) == ("", None)
+    assert made.messages()[-2:] == [tutor(FIRST), user(f"the left one\n{CUT_BY_LEARNER}")]
+    made.hear("wait")
+    assert made.messages()[-2:] == [tutor(FIRST), user(f"the left one\nwait\n{CUT_BY_LEARNER}")]
+
+
+def test_a_cut_first_reply_still_owes_its_outline() -> None:
+    made = Lesson(REQUEST)
+    assert made.cut("Here is a sorted row.", "learner").followup is None
+    made.hear("go on")
+    assert made.take("Which arrow moves?").followup == "no_outline"
+    landed = Lesson(REQUEST)
+    landed.cut(f"{SEVEN}\nHere is a sorted row.", "learner")
+    landed.hear("go on")
+    assert landed.take("Which arrow moves?").followup is None
+
+
+def test_a_cut_followup_leaves_the_next_reply_checked() -> None:
+    made = listened()
+    assert made.take("That is the rule.").followup == "no_question"
+    made.cut("So the left arrow moves.", "learner")
+    made.hear("the left one, yes")
+    turn = made.take("Exactly.\nCLOSE: done\nEND")
+    assert (turn.followup, turn.over) == ("close_refused", False)
+    hinted = lesson()
+    hinted.silent()
+    hinted.cut("Try the smallest", "learner")
+    hinted.hear("which pair?")
+    assert hinted.take("The one at the two ends.").followup == "no_question"
+
+
+def test_a_hint_needs_no_question() -> None:
+    made = lesson()
+    made.silent()
+    assert made.messages()[-2:] == [tutor(FIRST), user(SILENT)]
+    assert made.take("Try the smallest pair first.").followup is None
+    made.hear("the left one")
+    assert made.take("That is the rule.").followup == "no_question"
+
+
+def test_a_withdrawn_outline_followup_is_owed_again() -> None:
+    made = Lesson(REQUEST)
+    first = "The sum is too small. Which arrow moves?"
+    assert made.take(first).followup == "no_outline"
+    made.withdraw()
+    made.hear("I think the two ends")
+    assert made.messages()[-2:] == [tutor(first), user("I think the two ends")]
+    assert made.take("Why those two?").followup == "no_outline"
+
+
+def test_a_withdrawn_followup_keeps_other_notes() -> None:
+    made = listened()
+    assert made.take("ROW: 1, 2\nThat is the rule.").followup == "no_question"
+    made.withdraw()
+    not_drawn = '[room: the line "ROW: 1, 2" was not drawn: no_target]'
+    assert made.messages()[-1] == user(not_drawn)
+    made.hear("why?")
+    assert made.messages()[-1] == user(f"why?\n{not_drawn}")
+    assert made.take("And so it goes.").followup == "no_question"
+
+
+def test_a_withdrawn_hint_is_not_a_hint() -> None:
+    made = lesson()
+    made.silent()
+    made.withdraw()
+    made.hear("wait")
+    assert made.messages()[-2:] == [tutor(FIRST), user("wait")]
+    assert made.take("That is the rule.").followup == "no_question"
+
+
+def test_a_withdrawn_close_refusal_keeps_its_note() -> None:
+    made = listened()
+    early = "Good.\nPASSED: 1 2\nCLOSE: done\nOne last case."
+    assert made.take(early).followup == "close_refused"
+    made.withdraw()
+    made.hear("wait, why?")
+    assert made.messages()[-1] == user(f"wait, why?\n{FIVE_OPEN}")
+    assert made.take("That is the rule.").followup == "no_question"
+    made.take("Which variant keeps both arrows on one side?")
+    made.hear("I would rather wrap up")
+    assert made.take(CLOSE).followup is None
+    assert made.counts == {"close_refused": 1, "no_question": 1, "close_open": 1}
+
+
+@pytest.mark.parametrize(
+    ("text", "sent"),
+    [
+        (lesson_module.CUT_BY_LEARNER, CUT_BY_LEARNER),
+        (lesson_module.CUT_BY_FAULT, CUT_BY_FAULT),
+        (lesson_module.NO_WORDS, NO_WORDS),
+        (lesson_module.SILENT, SILENT),
+        (lesson_module.MINUTES, MINUTES),
+    ],
+)
+def test_new_notes_are_plain(text: str, sent: str) -> None:
+    assert text.isascii()
+    assert text.splitlines() == [text]
+    made = lesson()
+    made.note(text)
+    assert made.messages()[-1] == user(sent)
