@@ -13,11 +13,12 @@ INDEX = CLIENT_ROOT / "index.html"
 VISUAL_CHECK = CLIENT_ROOT / "visual_check.html"
 CUES = CLIENT_ROOT / "cues.js"
 PANEL = CLIENT_ROOT / "panel.mjs"
+LATEST = CLIENT_ROOT / "latest.mjs"
 MOTION = sorted((CLIENT_ROOT / "motion").glob("*.mjs"))
 HOST = CLIENT_ROOT / "motion" / "host.mjs"
 BOARD = CLIENT_ROOT / "motion" / "board.mjs"
 SHADOWED = "fetch, XMLHttpRequest, WebSocket, EventSource, importScripts, indexedDB, caches"
-GUARDED = [CLIENT, VISUALS, FRAME, CUES, PANEL, *MOTION]
+GUARDED = [CLIENT, VISUALS, FRAME, CUES, PANEL, LATEST, *MOTION]
 HOST_POLICY = {
     "default-src": ["'none'"],
     "script-src": ["'self'", "'unsafe-inline'"],
@@ -425,6 +426,9 @@ const [sideSubject, sideFolder, say, lessonList, where, welcome, stage, app, sid
 const [loading, note, connectButton] = Array.from({ length: 3 }, () => element("div"));
 loading.hidden = true;
 const drawing = { stop() {} };
+const outlines = { drop() {} };
+const partsNav = element("nav");
+const directNotice = element("p");
 const card = { subject: "Bayes' theorem", folder: "" };
 const state = {};
 let statsTimer = null;
@@ -1936,7 +1940,11 @@ report.pressed = folds;
     held = "if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;"
     typing = 'if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;'
     assert held in handler and typing in handler
-    outline = re.search(r'event\.key === "o" && !side\.hidden\) \{\s*toggleOutline\(\);', handler)
+    outline = re.search(
+        r'event\.key === "o" && !side\.hidden && app\.dataset\.path !== "direct"\) \{\s*'
+        r"toggleOutline\(\);",
+        handler,
+    )
     escape = re.search(
         r'event\.key === "Escape"\) \{\s*toggleKeys\(false\);\s*toggleWhere\(false\);', handler
     )
@@ -2016,6 +2024,7 @@ function element(name, tagName) {
   return made;
 }
 const app = {
+  dataset: {},
   classList: {
     contains: (name) => classes.has(name),
     add: (...names) => names.forEach((name) => classes.add(name)),
@@ -2542,7 +2551,9 @@ def test_the_first_fired_or_dropped_cue_ends_the_loading_screen() -> None:
     assert callbacks is not None
     assert callbacks[1].startswith("    endLoading();\n")
     assert callbacks[2].startswith("    endLoading();\n")
-    assert len(re.findall(r"(?<!function )endLoading\(\)", client)) == 2
+    outline = re.search(r'onPayload\("outline", \(payload\) => \{(.*?)\n\}\);', client, re.DOTALL)
+    assert outline is not None and outline[1].count("endLoading();") == 1
+    assert len(re.findall(r"(?<!function )endLoading\(\)", client)) == 3
     body = function_body(client, "endLoading()")
     assert body.strip().startswith(
         'if (loading.hidden || loading.classList.contains("leaving")) return;'
@@ -2788,6 +2799,10 @@ loading.styled = () => {
   loading.animate([], { duration: 700 });
 };
 const app = element("div", { class: "app" });
+app.dataset = {};
+const outlines = { drop() {} };
+const partsNav = { replaceChildren() {} };
+const directNotice = {};
 const loadingSubject = {};
 const side = {};
 const note = {};
@@ -3843,7 +3858,7 @@ const say = { value: "" };
 const thread = { replaceChildren() {} };
 const turns = [];
 const divided = new Set();
-const app = { classList: { add() {} } };
+const app = { dataset: {}, classList: { add() {} } };
 const debug = { hidden: true };
 const loading = { hidden: true, dataset: {} };
 let channel = null;
@@ -3987,7 +4002,8 @@ report.emptied = { disabled: where.disabled, ...popover() };
     assert out["blurred"] == shut
     assert out["emptied"] == {"disabled": True, **shut}
     client = CLIENT.read_text()
-    assert 'import { atFoot, holdsSentence, justTold, whereLine } from "/panel.mjs";' in client
+    panel = 'import { atFoot, holdsSentence, justTold, partGroups, whereLine } from "/panel.mjs";'
+    assert panel in client
     body = function_body(client, "showWhere()")
     assert "whereLine(opening.stage, opening.filled, rows, position.scene_id)" in body
     assert client.count("whereLine(") == 1
@@ -4495,7 +4511,7 @@ report.none = seenFacts();
     assert card is not None
     assert side.index('<button class="where"') < card.start()
     assert side[: card.start()].rstrip().endswith("</div>")
-    assert side[card.end() :].lstrip().startswith('<div class="thread">')
+    assert side[card.end() :].lstrip().startswith('<nav class="parts"')
     rule = css_rule(".facts")
     for prop in ("max-height: calc(100% / 3);", "overflow-y: auto;"):
         assert prop in rule, prop
@@ -4734,3 +4750,454 @@ report({ passed, got, reasons });
             "unexpected keys for direct.outline",
         ],
     }
+
+
+DIRECT_HARNESS = """
+import { createLatest } from "LATEST_URL";
+import { partGroups } from "PANEL_URL";
+function mountRuntime() {}
+const refused = [];
+console.warn = (line) => refused.push(line);
+VISUALS_SOURCE
+{
+let now = 0;
+const timers = new Map();
+let nextTimer = 1;
+function setTimeout(run, ms) {
+  timers.set(nextTimer, { at: now + ms, run });
+  return nextTimer++;
+}
+function clearTimeout(id) {
+  timers.delete(id);
+}
+function tick(ms) {
+  const end = now + ms;
+  for (;;) {
+    const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at);
+    if (due.length === 0) break;
+    timers.delete(due[0][0]);
+    now = due[0][1].at;
+    due[0][1].run();
+  }
+  now = end;
+}
+const markup = [];
+const scrolled = [];
+function element(tag) {
+  const classes = new Set();
+  const attributes = {};
+  let own = "";
+  return {
+    tag,
+    hidden: false,
+    dataset: {},
+    attributes,
+    childNodes: [],
+    classList: {
+      add: (name) => classes.add(name),
+      remove: (name) => classes.delete(name),
+      contains: (name) => classes.has(name),
+    },
+    get className() {
+      return [...classes].join(" ");
+    },
+    set className(value) {
+      classes.clear();
+      for (const name of value.split(" ").filter(Boolean)) classes.add(name);
+    },
+    get textContent() {
+      const inside = this.childNodes.map((each) =>
+        typeof each === "string" ? each : each.textContent,
+      );
+      return own + inside.join("");
+    },
+    set textContent(value) {
+      own = String(value);
+      this.childNodes = [];
+    },
+    set innerHTML(value) {
+      markup.push(["innerHTML", value]);
+    },
+    set outerHTML(value) {
+      markup.push(["outerHTML", value]);
+    },
+    insertAdjacentHTML(place, value) {
+      markup.push(["insertAdjacentHTML", value]);
+    },
+    get children() {
+      return this.childNodes.filter((each) => typeof each !== "string");
+    },
+    append(...nodes) {
+      this.childNodes.push(...nodes);
+    },
+    replaceChildren(...nodes) {
+      own = "";
+      this.childNodes = nodes;
+    },
+    setAttribute(name, value) {
+      attributes[name] = value;
+    },
+    removeAttribute(name) {
+      delete attributes[name];
+    },
+    all() {
+      return this.children.flatMap((each) => [each, ...each.all()]);
+    },
+    querySelector(selector) {
+      if (selector !== '[aria-current="step"]') throw new Error("unknown selector " + selector);
+      return this.all().find((each) => each.attributes["aria-current"] === "step") ?? null;
+    },
+    scrollIntoView(options) {
+      scrolled.push([this.textContent, options]);
+    },
+    getAnimations: () => [],
+  };
+}
+const document = { createElement: element, createTextNode: (value) => String(value) };
+const ROW = { roomy: 28, snug: 24, dense: 20 };
+const measured = [];
+let room = 400;
+const partsNav = element("nav");
+Object.defineProperties(partsNav, {
+  clientHeight: { get: () => room },
+  scrollHeight: {
+    get() {
+      measured.push(partsNav.dataset.tier);
+      const lines = partsNav.all().filter((each) => each.tag === "li" || each.tag === "p");
+      return lines.length * ROW[partsNav.dataset.tier];
+    },
+  },
+});
+const directNotice = element("p");
+directNotice.hidden = true;
+const liveText = element("span");
+liveText.textContent = "speaking";
+const [app, side, loading, note, welcome, stage, connectButton] = Array.from({ length: 7 }, () =>
+  element("div"),
+);
+const [keys, keysButton, outline, where] = Array.from({ length: 4 }, () => element("div"));
+keys.hidden = true;
+outline.hidden = true;
+const thread = { querySelector: () => null };
+const debug = { hidden: true };
+const drawing = {
+  stops: 0,
+  stop() {
+    this.stops += 1;
+  },
+};
+const cues = { drop() {} };
+const state = {};
+let statsTimer = null;
+let mic = null;
+let pc = null;
+let channel = null;
+let holding = false;
+let folds = 0;
+function toggleOutline() {
+  folds += 1;
+}
+function unfold() {}
+function closeWait() {}
+function showQuestion() {}
+function exportSession() {}
+function render() {}
+const FIXTURE = STATES_JSON;
+const parts = (name) => FIXTURE.find((each) => each.name === name).parts;
+const outlineOf = (seq, list, lead_ms = 0, settle = false) => ({
+  type: "direct.outline", seq, parts: list, lead_ms, settle,
+});
+const noticeOf = (seq, kind) => ({ type: "direct.notice", seq, kind });
+const lines = (tag) => partsNav.all().filter((each) => each.tag === tag);
+function drawn() {
+  return {
+    tier: partsNav.dataset.tier ?? null,
+    groups: partsNav.children.map((wrap) => [
+      wrap.tag,
+      wrap.className,
+      wrap.children.map((each) => [each.tag, each.className]),
+    ]),
+    labels: lines("p").map((each) => [each.textContent, each.children.length]),
+    items: lines("li").map((each) => ({
+      text: each.textContent,
+      state: each.dataset.state,
+      status: each.dataset.status ?? null,
+      current: each.attributes["aria-current"] ?? null,
+      inside: each.children.length,
+    })),
+  };
+}
+const mode = () => app.dataset.path ?? null;
+function key(name) {
+  const target = { tagName: "BODY" };
+  onKey({ key: name, repeat: false, metaKey: false, ctrlKey: false, altKey: false, target });
+}
+const report = {};
+PAGE_SOURCE
+PROBE
+console.log(JSON.stringify({ ...report, markup, refused }));
+}
+"""
+DIRECT_STATES = json.loads(
+    (CLIENT_ROOT.parent / "tests" / "js" / "fixtures" / "direct_states.json").read_text()
+)
+DIRECT_NOTICE = "No reply yet. Still trying."
+DIRECT_HIDES = (".where", ".outline-pop", ".facts", ".question-card", ".loading", ".canvas-wait")
+
+
+def run_direct(probe: str) -> dict:
+    client = CLIENT.read_text()
+    visuals = VISUALS.read_text()
+    assert visuals.startswith(HOST_IMPORT)
+    found = {
+        name: re.search(rf"\n(?:const|let) {name} = [^\n]*;\n", client)
+        for name in (
+            "held",
+            "factTimers",
+            "pendingState",
+            "stateTimer",
+            "questionTimer",
+            "bargedIn",
+        )
+    }
+    found["outlines"] = re.search(
+        r"\nconst outlines = createLatest\(\{.*?\n\}\);\n", client, re.DOTALL
+    )
+    for signature in (
+        "dropHeld()",
+        "applyState(payload)",
+        "settle(timer)",
+        "release(reason)",
+        "endLoading()",
+        "showOutline(payload)",
+        "toggleKeys(open = keys.hidden)",
+        "toggleWhere(open = outline.hidden)",
+    ):
+        found[signature] = re.search(
+            rf"\nfunction {re.escape(signature)} \{{.*?\n\}}", client, re.DOTALL
+        )
+    for name in ("state", "outline", "notice"):
+        found[name] = re.search(
+            rf'\nonPayload\("{name}", \(payload\) => \{{.*?\n\}}\);', client, re.DOTALL
+        )
+    assert [name for name, each in found.items() if each is None] == []
+    page = "".join(each[0] for each in found.values())
+    page += f"\nfunction onKey(event) {{{keydown_handler(client)}\n}}\n"
+    slots = {
+        "LATEST_URL": LATEST.as_uri(),
+        "PANEL_URL": PANEL.as_uri(),
+        "STATES_JSON": json.dumps(DIRECT_STATES),
+        "VISUALS_SOURCE": from_disk(visuals.removeprefix(HOST_IMPORT)),
+        "PAGE_SOURCE": page,
+        "PROBE": probe,
+    }
+    source = re.sub("|".join(slots), lambda slot: slots[slot[0]], DIRECT_HARNESS)
+    run = subprocess.run(
+        ["node", "--input-type=module", "-e", source], capture_output=True, text=True, check=True
+    )
+    return json.loads(run.stdout)
+
+
+def test_outline_panel_draws_the_parts() -> None:
+    hostile = [
+        {"n": 1, "name": "<img src=x onerror=alert(1)>", "group": "<b>\"&'</b>", "state": "here"},
+        {"n": 2, "name": "a < b && b > c", "group": None, "state": "left"},
+    ]
+    out = run_direct(
+        """
+receive(outlineOf(1, parts("climbed")));
+report.climbed = drawn();
+receive(outlineOf(2, HOSTILE));
+report.hostile = drawn();
+""".replace("HOSTILE", json.dumps(hostile))
+    )
+    assert out["refused"] == [] and out["markup"] == []
+    climbed = next(each for each in DIRECT_STATES if each["name"] == "climbed")["parts"]
+    drawn = out["climbed"]
+    group = ["div", "parts-group", [["p", "parts-label"], ["ol", "lesson"]]]
+    assert drawn["groups"] == [group, group, group]
+    names = list(dict.fromkeys(part["group"] for part in climbed))
+    assert drawn["labels"] == [[name, 0] for name in names]
+    assert len(drawn["labels"]) == 3 and len(drawn["items"]) == 7
+    assert [item["text"] for item in drawn["items"]] == [part["name"] for part in climbed]
+    states = [part["state"] for part in climbed]
+    assert [item["state"] for item in drawn["items"]] == states
+    assert sorted(set(states)) == ["here", "left", "passed"]
+    assert [item["status"] for item in drawn["items"]] == [
+        "done" if each == "passed" else None for each in states
+    ]
+    assert [item["current"] for item in drawn["items"]] == [
+        "step" if each == "here" else None for each in states
+    ]
+    assert states.count("here") == 1
+    assert all(item["inside"] == 0 for item in drawn["items"])
+    loose = ["div", "parts-group", [["ol", "lesson"]]]
+    assert out["hostile"]["groups"] == [group, loose]
+    assert out["hostile"]["labels"] == [[hostile[0]["group"], 0]]
+    assert [[item["text"], item["inside"]] for item in out["hostile"]["items"]] == [
+        [part["name"], 0] for part in hostile
+    ]
+    client = CLIENT.read_text()
+    body = function_body(client, "showOutline(payload)")
+    assert body.count(".textContent = ") == 2
+    for sink in HTML_SINKS:
+        assert not sink.search(body), sink.pattern
+    assert 'const partsNav = side.querySelector(".parts");' in client
+    assert 'onJson("direct.outline", receive);' in client
+    assert 'onJson("direct.picture"' not in client
+    side = side_markup()
+    nav = '<nav class="parts" aria-label="Parts of the subject"></nav>'
+    assert side.count(nav) == 1 and side.count('class="parts"') == 1
+    assert (
+        side.index('<div class="outline-pop"')
+        < side.index(nav)
+        < side.index('<div class="thread">')
+    )
+
+
+def test_outline_takes_the_first_tier_that_fits() -> None:
+    out = run_direct("""
+const fit = (seq, height) => {
+  room = height;
+  measured.length = 0;
+  scrolled.length = 0;
+  receive(outlineOf(seq, parts("climbed")));
+  return { tier: partsNav.dataset.tier, measured: [...new Set(measured)], scrolled: [...scrolled] };
+};
+report.roomy = fit(1, 280);
+report.snug = fit(2, 279);
+report.dense = fit(3, 200);
+report.over = fit(4, 199);
+room = 400;
+receive(outlineOf(5, parts("climbed")));
+report.again = partsNav.dataset.tier;
+""")
+    assert out["refused"] == []
+    assert out["roomy"] == {"tier": "roomy", "measured": ["roomy"], "scrolled": []}
+    assert out["snug"] == {"tier": "snug", "measured": ["roomy", "snug"], "scrolled": []}
+    assert out["dense"] == {"tier": "dense", "measured": ["roomy", "snug", "dense"], "scrolled": []}
+    climbed = next(each for each in DIRECT_STATES if each["name"] == "climbed")["parts"]
+    here = next(part["name"] for part in climbed if part["state"] == "here")
+    assert out["over"] == {
+        "tier": "dense",
+        "measured": ["roomy", "snug", "dense"],
+        "scrolled": [[here, {"block": "center"}]],
+    }
+    assert out["again"] == "roomy"
+    sheet = stylesheet()
+    for tier in ("snug", "dense"):
+        assert f'.parts[data-tier="{tier}"] {{' in sheet, tier
+    shrinking = css_rule(".parts")
+    for prop in ("flex: 0 1 auto;", "min-height: 0;", "overflow-y: auto;"):
+        assert prop in shrinking, prop
+    assert "flex: 1 0 96px;" in css_rule('.app[data-path="direct"] .thread')
+
+
+def test_first_direct_outline_enters_direct_mode() -> None:
+    out = run_direct("""
+report.before = { mode: mode(), loading: loading.hidden };
+receive(outlineOf(1, []));
+report.entered = { mode: mode(), loading: loading.hidden, stops: drawing.stops, drawn: drawn() };
+receive(outlineOf(2, parts("open")));
+receive(outlineOf(3, parts("climbed"), 900));
+receive(noticeOf(4, "waiting"));
+report.shown = { mode: mode(), items: drawn().items.length, stops: drawing.stops };
+release("connection closed");
+tick(900);
+report.left = {
+  mode: mode(),
+  children: partsNav.children.length,
+  notice: directNotice.hidden,
+  timers: timers.size,
+};
+receive(outlineOf(5, parts("open")));
+report.again = { mode: mode(), items: drawn().items.length };
+""")
+    assert out["refused"] == []
+    assert out["before"] == {"mode": None, "loading": False}
+    empty = {"tier": "roomy", "groups": [], "labels": [], "items": []}
+    assert out["entered"] == {"mode": "direct", "loading": True, "stops": 1, "drawn": empty}
+    assert out["shown"] == {"mode": "direct", "items": 7, "stops": 1}
+    assert out["left"] == {"mode": None, "children": 0, "notice": True, "timers": 0}
+    assert out["again"] == {"mode": "direct", "items": 7}
+    sheet = stylesheet()
+    rules = re.findall(
+        r'\n  ((?:\.app\[data-path="direct"\] :is\([^)]*\),?\s*)+) \{([^}]*)\}', sheet
+    )
+    assert len(rules) == 1
+    selectors, body = rules[0]
+    assert body.strip() == "display: none;"
+    hidden = [
+        each.strip()
+        for group in re.findall(r":is\(([^)]*)\)", selectors)
+        for each in group.split(",")
+    ]
+    assert sorted(hidden) == sorted(DIRECT_HIDES)
+    shown = [
+        found.end()
+        for found in re.finditer(r"\.canvas\[data-wait=[^{]*\{ display: grid; \}", sheet)
+    ]
+    assert shown and max(shown) < sheet.index(selectors)
+    assert "display: none;" in css_rule('.app:not([data-path="direct"]) .parts')
+    index = INDEX.read_text()
+    assert "data-path" not in index[index.index("</style>") :]
+
+
+def test_outline_key_is_quiet_in_direct_mode() -> None:
+    out = run_direct("""
+const seen = () => ({ folds, open: !outline.hidden, expanded: where.attributes["aria-expanded"] });
+side.hidden = false;
+toggleWhere(false);
+key("o");
+report.planned = seen();
+receive(outlineOf(1, []));
+key("o");
+report.direct = seen();
+release("connection closed");
+side.hidden = false;
+key("o");
+report.left = seen();
+""")
+    shut = {"open": False, "expanded": "false"}
+    assert out["planned"] == {"folds": 1, **shut}
+    assert out["direct"] == {"folds": 1, **shut}
+    assert out["left"] == {"folds": 2, **shut}
+
+
+def test_notice_kinds() -> None:
+    out = run_direct("""
+const seen = () => ({ line: !directNotice.hidden, chip: liveText.textContent });
+report.start = seen();
+receive(noticeOf(1, "waiting"));
+report.waiting = seen();
+receive(noticeOf(2, null));
+report.cleared = seen();
+receive(noticeOf(3, "waiting"));
+receive({ type: "state", seq: 4, state: "listening", interrupted: false, lead_ms: 4000 });
+receive(noticeOf(5, "over"));
+report.over = seen();
+tick(4000);
+report.later = seen();
+""")
+    assert out["refused"] == [] and out["markup"] == []
+    assert out["start"] == {"line": False, "chip": "speaking"}
+    assert out["waiting"] == {"line": True, "chip": "speaking"}
+    assert out["cleared"] == {"line": False, "chip": "speaking"}
+    assert out["over"] == {"line": False, "chip": "lesson over"}
+    assert out["later"] == out["over"]
+    side = side_markup()
+    line = re.search(r'<p class="direct-notice" role="status" hidden>([^<]*)</p>', side)
+    assert line is not None and line[1] == DIRECT_NOTICE
+    assert side.count("direct-notice") == 1
+    assert (
+        side.index('<div class="question-card"')
+        < line.start()
+        < side.index('<div class="side-foot">')
+    )
+    client = CLIENT.read_text()
+    assert 'const directNotice = side.querySelector(".direct-notice");' in client
+    assert 'onJson("direct.notice", receive);' in client
+    assert DIRECT_NOTICE not in client
+    notice, folder = css_rule(".direct-notice"), css_rule(".side-folder")
+    for prop in ("font-size: 12.5px;", "color: var(--ink-3);"):
+        assert prop in notice and prop in folder, prop

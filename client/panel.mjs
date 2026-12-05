@@ -35,3 +35,13 @@ export function justTold(before, after, marked) {
 export function atFoot(scrollTop, clientHeight, scrollHeight) {
   return scrollHeight - scrollTop - clientHeight <= 24;
 }
+
+export function partGroups(parts) {
+  const groups = [];
+  for (const part of parts) {
+    const open = groups.at(-1);
+    if (open !== undefined && open.group === part.group) open.parts.push(part);
+    else groups.push({ group: part.group, parts: [part] });
+  }
+  return groups;
+}

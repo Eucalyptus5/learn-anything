@@ -8,7 +8,8 @@ import {
   cueCommand,
   landing,
 } from "/motion/host.mjs";
-import { atFoot, holdsSentence, justTold, whereLine } from "/panel.mjs";
+import { createLatest } from "/latest.mjs";
+import { atFoot, holdsSentence, justTold, partGroups, whereLine } from "/panel.mjs";
 
 const app = document.querySelector(".app");
 const welcome = document.querySelector(".welcome");
@@ -33,8 +34,10 @@ const outline = document.getElementById("outline");
 const lessonList = side.querySelector(".lesson");
 const facts = side.querySelector(".facts");
 const factsList = facts.querySelector("ul");
+const partsNav = side.querySelector(".parts");
 const thread = side.querySelector(".thread");
 const questionCard = side.querySelector(".question-card");
+const directNotice = side.querySelector(".direct-notice");
 const liveText = side.querySelector(".chip.live").lastElementChild;
 const keysButton = side.querySelector(".keys-button");
 const keys = document.getElementById("keys");
@@ -121,6 +124,12 @@ const cues = createCues({
     const result = { outcome: "dropped", reason, position: null, report: null };
     after(() => sendLesson(ackFor(cue, result, position)));
   },
+});
+
+const outlines = createLatest({
+  setTimer: (run, ms) => setTimeout(run, ms),
+  clearTimer: (timer) => clearTimeout(timer),
+  apply: showOutline,
 });
 
 staged.then((runtime) =>
@@ -214,6 +223,10 @@ function release(reason) {
   connectButton.disabled = false;
   clearTimeout(questionTimer);
   showQuestion(null);
+  outlines.drop();
+  partsNav.replaceChildren();
+  directNotice.hidden = true;
+  delete app.dataset.path;
   render();
 }
 
@@ -338,6 +351,41 @@ function showFacts(payload) {
   facts.hidden = payload.facts.length === 0;
   facts.scrollTop = facts.scrollHeight;
   if (follow) thread.scrollTop = thread.scrollHeight;
+}
+
+function showOutline(payload) {
+  partsNav.replaceChildren(
+    ...partGroups(payload.parts).map(({ group, parts }) => {
+      const wrap = document.createElement("div");
+      wrap.className = "parts-group";
+      if (group !== null) {
+        const label = document.createElement("p");
+        label.className = "parts-label";
+        label.textContent = group;
+        wrap.append(label);
+      }
+      const list = document.createElement("ol");
+      list.className = "lesson";
+      for (const part of parts) {
+        const item = document.createElement("li");
+        item.textContent = part.name;
+        item.dataset.state = part.state;
+        if (part.state === "passed") item.dataset.status = "done";
+        if (part.state === "here") item.setAttribute("aria-current", "step");
+        list.append(item);
+      }
+      wrap.append(list);
+      return wrap;
+    }),
+  );
+  for (const tier of ["roomy", "snug", "dense"]) {
+    partsNav.dataset.tier = tier;
+    if (partsNav.scrollHeight <= partsNav.clientHeight) break;
+  }
+  const here = partsNav.querySelector('[aria-current="step"]');
+  if (here !== null && partsNav.scrollHeight > partsNav.clientHeight) {
+    here.scrollIntoView({ block: "center" });
+  }
 }
 
 function showWhere() {
@@ -978,7 +1026,7 @@ document.addEventListener("keydown", (event) => {
     exportSession("json");
   } else if (event.key === "m" && open) {
     exportSession("markdown");
-  } else if (event.key === "o" && !side.hidden) {
+  } else if (event.key === "o" && !side.hidden && app.dataset.path !== "direct") {
     toggleOutline();
   }
 });
@@ -1165,6 +1213,21 @@ onPayload("stage", (payload) => {
   showWhere();
 });
 
+onPayload("outline", (payload) => {
+  app.dataset.path = "direct";
+  endLoading();
+  outlines.hold(payload);
+});
+
+onPayload("notice", (payload) => {
+  directNotice.hidden = payload.kind !== "waiting";
+  if (payload.kind !== "over") return;
+  // A state still waiting on its lead would write over the words.
+  clearTimeout(stateTimer);
+  pendingState = null;
+  liveText.textContent = "lesson over";
+});
+
 mount(canvas);
 onJson("diagram.push", receive);
 onJson("diagram.clear", receive);
@@ -1181,6 +1244,8 @@ onJson("lesson.state", receive);
 onJson("question.card", receive);
 onJson("example.facts", receive);
 onJson("opening.stage", receive);
+onJson("direct.outline", receive);
+onJson("direct.notice", receive);
 onOpen(reset);
 onOpen(begin);
 onOpen(openLoading);

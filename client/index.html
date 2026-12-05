@@ -240,6 +240,54 @@
     box-shadow: 0 0 0 1.5px var(--accent);
     background: var(--accent);
   }
+  .parts {
+    --fs: 13.5px;
+    --lh: 1.35;
+    --pad: 5px;
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0 12px;
+    padding-bottom: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--hair-strong) transparent;
+  }
+  .parts[data-tier="snug"] { --fs: 12.5px; --lh: 1.3; --pad: 4px; }
+  .parts[data-tier="dense"] { --fs: 11.5px; --lh: 1.25; --pad: 3px; margin: 0 8px; }
+  .parts-group + .parts-group { margin-top: 10px; }
+  .parts[data-tier="dense"] .parts-group + .parts-group { margin-top: 5px; }
+  .parts-label {
+    padding: 0 8px 3px;
+    font-size: 10.5px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  .parts[data-tier="dense"] .parts-label { padding: 0 8px 1px 12px; font-size: 10px; }
+  .parts .lesson li {
+    padding: var(--pad) 10px var(--pad) 30px;
+    font-size: var(--fs);
+    line-height: var(--lh);
+  }
+  .parts .lesson li::before {
+    left: 12px;
+    top: calc(var(--pad) + var(--fs) * var(--lh) / 2 - 3px);
+    background: transparent;
+  }
+  .parts .lesson li::after { display: none; }
+  .parts .lesson li[data-status="done"]::before {
+    left: 12.5px;
+    top: calc(var(--pad) + var(--fs) * var(--lh) / 2 - 6px);
+    width: 5px;
+    height: 9px;
+    border: solid var(--ink-3);
+    border-width: 0 1.5px 1.5px 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    transform: rotate(45deg);
+  }
+  .parts .lesson li[aria-current="step"]::before { background: var(--accent); }
   .keys-button {
     display: inline-flex;
     align-items: center;
@@ -420,6 +468,12 @@
     text-wrap: pretty;
   }
   .question-hint { margin-top: 6px; font-size: 11.5px; color: var(--ink-3); }
+  .direct-notice {
+    flex: none;
+    padding: 8px 20px 0;
+    font-size: 12.5px;
+    color: var(--ink-3);
+  }
   .side-foot {
     flex: none;
     display: flex;
@@ -713,6 +767,11 @@
   .loading[data-wait="map"] .stage-line [data-wait="map"] { visibility: visible; }
   .loading[data-wait="start"] .stage-line [data-wait="start"] { visibility: visible; }
   .loading[data-wait="picture"] .stage-line [data-wait="picture"] { visibility: visible; }
+  .app:not([data-path="direct"]) .parts { display: none; }
+  /* The cover's own display rules weigh the same as these, so these come after them. */
+  .app[data-path="direct"] :is(.where, .outline-pop, .facts, .question-card),
+  .app[data-path="direct"] :is(.loading, .canvas-wait) { display: none; }
+  .app[data-path="direct"] .thread { flex: 1 0 96px; }
   @media (prefers-reduced-motion: reduce) {
     .bars i { animation: none; height: 60%; }
     .canvas iframe { transition: none; }
@@ -761,6 +820,7 @@
       <p class="facts-label">The example</p>
       <ul></ul>
     </div>
+    <nav class="parts" aria-label="Parts of the subject"></nav>
     <div class="thread"></div>
     <div class="question-card" role="status" hidden>
       <p class="question-label"></p>
@@ -768,6 +828,7 @@
       <p class="question-text"></p>
       <p class="question-hint">Not met it yet? Just say 'not yet'.</p>
     </div>
+    <p class="direct-notice" role="status" hidden>No reply yet. Still trying.</p>
     <div class="side-foot">
       <span class="chip live"><span class="bars"><i></i><i></i><i></i></span><span>listening</span></span>
       <input id="say" type="text" placeholder="type instead of speaking" maxlength="4000" aria-label="Type a line to the tutor" autocomplete="off">

@@ -1,7 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
-import { atFoot, holdsSentence, justTold, whereLine } from "../../client/panel.mjs";
+import {
+  atFoot,
+  holdsSentence,
+  justTold,
+  partGroups,
+  whereLine,
+} from "../../client/panel.mjs";
+
+const STATES = JSON.parse(
+  readFileSync(new URL("./fixtures/direct_states.json", import.meta.url), "utf8"),
+);
 
 const ROWS = [
   { id: "prior", title: "Maya's Starting Chance", status: "built" },
@@ -108,4 +119,37 @@ test("the foot is within 24 px of the end", () => {
 
 test("a thread shorter than its box is at its foot", () => {
   assert.equal(atFoot(0, 400, 300), true);
+});
+
+test("partGroups keeps neighbours together", () => {
+  const { parts } = STATES.find((state) => state.name === "open");
+  const groups = partGroups(parts);
+  assert.deepEqual(
+    groups.map((each) => [each.group, each.parts.length]),
+    [
+      ["Opposite", 3],
+      ["Same", 3],
+      ["Both", 1],
+    ],
+  );
+  assert.deepEqual(
+    groups.flatMap((each) => each.parts),
+    parts,
+  );
+  const loose = parts.map((part) => ({ ...part, group: null }));
+  assert.deepEqual(partGroups(loose), [{ group: null, parts: loose }]);
+  assert.deepEqual(partGroups([]), []);
+});
+
+test("partGroups keeps a group that comes back apart from its first run", () => {
+  const part = (n, group) => ({ n, name: "part " + n, group, state: "left" });
+  const parts = [part(1, "Same"), part(2, null), part(3, null), part(4, "Same")];
+  assert.deepEqual(
+    partGroups(parts).map((each) => [each.group, each.parts.map((one) => one.n)]),
+    [
+      ["Same", [1]],
+      [null, [2, 3]],
+      ["Same", [4]],
+    ],
+  );
 });
