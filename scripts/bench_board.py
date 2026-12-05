@@ -152,14 +152,16 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-async def submit(cdp: Cdp, url: str) -> bool:
+async def submit(cdp: Cdp, url: str) -> str | None:
     await cdp.call("Page.navigate", {"url": url})
     deadline = time.monotonic() + LOAD_S
     while not await cdp.evaluate(LOADED):
         if time.monotonic() > deadline:
-            return False
+            return f"page at {url} did not load in {LOAD_S:g} s"
         await asyncio.sleep(0.2)
-    return await cdp.evaluate(SUBMIT) is True
+    if await cdp.evaluate(SUBMIT) is not True:
+        return f"the composer at {url} did not start the lesson"
+    return None
 
 
 async def main() -> int:
@@ -205,13 +207,17 @@ async def main() -> int:
         async with aiohttp.ClientSession() as http:
             async with http.get(f"http://{HOST}:{port}/json/list") as reply:
                 targets = await reply.json()
-            page = next(target for target in targets if target["type"] == "page")
+            page = next((target for target in targets if target["type"] == "page"), None)
+            if page is None:
+                print("chrome listed no page target", file=sys.stderr)
+                return 1
             async with http.ws_connect(page["webSocketDebuggerUrl"], max_msg_size=0) as ws:
                 cdp = Cdp(ws, out)
                 pump = asyncio.create_task(cdp.pump())
                 try:
-                    if not await submit(cdp, url):
-                        print(f"page at {url} did not load in {LOAD_S:g} s", file=sys.stderr)
+                    fault = await submit(cdp, url)
+                    if fault is not None:
+                        print(fault, file=sys.stderr)
                         return 1
                     try:
                         connection = await asyncio.wait_for(opened, CONNECT_S)

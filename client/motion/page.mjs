@@ -92,10 +92,10 @@ function createBoard({ surface, theme, typeset }) {
     held = [];
   }
   return (picture) => {
-    clear();
     // The cache lives for one layout, so a lesson's pictures do not pile up in the frame.
     const glyphs = createGlyphCache(typeset);
     const { records, size } = layoutPicture(picture, { theme, glyphs });
+    clear();
     try {
       for (const { id, record } of records) {
         surface.put(id, record);

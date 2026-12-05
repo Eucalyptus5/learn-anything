@@ -165,6 +165,7 @@ const TABLE = {
   side: 0.7,
   top: 0.34,
   bottom: 0.3,
+  corner: 6,
 };
 const CHAIN = {
   sizes: [46, 41, 36, 32, 28, 25],
@@ -304,7 +305,7 @@ function createSheet(glyphs) {
   };
 }
 
-// The mockup's spread: each label as near its arrow's tip as its neighbours and the edges allow.
+// Each label as near its arrow's tip as its neighbours and the edges allow.
 function spread(wanted, widths, low, high, gap) {
   const apart = (i, j) => (widths[i] + widths[j]) / 2 + gap;
   const last = wanted.length - 1;
@@ -472,7 +473,8 @@ function drawTable(picture, { theme, glyphs }) {
     sheet.stroke(across(ys[picture.mark] + inset), "regular", "accent");
     sheet.stroke(across(ys[picture.mark] + heights[picture.mark] - inset), "regular", "accent");
   }
-  sheet.stroke(rect(left, top, wide, tall), "regular", "primary", { closed: true });
+  const border = rounded(left, top, wide, tall, TABLE.corner);
+  sheet.stroke(border, "regular", "primary", { closed: true });
   for (const [r, row] of cells.entries()) {
     const room = heights[r] - (TABLE.top + TABLE.bottom) * size;
     for (const [c, wrapped] of row.entries()) {

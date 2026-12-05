@@ -29,6 +29,12 @@ async function real() {
   return cache;
 }
 
+// A glyph named for the line it was typeset in lets a layout's records give its lines back.
+const labelled = createGlyphCache((input) => {
+  const result = fixedTypeset()(input);
+  return { ...result, glyphs: result.glyphs.map((glyph) => ({ ...glyph, id: input.label })) };
+});
+
 function laid(picture, glyphs) {
   return layoutPicture(picture, { theme: THEME, glyphs });
 }
@@ -100,6 +106,28 @@ function covers(record, box) {
     h: Math.max(...ys) - Math.min(...ys),
   };
   return past(box, reach) <= TOLERANCE;
+}
+
+// A column with room to spare is as wide as its widest cell and the padding every cell has.
+function padding() {
+  const spare = { kind: "table", header: ["a", "b"], rows: [["W".repeat(8), "b"]], mark: null };
+  const layout = laid(spare, fixed);
+  const { box, ink } = layout.boxes.find(({ name }) => name === "row 1 cell 1");
+  return (box.w - ink.w) / layout.size;
+}
+
+function wrapped(layout, name) {
+  const { box } = layout.boxes.find((each) => each.name === name);
+  const rows = new Map();
+  for (const { record } of layout.records) {
+    if (record.kind !== "glyph") continue;
+    if (past({ x: record.x, y: record.y, w: 0, h: 0 }, box) < 0) rows.set(record.y, record);
+  }
+  const room = box.w - padding() * layout.size;
+  const lines = [...rows.values()].map(({ id }) => id);
+  const [{ scale }] = rows.values();
+  const fits = (line) => labelled.get({ label: line }).width * scale <= room;
+  return { lines, fits };
 }
 
 function refused(check, cases) {
@@ -370,6 +398,70 @@ test("a long cell wraps between words", () => {
   assert.equal(glyphs.length, 6 + 5 * long.replaceAll(" ", "").length + 3);
   const unbroken = { ...picture, rows: [["W".repeat(28), ...picture.rows[0].slice(1)]] };
   assert.deepEqual(faults(laid(unbroken, fixed)), []);
+  const short = "just 10997 the two add up to";
+  assert.equal(short.length, long.length);
+  for (const text of [long, short]) {
+    const rows = [[text, ...picture.rows[0].slice(1)]];
+    const { lines, fits } = wrapped(laid({ ...picture, rows }, labelled), "row 1 cell 1");
+    assert.equal(lines.join(" "), text);
+    for (const [n, line] of lines.entries()) {
+      assert.equal(fits(line), true, line);
+      if (n === 0) continue;
+      const more = `${lines[n - 1]} ${line.split(" ")[0]}`;
+      assert.equal(fits(more), false, `"${more}" would have fitted`);
+    }
+    if (text === long) continue;
+    const part = lines.some((line, n) => n > 0 && fits(`${lines[n - 1]} ${line[0]}`));
+    assert.equal(part, true, `no line of ${lines.join("|")} had room for part of the next word`);
+  }
+});
+
+test("a word wider than its line breaks at the character that would overflow", () => {
+  const word = "W".repeat(26);
+  const other = "the two add up to just 10997";
+  const picture = {
+    kind: "table",
+    header: ["a", "b", "c", "d", "e", "f"],
+    rows: [[word, other, other, other, other, "one"]],
+    mark: null,
+  };
+  const layout = laid(picture, labelled);
+  const { lines, fits } = wrapped(layout, "row 1 cell 1");
+  assert.equal(lines.join(""), word);
+  assert.ok(lines.length > 2 && lines.at(-1).length < lines[0].length, lines.join("|"));
+  for (const [n, line] of lines.entries()) {
+    assert.equal(fits(line), true, line);
+    if (n > 0) assert.equal(fits(lines[n - 1] + line[0]), false, `line ${n} had room`);
+  }
+  assert.deepEqual(faults(layout), []);
+});
+
+test("a table's border is rounded", () => {
+  const layout = laid(BY_NAME.climbed.picture, fixed);
+  const borders = layout.records
+    .map(({ record }) => record)
+    .filter((record) => record.kind === "stroke" && record.closed);
+  assert.equal(borders.length, 1);
+  const [border] = borders;
+  assert.deepEqual([border.width, border.role, border.opacity], ["regular", "primary", 1]);
+  const xs = layout.boxes.flatMap(({ box }) => [box.x, box.x + box.w]);
+  const ys = layout.boxes.flatMap(({ box }) => [box.y, box.y + box.h]);
+  const [left, right] = [Math.min(...xs), Math.max(...xs)];
+  const [top, bottom] = [Math.min(...ys), Math.max(...ys)];
+  assert.equal(covers(border, { x: left, y: top, w: right - left, h: bottom - top }), true);
+  const radius = 6;
+  const turned = new Set();
+  for (const [x, y] of border.points) {
+    const dx = Math.max(left + radius - x, 0, x - (right - radius));
+    const dy = Math.max(top + radius - y, 0, y - (bottom - radius));
+    const out = Math.hypot(dx, dy);
+    assert.ok(
+      Math.abs(out - radius) < 1e-9,
+      `${x}, ${y} is ${out} from the table drawn in by ${radius}`,
+    );
+    if (dx > 0 && dy > 0) turned.add(`${x < left + radius} ${y < top + radius}`);
+  }
+  assert.equal(turned.size, 4);
 });
 
 test("a chain numbers its steps from one", async () => {

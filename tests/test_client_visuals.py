@@ -5418,3 +5418,32 @@ try {
     ]
     assert out["after"] == [True, True]
     assert out["thrown"] == "TypeError"
+
+
+def test_stage_page_keeps_the_picture_that_is_up_when_a_layout_throws() -> None:
+    out = run_stage_board("""
+const surface = createSurface({ painter, theme: THEME });
+let torn = false;
+const board = createBoard({
+  surface,
+  theme: THEME,
+  typeset(input) {
+    if (torn) throw new RangeError("typeset tore");
+    return typeset(input);
+  },
+});
+report.drawn = board(picture("open")).ok;
+report.up = surface.held();
+torn = true;
+try {
+  report.answered = board(picture("climbed"));
+} catch (error) {
+  report.thrown = error.name;
+}
+report.kept = surface.held();
+""")
+    assert out["drawn"] is True
+    assert len(out["up"]) > 0
+    assert "answered" not in out
+    assert out["thrown"] == "RangeError"
+    assert out["kept"] == out["up"]

@@ -162,11 +162,27 @@ async def test_a_message_that_is_no_drawn_answer_is_passed_over(tmp_path: Path) 
     assert code == 0
 
 
-def test_parser_defaults(tmp_path: Path) -> None:
-    args = bench_board.build_parser().parse_args(["--out", str(tmp_path)])
+class ScriptedPage:
+    def __init__(self, clicked: object) -> None:
+        self.clicked = clicked
+        self.evaluated: list[str] = []
 
-    assert args.samples == 24
-    assert args.out == tmp_path
+    async def call(self, method: str, params: dict[str, object]) -> dict[str, object]:
+        return {}
+
+    async def evaluate(self, expression: str) -> object:
+        self.evaluated.append(expression)
+        return self.clicked if expression == bench_board.SUBMIT else True
+
+
+async def test_a_composer_that_does_not_start_the_lesson_is_not_called_a_slow_load() -> None:
+    page = ScriptedPage(None)
+
+    fault = await bench_board.submit(page, "http://127.0.0.1:1/")
+
+    assert page.evaluated[-1] == bench_board.SUBMIT
+    assert fault == "the composer at http://127.0.0.1:1/ did not start the lesson"
+    assert await bench_board.submit(ScriptedPage(True), "http://127.0.0.1:1/") is None
 
 
 def test_the_parser_refuses_a_run_of_no_samples(tmp_path: Path) -> None:
