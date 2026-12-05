@@ -1,7 +1,7 @@
 import pytest
 
 from tests.test_reasoning import DONE, PROMPT, _delta_frame, _frame, _raw_client, _settings
-from tutor.cost import TurnUsage, UsageLedger, turn_cost_usd
+from tutor.cost import EMBER, EMBER_STEP_TOKENS, TurnUsage, UsageLedger, turn_cost_usd
 from tutor.reasoning import ReasoningClient
 
 
@@ -68,6 +68,45 @@ def test_ledger_accumulates_across_turns() -> None:
 
     expected = sum(turn_cost_usd(t) for t in turns)
     assert ledger.cost_usd() == pytest.approx(expected)
+
+
+def test_ember_is_priced_below_the_step() -> None:
+    usage = TurnUsage(prompt_tokens=100_000, completion_tokens=2_000, cached_tokens=40_000)
+
+    assert EMBER == "muse-ember-1.0"
+    assert turn_cost_usd(usage, EMBER) == pytest.approx(0.00716, rel=1e-9)
+
+
+def test_ember_steps_at_two_hundred_thousand() -> None:
+    at_the_step = TurnUsage(prompt_tokens=200_000, completion_tokens=1_000)
+    past_the_step = TurnUsage(prompt_tokens=200_001, completion_tokens=1_000)
+
+    assert EMBER_STEP_TOKENS == 200_000
+    assert turn_cost_usd(at_the_step, EMBER) == pytest.approx(0.0205, rel=1e-9)
+    assert turn_cost_usd(past_the_step, EMBER) == pytest.approx(0.0615003, rel=1e-9)
+
+
+def test_spark_and_unnamed_models_price_as_before() -> None:
+    usage = TurnUsage(prompt_tokens=100_000, completion_tokens=2_000, cached_tokens=40_000)
+    past_the_step = TurnUsage(prompt_tokens=200_001, completion_tokens=1_000)
+
+    for model in (None, "muse-spark-1.3-contributor"):
+        assert turn_cost_usd(usage, model) == pytest.approx(0.00648, rel=1e-9)
+        assert turn_cost_usd(past_the_step, model) == pytest.approx(0.0202001, rel=1e-9)
+    assert turn_cost_usd(usage) == pytest.approx(0.00648, rel=1e-9)
+
+
+def test_ledger_prices_each_request() -> None:
+    ledger = UsageLedger(EMBER)
+    below = TurnUsage(prompt_tokens=150_000, completion_tokens=1_000)
+    above = TurnUsage(prompt_tokens=250_000, completion_tokens=1_000)
+
+    ledger.add(below)
+    ledger.add(above)
+
+    assert ledger.total.prompt_tokens == 400_000
+    assert ledger.cost_usd() == pytest.approx(0.0155 + 0.0765, rel=1e-9)
+    assert turn_cost_usd(ledger.total, EMBER) == pytest.approx(0.123, rel=1e-9)
 
 
 async def test_missing_usage_chunk_leaves_usage_none() -> None:

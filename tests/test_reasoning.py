@@ -14,7 +14,7 @@ from openai.types.chat import ChatCompletionChunk
 
 from tests.fakes import FakeStream, FakeWriter
 from tutor.config import Settings
-from tutor.cost import TurnUsage
+from tutor.cost import EMBER, TurnUsage
 from tutor.prompt import TurnPrompt
 from tutor.reasoning import (
     ReasoningClient,
@@ -431,6 +431,54 @@ async def test_the_model_keyword_replaces_the_settings_model() -> None:
     assert bodies[1]["model"] == "draw-1"
 
 
+class _Talk:
+    def messages(self) -> list[dict[str, str]]:
+        return [
+            {"role": "system", "content": "you teach by asking"},
+            {"role": "user", "content": "two pointers on a sorted list"},
+        ]
+
+
+async def test_start_turn_takes_any_conversation() -> None:
+    bodies: list[dict[str, object]] = []
+    client = ReasoningClient(_settings(), http_client=_mock_client(TWO_THEN_THREE, bodies))
+    talk = _Talk()
+
+    assert [chunk async for chunk in client.start_turn(talk, effort="medium", model=EMBER)]
+    await client.aclose()
+
+    assert bodies[0]["messages"] == talk.messages()
+    assert (bodies[0]["model"], bodies[0]["reasoning_effort"]) == (EMBER, "medium")
+
+
+async def test_start_turn_can_turn_retries_off() -> None:
+    requests: list[httpx2.Request] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        if len(requests) < 3:
+            return httpx2.Response(
+                500, headers={"retry-after-ms": "1"}, json={"error": {"message": "upstream"}}
+            )
+        return httpx2.Response(
+            200, headers={"content-type": "text/event-stream"}, content=_sse_body(TWO_THEN_THREE)
+        )
+
+    client = ReasoningClient(
+        _settings(), http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
+    )
+
+    with pytest.raises(APIError):
+        async for _ in client.start_turn(PROMPT, retries=0):
+            pass
+    assert len(requests) == 1
+
+    assert len([chunk async for chunk in client.start_turn(PROMPT)]) == 5
+    await client.aclose()
+
+    assert len(requests) == 3
+
+
 class _ParkedBody(httpx2.AsyncByteStream):
     def __init__(self, head: list[str], release: asyncio.Event, tail: list[str]) -> None:
         self._head = head
@@ -813,6 +861,18 @@ async def test_a_finished_stream_logs_its_usage_and_price(
 
     priced = "prompt_tokens=1000 completion_tokens=500 cached_tokens=200 usd=0.000180"
     assert _usage_lines(caplog) == [f"model.usage model={cfg.reasoning_model} {priced}"]
+
+
+async def test_usage_log_prices_by_model(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.reasoning")
+    body = "".join(_delta_frame(delta) for delta in TWO_THEN_THREE) + PRICED_USAGE_FRAME + DONE
+    client = ReasoningClient(_settings(), http_client=_raw_client(body, []))
+
+    assert len([chunk async for chunk in client.start_turn(PROMPT, model=EMBER)]) == 5
+    await client.aclose()
+
+    priced = "prompt_tokens=1000 completion_tokens=500 cached_tokens=200 usd=0.000331"
+    assert _usage_lines(caplog) == [f"model.usage model={EMBER} {priced}"]
 
 
 async def test_a_stream_without_usage_logs_none_and_its_finish_reason(

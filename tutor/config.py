@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -29,6 +30,10 @@ class Settings(BaseSettings):
     map_timeout_s: float = Field(default=450.0, gt=0)
     scorer_max_tokens: int = Field(default=5000, gt=0)
     scorer_timeout_s: float = Field(default=60.0, gt=0)
+    lesson_path: Literal["planned", "direct"] = "planned"
+    direct_model: str = "muse-ember-1.0"
+    direct_effort: str = "medium"
+    direct_max_tokens: int = Field(default=12000, gt=0)
     signaling_port: int = 8080
     look_chrome: str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     look_timeout_s: float = Field(default=120.0, gt=0)

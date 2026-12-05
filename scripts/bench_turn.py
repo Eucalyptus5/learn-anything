@@ -1370,6 +1370,7 @@ def ledger_line(prefix: str, ledger: UsageLedger) -> str:
 def pool(into: UsageLedger, ledger: UsageLedger) -> None:
     into.turns += ledger.turns
     into.total = add_usage(into.total, ledger.total)
+    into.usd += ledger.usd
 
 
 def report(

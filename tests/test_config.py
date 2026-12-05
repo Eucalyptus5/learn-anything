@@ -251,3 +251,35 @@ def test_seeded_maps_is_off_unless_set(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SEEDED_MAPS", "1")
     assert Settings(_env_file=None).seeded_maps is True
     assert "# SEEDED_MAPS=0" in (REPO_ROOT / ".env.example").read_text().splitlines()
+
+
+def test_lesson_path_defaults_to_planned(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REASONING_API_KEY", FAKE_KEY)
+    for name in ("LESSON_PATH", "DIRECT_MODEL", "DIRECT_EFFORT", "DIRECT_MAX_TOKENS"):
+        monkeypatch.delenv(name, raising=False)
+
+    cfg = Settings(_env_file=None)
+
+    assert cfg.lesson_path == "planned"
+    assert (cfg.direct_model, cfg.direct_effort, cfg.direct_max_tokens) == (
+        "muse-ember-1.0",
+        "medium",
+        12000,
+    )
+    lines = (REPO_ROOT / ".env.example").read_text().splitlines()
+    for line in (
+        "# LESSON_PATH=planned",
+        "# DIRECT_MODEL=muse-ember-1.0",
+        "# DIRECT_EFFORT=medium",
+        "# DIRECT_MAX_TOKENS=12000",
+    ):
+        assert line in lines
+    monkeypatch.setenv("LESSON_PATH", "direct")
+    assert Settings(_env_file=None).lesson_path == "direct"
+    monkeypatch.setenv("LESSON_PATH", "fast")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+    monkeypatch.setenv("LESSON_PATH", "direct")
+    monkeypatch.setenv("DIRECT_MAX_TOKENS", "0")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)

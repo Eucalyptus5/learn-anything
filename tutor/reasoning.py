@@ -2,9 +2,9 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, NamedTuple, get_args
+from typing import Literal, NamedTuple, Protocol, get_args
 
 import httpx2
 from openai import APIError, AsyncOpenAI, AsyncStream
@@ -205,7 +205,7 @@ class TurnStream:
                     usage.prompt_tokens,
                     usage.completion_tokens,
                     usage.cached_tokens,
-                    turn_cost_usd(usage),
+                    turn_cost_usd(usage, model),
                 )
             await stream.close()
 
@@ -221,6 +221,10 @@ class TurnStream:
         self._cancelled = True
         if self._stream is not None:
             await self._stream.close()
+
+
+class Conversation(Protocol):
+    def messages(self) -> Sequence[Mapping[str, object]]: ...
 
 
 class ReasoningClient:
@@ -241,13 +245,15 @@ class ReasoningClient:
 
     def start_turn(
         self,
-        prompt: TurnPrompt,
+        prompt: Conversation,
         tools: Sequence[dict] | None = None,
         effort: str | None = None,
         max_tokens: int | None = None,
         tool_choice: str | None = None,
         model: str | None = None,
         response_format: dict[str, object] | None = None,
+        *,
+        retries: int | None = None,
     ) -> TurnStream:
         request: dict[str, object] = {
             "model": model if model is not None else self._cfg.reasoning_model,
@@ -263,7 +269,10 @@ class ReasoningClient:
             request["tool_choice"] = tool_choice
         if response_format is not None:
             request["response_format"] = response_format
-        return TurnStream(self._client, request, time.perf_counter())
+        client = self._client
+        if retries is not None:
+            client = client.with_options(max_retries=retries)
+        return TurnStream(client, request, time.perf_counter())
 
     async def aclose(self) -> None:
         await self._client.close()

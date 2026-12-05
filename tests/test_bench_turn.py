@@ -1939,3 +1939,17 @@ def test_a_planned_run_without_scenarios_reports_the_split_reply(
     assert "stage sentences before substance not measured on the split reply" in lines
     assert "silent turns not measured on the split reply" in lines
     assert not any(re.fullmatch(r"silent turns \d+/\d+", line) for line in lines)
+
+
+def test_pooled_ledgers_keep_their_cost() -> None:
+    source = UsageLedger()
+    source.add(TurnUsage(prompt_tokens=2300, completion_tokens=150, cached_tokens=1800))
+    source.add(TurnUsage(prompt_tokens=500, completion_tokens=80))
+    totals = UsageLedger()
+
+    bench_turn.pool(totals, source)
+
+    assert totals.turns == 2
+    assert totals.cost_usd() == pytest.approx(source.cost_usd(), rel=1e-9)
+    assert bench_turn.ledger_line("", totals).endswith("cost_usd=0.000150 list_usd=0.000150")
+    assert "cost_usd=0.000000" not in bench_turn.ledger_line("", totals)
