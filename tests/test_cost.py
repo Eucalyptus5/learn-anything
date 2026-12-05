@@ -1,7 +1,15 @@
 import pytest
 
 from tests.test_reasoning import DONE, PROMPT, _delta_frame, _frame, _raw_client, _settings
-from tutor.cost import EMBER, EMBER_STEP_TOKENS, TurnUsage, UsageLedger, turn_cost_usd
+from tutor.cost import (
+    CACHED_INPUT_USD_PER_MTOK,
+    EMBER,
+    INPUT_USD_PER_MTOK,
+    OUTPUT_USD_PER_MTOK,
+    TurnUsage,
+    UsageLedger,
+    turn_cost_usd,
+)
 from tutor.reasoning import ReasoningClient
 
 
@@ -73,7 +81,6 @@ def test_ledger_accumulates_across_turns() -> None:
 def test_ember_is_priced_below_the_step() -> None:
     usage = TurnUsage(prompt_tokens=100_000, completion_tokens=2_000, cached_tokens=40_000)
 
-    assert EMBER == "muse-ember-1.0"
     assert turn_cost_usd(usage, EMBER) == pytest.approx(0.00716, rel=1e-9)
 
 
@@ -81,7 +88,6 @@ def test_ember_steps_at_two_hundred_thousand() -> None:
     at_the_step = TurnUsage(prompt_tokens=200_000, completion_tokens=1_000)
     past_the_step = TurnUsage(prompt_tokens=200_001, completion_tokens=1_000)
 
-    assert EMBER_STEP_TOKENS == 200_000
     assert turn_cost_usd(at_the_step, EMBER) == pytest.approx(0.0205, rel=1e-9)
     assert turn_cost_usd(past_the_step, EMBER) == pytest.approx(0.0615003, rel=1e-9)
 
@@ -94,6 +100,16 @@ def test_spark_and_unnamed_models_price_as_before() -> None:
         assert turn_cost_usd(usage, model) == pytest.approx(0.00648, rel=1e-9)
         assert turn_cost_usd(past_the_step, model) == pytest.approx(0.0202001, rel=1e-9)
     assert turn_cost_usd(usage) == pytest.approx(0.00648, rel=1e-9)
+
+
+def test_spark_prices_keep_their_names() -> None:
+    fresh = TurnUsage(prompt_tokens=1_000_000, completion_tokens=0)
+    cached = TurnUsage(prompt_tokens=1_000_000, completion_tokens=0, cached_tokens=1_000_000)
+    written = TurnUsage(prompt_tokens=0, completion_tokens=1_000_000)
+
+    assert turn_cost_usd(fresh) == pytest.approx(INPUT_USD_PER_MTOK, rel=1e-9)
+    assert turn_cost_usd(cached) == pytest.approx(CACHED_INPUT_USD_PER_MTOK, rel=1e-9)
+    assert turn_cost_usd(written) == pytest.approx(OUTPUT_USD_PER_MTOK, rel=1e-9)
 
 
 def test_ledger_prices_each_request() -> None:

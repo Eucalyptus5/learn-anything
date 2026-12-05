@@ -103,7 +103,7 @@ class Lesson:
         self._words.append(line)
 
     def note(self, text: str) -> None:
-        self._notes.append(f"[room: {text}]")
+        self._notes.append(text)
 
     def draft(self) -> Draft:
         # a shallow copy is enough: Board replaces its parts and picture, never changes them
@@ -141,9 +141,10 @@ class Lesson:
         self._hint = True
 
     def withdraw(self) -> None:
-        undone = [f"[room: {text}]" for text in (NO_OUTLINE, NO_QUESTION, SILENT)]
-        self._first = self._first or undone[0] in self._notes
-        self._notes = [note for note in self._notes if note not in undone]
+        self._first = self._first or NO_OUTLINE in self._notes
+        self._notes = [
+            note for note in self._notes if note not in (NO_OUTLINE, NO_QUESTION, SILENT)
+        ]
         self._followed = self._hint = False
 
     def sized(self, prompt_tokens: int) -> None:
@@ -188,7 +189,8 @@ class Lesson:
     def _open_turn(self) -> list[tuple[str, str]]:
         if not (self._words or self._notes):
             return []
-        return [("user", "\n".join([*self._words, *self._notes]))]
+        notes = [f"[room: {note}]" for note in self._notes]
+        return [("user", "\n".join([*self._words, *notes]))]
 
     def _count(self, key: str) -> None:
         self.counts[key] = self.counts.get(key, 0) + 1

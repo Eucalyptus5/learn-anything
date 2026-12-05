@@ -1,4 +1,5 @@
-from itertools import groupby
+import copy
+from itertools import groupby, pairwise
 
 import pytest
 
@@ -410,6 +411,32 @@ def test_draft_leaves_the_lesson_alone() -> None:
     assert passed.picture == made.board.picture
     assert table.picture.kind == "table"
     assert (made.board.text(), made.messages()) == (board, sent)
+
+
+@pytest.mark.parametrize(
+    ("held", "lines"),
+    [
+        (f"{SIX_CELLS}\nWhich arrow moves next?", ["ADD: the proof", "MARK: 2", "ARROWS: mid@3"]),
+        (
+            f"{TABLE}\n{ROW}\nWhat does the row say?",
+            ["ADD: the proof", "MARK: 1", "ROW: 2, 1, 8, 9"],
+        ),
+        ("STEP: move one\nWhat comes after it?", ["ADD: the proof", "MARK: 1", "STEP: move two"]),
+    ],
+    ids=["array", "table", "chain"],
+)
+def test_draft_onto_a_held_picture_leaves_the_lesson_alone(held: str, lines: list[str]) -> None:
+    made = listened()
+    made.take(held)
+    made.hear("go on")
+    kept = copy.deepcopy((made.board.parts, made.board.picture))
+    board, sent = made.board.text(), made.messages()
+    shown = read(made.draft(), "\n".join(lines))
+    assert (made.board.text(), made.messages()) == (board, sent)
+    assert (made.board.parts, made.board.picture) == kept
+    assert [f"{piece.data.keyword}: {piece.data.body}" for piece in shown] == lines
+    seen = [kept, *((piece.parts, piece.picture) for piece in shown)]
+    assert all(before != after for before, after in pairwise(seen))
 
 
 def test_draft_shows_a_refused_line_unchanged() -> None:
