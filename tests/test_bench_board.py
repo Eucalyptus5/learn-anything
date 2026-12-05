@@ -1,0 +1,174 @@
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+from tests.fakes import FakeTransport
+from tutor.direct.board import Board
+from tutor.direct.reply import read_reply
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "bench_board.py"
+_spec = importlib.util.spec_from_file_location("bench_board", SCRIPT)
+bench_board = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(bench_board)
+
+PICTURED = ["open", "climbed", "chain", "limits-array", "limits-table", "limits-chain"]
+
+
+class AnsweringPage(FakeTransport):
+    def __init__(self, refused: int | None = None, silent: bool = False) -> None:
+        super().__init__()
+        self.refused = refused
+        self.silent = silent
+
+    async def send_json(self, payload: dict[str, object]) -> None:
+        await super().send_json(payload)
+        if payload["type"] != "direct.picture" or self.silent:
+            return
+        pictures = [sent for sent in self.sent if sent["type"] == "direct.picture"]
+        answer = {
+            "type": "direct.drawn",
+            "seq": payload["seq"],
+            "ok": len(pictures) != self.refused,
+        }
+        for handler in self.handlers:
+            handler(answer)
+
+
+def fixture_states() -> list[dict]:
+    return json.loads(bench_board.STATES.read_text())
+
+
+def test_p90_is_nearest_rank() -> None:
+    assert bench_board.p90(list(range(1, 25))) == 22
+    assert bench_board.p90(list(range(24, 0, -1))) == 22
+    assert bench_board.p90([7]) == 7
+    assert bench_board.p90(list(range(1, 11))) == 9
+
+
+def test_summary_names_its_sample() -> None:
+    first, second = bench_board.summary(list(range(1, 25))).splitlines()
+
+    assert "n=24" in first
+    assert "median=12ms" in first
+    assert "p90=22ms" in first
+    assert "max=24ms" in first
+    assert second == "(plus 3 discarded warm-ups)"
+
+
+def test_lines_cycle_the_states() -> None:
+    states = {state["name"]: state for state in fixture_states()}
+
+    plan = bench_board.draws(fixture_states(), 27)
+
+    assert [draw.state for draw in plan] == [PICTURED[i % 6] for i in range(27)]
+    assert plan[0].line == "ARRAY: 1, 3, 4, 6, 8, 11 | left@1, right@6"
+    assert [draw.line for draw in plan[1:6]] == [
+        "MARK: 2",
+        "MARK: 2",
+        "MARK: 9",
+        "MARK: 5",
+        "MARK: 4",
+    ]
+    for draw in plan:
+        state = states[draw.state]
+        assert [*draw.before, draw.line] == state["lines"]
+        board = Board()
+        for piece in read_reply("\n".join(state["lines"])):
+            assert board.apply(piece) is None
+        assert board.picture.model_dump() == state["picture"]
+
+
+def test_the_timed_line_is_the_last_picture_line_not_the_last_line() -> None:
+    picture = {"kind": "array", "cells": ["1", "2"], "arrows": [], "mark": 1}
+    states = [
+        {"name": "bare", "lines": ["OUTLINE: a; b; c", "CLEAR"], "parts": [], "picture": None},
+        {
+            "name": "marked",
+            "lines": ["OUTLINE: a; b; c", "ARRAY: 1, 2", "MARK: 1", "HERE: 2", "PASSED: 1"],
+            "parts": [],
+            "picture": picture,
+        },
+    ]
+
+    plan = bench_board.draws(states, 2)
+
+    assert [(draw.state, draw.before, draw.line) for draw in plan] == [
+        ("marked", ["OUTLINE: a; b; c", "ARRAY: 1, 2"], "MARK: 1")
+    ] * 2
+
+
+async def test_a_refused_draw_fails_the_run(tmp_path: Path, capsys) -> None:
+    page = AnsweringPage(refused=2)
+
+    code = await bench_board.run(page, bench_board.draws(fixture_states(), 27), tmp_path)
+
+    pictures = [sent for sent in page.sent if sent["type"] == "direct.picture"]
+    assert code == 1
+    assert len(pictures) == 2
+    assert f"seq {pictures[1]['seq']} " in capsys.readouterr().err
+
+
+async def test_an_unanswered_draw_fails_the_run_at_its_bound(tmp_path: Path, capsys) -> None:
+    page = AnsweringPage(silent=True)
+
+    code = await bench_board.run(page, bench_board.draws(fixture_states(), 27), tmp_path, bound_s=0)
+
+    pictures = [sent for sent in page.sent if sent["type"] == "direct.picture"]
+    assert code == 1
+    assert len(pictures) == 1
+    assert f"seq {pictures[0]['seq']} " in capsys.readouterr().err
+
+
+async def test_a_run_sends_each_state_s_picture_and_keeps_a_row_a_draw(
+    tmp_path: Path, capsys
+) -> None:
+    states = {state["name"]: state for state in fixture_states()}
+    page = AnsweringPage()
+
+    code = await bench_board.run(page, bench_board.draws(fixture_states(), 9), tmp_path)
+
+    rows = [json.loads(line) for line in (tmp_path / "draws.jsonl").read_text().splitlines()]
+    pictures = [sent for sent in page.sent if sent["type"] == "direct.picture"]
+    assert code == 0
+    assert page.sent[0]["type"] == "direct.outline"
+    assert page.sent[0]["parts"] == []
+    assert [sent["picture"] for sent in pictures] == [
+        states[PICTURED[i % 6]]["picture"] for i in range(9)
+    ]
+    assert all(sent["lead_ms"] == 0 and sent["settle"] is False for sent in pictures)
+    assert [row["seq"] for row in rows] == [sent["seq"] for sent in pictures]
+    assert [row["warmup"] for row in rows] == [True] * 3 + [False] * 6
+    assert [row["state"] for row in rows] == [PICTURED[i % 6] for i in range(9)]
+    assert all(row["ok"] is True for row in rows)
+    out = capsys.readouterr().out
+    assert "n=6 " in out
+    assert "(plus 3 discarded warm-ups)" in out
+
+
+async def test_a_message_that_is_no_drawn_answer_is_passed_over(tmp_path: Path) -> None:
+    class Chatty(AnsweringPage):
+        async def send_json(self, payload: dict[str, object]) -> None:
+            if payload["type"] == "direct.picture":
+                for handler in self.handlers:
+                    handler({"type": "theme", "theme": "dark"})
+                    handler({"type": "direct.drawn", "seq": "next", "ok": True})
+                    handler({"type": "direct.drawn", "seq": 1, "ok": False})
+            await super().send_json(payload)
+
+    code = await bench_board.run(Chatty(), bench_board.draws(fixture_states(), 4), tmp_path)
+
+    assert code == 0
+
+
+def test_parser_defaults(tmp_path: Path) -> None:
+    args = bench_board.build_parser().parse_args(["--out", str(tmp_path)])
+
+    assert args.samples == 24
+    assert args.out == tmp_path
+
+
+def test_the_parser_refuses_a_run_of_no_samples(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        bench_board.build_parser().parse_args(["--samples", "0", "--out", str(tmp_path)])
