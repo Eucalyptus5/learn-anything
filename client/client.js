@@ -132,6 +132,12 @@ const outlines = createLatest({
   apply: showParts,
 });
 
+const pictures = createLatest({
+  setTimer: (run, ms) => setTimeout(run, ms),
+  clearTimer: (timer) => clearTimeout(timer),
+  apply: showPicture,
+});
+
 staged.then((runtime) =>
   runtime.onCheckpoint((checkpoint) =>
     after(() => {
@@ -224,6 +230,7 @@ function release(reason) {
   clearTimeout(questionTimer);
   showQuestion(null);
   outlines.drop();
+  pictures.drop();
   partsNav.replaceChildren();
   directNotice.hidden = true;
   delete app.dataset.path;
@@ -386,6 +393,14 @@ function showParts(payload) {
   if (here !== null && partsNav.scrollHeight > partsNav.clientHeight) {
     here.scrollIntoView({ block: "center" });
   }
+}
+
+function showPicture(payload) {
+  const drawn = staged.then((runtime) => runtime.board(payload.picture));
+  after(async () => {
+    const result = await drawn;
+    sendLesson({ type: "direct.drawn", seq: payload.seq, ok: result.ok === true });
+  });
 }
 
 function showWhere() {
@@ -1219,6 +1234,10 @@ onPayload("outline", (payload) => {
   outlines.hold(payload);
 });
 
+onPayload("picture", (payload) => {
+  pictures.hold(payload);
+});
+
 onPayload("notice", (payload) => {
   directNotice.hidden = payload.kind !== "waiting";
   if (payload.kind !== "over") return;
@@ -1245,6 +1264,7 @@ onJson("question.card", receive);
 onJson("example.facts", receive);
 onJson("opening.stage", receive);
 onJson("direct.outline", receive);
+onJson("direct.picture", receive);
 onJson("direct.notice", receive);
 onOpen(reset);
 onOpen(begin);

@@ -2,16 +2,105 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { LIMITS, checkParts, checkPicture } from "../../client/motion/board.mjs";
+import { LIMITS, checkParts, checkPicture, layoutPicture } from "../../client/motion/board.mjs";
+import { createGlyphCache } from "../../client/motion/glyphs.mjs";
+import { checkRecord } from "../../client/motion/primitives.mjs";
+import { createTypeset } from "../../client/motion/typeset.mjs";
+import { fixedTypeset } from "./doubles.mjs";
+import { mathjax } from "./vendor.mjs";
 
-const STATES = JSON.parse(
-  readFileSync(new URL("./fixtures/direct_states.json", import.meta.url), "utf8"),
-);
+const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+const STATES = read("./fixtures/direct_states.json");
+const THEME = read("../../tutor/motion/theme.json");
 const BY_NAME = Object.fromEntries(STATES.map((state) => [state.name, state]));
 const ARRAY = BY_NAME["limits-array"].picture;
 const TABLE = BY_NAME["limits-table"].picture;
 const CHAIN = BY_NAME["limits-chain"].picture;
 const TWELVE = BY_NAME["limits-outline"].parts;
+
+const LIMIT_STATES = ["limits-array", "limits-table", "limits-chain"];
+const TOLERANCE = THEME.geometry.tolerance;
+const WHOLE = { x: 0, y: 0, w: THEME.stage.width, h: THEME.stage.height };
+
+const fixed = createGlyphCache(fixedTypeset());
+let cache = null;
+async function real() {
+  cache ??= createGlyphCache(createTypeset(await mathjax()));
+  return cache;
+}
+
+function laid(picture, glyphs) {
+  return layoutPicture(picture, { theme: THEME, glyphs });
+}
+
+function past(inner, outer) {
+  return Math.max(
+    outer.x - inner.x,
+    outer.y - inner.y,
+    inner.x + inner.w - (outer.x + outer.w),
+    inner.y + inner.h - (outer.y + outer.h),
+  );
+}
+
+function shared(a, b) {
+  return Math.min(
+    Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x),
+    Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y),
+  );
+}
+
+function faults({ boxes }) {
+  const found = [];
+  for (const [i, { name, box, ink }] of boxes.entries()) {
+    if (ink !== null && past(ink, box) > TOLERANCE) {
+      found.push(`${name} has ink ${past(ink, box).toFixed(1)} past its box`);
+    }
+    if (past(box, WHOLE) > TOLERANCE) {
+      found.push(`${name} is ${past(box, WHOLE).toFixed(1)} past the stage`);
+    }
+    for (const other of boxes.slice(i + 1)) {
+      if (shared(box, other.box) > TOLERANCE) found.push(`${name} overlaps ${other.name}`);
+    }
+  }
+  return found;
+}
+
+function middle(boxes) {
+  const left = Math.min(...boxes.map(({ box }) => box.x));
+  const top = Math.min(...boxes.map(({ box }) => box.y));
+  const right = Math.max(...boxes.map(({ box }) => box.x + box.w));
+  const bottom = Math.max(...boxes.map(({ box }) => box.y + box.h));
+  return [(left + right) / 2, (top + bottom) / 2];
+}
+
+function named(layout, pattern) {
+  return layout.boxes.filter(({ name }) => pattern.test(name));
+}
+
+function wide(value) {
+  if (typeof value === "string") return value.replace(/[A-Za-z0-9]/g, "W");
+  if (Array.isArray(value)) return value.map(wide);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, each]) => [key, key === "kind" ? each : wide(each)]),
+  );
+}
+
+function colored(layout, role) {
+  return layout.records.map(({ record }) => record).filter((record) => record.role === role);
+}
+
+function covers(record, box) {
+  const xs = record.points.map(([x]) => x);
+  const ys = record.points.map(([, y]) => y);
+  const reach = {
+    x: Math.min(...xs),
+    y: Math.min(...ys),
+    w: Math.max(...xs) - Math.min(...xs),
+    h: Math.max(...ys) - Math.min(...ys),
+  };
+  return past(box, reach) <= TOLERANCE;
+}
 
 function refused(check, cases) {
   return Object.entries(cases)
@@ -130,4 +219,299 @@ test("checkParts refuses what is not an outline", () => {
     }),
     [],
   );
+});
+
+test("every state fits with real glyphs", async () => {
+  const glyphs = await real();
+  for (const state of STATES) {
+    const layout = laid(state.picture, glyphs);
+    assert.deepEqual(faults(layout), [], state.name);
+    assert.deepEqual(
+      layout.records.filter(({ record }) => checkRecord(record, THEME) !== null),
+      [],
+      state.name,
+    );
+    assert.equal(
+      layout.records.every(({ id }) => id.startsWith("board:")),
+      true,
+      state.name,
+    );
+    assert.equal(new Set(layout.records.map(({ id }) => id)).size, layout.records.length);
+    if (state.picture === null) continue;
+    assert.ok(layout.records.length > 0, state.name);
+    const [x, y] = middle(state.picture.kind === "array" ? named(layout, /^cell/) : layout.boxes);
+    assert.ok(Math.abs(x - WHOLE.w / 2) < 1e-6, `${state.name} is centred on ${x}`);
+    if (state.picture.kind !== "array") {
+      assert.ok(Math.abs(y - WHOLE.h / 2) < 1e-6, `${state.name} is centred on ${y}`);
+    }
+  }
+});
+
+test("the limits keep their smallest sizes", async () => {
+  const glyphs = await real();
+  const sizes = LIMIT_STATES.map((name) => laid(BY_NAME[name].picture, glyphs).size);
+  assert.ok(sizes[0] >= 18, `array ${sizes[0]}`);
+  assert.ok(sizes[1] >= 21, `table ${sizes[1]}`);
+  assert.ok(sizes[2] >= 25, `chain ${sizes[2]}`);
+});
+
+test("the widest letters still fit", async () => {
+  const glyphs = await real();
+  for (const name of LIMIT_STATES) {
+    const picture = wide(BY_NAME[name].picture);
+    assert.equal(checkPicture(picture), true, name);
+    assert.deepEqual(faults(laid(picture, glyphs)), [], name);
+  }
+  assert.equal(wide(ARRAY).cells[0], "WWWWWW");
+});
+
+test("an array has a box per cell and per arrow label", async () => {
+  const layout = laid(BY_NAME.open.picture, await real());
+  assert.deepEqual(
+    layout.boxes.map(({ name }) => name).sort(),
+    ["arrow label 1", "arrow label 2", "cell 1", "cell 2", "cell 3", "cell 4", "cell 5", "cell 6"],
+  );
+  const cells = [1, 2, 3, 4, 5, 6].map(
+    (n) => layout.boxes.find(({ name }) => name === `cell ${n}`).box,
+  );
+  for (const [i, box] of cells.entries()) {
+    assert.ok(Math.abs(box.w - cells[0].w) < 1e-9 && Math.abs(box.h - cells[0].h) < 1e-9);
+    assert.ok(Math.abs(box.y - cells[0].y) < 1e-9);
+    assert.ok(Math.abs(box.x - (cells[0].x + i * cells[0].w)) < 1e-9, `cell ${i + 1}`);
+  }
+  for (const label of named(layout, /^arrow label/)) {
+    assert.ok(label.box.y >= cells[0].y + cells[0].h, label.name);
+  }
+  assert.deepEqual(Object.keys(layout).sort(), ["boxes", "records", "size"]);
+  for (const each of layout.boxes) {
+    assert.deepEqual(Object.keys(each).sort(), ["box", "ink", "name"]);
+    assert.deepEqual(Object.keys(each.box).sort(), ["h", "w", "x", "y"]);
+    assert.deepEqual(Object.keys(each.ink).sort(), ["h", "w", "x", "y"]);
+  }
+});
+
+test("arrows that share a cell do not cross their labels", async () => {
+  const glyphs = await real();
+  const labels = (layout) =>
+    [1, 2, 3].map((n) => layout.boxes.find(({ name }) => name === `arrow label ${n}`).box);
+  assert.deepEqual(
+    ARRAY.arrows.map(({ cell }) => cell),
+    [8, 9, 10],
+  );
+  for (const cells of [
+    [8, 9, 10],
+    [9, 9, 9],
+    [1, 1, 2],
+    [16, 16, 16],
+  ]) {
+    const arrows = ARRAY.arrows.map((arrow, i) => ({ ...arrow, cell: cells[i] }));
+    const layout = laid({ ...ARRAY, arrows }, glyphs);
+    const [first, second, third] = labels(layout);
+    assert.ok(first.x + first.w <= second.x, `${cells}: 1 before 2`);
+    assert.ok(second.x + second.w <= third.x, `${cells}: 2 before 3`);
+    assert.deepEqual(faults(layout), [], String(cells));
+  }
+  const swapped = [ARRAY.arrows[2], ARRAY.arrows[1], ARRAY.arrows[0]];
+  const [right, middle, left] = labels(laid({ ...ARRAY, arrows: swapped }, glyphs));
+  assert.ok(left.x + left.w <= middle.x && middle.x + middle.w <= right.x);
+});
+
+test("a marked item carries the accent", async () => {
+  const glyphs = await real();
+  const climbed = BY_NAME.climbed.picture;
+  const layout = laid(climbed, glyphs);
+  const tints = colored(layout, "accent").filter(
+    (record) => record.kind === "fill" && record.opacity === 0.12,
+  );
+  assert.equal(tints.length, 1);
+  const row = (n) => named(layout, new RegExp(`^row ${n} cell`)).map(({ box }) => box);
+  assert.equal(climbed.mark, 2);
+  assert.equal(row(2).every((box) => covers(tints[0], box)), true);
+  assert.equal(row(1).some((box) => covers(tints[0], box)), false);
+  assert.equal(row(3).some((box) => covers(tints[0], box)), false);
+  assert.deepEqual(colored(laid({ ...climbed, mark: null }, glyphs), "accent"), []);
+  assert.equal(colored(laid({ ...ARRAY, mark: null, arrows: [] }, glyphs), "accent").length, 0);
+  assert.ok(colored(laid({ ...ARRAY, arrows: [] }, glyphs), "accent").length > 0);
+});
+
+test("a table grows by a row without moving its header", async () => {
+  const glyphs = await real();
+  const climbed = BY_NAME.climbed.picture;
+  const header = (rows, mark) =>
+    named(laid({ ...climbed, rows, mark }, glyphs), /^header/).map(({ name, box }) => [
+      name,
+      box.x,
+      box.w,
+    ]);
+  const three = header(climbed.rows, 2);
+  assert.deepEqual(
+    three.map(([name]) => name),
+    ["header 1", "header 2", "header 3", "header 4", "header 5"],
+  );
+  assert.deepEqual(header([climbed.rows[1]], 1), three);
+  assert.deepEqual(header(climbed.rows.slice(0, 2), 2), three);
+});
+
+test("a long cell wraps between words", () => {
+  const long = "the two add up to just 10997";
+  assert.equal(long.length, LIMITS.TABLE_ROW_CELL_CHARS_MAX);
+  const picture = {
+    kind: "table",
+    header: ["a", "b", "c", "d", "e", "f"],
+    rows: [[long, long, long, long, long, "one"]],
+    mark: null,
+  };
+  const layout = laid(picture, fixed);
+  const box = (c) => layout.boxes.find(({ name }) => name === `row 1 cell ${c}`);
+  assert.ok(box(1).ink.h > 1.5 * box(6).ink.h, `${box(1).ink.h} against ${box(6).ink.h}`);
+  assert.ok(box(1).box.h > 1.5 * layout.boxes.find(({ name }) => name === "header 1").box.h);
+  assert.deepEqual(faults(layout), []);
+  const glyphs = layout.records.filter(({ record }) => record.kind === "glyph");
+  assert.equal(glyphs.length, 6 + 5 * long.replaceAll(" ", "").length + 3);
+  const unbroken = { ...picture, rows: [["W".repeat(28), ...picture.rows[0].slice(1)]] };
+  assert.deepEqual(faults(laid(unbroken, fixed)), []);
+});
+
+test("a chain numbers its steps from one", async () => {
+  const glyphs = await real();
+  const chain = BY_NAME.chain.picture;
+  const layout = laid(chain, glyphs);
+  assert.deepEqual(
+    layout.boxes.map(({ name }) => name),
+    ["step 1", "step 2", "step 3", "step 4"],
+  );
+  for (const [i, { box }] of layout.boxes.entries()) {
+    if (i > 0) assert.ok(box.y >= layout.boxes[i - 1].box.y + layout.boxes[i - 1].box.h);
+  }
+  const rings = layout.records
+    .map(({ record }) => record)
+    .filter((record) => record.kind === "stroke" && record.closed);
+  assert.deepEqual(
+    rings.map(({ role }) => role),
+    ["muted", "accent", "muted", "muted"],
+  );
+  assert.equal(chain.mark, 2);
+  const records = layout.records.map(({ record }) => record);
+  for (const [i, ring] of rings.entries()) {
+    const number = records[records.indexOf(ring) + 1];
+    assert.equal(number.d, glyphs.get({ label: String(i + 1) }).glyphs[0].d, `step ${i + 1}`);
+    assert.equal(number.role, ring.role);
+  }
+  const bands = colored(layout, "accent").filter((record) => record.kind === "fill");
+  assert.equal(bands.length, 1);
+  assert.equal(bands[0].opacity, 0.12);
+  assert.equal(covers(bands[0], layout.boxes[1].box), true);
+  assert.deepEqual(colored(laid({ ...chain, mark: null }, glyphs), "accent"), []);
+});
+
+test("null lays out nothing", () => {
+  assert.deepEqual(laid(null, fixed), { records: [], boxes: [], size: null });
+});
+
+test("layout is the same twice", async () => {
+  const glyphs = await real();
+  for (const state of STATES) {
+    assert.deepEqual(laid(state.picture, glyphs), laid(state.picture, glyphs), state.name);
+    assert.deepEqual(
+      laid(state.picture, glyphs),
+      laid(structuredClone(state.picture), createGlyphCache(createTypeset(await mathjax()))),
+      state.name,
+    );
+  }
+});
+
+test("picture text becomes glyph outlines and never markup", async () => {
+  const steps = ["<b>&\"'</b>", "<img src=x onerror=alert(1)>"];
+  const layout = laid({ kind: "chain", steps, mark: 1 }, await real());
+  assert.deepEqual(faults(layout), []);
+  for (const { record } of layout.records) {
+    assert.equal(checkRecord(record, THEME), null);
+    if (record.kind === "glyph") assert.match(record.d, /^[MLCZ0-9 .-]+$/);
+  }
+  assert.equal(JSON.stringify(layout).includes("img"), false);
+});
+
+test("text with nowhere to break still fits", async () => {
+  const glyphs = await real();
+  const w = (count) => "W".repeat(count);
+  const last = LIMITS.ARRAY_CELLS_MAX;
+  const label = w(LIMITS.ARRAY_ARROW_LABEL_CHARS_MAX);
+  const crowded = (cell) => ({
+    kind: "array",
+    cells: Array.from({ length: last }, () => w(LIMITS.ARRAY_CELL_CHARS_MAX)),
+    arrows: [cell, cell, cell].map((at) => ({ label, cell: at })),
+    mark: cell,
+  });
+  const row = Array.from({ length: LIMITS.TABLE_COLUMNS_MAX }, () =>
+    w(LIMITS.TABLE_ROW_CELL_CHARS_MAX),
+  );
+  const cases = {
+    "three arrows on the first cell": crowded(1),
+    "three arrows on the last cell": crowded(last),
+    "a table of unbroken cells": {
+      kind: "table",
+      header: row.map(() => w(LIMITS.TABLE_HEADER_CELL_CHARS_MAX)),
+      rows: Array.from({ length: LIMITS.TABLE_ROWS_MAX }, () => row),
+      mark: LIMITS.TABLE_ROWS_MAX,
+    },
+    "one wide column": {
+      kind: "table",
+      header: ["a", "b", "c"],
+      rows: [["1", "2", row[0]]],
+      mark: null,
+    },
+    "a chain of unbroken steps": {
+      kind: "chain",
+      steps: Array.from({ length: LIMITS.CHAIN_STEPS_MAX }, () => w(LIMITS.CHAIN_STEP_CHARS_MAX)),
+      mark: 1,
+    },
+    "steps of three long words": {
+      kind: "chain",
+      steps: Array.from({ length: LIMITS.CHAIN_STEPS_MAX }, () => `${w(30)} ${w(30)} ${w(28)}`),
+      mark: null,
+    },
+    "letters that overhang": {
+      kind: "array",
+      cells: ["jjjjjj", "ffffff"],
+      arrows: [
+        { label: "jjjjjfffff", cell: 1 },
+        { label: "half", cell: 2 },
+      ],
+      mark: null,
+    },
+    "every mark of punctuation": {
+      kind: "chain",
+      steps: ["{[(|/\\$@#%^&*_+=~`'\")]} <b> j f g y Q"],
+      mark: 1,
+    },
+    "cells of spaces": { kind: "table", header: [" ", "  "], rows: [[" ", "a"]], mark: 1 },
+    "a header alone": { kind: "table", header: ["a", "b"], rows: [], mark: null },
+    "no steps": { kind: "chain", steps: [], mark: null },
+  };
+  for (const [name, picture] of Object.entries(cases)) {
+    assert.equal(checkPicture(picture), true, name);
+    for (const cache of [glyphs, fixed]) {
+      const layout = laid(picture, cache);
+      assert.deepEqual(faults(layout), [], name);
+      assert.deepEqual(
+        layout.records.filter(({ record }) => checkRecord(record, THEME) !== null),
+        [],
+        name,
+      );
+    }
+  }
+  const blank = laid(cases["cells of spaces"], glyphs).boxes.map(({ name, ink }) => [
+    name,
+    ink === null,
+  ]);
+  assert.deepEqual(blank, [
+    ["header 1", true],
+    ["header 2", true],
+    ["row 1 cell 1", true],
+    ["row 1 cell 2", false],
+  ]);
+  assert.deepEqual(laid(cases["no steps"], glyphs), { records: [], boxes: [], size: 46 });
+  assert.equal(laid(cases["a table of unbroken cells"], glyphs).size, 21);
+  assert.equal(laid(cases["a chain of unbroken steps"], glyphs).size, 25);
+  assert.equal(laid(crowded(1), glyphs).size, 18);
 });

@@ -428,6 +428,7 @@ const [loading, note, connectButton] = Array.from({ length: 3 }, () => element("
 loading.hidden = true;
 const drawing = { stop() {} };
 const outlines = { drop() {} };
+const pictures = { drop() {} };
 const partsNav = element("nav");
 const directNotice = element("p");
 const card = { subject: "Bayes' theorem", folder: "" };
@@ -1492,7 +1493,7 @@ def test_every_lesson_message_leaves_on_one_chain_in_the_order_of_its_cause() ->
     assert body.index("after(") < body.index("moved(UNPLACED)")
     assert "position = UNPLACED" not in body
     assert "const UNPLACED = { scene_id: null, version: 0, step: 0, revision: 0 };" in client
-    assert client.count("sendLesson(") == 5
+    assert client.count("sendLesson(") == 6
     for gone in ("showPosition", "shownVersion", "apply: (", "version: (", "send: ("):
         assert gone not in client, gone
     assert not re.search(r"\bplace\(", client)
@@ -2802,6 +2803,7 @@ loading.styled = () => {
 const app = element("div", { class: "app" });
 app.dataset = {};
 const outlines = { drop() {} };
+const pictures = { drop() {} };
 const partsNav = { replaceChildren() {} };
 const directNotice = {};
 const loadingSubject = {};
@@ -4895,6 +4897,19 @@ let pc = null;
 let channel = null;
 let holding = false;
 let folds = 0;
+const sent = [];
+function sendJson(message) {
+  sent.push(message);
+}
+const boards = [];
+let answers = (picture) => ({ ok: true, kind: picture === null ? null : picture.kind, size: 44 });
+const staged = Promise.resolve({
+  board: async (picture) => {
+    boards.push([now, picture === null ? null : picture.kind]);
+    return answers(picture);
+  },
+});
+const flush = () => new Promise((resolve) => setImmediate(resolve));
 function toggleOutline() {
   folds += 1;
 }
@@ -4909,6 +4924,10 @@ const outlineOf = (seq, list, lead_ms = 0, settle = false) => ({
   type: "direct.outline", seq, parts: list, lead_ms, settle,
 });
 const noticeOf = (seq, kind) => ({ type: "direct.notice", seq, kind });
+const picture = (name) => FIXTURE.find((each) => each.name === name).picture;
+const pictureOf = (seq, shown, lead_ms = 0, settle = false) => ({
+  type: "direct.picture", seq, picture: shown, lead_ms, settle,
+});
 const lines = (tag) => partsNav.all().filter((each) => each.tag === tag);
 function drawn() {
   return {
@@ -4959,12 +4978,17 @@ def run_direct(probe: str) -> dict:
             "stateTimer",
             "questionTimer",
             "bargedIn",
+            "chain",
         )
     }
-    found["outlines"] = re.search(
-        r"\nconst outlines = createLatest\(\{.*?\n\}\);\n", client, re.DOTALL
-    )
+    for name in ("outlines", "pictures"):
+        found[name] = re.search(
+            rf"\nconst {name} = createLatest\(\{{.*?\n\}}\);\n", client, re.DOTALL
+        )
     for signature in (
+        "after(run)",
+        "sendLesson(message)",
+        "showPicture(payload)",
         "dropHeld()",
         "applyState(payload)",
         "settle(timer)",
@@ -4977,7 +5001,7 @@ def run_direct(probe: str) -> dict:
         found[signature] = re.search(
             rf"\nfunction {re.escape(signature)} \{{.*?\n\}}", client, re.DOTALL
         )
-    for name in ("state", "outline", "notice"):
+    for name in ("state", "outline", "picture", "notice"):
         found[name] = re.search(
             rf'\nonPayload\("{name}", \(payload\) => \{{.*?\n\}}\);', client, re.DOTALL
         )
@@ -5200,3 +5224,197 @@ report.later = seen();
     notice, folder = css_rule(".direct-notice"), css_rule(".side-folder")
     for prop in ("font-size: 12.5px;", "color: var(--ink-3);"):
         assert prop in notice and prop in folder, prop
+
+
+def test_picture_waits_for_its_lead_then_reports() -> None:
+    hostile = {"kind": "chain", "steps": ["<img src=x onerror=alert(1)>", "a < b && b > c"]}
+    out = run_direct(
+        """
+channel = { readyState: "open" };
+const seen = () => ({ boards: [...boards], sent: [...sent] });
+receive(pictureOf(3, picture("open"), 500));
+tick(499);
+await flush();
+report.early = seen();
+tick(1);
+await flush();
+report.due = seen();
+receive(pictureOf(4, picture("climbed"), 800));
+receive(pictureOf(5, null, 0, true));
+await flush();
+report.settled = seen();
+tick(800);
+await flush();
+report.later = seen();
+receive(pictureOf(2, picture("chain")));
+await flush();
+report.stale = seen();
+answers = () => ({ ok: false, reason: "surface" });
+receive(pictureOf(6, picture("chain")));
+answers = () => ({ outcome: "dropped", reason: "invalid", position: null, report: null });
+receive(pictureOf(7, HOSTILE));
+answers = () => ({ error: "disposed" });
+receive(pictureOf(8, picture("open")));
+await flush();
+report.failed = seen();
+boards.length = 0;
+sent.length = 0;
+answers = (shown) => ({ ok: true, kind: shown.kind, size: 44 });
+receive(pictureOf(9, picture("climbed"), 300));
+release("connection closed");
+tick(300);
+await flush();
+report.left = { ...seen(), timers: timers.size };
+receive(pictureOf(10, picture("open")));
+await flush();
+report.again = seen();
+channel = { readyState: "closed" };
+receive(pictureOf(11, picture("open")));
+await flush();
+report.shut = seen();
+""".replace("HOSTILE", json.dumps({**hostile, "mark": None}))
+    )
+    assert out["refused"] == [] and out["markup"] == []
+    drawn = [{"type": "direct.drawn", "seq": 3, "ok": True}]
+    assert out["early"] == {"boards": [], "sent": []}
+    assert out["due"] == {"boards": [[500, "array"]], "sent": drawn}
+    drawn.append({"type": "direct.drawn", "seq": 5, "ok": True})
+    cleared = {"boards": [[500, "array"], [500, None]], "sent": drawn}
+    assert out["settled"] == cleared
+    assert out["later"] == cleared
+    assert out["stale"] == cleared
+    assert out["failed"]["boards"][2:] == [[1300, "chain"], [1300, "chain"], [1300, "array"]]
+    assert out["failed"]["sent"][2:] == [
+        {"type": "direct.drawn", "seq": seq, "ok": False} for seq in (6, 7, 8)
+    ]
+    assert out["left"] == {"boards": [], "sent": [], "timers": 0}
+    again = {"boards": [[1600, "array"]], "sent": [{"type": "direct.drawn", "seq": 10, "ok": True}]}
+    assert out["again"] == again
+    assert out["shut"] == {"boards": [*again["boards"], [1600, "array"]], "sent": again["sent"]}
+    client = CLIENT.read_text()
+    assert 'onJson("direct.picture", receive);' in client
+    assert "pictures.drop();" in function_body(client, "release(reason)")
+    body = function_body(client, "showPicture(payload)")
+    assert body.index("runtime.board(payload.picture)") < body.index("after(")
+    assert body.index("after(") < body.index("sendLesson(")
+    for sink in HTML_SINKS:
+        assert not sink.search(body), sink.pattern
+
+
+STAGE_BOARD_HARNESS = """
+import { layoutPicture } from "BOARD_URL";
+import { createGlyphCache } from "GLYPHS_URL";
+import { SurfaceFailure, createSurface } from "SURFACE_URL";
+import { fixedTypeset } from "DOUBLES_URL";
+const THEME = THEME_JSON;
+const FIXTURE = STATES_JSON;
+const picture = (name) => FIXTURE.find((each) => each.name === name).picture;
+const frames = [];
+const painter = {
+  begin() {
+    frames.push(0);
+  },
+  path() {
+    frames[frames.length - 1] += 1;
+  },
+  end() {},
+};
+const typeset = fixedTypeset();
+const report = {};
+CREATE_BOARD
+PROBE
+console.log(JSON.stringify(report));
+"""
+
+
+def run_stage_board(probe: str) -> dict:
+    page = (CLIENT_ROOT / "motion" / "page.mjs").read_text()
+    create = re.search(
+        r"\nfunction createBoard\(\{ surface, theme, typeset \}\) \{.*?\n\}\n", page, re.DOTALL
+    )
+    assert create is not None
+    assert 'if (op === "board") return board(args.picture);' in page
+    assert "const board = createBoard({ surface, theme, typeset });" in page
+    motion = CLIENT_ROOT / "motion"
+    slots = {
+        "BOARD_URL": BOARD.as_uri(),
+        "GLYPHS_URL": (motion / "glyphs.mjs").as_uri(),
+        "SURFACE_URL": (motion / "surface.mjs").as_uri(),
+        "DOUBLES_URL": (Path(__file__).parent / "js" / "doubles.mjs").as_uri(),
+        "THEME_JSON": THEME_PATH.read_text(),
+        "STATES_JSON": json.dumps(DIRECT_STATES),
+        "CREATE_BOARD": create[0],
+        "PROBE": probe,
+    }
+    source = re.sub("|".join(slots), lambda slot: slots[slot[0]], STAGE_BOARD_HARNESS)
+    run = subprocess.run(
+        ["node", "--input-type=module", "-e", source], capture_output=True, text=True, check=True
+    )
+    return json.loads(run.stdout)
+
+
+def test_stage_page_puts_a_picture_on_the_surface_and_takes_it_off() -> None:
+    out = run_stage_board("""
+const surface = createSurface({ painter, theme: THEME });
+const board = createBoard({ surface, theme: THEME, typeset });
+const dot = { kind: "dot", at: [0, 0], size: "thin", role: "primary", opacity: 1 };
+surface.put("scene:1", dot);
+const seen = () => ({
+  held: surface.held().filter((id) => id.startsWith("board:")).length,
+  other: surface.held().filter((id) => !id.startsWith("board:")),
+  presents: frames.length,
+  paths: frames.at(-1),
+});
+const laid = (name) => layoutPicture(picture(name), { theme: THEME, glyphs: createGlyphCache(typeset) });
+report.sizes = [laid("open").size, laid("climbed").size];
+report.records = [laid("open").records.length, laid("climbed").records.length];
+report.array = [board(picture("open")), seen()];
+report.table = [board(picture("climbed")), seen()];
+report.cleared = [board(null), seen()];
+report.again = [board(null), seen()];
+""")
+    array, table = out["records"]
+    assert array > 0 and table > array
+    assert out["array"] == [
+        {"ok": True, "kind": "array", "size": out["sizes"][0]},
+        {"held": array, "other": ["scene:1"], "presents": 1, "paths": array + 2},
+    ]
+    assert out["table"] == [
+        {"ok": True, "kind": "table", "size": out["sizes"][1]},
+        {"held": table, "other": ["scene:1"], "presents": 2, "paths": table + 2},
+    ]
+    assert out["cleared"] == [
+        {"ok": True, "kind": None, "size": None},
+        {"held": 0, "other": ["scene:1"], "presents": 3, "paths": 2},
+    ]
+    assert out["again"] == [out["cleared"][0], {**out["cleared"][1], "presents": 4}]
+
+
+def test_stage_page_answers_a_refused_put_and_leaves_the_stage_empty() -> None:
+    out = run_stage_board("""
+const plain = { ...THEME, roles: ["primary", "muted"] };
+const surface = createSurface({ painter, theme: plain });
+const board = createBoard({ surface, theme: plain, typeset });
+const climbed = picture("climbed");
+const seen = () => ({ held: surface.held().length, presents: frames.length, paths: frames.at(-1) });
+report.unmarked = [board({ ...climbed, mark: null }).ok, seen().held > 0];
+report.refused = [board(climbed), seen()];
+report.after = [board({ ...climbed, mark: null }).ok, seen().held > 0];
+const broken = createBoard({
+  surface: { ...surface, put() { throw new TypeError("not a surface failure"); } },
+  theme: plain,
+  typeset,
+});
+try {
+  broken(climbed);
+} catch (error) {
+  report.thrown = error.name;
+}
+""")
+    assert out["unmarked"] == [True, True]
+    assert out["refused"] == [
+        {"ok": False, "reason": "surface"},
+        {"held": 0, "presents": 2, "paths": 0},
+    ]
+    assert out["after"] == [True, True]
+    assert out["thrown"] == "TypeError"

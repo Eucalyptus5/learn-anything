@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { readFileSync } from "node:fs";
+
 import { RUNTIME_FAILED, start } from "../../client/motion/frame.mjs";
+
+const OPEN = JSON.parse(
+  readFileSync(new URL("./fixtures/direct_states.json", import.meta.url), "utf8"),
+).find((state) => state.name === "open").picture;
 
 const STAMP = { epoch: 1, scene_id: null, revision: 0 };
 const RESULT = { outcome: "fired", reason: null, position: { scene_id: null, version: 0, step: 1, revision: 1 }, report: null };
@@ -438,4 +444,46 @@ test("a rejected tables is answered with a crash for each piece", async () => {
       origin: "*",
     },
   ]);
+});
+
+test("the frame takes a checked board", () => {
+  const drawn = { ok: true, kind: "array", size: 60.72 };
+  for (const picture of [OPEN, null]) {
+    const { win, runtime } = started();
+    runtime.command = (op, args, stamp) => {
+      runtime.calls.push([op, args, stamp]);
+      return drawn;
+    };
+    from(win, command("board", { picture }, null));
+    assert.deepEqual(runtime.calls, [["board", { picture }, null]]);
+    assert.deepEqual(win.posted, [
+      { message: { type: "motion.result", id: 7, result: drawn }, origin: "*" },
+    ]);
+  }
+  const cells = Array.from({ length: 17 }, (_, i) => String(i));
+  const holed = structuredClone([, "3"]);
+  const malformed = {
+    "17 cells": command("board", { picture: { ...OPEN, cells } }, null),
+    "a stamp": command("board", { picture: OPEN }),
+    "an extra arg": command("board", { picture: OPEN, size: 44 }, null),
+    "no picture": command("board", {}, null),
+    "a picture with an extra key": command("board", { picture: { ...OPEN, d: "M0 0" } }, null),
+    "a cell list with a hole": command("board", { picture: { ...OPEN, cells: holed } }, null),
+    "a cell past plain characters": command(
+      "board",
+      { picture: { ...OPEN, cells: ["caf\u00e9"] } },
+      null,
+    ),
+    "args in a list": command("board", [OPEN], null),
+  };
+  for (const [name, message] of Object.entries(malformed)) {
+    const { win, runtime } = started();
+    from(win, message);
+    assert.deepEqual(runtime.calls, [], name);
+    assert.deepEqual(
+      win.posted,
+      [{ message: { type: "motion.result", id: 7, result: INVALID }, origin: "*" }],
+      name,
+    );
+  }
 });

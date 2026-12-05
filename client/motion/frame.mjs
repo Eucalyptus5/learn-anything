@@ -1,3 +1,5 @@
+import { checkPicture } from "./board.mjs";
+
 const INVALID = { outcome: "dropped", reason: "invalid", position: null, report: null };
 export const RUNTIME_FAILED = {
   outcome: "dropped",
@@ -112,6 +114,7 @@ const OPS = {
   probe: (args) => keyed(args, []),
   scheme: (args, stamp) =>
     keyed(args, ["scheme"]) && SCHEMES.includes(args.scheme) && stamp === null,
+  board: (args, stamp) => keyed(args, ["picture"]) && checkPicture(args.picture) && stamp === null,
 };
 
 function pair(value, accepts) {

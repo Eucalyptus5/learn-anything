@@ -1,11 +1,13 @@
+import { layoutPicture } from "./board.mjs";
 import { liveClock, manualClock } from "./clock.mjs";
 import { admitTable } from "./custom.mjs";
 import { start } from "./frame.mjs";
+import { createGlyphCache } from "./glyphs.mjs";
 import { createLabelSolver } from "./labels.mjs";
 import { librariesFrom, mathjaxConfig } from "./libs.mjs";
 import { canvasPainter } from "./painter.mjs";
 import { createRuntime } from "./runtime.mjs";
-import { createSurface } from "./surface.mjs";
+import { SurfaceFailure, createSurface } from "./surface.mjs";
 import { createTypeset } from "./typeset.mjs";
 
 const WARM = ["double-struck", "script", "monospace"].map(
@@ -83,6 +85,33 @@ async function tables(pieces, theme) {
   return built;
 }
 
+function createBoard({ surface, theme, typeset }) {
+  let held = [];
+  function clear() {
+    for (const id of held) surface.drop(id);
+    held = [];
+  }
+  return (picture) => {
+    clear();
+    // The cache lives for one layout, so a lesson's pictures do not pile up in the frame.
+    const glyphs = createGlyphCache(typeset);
+    const { records, size } = layoutPicture(picture, { theme, glyphs });
+    try {
+      for (const { id, record } of records) {
+        surface.put(id, record);
+        held.push(id);
+      }
+    } catch (error) {
+      if (!(error instanceof SurfaceFailure)) throw error;
+      clear();
+      surface.present();
+      return { ok: false, reason: "surface" };
+    }
+    surface.present();
+    return { ok: true, kind: picture === null ? null : picture.kind, size };
+  };
+}
+
 function build({ clock, theme, scheme, custom = false }) {
   const canvas = document.createElement("canvas");
   Object.assign(canvas.style, {
@@ -108,19 +137,23 @@ function build({ clock, theme, scheme, custom = false }) {
   new ResizeObserver(() => {
     if (fitted()) surface.present();
   }).observe(canvas);
+  const typeset = createTypeset(libs.mathjax);
   const runtime = createRuntime({
     surface,
     clock: clock === "live" ? liveClock(window) : manualClock(),
-    typeset: createTypeset(libs.mathjax),
+    typeset,
     theme,
     labels: createLabelSolver({ theme }),
     libs,
   });
-  if (!custom) return runtime;
+  const board = createBoard({ surface, theme, typeset });
   return {
     ...runtime,
-    command: (op, args, stamp) =>
-      op === "tables" ? tables(args.pieces, theme) : runtime.command(op, args, stamp),
+    command(op, args, stamp) {
+      if (op === "board") return board(args.picture);
+      if (custom && op === "tables") return tables(args.pieces, theme);
+      return runtime.command(op, args, stamp);
+    },
   };
 }
 

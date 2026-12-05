@@ -306,6 +306,32 @@ test("tables posts the tables op unstamped and resolves to its tables and failur
   assert.deepEqual(await asked, result);
 });
 
+test("the handle offers board", async () => {
+  const { frame, runtime, win } = mounted();
+  frame.fire("load");
+  const picture = {
+    kind: "array",
+    cells: ["1", "<b>3</b>"],
+    arrows: [{ label: "left", cell: 1 }],
+    mark: null,
+  };
+  const drawn = runtime.board(picture);
+  const cleared = runtime.board(null);
+  assert.deepEqual(messages(frame).slice(1), [
+    { type: "motion.command", id: 1, op: "board", args: { picture }, stamp: null },
+    { type: "motion.command", id: 2, op: "board", args: { picture: null }, stamp: null },
+  ]);
+  const result = { ok: true, kind: "array", size: 60.72 };
+  const refusal = { ok: false, reason: "surface" };
+  answer(win, frame, 2, refusal);
+  answer(win, frame, 1, result);
+  assert.deepEqual(await drawn, result);
+  assert.deepEqual(await cleared, refusal);
+  const invalid = runtime.board({ ...picture, cells: [] });
+  answer(win, frame, 3, { ...DROPPED, reason: "invalid", position: null });
+  assert.deepEqual(await invalid, { ...DROPPED, reason: "invalid", position: null });
+});
+
 test("host.mjs and its imports touch no browser global at import", () => {
   const names = ["window", "document", "devicePixelRatio", "MathJax", "requestAnimationFrame"];
   const host = new URL("../../client/motion/host.mjs", import.meta.url).href;
