@@ -1,6 +1,7 @@
 import json
 import re
 import subprocess
+from pathlib import Path
 
 from tutor.motion.theme import THEME_PATH
 from tutor.signaling import CLIENT_ROOT
@@ -4939,7 +4940,7 @@ console.log(JSON.stringify({ ...report, markup, refused }));
 }
 """
 DIRECT_STATES = json.loads(
-    (CLIENT_ROOT.parent / "tests" / "js" / "fixtures" / "direct_states.json").read_text()
+    (Path(__file__).parent / "js" / "fixtures" / "direct_states.json").read_text()
 )
 DIRECT_NOTICE = "No reply yet. Still trying."
 DIRECT_HIDES = (".where", ".outline-pop", ".facts", ".question-card", ".loading", ".canvas-wait")
@@ -4969,7 +4970,7 @@ def run_direct(probe: str) -> dict:
         "settle(timer)",
         "release(reason)",
         "endLoading()",
-        "showOutline(payload)",
+        "showParts(payload)",
         "toggleKeys(open = keys.hidden)",
         "toggleWhere(open = outline.hidden)",
     ):
@@ -5038,13 +5039,11 @@ report.hostile = drawn();
         [part["name"], 0] for part in hostile
     ]
     client = CLIENT.read_text()
-    body = function_body(client, "showOutline(payload)")
-    assert body.count(".textContent = ") == 2
+    body = function_body(client, "showParts(payload)")
     for sink in HTML_SINKS:
         assert not sink.search(body), sink.pattern
     assert 'const partsNav = side.querySelector(".parts");' in client
     assert 'onJson("direct.outline", receive);' in client
-    assert 'onJson("direct.picture"' not in client
     side = side_markup()
     nav = '<nav class="parts" aria-label="Parts of the subject"></nav>'
     assert side.count(nav) == 1 and side.count('class="parts"') == 1

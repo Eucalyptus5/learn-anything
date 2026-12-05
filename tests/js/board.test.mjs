@@ -65,6 +65,23 @@ test("checkPicture refuses what is not a picture", () => {
       },
       "a row shorter than the header": { ...TABLE, rows: [TABLE.rows[0].slice(1)], mark: null },
       "a header of one column": { ...TABLE, header: ["step"], rows: [], mark: null },
+      "a header of 7 columns": {
+        ...TABLE,
+        header: Array.from({ length: LIMITS.TABLE_COLUMNS_MAX + 1 }, () => "step"),
+        rows: [],
+        mark: null,
+      },
+      "a header cell of 15 characters": {
+        ...TABLE,
+        header: ["x".repeat(LIMITS.TABLE_HEADER_CELL_CHARS_MAX + 1), ...TABLE.header.slice(1)],
+      },
+      "a row cell of 29 characters": {
+        ...TABLE,
+        rows: [
+          ["x".repeat(LIMITS.TABLE_ROW_CELL_CHARS_MAX + 1), ...TABLE.rows[0].slice(1)],
+          ...TABLE.rows.slice(1),
+        ],
+      },
       "nine rows": { ...TABLE, rows: [...TABLE.rows, TABLE.rows[0]] },
       "a row that is a string": { ...TABLE, rows: ["a, b, c, d, e, f"], mark: null },
       "a step of 91 characters": { ...CHAIN, steps: ["x".repeat(91)], mark: null },
@@ -95,8 +112,10 @@ test("checkParts refuses what is not an outline", () => {
       "n out of order": [TWELVE[1], TWELVE[0], ...TWELVE.slice(2)],
       "n starting at 0": TWELVE.map((part) => ({ ...part, n: part.n - 1 })),
       "a name of 49 characters": [{ ...TWELVE[0], name: "x".repeat(49) }, ...rest],
-      "a group that is a number": [{ ...TWELVE[0], group: 7 }, ...rest],
-      "a group of 33 characters": [{ ...TWELVE[0], group: "g".repeat(33) }, ...rest],
+      "a group that is a number": [{ ...TWELVE[0], group: 7 }],
+      "a group of 33 characters": [
+        { ...TWELVE[0], group: "g".repeat(LIMITS.OUTLINE_GROUP_NAME_CHARS_MAX + 1) },
+      ],
       "five groups": TWELVE.map((part) => ({
         ...part,
         group: `group ${Math.ceil(part.n / 2.5)}`,

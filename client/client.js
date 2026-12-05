@@ -129,7 +129,7 @@ const cues = createCues({
 const outlines = createLatest({
   setTimer: (run, ms) => setTimeout(run, ms),
   clearTimer: (timer) => clearTimeout(timer),
-  apply: showOutline,
+  apply: showParts,
 });
 
 staged.then((runtime) =>
@@ -353,7 +353,7 @@ function showFacts(payload) {
   if (follow) thread.scrollTop = thread.scrollHeight;
 }
 
-function showOutline(payload) {
+function showParts(payload) {
   partsNav.replaceChildren(
     ...partGroups(payload.parts).map(({ group, parts }) => {
       const wrap = document.createElement("div");

@@ -159,6 +159,19 @@ NOT_PLAIN: list[Case] = [
     ((), "TABLE: step, r\u00e9sum\u00e9"),
     ((), f"STEP: {'x' * 91}\x7f"),
     ((TABLE, *[ROW] * 8), "ROW: 1, 1, 11, \u00bd"),
+    ((TABLE,), "ROW: 1, caf\u00a0, 11, 12"),
+    ((FIVE_CELLS,), "ARRAY: 2, 7\t | left@1"),
+    ((), "OUTLINE: Same: a; b\u3000 | Both: c; d"),
+    ((SEVEN,), "PASSED: 1\t2"),
+    ((SEVEN,), "PASSED: 1\u00a02"),
+    ((FIVE_CELLS,), "ARROWS: left@1\u00a0, right@2"),
+    ((), "TABLE: step\u00a0, sum"),
+]
+NOT_PLAIN_AT_AN_END: list[tuple[tuple[str, ...], Data]] = [
+    (("TABLE: a, b",), Data(keyword="ROW", body="1, caf\u00a0")),
+    ((FIVE_CELLS,), Data(keyword="ARRAY", body="\t2, 7")),
+    ((), Data(keyword="OUTLINE", body="a; b; c\u3000")),
+    ((SEVEN,), Data(keyword="PASSED", body="1 2\t")),
 ]
 MISREAD: list[Case] = [
     ((), "OUTLINE: a: b: c; d; e"),
@@ -738,11 +751,22 @@ def test_a_field_outside_plain_ascii_is_refused() -> None:
         [data] = read_reply(line)
         assert made.apply(data) == Refusal(keyword=data.keyword, body=data.body, reason="shape")
         assert held(made) == was
-    taken, refusals = board("ARRAY: 2, 7 | left@1")
-    assert refusals == []
-    assert taken.picture == ArrayPicture(
+    for before, data in NOT_PLAIN_AT_AN_END:
+        made, refusals = board(*before)
+        assert refusals == []
+        was = held(made)
+        assert made.apply(data) == Refusal(keyword=data.keyword, body=data.body, reason="shape")
+        assert held(made) == was
+    two = ArrayPicture(
         kind="array", cells=["2", "7"], arrows=[Arrow(label="left", cell=1)], mark=None
     )
+    for line in ("ARRAY: 2, 7 | left@1", "ARRAY:  2 ,  7  | left@1"):
+        taken, refusals = board(line)
+        assert refusals == []
+        assert taken.picture == two
+    spaced = Board()
+    assert spaced.apply(Data(keyword="ARRAY", body="  2 ,  7  | left@1  ")) is None
+    assert spaced.picture == two
 
 
 def test_page_limits_equal_the_boards() -> None:

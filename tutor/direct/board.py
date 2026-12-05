@@ -84,8 +84,11 @@ def _plain(text: str) -> bool:
 
 
 def _fields(text: str, sep: str | None = None) -> list[str]:
+    # split() and strip() drop a tab or a no-break space unseen, so the check comes first
+    if not _plain(text):
+        raise _Refused("shape")
     fields = [field.strip() for field in text.split(sep)]
-    if not fields or not all(field and _plain(field) for field in fields):
+    if not fields or not all(fields):
         raise _Refused("shape")
     return fields
 

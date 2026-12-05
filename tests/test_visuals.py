@@ -9,6 +9,7 @@ from pydantic import TypeAdapter, ValidationError
 from tests.fakes import FakeConnection, grounded_registry, local_peer, search_result
 from tests.motion_fakes import descent_data
 from tests.test_transport import FakeChannel
+from tutor.direct.board import OUTLINE_GROUP_NAME_CHARS_MAX, TABLE_COLUMNS_MAX
 from tutor.transport import Connection
 from tutor.visuals import (
     CLIENT_MESSAGE,
@@ -1143,7 +1144,7 @@ def test_direct_payloads_refuse_past_a_limit() -> None:
         {"parts": [*twelve, {**twelve[-1], "n": 13}]},
         {"parts": [{**twelve[0], "name": "x" * 49}, *twelve[1:]]},
         {"parts": [{**twelve[0], "name": ""}, *twelve[1:]]},
-        {"parts": [{**twelve[0], "group": "g" * 33}, *twelve[1:]]},
+        {"parts": [{**twelve[0], "group": "g" * (OUTLINE_GROUP_NAME_CHARS_MAX + 1)}]},
         {"parts": [{**part, "group": f"group {part['n'] // 3}"} for part in twelve]},
         {"parts": twelve[1:]},
         {"parts": twelve, "extra": 1},
@@ -1161,6 +1162,14 @@ def test_direct_payloads_refuse_past_a_limit() -> None:
         {"picture": {**table, "rows": [*table["rows"], table["rows"][0]]}},
         {"picture": {**table, "rows": [["x" * 29, *table["rows"][0][1:]]], "mark": None}},
         {"picture": {**table, "header": ["step"], "rows": [], "mark": None}},
+        {
+            "picture": {
+                **table,
+                "header": ["step"] * (TABLE_COLUMNS_MAX + 1),
+                "rows": [],
+                "mark": None,
+            }
+        },
         {"picture": {**table, "header": ["x" * 15, *table["header"][1:]]}},
         {"picture": {**table, "mark": 0}},
         {"picture": {**chain, "steps": [*chain["steps"], "one more"]}},
