@@ -106,6 +106,7 @@ def test_first_reply_speaks_only_the_problem() -> None:
         in FLAT
     )
     assert "Ask one question at a time, on one thing, never two joined together" in FLAT
+    assert "Silently fit the problem to the learner's background." in FLAT
     assert "before the second reply's question, that they can ask to be told directly" in FLAT
 
 
