@@ -115,6 +115,13 @@ def test_no_verdict_word_and_the_fill_in_ends_the_lesson() -> None:
     assert "ending that reply on a statement, then END on its own line" in FLAT
 
 
+def test_the_close_case_reaches_past_any_one_answer() -> None:
+    assert (
+        "one fresh-case question for the lesson, drawing on the parts taught, "
+        "beyond any one earlier answer" in FLAT
+    )
+
+
 def test_a_correct_reason_is_not_asked_again() -> None:
     assert "a correct reason, even hedged, is accepted in the learner's own words" in FLAT
     assert "never asked for again until the close" in FLAT
