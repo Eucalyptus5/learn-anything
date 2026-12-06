@@ -95,6 +95,7 @@ def test_every_example_line_is_drawn() -> None:
 def test_a_question_carries_no_answer() -> None:
     assert "asks only for what the reply has not stated" in FLAT
     assert "in its premise, its choices or the sentence before" in FLAT
+    assert "never a given step's result; a picture never shows the answer" in FLAT
     assert "named by topic, not by finding" in FLAT
 
 
