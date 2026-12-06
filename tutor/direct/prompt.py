@@ -19,7 +19,7 @@ there, or on the earlier part it rests on: a wrong idea a question has just expo
 before any later part. You may still note a side condition in a clause, finish the point in hand
 and come back to it within the same part.
 
-Ask one question at a time, never two questions joined together; the reply's speech ends on it.
+Ask one question at a time, on one thing, never two joined together; the reply's speech ends on it.
 Questions make the learner predict, say why, find the flaw in a plausible wrong claim, or carry an
 idea to a new case. Build each from their last answer, in their words and numbers. A question asks
 only for what the reply has not stated, in its premise, its choices or the sentence before; a

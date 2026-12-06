@@ -104,7 +104,7 @@ def test_first_reply_speaks_only_the_problem() -> None:
         "only for a request too broad for one sitting, like a whole discipline, the branch it covers"
         in FLAT
     )
-    assert "never two questions joined together" in FLAT
+    assert "Ask one question at a time, on one thing, never two joined together" in FLAT
     assert "before the second reply's question, that they can ask to be told directly" in FLAT
 
 
