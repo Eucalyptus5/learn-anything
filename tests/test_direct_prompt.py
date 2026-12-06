@@ -99,6 +99,14 @@ def test_a_question_carries_no_answer() -> None:
     assert "named by topic, not by finding" in FLAT
 
 
+def test_a_miss_withholds_the_answer_and_the_fix() -> None:
+    assert "On a miss, withhold the answer and the fix;" in FLAT
+    assert "a narrower question that lets the learner find the contradiction" in FLAT
+    assert FLAT.index("withhold the answer and the fix") < FLAT.index(
+        "After two misses on one point"
+    )
+
+
 def test_first_reply_speaks_only_the_problem() -> None:
     assert "Your first reply speaks only the real problem with real values" in FLAT
     assert (
