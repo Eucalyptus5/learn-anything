@@ -55,7 +55,9 @@ CALL_FAULTS = (*CALL_ERRORS, httpx2.TimeoutException)
 
 
 class _CutShort(Exception):
-    pass
+    def __init__(self, kind: Fault) -> None:
+        super().__init__(kind)
+        self.kind: Fault = kind
 
 
 def request_from(subject: str, starting_from: str) -> str:
@@ -216,6 +218,7 @@ class DirectLoop:
         self._speaking.cancel()
         self._transport.flush_playout()
         self._reading.cancel()
+        self._watching.cancel()
 
     def _arm(self) -> None:
         self._disarm()
@@ -485,7 +488,7 @@ class DirectLoop:
                     reply.heard.lands(key, now)
                     await self._show(reply, key, shown, 0)
         except _CutShort as short:
-            reply.fault = short.args[0]
+            reply.fault = short.kind
         except CALL_FAULTS as error:
             reply.fault, reply.error = "raised", type(error).__name__
         finally:
