@@ -18,7 +18,9 @@ class ScriptedSource:
     def __init__(self, events: Sequence[InputEvent]) -> None:
         self._events = events
         self._free = 0
+        self._taken = 0
         self._changed = asyncio.Event()
+        self._moved = asyncio.Event()
         self.drained = asyncio.Event()
 
     def release(self, count: int = 1) -> None:
@@ -28,8 +30,18 @@ class ScriptedSource:
     def end(self) -> None:
         self.release(len(self._events) + 1)
 
+    async def took(self, count: int) -> None:
+        async def seen() -> None:
+            while self._taken < count:
+                self._moved.clear()
+                await self._moved.wait()
+
+        await asyncio.wait_for(seen(), HANG_GUARD_S)
+
     async def events(self) -> AsyncIterator[InputEvent]:
         for at in range(len(self._events) + 1):
+            self._taken = at
+            self._moved.set()
             while self._free <= at:
                 self._changed.clear()
                 await self._changed.wait()
@@ -105,6 +117,7 @@ class Hold(asyncio.Event):
 class Timeline:
     def __init__(self) -> None:
         self.now = 0.0
+        self.woken = 0
         self.parked_at: list[float] = []
         self._changed = asyncio.Event()
         self._paces: list[tuple[float, asyncio.Future[None]]] = []
@@ -119,6 +132,8 @@ class Timeline:
         self.parked_at.append(self.now + wait)
         self._changed.set()
         await reached
+        self.woken += 1
+        self._changed.set()
 
     def due(self) -> list[float]:
         return sorted(due for due, reached in self._paces if not reached.done())
@@ -135,6 +150,14 @@ class Timeline:
     async def holds(self, *dues: float) -> None:
         async def seen() -> None:
             while self.due() != pytest.approx(sorted(dues)):
+                self._changed.clear()
+                await self._changed.wait()
+
+        await asyncio.wait_for(seen(), HANG_GUARD_S)
+
+    async def woke(self, count: int) -> None:
+        async def seen() -> None:
+            while self.woken < count:
                 self._changed.clear()
                 await self._changed.wait()
 

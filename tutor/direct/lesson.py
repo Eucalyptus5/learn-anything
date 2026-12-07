@@ -138,6 +138,7 @@ class Lesson:
 
     def silent(self) -> None:
         self.note(SILENT)
+        self._count("hint")
         self._hint = True
 
     def withdraw(self) -> None:

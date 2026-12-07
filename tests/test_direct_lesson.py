@@ -581,6 +581,14 @@ def test_a_hint_needs_no_question() -> None:
     assert made.take("That is the rule.").followup == "no_question"
 
 
+def test_a_hint_is_counted() -> None:
+    made = lesson()
+    made.silent()
+    assert made.counts == {"hint": 1}
+    made.withdraw()
+    assert made.counts == {"hint": 1}
+
+
 def test_a_withdrawn_outline_followup_is_owed_again() -> None:
     made = Lesson(REQUEST)
     first = "The sum is too small. Which arrow moves?"
