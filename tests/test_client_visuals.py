@@ -4757,7 +4757,7 @@ report({ passed, got, reasons });
 
 DIRECT_HARNESS = """
 import { createLatest } from "LATEST_URL";
-import { partGroups } from "PANEL_URL";
+import { atFoot, holdsSentence, partGroups } from "PANEL_URL";
 function mountRuntime() {}
 const refused = [];
 console.warn = (line) => refused.push(line);
@@ -4881,7 +4881,10 @@ const [app, side, loading, note, welcome, stage, connectButton] = Array.from({ l
 const [keys, keysButton, outline, where] = Array.from({ length: 4 }, () => element("div"));
 keys.hidden = true;
 outline.hidden = true;
-const thread = { querySelector: () => null };
+const thread = element("div");
+thread.querySelector = (selector) =>
+  thread.all().find((each) => each.classList.contains(selector.slice(1))) ?? null;
+Object.defineProperty(thread, "lastElementChild", { get: () => thread.children.at(-1) ?? null });
 const debug = { hidden: true };
 const drawing = {
   stops: 0,
@@ -4979,6 +4982,10 @@ def run_direct(probe: str) -> dict:
             "questionTimer",
             "bargedIn",
             "chain",
+            "turns",
+            "replyTurn",
+            "asked",
+            "rows",
         )
     }
     for name in ("outlines", "pictures"):
@@ -4992,6 +4999,9 @@ def run_direct(probe: str) -> dict:
         "dropHeld()",
         "applyState(payload)",
         "settle(timer)",
+        "startTurn(turnId)",
+        "leaveOut(line)",
+        "showSentence(payload)",
         "release(reason)",
         "endLoading()",
         "showParts(payload)",
@@ -5001,7 +5011,7 @@ def run_direct(probe: str) -> dict:
         found[signature] = re.search(
             rf"\nfunction {re.escape(signature)} \{{.*?\n\}}", client, re.DOTALL
         )
-    for name in ("state", "outline", "picture", "notice"):
+    for name in ("state", "caption", "outline", "picture", "notice"):
         found[name] = re.search(
             rf'\nonPayload\("{name}", \(payload\) => \{{.*?\n\}}\);', client, re.DOTALL
         )
@@ -5253,12 +5263,36 @@ report.dimmed = dimmed[0];
     assert out["refused"] == [] and out["markup"] == []
     moments = ("over", "waited", "at_once", "after_its_lead", "interrupted")
     assert [out[each][0] for each in moments] == ["lesson over"] * 5
-    assert out["over"][1:] == [0, 1]
-    assert out["waited"][1:] == [1, 0]
-    assert out["at_once"][1:] == [2, 0]
-    assert out["after_its_lead"][1:] == [2, 0]
-    assert out["interrupted"][1:] == [3, 0]
+    assert out["over"][1:] == [1, 1]
+    assert out["waited"][1:] == [2, 0]
+    assert out["at_once"][1:] == [3, 0]
+    assert out["after_its_lead"][1:] == [3, 0]
+    assert out["interrupted"][1:] == [4, 0]
     assert out["dimmed"] == [".now", "now"]
+
+
+def test_the_over_notice_dims_the_last_sentence() -> None:
+    out = run_direct("""
+const seen = () => ({
+  bright: thread.all().filter((each) => each.classList.contains("now")).map((each) => each.textContent),
+  chip: liveText.textContent,
+});
+receive({ type: "state", seq: 1, state: "speaking", interrupted: false, lead_ms: 0 });
+receive({
+  type: "caption", seq: 2, turn_id: "turn-1", text: "That is the whole idea.", lead_ms: 0,
+  scene_id: null,
+});
+tick(0);
+report.spoken = seen();
+receive(noticeOf(3, "waiting"));
+report.waiting = seen();
+receive(noticeOf(4, "over"));
+report.over = seen();
+""")
+    assert out["refused"] == [] and out["markup"] == []
+    assert out["spoken"] == {"bright": ["That is the whole idea."], "chip": "speaking"}
+    assert out["waiting"] == out["spoken"]
+    assert out["over"] == {"bright": [], "chip": "lesson over"}
 
 
 def test_the_over_chip_shows_no_moving_bars() -> None:

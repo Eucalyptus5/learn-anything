@@ -1245,6 +1245,7 @@ onPayload("notice", (payload) => {
   if (payload.kind !== "over") return;
   app.dataset.lesson = "over";
   liveText.textContent = "lesson over";
+  thread.querySelector(".now")?.classList.remove("now");
 });
 
 mount(canvas);
