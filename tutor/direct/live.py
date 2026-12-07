@@ -3,17 +3,19 @@ import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
+from typing import Literal, NamedTuple
 
+import httpx2
 from pydantic import ValidationError
 
 from tutor.captions import CaptionLog
 from tutor.chunker import Scrubber, clause_chunks, spoken_text
 from tutor.config import Settings
 from tutor.direct.heard import Heard
-from tutor.direct.lesson import Draft, Lesson, Shown, Turn
+from tutor.direct.lesson import MINUTES, NO_WORDS, Draft, Lesson, Shown
 from tutor.direct.reply import Speech
-from tutor.input_path import EndOfTurn, InputPath
-from tutor.reasoning import ReasoningClient, TurnStream
+from tutor.input_path import EndOfTurn, InputPath, SpeechStarted
+from tutor.reasoning import CALL_ERRORS, ReasoningClient, TurnStream
 from tutor.speech import Chunk, Speaker
 from tutor.transport import Connection
 from tutor.visuals import (
@@ -33,10 +35,26 @@ from tutor.visuals import (
 
 logger = logging.getLogger(__name__)
 
+HINT_AFTER_S = 20.0
+MINUTES_AFTER_S = 2100.0
+FIRST_TEXT_TIMEOUT_S = 30.0
+NOTICE_AFTER_S = 10.0
+RETRIES_AT_ONCE = 2
+RETRY_FIRST_S = 2.0
+RETRY_CAP_S = 60.0
+
 OUTLINE_LINES = ("OUTLINE", "HERE", "PASSED", "ADD")
 CLOSE_LINES = ("CLOSE", "END")
 
 Line = tuple[int, Shown]
+State = Literal["listening", "thinking", "speaking"]
+
+
+class _CutShort(Exception):
+    pass
+
+
+CALL_FAULTS = (*CALL_ERRORS, httpx2.TimeoutException, _CutShort)
 
 
 def request_from(subject: str, starting_from: str) -> str:
@@ -47,11 +65,18 @@ def _ms(start: float, end: float) -> int:
     return int((end - start) * 1000)
 
 
+class _Said(NamedTuple):
+    text: str
+    at: float
+    typed: bool
+
+
 @dataclass
 class _Reply:
     turn_id: str
     stream: TurnStream
     draft: Draft
+    fed: float
     text: str = ""
     heard: Heard = field(default_factory=Heard)
     clauses: asyncio.Queue[Chunk | None] = field(default_factory=asyncio.Queue)
@@ -59,6 +84,9 @@ class _Reply:
     trailing: list[Line] = field(default_factory=list)
     starts: dict[int, float] = field(default_factory=dict)
     outlined: int = -1
+    sent: bool = False
+    failed: bool = False
+    cut: float | None = None
 
 
 class DirectLoop:
@@ -79,19 +107,38 @@ class DirectLoop:
         self._lesson = Lesson(request)
         self._source = source
         self._speaker = speaker
+        self._transport = transport
         self._reasoning = reasoning
         self._clock = clock
         self._pace = pace
         self._captions = captions
         self._visuals = VisualChannel(transport)
-        self._lines: asyncio.Queue[tuple[str, float] | None] = asyncio.Queue()
+        self._inbox: asyncio.Queue[_Said | asyncio.Task[None] | None] = asyncio.Queue()
         self._pushed = 0
         self._pictures: dict[int, float] = {}
+        self._chip: State | None = None
+        self._turns = 0
         self._since: float | None = None
+        self._began: float | None = None
+        self._minuted = False
+        self._live: _Reply | None = None
+        # the call owed is a follow-up or a hint, and none of it has been recorded
+        self._joined = False
+        # set while a reply the learner stopped waits for their line: True when part was heard
+        self._broke: bool | None = None
+        self._hinted = False
+        self._noticed = False
+        self._failures = 0
+        self._pause = 0.0
+        self._ended = False
+        self._over = False
         self._listening: asyncio.Task[None] | None = None
         self._teaching: asyncio.Task[None] | None = None
         self._reading: asyncio.Task[None] | None = None
         self._speaking: asyncio.Task[None] | None = None
+        self._watching: asyncio.Task[None] | None = None
+        self._hinting: asyncio.Task[None] | None = None
+        self._pausing: asyncio.Task[None] | None = None
         transport.on_json(self._on_json)
 
     async def run(self) -> None:
@@ -108,7 +155,15 @@ class DirectLoop:
             await self.aclose()
 
     async def aclose(self) -> None:
-        held = (self._listening, self._teaching, self._reading, self._speaking)
+        held = (
+            self._listening,
+            self._teaching,
+            self._reading,
+            self._speaking,
+            self._watching,
+            self._hinting,
+            self._pausing,
+        )
         tasks = [task for task in held if task is not None]
         for task in tasks:
             task.cancel()
@@ -124,7 +179,8 @@ class DirectLoop:
             )
             return
         if isinstance(message, SayMessage):
-            self._hear(message.text)
+            self._interrupt()
+            self._inbox.put_nowait(_Said(message.text, self._clock(), True))
         elif isinstance(message, DirectDrawn):
             self._drawn(message)
         elif not isinstance(message, ThemeMessage):
@@ -143,47 +199,118 @@ class DirectLoop:
             _ms(pushed, self._clock()),
         )
 
-    def _hear(self, text: str) -> None:
-        self._lines.put_nowait((text, self._clock()))
+    def _interrupt(self) -> None:
+        self._disarm()
+        reply = self._live
+        if reply is None or reply.cut is not None:
+            return
+        reply.cut = self._clock()
+        self._speaking.cancel()
+        self._transport.flush_playout()
+        self._reading.cancel()
+
+    def _arm(self) -> None:
+        self._disarm()
+        if not (self._hinted or self._ended):
+            self._hinting = asyncio.create_task(self._after(HINT_AFTER_S), name="direct-hint")
+
+    def _disarm(self) -> None:
+        if self._hinting is not None:
+            self._hinting.cancel()
+            self._hinting = None
+
+    def _unpause(self) -> None:
+        if self._pausing is not None:
+            self._pausing.cancel()
+            self._pausing = None
+
+    async def _after(self, wait: float) -> None:
+        await self._pace(wait)
+        # the timer is its own token: one that was dropped while its token waited no longer matches
+        self._inbox.put_nowait(asyncio.current_task())
 
     async def _listen(self) -> None:
         async for event in self._source.events():
-            if isinstance(event, EndOfTurn):
-                self._hear(event.text)
-        self._lines.put_nowait(None)
+            if isinstance(event, SpeechStarted):
+                self._interrupt()
+            elif isinstance(event, EndOfTurn):
+                self._inbox.put_nowait(_Said(event.text, self._clock(), False))
+        self._ended = True
+        self._disarm()
+        self._unpause()
+        self._inbox.put_nowait(None)
 
     async def _teach(self) -> None:
         await self._push(DirectOutline(parts=[]))
         await self._push(DirectPicture(picture=None, settle=True))
-        await self._push(TurnState(state="thinking"))
-        turns = 1
-        self._since = self._clock()
-        over = await self._answer("turn-1")
-        while (line := await self._lines.get()) is not None:
-            if over:
+        self._turn(self._clock())
+        await self._state("thinking")
+        while True:
+            while await self._reply():
+                pass
+            if not await self._attend():
+                return
+
+    def _turn(self, since: float) -> None:
+        self._turns += 1
+        self._since = since
+
+    async def _attend(self) -> bool:
+        while (item := await self._inbox.get()) is not None:
+            if self._over:
                 continue
-            text, self._since = line
-            turns += 1
-            turn_id = f"turn-{turns}"
-            self._lesson.hear(text)
-            if self._captions is not None:
-                self._captions.add("learner", turn_id, text)
-            await self._push(LearnerText(turn_id=turn_id, text=text))
-            await self._push(TurnState(state="thinking"))
-            over = await self._answer(turn_id)
+            if isinstance(item, asyncio.Task):
+                if item is self._hinting:
+                    self._hinting = None
+                    self._lesson.silent()
+                    self._joined = self._hinted = True
+                    logger.info("direct.hint")
+                    self._turn(self._clock())
+                elif item is self._pausing:
+                    self._pausing = None
+                    pause_ms = int(self._pause * 1000)
+                    logger.warning("direct.retry attempt=%d pause_ms=%d", self._failures, pause_ms)
+                else:
+                    continue
+            elif item.typed or any(char.isalnum() for char in item.text):
+                await self._hear(item)
+            else:
+                logger.info("direct.noise")
+                if self._pausing is not None:
+                    continue
+                if self._broke is None:
+                    self._arm()
+                    continue
+                if self._broke:
+                    self._lesson.note(NO_WORDS)
+                    self._turn(item.at)
+                self._broke = None
+            if self._chip != "thinking":
+                await self._state("thinking")
+            return True
+        return False
 
-    async def _answer(self, turn_id: str) -> bool:
-        turn = await self._reply(turn_id)
-        while turn.followup is not None:
-            turn = await self._reply(turn_id)
-        if turn.over:
-            await self._push(DirectNotice(kind="over"))
-        else:
-            await self._push(TurnState(state="listening"))
-        return turn.over
+    async def _hear(self, line: _Said) -> None:
+        self._disarm()
+        self._unpause()
+        if self._joined:
+            self._lesson.withdraw()
+        self._joined = self._hinted = False
+        self._broke = None
+        self._failures = 0
+        self._turn(line.at)
+        self._lesson.hear(line.text)
+        began = self._began
+        if began is not None and not self._minuted and self._clock() - began >= MINUTES_AFTER_S:
+            self._minuted = True
+            self._lesson.note(MINUTES)
+            logger.info("direct.minutes")
+        turn_id = f"turn-{self._turns}"
+        if self._captions is not None:
+            self._captions.add("learner", turn_id, line.text)
+        await self._push(LearnerText(turn_id=turn_id, text=line.text))
 
-    async def _reply(self, turn_id: str) -> Turn:
-        start = self._clock()
+    async def _reply(self) -> bool:
         stream = self._reasoning.start_turn(
             self._lesson,
             effort=self._cfg.direct_effort,
@@ -192,56 +319,127 @@ class DirectLoop:
             retries=0,
         )
         logger.info("direct.call")
-        reply = _Reply(turn_id, stream, self._lesson.draft())
-        self._reading = asyncio.create_task(self._read(reply, start), name="direct-read")
+        reply = _Reply(f"turn-{self._turns}", stream, self._lesson.draft(), self._clock())
+        self._live = reply
+        self._reading = asyncio.create_task(self._read(reply), name="direct-read")
         self._speaking = asyncio.create_task(self._speak(reply), name="direct-speak")
+        self._watching = asyncio.create_task(self._watch(reply), name="direct-watch")
         await asyncio.wait({self._reading, self._speaking}, return_when=asyncio.FIRST_EXCEPTION)
         if not self._reading.done():
             self._reading.cancel()
-            await asyncio.wait({self._reading})
-            self._speaking.result()
-        await asyncio.wait({self._speaking})
-        self._reading.result()
-        self._speaking.result()
-        end = reply.heard.end()
-        now = self._clock()
-        if end is not None and end > now:
-            await self._pace(end - now)
+        await asyncio.wait({self._reading, self._speaking})
+        self._live = None
+        self._watching.cancel()
+        if reply.cut is not None or self._reading.cancelled():
+            await stream.cancel()
+        for task in (self._speaking, self._reading):
+            if not task.cancelled():
+                task.result()
+            elif reply.cut is None and not reply.failed:
+                raise RuntimeError("a reply task was cancelled from outside the loop")
+        if reply.cut is not None:
+            return await self._interrupted(reply)
+        if reply.failed:
+            return await self._faulted(reply)
+        return await self._taken(reply)
+
+    async def _interrupted(self, reply: _Reply) -> bool:
+        heard = reply.heard.text(reply.cut)
+        if heard:
+            self._lesson.cut(heard, "learner")
+            logger.info("direct.cut by=learner")
+            self._joined = False
+        if heard or reply.sent:
+            board = self._lesson.board
+            await self._push(DirectOutline(parts=board.parts, settle=True))
+            await self._push(DirectPicture(picture=board.picture, settle=True))
+        await self._state("listening", interrupted=True)
+        self._broke = bool(heard)
+        return False
+
+    async def _faulted(self, reply: _Reply) -> bool:
+        heard = reply.heard.text(self._clock())
+        if heard:
+            self._lesson.cut(heard, "fault")
+            logger.info("direct.cut by=fault")
+            self._joined = False
+            self._turn(self._clock())
+        await self._notice(True)
+        if self._ended:
+            return False
+        self._failures += 1
+        paced = self._failures > RETRIES_AT_ONCE
+        self._pause = min(max(self._pause * 2, RETRY_FIRST_S), RETRY_CAP_S) if paced else 0.0
+        if self._chip != "thinking":
+            await self._state("thinking")
+        if paced:
+            self._pausing = asyncio.create_task(self._after(self._pause), name="direct-pause")
+            return False
+        logger.warning("direct.retry attempt=%d pause_ms=0", self._failures)
+        return True
+
+    async def _taken(self, reply: _Reply) -> bool:
         now = self._clock()
         for key, shown in reply.trailing:
             if shown.data.keyword not in OUTLINE_LINES:
                 reply.heard.lands(key, now)
                 await self._show(reply, key, shown, 0)
         turn = self._lesson.take(reply.text)
-        if stream.usage is not None:
-            self._lesson.sized(stream.usage.prompt_tokens)
+        if reply.stream.usage is not None:
+            self._lesson.sized(reply.stream.usage.prompt_tokens)
         logger.info(
             "direct.turn turn_id=%s followup=%s refusals=%d over=%s",
-            turn_id,
+            reply.turn_id,
             turn.followup or "none",
             len(turn.refusals),
             "true" if turn.over else "false",
         )
-        return turn
+        self._failures = 0
+        self._joined = turn.followup is not None
+        if self._joined:
+            return True
+        if turn.over:
+            self._over = True
+            await self._push(DirectNotice(kind="over"))
+        else:
+            await self._state("listening")
+            self._arm()
+        return False
 
-    async def _pieces(self, reply: _Reply, start: float) -> AsyncIterator[str | Shown]:
+    async def _watch(self, reply: _Reply) -> None:
+        await self._pace(NOTICE_AFTER_S)
+        if not reply.text.strip():
+            await self._notice(True)
+        while (left := reply.fed + FIRST_TEXT_TIMEOUT_S - self._clock()) > 0:
+            await self._pace(left)
+        reply.failed = True
+        self._reading.cancel()
+
+    async def _pieces(self, reply: _Reply) -> AsyncIterator[str | Shown]:
         silent = True
         async for chunk in reply.stream:
             if chunk.kind != "spoken":
                 continue
+            now = self._clock()
             if silent:
                 silent = False
-                logger.info("direct.first_text ms=%d", _ms(start, self._clock()))
+                logger.info("direct.first_text ms=%d", _ms(reply.fed, now))
+            reply.fed = now
             reply.text += chunk.text
+            if reply.text.strip():
+                await self._notice(False)
             for piece in reply.draft.feed(chunk.text):
                 yield piece.text if isinstance(piece, Speech) else piece
+        if reply.stream.ran_out or not reply.text.strip():
+            # raised before the draft closes: a reply cut short may end on half a line
+            raise _CutShort
         for piece in reply.draft.close():
             yield piece.text if isinstance(piece, Speech) else piece
 
-    async def _read(self, reply: _Reply, start: float) -> None:
+    async def _read(self, reply: _Reply) -> None:
         waiting: list[Line] = []
         try:
-            pieces = spoken_text(self._pieces(reply, start), Scrubber())
+            pieces = spoken_text(self._pieces(reply), Scrubber())
             async for item in clause_chunks(pieces):
                 if isinstance(item, str):
                     chunk = Chunk(len(reply.riding) + 1, item)
@@ -257,7 +455,10 @@ class DirectLoop:
                 if shown.data.keyword in OUTLINE_LINES:
                     reply.heard.lands(key, now)
                     await self._show(reply, key, shown, 0)
+        except CALL_FAULTS:
+            reply.failed = True
         finally:
+            self._watching.cancel()
             reply.clauses.put_nowait(None)
 
     async def _speak(self, reply: _Reply) -> None:
@@ -272,13 +473,16 @@ class DirectLoop:
             reply.heard.sounds(chunk.id, at)
             for key, _ in lines:
                 reply.heard.lands(key, at)
+            if self._began is None:
+                self._began = at
             if self._captions is not None:
                 self._captions.add("tutor", reply.turn_id, chunk.text)
             if self._since is not None:
                 ms = _ms(self._since, at)
                 logger.info("direct.first_sound turn_id=%s ms=%d", reply.turn_id, ms)
                 self._since = None
-                await self._push(TurnState(state="speaking", lead_ms=lead_ms))
+            if self._chip != "speaking":
+                await self._state("speaking", lead_ms=lead_ms)
             for key, shown in lines:
                 await self._show(reply, key, shown, lead_ms)
             await self._push(Caption(turn_id=reply.turn_id, text=chunk.text, lead_ms=lead_ms))
@@ -288,6 +492,10 @@ class DirectLoop:
             reply.heard.sounds(chunk.id, reply.starts[chunk.id], until)
 
         await self._speaker.speak(clauses(), on_play, on_spoken)
+        end = reply.heard.end()
+        now = self._clock()
+        if end is not None and end > now:
+            await self._pace(end - now)
 
     async def _show(self, reply: _Reply, key: int, shown: Shown, lead_ms: int) -> None:
         keyword = shown.data.keyword
@@ -295,9 +503,20 @@ class DirectLoop:
             # a line at the reply's end lands first; an older outline sent after it would undo it
             if key > reply.outlined:
                 reply.outlined = key
+                reply.sent = True
                 await self._push(DirectOutline(parts=shown.parts, lead_ms=lead_ms))
         elif keyword not in CLOSE_LINES:
+            reply.sent = True
             await self._push(DirectPicture(picture=shown.picture, lead_ms=lead_ms))
+
+    async def _notice(self, waiting: bool) -> None:
+        if waiting != self._noticed:
+            self._noticed = waiting
+            await self._push(DirectNotice(kind="waiting" if waiting else None))
+
+    async def _state(self, state: State, *, interrupted: bool = False, lead_ms: int = 0) -> None:
+        self._chip = state
+        await self._push(TurnState(state=state, interrupted=interrupted, lead_ms=lead_ms))
 
     async def _push(self, payload: ChannelPayload) -> None:
         self._pushed += 1

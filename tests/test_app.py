@@ -767,5 +767,6 @@ async def test_app_builds_the_named_loop(
 
     assert built == [DirectLoop, TurnLoop]
     assert voice.messages[0][-1] == {"role": "user", "content": SUBJECT}
-    assert voice.messages[1][-1] == {"role": "user", "content": USER_TEXT}
+    heard = voice.messages[1][-1]
+    assert (heard["role"], heard["content"].split("\n")[0]) == ("user", USER_TEXT)
     assert len(planner.prompts) == 1
