@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import aiohttp
-from pydantic import ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
@@ -54,6 +54,7 @@ BAR_MS = 10_000
 MIN_WAITS = 30
 MIN_LESSONS = 3
 CODES = {"PASS": 0, "MISS": 1, "REFUSED": 2}
+ACCESSIBLE = ("local.natively.chrome-accessible", "chrome (accessible)")
 
 PAGE = r"""
 (() => {
@@ -129,11 +130,11 @@ PAGE = r"""
     }
   };
   window.__bench = {
-    async play(b64) {
+    async play(b64, rate) {
       await open();
       const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       const pcm = new Int16Array(bytes.buffer);
-      const buffer = ctx.createBuffer(1, pcm.length, 16000);
+      const buffer = ctx.createBuffer(1, pcm.length, rate);
       const samples = buffer.getChannelData(0);
       for (let i = 0; i < pcm.length; i++) samples[i] = pcm[i] / 32768;
       const source = ctx.createBufferSource();
@@ -167,6 +168,16 @@ class Clip(NamedTuple):
     speech_end_ms: int
     duration_s: float
     b64: str
+
+
+class Listed(BaseModel):
+    id: str
+    path: str
+    speech_end_ms: int
+
+
+class Refused(Exception):
+    pass
 
 
 def p90(values: list[int]) -> int:
@@ -216,11 +227,17 @@ def summary(runs: list[Run]) -> str:
     return "\n".join(lines)
 
 
-def bar_line(times: list[int], lessons: int) -> str:
+def verdict(times: list[int], lessons: int) -> str:
     if len(times) < MIN_WAITS or lessons < MIN_LESSONS:
+        return "REFUSED"
+    return "PASS" if p90(times) <= BAR_MS else "MISS"
+
+
+def bar_line(times: list[int], lessons: int) -> str:
+    found = verdict(times, lessons)
+    if found == "REFUSED":
         return f"M7 REFUSED n={len(times)} lessons={lessons}"
-    worst = p90(times)
-    return "M7 PASS" if worst <= BAR_MS else f"M7 MISS p90={worst}"
+    return "M7 PASS" if found == "PASS" else f"M7 MISS p90={p90(times)}"
 
 
 class Pacer:
@@ -251,16 +268,26 @@ def measure(folders: list[Path]) -> int:
                 return 2
             rows.append([json.loads(line) for line in path.read_text().splitlines()])
         runs.append(Run(folder.resolve().name, turns(*rows)))
-    line = bar_line(waits(runs), len(runs))
+    times = waits(runs)
     print(table(runs))
     print(summary(runs))
-    print(line)
-    return CODES[line.split()[1]]
+    print(bar_line(times, len(runs)))
+    return CODES[verdict(times, len(runs))]
 
 
-def accessible_running(commands: str) -> bool:
-    low = commands.lower()
-    return "local.natively.chrome-accessible" in low or "chrome (accessible)" in low
+def accessible_running(processes: str, pid: int) -> bool:
+    rows = [line.split(None, 2) for line in processes.splitlines()]
+    parents = {int(row[0]): int(row[1]) for row in rows}
+    above: set[int] = set()
+    # A shell that launched the bench may quote the app's name in its own command line.
+    while pid in parents and pid not in above:
+        above.add(pid)
+        pid = parents[pid]
+    return any(
+        int(row[0]) not in above and any(name in row[2].lower() for name in ACCESSIBLE)
+        for row in rows
+        if len(row) == 3
+    )
 
 
 def free_port() -> int:
@@ -269,21 +296,38 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
-def load(listed: dict[str, Any], folder: Path) -> Clip:
-    path = folder / listed["path"]
+def load(listed: Listed, folder: Path) -> Clip:
+    path = folder / listed.path
     with wave.open(str(path)) as clip:
         if (clip.getframerate(), clip.getnchannels(), clip.getsampwidth()) != (CLIP_RATE, 1, 2):
             raise ValueError(f"{path} is not 16 kHz mono 16-bit")
         frames = clip.getnframes()
         b64 = base64.b64encode(clip.readframes(frames)).decode()
-    return Clip(listed["id"], listed["speech_end_ms"], frames / CLIP_RATE, b64)
+    return Clip(listed.id, listed.speech_end_ms, frames / CLIP_RATE, b64)
+
+
+def chosen(path: Path, ids: list[str]) -> list[Clip]:
+    if not path.is_file():
+        raise Refused(f"{path} is not a file")
+    try:
+        entries = TypeAdapter(list[Listed]).validate_json(path.read_bytes())
+    except ValidationError:
+        raise Refused(f"{path} is not a list of clips with id, path and speech_end_ms") from None
+    listed = {entry.id: entry for entry in entries}
+    unknown = [name for name in ids if name not in listed]
+    if unknown:
+        raise Refused(f"{path} holds no {', '.join(unknown)}")
+    try:
+        return [load(listed[name], path.parent) for name in ids]
+    except (OSError, wave.Error, ValueError) as error:
+        raise Refused(str(error)) from None
 
 
 async def play(cdp: Cdp, b64: str) -> float | None:
     reply = await cdp.call(
         "Runtime.evaluate",
         {
-            "expression": f"window.__bench.play({json.dumps(b64)})",
+            "expression": f"window.__bench.play({json.dumps(b64)}, {CLIP_RATE})",
             "awaitPromise": True,
             "returnByValue": True,
         },
@@ -446,21 +490,21 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.measure is not None:
         return measure(args.measure)
     absent = [name for name in ("subject", "clips", "ids", "out") if getattr(args, name) is None]
     if absent:
         parser.error("a run needs " + ", ".join(f"--{name}" for name in absent))
-    if not args.clips.is_file():
-        print(f"refused: {args.clips} is not a file", file=sys.stderr)
+    try:
+        clips = chosen(args.clips, args.ids)
+    except Refused as refusal:
+        print(f"refused: {refusal}", file=sys.stderr)
         return 2
-    listed = {clip["id"]: clip for clip in json.loads(args.clips.read_text())}
-    unknown = [name for name in args.ids if name not in listed]
-    if unknown:
-        print(f"refused: {args.clips} holds no {', '.join(unknown)}", file=sys.stderr)
+    if args.out.exists() and not args.out.is_dir():
+        print(f"refused: {args.out} is not a folder", file=sys.stderr)
         return 2
     if args.out.exists() and any(args.out.iterdir()):
         print(f"refused: {args.out} already holds files", file=sys.stderr)
@@ -473,19 +517,14 @@ def main() -> int:
     if not Path(cfg.look_chrome).is_file():
         print(f"refused: no Chrome at {cfg.look_chrome}", file=sys.stderr)
         return 2
-    commands = subprocess.run(
-        ["ps", "-Ao", "command="], capture_output=True, text=True, check=True
+    processes = subprocess.run(
+        ["ps", "-Ao", "pid=,ppid=,command="], capture_output=True, text=True, check=True
     ).stdout
-    if accessible_running(commands):
+    if accessible_running(processes, os.getpid()):
         print(
             "refused: the Chrome (accessible) app is running; it quits every Chrome",
             file=sys.stderr,
         )
-        return 2
-    try:
-        clips = [load(listed[name], args.clips.parent) for name in args.ids]
-    except (OSError, wave.Error, ValueError) as error:
-        print(f"refused: {error}", file=sys.stderr)
         return 2
     return asyncio.run(session(args, clips, cfg.look_chrome))
 
