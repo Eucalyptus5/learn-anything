@@ -11,6 +11,7 @@ from tutor.direct.reply import (
     Speech,
     read_reply,
     spoken,
+    written,
 )
 
 REPLIES = [
@@ -207,3 +208,18 @@ def test_spoken_strips_the_ends_and_collapses_spaces() -> None:
     pieces = [Speech(text="  One. "), Data(keyword="CLEAR", body=""), Speech(text="  Two?  ")]
     assert spoken(pieces) == "One. Two?"
     assert spoken([]) == ""
+
+
+@pytest.mark.parametrize(
+    "line", [*BARE, "ARRAY: 1, 3, 4 | left@1", "CLOSE: done", "OUTLINE: basics: pointers; sums"]
+)
+def test_a_line_is_written_as_it_was_read(line: str) -> None:
+    [data] = read_reply(line)
+    assert written(data.keyword, data.body) == line
+    assert read_reply(written(data.keyword, data.body)) == [data]
+
+
+def test_a_padded_line_is_written_plain() -> None:
+    [here, step] = read_reply("HERE:3\nSTEP:")
+    assert written(here.keyword, here.body) == "HERE: 3"
+    assert read_reply(written(step.keyword, step.body)) == [step]

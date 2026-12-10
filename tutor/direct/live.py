@@ -14,8 +14,8 @@ from tutor.captions import CaptionLog, StageLog
 from tutor.chunker import Scrubber, clause_chunks, spoken_text
 from tutor.config import Settings
 from tutor.direct.heard import Heard
-from tutor.direct.lesson import MINUTES, NO_WORDS, Draft, Lesson, Shown
-from tutor.direct.reply import BARE, Data, Speech
+from tutor.direct.lesson import DONE, MINUTES, NO_WORDS, Draft, Lesson, Shown
+from tutor.direct.reply import Data, Speech, written
 from tutor.direct.scene import SceneFault, StageScene, compiled, sends
 from tutor.input_path import EndOfTurn, InputPath, SpeechStarted
 from tutor.motion.schema import SceneData
@@ -496,6 +496,8 @@ class DirectLoop:
                 reply.heard.lands(key, now)
                 await self._show(reply, key, shown, 0, now)
         turn = self._lesson.take(reply.text)
+        if turn.followup == "close_refused":
+            self._row(reply, "line", DONE, drawn=False, reason=turn.followup)
         self._tell(reply)
         if reply.stream.usage is not None:
             self._lesson.sized(reply.stream.usage.prompt_tokens)
@@ -700,7 +702,7 @@ class DirectLoop:
         reason: str | None = None,
     ) -> None:
         if self._stage_log is not None:
-            line = data.keyword if data.keyword in BARE else f"{data.keyword}: {data.body}"
+            line = written(data.keyword, data.body)
             self._stage_log.add(reply.turn_id, kind, line, drawn, reason)
 
     async def _notice(self, kind: Notice | None) -> None:

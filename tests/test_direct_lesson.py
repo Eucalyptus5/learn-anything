@@ -6,9 +6,17 @@ import pytest
 import tutor.direct.lesson as lesson_module
 from tests.test_direct_board import ROW, SEVEN, SIX_CELLS, TABLE
 from tutor.direct.board import Board, Refusal
-from tutor.direct.lesson import LONG_AT_TOKENS, Draft, Lesson, Shown, Turn
+from tutor.direct.lesson import (
+    CHANGE_LINES,
+    LONG_AT_TOKENS,
+    PICTURE_LINES,
+    Draft,
+    Lesson,
+    Shown,
+    Turn,
+)
 from tutor.direct.prompt import DIRECT_PROMPT
-from tutor.direct.reply import Data, Speech, read_reply, spoken
+from tutor.direct.reply import BARE, KEYWORDS, Data, Speech, read_reply, spoken
 
 REQUEST = "Teach me two pointers. I know loops."
 ASKED = "The row is sorted and the target is twelve. Which arrow moves when the sum is too small?"
@@ -898,3 +906,13 @@ def test_nothing_is_noted_in_the_close() -> None:
     made.take("So which arrow moves?")
     assert made.messages()[-1] == tutor("So which arrow moves?")
     assert made.counts == {}
+
+
+def test_every_keyword_is_a_picture_a_change_or_neither_by_name() -> None:
+    pictures = {"ARRAY", "TABLE", "ROW", "STEP", "GRAPH", "QUEUE", "STACK"}
+    changes = {"ARROWS", "MARK", "CLEAR", "VISIT", "ENQUEUE", "DEQUEUE", "PUSH", "POP"}
+    draws_nothing = {"OUTLINE", "HERE", "PASSED", "ADD", "CLOSE", "END"}
+    assert PICTURE_LINES == pictures
+    assert CHANGE_LINES == pictures | changes
+    assert len(KEYWORDS + BARE) == len(pictures) + len(changes) + len(draws_nothing)
+    assert set(KEYWORDS + BARE) == pictures | changes | draws_nothing

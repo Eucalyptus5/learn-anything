@@ -1,6 +1,6 @@
 from math import inf
 
-from tutor.direct.reply import BARE, Data
+from tutor.direct.reply import Data, written
 
 
 class Heard:
@@ -35,7 +35,7 @@ class Heard:
                 keyword = piece.keyword
                 if self._landed.get(key, inf) > now or (keyword == "END" and not said):
                     continue
-                rows.append(keyword if keyword in BARE else f"{keyword}: {piece.body}")
+                rows.append(written(keyword, piece.body))
                 joins = False
             elif self._starts.get(key, inf) <= now:
                 if joins:

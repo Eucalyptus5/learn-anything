@@ -2928,6 +2928,26 @@ async def test_a_refused_end_is_recorded_and_a_taken_close_is_not(tmp_path: Path
     assert stage_rows(path)[2:] == [("turn-2", "line", "END", False, "no_target")]
 
 
+async def test_a_close_refused_for_open_parts_is_recorded(tmp_path: Path) -> None:
+    path = tmp_path / "lesson.stage.jsonl"
+    stage_log = StageLog(path)
+    early = "Good.\nMARK: 2\nCLOSE: done\nOne last case."
+    asked = "What changes with three arrows?"
+    room = loop([FIRST, early, asked], [EndOfTurn(text=LEFT)], stage_log=stage_log)
+
+    await finished(room)
+    await stage_log.aclose()
+
+    assert stage_rows(path)[2:] == [
+        ("turn-2", "line", "MARK: 2", True, None),
+        ("turn-2", "line", "CLOSE: done", False, "close_refused"),
+    ]
+    assert room.speaker.spoken == [SORTED, WHICH, "Good.", asked]
+    assert room.reasoning.messages[2][-2] == tutor("Good.\nMARK: 2")
+    assert last_user(room, 2)["content"].startswith("[room: these parts are still open: 1 ")
+    assert notices(room) == []
+
+
 async def test_a_scene_fault_is_recorded(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
     path = tmp_path / "lesson.stage.jsonl"

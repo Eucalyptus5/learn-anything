@@ -274,9 +274,10 @@ class Board:
             case "CLEAR":
                 self.picture = self.scene = None
             case "CLOSE":
-                if body not in ("done", "stopped"):
+                closing = _one(body)
+                if closing not in ("done", "stopped"):
                     raise _Refused("shape")
-                self.closing = body
+                self.closing = closing
             case "END":
                 if self.closing is None:
                     raise _Refused("no_target")
@@ -306,7 +307,7 @@ class Board:
         ]
 
     def _here(self, body: str) -> None:
-        n = _number(body)
+        n = _number(_one(body))
         _exist([n], len(self.parts))
         self.parts = [
             part
@@ -399,7 +400,7 @@ class Board:
         self.scene = None
 
     def _mark(self, body: str) -> None:
-        mark = None if body == "none" else _number(body)
+        mark = None if body == "none" else _number(_one(body))
         match self.picture:
             case None:
                 raise _Refused("no_target")

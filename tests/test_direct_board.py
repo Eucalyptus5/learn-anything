@@ -17,7 +17,7 @@ from tutor.direct.board import (
     Refusal,
     TablePicture,
 )
-from tutor.direct.reply import Data, read_reply
+from tutor.direct.reply import KEYWORDS, Data, read_reply
 from tutor.direct.scene import SCENE_STEPS_MAX, Change, StageScene
 from tutor.motion.language import STEPS_MAX
 from tutor.signaling import CLIENT_ROOT
@@ -1257,7 +1257,20 @@ def test_a_placeholder_field_is_refused() -> None:
             (("QUEUE: A",), f"ENQUEUE: {word}"),
             ((), f"ENQUEUE: {word}"),
             ((), f"PUSH: {word}"),
+            ((SEVEN,), f"HERE: {word}"),
+            ((), f"HERE: {word}"),
+            ((SEVEN,), f"PASSED: 1 {word}"),
+            ((), f"PASSED: {word}"),
+            ((FIVE_CELLS,), f"MARK: {word}"),
+            ((TABLE, ROW), f"MARK: {word}"),
+            ((), f"MARK: {word}"),
+            ((GRAPH,), f"QUEUE: {word}"),
+            ((), f"STACK: A, {word}"),
+            (("STACK: A",), f"PUSH: {word}"),
+            ((), f"CLOSE: {word}"),
+            ((SEVEN,), f"CLOSE: {word}"),
         ]
+        assert {line.partition(":")[0] for _, line in refused} == set(KEYWORDS)
         for before, line in refused:
             made, refusals = board(*before)
             assert refusals == []

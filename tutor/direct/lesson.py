@@ -6,13 +6,13 @@ from pydantic import BaseModel
 from tutor.direct.board import Board, Part, Picture, Reason, Refusal
 from tutor.direct.prompt import DIRECT_PROMPT
 from tutor.direct.reply import (
-    BARE,
     Data,
     ReplyPiece,
     ReplyReader,
     Speech,
     _read_with_starts,
     spoken,
+    written,
 )
 from tutor.direct.scene import StageScene
 
@@ -53,6 +53,8 @@ NO_PICTURE = (
 )
 STALE = "the stage has not changed for two replies"
 
+DONE = Data(keyword="CLOSE", body="done")
+
 
 class Turn(BaseModel):
     spoken: str
@@ -70,7 +72,7 @@ class Shown(BaseModel):
 
 
 def _early_close(data: Data, board: Board) -> bool:
-    return (data.keyword, data.body) == ("CLOSE", "done") and bool(board.open_parts())
+    return data == DONE and bool(board.open_parts())
 
 
 class Draft:
@@ -199,8 +201,7 @@ class Lesson:
     def faulted(self, data: Data, scene_id: str) -> None:
         if self.board.scene is not None and self.board.scene.scene_id == scene_id:
             self.board.scene = None
-        line = data.keyword if data.keyword in BARE else f"{data.keyword}: {data.body}"
-        self.note(NOT_DRAWN.format(line=line, reason="fault"))
+        self.note(NOT_DRAWN.format(line=written(data.keyword, data.body), reason="fault"))
         self._count("fault")
 
     def withdraw(self) -> None:
@@ -245,8 +246,7 @@ class Lesson:
             self._turns += [*self._open_turn(), ("assistant", kept)]
             self._words, self._notes = [], []
         for refused in refusals:
-            keyword = refused.keyword
-            line = keyword if keyword in BARE else f"{keyword}: {refused.body}"
+            line = written(refused.keyword, refused.body)
             self.note(NOT_DRAWN.format(line=line, reason=refused.reason))
         turn = Turn(
             spoken=spoken(pieces), refusals=refusals, followup=followup, over=self.board.ended

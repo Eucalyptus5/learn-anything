@@ -95,5 +95,9 @@ def read_reply(text: str) -> list[ReplyPiece]:
     return [piece for _, piece in _read_with_starts(text)]
 
 
+def written(keyword: str, body: str) -> str:
+    return keyword if keyword in BARE else f"{keyword}: {body}"
+
+
 def spoken(pieces: Iterable[ReplyPiece]) -> str:
     return " ".join("".join(p.text for p in pieces if isinstance(p, Speech)).split())

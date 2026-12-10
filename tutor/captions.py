@@ -12,10 +12,10 @@ logger = logging.getLogger(__name__)
 
 
 class _RowLog:
-    def __init__(self, path: Path, clock: Callable[[], float], name: str) -> None:
+    def __init__(self, path: Path, clock: Callable[[], float], name: str, failed: str) -> None:
         self._path = path
         self._clock = clock
-        self._name = name
+        self._failed = failed
         self._start = clock()
         self._rows: queue.SimpleQueue[str | None] = queue.SimpleQueue()
         self._writer = threading.Thread(target=self._write, name=name, daemon=True)
@@ -38,7 +38,7 @@ class _RowLog:
                     file.write(row + "\n")
                 drained = True
         except OSError as error:
-            logger.error("%s.failed error=%s", self._name, type(error).__name__)
+            logger.error("%s error=%s", self._failed, type(error).__name__)
             if not drained:
                 for _ in iter(self._rows.get, None):
                     pass
@@ -46,7 +46,7 @@ class _RowLog:
 
 class CaptionLog(_RowLog):
     def __init__(self, path: Path, clock: Callable[[], float] = time.perf_counter) -> None:
-        super().__init__(path, clock, "captions")
+        super().__init__(path, clock, "captions", "captions.failed")
 
     def add(self, who: Literal["tutor", "learner"], turn_id: str, text: str) -> None:
         self._put(who=who, turn_id=turn_id, text=text)
@@ -54,7 +54,7 @@ class CaptionLog(_RowLog):
 
 class StageLog(_RowLog):
     def __init__(self, path: Path, clock: Callable[[], float] = time.monotonic) -> None:
-        super().__init__(path, clock, "stage")
+        super().__init__(path, clock, "stage", "stage.failed")
 
     def add(
         self,
