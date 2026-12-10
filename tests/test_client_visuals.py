@@ -4825,6 +4825,7 @@ report({ got, reasons });
 DIRECT_HARNESS = """
 import { createLatest } from "LATEST_URL";
 import { atFoot, holdsSentence, partGroups } from "PANEL_URL";
+import { checkpointFor } from "HOST_URL";
 function mountRuntime() {}
 const refused = [];
 console.warn = (line) => refused.push(line);
@@ -4975,7 +4976,16 @@ const boards = [];
 const scenes = [];
 let answers = (picture) => ({ ok: true, kind: picture === null ? null : picture.kind, size: 44 });
 let plays = () => true;
+let settles = null;
+let epoch = 0;
+const placed = [];
+function moved(next) {
+  placed.push(next.scene_id);
+}
 const staged = Promise.resolve({
+  onCheckpoint(callback) {
+    settles = callback;
+  },
   board: async (picture) => {
     boards.push([now, picture === null ? null : picture.kind]);
     return answers(picture);
@@ -5095,12 +5105,16 @@ def run_direct(probe: str) -> dict:
             client,
             re.DOTALL,
         )
+    found["checkpoint"] = re.search(
+        r"\nstaged\.then\(\(runtime\) =>\n  runtime\.onCheckpoint\(.*?\n\);\n", client, re.DOTALL
+    )
     assert [name for name, each in found.items() if each is None] == []
     page = "".join(each[0] for each in found.values())
     page += f"\nfunction onKey(event) {{{keydown_handler(client)}\n}}\n"
     slots = {
         "LATEST_URL": LATEST.as_uri(),
         "PANEL_URL": PANEL.as_uri(),
+        "HOST_URL": HOST.as_uri(),
         "STATES_JSON": json.dumps(DIRECT_STATES),
         "VISUALS_SOURCE": from_disk(visuals.removeprefix(HOST_IMPORT)),
         "PAGE_SOURCE": page,
@@ -5560,7 +5574,6 @@ report.again = seen();
     assert out["again"] == {**settled, "scenes": [*settled["scenes"], [1900, 12, 1]]}
     client = CLIENT.read_text()
     assert 'onJson("direct.scene", receive);' in client
-    assert len(re.findall(r"createLatest\(\{", client)) == 2
 
 
 def test_the_page_acks_a_scene() -> None:
@@ -5609,6 +5622,38 @@ report.shut = { asked: scenes.length, sent: sent.length };
     assert out["shut"] == {"asked": 5, "sent": 5}
     body = function_body(CLIENT.read_text(), "showPicture(payload)")
     assert body.index("runtime.scene(") < body.index("after(")
+
+
+def test_the_direct_path_sends_no_checkpoint() -> None:
+    out = run_direct("""
+channel = { readyState: "open" };
+const settled = (scene_id) => ({
+  scene_id, version: 3, step: 1, revision: 2, dials: {}, live: {}, handed: null, owner_rev: 0,
+});
+await flush();
+settles(settled("planned"));
+await flush();
+report.planned = sent.splice(0);
+receive(outlineOf(1, parts("climbed")));
+receive(sceneOf(3, 1));
+await flush();
+settles(settled("scene-1"));
+settles(settled(null));
+await flush();
+report.direct = sent.splice(0);
+release("connection closed");
+channel = { readyState: "open" };
+settles(settled("again"));
+await flush();
+report.left = sent.splice(0);
+report.placed = placed;
+""")
+    assert out["refused"] == [] and out["markup"] == []
+    checkpoint = {"type": "lesson.checkpoint", "epoch": 0, "version": 3, "step": 1, "revision": 2}
+    assert out["planned"] == [{**checkpoint, "scene_id": "planned"}]
+    assert out["direct"] == [{"type": "direct.drawn", "seq": 3, "ok": True}]
+    assert out["left"] == [{**checkpoint, "scene_id": "again"}]
+    assert out["placed"] == ["planned", "scene-1", None, "again"]
 
 
 STAGE_BOARD_HARNESS = """

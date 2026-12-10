@@ -599,6 +599,41 @@ test("a transition landing mid-change starts from what is drawn", () => {
   }
 });
 
+test("a cut drops the scene at once and the next scene enters as on a fresh stage", () => {
+  const { clock, surface, runtime } = loaded("squares");
+  const checkpoints = [];
+  runtime.onCheckpoint((checkpoint) => checkpoints.push(checkpoint.scene_id));
+  fired(runtime.show(1));
+  clock.advance(FRAME);
+  fired(runtime.transition(scene("squares_swapped"), [], 1));
+  clock.advance(CHANGE / 2);
+  assert.ok([...surface.records.keys()].some((id) => id.startsWith("~")));
+  const calls = surface.calls.length;
+  const cut = fired(runtime.command("cut", {}));
+  assert.deepEqual([...surface.records.keys()], []);
+  assert.ok(surface.calls.slice(calls).every(([op]) => op === "drop"));
+  assert.equal(cut.position.scene_id, null);
+  assert.equal(cut.report.settled, true);
+  assert.deepEqual(cut.report.objects, []);
+  clock.advance(FRAME);
+  assert.deepEqual([...surface.records.keys()], []);
+  assert.equal(checkpoints.at(-1), null);
+
+  const fresh = mount();
+  const entered = (stage) => {
+    const landed = fired(stage.runtime.transition(scene("squares"), [], 0));
+    const played = fired(stage.runtime.play(1));
+    stage.clock.advance(CHANGE / 2);
+    const mid = structuredClone([...stage.surface.records]);
+    const end = settle(stage.clock, stage.runtime);
+    const final = [...stage.surface.records];
+    return { landed: landed.report, played: played.report, mid, end, final };
+  };
+  const after = entered({ clock, surface, runtime });
+  assert.ok(after.final.length > 0);
+  assert.deepEqual(after, entered(fresh));
+});
+
 test("a probe mid-motion is unsettled and after it settled", () => {
   const { clock, runtime } = loaded("dials");
   fired(runtime.play(1));

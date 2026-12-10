@@ -817,6 +817,17 @@ export function createRuntime({
         landed,
       );
     },
+    // A board picture is drawn in the command that takes the scene off, so a cut has no morph and
+    // drops the scene's records itself; whoever cuts presents.
+    cut(args, stamp) {
+      const blank = { op: "transition", scene_id: null, scene: null, entry: null };
+      const result = fire(stamp, blank, () => {
+        flourishes = [];
+        change = null;
+      });
+      if (result.outcome === "fired") paint([]);
+      return result;
+    },
     attach({ epoch }) {
       book.attach(epoch);
       return done();

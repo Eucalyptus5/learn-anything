@@ -2,6 +2,7 @@ export const STAGE_DOCUMENT =
   '<!doctype html><meta charset="utf-8"><body><script type="module" src="/motion/page.mjs"></script></body>';
 
 const PREDICTION = "Your prediction";
+// The names tutor/direct/scene.py gives the graph and its row in every scene it writes.
 const KEPT = ["g", "r"];
 
 function plain(value) {
@@ -41,6 +42,8 @@ export function mountRuntime(container, { clock, theme, scheme, custom = false }
   const callbacks = [];
   const framed = [];
   let showing = null;
+  let sent = null;
+  let owed = 0;
   let queue = [];
   let next = 1;
   let disposed = false;
@@ -94,13 +97,28 @@ export function mountRuntime(container, { clock, theme, scheme, custom = false }
     return send(name, args, null, reported);
   }
 
+  // Only the frame's answers tell which scene it shows. While one is owed, what was sent is taken
+  // to have landed, so two pushes of one scene sent together still glide from one to the next.
+  function asked(id) {
+    const same = id !== null && id === (owed === 0 ? showing : sent);
+    sent = id;
+    owed += 1;
+    return same;
+  }
+
+  function answered(id, fired) {
+    owed -= 1;
+    if (fired) showing = id;
+  }
+
   // Results come back in the order sent, so the last one knows whether every command fired; only
   // then does the frame's next presented frame answer for the scene.
-  function drawn(commands) {
+  function drawn(id, commands) {
     let fired = true;
     const answers = commands.map(([op, args], at) =>
       send(op, args, null, (result) => {
         fired = fired && result.outcome === "fired";
+        if (at === 0) answered(id, fired);
         if (!fired || at < commands.length - 1) return fired;
         return new Promise((resolve) => framed.push(resolve));
       }),
@@ -117,17 +135,20 @@ export function mountRuntime(container, { clock, theme, scheme, custom = false }
     scheme: (name) => send("scheme", { scheme: name }, null, () => null),
     tables: (pieces) => send("tables", { pieces }, null, (result) => result),
     board(picture, settle = false) {
-      showing = null;
-      return send("board", { picture, settle }, null, (result) => result);
+      asked(null);
+      return send("board", { picture, settle }, null, (result) => {
+        // A board the frame ran took the scene off, whether or not the picture was drawn.
+        answered(null, Object.hasOwn(result, "ok"));
+        return result;
+      });
     },
     scene(payload) {
       if (payload === null) {
-        showing = null;
-        return drawn([["transition", { scene_id: null, scene: null, keep: [] }]]);
+        asked(null);
+        return drawn(null, [["transition", { scene_id: null, scene: null, keep: [] }]]);
       }
-      const kept = payload.scene_id === showing;
-      showing = payload.scene_id;
-      return drawn(sceneCommands(payload, kept));
+      const { scene_id } = payload;
+      return drawn(scene_id, sceneCommands(payload, asked(scene_id)));
     },
     onCheckpoint(callback) {
       callbacks.push(callback);

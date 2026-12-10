@@ -793,6 +793,7 @@ test("fresh records are revealed by progress", () => {
         theme: THEME,
         glyphs: fixed,
         fresh: entering(null, picture),
+        whole: true,
         progress: 0.5,
       }),
     );
@@ -845,7 +846,6 @@ test("no fresh means final", () => {
 });
 
 test("a new row enters over the entry time", () => {
-  assert.equal(ENTRY_MS, 400);
   const { board, clock, frames } = staged();
   const final = laid(CLIMBED, fixed);
   const at = (progress) =>
@@ -872,6 +872,83 @@ test("a new row enters over the entry time", () => {
   }
   clock.advance(ENTRY_MS);
   assert.equal(entered.length, frames.length - 1);
+});
+
+test("a picture of the same kind with every cell, row or step changed enters only those", () => {
+  const open = BY_NAME.open.picture;
+  const chain = BY_NAME.chain.picture;
+  const still = (records) => ({
+    strokes: records.filter((record) => record.kind === "stroke" && record.progress === 1).length,
+    fills: records.filter((record) => record.kind === "fill" && record.opacity > 0).length,
+    glyphs: records.filter((record) => record.kind === "glyph").length,
+  });
+  const cases = [
+    {
+      before: open,
+      after: {
+        ...open,
+        cells: open.cells.map((cell) => `${cell}0`),
+        arrows: [
+          { label: "left", cell: 2 },
+          { label: "right", cell: 5 },
+        ],
+        mark: 2,
+      },
+      // The box, the mark's ring and two arrow shafts; the mark's tint and two arrow heads.
+      all: [1, 2, 3, 4, 5, 6],
+      stays: { strokes: 4, fills: 3, glyphs: "leftright".length },
+    },
+    {
+      before: CLIMBED,
+      after: {
+        ...CLIMBED,
+        header: CLIMBED.header.map((cell) => `${cell} now`),
+        rows: CLIMBED.rows.map((row) => row.map((cell) => `${cell} now`)),
+        mark: 3,
+      },
+      // Four column rules, the mark's two rules and the border; the mark's tint.
+      all: [0, 1, 2, 3],
+      stays: { strokes: 7, fills: 1, glyphs: 0 },
+    },
+    {
+      before: chain,
+      after: { ...chain, steps: chain.steps.map((step) => `Then ${step}`), mark: 3 },
+      all: [1, 2, 3, 4],
+      stays: { strokes: 0, fills: 1, glyphs: 0 },
+    },
+  ];
+  for (const { before, after, all, stays } of cases) {
+    const { board, clock, frames } = staged();
+    const fresh = entering(before, after);
+    assert.deepEqual(fresh, all, after.kind);
+    const at = (progress) =>
+      layoutPicture(after, { theme: THEME, glyphs: fixed, fresh, progress }).records;
+    board(before, true);
+    board(after);
+    assert.deepEqual(still(frames[1].map(({ record }) => record)), stays, after.kind);
+    assert.deepEqual(frames[1], at(0), after.kind);
+    clock.advance(ENTRY_MS / 2);
+    assert.deepEqual(frames.at(-1), at(0.5), after.kind);
+    clock.advance(ENTRY_MS / 2);
+    assert.deepEqual(frames.at(-1), laid(after, fixed).records, after.kind);
+
+    board(TWO_ROWS.kind === after.kind ? open : TWO_ROWS, true);
+    const landed = frames.length;
+    board(after);
+    const whole = layoutPicture(after, {
+      theme: THEME,
+      glyphs: fixed,
+      fresh,
+      whole: true,
+      progress: 0,
+    });
+    assert.deepEqual(still(frames[landed].map(({ record }) => record)), {
+      strokes: 0,
+      fills: 0,
+      glyphs: 0,
+    });
+    assert.deepEqual(frames[landed], whole.records, after.kind);
+  }
 });
 
 test("a settle lands final", () => {

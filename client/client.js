@@ -142,7 +142,7 @@ staged.then((runtime) =>
   runtime.onCheckpoint((checkpoint) =>
     after(() => {
       moved(checkpoint);
-      sendLesson(checkpointFor(epoch, checkpoint));
+      if (app.dataset.path !== "direct") sendLesson(checkpointFor(epoch, checkpoint));
     }),
   ),
 );

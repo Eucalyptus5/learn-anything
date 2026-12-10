@@ -581,9 +581,8 @@ export function entering(before, after) {
     .map(([index]) => index);
 }
 
-export function layoutPicture(picture, { theme, glyphs, fresh = [], progress = 1 }) {
+export function layoutPicture(picture, { theme, glyphs, fresh = [], whole = false, progress = 1 }) {
   if (picture === null) return { records: [], boxes: [], size: null };
-  const whole = fresh.length === items(picture).size;
   const revealed = (key) => ((key === REST ? whole : fresh.includes(key)) ? progress : 1);
   return DRAW[picture.kind](picture, { theme, glyphs, revealed });
 }
@@ -640,7 +639,7 @@ export function createEntry({ surface, theme, typeset, clock }) {
       const fresh = entering(showing, picture);
       for (const key of starts.keys()) if (key !== REST && !indices.has(key)) starts.delete(key);
       for (const index of fresh) starts.set(index, now);
-      if (fresh.length === indices.size) starts.set(REST, now);
+      if (showing?.kind !== picture.kind) starts.set(REST, now);
     }
     showing = picture;
     glyphs = cache;

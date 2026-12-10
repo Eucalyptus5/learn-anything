@@ -503,6 +503,69 @@ test("scene null transitions to nothing", async () => {
   assert.equal(await cleared, true);
 });
 
+test("a scene is kept only when the frame answered that its id is showing", async () => {
+  const { frame, runtime, win } = mounted();
+  frame.fire("load");
+  const answered = (from, ...results) => {
+    results.forEach((result, at) => answer(win, frame, from + at, result));
+  };
+  const refused = runtime.scene(pushed(1));
+  answered(1, { ...DROPPED, reason: "invalid" }, DROPPED);
+  assert.equal(await refused, false);
+  runtime.scene(pushed(1, 2));
+  assert.deepEqual(sent(frame, 3), [landed(2, [], 0), ["play", { step: 1 }, null]]);
+  answered(3, FIRED, FIRED);
+  runtime.scene(pushed(2, 3, "dfs"));
+  answered(5, { ...DROPPED, reason: "invalid" }, DROPPED);
+  runtime.scene(pushed(2, 4));
+  assert.deepEqual(sent(frame, 7), [landed(4, ["g", "r"], 1), ["play", { step: 2 }, null]]);
+  answered(7, FIRED, FIRED);
+  runtime.scene(null);
+  answered(9, { ...DROPPED, reason: "owned" });
+  runtime.scene(pushed(3, 5));
+  assert.deepEqual(sent(frame, 10), [
+    landed(5, ["g", "r"], 1),
+    ["show", { step: 2 }, null],
+    ["play", { step: 3 }, null],
+  ]);
+  answered(10, FIRED, FIRED, FIRED);
+  runtime.board({ kind: "chain", steps: [], mark: null });
+  answered(13, { ...DROPPED, reason: "invalid", position: null });
+  runtime.scene(pushed(4, 6));
+  assert.deepEqual(sent(frame, 14)[0], landed(6, ["g", "r"], 1));
+  answered(14, FIRED, FIRED, FIRED);
+  runtime.board({ kind: "chain", steps: ["one"], mark: null });
+  answered(17, { ok: false, reason: "surface" });
+  runtime.scene(pushed(null, 7));
+  assert.deepEqual(sent(frame, 18), [landed(7, [], 0), ["show", { step: 4 }, null]]);
+  answered(18, FIRED, FIRED);
+  runtime.scene(null);
+  answered(20, FIRED);
+  runtime.scene(pushed(1, 8));
+  assert.deepEqual(sent(frame, 21)[0], landed(8, [], 0));
+});
+
+test("scenes sent before an answer are taken to fire", () => {
+  const { frame, runtime, win } = mounted();
+  frame.fire("load");
+  runtime.scene(pushed(1));
+  runtime.scene(pushed(1, 2, "dfs"));
+  answer(win, frame, 1, FIRED);
+  answer(win, frame, 2, FIRED);
+  runtime.scene(pushed(2, 3, "dfs"));
+  assert.deepEqual(sent(frame, 5)[0], landed(3, ["g", "r"], 1, "dfs"));
+  answer(win, frame, 3, { ...DROPPED, reason: "invalid" });
+  answer(win, frame, 4, DROPPED);
+  runtime.scene(pushed(2, 4));
+  assert.deepEqual(sent(frame, 7)[0], landed(4, [], 0));
+  answer(win, frame, 5, { ...DROPPED, reason: "invalid" });
+  answer(win, frame, 6, DROPPED);
+  answer(win, frame, 7, { ...DROPPED, reason: "invalid" });
+  answer(win, frame, 8, DROPPED);
+  runtime.scene(pushed(2, 5));
+  assert.deepEqual(sent(frame, 9)[0], landed(5, ["g", "r"], 1));
+});
+
 test("host.mjs and its imports touch no browser global at import", () => {
   const names = ["window", "document", "devicePixelRatio", "MathJax", "requestAnimationFrame"];
   const host = new URL("../../client/motion/host.mjs", import.meta.url).href;

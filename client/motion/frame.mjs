@@ -21,7 +21,6 @@ const KEPT_MAX = 64;
 const VALUES_MAX = 1024;
 const AUDIO_MS_MAX = 600000;
 const TICK_MS_MAX = 1000;
-const BLANK = { scene_id: null, scene: null, keep: [] };
 
 function plain(value) {
   return (
@@ -217,7 +216,7 @@ export function start(win, build) {
   // The stage holds a scene or a board picture, never both, so each kind takes the other off.
   function ran({ op, args, stamp }) {
     if (op === "board") {
-      if (scened) runtime.command("transition", BLANK, null);
+      if (scened) runtime.command("cut", {}, null);
       scened = false;
       pictured = args.picture !== null;
       return runtime.command(op, args, stamp);

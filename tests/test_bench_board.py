@@ -234,7 +234,7 @@ async def test_bench_board_scene_mode(tmp_path: Path, capsys) -> None:
     assert [sent["version"] for sent in scenes] == list(range(1, 8))
     assert len({sent["scene_id"] for sent in scenes}) == 7
     assert all((sent["play"], sent["lead_ms"], sent["settle"]) == (1, 0, False) for sent in scenes)
-    task_1 = StageScene(
+    graph = StageScene(
         scene_id=scenes[0]["scene_id"],
         nodes=["A", "B", "C", "D", "E"],
         links=[("A", "B"), ("A", "C"), ("B", "D"), ("C", "D"), ("C", "E"), ("D", "E")],
@@ -247,7 +247,7 @@ async def test_bench_board_scene_mode(tmp_path: Path, capsys) -> None:
     )
     for sent in scenes:
         pushed = DirectScene.model_validate({key: sent[key] for key in sent if key != "seq"})
-        assert pushed.data == compiled(task_1)
+        assert pushed.data == compiled(graph)
     assert [row["seq"] for row in rows] == [sent["seq"] for sent in scenes]
     assert [row["scene_id"] for row in rows] == [sent["scene_id"] for sent in scenes]
     assert [row["warmup"] for row in rows] == [True] * 3 + [False] * 4

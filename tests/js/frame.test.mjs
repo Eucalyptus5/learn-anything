@@ -622,16 +622,22 @@ test("a board picture clears the scene", () => {
   const drawn = stage.held();
   assert.ok(drawn.scene > 0);
   stage.send("board", { picture: OPEN });
-  stage.settle();
   const pictured = stage.held();
   assert.ok(pictured.board > 0);
   assert.equal(pictured.scene, 0);
-  stage.scene("bfs");
+  stage.settle();
+  assert.deepEqual(stage.held(), pictured);
+  stage.scene("dfs");
   stage.settle();
   assert.deepEqual(stage.held(), drawn);
+  stage.scene("bfs");
+  stage.send("tick", { ms: 100 });
+  assert.ok(stage.held().scene > drawn.scene);
   stage.send("board", { picture: null });
+  assert.deepEqual(stage.held(), { board: 0, scene: 0 });
   stage.settle();
   assert.deepEqual(stage.held(), { board: 0, scene: 0 });
+  assert.ok(stage.results().every((each) => each === true || each === "fired"));
 });
 
 test("scene null drops the scene", () => {
@@ -666,6 +672,7 @@ test("a malformed scene message is refused", () => {
     ["transition", { ...landing, scene: { ...scene, play: 2 } }],
     ["transition", { ...landing, scene_id: "x".repeat(33) }],
     ["transition", { ...landing, keep: "g" }],
+    ["cut", {}],
   ];
   for (const [op, args] of malformed) stage.send(op, args);
   stage.settle();
