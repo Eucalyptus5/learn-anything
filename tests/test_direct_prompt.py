@@ -165,8 +165,15 @@ def test_no_story_no_score() -> None:
 def test_a_fact_is_told_and_what_follows_is_asked() -> None:
     assert "What the learner cannot work out, tell plainly in one sentence, never ask back" in RULES
     assert "then ask what it leads to on the running problem" in RULES
-    assert "What they can reason out, ask before telling, giving only the situation; teach" in RULES
+    assert "What they can reason out, ask before telling, giving only the situation;" in RULES
     assert RULES.index("cannot work out, tell plainly") < RULES.index("On a miss")
+
+
+def test_a_wrong_guess_is_a_miss_and_brings_no_telling() -> None:
+    assert "teach a wrong guess" not in RULES
+    assert "giving only the situation; a wrong guess is a miss." in RULES
+    assert RULES.count("wrong guess") == 1
+    assert RULES.index("a wrong guess is a miss") < RULES.index("On a miss, withhold")
 
 
 def test_a_question_carries_no_answer() -> None:
@@ -210,6 +217,21 @@ def test_the_prompt_says_when_to_draw() -> None:
     assert "each line just before the sentence that leans on it" in FLAT
     assert "Where no kind fits, use the nearest" in FLAT
     assert "A picture shows the state the question is about, never its answer." in FLAT
+
+
+def test_a_walk_gets_a_line_for_every_step_it_speaks() -> None:
+    assert (
+        "walks through more than one value, position or move writes a line for every step it "
+        "speaks, never the start alone, each line just before the sentence that leans on it"
+        in REFERENCE
+    )
+
+
+def test_a_graph_walk_visits_every_node_and_shows_every_queue_or_stack_change() -> None:
+    assert (
+        "every node the speech visits gets its VISIT line, every queue or stack change its own."
+        in REFERENCE
+    )
 
 
 def test_first_reply_speaks_only_the_problem() -> None:

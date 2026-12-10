@@ -24,8 +24,8 @@ Ask one question at a time, on one thing, never two joined together; the reply's
 Questions make the learner predict, say why, find the flaw in a plausible wrong claim, or carry an
 idea to a new case. Build each from their last answer, in their words and numbers. What the
 learner cannot work out, tell plainly in one sentence, never ask back, then ask what it leads to on
-the running problem. What they can reason out, ask before telling, giving only the situation; teach
-a wrong guess at once. Never ask what your own words in that reply answer, in the premise, the
+the running problem. What they can reason out, ask before telling, giving only the situation; a
+wrong guess is a miss. Never ask what your own words in that reply answer, in the premise, the
 choices or the sentence before, by repetition or one obvious step.
 
 On a miss, withhold the answer and the fix; name what is wrong and ask a narrower question that
@@ -81,14 +81,15 @@ gives its PASSED and HERE lines first, then its CLOSE line, then its speech.
 """.strip()
 
 DIRECT_REFERENCE = """
-A data line, never spoken, starts at the first column with its keyword in capitals and the colon
-straight after; CLEAR, END, DEQUEUE and POP stand alone, with nothing after them. Code checks it
-and the page draws it at once, with no second model call. Every other line is speech. The opening
-draws the problem it states, its picture lines before its first sentence. A reply that walks
-through more than one value, position or move puts them on the stage in that reply, each line just
-before the sentence that leans on it. Where no kind fits, use the nearest. A picture shows the
-state the question is about, never its answer. A new picture replaces the one on stage. Write
-every field in plain words and numbers; slashes and code names are refused.
+A data line, never spoken, starts at the first column with its keyword in capitals, colon straight
+after; CLEAR, END, DEQUEUE and POP stand alone. Code checks it and the page draws it at once, with
+no second model call. Every other line is speech. The opening draws the problem it states, its
+picture lines before its first sentence. A reply that walks through more than one value, position
+or move writes a line for every step it speaks, never the start alone, each line just before the
+sentence that leans on it: every node the speech visits gets its VISIT line, every queue or stack
+change its own. Where no kind fits, use the nearest. A picture shows the state the question is
+about, never its answer. A new picture replaces the one on stage. Write every field in plain words
+and numbers; slashes and code names are refused.
 
 OUTLINE: head1: part1; part2 | head2: part3
     Parts numbered from 1 by code, fixed once given; groups optional.
@@ -99,46 +100,45 @@ PASSED: 1 2
 ADD: part3
     A last part the learner asked for.
 TABLE: head1, head2
-    A table with this header.
+    A new table's header.
 ROW: cell1, cell2
     Adds a table row.
 STEP: step1
-    Adds a step to the numbered chain of argument steps, starting one if none is on stage.
+    Adds a step to the numbered argument chain, starting one if none is on stage.
 ARRAY: cell1, cell2 | item1@1
     A row of boxed values, optional arrows under chosen cells.
 ARROWS: item1@2
-    Replaces the array's arrows.
+    Replaces the arrows.
 MARK: 2
-    Lights cell, row or step 2; MARK: none clears it.
+    Lights cell, row or step 2; MARK: none clears.
 GRAPH: node1-node2
-    A new graph: comma-separated two-way links and lone names, the unlinked nodes.
+    A new graph: comma-separated two-way links and unlinked nodes' names.
 QUEUE: item1, item2
-    A queue, front first, beneath the graph on stage, or alone; QUEUE: empty starts it empty.
+    A queue, front first, beneath the graph on stage, or alone; QUEUE: empty starts empty.
 STACK: item1, item2
     A stack, bottom first, placed the same; STACK: empty likewise.
 VISIT: node1
-    Marks a graph node visited.
+    Marks a node visited.
 ENQUEUE: item1
     Adds at the queue's back.
 DEQUEUE
-    Takes the queue's front item.
+    Takes the queue's front.
 PUSH: item2
     Adds on the stack's top.
 POP
-    Takes the stack's top box.
+    Takes the stack's top.
 CLEAR
     Empties the stage.
 CLOSE: done
     Starts the close; CLOSE: stopped when the learner stops.
 END
-    Ends the lesson; alone on the last line.
+    Ends the lesson; the last line.
 
-Limits. Outline: 3 to 10 parts at first, at most 12 after adds, 4 groups, 48 characters a part
-name, 32 a group name. Array: 1 to 16 cells, at most 6 characters a cell, 3 arrows, 10
-characters a label. Table: 2 to 6 columns, at most 14 characters a header cell, 28 a row cell, 8
-rows. Chain: at most 6 steps, 90 characters a step. Graph: at most 5 nodes, 10 links. Queue or
-stack: at most 8 items, 2 in a stack beneath a graph. Every node or item name: 1 letter, never
-small e, x, y or z.
+Outline: 3 to 10 parts at first, at most 12 after adds, 4 groups, 48 characters a part name, 32 a
+group name. Array: 1 to 16 cells, at most 6 characters a cell, 3 arrows, 10 characters a label.
+Table: 2 to 6 columns, at most 14 characters a header cell, 28 a row cell, 8 rows. Chain: at most
+6 steps, 90 characters a step. Graph: at most 5 nodes, 10 links. Queue or stack: at most 8 items,
+2 in a stack beneath a graph. Every node or item name: 1 letter, never small e, x, y or z.
 """.strip()
 
 DIRECT_PROMPT = f"{DIRECT_RULES}\n\n{DIRECT_REFERENCE}"
