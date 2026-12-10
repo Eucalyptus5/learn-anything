@@ -21,6 +21,7 @@ const KEPT_MAX = 64;
 const VALUES_MAX = 1024;
 const AUDIO_MS_MAX = 600000;
 const TICK_MS_MAX = 1000;
+const BLANK = { scene_id: null, scene: null, keep: [] };
 
 function plain(value) {
   return (
@@ -180,9 +181,18 @@ export function start(win, build) {
   let runtime = null;
   let held = null;
   let cap = null;
+  let pictured = false;
+  let scened = false;
+  let owed = false;
 
   function post(message) {
     win.parent.postMessage(message, "*");
+  }
+
+  function presented() {
+    if (!owed) return;
+    owed = false;
+    post({ type: "motion.presented" });
   }
 
   function checkpointed(checkpoint) {
@@ -197,6 +207,25 @@ export function start(win, build) {
     if (data.custom === true) cap = data.theme.custom.max_code_chars;
     runtime = build({ clock: data.clock, theme: data.theme, scheme: data.scheme, ...custom });
     runtime.onCheckpoint(checkpointed);
+    runtime.onPresent(presented);
+  }
+
+  // The stage holds a scene or a board picture, never both, so each kind takes the other off.
+  function ran({ op, args, stamp }) {
+    if (op === "board") {
+      if (scened) runtime.command("transition", BLANK, null);
+      scened = false;
+      pictured = args.picture !== null;
+      return runtime.command(op, args, stamp);
+    }
+    const result = runtime.command(op, args, stamp);
+    scened = result.position.scene_id !== null;
+    if (scened && pictured) {
+      runtime.command("board", { picture: null }, null);
+      pictured = false;
+    }
+    if (result.outcome === "fired") owed = true;
+    return result;
   }
 
   function tabled({ args, stamp }) {
@@ -228,7 +257,7 @@ export function start(win, build) {
     let threw = false;
     let failure;
     try {
-      if (accepted) result = runtime.command(data.op, data.args, data.stamp);
+      if (accepted) result = ran(data);
     } catch (error) {
       result = RUNTIME_FAILED;
       threw = true;

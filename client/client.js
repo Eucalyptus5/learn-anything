@@ -398,10 +398,15 @@ function showParts(payload) {
 }
 
 function showPicture(payload) {
-  const drawn = staged.then((runtime) => runtime.board(payload.picture));
+  const drawn = staged.then((runtime) => {
+    if (payload.type !== "direct.scene") {
+      return runtime.board(payload.picture).then((result) => result.ok === true);
+    }
+    const { scene_id, version, data, play } = payload;
+    return runtime.scene({ scene_id, version, data, play });
+  });
   after(async () => {
-    const result = await drawn;
-    sendLesson({ type: "direct.drawn", seq: payload.seq, ok: result.ok === true });
+    sendLesson({ type: "direct.drawn", seq: payload.seq, ok: await drawn });
   });
 }
 
@@ -1240,6 +1245,10 @@ onPayload("picture", (payload) => {
   pictures.hold(payload);
 });
 
+onPayload("direct.scene", (payload) => {
+  pictures.hold(payload);
+});
+
 onPayload("notice", (payload) => {
   directNotice.hidden = payload.kind !== "waiting";
   if (payload.kind !== "over") return;
@@ -1266,6 +1275,7 @@ onJson("example.facts", receive);
 onJson("opening.stage", receive);
 onJson("direct.outline", receive);
 onJson("direct.picture", receive);
+onJson("direct.scene", receive);
 onJson("direct.notice", receive);
 onOpen(reset);
 onOpen(begin);

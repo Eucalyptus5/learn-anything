@@ -1,4 +1,5 @@
-"""Time from a direct data line being read to the page's direct.drawn for its picture.
+"""Time from a direct data line being read to the page's direct.drawn for its picture, or with
+--scene from a graph scene's push to its direct.drawn.
 
 Serves the real page to headless Chrome over a real connection. No reasoning model, recognizer
 or synthesizer runs, and no key is read.
@@ -27,9 +28,10 @@ sys.path.insert(0, str(REPO))
 from scripts.live_session import LOADED, Cdp, _chrome_args, devtools_port, silent_wav, stop
 from tutor.config import Settings
 from tutor.direct.lesson import Lesson
+from tutor.direct.scene import StageScene, compiled, sends
 from tutor.signaling import HOST, SessionRequest, create_app
 from tutor.transport import Connection
-from tutor.visuals import DirectDrawn, DirectOutline, DirectPicture, VisualChannel
+from tutor.visuals import DirectDrawn, DirectOutline, DirectPicture, DirectScene, VisualChannel
 
 STATES = REPO / "tests" / "js" / "fixtures" / "direct_states.json"
 PICTURE_LINES = ("ARRAY", "ARROWS", "TABLE", "ROW", "STEP", "MARK", "CLEAR")
@@ -56,9 +58,9 @@ def p90(values: list[int]) -> int:
     return sorted(values)[math.ceil(0.9 * len(values)) - 1]
 
 
-def summary(times: list[int]) -> str:
+def summary(times: list[int], span: str = "data line") -> str:
     return (
-        f"data line to direct.drawn  n={len(times)} median={int(statistics.median(times))}ms "
+        f"{span} to direct.drawn  n={len(times)} median={int(statistics.median(times))}ms "
         f"p90={p90(times)}ms max={max(times)}ms\n"
         f"(plus {WARMUPS} discarded warm-ups)"
     )
@@ -84,7 +86,7 @@ async def _answer(
             return at, drawn.ok
 
 
-async def run(connection: Connection, plan: list[Draw], out: Path, bound_s: float = DRAWN_S) -> int:
+def _listen(connection: Connection) -> asyncio.Queue[tuple[float, DirectDrawn]]:
     answers: asyncio.Queue[tuple[float, DirectDrawn]] = asyncio.Queue()
 
     def heard(payload: dict[str, object]) -> None:
@@ -97,6 +99,11 @@ async def run(connection: Connection, plan: list[Draw], out: Path, bound_s: floa
         answers.put_nowait((time.perf_counter(), drawn))
 
     connection.on_json(heard)
+    return answers
+
+
+async def run(connection: Connection, plan: list[Draw], out: Path, bound_s: float = DRAWN_S) -> int:
+    answers = _listen(connection)
     channel = VisualChannel(connection)
     await channel.push(DirectOutline(parts=[]))
     times: list[int] = []
@@ -134,6 +141,64 @@ async def run(connection: Connection, plan: list[Draw], out: Path, bound_s: floa
     return 0
 
 
+def graph(n: int) -> StageScene:
+    return StageScene(
+        scene_id=f"bench-{n}",
+        nodes=["A", "B", "C", "D", "E"],
+        links=[("A", "B"), ("A", "C"), ("B", "D"), ("C", "D"), ("C", "E"), ("D", "E")],
+        row="queue",
+        drawn_row=True,
+        items=["A"],
+        visited=[],
+        steps=[],
+        folded=False,
+    )
+
+
+async def run_scenes(
+    connection: Connection, count: int, out: Path, bound_s: float = DRAWN_S
+) -> int:
+    answers = _listen(connection)
+    channel = VisualChannel(connection)
+    await channel.push(DirectOutline(parts=[]))
+    times: list[int] = []
+    with (out / "draws.jsonl").open("w") as rows:
+        for n in range(count):
+            # A new id each time, so every sample is a first draw over the scene before it.
+            (send,) = sends(graph(n + 1))
+            data = await asyncio.to_thread(compiled, send.scene)
+            scene = DirectScene(
+                scene_id=send.scene.scene_id, version=n + 1, data=data, play=send.play
+            )
+            seq = n + 2
+            start = time.perf_counter()
+            await channel.push(scene)
+            try:
+                at, ok = await asyncio.wait_for(_answer(answers, seq), bound_s)
+            except TimeoutError:
+                print(f"no direct.drawn for seq {seq} in {bound_s:g} s", file=sys.stderr)
+                return 1
+            ms = int((at - start) * 1000)
+            warmup = n < WARMUPS
+            row = {
+                "seq": seq,
+                "scene_id": scene.scene_id,
+                "warmup": warmup,
+                "ok": ok,
+                "push_to_drawn_ms": ms,
+            }
+            rows.write(json.dumps(row) + "\n")
+            if not ok:
+                print(
+                    f"the page refused the scene at seq {seq} ({scene.scene_id})", file=sys.stderr
+                )
+                return 1
+            if not warmup:
+                times.append(ms)
+    print(summary(times, "scene push"))
+    return 0
+
+
 def sample_count(text: str) -> int:
     count = int(text)
     if count < 1:
@@ -150,6 +215,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
     parser.add_argument("--samples", type=sample_count, default=SAMPLES)
     parser.add_argument("--out", type=out_folder, required=True)
+    parser.add_argument("--scene", action="store_true")
     return parser
 
 
@@ -225,6 +291,8 @@ async def main() -> int:
                     except TimeoutError:
                         print(f"the page never connected in {CONNECT_S:g} s", file=sys.stderr)
                         return 1
+                    if args.scene:
+                        return await run_scenes(connection, WARMUPS + args.samples, out)
                     return await run(connection, plan, out)
                 finally:
                     pump.cancel()

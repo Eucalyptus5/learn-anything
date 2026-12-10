@@ -3,11 +3,24 @@ import assert from "node:assert/strict";
 
 import { readFileSync } from "node:fs";
 
+import { layoutPicture } from "../../client/motion/board.mjs";
 import { RUNTIME_FAILED, start } from "../../client/motion/frame.mjs";
+import { createGlyphCache } from "../../client/motion/glyphs.mjs";
+import { createLabelSolver } from "../../client/motion/labels.mjs";
+import { createRuntime } from "../../client/motion/runtime.mjs";
+import { createSurface } from "../../client/motion/surface.mjs";
+import { drawnScene, fixedTypeset, manualClock } from "./doubles.mjs";
 
 const OPEN = JSON.parse(
   readFileSync(new URL("./fixtures/direct_states.json", import.meta.url), "utf8"),
 ).find((state) => state.name === "open").picture;
+const THEME = JSON.parse(
+  readFileSync(new URL("../../tutor/motion/theme.json", import.meta.url), "utf8"),
+);
+const LINE = drawnScene([
+  { name: "nl", kind: "number_line", settings: { x: { kind: "span", low: 0, high: 4 } } },
+]);
+const CHANGE_MS = THEME.durations.change * 1000;
 
 const STAMP = { epoch: 1, scene_id: null, revision: 0 };
 const RESULT = { outcome: "fired", reason: null, position: { scene_id: null, version: 0, step: 1, revision: 1 }, report: null };
@@ -64,6 +77,9 @@ function fakeRuntime(tables) {
     },
     onCheckpoint(callback) {
       callbacks.push(callback);
+    },
+    onPresent(callback) {
+      this.present = callback;
     },
     settle: emit,
   };
@@ -486,4 +502,184 @@ test("the frame takes a checked board", () => {
       name,
     );
   }
+});
+
+// The stage page's build with the real surface and runtime, its painter and typesetter stood in.
+function staged() {
+  const win = fakeWindow();
+  const surface = createSurface({ painter: { begin() {}, path() {}, end() {} }, theme: THEME });
+  const typeset = fixedTypeset();
+  const runtime = createRuntime({
+    surface,
+    clock: manualClock(),
+    typeset,
+    theme: THEME,
+    labels: createLabelSolver({ theme: THEME }),
+    libs: {},
+  });
+  let board = [];
+  start(win, () => ({
+    ...runtime,
+    command(op, args, stamp) {
+      if (op !== "board") return runtime.command(op, args, stamp);
+      for (const id of board) surface.drop(id);
+      const glyphs = createGlyphCache(typeset);
+      const { records } = layoutPicture(args.picture, { theme: THEME, glyphs });
+      for (const { id, record } of records) surface.put(id, record);
+      board = records.map(({ id }) => id);
+      return { ok: true };
+    },
+    onPresent() {},
+  }));
+  from(win, MOUNT);
+  let id = 0;
+  const send = (op, args, source = win.parent) => {
+    id += 1;
+    win.dispatch({ source, data: command(op, args, null, id) });
+  };
+  return {
+    win,
+    send,
+    scene(scene_id, extra = {}) {
+      const scene = scene_id === null ? null : { scene_id, version: id + 1, data: LINE };
+      send("transition", { scene_id, scene, keep: [], step: 0, ...extra });
+      if (scene !== null) send("show", { step: 1 });
+    },
+    settle() {
+      for (let passed = 0; passed <= CHANGE_MS; passed += 100) send("tick", { ms: 100 });
+    },
+    held() {
+      const ids = surface.held();
+      return {
+        board: ids.filter((each) => each.startsWith("board:")).length,
+        scene: ids.filter((each) => !each.startsWith("board:")).length,
+      };
+    },
+    results: () =>
+      win.posted
+        .filter(({ message }) => message.type === "motion.result")
+        .map(({ message }) => message.result.outcome ?? message.result.ok),
+  };
+}
+
+test("a scene clears the board", () => {
+  const stage = staged();
+  stage.send("board", { picture: OPEN });
+  const pictured = stage.held();
+  assert.ok(pictured.board > 0);
+  assert.equal(pictured.scene, 0);
+  stage.scene("bfs");
+  assert.equal(stage.held().board, 0);
+  stage.settle();
+  const drawn = stage.held();
+  assert.equal(drawn.board, 0);
+  assert.ok(drawn.scene > 0);
+  assert.ok(stage.results().every((each) => each === true || each === "fired"));
+});
+
+test("a dropped scene transition leaves the board picture up", () => {
+  const stage = staged();
+  stage.send("board", { picture: OPEN });
+  const pictured = stage.held();
+  const data = drawnScene([{ name: "nl", kind: "hologram", settings: {} }]);
+  const scene = { scene_id: "bfs", version: 1, data };
+  stage.send("transition", { scene_id: "bfs", scene, keep: [], step: 0 });
+  stage.settle();
+  assert.equal(stage.results()[1], "dropped");
+  assert.deepEqual(stage.held(), pictured);
+});
+
+test("a board picture clears the scene", () => {
+  const stage = staged();
+  stage.scene("bfs");
+  stage.settle();
+  const drawn = stage.held();
+  assert.ok(drawn.scene > 0);
+  stage.send("board", { picture: OPEN });
+  stage.settle();
+  const pictured = stage.held();
+  assert.ok(pictured.board > 0);
+  assert.equal(pictured.scene, 0);
+  stage.scene("bfs");
+  stage.settle();
+  assert.deepEqual(stage.held(), drawn);
+  stage.send("board", { picture: null });
+  stage.settle();
+  assert.deepEqual(stage.held(), { board: 0, scene: 0 });
+});
+
+test("scene null drops the scene", () => {
+  const stage = staged();
+  stage.scene("bfs");
+  stage.settle();
+  assert.ok(stage.held().scene > 0);
+  stage.scene(null);
+  stage.settle();
+  assert.deepEqual(stage.held(), { board: 0, scene: 0 });
+  stage.send("board", { picture: OPEN });
+  stage.scene(null);
+  stage.settle();
+  assert.equal(stage.held().scene, 0);
+  assert.ok(stage.held().board > 0);
+});
+
+test("a malformed scene message is refused", () => {
+  const stage = staged();
+  stage.send("board", { picture: OPEN });
+  const pictured = stage.held();
+  const scene = { scene_id: "bfs", version: 1, data: LINE };
+  const landing = { scene_id: "bfs", scene, keep: [], step: 0 };
+  for (const source of [null, {}, stage.win]) stage.send("transition", landing, source);
+  assert.equal(stage.win.posted.length, 1);
+  const malformed = [
+    ["play", { step: 1.5 }],
+    ["play", { step: "2" }],
+    ["show", { step: 1.5 }],
+    ["transition", { ...landing, step: 0.5 }],
+    ["transition", { ...landing, scene: { ...scene, version: 0 } }],
+    ["transition", { ...landing, scene: { ...scene, play: 2 } }],
+    ["transition", { ...landing, scene_id: "x".repeat(33) }],
+    ["transition", { ...landing, keep: "g" }],
+  ];
+  for (const [op, args] of malformed) stage.send(op, args);
+  stage.settle();
+  assert.deepEqual(
+    stage.win.posted.slice(1, 1 + malformed.length).map(({ message }) => message.result),
+    malformed.map(() => INVALID),
+  );
+  assert.deepEqual(stage.held(), pictured);
+  stage.scene("bfs");
+  stage.send("play", { step: 1.5 });
+  stage.settle();
+  assert.equal(stage.held().board, 0);
+  assert.ok(stage.held().scene > 0);
+});
+
+test("the frame reports the first frame after a fired command and no other", () => {
+  const { win, runtime } = started();
+  const types = () => win.posted.map(({ message }) => message.type);
+  runtime.present();
+  assert.deepEqual(types(), []);
+  from(win, command("show", { step: 1 }, null, 1));
+  from(win, command("play", { step: 2 }, null, 2));
+  runtime.present();
+  runtime.present();
+  assert.deepEqual(types(), ["motion.result", "motion.result", "motion.presented"]);
+  assert.deepEqual(win.posted[2], { message: { type: "motion.presented" }, origin: "*" });
+  from(win, command("play", { step: 1.5 }, null, 3));
+  runtime.present();
+  assert.equal(types().length, 4);
+  const answered = runtime.command;
+  runtime.command = (op, args, stamp) => {
+    if (op === "play") return { ...RESULT, outcome: "dropped", reason: "stale" };
+    if (op === "tick") runtime.present();
+    return answered(op, args, stamp);
+  };
+  from(win, command("play", { step: 2 }, null, 4));
+  runtime.present();
+  assert.equal(types().length, 5);
+  from(win, command("tick", { ms: 33 }, null, 5));
+  assert.deepEqual(types().slice(5), ["motion.result"]);
+  runtime.present();
+  assert.deepEqual(types().slice(5), ["motion.result", "motion.presented"]);
 });

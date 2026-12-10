@@ -2,6 +2,7 @@ export const STAGE_DOCUMENT =
   '<!doctype html><meta charset="utf-8"><body><script type="module" src="/motion/page.mjs"></script></body>';
 
 const PREDICTION = "Your prediction";
+const KEPT = ["g", "r"];
 
 function plain(value) {
   return (
@@ -11,6 +12,20 @@ function plain(value) {
 
 function reported(result) {
   return result.report === null ? { error: result.reason } : result.report;
+}
+
+function sceneCommands({ scene_id, version, data, play }, kept) {
+  const landing = {
+    scene_id,
+    scene: { scene_id, version, data },
+    keep: kept ? KEPT : [],
+    step: kept ? 1 : 0,
+  };
+  // The data reaches here checked only for its format, so its step list is not trusted to exist.
+  const last = Array.isArray(data.steps) ? data.steps.length : 0;
+  if (play === null) return [["transition", landing], ["show", { step: last }]];
+  const led = play > 2 ? [["show", { step: play - 1 }]] : [];
+  return [["transition", landing], ...led, ["play", { step: play }]];
 }
 
 export function mountRuntime(container, { clock, theme, scheme, custom = false }) {
@@ -24,6 +39,8 @@ export function mountRuntime(container, { clock, theme, scheme, custom = false }
   frame.srcdoc = STAGE_DOCUMENT;
   const pending = new Map();
   const callbacks = [];
+  const framed = [];
+  let showing = null;
   let queue = [];
   let next = 1;
   let disposed = false;
@@ -47,6 +64,10 @@ export function mountRuntime(container, { clock, theme, scheme, custom = false }
     const { data } = event;
     if (data.type === "motion.checkpoint") {
       for (const callback of callbacks) callback(data.checkpoint);
+      return;
+    }
+    if (data.type === "motion.presented") {
+      for (const resolve of framed.splice(0)) resolve(true);
       return;
     }
     if (data.type !== "motion.result" || !pending.has(data.id) || !plain(data.result)) return;
@@ -73,6 +94,20 @@ export function mountRuntime(container, { clock, theme, scheme, custom = false }
     return send(name, args, null, reported);
   }
 
+  // Results come back in the order sent, so the last one knows whether every command fired; only
+  // then does the frame's next presented frame answer for the scene.
+  function drawn(commands) {
+    let fired = true;
+    const answers = commands.map(([op, args], at) =>
+      send(op, args, null, (result) => {
+        fired = fired && result.outcome === "fired";
+        if (!fired || at < commands.length - 1) return fired;
+        return new Promise((resolve) => framed.push(resolve));
+      }),
+    );
+    return answers.at(-1).then((answer) => answer === true);
+  }
+
   return {
     command,
     cue: (op, args, stamp) => send(op, args, stamp, (result) => result),
@@ -81,7 +116,19 @@ export function mountRuntime(container, { clock, theme, scheme, custom = false }
     probe: () => command("probe", {}),
     scheme: (name) => send("scheme", { scheme: name }, null, () => null),
     tables: (pieces) => send("tables", { pieces }, null, (result) => result),
-    board: (picture) => send("board", { picture }, null, (result) => result),
+    board(picture) {
+      showing = null;
+      return send("board", { picture }, null, (result) => result);
+    },
+    scene(payload) {
+      if (payload === null) {
+        showing = null;
+        return drawn([["transition", { scene_id: null, scene: null, keep: [] }]]);
+      }
+      const kept = payload.scene_id === showing;
+      showing = payload.scene_id;
+      return drawn(sceneCommands(payload, kept));
+    },
     onCheckpoint(callback) {
       callbacks.push(callback);
     },
@@ -91,6 +138,7 @@ export function mountRuntime(container, { clock, theme, scheme, custom = false }
       frame.remove();
       for (const { resolve } of pending.values()) resolve({ error: "disposed" });
       pending.clear();
+      for (const resolve of framed.splice(0)) resolve(false);
       return Promise.resolve();
     },
   };

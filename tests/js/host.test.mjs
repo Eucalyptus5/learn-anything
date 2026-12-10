@@ -332,6 +332,141 @@ test("the handle offers board", async () => {
   assert.deepEqual(await invalid, { ...DROPPED, reason: "invalid", position: null });
 });
 
+const SCENE_DATA = { format: "motion/1", steps: [{ n: 1 }, { n: 2 }, { n: 3 }, { n: 4 }] };
+
+function pushed(play, version = 1, scene_id = "bfs") {
+  return { scene_id, version, data: SCENE_DATA, play };
+}
+
+function sent(frame, from) {
+  return messages(frame)
+    .slice(from)
+    .map(({ op, args, stamp }) => [op, args, stamp]);
+}
+
+function landed(version, keep, step, scene_id = "bfs") {
+  const scene = { scene_id, version, data: SCENE_DATA };
+  return ["transition", { scene_id, scene, keep, step }, null];
+}
+
+function present(win, frame) {
+  win.dispatch({ source: frame.contentWindow, data: { type: "motion.presented" } });
+}
+
+function settling(...promises) {
+  const settled = promises.map(() => "pending");
+  promises.forEach((promise, at) =>
+    promise.then((value) => {
+      settled[at] = value;
+    }),
+  );
+  return settled;
+}
+
+test("scene transitions then plays", async () => {
+  const { frame, runtime, win } = mounted();
+  frame.fire("load");
+  runtime.scene(pushed(1));
+  const second = runtime.scene(pushed(2, 2));
+  const fourth = runtime.scene(pushed(4, 3));
+  assert.deepEqual(sent(frame, 3), [
+    landed(2, ["g", "r"], 1),
+    ["play", { step: 2 }, null],
+    landed(3, ["g", "r"], 1),
+    ["show", { step: 3 }, null],
+    ["play", { step: 4 }, null],
+  ]);
+  const settled = settling(second, fourth);
+  for (const id of [1, 2, 3, 4, 5, 6]) answer(win, frame, id, FIRED);
+  win.dispatch({ source: win, data: { type: "motion.presented" } });
+  await flush();
+  assert.deepEqual(settled, ["pending", "pending"]);
+  present(win, frame);
+  await flush();
+  assert.deepEqual(settled, [true, "pending"]);
+  answer(win, frame, 7, FIRED);
+  await flush();
+  assert.deepEqual(settled, [true, "pending"]);
+  present(win, frame);
+  assert.equal(await fourth, true);
+});
+
+test("a scene the frame refuses resolves false without waiting for a frame", async () => {
+  const { frame, runtime, win } = mounted();
+  frame.fire("load");
+  const unlanded = runtime.scene(pushed(3));
+  const unplayed = runtime.scene(pushed(2, 2));
+  answer(win, frame, 1, { ...DROPPED, reason: "invalid" });
+  answer(win, frame, 2, FIRED);
+  answer(win, frame, 3, FIRED);
+  answer(win, frame, 4, FIRED);
+  answer(win, frame, 5, DROPPED);
+  assert.equal(await unlanded, false);
+  assert.equal(await unplayed, false);
+  const waiting = runtime.scene(pushed(1, 3));
+  answer(win, frame, 6, FIRED);
+  answer(win, frame, 7, FIRED);
+  const unsent = runtime.dispose().then(() => runtime.scene(pushed(1, 4)));
+  assert.equal(await waiting, false);
+  assert.equal(await unsent, false);
+});
+
+test("a new scene id transitions from step 0", () => {
+  const { frame, runtime } = mounted();
+  frame.fire("load");
+  runtime.scene(pushed(1));
+  runtime.scene(pushed(2, 2, "dfs"));
+  runtime.scene(pushed(2, 3, "dfs"));
+  runtime.board(null);
+  runtime.scene(pushed(3, 4, "dfs"));
+  assert.deepEqual(sent(frame, 1), [
+    landed(1, [], 0),
+    ["play", { step: 1 }, null],
+    landed(2, [], 0, "dfs"),
+    ["play", { step: 2 }, null],
+    landed(3, ["g", "r"], 1, "dfs"),
+    ["play", { step: 2 }, null],
+    ["board", { picture: null }, null],
+    landed(4, [], 0, "dfs"),
+    ["show", { step: 2 }, null],
+    ["play", { step: 3 }, null],
+  ]);
+});
+
+test("scene with no play lands on its last step", async () => {
+  const { frame, runtime, win } = mounted();
+  frame.fire("load");
+  const settled = runtime.scene(pushed(null));
+  const bare = { scene_id: "bare", version: 2, data: { format: "motion/1" } };
+  runtime.scene({ ...bare, play: null });
+  assert.deepEqual(sent(frame, 1), [
+    landed(1, [], 0),
+    ["show", { step: 4 }, null],
+    ["transition", { scene_id: "bare", scene: bare, keep: [], step: 0 }, null],
+    ["show", { step: 0 }, null],
+  ]);
+  answer(win, frame, 1, FIRED);
+  answer(win, frame, 2, FIRED);
+  present(win, frame);
+  assert.equal(await settled, true);
+});
+
+test("scene null transitions to nothing", async () => {
+  const { frame, runtime, win } = mounted();
+  frame.fire("load");
+  runtime.scene(pushed(1));
+  const cleared = runtime.scene(null);
+  runtime.scene(pushed(2, 2));
+  assert.deepEqual(sent(frame, 3), [
+    ["transition", { scene_id: null, scene: null, keep: [] }, null],
+    landed(2, [], 0),
+    ["play", { step: 2 }, null],
+  ]);
+  for (const id of [1, 2, 3]) answer(win, frame, id, FIRED);
+  present(win, frame);
+  assert.equal(await cleared, true);
+});
+
 test("host.mjs and its imports touch no browser global at import", () => {
   const names = ["window", "document", "devicePixelRatio", "MathJax", "requestAnimationFrame"];
   const host = new URL("../../client/motion/host.mjs", import.meta.url).href;

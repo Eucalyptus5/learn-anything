@@ -23,6 +23,7 @@ const KEYS = {
   "example.facts": ["type", "seq", "facts", "lead_ms"],
   "direct.outline": ["type", "seq", "parts", "lead_ms", "settle"],
   "direct.picture": ["type", "seq", "picture", "lead_ms", "settle"],
+  "direct.scene": ["type", "seq", "scene_id", "version", "data", "play", "lead_ms", "settle"],
   "direct.notice": ["type", "seq", "kind"],
 };
 const CAPS = {
@@ -246,6 +247,21 @@ export function validate(payload) {
       if (!nonNegative(payload.lead_ms)) return reject("bad lead_ms");
       if (typeof payload.settle !== "boolean") return reject("bad settle");
       return true;
+    case "direct.scene":
+      if (payload.scene_id === "" || !cappedString(payload, "scene_id", CAPS.id)) {
+        return reject("bad scene_id");
+      }
+      if (!positiveInteger(payload.version)) return reject("bad version");
+      if (payload.play !== null && (!positiveInteger(payload.play) || payload.play > STEP_MAX)) {
+        return reject("bad play");
+      }
+      if (!plainObject(payload.data) || payload.data.format !== "motion/1") {
+        return reject("bad data");
+      }
+      if (JSON.stringify(payload.data).length > SCENE_DATA_CAP) return reject("data too long");
+      if (!nonNegative(payload.lead_ms)) return reject("bad lead_ms");
+      if (typeof payload.settle !== "boolean") return reject("bad settle");
+      return true;
     case "direct.notice":
       if (![null, "waiting", "over"].includes(payload.kind)) return reject("bad kind");
       return true;
@@ -381,6 +397,7 @@ export function receive(payload) {
     case "direct.notice":
       listeners.get("notice")?.(payload);
       break;
+    case "direct.scene":
     case "state":
     case "caption":
     case "transcript":

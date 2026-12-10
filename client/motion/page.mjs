@@ -133,7 +133,15 @@ function build({ clock, theme, scheme, custom = false }) {
     return true;
   }
   fitted();
-  const surface = createSurface({ painter: canvasPainter(canvas, theme), theme, scheme });
+  const bare = createSurface({ painter: canvasPainter(canvas, theme), theme, scheme });
+  let presented = () => {};
+  const surface = {
+    ...bare,
+    present() {
+      bare.present();
+      presented();
+    },
+  };
   new ResizeObserver(() => {
     if (fitted()) surface.present();
   }).observe(canvas);
@@ -153,6 +161,9 @@ function build({ clock, theme, scheme, custom = false }) {
       if (op === "board") return board(args.picture);
       if (custom && op === "tables") return tables(args.pieces, theme);
       return runtime.command(op, args, stamp);
+    },
+    onPresent(callback) {
+      presented = callback;
     },
   };
 }

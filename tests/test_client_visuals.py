@@ -4755,6 +4755,73 @@ report({ passed, got, reasons });
     }
 
 
+def test_direct_scene_is_validated() -> None:
+    out = run_visuals("""
+const scene = {
+  type: "direct.scene", seq: 1, scene_id: "scene-1", version: 3,
+  data: { format: "motion/1", steps: [] }, play: 2, lead_ms: 640, settle: false,
+};
+const got = [];
+const reasons = [];
+onPayload("direct.scene", (payload) => got.push([payload.seq, payload.scene_id.length]));
+console.warn = (line) => reasons.push(line.replace("visual payload rejected: ", ""));
+let seq = 0;
+const sent = (fields) => receive({ ...scene, ...fields, seq: ++seq });
+sent({});
+sent({ play: null, lead_ms: 0, settle: true });
+sent({ scene_id: "x".repeat(64), version: 1, play: 5 });
+const { play, ...unplayed } = scene;
+sent({ ...unplayed, play: undefined });
+receive({ ...unplayed, seq: ++seq });
+sent({ extra: true });
+sent({ version: 0 });
+sent({ version: 1.5 });
+sent({ play: 6 });
+sent({ play: 0 });
+sent({ play: "2" });
+sent({ scene_id: "x".repeat(65) });
+sent({ scene_id: "" });
+sent({ scene_id: ["scene-1"] });
+sent({ data: { format: "motion/2", steps: [] } });
+sent({ data: [] });
+sent({ data: { format: "motion/1", pad: "x".repeat(120000) } });
+sent({ lead_ms: -1 });
+sent({ settle: 0 });
+report({ got, reasons });
+""")
+    assert out == {
+        "got": [[1, 7], [2, 7], [3, 64]],
+        "reasons": [
+            "bad play",
+            "unexpected keys for direct.scene",
+            "unexpected keys for direct.scene",
+            "bad version",
+            "bad version",
+            "bad play",
+            "bad play",
+            "bad play",
+            "bad scene_id",
+            "bad scene_id",
+            "bad scene_id",
+            "bad data",
+            "bad data",
+            "data too long",
+            "bad lead_ms",
+            "bad settle",
+        ],
+    }
+    visuals = VISUALS.read_text()
+    validate = re.search(r"export function validate\(payload\) \{(.*?)\n\}", visuals, re.DOTALL)
+    assert validate is not None
+    scenes = {
+        kind: re.search(rf'case "{kind}\.scene":(.*?)return true;', validate[1], re.DOTALL)[1]
+        for kind in ("lesson", "direct")
+    }
+    data_check = scenes["lesson"][scenes["lesson"].index("if (!plainObject(payload.data)") :]
+    assert "JSON.stringify(payload.data).length > SCENE_DATA_CAP" in data_check
+    assert data_check.strip() in scenes["direct"]
+
+
 DIRECT_HARNESS = """
 import { createLatest } from "LATEST_URL";
 import { atFoot, holdsSentence, partGroups } from "PANEL_URL";
@@ -4905,11 +4972,17 @@ function sendJson(message) {
   sent.push(message);
 }
 const boards = [];
+const scenes = [];
 let answers = (picture) => ({ ok: true, kind: picture === null ? null : picture.kind, size: 44 });
+let plays = () => true;
 const staged = Promise.resolve({
   board: async (picture) => {
     boards.push([now, picture === null ? null : picture.kind]);
     return answers(picture);
+  },
+  scene: async (scene) => {
+    scenes.push([now, scene]);
+    return plays(scene);
   },
 });
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -4930,6 +5003,11 @@ const noticeOf = (seq, kind) => ({ type: "direct.notice", seq, kind });
 const picture = (name) => FIXTURE.find((each) => each.name === name).picture;
 const pictureOf = (seq, shown, lead_ms = 0, settle = false) => ({
   type: "direct.picture", seq, picture: shown, lead_ms, settle,
+});
+const SCENE_DATA = { format: "motion/1", steps: [{ n: 1 }, { n: 2 }, { n: 3 }] };
+const sceneOf = (seq, play, lead_ms = 0, settle = false) => ({
+  type: "direct.scene", seq, scene_id: "scene-1", version: seq, data: SCENE_DATA, play, lead_ms,
+  settle,
 });
 const lines = (tag) => partsNav.all().filter((each) => each.tag === tag);
 function drawn() {
@@ -5011,9 +5089,11 @@ def run_direct(probe: str) -> dict:
         found[signature] = re.search(
             rf"\nfunction {re.escape(signature)} \{{.*?\n\}}", client, re.DOTALL
         )
-    for name in ("state", "caption", "outline", "picture", "notice"):
+    for name in ("state", "caption", "outline", "picture", "direct.scene", "notice"):
         found[name] = re.search(
-            rf'\nonPayload\("{name}", \(payload\) => \{{.*?\n\}}\);', client, re.DOTALL
+            rf'\nonPayload\("{re.escape(name)}", \(payload\) => \{{.*?\n\}}\);',
+            client,
+            re.DOTALL,
         )
     assert [name for name, each in found.items() if each is None] == []
     page = "".join(each[0] for each in found.values())
@@ -5414,6 +5494,121 @@ report.shut = seen();
     assert body.index("after(") < body.index("sendLesson(")
     for sink in HTML_SINKS:
         assert not sink.search(body), sink.pattern
+
+
+def test_a_scene_is_held_by_its_lead() -> None:
+    out = run_direct("""
+channel = { readyState: "open" };
+const seen = () => ({
+  scenes: scenes.map(([at, scene]) => [at, scene.version, scene.play]),
+  boards: [...boards],
+});
+receive(sceneOf(3, 1, 300));
+tick(299);
+await flush();
+report.early = seen();
+tick(1);
+await flush();
+report.due = seen();
+report.handed = scenes[0][1];
+receive(sceneOf(4, 2, 400));
+receive(pictureOf(5, picture("open")));
+await flush();
+tick(400);
+await flush();
+report.pictured = seen();
+receive(pictureOf(6, picture("climbed"), 400));
+receive(sceneOf(7, 2));
+await flush();
+tick(400);
+await flush();
+report.scened = seen();
+receive(sceneOf(8, 3, 500));
+receive(pictureOf(9, picture("chain"), 500));
+receive(sceneOf(10, null, 0, true));
+await flush();
+report.settled = { ...seen(), timers: timers.size };
+tick(500);
+await flush();
+report.later = seen();
+receive(sceneOf(11, 2, 300));
+release("connection closed");
+tick(300);
+await flush();
+report.left = { ...seen(), timers: timers.size };
+receive(sceneOf(12, 1));
+await flush();
+report.again = seen();
+""")
+    assert out["refused"] == [] and out["markup"] == []
+    assert out["early"] == {"scenes": [], "boards": []}
+    assert out["due"] == {"scenes": [[300, 3, 1]], "boards": []}
+    assert out["handed"] == {
+        "scene_id": "scene-1",
+        "version": 3,
+        "data": {"format": "motion/1", "steps": [{"n": 1}, {"n": 2}, {"n": 3}]},
+        "play": 1,
+    }
+    pictured = {"scenes": [[300, 3, 1]], "boards": [[300, "array"]]}
+    assert out["pictured"] == pictured
+    scened = {"scenes": [[300, 3, 1], [700, 7, 2]], "boards": pictured["boards"]}
+    assert out["scened"] == scened
+    settled = {"scenes": [*scened["scenes"], [1100, 10, None]], "boards": pictured["boards"]}
+    assert out["settled"] == {**settled, "timers": 0}
+    assert out["later"] == settled
+    assert out["left"] == {**settled, "timers": 0}
+    assert out["again"] == {**settled, "scenes": [*settled["scenes"], [1900, 12, 1]]}
+    client = CLIENT.read_text()
+    assert 'onJson("direct.scene", receive);' in client
+    assert len(re.findall(r"createLatest\(\{", client)) == 2
+
+
+def test_the_page_acks_a_scene() -> None:
+    out = run_direct("""
+channel = { readyState: "open" };
+const framed = [];
+plays = () => new Promise((resolve) => framed.push(resolve));
+receive(sceneOf(3, 1));
+receive(pictureOf(4, picture("open")));
+await flush();
+report.waiting = { asked: scenes.length, boards: boards.length, sent: [...sent] };
+framed[0](true);
+await flush();
+report.acked = [...sent];
+receive(sceneOf(5, 2));
+receive(sceneOf(6, null, 0, true));
+await flush();
+framed[2](true);
+await flush();
+report.held = sent.length;
+framed[1](false);
+await flush();
+report.failed = sent.slice(2);
+plays = () => false;
+receive(sceneOf(7, 3));
+await flush();
+report.dropped = sent.slice(4);
+channel = { readyState: "closed" };
+plays = () => true;
+receive(sceneOf(8, 1));
+await flush();
+report.shut = { asked: scenes.length, sent: sent.length };
+""")
+    assert out["refused"] == [] and out["markup"] == []
+    assert out["waiting"] == {"asked": 1, "boards": 1, "sent": []}
+    assert out["acked"] == [
+        {"type": "direct.drawn", "seq": 3, "ok": True},
+        {"type": "direct.drawn", "seq": 4, "ok": True},
+    ]
+    assert out["held"] == 2
+    assert out["failed"] == [
+        {"type": "direct.drawn", "seq": 5, "ok": False},
+        {"type": "direct.drawn", "seq": 6, "ok": True},
+    ]
+    assert out["dropped"] == [{"type": "direct.drawn", "seq": 7, "ok": False}]
+    assert out["shut"] == {"asked": 5, "sent": 5}
+    body = function_body(CLIENT.read_text(), "showPicture(payload)")
+    assert body.index("runtime.scene(") < body.index("after(")
 
 
 STAGE_BOARD_HARNESS = """

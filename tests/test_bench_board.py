@@ -8,6 +8,8 @@ from tests.fakes import FakeTransport
 from tutor.direct.board import Board
 from tutor.direct.lesson import Draft, Lesson, Shown
 from tutor.direct.reply import Speech, read_reply
+from tutor.direct.scene import StageScene, compiled
+from tutor.visuals import DirectScene
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "bench_board.py"
 _spec = importlib.util.spec_from_file_location("bench_board", SCRIPT)
@@ -25,9 +27,9 @@ class AnsweringPage(FakeTransport):
 
     async def send_json(self, payload: dict[str, object]) -> None:
         await super().send_json(payload)
-        if payload["type"] != "direct.picture" or self.silent:
+        if payload["type"] not in ("direct.picture", "direct.scene") or self.silent:
             return
-        pictures = [sent for sent in self.sent if sent["type"] == "direct.picture"]
+        pictures = [sent for sent in self.sent if sent["type"] == payload["type"]]
         answer = {
             "type": "direct.drawn",
             "seq": payload["seq"],
@@ -214,6 +216,64 @@ async def test_a_message_that_is_no_drawn_answer_is_passed_over(tmp_path: Path) 
     code = await bench_board.run(Chatty(), bench_board.draws(fixture_states(), 4), tmp_path)
 
     assert code == 0
+
+
+async def test_bench_board_scene_mode(tmp_path: Path, capsys) -> None:
+    parser = bench_board.build_parser()
+    args = parser.parse_args(["--scene", "--samples", "4", "--out", str(tmp_path)])
+    page = AnsweringPage()
+
+    code = await bench_board.run_scenes(page, bench_board.WARMUPS + args.samples, tmp_path)
+
+    assert args.scene is True
+    assert parser.parse_args(["--out", str(tmp_path)]).scene is False
+    scenes = [sent for sent in page.sent if sent["type"] == "direct.scene"]
+    rows = [json.loads(line) for line in (tmp_path / "draws.jsonl").read_text().splitlines()]
+    assert code == 0
+    assert [sent["type"] for sent in page.sent] == ["direct.outline", *["direct.scene"] * 7]
+    assert [sent["version"] for sent in scenes] == list(range(1, 8))
+    assert len({sent["scene_id"] for sent in scenes}) == 7
+    assert all((sent["play"], sent["lead_ms"], sent["settle"]) == (1, 0, False) for sent in scenes)
+    task_1 = StageScene(
+        scene_id=scenes[0]["scene_id"],
+        nodes=["A", "B", "C", "D", "E"],
+        links=[("A", "B"), ("A", "C"), ("B", "D"), ("C", "D"), ("C", "E"), ("D", "E")],
+        row="queue",
+        drawn_row=True,
+        items=["A"],
+        visited=[],
+        steps=[],
+        folded=False,
+    )
+    for sent in scenes:
+        pushed = DirectScene.model_validate({key: sent[key] for key in sent if key != "seq"})
+        assert pushed.data == compiled(task_1)
+    assert [row["seq"] for row in rows] == [sent["seq"] for sent in scenes]
+    assert [row["scene_id"] for row in rows] == [sent["scene_id"] for sent in scenes]
+    assert [row["warmup"] for row in rows] == [True] * 3 + [False] * 4
+    assert all(row["ok"] is True and row["push_to_drawn_ms"] >= 0 for row in rows)
+    first, second = capsys.readouterr().out.splitlines()
+    assert first.startswith("scene push to direct.drawn  n=4 ")
+    assert second == "(plus 3 discarded warm-ups)"
+
+
+async def test_a_refused_or_unanswered_scene_fails_the_run(tmp_path: Path, capsys) -> None:
+    refusing = AnsweringPage(refused=2)
+
+    code = await bench_board.run_scenes(refusing, 7, tmp_path)
+
+    scenes = [sent for sent in refusing.sent if sent["type"] == "direct.scene"]
+    assert code == 1
+    assert len(scenes) == 2
+    assert f"seq {scenes[1]['seq']} " in capsys.readouterr().err
+    silent = AnsweringPage(silent=True)
+
+    code = await bench_board.run_scenes(silent, 7, tmp_path, bound_s=0)
+
+    scenes = [sent for sent in silent.sent if sent["type"] == "direct.scene"]
+    assert code == 1
+    assert len(scenes) == 1
+    assert f"seq {scenes[0]['seq']} " in capsys.readouterr().err
 
 
 class ScriptedPage:
