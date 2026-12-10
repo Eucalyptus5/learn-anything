@@ -27,6 +27,7 @@ const CARDS = read("./fixtures/cards.json");
 const MOTIONS = read("./fixtures/scenes/motions.json");
 const GHOSTED = read("./fixtures/scenes/ghost.json");
 const DESCENT = read("./fixtures/scenes/pattern_descent.json");
+const SQUARES = read("./fixtures/scenes/squares.json");
 const PATTERNS = ["pattern_descent", "pattern_search", "pattern_flows"];
 const D3 = classic("d3.min.js", "d3");
 const DAGRE = classic("dagre.min.js", "dagre");
@@ -440,10 +441,10 @@ test("transition morphs resample strokes, move matched terms and interpolate box
       ({ id, record }) => [id, record],
     ),
   );
-  assert.deepEqual(Object.keys(morphed).sort(), ["eq:g:0", "eq:g:1", "eq:out:0"]);
+  assert.deepEqual(Object.keys(morphed).sort(), ["eq:g:0", "eq:g:1", "~eq:g:0"]);
   assert.equal(morphed["eq:g:0"].x, 7.5);
   assert.equal(morphed["eq:g:0"].opacity, 1);
-  assert.equal(morphed["eq:out:0"].opacity, 0.75);
+  assert.equal(morphed["~eq:g:0"].opacity, 0.75);
   assert.equal(morphed["eq:g:1"].opacity, 0.25);
 });
 
@@ -462,4 +463,55 @@ test("outlines of one point count morph point for point", () => {
   });
   assert.deepEqual(morphStroke(box(10), box(20), 0).points, box(10).points);
   assert.deepEqual(morphStroke(box(10), box(20), 0.5).points, box(15).points);
+});
+
+test("a kept equation glides on from a frame caught partway through a change", () => {
+  const atom = (text, role = "ident") => ({ kind: "atom", role, text });
+  const power = (base, sup) => ({ kind: "scripts", base: atom(base), sub: null, sup: atom(sup) });
+  const equation = (scene_id, items) => {
+    const data = structuredClone(SQUARES.scene);
+    data.objects[0].settings.value.tree = { kind: "row", items };
+    return { scene_id, version: 1, data };
+  };
+  const start = equation("start", [atom("p"), atom("+", "op"), atom("q")]);
+  const { surface, clock, runtime, loaded } = mount({ real: true, ...start });
+  fired(loaded);
+  const glyphs = () => [...surface.records.values()].filter((record) => record.kind === "glyph");
+  fired(runtime.show(1));
+  clock.advance(FRAME);
+  const middle = equation("middle", [atom("p"), atom("=", "op"), power("x", "q")]);
+  fired(runtime.transition(middle, ["eq"], 1));
+  clock.advance((THEME.durations.change * 1000) / 2);
+  const drawn = glyphs();
+  assert.ok(drawn.some(({ opacity }) => opacity > 0.1 && opacity < 0.9));
+  const last = equation("last", [power("x", "q"), atom("+", "op"), atom("p")]);
+  fired(runtime.transition(last, ["eq"], 1));
+  const calls = surface.calls.length;
+  clock.advance(FRAME);
+  const puts = surface.calls.slice(calls).flatMap(([op, id]) => (op === "put" ? [id] : []));
+  assert.equal(new Set(puts).size, puts.length, `one frame put an id twice: ${puts}`);
+  const next = glyphs();
+  // Two typesettings of one glyph can round a baked-in offset differently in the last place.
+  const numbers = (d) => d.match(/[A-Za-z]|-?[\d.]+/g);
+  const outline = (a, b) => {
+    const [ours, theirs] = [numbers(a), numbers(b)];
+    return (
+      ours.length === theirs.length &&
+      ours.every((each, i) =>
+        /[A-Za-z]/.test(each) ? each === theirs[i] : Math.abs(each - theirs[i]) <= 0.1,
+      )
+    );
+  };
+  const kin = (a, b) =>
+    outline(a.d, b.d) &&
+    Math.hypot(a.x - b.x, a.y - b.y) <= 0.5 &&
+    Math.abs(a.opacity - b.opacity) <= 0.05;
+  for (const glyph of drawn) {
+    const after = next.some((each) => kin(each, glyph));
+    assert.ok(after, `${glyph.id} at ${glyph.x}, ${glyph.y}, ${glyph.opacity} lost its place`);
+  }
+  for (const glyph of next.filter(({ opacity }) => opacity > 0.05)) {
+    const before = drawn.some((each) => kin(each, glyph));
+    assert.ok(before, `${glyph.id} at ${glyph.x}, ${glyph.y}, ${glyph.opacity} came from nothing`);
+  }
 });

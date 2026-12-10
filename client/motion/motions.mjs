@@ -227,13 +227,17 @@ export function morphBox(from, to, t) {
   };
 }
 
+// A frame drawn partway through a change lists its moved glyphs before the ones fading in, so the
+// number each glyph's id carries restores typeset order.
 function members(tree, records) {
   const entries = groups(tree);
   const index = new Map(entries.map((group, i) => [group.id, i]));
+  const number = (id) => Number(id.slice(id.lastIndexOf(":") + 1));
+  const ordered = [...records].sort((a, b) => number(a.id) - number(b.id));
   return (id) => {
     const first = index.get(id);
     const { end } = entries[first];
-    return records.filter(({ record }) => {
+    return ordered.filter(({ record }) => {
       const at = index.get(record.id);
       return at >= first && at < end;
     });
@@ -262,14 +266,13 @@ export function morphMath(from, to, t) {
           x: lerp(old.x, record.x, t),
           y: lerp(old.y, record.y, t),
           scale: lerp(old.scale, record.scale, t),
+          opacity: lerp(old.opacity, record.opacity, t),
         },
       });
     });
   }
   for (const { id, record } of from.records) {
-    if (moved.has(id)) continue;
-    const [owner, , n] = id.split(":");
-    out.push({ id: `${owner}:out:${n}`, record: { ...record, opacity: record.opacity * (1 - t) } });
+    if (!moved.has(id)) out.push({ id: `~${id}`, record: faded(record, 1 - t) });
   }
   for (const { id, record } of to.records) {
     if (!placed.has(id)) out.push({ id, record: { ...record, opacity: record.opacity * t } });
@@ -300,8 +303,9 @@ function ownerOf(id) {
   return id.slice(0, id.indexOf(":"));
 }
 
-// An object that leaves takes ids no name can start with, so its fading copy never shares an id
-// with the new scene's object of the same name; a kept object keeps its own ids throughout.
+// An object that leaves, or a glyph that leaves a kept equation, takes ids no name can start with,
+// so its fading copy never shares an id with the new scene's records or with a copy still fading
+// from an earlier change; a kept object keeps its other ids throughout.
 export function morphScene(from, to, t, { kept, maths }) {
   const lettered = (id) => maths.has(ownerOf(id)) && id.startsWith(`${ownerOf(id)}:g:`);
   const before = new Map(from.map(({ id, record }) => [id, record]));
