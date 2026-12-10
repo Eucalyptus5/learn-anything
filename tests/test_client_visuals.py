@@ -15,11 +15,12 @@ VISUAL_CHECK = CLIENT_ROOT / "visual_check.html"
 CUES = CLIENT_ROOT / "cues.js"
 PANEL = CLIENT_ROOT / "panel.mjs"
 LATEST = CLIENT_ROOT / "latest.mjs"
+COMPOSE = CLIENT_ROOT / "compose.mjs"
 MOTION = sorted((CLIENT_ROOT / "motion").glob("*.mjs"))
 HOST = CLIENT_ROOT / "motion" / "host.mjs"
 BOARD = CLIENT_ROOT / "motion" / "board.mjs"
 SHADOWED = "fetch, XMLHttpRequest, WebSocket, EventSource, importScripts, indexedDB, caches"
-GUARDED = [CLIENT, VISUALS, FRAME, CUES, PANEL, LATEST, *MOTION]
+GUARDED = [CLIENT, VISUALS, FRAME, CUES, PANEL, LATEST, COMPOSE, *MOTION]
 HOST_POLICY = {
     "default-src": ["'none'"],
     "script-src": ["'self'", "'unsafe-inline'"],
@@ -431,6 +432,8 @@ const outlines = { drop() {} };
 const pictures = { drop() {} };
 const partsNav = element("nav");
 const directNotice = element("p");
+const listeningNotice = element("p");
+const composing = { input() {} };
 const card = { subject: "Bayes' theorem", folder: "" };
 const state = {};
 let statsTimer = null;
@@ -955,7 +958,10 @@ def test_the_typed_line_submits_on_enter_only() -> None:
     handler = say_handler(CLIENT.read_text())
     assert 'event.key === "Enter"' in handler
     assert 'sendJson({ type: "say"' not in handler.split('event.key === "Enter"')[0]
-    assert CLIENT.read_text().count("say.addEventListener(") == 1
+    client = CLIENT.read_text()
+    assert client.count('say.addEventListener("keydown"') == 1
+    assert client.count("say.addEventListener(") == 2
+    assert client.count('type: "say"') == 1
 
 
 def export_body(text: str) -> str:
@@ -2806,6 +2812,8 @@ const outlines = { drop() {} };
 const pictures = { drop() {} };
 const partsNav = { replaceChildren() {} };
 const directNotice = {};
+const listeningNotice = {};
+const composing = { input() {} };
 const loadingSubject = {};
 const side = {};
 const note = {};
@@ -4824,6 +4832,7 @@ report({ got, reasons });
 
 DIRECT_HARNESS = """
 import { createLatest } from "LATEST_URL";
+import { createComposing } from "COMPOSE_URL";
 import { atFoot, holdsSentence, partGroups } from "PANEL_URL";
 import { checkpointFor } from "HOST_URL";
 function mountRuntime() {}
@@ -4941,6 +4950,8 @@ Object.defineProperties(partsNav, {
 });
 const directNotice = element("p");
 directNotice.hidden = true;
+const listeningNotice = element("p");
+listeningNotice.hidden = true;
 const liveText = element("span");
 liveText.textContent = "speaking";
 const [app, side, loading, note, welcome, stage, connectButton] = Array.from({ length: 7 }, () =>
@@ -5053,6 +5064,7 @@ DIRECT_STATES = json.loads(
     (Path(__file__).parent / "js" / "fixtures" / "direct_states.json").read_text()
 )
 DIRECT_NOTICE = "No reply yet. Still trying."
+LISTENING_NOTICE = "Still listening. You can type your answer instead."
 DIRECT_HIDES = (".where", ".outline-pop", ".facts", ".question-card", ".loading", ".canvas-wait")
 
 
@@ -5080,6 +5092,9 @@ def run_direct(probe: str) -> dict:
         found[name] = re.search(
             rf"\nconst {name} = createLatest\(\{{.*?\n\}}\);\n", client, re.DOTALL
         )
+    found["composing"] = re.search(
+        r"\nconst composing = createComposing\(\{.*?\n\}\);\n", client, re.DOTALL
+    )
     for signature in (
         "after(run)",
         "sendLesson(message)",
@@ -5093,6 +5108,7 @@ def run_direct(probe: str) -> dict:
         "release(reason)",
         "endLoading()",
         "showParts(payload)",
+        "typed(text)",
         "toggleKeys(open = keys.hidden)",
         "toggleWhere(open = outline.hidden)",
     ):
@@ -5113,6 +5129,7 @@ def run_direct(probe: str) -> dict:
     page += f"\nfunction onKey(event) {{{keydown_handler(client)}\n}}\n"
     slots = {
         "LATEST_URL": LATEST.as_uri(),
+        "COMPOSE_URL": COMPOSE.as_uri(),
         "PANEL_URL": PANEL.as_uri(),
         "HOST_URL": HOST.as_uri(),
         "STATES_JSON": json.dumps(DIRECT_STATES),
@@ -5328,6 +5345,103 @@ report.later = seen();
     notice, folder = css_rule(".direct-notice"), css_rule(".side-folder")
     for prop in ("font-size: 12.5px;", "color: var(--ink-3);"):
         assert prop in notice and prop in folder, prop
+
+
+def test_the_listening_notice_has_its_words() -> None:
+    out = run_direct("""
+const seen = () => ({ listening: !listeningNotice.hidden, waiting: !directNotice.hidden });
+report.start = seen();
+receive(noticeOf(1, "listening"));
+report.up = seen();
+receive(noticeOf(2, null));
+report.cleared = seen();
+receive(noticeOf(3, "waiting"));
+receive(noticeOf(4, "listening"));
+report.swapped = seen();
+receive(noticeOf(5, "waiting"));
+report.back = seen();
+receive(noticeOf(6, "listening"));
+receive(noticeOf(7, "late"));
+report.unknown = seen();
+release("connection closed");
+report.left = seen();
+receive(noticeOf(8, "listening"));
+receive(noticeOf(9, "over"));
+report.over = { ...seen(), chip: liveText.textContent };
+""")
+    assert out["markup"] == []
+    assert out["refused"] == ["visual payload rejected: bad kind"]
+    hidden = {"listening": False, "waiting": False}
+    assert out["start"] == hidden
+    assert out["up"] == {"listening": True, "waiting": False}
+    assert out["cleared"] == hidden
+    assert out["swapped"] == {"listening": True, "waiting": False}
+    assert out["back"] == {"listening": False, "waiting": True}
+    assert out["unknown"] == {"listening": True, "waiting": False}
+    assert out["left"] == hidden
+    assert out["over"] == {**hidden, "chip": "lesson over"}
+    side = side_markup()
+    line = re.search(r'<p class="listening-notice" role="status" hidden>([^<]*)</p>', side)
+    assert line is not None and line[1] == LISTENING_NOTICE
+    assert "listening" in line[1].lower() and "type" in line[1].lower()
+    assert side.count("listening-notice") == 1
+    assert (
+        side.index('<p class="direct-notice"')
+        < line.start()
+        < side.index('<div class="side-foot">')
+    )
+    client = CLIENT.read_text()
+    assert 'const listeningNotice = side.querySelector(".listening-notice");' in client
+    assert LISTENING_NOTICE not in client
+    assert "\n  .listening-notice,\n  .direct-notice {" in stylesheet()
+
+
+def test_composing_is_sent_only_on_the_direct_path() -> None:
+    out = run_direct("""
+channel = { readyState: "open" };
+typed("the");
+tick(60000);
+report.planned = { sent: sent.splice(0), on: composing.sent(), timers: timers.size };
+receive(outlineOf(1, []));
+typed("the l");
+typed("the le");
+report.direct = sent.splice(0);
+typed("");
+report.emptied = sent.splice(0);
+typed("the left one");
+tick(59999);
+report.waiting = sent.splice(0);
+tick(1);
+report.stale = sent.splice(0);
+typed("the left one, I think");
+channel = { readyState: "closed" };
+release("connection closed");
+channel = { readyState: "open" };
+tick(60000);
+report.left = { sent: sent.splice(0), on: composing.sent(), timers: timers.size };
+typed("the right one");
+report.after = sent.splice(0);
+receive(outlineOf(2, []));
+typed("the right one, then");
+report.again = sent.splice(0);
+""")
+    assert out["refused"] == [] and out["markup"] == []
+    on, off = ({"type": "composing", "on": flag} for flag in (True, False))
+    assert out["planned"] == {"sent": [], "on": False, "timers": 0}
+    assert out["direct"] == [on]
+    assert out["emptied"] == [off]
+    assert out["waiting"] == [on]
+    assert out["stale"] == [off]
+    assert out["left"] == {"sent": [on], "on": False, "timers": 0}
+    assert out["after"] == []
+    assert out["again"] == [on]
+    client = CLIENT.read_text()
+    assert 'say.addEventListener("input", () => typed(say.value));' in client
+    submit = say_handler(client)
+    assert submit.index('sendJson({ type: "say", text })') < submit.index('typed("")')
+    assert submit.index('say.value = ""') < submit.index('typed("")')
+    assert client.count("composing.input(") == 2
+    assert "\n  send: sendLesson,\n" in client
 
 
 def test_a_state_after_the_lesson_is_over_leaves_the_chip() -> None:

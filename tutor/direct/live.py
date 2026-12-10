@@ -22,9 +22,10 @@ from tutor.reasoning import CALL_ERRORS, ReasoningClient, TurnStream
 from tutor.speech import Chunk, Speaker
 from tutor.transport import Connection
 from tutor.visuals import (
-    CLIENT_MESSAGE,
+    DIRECT_CLIENT_MESSAGE,
     Caption,
     ChannelPayload,
+    ComposingMessage,
     DirectDrawn,
     DirectNotice,
     DirectOutline,
@@ -40,6 +41,7 @@ from tutor.visuals import (
 logger = logging.getLogger(__name__)
 
 HINT_AFTER_S = 20.0
+LISTENING_AFTER_S = 30.0
 MINUTES_AFTER_S = 2100.0
 FIRST_TEXT_TIMEOUT_S = 30.0
 NOTICE_AFTER_S = 10.0
@@ -142,7 +144,9 @@ class DirectLoop:
         self._withdrawable = False
         self._stopped_reply: Literal["heard", "unheard"] | None = None
         self._hinted = False
-        self._noticed = False
+        self._armed = False
+        self._composing = False
+        self._noticed: Literal["waiting", "listening"] | None = None
         self._failures = 0
         self._pause = 0.0
         self._ended = False
@@ -155,6 +159,7 @@ class DirectLoop:
         self._watching: asyncio.Task[None] | None = None
         self._hinting: asyncio.Task[None] | None = None
         self._pausing: asyncio.Task[None] | None = None
+        self._sounding: asyncio.Task[None] | None = None
         transport.on_json(self._on_json)
 
     async def run(self) -> None:
@@ -180,6 +185,7 @@ class DirectLoop:
             self._watching,
             self._hinting,
             self._pausing,
+            self._sounding,
             *self._compiling.values(),
         )
         tasks = [task for task in held if task is not None]
@@ -189,7 +195,7 @@ class DirectLoop:
 
     def _on_json(self, payload: dict[str, object]) -> None:
         try:
-            message = CLIENT_MESSAGE.validate_python(payload)
+            message = DIRECT_CLIENT_MESSAGE.validate_python(payload)
         except ValidationError:
             kind = payload.get("type")
             logger.warning(
@@ -199,9 +205,17 @@ class DirectLoop:
         if isinstance(message, SayMessage):
             if self._closed:
                 return
+            self._composing = False
             self._interrupt()
+            self._quiet()
             self._floor = _Said(message.text, self._clock(), True)
             self._inbox.put_nowait(self._floor)
+        elif isinstance(message, ComposingMessage):
+            if self._closed or message.on == self._composing:
+                return
+            self._composing = message.on
+            if self._armed:
+                self._arm()
         elif isinstance(message, DirectDrawn):
             self._drawn(message)
         elif not isinstance(message, ThemeMessage):
@@ -233,13 +247,20 @@ class DirectLoop:
 
     def _arm(self) -> None:
         self._disarm()
-        if not (self._hinted or self._ended or self._floor is not None):
+        self._armed = not (self._hinted or self._ended or self._floor is not None)
+        if self._armed and not self._composing:
             self._hinting = asyncio.create_task(self._after(HINT_AFTER_S), name="direct-hint")
 
     def _disarm(self) -> None:
+        self._armed = False
         if self._hinting is not None:
             self._hinting.cancel()
             self._hinting = None
+
+    def _quiet(self) -> None:
+        if self._sounding is not None:
+            self._sounding.cancel()
+            self._sounding = None
 
     def _unpause(self) -> None:
         if self._pausing is not None:
@@ -256,7 +277,12 @@ class DirectLoop:
             if isinstance(event, SpeechStarted):
                 self._interrupt()
                 self._floor = "speaking"
+                self._quiet()
+                self._sounding = asyncio.create_task(
+                    self._after(LISTENING_AFTER_S), name="direct-sound"
+                )
             elif isinstance(event, EndOfTurn):
+                self._quiet()
                 said = _Said(event.text, self._clock(), False)
                 if self._floor == "speaking":
                     self._floor = said
@@ -266,6 +292,7 @@ class DirectLoop:
             self._floor = None
         self._disarm()
         self._unpause()
+        self._quiet()
         self._inbox.put_nowait(None)
 
     async def _teach(self) -> None:
@@ -289,6 +316,8 @@ class DirectLoop:
             item = await self._inbox.get()
             if item is self._floor:
                 self._floor = None
+            if isinstance(item, _Said) and self._noticed == "listening":
+                await self._notice(None)
             if item is None:
                 if self._owed != "reply":
                     return False
@@ -298,6 +327,7 @@ class DirectLoop:
             elif isinstance(item, asyncio.Task):
                 if item is self._hinting:
                     self._hinting = None
+                    self._armed = False
                     self._lesson.silent()
                     self._withdrawable = self._hinted = True
                     logger.info("direct.hint")
@@ -306,6 +336,9 @@ class DirectLoop:
                 elif item is self._pausing:
                     self._pausing = None
                     self._owed = "retry"
+                elif item is self._sounding:
+                    self._sounding = None
+                    await self._notice("listening")
             elif item.typed or any(char.isalnum() for char in item.text):
                 await self._hear(item)
                 self._owed = "reply"
@@ -431,7 +464,7 @@ class DirectLoop:
             logger.info("direct.cut by=fault")
             self._withdrawable = False
             self._turn(self._clock())
-        await self._notice(True)
+        await self._notice("waiting")
         if self._ended:
             return None
         self._failures += 1
@@ -476,7 +509,7 @@ class DirectLoop:
     async def _watch(self, reply: _Reply) -> None:
         await self._pace(NOTICE_AFTER_S)
         if not reply.text.strip():
-            await self._notice(True)
+            await self._notice("waiting")
         while (left := reply.fed + FIRST_TEXT_TIMEOUT_S - self._clock()) > 0:
             await self._pace(left)
         reply.fault = "stalled"
@@ -494,7 +527,7 @@ class DirectLoop:
             reply.fed = now
             reply.text += chunk.text
             if reply.text.strip():
-                await self._notice(False)
+                await self._notice(None)
             for piece in reply.draft.feed(chunk.text):
                 yield piece.text if isinstance(piece, Speech) else piece
             if reply.draft.undrawn_opening:
@@ -640,10 +673,10 @@ class DirectLoop:
             fault,
         )
 
-    async def _notice(self, waiting: bool) -> None:
-        if waiting != self._noticed:
-            self._noticed = waiting
-            await self._push(DirectNotice(kind="waiting" if waiting else None))
+    async def _notice(self, kind: Literal["waiting", "listening"] | None) -> None:
+        if kind != self._noticed:
+            self._noticed = kind
+            await self._push(DirectNotice(kind=kind))
 
     async def _state(self, state: State, *, interrupted: bool = False, lead_ms: int = 0) -> None:
         self._chip = state

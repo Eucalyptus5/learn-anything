@@ -2,7 +2,15 @@ from collections.abc import Iterable
 from itertools import groupby
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    TypeAdapter,
+    field_validator,
+    model_validator,
+)
 
 from tutor.direct.board import (
     ARRAY_ARROW_LABEL_CHARS_MAX,
@@ -365,7 +373,7 @@ class DirectNotice(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["direct.notice"] = "direct.notice"
-    kind: Literal["waiting", "over"] | None
+    kind: Literal["waiting", "over", "listening"] | None
 
 
 ChannelPayload = Annotated[
@@ -424,6 +432,18 @@ ClientMessage = Annotated[
     Field(discriminator="type"),
 ]
 CLIENT_MESSAGE = TypeAdapter(ClientMessage)
+
+
+class ComposingMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["composing"] = "composing"
+    on: StrictBool
+
+
+DIRECT_CLIENT_MESSAGE = TypeAdapter(
+    Annotated[ClientMessage | ComposingMessage, Field(discriminator="type")]
+)
 
 
 class UngroundedVisual(Exception):

@@ -9,6 +9,7 @@ import {
   landing,
 } from "/motion/host.mjs";
 import { createLatest } from "/latest.mjs";
+import { createComposing } from "/compose.mjs";
 import { atFoot, holdsSentence, justTold, partGroups, whereLine } from "/panel.mjs";
 
 const app = document.querySelector(".app");
@@ -38,6 +39,7 @@ const partsNav = side.querySelector(".parts");
 const thread = side.querySelector(".thread");
 const questionCard = side.querySelector(".question-card");
 const directNotice = side.querySelector(".direct-notice");
+const listeningNotice = side.querySelector(".listening-notice");
 const liveText = side.querySelector(".chip.live").lastElementChild;
 const keysButton = side.querySelector(".keys-button");
 const keys = document.getElementById("keys");
@@ -138,6 +140,16 @@ const pictures = createLatest({
   apply: showPicture,
 });
 
+const composing = createComposing({
+  send: sendLesson,
+  setTimeout: (run, ms) => setTimeout(run, ms),
+  clearTimeout: (timer) => clearTimeout(timer),
+});
+
+function typed(text) {
+  if (app.dataset.path === "direct") composing.input(text);
+}
+
 staged.then((runtime) =>
   runtime.onCheckpoint((checkpoint) =>
     after(() => {
@@ -233,6 +245,8 @@ function release(reason) {
   pictures.drop();
   partsNav.replaceChildren();
   directNotice.hidden = true;
+  listeningNotice.hidden = true;
+  composing.input("");
   delete app.dataset.path;
   if (app.dataset.lesson === "over") liveText.textContent = "listening";
   delete app.dataset.lesson;
@@ -1072,9 +1086,12 @@ say.addEventListener("keydown", (event) => {
     if (text !== "" && channel !== null && channel.readyState === "open") {
       sendJson({ type: "say", text });
       say.value = "";
+      typed("");
     }
   }
 });
+
+say.addEventListener("input", () => typed(say.value));
 
 dark.addEventListener("change", () => {
   if (channel !== null && channel.readyState === "open") sendTheme();
@@ -1251,6 +1268,7 @@ onPayload("direct.scene", (payload) => {
 
 onPayload("notice", (payload) => {
   directNotice.hidden = payload.kind !== "waiting";
+  listeningNotice.hidden = payload.kind !== "listening";
   if (payload.kind !== "over") return;
   app.dataset.lesson = "over";
   liveText.textContent = "lesson over";

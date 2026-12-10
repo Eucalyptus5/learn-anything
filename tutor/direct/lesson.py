@@ -43,8 +43,9 @@ CUT_BY_FAULT = (
 )
 NO_WORDS = "a sound stopped your reply but no words were made out; go on from where you stopped"
 SILENT = (
-    "the learner has been silent since your question;"
-    " give one small hint tied to the problem in front of them, then wait"
+    "the learner has been silent since your question; point at where to look in the problem or"
+    " the picture, state no answer and no step of it, do not ask the question again in the same"
+    " words, then wait"
 )
 MINUTES = "about 35 minutes have passed"
 NO_PICTURE = (

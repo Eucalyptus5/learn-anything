@@ -23,6 +23,7 @@ LESSON = "window.lesson = {};\n"
 CUES = "export function createCues() {}\n"
 PANEL = "export function whereLine() {}\n"
 LATEST = "export function createLatest() {}\n"
+COMPOSE = "export function createComposing() {}\n"
 VISUAL_CHECK = "<!doctype html><title>visual check</title><div id=canvas></div>"
 SCENE_REVIEW = "<!doctype html><title>scene review</title><div id=canvas></div>"
 BENCH_MERMAID = "<!doctype html><title>mermaid bench</title><div id=canvas></div>"
@@ -71,6 +72,7 @@ async def client(tmp_path: Path) -> AsyncIterator[TestClient]:
     (tmp_path / "cues.js").write_text(CUES)
     (tmp_path / "panel.mjs").write_text(PANEL)
     (tmp_path / "latest.mjs").write_text(LATEST)
+    (tmp_path / "compose.mjs").write_text(COMPOSE)
     (tmp_path / "visual_check.html").write_text(VISUAL_CHECK)
     (tmp_path / "scene_review.html").write_text(SCENE_REVIEW)
     (tmp_path / "bench_mermaid.html").write_text(BENCH_MERMAID)
@@ -202,6 +204,15 @@ async def test_latest_module_is_routed(client: TestClient) -> None:
     assert response.status == 200
     assert await response.text() == LATEST
     assert response.headers["Content-Type"].split(";")[0] == "text/javascript"
+    assert "Content-Security-Policy" not in response.headers
+
+
+async def test_compose_route(client: TestClient) -> None:
+    response = await client.get("/compose.mjs")
+    assert response.status == 200
+    assert await response.text() == COMPOSE
+    assert response.headers["Content-Type"].split(";")[0] == "text/javascript"
+    assert response.headers["Cache-Control"] == "no-cache"
     assert "Content-Security-Policy" not in response.headers
 
 

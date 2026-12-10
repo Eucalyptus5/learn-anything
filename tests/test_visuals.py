@@ -13,11 +13,13 @@ from tutor.direct.board import OUTLINE_GROUP_NAME_CHARS_MAX, TABLE_COLUMNS_MAX
 from tutor.transport import Connection
 from tutor.visuals import (
     CLIENT_MESSAGE,
+    DIRECT_CLIENT_MESSAGE,
     AckReason,
     AppPush,
     Caption,
     ChannelPayload,
     ClientMessage,
+    ComposingMessage,
     DiagramClear,
     DiagramPush,
     DirectDrawn,
@@ -1123,7 +1125,7 @@ def test_direct_payloads_round_trip() -> None:
         "lead_ms": 640,
         "settle": True,
     }
-    for kind in ("waiting", "over", None):
+    for kind in ("waiting", "over", "listening", None):
         notice = DirectNotice(kind=kind)
         assert notice.model_dump(mode="json") == {"type": "direct.notice", "kind": kind}
         assert _channel_adapter.validate_python(notice.model_dump(mode="json")) == notice
@@ -1241,3 +1243,30 @@ def test_drawn_is_a_client_message() -> None:
     ):
         with pytest.raises(ValidationError):
             CLIENT_MESSAGE.validate_python(refused)
+
+
+def test_composing_message() -> None:
+    body = {"type": "composing", "on": True}
+    composing = DIRECT_CLIENT_MESSAGE.validate_python(body)
+    assert composing == ComposingMessage(on=True)
+    assert composing.model_dump(mode="json") == body
+    assert DIRECT_CLIENT_MESSAGE.validate_python({"type": "composing", "on": False}).on is False
+    with pytest.raises(ValidationError):
+        CLIENT_MESSAGE.validate_python(body)
+    for refused in (
+        {"type": "composing"},
+        {"type": "composing", "on": "true"},
+        {"type": "composing", "on": 1},
+        {"type": "composing", "on": True, "text": "the left one"},
+    ):
+        with pytest.raises(ValidationError):
+            DIRECT_CLIENT_MESSAGE.validate_python(refused)
+    for body in (
+        {"type": "say", "text": "the left one"},
+        {"type": "theme", "theme": "dark"},
+        {"type": "direct.drawn", "seq": 8, "ok": True},
+        PAGE_ACK,
+        PAGE_SYNCED,
+        PAGE_CHECKPOINT,
+    ):
+        assert DIRECT_CLIENT_MESSAGE.validate_python(body) == CLIENT_MESSAGE.validate_python(body)

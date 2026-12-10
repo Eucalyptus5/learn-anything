@@ -263,7 +263,9 @@ export function validate(payload) {
       if (typeof payload.settle !== "boolean") return reject("bad settle");
       return true;
     case "direct.notice":
-      if (![null, "waiting", "over"].includes(payload.kind)) return reject("bad kind");
+      if (![null, "waiting", "over", "listening"].includes(payload.kind)) {
+        return reject("bad kind");
+      }
       return true;
   }
 }

@@ -50,6 +50,7 @@ from tutor.direct.lesson import NOT_DRAWN, STILL_OPEN
 from tutor.direct.live import (
     FIRST_TEXT_TIMEOUT_S,
     HINT_AFTER_S,
+    LISTENING_AFTER_S,
     MINUTES_AFTER_S,
     NOTICE_AFTER_S,
     RETRY_CAP_S,
@@ -77,6 +78,9 @@ LISTENING = {"type": "state", "state": "listening", "interrupted": False, "lead_
 INTERRUPTED = {"type": "state", "state": "listening", "interrupted": True, "lead_ms": 0}
 WAITING = {"type": "direct.notice", "kind": "waiting"}
 CAME = {"type": "direct.notice", "kind": None}
+STILL_LISTENING = {"type": "direct.notice", "kind": "listening"}
+TYPING = {"type": "composing", "on": True}
+IDLE = {"type": "composing", "on": False}
 
 ROW_IS, TARGET, EACH, MOVES = (
     "The row is sorted.",
@@ -185,6 +189,10 @@ def hint_timers() -> list[asyncio.Task[object]]:
 
 def pause_timers() -> list[asyncio.Task[object]]:
     return [task for task in asyncio.all_tasks() if task.get_name() == "direct-pause"]
+
+
+def notices(room: Room) -> list[dict[str, object]]:
+    return [without_seq(notice) for notice in sent(room, "direct.notice")]
 
 
 async def test_first_payload_enters_direct_mode() -> None:
@@ -1041,7 +1049,7 @@ async def test_speech_start_cancels_the_hint() -> None:
     await answered.timeline.holds(HINT_AFTER_S)
     answered.timeline.advance(15.0)
     answered.source.release()
-    await answered.timeline.holds()
+    await answered.timeline.holds(15.0 + LISTENING_AFTER_S)
     answered.timeline.advance(25.0)
     await finished(answered, running)
 
@@ -1054,7 +1062,7 @@ async def test_speech_start_cancels_the_hint() -> None:
     await noisy.timeline.holds(HINT_AFTER_S)
     noisy.timeline.advance(15.0)
     noisy.source.release()
-    await noisy.timeline.holds()
+    await noisy.timeline.holds(15.0 + LISTENING_AFTER_S)
     noisy.timeline.advance(17.0)
     noisy.source.release()
     await noisy.timeline.holds(17.0 + HINT_AFTER_S)
@@ -1105,7 +1113,7 @@ async def test_minutes_are_told_once(caplog: pytest.LogCaptureFixture) -> None:
     for heard, at in enumerate((0.25 + MINUTES_AFTER_S - 0.1, 0.25 + MINUTES_AFTER_S), 2):
         await room.timeline.holds(room.timeline.now + HINT_AFTER_S)
         room.source.release()
-        await room.timeline.holds()
+        await room.timeline.holds(room.timeline.now + LISTENING_AFTER_S)
         room.timeline.advance(at)
         room.source.release()
         await room.page.saw(heard, **LISTENING)
@@ -1504,6 +1512,27 @@ async def test_closing_with_a_timer_parked_leaves_no_task() -> None:
 
     assert asyncio.all_tasks() == {asyncio.current_task()}
 
+    typing = loop([FIRST])
+    running = asyncio.create_task(typing.loop.run())
+    await typing.timeline.holds(HINT_AFTER_S)
+    typing.page.handlers[0](TYPING)
+    await typing.timeline.holds()
+    await typing.loop.aclose()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    typing.page.handlers[0](IDLE)
+
+    assert asyncio.all_tasks() == {asyncio.current_task()}
+
+    sounding = loop([FIRST], [SpeechStarted()])
+    running = asyncio.create_task(sounding.loop.run())
+    await sounding.timeline.holds(HINT_AFTER_S)
+    sounding.source.release()
+    await sounding.timeline.holds(LISTENING_AFTER_S)
+    await sounding.loop.aclose()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+
+    assert asyncio.all_tasks() == {asyncio.current_task()}
+
 
 async def test_speech_while_a_failed_reply_plays_out_is_the_learners_cut() -> None:
     broken = GatedStream(f"{CELLS_ASKED}\n", httpx2.ReadError("cut"))
@@ -1703,7 +1732,7 @@ async def test_noise_under_a_held_floor_arms_no_hint(caplog: pytest.LogCaptureFi
     await room.page.saw(2, **LISTENING)
     await finished(room, running)
 
-    assert parked == []
+    assert parked == [pytest.approx(LISTENING_AFTER_S)]
     assert logged(caplog, "direct.noise") == ["direct.noise"]
     assert logged(caplog, "direct.hint") == []
     assert room.reasoning.times == [0.0, HINT_AFTER_S + 5.0]
@@ -2531,6 +2560,222 @@ async def test_a_learner_line_during_the_recall_is_heard() -> None:
     assert texts(room, "transcript") == [LEFT]
     assert room.speaker.spoken == [SORTED, WHICH]
     assert (len(room.reasoning.calls), room.page.flushes) == (2, 0)
+
+
+async def test_composing_holds_the_hint(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.direct.live")
+    room = loop([FIRST])
+
+    running = asyncio.create_task(room.loop.run())
+    await room.timeline.holds(HINT_AFTER_S)
+    room.timeline.advance(5.0)
+    room.page.handlers[0](TYPING)
+    await room.timeline.holds()
+    room.timeline.advance(60.0)
+    await finished(room, running)
+
+    assert logged(caplog, "direct.hint") == []
+    assert logged(caplog, "client.message_rejected") == []
+    assert len(room.reasoning.calls) == 1
+    assert room.timeline.woken == 0
+    assert (states(room), room.page.flushes) == (["thinking", "speaking", "listening"], 0)
+
+
+async def test_composing_off_starts_the_wait_again(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.direct.live")
+    room = loop([FIRST, HINT])
+
+    running = asyncio.create_task(room.loop.run())
+    await room.timeline.holds(HINT_AFTER_S)
+    room.timeline.advance(5.0)
+    room.page.handlers[0](TYPING)
+    await room.timeline.holds()
+    room.timeline.advance(30.0)
+    room.page.handlers[0](IDLE)
+    await room.timeline.holds(30.0 + HINT_AFTER_S)
+    room.timeline.advance(49.9)
+    room.page.handlers[0](IDLE)
+    early = (len(room.reasoning.calls), room.timeline.due())
+    room.timeline.advance(50.0)
+    await room.reasoning.made(2)
+    await finished(room, running)
+
+    assert early == (1, [pytest.approx(50.0)])
+    assert room.reasoning.times == [0.0, 50.0]
+    assert last_user(room, 1) == user(SILENT)
+    assert logged(caplog, "direct.hint") == ["direct.hint"]
+
+
+async def test_composing_stops_a_wait_already_running(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.direct.live")
+    room = loop([FIRST])
+
+    running = asyncio.create_task(room.loop.run())
+    await room.timeline.holds(HINT_AFTER_S)
+    room.timeline.advance(19.0)
+    armed = len(hint_timers())
+    room.page.handlers[0](TYPING)
+    await room.timeline.holds()
+    room.timeline.advance(HINT_AFTER_S)
+    await finished(room, running)
+
+    assert (armed, hint_timers()) == (1, [])
+    assert logged(caplog, "direct.hint") == []
+    assert len(room.reasoning.calls) == 1
+
+
+async def test_a_typed_line_ends_composing() -> None:
+    room = loop([FIRST, WHY, HINT])
+
+    running = asyncio.create_task(room.loop.run())
+    await room.timeline.holds(HINT_AFTER_S)
+    room.timeline.advance(5.0)
+    room.page.handlers[0](TYPING)
+    await room.timeline.holds()
+    room.page.handlers[0]({"type": "say", "text": LEFT})
+    await room.timeline.holds(5.0 + HINT_AFTER_S)
+    room.timeline.advance(5.0 + HINT_AFTER_S)
+    await room.reasoning.made(3)
+    await finished(room, running)
+
+    assert room.reasoning.times == [0.0, 5.0, 25.0]
+    assert [last_user(room, call) for call in (1, 2)] == [user(LEFT), user(SILENT)]
+
+
+async def test_composing_holds_no_call() -> None:
+    room = loop([FIRST, WHY], [EndOfTurn(text=LEFT)])
+
+    running = asyncio.create_task(room.loop.run())
+    await room.timeline.holds(HINT_AFTER_S)
+    room.timeline.advance(5.0)
+    room.page.handlers[0](TYPING)
+    await room.timeline.holds()
+    room.source.release()
+    await room.page.saw(2, **LISTENING)
+    parked = room.timeline.due()
+    await finished(room, running)
+
+    assert room.reasoning.times == [0.0, 5.0]
+    assert last_user(room, 1) == user(LEFT)
+    assert room.speaker.spoken[-2:] == WHY_SAID
+    assert parked == []
+    assert room.page.flushes == 0
+
+
+async def test_sound_without_an_end_shows_the_listening_notice() -> None:
+    room = loop([FIRST], [SpeechStarted()])
+
+    running = asyncio.create_task(room.loop.run())
+    await room.timeline.holds(HINT_AFTER_S)
+    room.timeline.advance(4.0)
+    room.source.release()
+    await room.timeline.holds(4.0 + LISTENING_AFTER_S)
+    room.timeline.advance(33.9)
+    early = (notices(room), room.timeline.due())
+    room.timeline.advance(34.0)
+    await room.page.saw(**STILL_LISTENING)
+    room.timeline.advance(600.0)
+    parked = room.timeline.due()
+    await finished(room, running)
+
+    assert LISTENING_AFTER_S == 30.0
+    assert early == ([], [pytest.approx(34.0)])
+    assert parked == []
+    assert notices(room) == [STILL_LISTENING]
+    assert states(room) == ["thinking", "speaking", "listening"]
+
+
+async def test_an_end_of_turn_clears_the_listening_notice() -> None:
+    for line, calls in ((LEFT, 2), ("...", 1)):
+        room = loop([FIRST, WHY], [SpeechStarted(), EndOfTurn(text=line)])
+
+        running = asyncio.create_task(room.loop.run())
+        await room.timeline.holds(HINT_AFTER_S)
+        room.source.release()
+        await room.timeline.holds(LISTENING_AFTER_S)
+        room.timeline.advance(LISTENING_AFTER_S)
+        await room.page.saw(**STILL_LISTENING)
+        room.timeline.advance(41.0)
+        room.source.release()
+        await room.page.saw(**CAME)
+        await room.timeline.holds(41.0 + HINT_AFTER_S)
+        await finished(room, running)
+
+        assert notices(room) == [STILL_LISTENING, CAME]
+        assert room.reasoning.times == [0.0, 41.0][:calls]
+        kinds = [payload["type"] for payload in sent(room)]
+        assert kinds[kinds.index("direct.notice") :][:2] == ["direct.notice"] * 2
+
+    early = loop([FIRST, WHY], [SpeechStarted(), EndOfTurn(text=LEFT)])
+
+    running = asyncio.create_task(early.loop.run())
+    await early.timeline.holds(HINT_AFTER_S)
+    early.source.release()
+    await early.timeline.holds(LISTENING_AFTER_S)
+    early.timeline.advance(29.0)
+    early.source.release()
+    await early.timeline.holds(29.0 + HINT_AFTER_S)
+    await finished(early, running)
+
+    assert notices(early) == []
+    assert early.reasoning.times == [0.0, 29.0]
+
+
+async def test_a_typed_line_clears_it() -> None:
+    room = loop([FIRST, WHY], [SpeechStarted()])
+
+    running = asyncio.create_task(room.loop.run())
+    await room.timeline.holds(HINT_AFTER_S)
+    room.source.release()
+    await room.timeline.holds(LISTENING_AFTER_S)
+    room.timeline.advance(LISTENING_AFTER_S)
+    await room.page.saw(**STILL_LISTENING)
+    room.page.handlers[0]({"type": "say", "text": LEFT})
+    await room.timeline.holds(LISTENING_AFTER_S + HINT_AFTER_S)
+    await finished(room, running)
+
+    assert notices(room) == [STILL_LISTENING, CAME]
+    assert last_user(room, 1) == user(LEFT)
+    assert room.reasoning.times == [0.0, LISTENING_AFTER_S]
+
+    early = loop([FIRST, WHY], [SpeechStarted()])
+
+    running = asyncio.create_task(early.loop.run())
+    await early.timeline.holds(HINT_AFTER_S)
+    early.timeline.advance(4.0)
+    early.source.release()
+    await early.timeline.holds(4.0 + LISTENING_AFTER_S)
+    early.timeline.advance(10.0)
+    early.page.handlers[0]({"type": "say", "text": LEFT})
+    await early.timeline.holds(10.0 + HINT_AFTER_S)
+    await finished(early, running)
+
+    assert notices(early) == []
+    assert early.reasoning.times == [0.0, 10.0]
+
+
+async def test_the_floor_stays_with_the_learner() -> None:
+    events = [EndOfTurn(text=LEFT), SpeechStarted(), EndOfTurn(text=RIGHT)]
+    room = loop([FIRST, WHY], events)
+
+    running = asyncio.create_task(room.loop.run())
+    await room.page.saw(**LISTENING)
+    room.source.release(2)
+    await room.page.saw(type="transcript", text=LEFT)
+    await room.timeline.holds(LISTENING_AFTER_S)
+    room.timeline.advance(LISTENING_AFTER_S)
+    await room.page.saw(**STILL_LISTENING)
+    room.timeline.advance(90.0)
+    held = (len(room.reasoning.calls), states(room), room.page.flushes)
+    room.source.release()
+    await room.page.saw(2, **LISTENING)
+    await finished(room, running)
+
+    assert held == (1, ["thinking", "speaking", "listening"], 0)
+    assert room.reasoning.times == [0.0, 90.0]
+    assert last_user(room, 1) == user(f"{LEFT}\n{RIGHT}")
+    assert notices(room) == [STILL_LISTENING, CAME]
+    assert room.page.flushes == 0
 
 
 def test_code_never_speaks(request: pytest.FixtureRequest) -> None:

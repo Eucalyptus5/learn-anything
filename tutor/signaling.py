@@ -142,6 +142,11 @@ def create_app(
             client_root / "latest.mjs", headers={**NO_CACHE, "Content-Type": "text/javascript"}
         )
 
+    async def compose(request: web.Request) -> web.FileResponse:
+        return web.FileResponse(
+            client_root / "compose.mjs", headers={**NO_CACHE, "Content-Type": "text/javascript"}
+        )
+
     async def visual_check(request: web.Request) -> web.FileResponse:
         return web.FileResponse(client_root / "visual_check.html", headers=NO_CACHE)
 
@@ -225,6 +230,7 @@ def create_app(
         app.router.add_get("/cues.js", cues)
         app.router.add_get("/panel.mjs", panel)
         app.router.add_get("/latest.mjs", latest)
+        app.router.add_get("/compose.mjs", compose)
         app.router.add_get("/visual_check.html", visual_check)
         app.router.add_get("/bench_mermaid.html", bench_mermaid)
         app.router.add_post("/offer", offer)

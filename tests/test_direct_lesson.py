@@ -35,8 +35,9 @@ NO_WORDS = (
     "[room: a sound stopped your reply but no words were made out; go on from where you stopped]"
 )
 SILENT = (
-    "[room: the learner has been silent since your question; give one small hint"
-    " tied to the problem in front of them, then wait]"
+    "[room: the learner has been silent since your question; point at where to look in the"
+    " problem or the picture, state no answer and no step of it, do not ask the question again"
+    " in the same words, then wait]"
 )
 MINUTES = "[room: about 35 minutes have passed]"
 NO_PICTURE = (
@@ -646,6 +647,17 @@ def test_a_hint_needs_no_question() -> None:
     assert made.take("Try the smallest pair first.").followup is None
     made.hear("the left one")
     assert made.take("That is the rule.").followup == "no_question"
+
+
+def test_the_silence_note_names_no_hint() -> None:
+    note = lesson_module.SILENT.lower()
+    assert "hint" not in note
+    for part in (
+        "point at where to look",
+        "state no answer and no step of it",
+        "do not ask the question again in the same words",
+    ):
+        assert part in note, part
 
 
 def test_a_hint_is_counted() -> None:
