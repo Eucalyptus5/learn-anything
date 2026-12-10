@@ -5490,7 +5490,7 @@ report.shut = seen();
     assert 'onJson("direct.picture", receive);' in client
     assert "pictures.drop();" in function_body(client, "release(reason)")
     body = function_body(client, "showPicture(payload)")
-    assert body.index("runtime.board(payload.picture)") < body.index("after(")
+    assert body.index("runtime.board(payload.picture, payload.settle)") < body.index("after(")
     assert body.index("after(") < body.index("sendLesson(")
     for sink in HTML_SINKS:
         assert not sink.search(body), sink.pattern
@@ -5612,10 +5612,10 @@ report.shut = { asked: scenes.length, sent: sent.length };
 
 
 STAGE_BOARD_HARNESS = """
-import { layoutPicture } from "BOARD_URL";
+import { createEntry, layoutPicture } from "BOARD_URL";
 import { createGlyphCache } from "GLYPHS_URL";
-import { SurfaceFailure, createSurface } from "SURFACE_URL";
-import { fixedTypeset } from "DOUBLES_URL";
+import { createSurface } from "SURFACE_URL";
+import { fixedTypeset, manualClock } from "DOUBLES_URL";
 const THEME = THEME_JSON;
 const FIXTURE = STATES_JSON;
 const picture = (name) => FIXTURE.find((each) => each.name === name).picture;
@@ -5631,7 +5631,10 @@ const painter = {
 };
 const typeset = fixedTypeset();
 const report = {};
-CREATE_BOARD
+const createBoard = (stage) => {
+  const entry = createEntry({ ...stage, clock: manualClock() });
+  return (picture) => entry(picture, true);
+};
 PROBE
 console.log(JSON.stringify(report));
 """
@@ -5639,12 +5642,8 @@ console.log(JSON.stringify(report));
 
 def run_stage_board(probe: str) -> dict:
     page = (CLIENT_ROOT / "motion" / "page.mjs").read_text()
-    create = re.search(
-        r"\nfunction createBoard\(\{ surface, theme, typeset \}\) \{.*?\n\}\n", page, re.DOTALL
-    )
-    assert create is not None
-    assert 'if (op === "board") return board(args.picture);' in page
-    assert "const board = createBoard({ surface, theme, typeset });" in page
+    assert 'if (op === "board") return board(args.picture, args.settle);' in page
+    assert "const board = createEntry({ surface, theme, typeset, clock: ticker });" in page
     motion = CLIENT_ROOT / "motion"
     slots = {
         "BOARD_URL": BOARD.as_uri(),
@@ -5653,7 +5652,6 @@ def run_stage_board(probe: str) -> dict:
         "DOUBLES_URL": (Path(__file__).parent / "js" / "doubles.mjs").as_uri(),
         "THEME_JSON": THEME_PATH.read_text(),
         "STATES_JSON": json.dumps(DIRECT_STATES),
-        "CREATE_BOARD": create[0],
         "PROBE": probe,
     }
     source = re.sub("|".join(slots), lambda slot: slots[slot[0]], STAGE_BOARD_HARNESS)

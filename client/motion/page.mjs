@@ -1,13 +1,12 @@
-import { layoutPicture } from "./board.mjs";
+import { createEntry } from "./board.mjs";
 import { liveClock, manualClock } from "./clock.mjs";
 import { admitTable } from "./custom.mjs";
 import { start } from "./frame.mjs";
-import { createGlyphCache } from "./glyphs.mjs";
 import { createLabelSolver } from "./labels.mjs";
 import { librariesFrom, mathjaxConfig } from "./libs.mjs";
 import { canvasPainter } from "./painter.mjs";
 import { createRuntime } from "./runtime.mjs";
-import { SurfaceFailure, createSurface } from "./surface.mjs";
+import { createSurface } from "./surface.mjs";
 import { createTypeset } from "./typeset.mjs";
 
 const WARM = ["double-struck", "script", "monospace"].map(
@@ -85,33 +84,6 @@ async function tables(pieces, theme) {
   return built;
 }
 
-function createBoard({ surface, theme, typeset }) {
-  let held = [];
-  function clear() {
-    for (const id of held) surface.drop(id);
-    held = [];
-  }
-  return (picture) => {
-    // The cache lives for one layout, so a lesson's pictures do not pile up in the frame.
-    const glyphs = createGlyphCache(typeset);
-    const { records, size } = layoutPicture(picture, { theme, glyphs });
-    clear();
-    try {
-      for (const { id, record } of records) {
-        surface.put(id, record);
-        held.push(id);
-      }
-    } catch (error) {
-      if (!(error instanceof SurfaceFailure)) throw error;
-      clear();
-      surface.present();
-      return { ok: false, reason: "surface" };
-    }
-    surface.present();
-    return { ok: true, kind: picture === null ? null : picture.kind, size };
-  };
-}
-
 function build({ clock, theme, scheme, custom = false }) {
   const canvas = document.createElement("canvas");
   Object.assign(canvas.style, {
@@ -146,19 +118,20 @@ function build({ clock, theme, scheme, custom = false }) {
     if (fitted()) surface.present();
   }).observe(canvas);
   const typeset = createTypeset(libs.mathjax);
+  const ticker = clock === "live" ? liveClock(window) : manualClock();
   const runtime = createRuntime({
     surface,
-    clock: clock === "live" ? liveClock(window) : manualClock(),
+    clock: ticker,
     typeset,
     theme,
     labels: createLabelSolver({ theme }),
     libs,
   });
-  const board = createBoard({ surface, theme, typeset });
+  const board = createEntry({ surface, theme, typeset, clock: ticker });
   return {
     ...runtime,
     command(op, args, stamp) {
-      if (op === "board") return board(args.picture);
+      if (op === "board") return board(args.picture, args.settle);
       if (custom && op === "tables") return tables(args.pieces, theme);
       return runtime.command(op, args, stamp);
     },

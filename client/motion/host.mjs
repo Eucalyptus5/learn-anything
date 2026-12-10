@@ -116,9 +116,9 @@ export function mountRuntime(container, { clock, theme, scheme, custom = false }
     probe: () => command("probe", {}),
     scheme: (name) => send("scheme", { scheme: name }, null, () => null),
     tables: (pieces) => send("tables", { pieces }, null, (result) => result),
-    board(picture) {
+    board(picture, settle = false) {
       showing = null;
-      return send("board", { picture }, null, (result) => result);
+      return send("board", { picture, settle }, null, (result) => result);
     },
     scene(payload) {
       if (payload === null) {

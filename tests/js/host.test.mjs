@@ -318,8 +318,20 @@ test("the handle offers board", async () => {
   const drawn = runtime.board(picture);
   const cleared = runtime.board(null);
   assert.deepEqual(messages(frame).slice(1), [
-    { type: "motion.command", id: 1, op: "board", args: { picture }, stamp: null },
-    { type: "motion.command", id: 2, op: "board", args: { picture: null }, stamp: null },
+    {
+      type: "motion.command",
+      id: 1,
+      op: "board",
+      args: { picture, settle: false },
+      stamp: null,
+    },
+    {
+      type: "motion.command",
+      id: 2,
+      op: "board",
+      args: { picture: null, settle: false },
+      stamp: null,
+    },
   ]);
   const result = { ok: true, kind: "array", size: 60.72 };
   const refusal = { ok: false, reason: "surface" };
@@ -330,6 +342,30 @@ test("the handle offers board", async () => {
   const invalid = runtime.board({ ...picture, cells: [] });
   answer(win, frame, 3, { ...DROPPED, reason: "invalid", position: null });
   assert.deepEqual(await invalid, { ...DROPPED, reason: "invalid", position: null });
+});
+
+test("a settle lands final", () => {
+  const { frame, runtime } = mounted();
+  frame.fire("load");
+  const picture = { kind: "chain", steps: ["one"], mark: null };
+  runtime.board(picture, true);
+  runtime.board(picture);
+  assert.deepEqual(messages(frame).slice(1), [
+    {
+      type: "motion.command",
+      id: 1,
+      op: "board",
+      args: { picture, settle: true },
+      stamp: null,
+    },
+    {
+      type: "motion.command",
+      id: 2,
+      op: "board",
+      args: { picture, settle: false },
+      stamp: null,
+    },
+  ]);
 });
 
 const SCENE_DATA = { format: "motion/1", steps: [{ n: 1 }, { n: 2 }, { n: 3 }, { n: 4 }] };
@@ -426,7 +462,7 @@ test("a new scene id transitions from step 0", () => {
     ["play", { step: 2 }, null],
     landed(3, ["g", "r"], 1, "dfs"),
     ["play", { step: 2 }, null],
-    ["board", { picture: null }, null],
+    ["board", { picture: null, settle: false }, null],
     landed(4, [], 0, "dfs"),
     ["show", { step: 2 }, null],
     ["play", { step: 3 }, null],

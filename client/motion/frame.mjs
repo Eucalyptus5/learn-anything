@@ -115,7 +115,11 @@ const OPS = {
   probe: (args) => keyed(args, []),
   scheme: (args, stamp) =>
     keyed(args, ["scheme"]) && SCHEMES.includes(args.scheme) && stamp === null,
-  board: (args, stamp) => keyed(args, ["picture"]) && checkPicture(args.picture) && stamp === null,
+  board: (args, stamp) =>
+    keyed(args, ["picture"], ["settle"]) &&
+    checkPicture(args.picture) &&
+    (!Object.hasOwn(args, "settle") || typeof args.settle === "boolean") &&
+    stamp === null,
 };
 
 function pair(value, accepts) {

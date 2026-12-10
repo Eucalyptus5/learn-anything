@@ -2,11 +2,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { LIMITS, checkParts, checkPicture, layoutPicture } from "../../client/motion/board.mjs";
+import {
+  ENTRY_MS,
+  LIMITS,
+  checkParts,
+  checkPicture,
+  createEntry,
+  entering,
+  layoutPicture,
+} from "../../client/motion/board.mjs";
 import { createGlyphCache } from "../../client/motion/glyphs.mjs";
 import { checkRecord } from "../../client/motion/primitives.mjs";
+import { createSurface } from "../../client/motion/surface.mjs";
 import { createTypeset } from "../../client/motion/typeset.mjs";
-import { fixedTypeset } from "./doubles.mjs";
+import { fixedTypeset, manualClock } from "./doubles.mjs";
 import { mathjax } from "./vendor.mjs";
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -657,4 +666,286 @@ test("text with nowhere to break still fits", async () => {
   assert.equal(laid(cases["a table of unbroken cells"], glyphs).size, 21);
   assert.equal(laid(cases["a chain of unbroken steps"], glyphs).size, 25);
   assert.equal(laid(crowded(1), glyphs).size, 18);
+});
+
+const CLIMBED = BY_NAME.climbed.picture;
+const TWO_ROWS = { ...CLIMBED, rows: CLIMBED.rows.slice(0, 2) };
+const FOUR_ROWS = { ...CLIMBED, rows: [...CLIMBED.rows, ["4", "4", "new", "moves up", "1 3 4"]] };
+
+function plain(layout) {
+  return layout.records.map(({ record }) => record);
+}
+
+function rowOf(layout, r) {
+  const cells = named(layout, new RegExp(`^row ${r} cell`)).map(({ box }) => box);
+  return { ...cells[0], w: cells.at(-1).x + cells.at(-1).w - cells[0].x };
+}
+
+// A row's own records are the rule along its top edge and the glyphs written in it.
+function owned(record, row) {
+  if (record.kind === "glyph") return record.y > row.y && record.y < row.y + row.h;
+  return (
+    record.kind === "stroke" &&
+    record.points.length === 2 &&
+    record.points.every(([, y]) => y === row.y)
+  );
+}
+
+function ruled(records, row) {
+  return records.find((record) => record.kind === "stroke" && owned(record, row)).progress;
+}
+
+function written(picture) {
+  if (picture === null) return [];
+  if (picture.kind === "array") return [...picture.cells, ...picture.arrows.map((a) => a.label)];
+  if (picture.kind === "table") return [picture.header, ...picture.rows].flat();
+  return picture.steps.flatMap((step, i) => [String(i + 1), step]);
+}
+
+// A board on the real surface and a manual clock, each presented frame kept as the records up.
+function staged(theme = THEME) {
+  const surface = createSurface({ painter: { begin() {}, path() {}, end() {} }, theme });
+  const clock = manualClock(50);
+  const up = new Map();
+  const frames = [];
+  const board = createEntry({
+    surface: {
+      ...surface,
+      put(id, record) {
+        surface.put(id, record);
+        up.set(id, record);
+      },
+      drop(id) {
+        surface.drop(id);
+        up.delete(id);
+      },
+      present() {
+        surface.present();
+        frames.push([...up].map(([id, record]) => ({ id, record })));
+      },
+    },
+    theme,
+    typeset: fixedTypeset(),
+    clock,
+  });
+  return { board, clock, frames };
+}
+
+test("entering names what is new", () => {
+  assert.deepEqual(entering(TWO_ROWS, CLIMBED), [3]);
+  const open = BY_NAME.open.picture;
+  const three = { ...open, cells: open.cells.slice(0, 3), arrows: [{ label: "left", cell: 1 }] };
+  const moved = { ...three, arrows: [{ label: "right", cell: 3 }], mark: 2 };
+  assert.deepEqual(entering(three, moved), []);
+  const chain = BY_NAME.chain.picture;
+  assert.deepEqual(entering(CLIMBED, chain), [1, 2, 3, 4]);
+  assert.deepEqual(entering(null, chain), [1, 2, 3, 4]);
+  assert.deepEqual(entering(null, open), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(entering(null, CLIMBED), [0, 1, 2, 3]);
+  assert.deepEqual(entering(three, { ...three, cells: ["1", "5", "4", "6"] }), [2, 4]);
+  assert.deepEqual(entering(CLIMBED, { ...CLIMBED, mark: 3 }), []);
+  assert.deepEqual(entering(CLIMBED, TWO_ROWS), []);
+  const renamed = { ...CLIMBED, header: CLIMBED.header.with(0, "pass") };
+  assert.deepEqual(entering(CLIMBED, renamed), [0]);
+  assert.deepEqual(entering(CLIMBED, null), []);
+  assert.deepEqual(entering(null, null), []);
+});
+
+test("fresh records are revealed by progress", () => {
+  const final = laid(CLIMBED, fixed);
+  const row = rowOf(final, 3);
+  const cells = named(final, /^row 3 cell/).map(({ box }) =>
+    plain(final).filter(
+      (record) => owned(record, row) && record.x >= box.x && record.x < box.x + box.w,
+    ),
+  );
+  assert.deepEqual(
+    cells.map((glyphs) => glyphs.length),
+    [1, 1, 7, 5, 2],
+  );
+  const [rule] = plain(final).filter((record) => owned(record, row));
+  assert.equal(rule.kind, "stroke");
+  for (const progress of [0, 0.5, 1]) {
+    const partly = layoutPicture(CLIMBED, { theme: THEME, glyphs: fixed, fresh: [3], progress });
+    assert.deepEqual(
+      plain(partly).filter((record) => !owned(record, row)),
+      plain(final).filter((record) => !owned(record, row)),
+    );
+    assert.deepEqual(
+      plain(partly).filter((record) => owned(record, row)),
+      [
+        { ...rule, progress },
+        ...cells.flatMap((glyphs) =>
+          glyphs
+            .slice(0, Math.ceil(progress * glyphs.length))
+            .map((glyph) => ({ ...glyph, opacity: progress })),
+        ),
+      ],
+    );
+    assert.deepEqual(
+      plain(partly).filter((record) => checkRecord(record, THEME) !== null),
+      [],
+    );
+  }
+  for (const picture of [ARRAY, TABLE, CHAIN, CLIMBED]) {
+    const whole = plain(
+      layoutPicture(picture, {
+        theme: THEME,
+        glyphs: fixed,
+        fresh: entering(null, picture),
+        progress: 0.5,
+      }),
+    );
+    const settled = plain(laid(picture, fixed));
+    const of = (records, kind) => records.filter((record) => record.kind === kind);
+    assert.deepEqual(
+      of(whole, "stroke"),
+      of(settled, "stroke").map((stroke) => ({ ...stroke, progress: 0.5 })),
+    );
+    assert.deepEqual(
+      of(whole, "fill"),
+      of(settled, "fill").map((fill) => ({ ...fill, opacity: fill.opacity / 2 })),
+    );
+    assert.ok(of(whole, "glyph").every((glyph) => glyph.opacity === 0.5));
+    const shown = of(whole, "glyph").length / of(settled, "glyph").length;
+    assert.ok(shown >= 0.5 && shown < 1, `${picture.kind} shows ${shown} of its glyphs`);
+    assert.deepEqual(
+      whole.filter((record) => checkRecord(record, THEME) !== null),
+      [],
+    );
+  }
+});
+
+test("no fresh means final", () => {
+  for (const { name, picture } of STATES) {
+    const final = laid(picture, fixed);
+    for (const record of plain(final)) {
+      if (record.kind === "stroke") assert.equal(record.progress, 1, name);
+      else if (record.kind === "glyph") assert.equal(record.opacity, 1, name);
+      else assert.ok([0.05, 0.12, 1].includes(record.opacity), name);
+    }
+    assert.equal(
+      plain(final).filter((record) => record.kind === "glyph").length,
+      written(picture).join("").replaceAll(" ", "").length,
+      name,
+    );
+    const given = [
+      { progress: 0.5 },
+      { fresh: [], progress: 0.5 },
+      { fresh: entering(null, picture), progress: 1 },
+    ];
+    for (const entry of given) {
+      assert.deepEqual(
+        layoutPicture(picture, { theme: THEME, glyphs: fixed, ...entry }),
+        final,
+        name,
+      );
+    }
+  }
+});
+
+test("a new row enters over the entry time", () => {
+  assert.equal(ENTRY_MS, 400);
+  const { board, clock, frames } = staged();
+  const final = laid(CLIMBED, fixed);
+  const at = (progress) =>
+    layoutPicture(CLIMBED, { theme: THEME, glyphs: fixed, fresh: [3], progress }).records;
+  board(TWO_ROWS, true);
+  assert.deepEqual(board(CLIMBED), { ok: true, kind: "table", size: final.size });
+  assert.equal(frames.length, 2);
+  assert.deepEqual(frames[1], at(0));
+  clock.advance(ENTRY_MS / 2);
+  assert.deepEqual(frames.at(-1), at(0.5));
+  clock.advance(ENTRY_MS / 2);
+  assert.deepEqual(frames.at(-1), final.records);
+  const entered = frames.slice(1).map((frame) => frame.map(({ record }) => record));
+  assert.equal(entered.length, 1 + ENTRY_MS / 50);
+  const row = rowOf(final, 3);
+  const rules = entered.map((records) => ruled(records, row));
+  assert.deepEqual([rules[0], rules.at(-1)], [0, 1]);
+  assert.ok(rules.every((progress, n) => n === 0 || progress > rules[n - 1]));
+  for (const records of entered) {
+    assert.deepEqual(
+      records.filter((record) => !owned(record, row)),
+      plain(final).filter((record) => !owned(record, row)),
+    );
+  }
+  clock.advance(ENTRY_MS);
+  assert.equal(entered.length, frames.length - 1);
+});
+
+test("a settle lands final", () => {
+  for (const name of ["open", "climbed", "chain"]) {
+    const { board, clock, frames } = staged();
+    const { picture } = BY_NAME[name];
+    const final = laid(picture, fixed);
+    assert.deepEqual(board(picture, true), { ok: true, kind: picture.kind, size: final.size });
+    assert.deepEqual(frames, [final.records]);
+    clock.advance(ENTRY_MS);
+    assert.equal(frames.length, 1, name);
+  }
+  const { board, clock, frames } = staged();
+  board(CLIMBED);
+  for (const { record } of frames[0]) {
+    assert.notEqual(record.kind, "glyph");
+    assert.equal(record.kind === "stroke" ? record.progress : record.opacity, 0);
+  }
+  clock.advance(100);
+  board(FOUR_ROWS, true);
+  assert.deepEqual(frames.at(-1), laid(FOUR_ROWS, fixed).records);
+  const landed = frames.length;
+  clock.advance(ENTRY_MS);
+  assert.equal(frames.length, landed);
+});
+
+test("a second picture mid-entry starts from what is showing", () => {
+  const { board, clock, frames } = staged();
+  const final = laid(FOUR_ROWS, fixed);
+  const [third, fourth] = [rowOf(final, 3), rowOf(final, 4)];
+  const showing = () => {
+    const records = frames.at(-1).map(({ record }) => record);
+    const glyphs = (row) =>
+      records.filter((record) => record.kind === "glyph" && owned(record, row)).length;
+    return {
+      rules: [ruled(records, third), ruled(records, fourth)],
+      glyphs: [glyphs(third), glyphs(fourth)],
+    };
+  };
+  board(TWO_ROWS, true);
+  board(CLIMBED);
+  clock.advance(100);
+  board(FOUR_ROWS);
+  assert.deepEqual(showing(), { rules: [0.25, 0], glyphs: [7, 0] });
+  clock.advance(300);
+  assert.deepEqual(showing(), { rules: [1, 0.75], glyphs: [16, 14] });
+  clock.advance(100);
+  assert.deepEqual(frames.at(-1), final.records);
+  const landed = frames.length;
+  clock.advance(ENTRY_MS);
+  assert.equal(frames.length, landed);
+  board(null);
+  board(FOUR_ROWS);
+  clock.advance(100);
+  board(CLIMBED);
+  const shrunk = frames.at(-1).map(({ record }) => record);
+  assert.equal(ruled(shrunk, rowOf(laid(CLIMBED, fixed), 3)), 0.25);
+  board(null);
+  assert.deepEqual(frames.at(-1), []);
+  const cleared = frames.length;
+  clock.advance(ENTRY_MS);
+  assert.equal(frames.length, cleared);
+});
+
+test("a refused picture mid-entry clears the stage and ends the entry", () => {
+  const { board, clock, frames } = staged({ ...THEME, roles: ["primary", "muted"] });
+  assert.equal(board({ ...CLIMBED, mark: null }).ok, true);
+  clock.advance(100);
+  assert.deepEqual(board(CLIMBED), { ok: false, reason: "surface" });
+  assert.deepEqual(frames.at(-1), []);
+  const refused = frames.length;
+  clock.advance(ENTRY_MS);
+  assert.equal(frames.length, refused);
+  assert.equal(board({ ...CLIMBED, mark: null }).ok, true);
+  assert.ok(frames.at(-1).length > 0);
+  assert.ok(frames.at(-1).every(({ record }) => record.kind !== "glyph"));
 });

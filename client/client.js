@@ -400,7 +400,7 @@ function showParts(payload) {
 function showPicture(payload) {
   const drawn = staged.then((runtime) => {
     if (payload.type !== "direct.scene") {
-      return runtime.board(payload.picture).then((result) => result.ok === true);
+      return runtime.board(payload.picture, payload.settle).then((result) => result.ok === true);
     }
     const { scene_id, version, data, play } = payload;
     return runtime.scene({ scene_id, version, data, play });

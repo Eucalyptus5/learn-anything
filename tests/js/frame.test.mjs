@@ -504,6 +504,32 @@ test("the frame takes a checked board", () => {
   }
 });
 
+test("a settle lands final", () => {
+  const drawn = { ok: true, kind: "array", size: 60.72 };
+  for (const settle of [true, false]) {
+    const { win, runtime } = started();
+    runtime.command = (op, args, stamp) => {
+      runtime.calls.push([op, args, stamp]);
+      return drawn;
+    };
+    from(win, command("board", { picture: OPEN, settle }, null));
+    assert.deepEqual(runtime.calls, [["board", { picture: OPEN, settle }, null]]);
+    assert.deepEqual(win.posted, [
+      { message: { type: "motion.result", id: 7, result: drawn }, origin: "*" },
+    ]);
+  }
+  for (const settle of [1, 0, "true", null, undefined, [true]]) {
+    const { win, runtime } = started();
+    from(win, command("board", { picture: OPEN, settle }, null));
+    assert.deepEqual(runtime.calls, [], String(settle));
+    assert.deepEqual(
+      win.posted,
+      [{ message: { type: "motion.result", id: 7, result: INVALID }, origin: "*" }],
+      String(settle),
+    );
+  }
+});
+
 // The stage page's build with the real surface and runtime, its painter and typesetter stood in.
 function staged() {
   const win = fakeWindow();

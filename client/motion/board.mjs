@@ -1,4 +1,7 @@
-import { glyphRecords } from "./glyphs.mjs";
+import { createGlyphCache, glyphRecords } from "./glyphs.mjs";
+import { SurfaceFailure } from "./surface.mjs";
+
+export const ENTRY_MS = 400;
 
 export const LIMITS = Object.freeze({
   OUTLINE_PARTS_MIN: 3,
@@ -128,6 +131,8 @@ export function checkPicture(value) {
 }
 
 const EM = 1000;
+// What belongs to no one cell, row or step enters only when the whole picture does.
+const REST = "rest";
 // A line's baseline sits this far under its middle, which centres a capital or a digit on it.
 const BASELINE = 0.34;
 // A glyph may reach this far past its advance, as an f does to the right and a j to the left.
@@ -245,9 +250,10 @@ function words(text) {
   return text.split(" ").filter((word) => word !== "");
 }
 
-function createSheet(glyphs) {
+function createSheet(glyphs, revealed) {
   const records = [];
   const boxes = [];
+  let shown = revealed(REST);
 
   function put(record) {
     records.push({ id: `board:${records.length}`, record });
@@ -261,11 +267,14 @@ function createSheet(glyphs) {
     records,
     boxes,
     span,
+    enter(key) {
+      shown = revealed(key);
+    },
     fill(points, role, opacity) {
-      put({ kind: "fill", points, role, opacity });
+      put({ kind: "fill", points, role, opacity: opacity * shown });
     },
     stroke(points, width, role, { opacity = 1, closed = false } = {}) {
-      put({ kind: "stroke", points, width, role, opacity, progress: 1, closed });
+      put({ kind: "stroke", points, width, role, opacity, progress: shown, closed });
     },
     line(label, { x, middle, size, role, align }) {
       const result = glyphs.get({ label });
@@ -273,7 +282,7 @@ function createSheet(glyphs) {
         x: x - (align * result.width * size) / EM,
         y: middle + BASELINE * size - (result.height * size) / EM,
       };
-      const placed = glyphRecords(result, { ...at, size, role, opacity: 1, reveal: 1 });
+      const placed = glyphRecords(result, { ...at, size, role, opacity: shown, reveal: shown });
       for (const { record } of placed) put(record);
     },
     wrap(text, room, size) {
@@ -328,8 +337,8 @@ function spread(wanted, widths, low, high, gap) {
   return wanted.map((_, i) => (left[i] + right[i]) / 2);
 }
 
-function drawArray(picture, { theme, glyphs }) {
-  const sheet = createSheet(glyphs);
+function drawArray(picture, { theme, glyphs, revealed }) {
+  const sheet = createSheet(glyphs, revealed);
   const count = picture.cells.length;
   const side = Math.min(CELL.side, WIDE / count);
   const cells = picture.cells.map((cell) => words(cell).join(" "));
@@ -351,6 +360,7 @@ function drawArray(picture, { theme, glyphs }) {
   }
   for (let i = 1; i < count; i += 1) {
     const x = left + i * side;
+    sheet.enter(i + 1);
     sheet.stroke(
       [
         [x, top],
@@ -360,6 +370,7 @@ function drawArray(picture, { theme, glyphs }) {
       "primary",
     );
   }
+  sheet.enter(REST);
   sheet.stroke(rect(left, top, count * side, side), "regular", "primary", { closed: true });
   if (picture.mark !== null) {
     const ring = rect(left + (picture.mark - 1) * side, top, side, side);
@@ -369,9 +380,11 @@ function drawArray(picture, { theme, glyphs }) {
     const from = sheet.records.length;
     const own = Math.min(size, room / sheet.span(cell, 1));
     const at = { x: left + (i + 0.5) * side, middle: top + side / 2 };
+    sheet.enter(i + 1);
     sheet.line(cell, { ...at, size: own, role: "primary", align: 0.5 });
     sheet.box(`cell ${i + 1}`, { x: left + i * side, y: top, w: side, h: side }, from);
   }
+  sheet.enter(REST);
 
   const slack = 2 * OVERHANG * labelSize;
   const widths = arrows.map(({ label }) => sheet.span(label, labelSize) + slack);
@@ -428,8 +441,8 @@ function tabled(sheet, grid, size) {
   return { size, widths, cells, heights };
 }
 
-function drawTable(picture, { theme, glyphs }) {
-  const sheet = createSheet(glyphs);
+function drawTable(picture, { theme, glyphs, revealed }) {
+  const sheet = createSheet(glyphs, revealed);
   const grid = [picture.header, ...picture.rows];
   let plan = null;
   for (const size of TABLE.sizes) {
@@ -450,11 +463,17 @@ function drawTable(picture, { theme, glyphs }) {
     [left + wide, y],
   ];
 
+  sheet.enter(0);
   sheet.fill(rect(left, top, wide, heights[0]), "primary", GROUND);
+  sheet.enter(REST);
   if (picture.mark !== null) {
     sheet.fill(rect(left, ys[picture.mark], wide, heights[picture.mark]), "accent", TINT);
   }
-  for (const y of ys.slice(1)) sheet.stroke(across(y), "thin", "primary", { opacity: RULE });
+  for (let r = 1; r < ys.length; r += 1) {
+    sheet.enter(r);
+    sheet.stroke(across(ys[r]), "thin", "primary", { opacity: RULE });
+  }
+  sheet.enter(REST);
   for (const x of xs.slice(1)) {
     sheet.stroke(
       [
@@ -475,6 +494,7 @@ function drawTable(picture, { theme, glyphs }) {
   sheet.stroke(border, "regular", "primary", { closed: true });
   for (const [r, row] of cells.entries()) {
     const room = heights[r] - (TABLE.top + TABLE.bottom) * size;
+    sheet.enter(r);
     for (const [c, wrapped] of row.entries()) {
       const from = sheet.records.length;
       let own = size;
@@ -506,8 +526,8 @@ function chained(sheet, steps, size) {
   return { size, lines, heights, tall };
 }
 
-function drawChain(picture, { theme, glyphs }) {
-  const sheet = createSheet(glyphs);
+function drawChain(picture, { theme, glyphs, revealed }) {
+  const sheet = createSheet(glyphs, revealed);
   let plan = null;
   for (const size of CHAIN.sizes) {
     plan = chained(sheet, picture.steps, size);
@@ -521,8 +541,10 @@ function drawChain(picture, { theme, glyphs }) {
     const role = picture.mark === i + 1 ? "accent" : "muted";
     if (picture.mark === i + 1) {
       const band = rounded(left, top, CHAIN.wide, heights[i], CHAIN.corner * size);
+      sheet.enter(REST);
       sheet.fill(band, "accent", TINT);
     }
+    sheet.enter(i + 1);
     const from = sheet.records.length;
     const centre = [left + CHAIN.left * size + r, top + CHAIN.top * size + r];
     const ring = arc(centre, r - theme.widths.thin / 2, 0, 2 * Math.PI).slice(1);
@@ -542,7 +564,93 @@ function drawChain(picture, { theme, glyphs }) {
 
 const DRAW = { array: drawArray, table: drawTable, chain: drawChain };
 
-export function layoutPicture(picture, { theme, glyphs }) {
+function items(picture) {
+  if (picture === null) return new Map();
+  if (picture.kind === "table") {
+    return new Map([picture.header, ...picture.rows].map((row, r) => [r, JSON.stringify(row)]));
+  }
+  const texts = picture.kind === "array" ? picture.cells : picture.steps;
+  return new Map(texts.map((text, i) => [i + 1, text]));
+}
+
+// Cells and steps count from 1 as a mark does; a table's header is its row 0.
+export function entering(before, after) {
+  const held = before?.kind === after?.kind ? items(before) : new Map();
+  return [...items(after)]
+    .filter(([index, item]) => held.get(index) !== item)
+    .map(([index]) => index);
+}
+
+export function layoutPicture(picture, { theme, glyphs, fresh = [], progress = 1 }) {
   if (picture === null) return { records: [], boxes: [], size: null };
-  return DRAW[picture.kind](picture, { theme, glyphs });
+  const whole = fresh.length === items(picture).size;
+  const revealed = (key) => ((key === REST ? whole : fresh.includes(key)) ? progress : 1);
+  return DRAW[picture.kind](picture, { theme, glyphs, revealed });
+}
+
+export function createEntry({ surface, theme, typeset, clock }) {
+  const starts = new Map();
+  let held = [];
+  let showing = null;
+  let glyphs = null;
+  let stop = null;
+
+  function put(records) {
+    for (const id of held) surface.drop(id);
+    held = [];
+    for (const { id, record } of records) {
+      surface.put(id, record);
+      held.push(id);
+    }
+  }
+
+  function halt() {
+    starts.clear();
+    stop?.();
+    stop = null;
+  }
+
+  function frame(now) {
+    for (const [key, start] of starts) if (now - start >= ENTRY_MS) starts.delete(key);
+    if (starts.size === 0) halt();
+    const revealed = (key) => (starts.has(key) ? (now - starts.get(key)) / ENTRY_MS : 1);
+    put(DRAW[showing.kind](showing, { theme, glyphs, revealed }).records);
+    surface.present();
+  }
+
+  return (picture, settle = false) => {
+    // The cache lives for one picture, so a lesson's pictures do not pile up in the frame.
+    const cache = createGlyphCache(typeset);
+    const { records, size } = layoutPicture(picture, { theme, glyphs: cache });
+    try {
+      put(records);
+    } catch (error) {
+      if (!(error instanceof SurfaceFailure)) throw error;
+      put([]);
+      halt();
+      showing = null;
+      surface.present();
+      return { ok: false, reason: "surface" };
+    }
+    const now = clock.now();
+    if (settle || picture === null) {
+      starts.clear();
+    } else {
+      const indices = items(picture);
+      const fresh = entering(showing, picture);
+      for (const key of starts.keys()) if (key !== REST && !indices.has(key)) starts.delete(key);
+      for (const index of fresh) starts.set(index, now);
+      if (fresh.length === indices.size) starts.set(REST, now);
+    }
+    showing = picture;
+    glyphs = cache;
+    if (starts.size === 0) {
+      halt();
+      surface.present();
+    } else {
+      stop ??= clock.onFrame(frame);
+      frame(now);
+    }
+    return { ok: true, kind: picture === null ? null : picture.kind, size };
+  };
 }
