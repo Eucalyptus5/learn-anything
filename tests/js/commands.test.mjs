@@ -579,6 +579,26 @@ test("a transition keeps the kept objects' surface ids and settles to a fresh lo
   dropped(runtime.transition(scene("squares"), [], 2), "invalid");
 });
 
+test("a transition landing mid-change starts from what is drawn", () => {
+  const { clock, surface, runtime } = loaded("squares");
+  const glyphs = () => [...surface.records.values()].filter((record) => record.kind === "glyph");
+  fired(runtime.show(1));
+  clock.advance(FRAME);
+  fired(runtime.transition(scene("squares_swapped"), ["eq"], 1));
+  clock.advance(CHANGE / 2);
+  const drawn = glyphs();
+  assert.ok(drawn.length > 0);
+  fired(runtime.transition(scene("squares"), ["eq"], 1));
+  clock.advance(FRAME);
+  const next = glyphs();
+  for (const glyph of drawn) {
+    const near = next.some(
+      (each) => each.d === glyph.d && Math.hypot(each.x - glyph.x, each.y - glyph.y) <= 5,
+    );
+    assert.ok(near, `the glyph at ${glyph.x}, ${glyph.y} has nothing drawn near it`);
+  }
+});
+
 test("a probe mid-motion is unsettled and after it settled", () => {
   const { clock, runtime } = loaded("dials");
   fired(runtime.play(1));

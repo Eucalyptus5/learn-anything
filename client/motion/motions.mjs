@@ -199,10 +199,13 @@ export function resample(points, count) {
   return out;
 }
 
+// Outlines of one point count already pair point for point; resampling them by arc length would
+// slide their corners along the edges.
 function blend(from, to, t) {
   const count = Math.max(from.length, to.length);
-  const a = resample(from, count);
-  const b = resample(to, count);
+  const same = from.length === to.length;
+  const a = same ? from : resample(from, count);
+  const b = same ? to : resample(to, count);
   return a.map((point, i) => point.map((value, k) => lerp(value, b[i][k], t)));
 }
 

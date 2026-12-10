@@ -591,8 +591,8 @@ export function createRuntime({
     }
   }
 
-  function painted(now) {
-    const records = swollen(shown(now));
+  function painted(layout) {
+    const records = swollen(layout);
     if (change === null) return records;
     const p = Math.min((time() - change.start) / change.duration_ms, 1);
     return morphScene(change.from, records, curve("default", p), change);
@@ -632,7 +632,7 @@ export function createRuntime({
     }
     if (!owed) {
       try {
-        paint(painted(now));
+        paint(painted(shown(now)));
       } catch (error) {
         if (!(error instanceof SurfaceFailure)) throw error;
         broken(`runtime: ${error.message}`);
@@ -640,7 +640,7 @@ export function createRuntime({
     }
     if (owed) {
       now = sample();
-      paint(painted(now));
+      paint(painted(shown(now)));
     }
     surface.present();
     dirty = false;
@@ -670,13 +670,14 @@ export function createRuntime({
 
   function fire(stamp, command, installed = () => {}) {
     const before = shown(sample());
+    const drawn = painted(before);
     screen = sample().values;
     const result = book.fire(stamp, command);
     if (result.outcome === "dropped") return { ...result, report: null };
     dirty = true;
     if (result.outcome === "fired") {
       quiet = false;
-      installed(before);
+      installed(drawn);
       // Only a command that starts a motion restarts the weight at 0, so only then is the frame
       // shown before it a continuous start.
       if (sample().weight === 0) start = before;
@@ -710,17 +711,17 @@ export function createRuntime({
     if (typed.some((each) => Object.hasOwn(each, "error"))) return dropped("invalid");
     const entry = { ...result, ghosts: ghostSources(result.data) };
     entry.check = judged(entry);
-    return fire(stamp, { ...command(result.compiled), entry }, (before) => {
+    return fire(stamp, { ...command(result.compiled), entry }, (drawn) => {
       flourishes = [];
       scenes.set(key(scene.scene_id, scene.version), entry);
-      landed(before, entry);
+      landed(drawn, entry);
     });
   }
 
   // A transition's morph is the one motion no MotionPlan carries, so only it reads a theme
   // duration.
   function changed(leaving, keep) {
-    return (before, entry) => {
+    return (drawn, entry) => {
       flourishes = [];
       const old = leaving === null ? {} : leaving.objects;
       const next = entry === null ? {} : entry.objects;
@@ -734,7 +735,7 @@ export function createRuntime({
       change = {
         start: time(),
         duration_ms: theme.durations.change * 1000,
-        from: before.records,
+        from: drawn,
         kept,
         maths,
       };
@@ -807,7 +808,7 @@ export function createRuntime({
       const landed = changed(current(), keep);
       if (scene === null) {
         const blank = { op: "transition", scene_id: args.scene_id ?? null, scene: null, ...step };
-        return fire(stamp, { ...blank, entry: null }, (before) => landed(before, null));
+        return fire(stamp, { ...blank, entry: null }, (drawn) => landed(drawn, null));
       }
       return fireScene(
         scene,

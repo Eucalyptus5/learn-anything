@@ -446,3 +446,20 @@ test("transition morphs resample strokes, move matched terms and interpolate box
   assert.equal(morphed["eq:out:0"].opacity, 0.75);
   assert.equal(morphed["eq:g:1"].opacity, 0.25);
 });
+
+test("outlines of one point count morph point for point", () => {
+  const box = (w) => ({
+    kind: "stroke",
+    points: [
+      [0, 0],
+      [w, 0],
+      [w, 1],
+      [0, 1],
+      [0, 0],
+    ],
+    opacity: 1,
+    progress: 1,
+  });
+  assert.deepEqual(morphStroke(box(10), box(20), 0).points, box(10).points);
+  assert.deepEqual(morphStroke(box(10), box(20), 0.5).points, box(15).points);
+});
