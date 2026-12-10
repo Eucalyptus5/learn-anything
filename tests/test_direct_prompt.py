@@ -261,3 +261,13 @@ def test_the_reference_says_a_graph_is_two_way_and_a_row_sits_beneath_it() -> No
     assert "two-way" in REFERENCE
     assert "beneath the graph on stage" in REFERENCE
     assert "QUEUE: empty" in REFERENCE
+
+
+def test_the_reference_says_commas_separate_the_entries_of_a_graph() -> None:
+    meaning = re.search(r"^GRAPH: .*\n +(.*)$", DIRECT_REFERENCE, re.MULTILINE)
+    assert meaning is not None
+    assert "comma" in meaning[1]
+
+
+def test_the_reference_says_a_stack_can_start_empty() -> None:
+    assert "STACK: empty" in REFERENCE

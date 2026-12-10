@@ -111,11 +111,11 @@ ARROWS: item1@2
 MARK: 2
     Lights cell, row or step 2; MARK: none clears it.
 GRAPH: node1-node2
-    A new graph of two-way links; a name alone is an unlinked node.
+    A new graph: comma-separated two-way links and lone names, the unlinked nodes.
 QUEUE: item1, item2
     A queue, front first, beneath the graph on stage, or alone; QUEUE: empty starts it empty.
 STACK: item1, item2
-    A stack, bottom first, placed the same way.
+    A stack, bottom first, placed the same; STACK: empty likewise.
 VISIT: node1
     Marks a graph node visited.
 ENQUEUE: item1
