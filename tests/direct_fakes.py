@@ -285,18 +285,26 @@ class ScriptedReasoning:
 
 
 class SceneCompiler:
-    def __init__(self, faulty: Collection[str] = (), gate: threading.Event | None = None) -> None:
+    def __init__(
+        self,
+        faulty: Collection[str] = (),
+        gate: threading.Event | None = None,
+        only: Callable[[StageScene], bool] = lambda scene: True,
+    ) -> None:
         self.data = descent_data()
         self.scenes: list[StageScene] = []
         self.threads: list[int] = []
         self._faulty = faulty
         self._gate = gate
+        self._only = only
         self._called = threading.Event()
 
     def __call__(self, scene: StageScene) -> SceneData:
         self.scenes.append(scene)
         self.threads.append(threading.get_ident())
         self._called.set()
+        if not self._only(scene):
+            return self.data
         if self._gate is not None:
             self._gate.wait(HANG_GUARD_S)
         if scene.scene_id in self._faulty:

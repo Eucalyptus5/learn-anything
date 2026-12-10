@@ -473,14 +473,14 @@ def test_a_faulted_line_drops_the_scene_and_is_noted() -> None:
     made = listened()
     reply = "GRAPH: A-B\nWhich node comes first?"
     made.take(reply)
-    made.faulted(Data(keyword="GRAPH", body="A-B"))
+    made.faulted(Data(keyword="GRAPH", body="A-B"), "direct-1")
     assert made.board.scene is None and made.board.picture is None
     assert made.messages()[-2:] == [
         tutor(reply),
         user('[room: the line "GRAPH: A-B" was not drawn: fault]'),
     ]
     assert made.counts == {"fault": 1}
-    made.faulted(Data(keyword="POP", body=""))
+    made.faulted(Data(keyword="POP", body=""), "direct-1")
     assert made.messages()[-1]["content"].endswith('[room: the line "POP" was not drawn: fault]')
 
 
@@ -488,12 +488,26 @@ def test_a_faulted_line_leaves_a_scene_started_after_it() -> None:
     made = listened()
     made.take("GRAPH: A-B\nVISIT: A\nGRAPH: A-C\nVISIT: A\nWhich node comes first?")
     visit = Data(keyword="VISIT", body="A")
-    made.faulted(Data(keyword="GRAPH", body="A-B"))
-    made.faulted(visit)
+    made.faulted(Data(keyword="GRAPH", body="A-B"), "direct-1")
+    made.faulted(visit, "direct-1")
     assert made.board.scene.scene_id == "direct-2"
     assert made.counts == {"fault": 2}
-    made.faulted(visit)
+    made.faulted(visit, "direct-2")
     assert made.board.scene is None
+
+
+def test_faulted_drops_the_named_scene_only() -> None:
+    made = listened()
+    made.take("GRAPH: A-B\nSTACK: X, Y\nGRAPH: A-C\nSTACK: X, Y\nWhich item is on top?")
+    stack = Data(keyword="STACK", body="X, Y")
+    note = '[room: the line "STACK: X, Y" was not drawn: fault]'
+    made.faulted(stack, "direct-1")
+    assert made.board.scene.scene_id == "direct-2"
+    assert made.messages()[-1] == user(note)
+    made.faulted(stack, "direct-2")
+    assert made.board.scene is None
+    assert made.messages()[-1] == user(f"{note}\n{note}")
+    assert made.counts == {"fault": 2}
 
 
 def test_draft_stops_at_a_close_the_lesson_would_refuse() -> None:

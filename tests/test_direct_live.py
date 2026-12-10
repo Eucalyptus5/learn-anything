@@ -55,6 +55,7 @@ from tutor.direct.live import (
     request_from,
 )
 from tutor.direct.prompt import DIRECT_PROMPT
+from tutor.direct.scene import StageScene
 from tutor.input_path import EndOfTurn, InputEvent, PartialTranscript, SpeechStarted
 from tutor.motion.schema import SceneData
 from tutor.reasoning import CALL_ERRORS, Conversation, TurnChunk
@@ -1913,6 +1914,10 @@ TWO_NODES = "Two nodes."
 FIRST_NODE = "Which node comes first?"
 DRAWN = f"{AB}\n{FIRST_NODE}"
 CLEARED = {"type": "direct.picture", "picture": None, "lead_ms": 0, "settle": False}
+XY = "STACK: X, Y"
+ON_TOP = "Which item is on top?"
+TWICE = f"{AB}\n{TWO_NODES}\n{XY}\nA stack sits below.\nGRAPH: A-C\nTwo more.\n{XY}\n{ON_TOP}"
+THREE_DRAWN = [("direct-1", 1, 1, False), ("direct-1", 2, 2, False), ("direct-2", 3, 1, False)]
 
 
 def staged(room: Room) -> list[tuple[object, ...]]:
@@ -1935,6 +1940,10 @@ def before_caption(room: Room, text: str) -> dict[str, object]:
 
 def not_drawn(*lines: str) -> str:
     return "\n".join(f"[room: {NOT_DRAWN.format(line=line, reason='fault')}]" for line in lines)
+
+
+def second_with_a_row(scene: StageScene) -> bool:
+    return scene.scene_id == "direct-2" and scene.row is not None
 
 
 async def test_a_scene_line_rides_its_clause() -> None:
@@ -2201,6 +2210,21 @@ async def test_a_fault_drops_only_its_own_scene() -> None:
     assert last_user(room, 3) == user(RIGHT)
 
 
+async def test_a_later_equal_line_that_faults_drops_its_own_scene() -> None:
+    lines = [EndOfTurn(text=LEFT), EndOfTurn(text="Y"), EndOfTurn(text=RIGHT)]
+    replies = [FIRST, TWICE, "PUSH: Z\nWhat is on top now?", WHY]
+    faulty = SceneCompiler(faulty={"direct-2"}, only=second_with_a_row)
+    room = loop(replies, lines, compiler=faulty)
+
+    await finished(room)
+
+    assert staged(room) == THREE_DRAWN
+    assert before_caption(room, ON_TOP) == CLEARED
+    assert last_user(room, 2) == user(f"Y\n{not_drawn(XY)}")
+    gone = NOT_DRAWN.format(line="PUSH: Z", reason="no_target")
+    assert last_user(room, 3) == user(f"{RIGHT}\n[room: {gone}]")
+
+
 async def test_a_fault_heard_before_a_cut_is_told() -> None:
     reply = f"{AB}\n{TWO_NODES}\n{FIRST_NODE}"
     events = [EndOfTurn(text=LEFT), SpeechStarted(), EndOfTurn(text=RIGHT)]
@@ -2282,6 +2306,53 @@ async def test_a_fault_on_the_settle_clears_the_stage_and_tells_the_voice(
         user(f"{RIGHT}\n{CUT_BY_LEARNER}\n{not_drawn(AB)}"),
     ]
     assert texts(room, "caption")[-2:] == WHY_SAID
+
+
+async def test_a_cut_on_a_later_equal_line_that_faults_goes_on() -> None:
+    gate = threading.Event()
+    events = [EndOfTurn(text=LEFT), SpeechStarted(), EndOfTurn(text=RIGHT)]
+    faulty = SceneCompiler(faulty={"direct-2"}, gate=gate, only=second_with_a_row)
+    room = loop([FIRST, TWICE, WHY], events, hold_before=6, compiler=faulty)
+    # released ahead, the hold never waits: held marks the last clause playing, its compile gated
+    room.speaker.release()
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await asyncio.wait_for(room.speaker.held.wait(), HANG_GUARD_S)
+    room.source.release()
+    await room.source.took(2)
+    gate.set()
+    await finished(room, running)
+
+    assert staged(room) == THREE_DRAWN
+    assert without_seq(sent(room, "direct.picture")[-1]) == {**CLEARED, "settle": True}
+    assert room.reasoning.messages[2][-2:] == [
+        tutor(TWICE),
+        user(f"{RIGHT}\n{CUT_BY_LEARNER}\n{not_drawn('GRAPH: A-C', XY)}"),
+    ]
+    assert texts(room, "caption")[-2:] == WHY_SAID
+
+
+async def test_a_settle_fault_tells_every_heard_line_of_the_scene() -> None:
+    gate = threading.Event()
+    reply = f"{AB}\nHERE: 2\nQUEUE: A\n{FIRST_NODE}"
+    events = [EndOfTurn(text=LEFT), SpeechStarted(), EndOfTurn(text=RIGHT)]
+    faulty = SceneCompiler(faulty={"direct-1"}, gate=gate)
+    room = loop([FIRST, reply, WHY], events, compiler=faulty)
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await room.page.saw(2, type="state", state="speaking")
+    room.source.release()
+    await room.source.took(2)
+    gate.set()
+    await finished(room, running)
+
+    assert sent(room, "direct.scene") == []
+    assert room.reasoning.messages[2][-2:] == [
+        tutor(reply),
+        user(f"{RIGHT}\n{CUT_BY_LEARNER}\n{not_drawn(AB, 'QUEUE: A')}"),
+    ]
 
 
 async def test_the_settle_compile_runs_off_the_loop() -> None:

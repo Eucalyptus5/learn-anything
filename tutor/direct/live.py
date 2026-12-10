@@ -402,13 +402,16 @@ class DirectLoop:
             board = self._lesson.board
             await self._push(DirectOutline(parts=board.parts, settle=True))
             scene = board.scene
-            draws = [] if scene is None else await self._compiled(scene, settle=True)
-            if isinstance(draws, SceneFault):
-                self._log_fault(reply, scene, draws)
-                lines = (shown for riding in reply.riding.values() for _, shown in riding)
-                self._lesson.faulted(next(shown.data for shown in lines if shown.scene == scene))
-            if board.scene is None:
+            if scene is None:
                 await self._push(DirectPicture(picture=board.picture, settle=True))
+            elif isinstance(draws := await self._compiled(scene, settle=True), SceneFault):
+                self._log_fault(reply, scene, draws)
+                sounded = (chunk for chunk, at in reply.starts.items() if at <= reply.cut)
+                for key, shown in (line for chunk in sounded for line in reply.riding[chunk]):
+                    # an outline or refused line carries the scene too: only a change to it compiled
+                    if key in self._compiling and shown.scene.scene_id == scene.scene_id:
+                        self._lesson.faulted(shown.data, scene.scene_id)
+                await self._push(DirectPicture(picture=None, settle=True))
             else:
                 await self._stage(scene, draws, settle=True)
         await self._state("listening", interrupted=True)
@@ -619,7 +622,7 @@ class DirectLoop:
     def _tell(self, reply: _Reply, heard_by: float = inf) -> None:
         for at, shown in reply.faults:
             if at <= heard_by:
-                self._lesson.faulted(shown.data)
+                self._lesson.faulted(shown.data, shown.scene.scene_id)
 
     def _log_fault(self, reply: _Reply, scene: StageScene, fault: SceneFault) -> None:
         logger.warning(
