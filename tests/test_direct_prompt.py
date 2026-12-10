@@ -7,6 +7,8 @@ from tutor.direct.board import Board
 from tutor.direct.prompt import DIRECT_PROMPT, WORD_BUDGET
 from tutor.direct.reply import BARE, KEYWORDS, Data, read_reply
 
+SCENE_LINES = ("GRAPH", "QUEUE", "STACK", "VISIT", "ENQUEUE", "PUSH", "DEQUEUE", "POP")
+TAUGHT = tuple(keyword for keyword in KEYWORDS + BARE if keyword not in SCENE_LINES)
 SENTENCES = re.split(r"(?<=[.?!])\s+", DIRECT_PROMPT)
 FLAT = " ".join(DIRECT_PROMPT.split())
 
@@ -46,9 +48,15 @@ def test_ascii() -> None:
     assert DIRECT_PROMPT.isascii()
 
 
-@pytest.mark.parametrize("keyword", KEYWORDS + BARE)
+@pytest.mark.parametrize("keyword", TAUGHT)
 def test_names_every_keyword(keyword: str) -> None:
     assert re.search(rf"\b{keyword}\b", DIRECT_PROMPT)
+
+
+@pytest.mark.parametrize("keyword", SCENE_LINES)
+def test_names_no_line_the_page_cannot_draw(keyword: str) -> None:
+    assert keyword in KEYWORDS + BARE
+    assert not re.search(rf"\b{keyword}\b", DIRECT_PROMPT)
 
 
 @pytest.mark.parametrize(("kind", "numbers"), LIMITS.items())
@@ -89,7 +97,7 @@ def test_every_example_line_is_drawn() -> None:
     lines = [piece for piece in read_reply(DIRECT_PROMPT) if isinstance(piece, Data)]
     board = Board()
     assert [board.apply(line) for line in lines] == [None] * len(lines)
-    assert sorted(line.keyword for line in lines) == sorted(KEYWORDS + BARE)
+    assert sorted(line.keyword for line in lines) == sorted(TAUGHT)
 
 
 def test_a_question_carries_no_answer() -> None:

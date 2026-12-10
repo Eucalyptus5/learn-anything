@@ -30,6 +30,8 @@ REPLIES = [
     "ROW: 1, 2\r\nNext?",
     "Look.\nTABLE: step, sum\nROW: 1, 12\n  \nMARK: 1\nWhat is the sum?\nCLOSE: done\nEND\n",
     "The last line says END\nEach row is a STEP: one move.\nWe then CLEAR\n",
+    "GRAPH: A-B, A-C\nQUEUE: A\nWhere do we start?\nVISIT: A\nDEQUEUE\nENQUEUE: B",
+    "STACK: empty\nPUSH: A\nPOP\nPOP the top box.\nDEQUEUE: A\nThe QUEUE is empty.",
 ]
 
 
@@ -157,6 +159,26 @@ def test_a_speech_fragment_is_never_empty_and_holds_no_line_break(reply: str) ->
 @pytest.mark.parametrize("line", ["CLEAR ", "END ", " END", "END.", "CLEAR: now", "End", "END END"])
 def test_a_bare_keyword_is_the_whole_line(line: str) -> None:
     assert in_order(one_by_one(f"Look.\n{line}\nGo on?")) == [f"Look. {line.strip()} Go on?"]
+
+
+def test_new_keywords_are_data() -> None:
+    assert read_reply("GRAPH: A-B") == [Data(keyword="GRAPH", body="A-B")]
+    lines = "QUEUE: A, B\nSTACK: empty\nVISIT: A\nENQUEUE: C\nPUSH: D"
+    assert data(one_by_one(lines)) == [
+        Data(keyword="QUEUE", body="A, B"),
+        Data(keyword="STACK", body="empty"),
+        Data(keyword="VISIT", body="A"),
+        Data(keyword="ENQUEUE", body="C"),
+        Data(keyword="PUSH", body="D"),
+    ]
+    assert in_order(one_by_one("Take the front.\nDEQUEUE\nNow the top.\nPOP")) == [
+        "Take the front.",
+        Data(keyword="DEQUEUE", body=""),
+        "Now the top.",
+        Data(keyword="POP", body=""),
+    ]
+    assert in_order(one_by_one("POP the top box")) == ["POP the top box"]
+    assert in_order(one_by_one("DEQUEUE: A\nPOP: A\nPUSH A")) == ["DEQUEUE: A POP: A PUSH A"]
 
 
 def test_the_body_is_stripped_and_may_be_empty() -> None:

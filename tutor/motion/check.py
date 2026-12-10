@@ -268,6 +268,10 @@ def _reserved(theme: Theme) -> frozenset[str]:
     return frozenset(reserved | SETTING_KEYS | FLAGS | _STATEMENT_WORDS)
 
 
+def reserved_names(theme: Theme) -> frozenset[str]:
+    return _reserved(theme)
+
+
 def _problem(
     code: str, line: int, column: int, message: str, example: str = "", severity: str = "error"
 ) -> Problem:

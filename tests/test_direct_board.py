@@ -1,5 +1,6 @@
 import json
 import subprocess
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,8 @@ from tutor.direct.board import (
     TablePicture,
 )
 from tutor.direct.reply import Data, read_reply
+from tutor.direct.scene import SCENE_STEPS_MAX, Change, StageScene
+from tutor.motion.language import STEPS_MAX
 from tutor.signaling import CLIENT_ROOT
 
 Case = tuple[tuple[str, ...], str]
@@ -42,6 +45,11 @@ TABLE = "TABLE: step, left, right, sum"
 ROW = "ROW: 1, 1, 11, 12"
 THREE_ROWS = (TABLE, ROW, "ROW: 2, 1, 8, 9", "ROW: 3, 3, 8, 11")
 SIX_STEPS = tuple(f"STEP: move {word}" for word in ("one", "two", "three", "four", "five", "six"))
+GRAPH = "GRAPH: A-B, A-C, B-D, C-D, C-E, D-E"
+EVERY_LINK = "GRAPH: " + ", ".join(f"{a}-{b}" for a, b in combinations("ABCDE", 2))
+EIGHT = "A, B, C, D, E, F, G, H"
+FIVE_STEPS = (GRAPH, "QUEUE: A", "VISIT: A", "DEQUEUE", "ENQUEUE: B")
+UNUSABLE = ("1", "New York", "e", "pi", "left", "AB")
 
 SECOND_OUTLINES: list[Case] = [
     ((SEVEN,), SEVEN),
@@ -76,6 +84,7 @@ ARROWS_OFF_THE_END: list[Case] = [
     ((FIVE_CELLS,), "ARROWS: left@0"),
     ((), "ARROWS: left@1"),
     ((TABLE,), "ARROWS: left@1"),
+    ((SIX_CELLS, GRAPH), "ARROWS: left@1"),
 ]
 ARRAY_LIMITS: list[Case] = [
     ((), "ARRAY: " + ", ".join(["1"] * 17)),
@@ -89,6 +98,7 @@ ROWS_WITH_NO_TABLE: list[Case] = [
     ((), ROW),
     ((FIVE_CELLS,), ROW),
     (("STEP: start at both ends",), ROW),
+    ((TABLE, "QUEUE: A"), ROW),
 ]
 WRONG_WIDTHS: list[Case] = [
     ((TABLE,), "ROW: 1, 1, 11"),
@@ -146,6 +156,12 @@ EMPTY_FIELDS: list[Case] = [
     ((TABLE,), "ROW: 1, 1, , 12"),
     ((), "STEP:"),
     ((FIVE_CELLS,), "MARK:"),
+    ((), "GRAPH: A-B, , C"),
+    ((), "QUEUE:"),
+    ((GRAPH,), "STACK: A, , B"),
+    ((GRAPH,), "VISIT:"),
+    ((GRAPH, "QUEUE: A"), "ENQUEUE:"),
+    (("STACK: A",), "PUSH:"),
 ]
 NOT_PLAIN: list[Case] = [
     ((TABLE,), "ROW: 1, caf\u00e9, 11, 12"),
@@ -166,12 +182,20 @@ NOT_PLAIN: list[Case] = [
     ((SEVEN,), "PASSED: 1\u00a02"),
     ((FIVE_CELLS,), "ARROWS: left@1\u00a0, right@2"),
     ((), "TABLE: step\u00a0, sum"),
+    ((), "GRAPH: A-B,\tC"),
+    ((), "GRAPH: A-\u00c5"),
+    ((GRAPH,), "QUEUE: A,\u00a0B"),
+    ((GRAPH,), "VISIT: \u00c5"),
+    (("STACK: A",), "PUSH: \u00e9"),
 ]
 NOT_PLAIN_AT_AN_END: list[tuple[tuple[str, ...], Data]] = [
     (("TABLE: a, b",), Data(keyword="ROW", body="1, caf\u00a0")),
     ((FIVE_CELLS,), Data(keyword="ARRAY", body="\t2, 7")),
     ((), Data(keyword="OUTLINE", body="a; b; c\u3000")),
     ((SEVEN,), Data(keyword="PASSED", body="1 2\t")),
+    ((GRAPH,), Data(keyword="VISIT", body="A\t")),
+    ((GRAPH, "QUEUE: A"), Data(keyword="ENQUEUE", body="\u00a0B")),
+    ((), Data(keyword="GRAPH", body="A-B\u3000")),
 ]
 MISREAD: list[Case] = [
     ((), "OUTLINE: a: b: c; d; e"),
@@ -189,18 +213,117 @@ MISREAD: list[Case] = [
 ]
 BAD_CLOSES: list[Case] = [((SEVEN,), "CLOSE: later"), ((SEVEN,), "CLOSE:")]
 EARLY_ENDS: list[Case] = [((SEVEN,), "END"), ((), "END")]
+BAD_LINKS: list[Case] = [
+    ((), "GRAPH: A-A"),
+    ((), "GRAPH: A-B, B-A"),
+    ((), "GRAPH: A>B"),
+    ((), "GRAPH: A-B-C"),
+    ((), "GRAPH:"),
+    ((), "GRAPH: A-B, A-B"),
+    ((), "GRAPH: A--B"),
+    ((), "GRAPH: A-B; C"),
+    ((SIX_CELLS,), "GRAPH: A-B, C-"),
+    ((GRAPH, "QUEUE: A", "VISIT: A"), "GRAPH: A-B, -C"),
+]
+NOT_ONE_NAME: list[Case] = [
+    ((GRAPH,), "VISIT: A, B"),
+    ((GRAPH, "QUEUE: A"), "ENQUEUE: B, C"),
+    (("STACK: A",), "PUSH: B, C"),
+]
+BAD_NAMES: list[Case] = [
+    *[((), f"GRAPH: A-B, {name}") for name in UNUSABLE],
+    *[((GRAPH,), f"GRAPH: {name}-B") for name in UNUSABLE],
+    *[((), f"QUEUE: A, {name}") for name in UNUSABLE],
+    *[((GRAPH,), f"STACK: {name}") for name in UNUSABLE],
+    *[((GRAPH, "QUEUE: A"), f"ENQUEUE: {name}") for name in UNUSABLE],
+    *[(("STACK: A",), f"PUSH: {name}") for name in UNUSABLE],
+    ((), "QUEUE: empty, A"),
+    ((), "QUEUE: A>B"),
+    ((), "GRAPH: x-y, z"),
+]
+GRAPH_LIMITS: list[Case] = [
+    ((), "GRAPH: A, B, C, D, E, F"),
+    ((), "GRAPH: A-B, B-C, C-D, D-E, E-F"),
+    ((GRAPH, "QUEUE: A"), f"{EVERY_LINK}, A-F"),
+]
+ROW_LIMITS: list[Case] = [
+    ((), f"QUEUE: {EIGHT}, I"),
+    ((), f"STACK: {EIGHT}, I"),
+    ((GRAPH,), f"QUEUE: {EIGHT}, I"),
+    ((f"QUEUE: {EIGHT}",), "ENQUEUE: I"),
+    ((GRAPH, f"QUEUE: {EIGHT}"), "ENQUEUE: I"),
+    ((GRAPH, "QUEUE: A, B, C, D, E, F, G", "DEQUEUE", "ENQUEUE: H", "ENQUEUE: I"), "ENQUEUE: J"),
+    ((f"STACK: {EIGHT}",), "PUSH: I"),
+    ((GRAPH,), "STACK: A, B, C"),
+    ((GRAPH, "STACK: A, B"), "PUSH: C"),
+    ((GRAPH, "STACK: A", "PUSH: B", "POP", "PUSH: C"), "PUSH: D"),
+    ((GRAPH, "QUEUE: A, B, C"), "STACK: A, B, C"),
+]
+SCENE_NO_TARGETS: list[Case] = [
+    ((), "VISIT: A"),
+    ((SIX_CELLS,), "VISIT: A"),
+    (("QUEUE: A",), "VISIT: A"),
+    ((GRAPH,), "VISIT: Z"),
+    ((GRAPH,), "VISIT: New York"),
+    ((GRAPH, "VISIT: A"), "VISIT: A"),
+    ((*FIVE_STEPS, "ENQUEUE: C"), "VISIT: A"),
+    ((GRAPH, "STACK: A"), "ENQUEUE: B"),
+    ((GRAPH, "QUEUE: A"), "PUSH: B"),
+    ((GRAPH,), "ENQUEUE: A"),
+    ((GRAPH,), "PUSH: A"),
+    ((), "ENQUEUE: A"),
+    ((FIVE_CELLS,), "PUSH: A"),
+    ((GRAPH, "QUEUE: empty"), "DEQUEUE"),
+    ((GRAPH, "QUEUE: A", "DEQUEUE"), "DEQUEUE"),
+    (("STACK: empty",), "POP"),
+    (("STACK: A", "POP"), "POP"),
+    (("STACK: A",), "DEQUEUE"),
+    (("QUEUE: A",), "POP"),
+    ((GRAPH,), "DEQUEUE"),
+    ((), "POP"),
+]
+MARKS_ON_A_SCENE: list[Case] = [
+    ((GRAPH,), "MARK: 1"),
+    ((GRAPH,), "MARK: none"),
+    ((GRAPH, "QUEUE: A"), "MARK: 1"),
+    (("STACK: A, B",), "MARK: 2"),
+    ((SIX_CELLS, GRAPH), "MARK: 1"),
+]
 
 REFUSED = [
     (before, line, reason)
     for reason, cases in [
         ("fixed", SECOND_OUTLINES),
-        ("limit", [*OUTLINE_LIMITS, *THIRTEENTH, *ARRAY_LIMITS, *TABLE_LIMITS, *CHAIN_LIMITS]),
+        (
+            "limit",
+            [
+                *OUTLINE_LIMITS,
+                *THIRTEENTH,
+                *ARRAY_LIMITS,
+                *TABLE_LIMITS,
+                *CHAIN_LIMITS,
+                *GRAPH_LIMITS,
+                *ROW_LIMITS,
+            ],
+        ),
         (
             "no_target",
-            [*UNKNOWN_PARTS, *ARROWS_OFF_THE_END, *ROWS_WITH_NO_TABLE, *UNMARKABLE, *EARLY_ENDS],
+            [
+                *UNKNOWN_PARTS,
+                *ARROWS_OFF_THE_END,
+                *ROWS_WITH_NO_TABLE,
+                *UNMARKABLE,
+                *EARLY_ENDS,
+                *SCENE_NO_TARGETS,
+                *MARKS_ON_A_SCENE,
+            ],
         ),
-        ("shape", [*WRONG_WIDTHS, *EMPTY_FIELDS, *MISREAD, *BAD_CLOSES]),
+        (
+            "shape",
+            [*WRONG_WIDTHS, *EMPTY_FIELDS, *MISREAD, *BAD_CLOSES, *BAD_LINKS, *NOT_ONE_NAME],
+        ),
         ("source", SOURCE_SHAPED),
+        ("name", BAD_NAMES),
     ]
     for before, line in cases
 ]
@@ -228,11 +351,14 @@ def states(made: Board) -> list[str]:
 
 def held(
     made: Board,
-) -> tuple[str, list[dict[str, Any]], dict[str, Any] | None, str | None, bool]:
+) -> tuple[
+    str, list[dict[str, Any]], dict[str, Any] | None, dict[str, Any] | None, str | None, bool
+]:
     return (
         made.text(),
         [part.model_dump() for part in made.parts],
         made.picture and made.picture.model_dump(),
+        made.scene and made.scene.model_dump(),
         made.closing,
         made.ended,
     )
@@ -242,6 +368,7 @@ def test_a_new_board_is_empty() -> None:
     made = Board()
     assert made.parts == []
     assert made.picture is None
+    assert made.scene is None
     assert made.closing is None
     assert made.ended is False
     assert made.open_parts() == []
@@ -560,6 +687,333 @@ def test_clear() -> None:
     assert states(made)[:3] == ["left", "here", "left"]
 
 
+def test_a_graph_line_makes_a_scene() -> None:
+    made, refusals = board(SIX_CELLS, GRAPH)
+    assert refusals == []
+    assert made.picture is None
+    assert made.scene == StageScene(
+        scene_id="direct-1",
+        nodes=["A", "B", "C", "D", "E"],
+        links=[("A", "B"), ("A", "C"), ("B", "D"), ("C", "D"), ("C", "E"), ("D", "E")],
+        row=None,
+        drawn_row=False,
+        items=[],
+        visited=[],
+        steps=[],
+        folded=False,
+    )
+
+
+def test_a_bare_name_is_a_lone_node() -> None:
+    made, refusals = board("GRAPH: A-B, C")
+    assert refusals == []
+    assert made.scene.nodes == ["A", "B", "C"]
+    assert made.scene.links == [("A", "B")]
+    made, refusals = board("GRAPH:  D , C - B, D, A-C ")
+    assert refusals == []
+    assert made.scene.nodes == ["D", "C", "B", "A"]
+    assert made.scene.links == [("C", "B"), ("A", "C")]
+    made, refusals = board("GRAPH: n")
+    assert refusals == []
+    assert (made.scene.nodes, made.scene.links) == (["n"], [])
+
+
+@pytest.mark.parametrize("before, line", BAD_LINKS)
+def test_bad_links_are_refused(before: tuple[str, ...], line: str) -> None:
+    made, refusals = board(*before)
+    assert refusals == []
+    was = held(made)
+    [data] = read_reply(line)
+    assert made.apply(data) == Refusal(keyword="GRAPH", body=data.body, reason="shape")
+    assert held(made) == was
+
+
+@pytest.mark.parametrize("before, line", NOT_ONE_NAME)
+def test_a_change_takes_one_name(before: tuple[str, ...], line: str) -> None:
+    assert reasons(board(*before, line)[1]) == ["shape"]
+
+
+def test_names_follow_the_library() -> None:
+    for before, line in BAD_NAMES:
+        assert reasons(board(*before, line)[1]) == ["name"], line
+    made, refusals = board("GRAPH: E-n, s", "QUEUE: E, n", "ENQUEUE: s", "VISIT: E")
+    assert refusals == []
+    assert made.scene.nodes == ["E", "n", "s"]
+    made, refusals = board("STACK: s, E", "PUSH: n")
+    assert refusals == []
+    made, refusals = board("GRAPH: a-A", "QUEUE: g, r, g")
+    assert refusals == []
+    assert made.scene.items == ["g", "r", "g"]
+
+
+@pytest.mark.parametrize("before, line", ROW_LIMITS)
+def test_row_limits(before: tuple[str, ...], line: str) -> None:
+    assert reasons(board(*before, line)[1]) == ["limit"]
+
+
+def test_graph_limits() -> None:
+    for before, line in GRAPH_LIMITS:
+        assert reasons(board(*before, line)[1]) == ["limit"], line
+    made, refusals = board(EVERY_LINK)
+    assert refusals == []
+    assert len(made.scene.nodes) == 5
+    assert len(made.scene.links) == 10
+    made, refusals = board("GRAPH: A, B, C, D, E")
+    assert refusals == []
+    assert (len(made.scene.nodes), made.scene.links) == (5, [])
+
+
+def test_a_refused_graph_is_not_counted() -> None:
+    made, refusals = board("GRAPH: A-A", "GRAPH: A, B, C, D, E, F", "QUEUE: e", GRAPH)
+    assert reasons(refusals) == ["shape", "limit", "name"]
+    assert made.scene.scene_id == "direct-1"
+
+
+def test_a_row_goes_beneath_a_graph() -> None:
+    made, refusals = board(GRAPH, "QUEUE: A")
+    assert refusals == []
+    scene = made.scene
+    assert scene.scene_id == "direct-1"
+    assert (scene.row, scene.items, scene.drawn_row) == ("queue", ["A"], False)
+    assert scene.steps == [Change(verb="row", item=None)]
+    assert scene.folded is False
+    assert len(scene.nodes) == 5
+    assert len(scene.links) == 6
+
+
+def test_a_row_alone_is_its_own_scene() -> None:
+    made, refusals = board(FIVE_CELLS, "STACK: A, B")
+    assert refusals == []
+    assert made.picture is None
+    assert made.scene == StageScene(
+        scene_id="direct-1",
+        nodes=[],
+        links=[],
+        row="stack",
+        drawn_row=True,
+        items=["A", "B"],
+        visited=[],
+        steps=[],
+        folded=False,
+    )
+    made, refusals = board("STACK: A, B", "PUSH: C", "QUEUE: A")
+    assert refusals == []
+    scene = made.scene
+    assert (scene.scene_id, scene.row, scene.items) == ("direct-2", "queue", ["A"])
+    assert (scene.drawn_row, scene.steps, scene.folded) == (True, [], False)
+
+
+def test_an_empty_row() -> None:
+    made, refusals = board("QUEUE: empty")
+    assert refusals == []
+    assert (made.scene.row, made.scene.items) == ("queue", [])
+    made, refusals = board(GRAPH, "STACK: empty", "PUSH: A")
+    assert refusals == []
+    assert (made.scene.row, made.scene.items) == ("stack", [])
+    assert made.scene.steps[-1] == Change(verb="push", item="A")
+
+
+def test_a_second_row_replaces_the_first() -> None:
+    made, refusals = board(GRAPH, "QUEUE: A", "VISIT: A", "STACK: A")
+    assert refusals == []
+    scene = made.scene
+    assert scene.scene_id == "direct-1"
+    assert (scene.row, scene.items, scene.drawn_row) == ("stack", ["A"], False)
+    assert scene.visited == ["A"]
+    assert scene.folded is True
+    assert scene.steps == [Change(verb="row", item=None)]
+    made, refusals = board(GRAPH, "QUEUE: A, B", "DEQUEUE", "QUEUE: C")
+    assert refusals == []
+    assert (made.scene.row, made.scene.items, made.scene.folded) == ("queue", ["C"], True)
+    assert made.scene.steps == [Change(verb="row", item=None)]
+
+
+def test_changes_need_their_target() -> None:
+    for before, line in SCENE_NO_TARGETS:
+        assert reasons(board(*before, line)[1]) == ["no_target"], line
+    made, refusals = board(f"QUEUE: {EIGHT}", "ENQUEUE: I", f"QUEUE: {EIGHT}, I")
+    assert reasons(refusals) == ["limit", "limit"]
+    assert (made.scene.scene_id, len(made.scene.items), made.scene.steps) == ("direct-1", 8, [])
+
+
+def test_changes_are_steps() -> None:
+    made, refusals = board(GRAPH, "VISIT: C", "QUEUE: A, B", "ENQUEUE: C", "DEQUEUE")
+    assert refusals == []
+    assert made.scene.steps == [
+        Change(verb="visit", item="C"),
+        Change(verb="row", item=None),
+        Change(verb="enqueue", item="C"),
+        Change(verb="dequeue", item=None),
+    ]
+    assert (made.scene.visited, made.scene.items) == ([], ["A", "B"])
+    made, refusals = board("STACK: A", "PUSH: B", "POP", "POP", "PUSH: A")
+    assert refusals == []
+    assert [step.verb for step in made.scene.steps] == ["push", "pop", "pop", "push"]
+
+
+@pytest.mark.parametrize("before, line", MARKS_ON_A_SCENE)
+def test_mark_on_a_scene_is_refused(before: tuple[str, ...], line: str) -> None:
+    assert reasons(board(*before, line)[1]) == ["no_target"]
+
+
+@pytest.mark.parametrize("line", [FIVE_CELLS, TABLE, SIX_STEPS[0]])
+@pytest.mark.parametrize("scene", [(GRAPH, "QUEUE: A", "VISIT: A"), ("STACK: A",)])
+def test_a_flat_picture_drops_the_scene(scene: tuple[str, ...], line: str) -> None:
+    made, refusals = board(*scene, line)
+    assert refusals == []
+    assert made.scene is None
+    assert made.picture is not None
+    assert reasons(board(*scene, line, "VISIT: B", "PUSH: B")[1]) == ["no_target", "no_target"]
+
+
+@pytest.mark.parametrize("scene", [(GRAPH, "QUEUE: A", "VISIT: A"), ("STACK: A",)])
+def test_clear_drops_the_scene(scene: tuple[str, ...]) -> None:
+    made, refusals = board(SEVEN, *scene, "CLEAR")
+    assert refusals == []
+    assert made.scene is None
+    assert made.picture is None
+    assert made.text().splitlines()[-1] == "Stage: empty"
+    assert [part.name for part in made.parts] == NAMES
+
+
+@pytest.mark.parametrize("line", [GRAPH, "QUEUE: A", "STACK: empty"])
+def test_a_scene_line_drops_the_picture(line: str) -> None:
+    for picture in ((SIX_CELLS, "MARK: 1"), THREE_ROWS, SIX_STEPS[:2]):
+        made, refusals = board(*picture, line)
+        assert refusals == []
+        assert made.picture is None
+        assert made.scene.scene_id == "direct-1"
+
+
+def test_a_new_graph_starts_a_new_scene() -> None:
+    made, refusals = board(GRAPH, "QUEUE: A", "VISIT: A", "GRAPH: A-B")
+    assert refusals == []
+    scene = made.scene
+    assert scene.scene_id == "direct-2"
+    assert (scene.nodes, scene.links) == (["A", "B"], [("A", "B")])
+    assert (scene.visited, scene.row, scene.items, scene.steps) == ([], None, [], [])
+    assert (scene.drawn_row, scene.folded) == (False, False)
+    made, refusals = board(GRAPH, "CLEAR", "STACK: A", FIVE_CELLS, GRAPH)
+    assert refusals == []
+    assert made.scene.scene_id == "direct-3"
+
+
+def test_the_sixth_step_folds() -> None:
+    made, refusals = board(*FIVE_STEPS)
+    assert refusals == []
+    assert len(made.scene.steps) + 1 == SCENE_STEPS_MAX == STEPS_MAX == 5
+    assert made.scene.folded is False
+    assert made.apply(Data(keyword="ENQUEUE", body="C")) is None
+    scene = made.scene
+    assert scene.folded is True
+    assert scene.steps == [Change(verb="enqueue", item="C")]
+    assert (scene.visited, scene.items, scene.drawn_row) == (["A"], ["B"], True)
+    assert scene.scene_id == "direct-1"
+    assert made.apply(Data(keyword="VISIT", body="B")) is None
+    assert made.scene.folded is False
+    assert made.scene.steps == [Change(verb="enqueue", item="C"), Change(verb="visit", item="B")]
+    assert (made.scene.visited, made.scene.items) == (["A"], ["B"])
+
+
+def test_a_row_line_may_be_the_step_that_folds() -> None:
+    made, refusals = board(GRAPH, "VISIT: A", "VISIT: B", "VISIT: C", "VISIT: D", "QUEUE: E")
+    assert refusals == []
+    scene = made.scene
+    assert scene.folded is True
+    assert scene.visited == ["A", "B", "C", "D"]
+    assert (scene.row, scene.items, scene.drawn_row) == ("queue", ["E"], False)
+    assert scene.steps == [Change(verb="row", item=None)]
+
+
+def test_a_fold_draws_the_row_in_step_one() -> None:
+    made, refusals = board(GRAPH, "STACK: A", "VISIT: A", "POP", "PUSH: B", "PUSH: C")
+    assert refusals == []
+    scene = made.scene
+    assert scene.folded is True
+    assert (scene.visited, scene.items, scene.drawn_row) == (["A"], ["B"], True)
+    assert scene.steps == [Change(verb="push", item="C")]
+
+
+def test_a_stack_beneath_a_graph_holds_two() -> None:
+    made, refusals = board(GRAPH)
+    was = held(made)
+    assert made.apply(Data(keyword="STACK", body="A, B, C")) == Refusal(
+        keyword="STACK", body="A, B, C", reason="limit"
+    )
+    assert held(made) == was
+    made, refusals = board(GRAPH, "STACK: A, B", "PUSH: C")
+    assert reasons(refusals) == ["limit"]
+    assert (made.scene.row, made.scene.items) == ("stack", ["A", "B"])
+    assert made.scene.steps == [Change(verb="row", item=None)]
+    made, refusals = board(GRAPH, f"QUEUE: {EIGHT}")
+    assert refusals == []
+    assert len(made.scene.items) == 8
+    made, refusals = board(GRAPH, "QUEUE: A, B, C", "STACK: A, B, C")
+    assert reasons(refusals) == ["limit"]
+    assert (made.scene.row, made.scene.items, made.scene.folded) == (
+        "queue",
+        ["A", "B", "C"],
+        False,
+    )
+    made, refusals = board(f"STACK: {EIGHT}", "PUSH: I")
+    assert reasons(refusals) == ["limit"]
+    assert (made.scene.nodes, len(made.scene.items), made.scene.steps) == ([], 8, [])
+    made, refusals = board("STACK: A, B, C, D, E, F, G", "PUSH: H", "PUSH: I")
+    assert reasons(refusals) == ["limit"]
+    assert made.scene.steps == [Change(verb="push", item="H")]
+
+
+def test_a_scene_is_replaced_not_changed() -> None:
+    made, _ = board(GRAPH, "QUEUE: A", "VISIT: A")
+    scene = made.scene
+    was = scene.model_dump()
+    for line in ("VISIT: B", "ENQUEUE: B", "DEQUEUE", "ENQUEUE: C", "STACK: A", "PUSH: B", "POP"):
+        [data] = read_reply(line)
+        assert made.apply(data) is None
+    assert made.scene is not scene
+    assert scene.model_dump() == was
+
+
+def test_never_a_picture_and_a_scene() -> None:
+    lines = (GRAPH, FIVE_CELLS, "QUEUE: A", TABLE, "STACK: A", SIX_STEPS[0], GRAPH, "CLEAR", ROW)
+    made = Board()
+    for line in lines:
+        [data] = read_reply(line)
+        made.apply(data)
+        assert made.picture is None or made.scene is None
+
+
+def test_text_names_the_scene() -> None:
+    made, refusals = board(
+        "OUTLINE: a; b; c", "GRAPH: A-B, A-C, D", "QUEUE: A, B", "VISIT: A", "DEQUEUE", "ENQUEUE: C"
+    )
+    assert refusals == []
+    assert made.text().splitlines() == [
+        "Outline:",
+        "    1. a",
+        "    2. b",
+        "    3. c",
+        "Graph: A-B, A-C, D",
+        "Visited: A",
+        "Queue: B, C",
+    ]
+    made, _ = board(GRAPH)
+    assert made.text().splitlines() == [
+        "Outline: none",
+        "Graph: A-B, A-C, B-D, C-D, C-E, D-E",
+        "Visited: none",
+    ]
+    made, _ = board(*FIVE_STEPS, "ENQUEUE: C", "VISIT: C")
+    assert made.text().splitlines()[-2:] == ["Visited: A, C", "Queue: B, C"]
+    assert board("GRAPH: A, B", "STACK: empty")[0].text().splitlines()[1:] == [
+        "Graph: A, B",
+        "Visited: none",
+        "Stack: empty",
+    ]
+    assert board("STACK: A, B", "POP")[0].text() == "Outline: none\nStack: A"
+    assert board("QUEUE: empty")[0].text() == "Outline: none\nQueue: empty"
+
+
 def test_source_shaped_text_is_refused() -> None:
     for row in ("ROW: left_ptr, moves", "ROW: left/right, both", "ROW: tutor/session.py, here"):
         made, refusals = board("TABLE: move, why", row)
@@ -600,6 +1054,12 @@ def test_fields_that_do_not_parse_are_shape(before: tuple[str, ...], line: str) 
         ((), "ARROWS: left_ptr@1", "no_target"),
         ((), "ADD: the left_ptr part", "no_target"),
         (SIX_STEPS, "STEP: look in tutor/session.py", "limit"),
+        ((), "GRAPH: A-A, AB", "shape"),
+        ((), "GRAPH: AB, C, D, E, F, G", "name"),
+        ((), f"QUEUE: {EIGHT}, e", "name"),
+        ((), "ENQUEUE: AB", "name"),
+        ((GRAPH, "STACK: A, B"), "PUSH: pi", "name"),
+        ((), "VISIT: A, B", "shape"),
     ],
 )
 def test_the_first_reason_in_order_is_the_one_given(

@@ -1,11 +1,15 @@
+import re
 from collections.abc import Iterable
 from itertools import groupby
 from typing import Literal
 
 from pydantic import BaseModel
 
+# the page mirrors every *_MAX name in this module, so the scene's limits are not imported by name
+from tutor.direct import scene as stage
 from tutor.direct.reply import Data
-from tutor.motion.check import source_problems
+from tutor.motion.check import reserved_names, source_problems
+from tutor.motion.theme import THEME
 
 OUTLINE_PARTS_MIN = 3
 OUTLINE_PARTS_FIRST_MAX = 10
@@ -29,7 +33,13 @@ TABLE_ROWS_MAX = 8
 CHAIN_STEPS_MAX = 6
 CHAIN_STEP_CHARS_MAX = 90
 
-Reason = Literal["shape", "limit", "no_target", "source", "fixed"]
+Reason = Literal["shape", "limit", "no_target", "source", "fixed", "name"]
+
+_NAME = re.compile(rf"[A-Za-z][A-Za-z0-9]{{0,{stage.NAME_CHARS_MAX - 1}}}")
+_RESERVED = reserved_names(THEME)
+# a mark other than the hyphen is a link of the wrong shape; a word the library refuses is a name
+_MISJOINED = re.compile(r"[^\w ]")
+_ROW_OF = {"ENQUEUE": "queue", "PUSH": "stack", "DEQUEUE": "queue", "POP": "stack"}
 
 
 class Refusal(BaseModel):
@@ -124,12 +134,39 @@ def _scan(fields: Iterable[str]) -> None:
         raise _Refused("source")
 
 
+def _one(body: str) -> str:
+    fields = _fields(body, ",")
+    if len(fields) != 1:
+        raise _Refused("shape")
+    return fields[0]
+
+
+def _names(names: Iterable[str]) -> None:
+    if not all(_NAME.fullmatch(name) and name not in _RESERVED for name in names):
+        raise _Refused("name")
+
+
+def _row_max(kind: str, beneath: bool) -> int:
+    return stage.STACK_BELOW_GRAPH_MAX if beneath and kind == "stack" else stage.ROW_ITEMS_MAX
+
+
+def _after(scene: stage.StageScene, change: stage.Change, fold: bool = False) -> stage.StageScene:
+    fold = fold or len(scene.steps) == stage.SCENE_STEPS_MAX - 1
+    if fold:
+        visited, items = stage.now(scene)
+        start = {"visited": visited, "items": items, "drawn_row": scene.row is not None}
+        scene = scene.model_copy(update={**start, "steps": []})
+    return scene.model_copy(update={"steps": [*scene.steps, change], "folded": fold})
+
+
 class Board:
     def __init__(self) -> None:
         self.parts: list[Part] = []
         self.picture: Picture | None = None
+        self.scene: stage.StageScene | None = None
         self.closing: Literal["done", "stopped"] | None = None
         self.ended = False
+        self._scenes = 0
 
     def apply(self, data: Data) -> Refusal | None:
         try:
@@ -149,8 +186,18 @@ class Board:
             for part in parts:
                 state = "" if part.state == "left" else f" ({part.state})"
                 lines.append(f"    {part.n}. {part.name}{state}")
+        scene = self.scene
+        if scene is not None:
+            visited, items = stage.now(scene)
+            if scene.nodes:
+                linked = {node for link in scene.links for node in link}
+                lone = [node for node in scene.nodes if node not in linked]
+                lines.append("Graph: " + ", ".join([*map("-".join, scene.links), *lone]))
+                lines.append("Visited: " + (", ".join(visited) or "none"))
+            if scene.row is not None:
+                lines.append(f"{scene.row.capitalize()}: " + (", ".join(items) or "empty"))
         match self.picture:
-            case None:
+            case None if scene is None:
                 lines.append("Stage: empty")
             case ArrayPicture(cells=cells, arrows=arrows, mark=mark):
                 lines.append("Array: " + ", ".join(cells))
@@ -193,8 +240,18 @@ class Board:
                 self._step(body)
             case "MARK":
                 self._mark(body)
+            case "GRAPH":
+                self._graph(body)
+            case "QUEUE" | "STACK":
+                self._scene_row(keyword.lower(), body)
+            case "VISIT":
+                self._visit(body)
+            case "ENQUEUE" | "PUSH":
+                self._put_on(keyword, body)
+            case "DEQUEUE" | "POP":
+                self._take_off(keyword)
             case "CLEAR":
-                self.picture = None
+                self.picture = self.scene = None
             case "CLOSE":
                 if body not in ("done", "stopped"):
                     raise _Refused("shape")
@@ -269,6 +326,7 @@ class Board:
         _exist((arrow.cell for arrow in arrows), len(cells))
         _scan([*cells, *(arrow.label for arrow in arrows)])
         self.picture = ArrayPicture(kind="array", cells=cells, arrows=arrows, mark=None)
+        self.scene = None
 
     def _arrows(self, body: str) -> None:
         arrows = _read_arrows(body)
@@ -287,6 +345,7 @@ class Board:
             raise _Refused("limit")
         _scan(header)
         self.picture = TablePicture(kind="table", header=header, rows=[], mark=None)
+        self.scene = None
 
     def _row(self, body: str) -> None:
         cells = _fields(body, ",")
@@ -312,6 +371,7 @@ class Board:
             raise _Refused("limit")
         _scan([body])
         self.picture = chain.model_copy(update={"steps": [*chain.steps, body]})
+        self.scene = None
 
     def _mark(self, body: str) -> None:
         mark = None if body == "none" else _number(body)
@@ -322,3 +382,85 @@ class Board:
                 if mark is not None:
                     _exist([mark], len(items))
                 self.picture = self.picture.model_copy(update={"mark": mark})
+
+    def _stage(self, scene: stage.StageScene) -> None:
+        self.scene = scene
+        self.picture = None
+
+    def _start(
+        self, nodes: list[str], links: list[tuple[str, str]], row: str | None, items: list[str]
+    ) -> None:
+        self._scenes += 1
+        self._stage(
+            stage.StageScene(
+                scene_id=f"direct-{self._scenes}",
+                nodes=nodes,
+                links=links,
+                row=row,
+                drawn_row=row is not None,
+                items=items,
+                visited=[],
+                steps=[],
+                folded=False,
+            )
+        )
+
+    def _graph(self, body: str) -> None:
+        nodes: list[str] = []
+        links: list[tuple[str, str]] = []
+        for field in _fields(body, ","):
+            ends = _fields(field, "-")
+            if (
+                len(ends) > 2
+                or len(set(ends)) < len(ends)
+                or set(ends) in map(set, links)
+                or any(_MISJOINED.search(end) for end in ends)
+            ):
+                raise _Refused("shape")
+            if len(ends) == 2:
+                links.append((ends[0], ends[1]))
+            nodes += [end for end in ends if end not in nodes]
+        _names(nodes)
+        if len(nodes) > stage.GRAPH_NODES_MAX or len(links) > stage.GRAPH_LINKS_MAX:
+            raise _Refused("limit")
+        _scan(nodes)
+        self._start(nodes, links, None, [])
+
+    def _scene_row(self, kind: str, body: str) -> None:
+        items = _fields(body, ",")
+        if items == ["empty"]:
+            items = []
+        _names(items)
+        graph = self.scene if self.scene is not None and self.scene.nodes else None
+        if len(items) > _row_max(kind, graph is not None):
+            raise _Refused("limit")
+        _scan(items)
+        if graph is None:
+            self._start([], [], kind, items)
+            return
+        drawn = _after(graph, stage.Change(verb="row", item=None), fold=graph.row is not None)
+        self._stage(drawn.model_copy(update={"row": kind, "items": items, "drawn_row": False}))
+
+    def _visit(self, body: str) -> None:
+        node = _one(body)
+        scene = self.scene
+        if scene is None or node not in scene.nodes or node in stage.now(scene)[0]:
+            raise _Refused("no_target")
+        self._stage(_after(scene, stage.Change(verb="visit", item=node)))
+
+    def _put_on(self, keyword: str, body: str) -> None:
+        item = _one(body)
+        _names([item])
+        scene = self.scene
+        if scene is None or scene.row != _ROW_OF[keyword]:
+            raise _Refused("no_target")
+        if len(stage.now(scene)[1]) >= _row_max(scene.row, bool(scene.nodes)):
+            raise _Refused("limit")
+        _scan([item])
+        self._stage(_after(scene, stage.Change(verb=keyword.lower(), item=item)))
+
+    def _take_off(self, keyword: str) -> None:
+        scene = self.scene
+        if scene is None or scene.row != _ROW_OF[keyword] or not stage.now(scene)[1]:
+            raise _Refused("no_target")
+        self._stage(_after(scene, stage.Change(verb=keyword.lower(), item=None)))

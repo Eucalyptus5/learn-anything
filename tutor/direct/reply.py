@@ -14,8 +14,14 @@ KEYWORDS = (
     "STEP",
     "MARK",
     "CLOSE",
+    "GRAPH",
+    "QUEUE",
+    "STACK",
+    "VISIT",
+    "ENQUEUE",
+    "PUSH",
 )
-BARE = ("CLEAR", "END")
+BARE = ("CLEAR", "END", "DEQUEUE", "POP")
 
 
 class Speech(BaseModel):
