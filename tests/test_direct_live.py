@@ -10,6 +10,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from pydantic import TypeAdapter
 
 from tests.direct_fakes import (
     HANG_GUARD_S,
@@ -55,8 +56,10 @@ from tutor.direct.live import (
 )
 from tutor.direct.prompt import DIRECT_PROMPT
 from tutor.input_path import EndOfTurn, InputEvent, PartialTranscript, SpeechStarted
+from tutor.motion.schema import SceneData
 from tutor.reasoning import CALL_ERRORS, Conversation, TurnChunk
 from tutor.speech import Chunk
+from tutor.visuals import ChannelPayload
 
 SUBJECT = "the two-pointer technique"
 SYSTEM = {"role": "system", "content": DIRECT_PROMPT}
@@ -115,6 +118,7 @@ def loop(
     request: str = SUBJECT,
     captions: CaptionLog | None = None,
     compiler: SceneCompiler | None = None,
+    real_compile: bool = False,
 ) -> Room:
     cfg = Settings(_env_file=None, reasoning_api_base="http://x", reasoning_api_key="k")
     log: list[object] = []
@@ -124,6 +128,7 @@ def loop(
     reasoning = ScriptedReasoning(replies, timeline, log)
     page = Page(closed, log)
     compiler = compiler or SceneCompiler()
+    faked = {} if real_compile else {"compile_scene": compiler}
     made = DirectLoop(
         cfg,
         request,
@@ -134,7 +139,7 @@ def loop(
         timeline,
         timeline.pace,
         captions=captions,
-        compile_scene=compiler,
+        **faked,
     )
     room = Room(made, source, speaker, timeline, reasoning, page, log, compiler)
     ROOMS.append((os.environ["PYTEST_CURRENT_TEST"].split("::")[-1].split()[0], room))
@@ -2164,9 +2169,9 @@ async def test_a_scene_fault_clears_the_stage_and_tells_the_voice(
     assert len(room.compiler.scenes) == 1
 
 
-async def test_a_scene_line_after_a_fault_is_not_drawn(caplog: pytest.LogCaptureFixture) -> None:
+async def test_a_change_to_a_faulted_scene_is_not_drawn(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO, logger="tutor.direct.live")
-    reply = f"{AB}\n{TWO_NODES}\nGRAPH: C-D\nWhich pair is joined?"
+    reply = f"{AB}\n{TWO_NODES}\nVISIT: A\nWhat is next to A?"
     lines = [EndOfTurn(text=LEFT), EndOfTurn(text=RIGHT)]
     room = loop([FIRST, reply, WHY], lines, compiler=SceneCompiler(faulty={"direct-1"}))
 
@@ -2176,9 +2181,24 @@ async def test_a_scene_line_after_a_fault_is_not_drawn(caplog: pytest.LogCapture
     assert [without_seq(payload) for payload in stage(room)[2:]] == [CLEARED, CLEARED]
     assert logged(caplog, "direct.scene_fault") == [
         "direct.scene_fault turn_id=turn-2 scene_id=direct-1 code=overlap",
-        "direct.scene_fault turn_id=turn-2 scene_id=direct-2 code=dropped",
+        "direct.scene_fault turn_id=turn-2 scene_id=direct-1 code=dropped",
     ]
-    assert last_user(room, 2) == user(f"{RIGHT}\n{not_drawn(AB, 'GRAPH: C-D')}")
+    assert last_user(room, 2) == user(f"{RIGHT}\n{not_drawn(AB, 'VISIT: A')}")
+
+
+async def test_a_fault_drops_only_its_own_scene() -> None:
+    reply = f"{AB}\n{TWO_NODES}\nVISIT: A\nWe start at A.\nGRAPH: C-D\nWhich pair is joined?"
+    lines = [EndOfTurn(text=LEFT), EndOfTurn(text="C"), EndOfTurn(text=RIGHT)]
+    replies = [FIRST, reply, "VISIT: C\nWhat is next to C?", WHY]
+    room = loop(replies, lines, compiler=SceneCompiler(faulty={"direct-1"}))
+
+    await finished(room)
+
+    assert staged(room) == [("direct-2", 1, 1, False), ("direct-2", 2, 2, False)]
+    assert [without_seq(payload) for payload in stage(room)[2:4]] == [CLEARED, CLEARED]
+    assert stage(room)[4:] == sent(room, "direct.scene")
+    assert last_user(room, 2) == user(f"C\n{not_drawn(AB, 'VISIT: A')}")
+    assert last_user(room, 3) == user(RIGHT)
 
 
 async def test_a_fault_heard_before_a_cut_is_told() -> None:
@@ -2226,6 +2246,61 @@ async def test_a_fault_cut_before_its_clause_sounds_is_not_told() -> None:
         tutor(FIRST),
         user(f"{LEFT}\n{RIGHT}"),
     ]
+
+
+async def test_a_fault_on_the_settle_clears_the_stage_and_tells_the_voice(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.direct.live")
+    gate = threading.Event()
+    events = [EndOfTurn(text=LEFT), SpeechStarted(), EndOfTurn(text=RIGHT)]
+    faulty = SceneCompiler(faulty={"direct-1"}, gate=gate)
+    room = loop([FIRST, DRAWN, WHY], events, compiler=faulty)
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await room.page.saw(2, type="state", state="speaking")
+    called = await room.compiler.called()
+    room.source.release()
+    await room.source.took(2)
+    gate.set()
+    await finished(room, running)
+
+    assert called
+    assert sent(room, "direct.scene") == []
+    assert [without_seq(payload) for payload in stage(room)[2:]] == [{**CLEARED, "settle": True}]
+    assert marks(room)[-3:] == [
+        "direct.outline settled",
+        "direct.picture settled",
+        "listening interrupted",
+    ]
+    assert logged(caplog, "direct.scene_fault") == [
+        "direct.scene_fault turn_id=turn-2 scene_id=direct-1 code=overlap"
+    ]
+    assert room.reasoning.messages[2][-2:] == [
+        tutor(DRAWN),
+        user(f"{RIGHT}\n{CUT_BY_LEARNER}\n{not_drawn(AB)}"),
+    ]
+    assert texts(room, "caption")[-2:] == WHY_SAID
+
+
+async def test_the_settle_compile_runs_off_the_loop() -> None:
+    reply = f"{AB}\n{TWO_NODES}\n{FIRST_NODE}"
+    events = [EndOfTurn(text=LEFT), SpeechStarted(), EndOfTurn(text=RIGHT)]
+    timings = [(0, 0), (0, 0), (0, 1000), (1000, 2000)]
+    room = loop([FIRST, reply, WHY], events, timings=timings, hold_before=4)
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await asyncio.wait_for(room.speaker.held.wait(), HANG_GUARD_S)
+    drawn = len(room.compiler.threads)
+    room.source.release()
+    await room.page.saw(**INTERRUPTED)
+    await finished(room, running)
+
+    assert staged(room)[-1] == ("direct-1", 2, None, True)
+    assert (drawn, len(room.compiler.threads)) == (1, 2)
+    assert room.compiler.threads[-1] != threading.get_ident()
 
 
 async def test_a_scene_fault_in_a_failed_reply_is_told() -> None:
@@ -2303,6 +2378,18 @@ async def test_the_drawn_ack_times_a_scene(caplog: pytest.LogCaptureFixture) -> 
 
     assert f"direct.drawn seq={seq} ok=true ms=750" in caplog.messages
     assert not [line for line in caplog.messages if line.startswith("client.")]
+
+
+async def test_a_real_compile_reaches_the_page() -> None:
+    room = loop([FIRST, DRAWN], [EndOfTurn(text=LEFT)], real_compile=True)
+
+    await finished(room)
+
+    (scene,) = sent(room, "direct.scene")
+    assert len(SceneData.model_validate(scene["data"]).steps) == 1
+    pushed = TypeAdapter(ChannelPayload).validate_python(without_seq(scene))
+    assert (pushed.type, pushed.scene_id, pushed.play) == ("direct.scene", "direct-1", 1)
+    assert room.compiler.scenes == []
 
 
 def test_code_never_speaks(request: pytest.FixtureRequest) -> None:

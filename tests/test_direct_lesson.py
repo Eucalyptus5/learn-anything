@@ -484,6 +484,18 @@ def test_a_faulted_line_drops_the_scene_and_is_noted() -> None:
     assert made.messages()[-1]["content"].endswith('[room: the line "POP" was not drawn: fault]')
 
 
+def test_a_faulted_line_leaves_a_scene_started_after_it() -> None:
+    made = listened()
+    made.take("GRAPH: A-B\nVISIT: A\nGRAPH: A-C\nVISIT: A\nWhich node comes first?")
+    visit = Data(keyword="VISIT", body="A")
+    made.faulted(Data(keyword="GRAPH", body="A-B"))
+    made.faulted(visit)
+    assert made.board.scene.scene_id == "direct-2"
+    assert made.counts == {"fault": 2}
+    made.faulted(visit)
+    assert made.board.scene is None
+
+
 def test_draft_stops_at_a_close_the_lesson_would_refuse() -> None:
     passed, close = Data(keyword="PASSED", body="1 2"), Data(keyword="CLOSE", body="done")
     whole = [passed, close, "Last case. What is it?"]

@@ -34,6 +34,7 @@ CHAIN_STEPS_MAX = 6
 CHAIN_STEP_CHARS_MAX = 90
 
 Reason = Literal["shape", "limit", "no_target", "source", "fixed", "name"]
+RowKind = Literal["queue", "stack"]
 
 _NAME = re.compile(rf"[A-Za-z][A-Za-z0-9]{{0,{stage.NAME_CHARS_MAX - 1}}}")
 _RESERVED = reserved_names(THEME)
@@ -146,7 +147,7 @@ def _names(names: Iterable[str]) -> None:
         raise _Refused("name")
 
 
-def _row_max(kind: str, beneath: bool) -> int:
+def _row_max(kind: RowKind, beneath: bool) -> int:
     return stage.STACK_BELOW_GRAPH_MAX if beneath and kind == "stack" else stage.ROW_ITEMS_MAX
 
 
@@ -388,7 +389,7 @@ class Board:
         self.picture = None
 
     def _start(
-        self, nodes: list[str], links: list[tuple[str, str]], row: str | None, items: list[str]
+        self, nodes: list[str], links: list[tuple[str, str]], row: RowKind | None, items: list[str]
     ) -> None:
         self._scenes += 1
         self._stage(
@@ -426,7 +427,7 @@ class Board:
         _scan(nodes)
         self._start(nodes, links, None, [])
 
-    def _scene_row(self, kind: str, body: str) -> None:
+    def _scene_row(self, kind: RowKind, body: str) -> None:
         items = _fields(body, ",")
         if items == ["empty"]:
             items = []

@@ -1,4 +1,5 @@
 import copy
+from collections.abc import Iterator
 from typing import Literal
 
 from pydantic import BaseModel
@@ -92,6 +93,7 @@ class Lesson:
         self._turns: list[tuple[str, str]] = []
         self._words = [request]
         self._notes: list[str] = []
+        self._staged: Iterator[tuple[Data, str]] = iter(())
         self._first = True
         self._followed = False
         self._hint = False
@@ -145,7 +147,10 @@ class Lesson:
         self._hint = True
 
     def faulted(self, data: Data) -> None:
-        self.board.scene = None
+        # faults are told in reply order: reading on past the last gives a repeated line its scene
+        scene_id = next((staged for line, staged in self._staged if line == data), None)
+        if self.board.scene is not None and self.board.scene.scene_id == scene_id:
+            self.board.scene = None
         line = data.keyword if data.keyword in BARE else f"{data.keyword}: {data.body}"
         self.note(NOT_DRAWN.format(line=line, reason="fault"))
         self._count("fault")
@@ -169,6 +174,7 @@ class Lesson:
         read = _read_with_starts(reply)
         pieces = [piece for _, piece in read]
         refusals: list[Refusal] = []
+        staged: list[tuple[Data, str]] = []
         kept = reply
         followup: Followup | None = None
         for at, (start, piece) in enumerate(read):
@@ -185,6 +191,9 @@ class Lesson:
             if refusal is not None:
                 refusals.append(refusal)
                 self._count(refusal.reason)
+            elif self.board.scene is not None:
+                staged.append((piece, self.board.scene.scene_id))
+        self._staged = iter(staged)
         if kept.strip():
             self._turns += [*self._open_turn(), ("assistant", kept)]
             self._words, self._notes = [], []

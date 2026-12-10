@@ -14,7 +14,7 @@ from tutor.chunker import Scrubber, clause_chunks, spoken_text
 from tutor.config import Settings
 from tutor.direct.heard import Heard
 from tutor.direct.lesson import MINUTES, NO_WORDS, Draft, Lesson, Shown
-from tutor.direct.reply import Data, Speech
+from tutor.direct.reply import Speech
 from tutor.direct.scene import SceneFault, StageScene, compiled, sends
 from tutor.input_path import EndOfTurn, InputPath, SpeechStarted
 from tutor.motion.schema import SceneData
@@ -91,7 +91,7 @@ class _Reply:
     riding: dict[int, list[Line]] = field(default_factory=dict)
     trailing: list[Line] = field(default_factory=list)
     starts: dict[int, float] = field(default_factory=dict)
-    faults: list[tuple[float, Data]] = field(default_factory=list)
+    faults: list[tuple[float, Shown]] = field(default_factory=list)
     outlined: int = -1
     sent: bool = False
     fault: Fault | None = None
@@ -401,11 +401,16 @@ class DirectLoop:
         if heard or reply.sent:
             board = self._lesson.board
             await self._push(DirectOutline(parts=board.parts, settle=True))
+            scene = board.scene
+            draws = [] if scene is None else await self._compiled(scene, settle=True)
+            if isinstance(draws, SceneFault):
+                self._log_fault(reply, scene, draws)
+                lines = (shown for riding in reply.riding.values() for _, shown in riding)
+                self._lesson.faulted(next(shown.data for shown in lines if shown.scene == scene))
             if board.scene is None:
                 await self._push(DirectPicture(picture=board.picture, settle=True))
             else:
-                draws = await asyncio.to_thread(self._draws, board.scene, True)
-                await self._stage(board.scene, draws, settle=True)
+                await self._stage(scene, draws, settle=True)
         await self._state("listening", interrupted=True)
         self._stopped_reply = "heard" if heard else "unheard"
 
@@ -574,17 +579,13 @@ class DirectLoop:
         elif key in self._compiling:
             reply.sent = True
             draws = await self._compiling[key]
-            if reply.faults:
-                # the lesson drops the scene once a faulted reply is recorded, so no later one stays
+            scene_id = shown.scene.scene_id
+            if any(lost.scene.scene_id == scene_id for _, lost in reply.faults):
+                # the lesson drops a faulted scene once the reply is recorded: no change to it stays
                 draws = SceneFault("dropped")
             if isinstance(draws, SceneFault):
-                reply.faults.append((at, shown.data))
-                logger.warning(
-                    "direct.scene_fault turn_id=%s scene_id=%s code=%s",
-                    reply.turn_id,
-                    shown.scene.scene_id,
-                    draws,
-                )
+                reply.faults.append((at, shown))
+                self._log_fault(reply, shown.scene, draws)
                 await self._push(DirectPicture(picture=None, lead_ms=lead_ms))
             else:
                 await self._stage(shown.scene, draws, lead_ms=lead_ms)
@@ -592,9 +593,9 @@ class DirectLoop:
     def _draws(self, scene: StageScene, settle: bool = False) -> Draws:
         return [(self._compile_scene(send.scene), send.play) for send in sends(scene, settle)]
 
-    async def _compiled(self, scene: StageScene) -> Draws | SceneFault:
+    async def _compiled(self, scene: StageScene, settle: bool = False) -> Draws | SceneFault:
         try:
-            return await asyncio.to_thread(self._draws, scene)
+            return await asyncio.to_thread(self._draws, scene, settle)
         except SceneFault as fault:
             # returned, not raised: a reply cut before this line plays never awaits the task
             return fault
@@ -616,9 +617,17 @@ class DirectLoop:
             )
 
     def _tell(self, reply: _Reply, heard_by: float = inf) -> None:
-        for at, data in reply.faults:
+        for at, shown in reply.faults:
             if at <= heard_by:
-                self._lesson.faulted(data)
+                self._lesson.faulted(shown.data)
+
+    def _log_fault(self, reply: _Reply, scene: StageScene, fault: SceneFault) -> None:
+        logger.warning(
+            "direct.scene_fault turn_id=%s scene_id=%s code=%s",
+            reply.turn_id,
+            scene.scene_id,
+            fault,
+        )
 
     async def _notice(self, waiting: bool) -> None:
         if waiting != self._noticed:

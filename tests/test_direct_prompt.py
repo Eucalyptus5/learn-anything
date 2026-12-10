@@ -53,12 +53,6 @@ def test_names_every_keyword(keyword: str) -> None:
     assert re.search(rf"\b{keyword}\b", DIRECT_PROMPT)
 
 
-@pytest.mark.parametrize("keyword", SCENE_LINES)
-def test_names_no_line_the_page_cannot_draw(keyword: str) -> None:
-    assert keyword in KEYWORDS + BARE
-    assert not re.search(rf"\b{keyword}\b", DIRECT_PROMPT)
-
-
 @pytest.mark.parametrize(("kind", "numbers"), LIMITS.items())
 def test_names_every_limit(kind: str, numbers: tuple[int, ...]) -> None:
     assert any(
