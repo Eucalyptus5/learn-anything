@@ -1,12 +1,16 @@
 import asyncio
+import threading
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Sequence
 
 import pytest
 
 from tests.fakes import FakeStream, FakeTransport
+from tests.motion_fakes import descent_data
 from tutor.cost import TurnUsage
+from tutor.direct.scene import SceneFault, StageScene
 from tutor.input_path import InputEvent
+from tutor.motion.schema import SceneData
 from tutor.reasoning import Conversation, TurnChunk
 from tutor.speech import Chunk, OnPlay, OnSpoken
 
@@ -278,3 +282,26 @@ class ScriptedReasoning:
                 await self._changed.wait()
 
         await asyncio.wait_for(seen(), HANG_GUARD_S)
+
+
+class SceneCompiler:
+    def __init__(self, faulty: Collection[str] = (), gate: threading.Event | None = None) -> None:
+        self.data = descent_data()
+        self.scenes: list[StageScene] = []
+        self.threads: list[int] = []
+        self._faulty = faulty
+        self._gate = gate
+        self._called = threading.Event()
+
+    def __call__(self, scene: StageScene) -> SceneData:
+        self.scenes.append(scene)
+        self.threads.append(threading.get_ident())
+        self._called.set()
+        if self._gate is not None:
+            self._gate.wait(HANG_GUARD_S)
+        if scene.scene_id in self._faulty:
+            raise SceneFault("overlap")
+        return self.data
+
+    async def called(self) -> bool:
+        return await asyncio.to_thread(self._called.wait, HANG_GUARD_S)

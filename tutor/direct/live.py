@@ -3,6 +3,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
+from math import inf
 from typing import Literal, NamedTuple
 
 import httpx2
@@ -13,8 +14,10 @@ from tutor.chunker import Scrubber, clause_chunks, spoken_text
 from tutor.config import Settings
 from tutor.direct.heard import Heard
 from tutor.direct.lesson import MINUTES, NO_WORDS, Draft, Lesson, Shown
-from tutor.direct.reply import Speech
+from tutor.direct.reply import Data, Speech
+from tutor.direct.scene import SceneFault, StageScene, compiled, sends
 from tutor.input_path import EndOfTurn, InputPath, SpeechStarted
+from tutor.motion.schema import SceneData
 from tutor.reasoning import CALL_ERRORS, ReasoningClient, TurnStream
 from tutor.speech import Chunk, Speaker
 from tutor.transport import Connection
@@ -26,6 +29,7 @@ from tutor.visuals import (
     DirectNotice,
     DirectOutline,
     DirectPicture,
+    DirectScene,
     LearnerText,
     SayMessage,
     ThemeMessage,
@@ -47,6 +51,7 @@ OUTLINE_LINES = ("OUTLINE", "HERE", "PASSED", "ADD")
 CLOSE_LINES = ("CLOSE", "END")
 
 Line = tuple[int, Shown]
+Draws = list[tuple[SceneData, int | None]]
 State = Literal["listening", "thinking", "speaking"]
 Owed = Literal["reply", "retry"]
 Fault = Literal["raised", "stalled", "empty", "capped"]
@@ -86,6 +91,7 @@ class _Reply:
     riding: dict[int, list[Line]] = field(default_factory=dict)
     trailing: list[Line] = field(default_factory=list)
     starts: dict[int, float] = field(default_factory=dict)
+    faults: list[tuple[float, Data]] = field(default_factory=list)
     outlined: int = -1
     sent: bool = False
     fault: Fault | None = None
@@ -106,6 +112,7 @@ class DirectLoop:
         pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
         *,
         captions: CaptionLog | None = None,
+        compile_scene: Callable[[StageScene], SceneData] = compiled,
     ) -> None:
         self._cfg = cfg
         self._lesson = Lesson(request)
@@ -116,10 +123,13 @@ class DirectLoop:
         self._clock = clock
         self._pace = pace
         self._captions = captions
+        self._compile_scene = compile_scene
         self._visuals = VisualChannel(transport)
         self._inbox: asyncio.Queue[_Said | asyncio.Task[None] | None] = asyncio.Queue()
         self._pushed = 0
         self._pictures: dict[int, float] = {}
+        self._version = 0
+        self._compiling: dict[int, asyncio.Task[Draws | SceneFault]] = {}
         self._chip: State | None = None
         self._turns = 0
         self._since: float | None = None
@@ -170,6 +180,7 @@ class DirectLoop:
             self._watching,
             self._hinting,
             self._pausing,
+            *self._compiling.values(),
         )
         tasks = [task for task in held if task is not None]
         for task in tasks:
@@ -345,6 +356,7 @@ class DirectLoop:
         logger.info("direct.call")
         reply = _Reply(f"turn-{self._turns}", stream, self._lesson.draft(), self._clock())
         self._live = reply
+        self._compiling = {}
         self._reading = asyncio.create_task(self._read(reply), name="direct-read")
         self._speaking = asyncio.create_task(self._speak(reply), name="direct-speak")
         self._watching = asyncio.create_task(self._watch(reply), name="direct-watch")
@@ -355,6 +367,9 @@ class DirectLoop:
         self._watching.cancel()
         await asyncio.wait(tasks)
         self._live = None
+        if reply.cut is not None or reply.fault is not None:
+            for compiling in self._compiling.values():
+                compiling.cancel()
         if reply.cut is not None or self._reading.cancelled():
             await stream.cancel()
         if not self._watching.cancelled():
@@ -380,20 +395,27 @@ class DirectLoop:
         heard = reply.heard.text(reply.cut)
         if heard:
             self._lesson.cut(heard, "learner")
+            self._tell(reply, reply.cut)
             logger.info("direct.cut by=learner")
             self._withdrawable = False
         if heard or reply.sent:
             board = self._lesson.board
             await self._push(DirectOutline(parts=board.parts, settle=True))
-            await self._push(DirectPicture(picture=board.picture, settle=True))
+            if board.scene is None:
+                await self._push(DirectPicture(picture=board.picture, settle=True))
+            else:
+                draws = await asyncio.to_thread(self._draws, board.scene, True)
+                await self._stage(board.scene, draws, settle=True)
         await self._state("listening", interrupted=True)
         self._stopped_reply = "heard" if heard else "unheard"
 
     async def _faulted(self, reply: _Reply) -> Owed | None:
         logger.warning("direct.fault kind=%s error=%s", reply.fault, reply.error)
-        heard = reply.heard.text(self._clock())
+        now = self._clock()
+        heard = reply.heard.text(now)
         if heard:
             self._lesson.cut(heard, "fault")
+            self._tell(reply, now)
             logger.info("direct.cut by=fault")
             self._withdrawable = False
             self._turn(self._clock())
@@ -415,8 +437,9 @@ class DirectLoop:
         for key, shown in reply.trailing:
             if shown.data.keyword not in OUTLINE_LINES:
                 reply.heard.lands(key, now)
-                await self._show(reply, key, shown, 0)
+                await self._show(reply, key, shown, 0, now)
         turn = self._lesson.take(reply.text)
+        self._tell(reply)
         if reply.stream.usage is not None:
             self._lesson.sized(reply.stream.usage.prompt_tokens)
         logger.info(
@@ -470,6 +493,7 @@ class DirectLoop:
 
     async def _read(self, reply: _Reply) -> None:
         waiting: list[Line] = []
+        staged = self._lesson.board.scene
         try:
             pieces = spoken_text(self._pieces(reply), Scrubber())
             async for item in clause_chunks(pieces):
@@ -480,13 +504,20 @@ class DirectLoop:
                     waiting = []
                     reply.clauses.put_nowait(chunk)
                 else:
-                    waiting.append((reply.heard.line(item.data), item))
+                    key = reply.heard.line(item.data)
+                    # the board replaces its scene on each line it takes: the same one is no change
+                    if item.scene is not None and item.scene is not staged:
+                        self._compiling[key] = asyncio.create_task(
+                            self._compiled(item.scene), name="direct-compile"
+                        )
+                    staged = item.scene
+                    waiting.append((key, item))
             reply.trailing = waiting
             now = self._clock()
             for key, shown in waiting:
                 if shown.data.keyword in OUTLINE_LINES:
                     reply.heard.lands(key, now)
-                    await self._show(reply, key, shown, 0)
+                    await self._show(reply, key, shown, 0, now)
         except _CutShort as short:
             reply.fault = short.kind
         except CALL_FAULTS as error:
@@ -514,7 +545,7 @@ class DirectLoop:
             if self._chip != "speaking":
                 await self._state("speaking", lead_ms=lead_ms)
             for key, shown in lines:
-                await self._show(reply, key, shown, lead_ms)
+                await self._show(reply, key, shown, lead_ms, at)
             await self._push(Caption(turn_id=reply.turn_id, text=chunk.text, lead_ms=lead_ms))
 
         async def on_spoken(chunk: Chunk, lead_ms: int, audio_ms: int) -> None:
@@ -527,7 +558,7 @@ class DirectLoop:
         if end is not None and end > now:
             await self._pace(end - now)
 
-    async def _show(self, reply: _Reply, key: int, shown: Shown, lead_ms: int) -> None:
+    async def _show(self, reply: _Reply, key: int, shown: Shown, lead_ms: int, at: float) -> None:
         keyword = shown.data.keyword
         if keyword in OUTLINE_LINES:
             # a line at the reply's end lands first; an older outline sent after it would undo it
@@ -535,9 +566,59 @@ class DirectLoop:
                 reply.outlined = key
                 reply.sent = True
                 await self._push(DirectOutline(parts=shown.parts, lead_ms=lead_ms))
-        elif keyword not in CLOSE_LINES:
+        elif keyword in CLOSE_LINES:
+            return
+        elif shown.scene is None:
             reply.sent = True
             await self._push(DirectPicture(picture=shown.picture, lead_ms=lead_ms))
+        elif key in self._compiling:
+            reply.sent = True
+            draws = await self._compiling[key]
+            if reply.faults:
+                # the lesson drops the scene once a faulted reply is recorded, so no later one stays
+                draws = SceneFault("dropped")
+            if isinstance(draws, SceneFault):
+                reply.faults.append((at, shown.data))
+                logger.warning(
+                    "direct.scene_fault turn_id=%s scene_id=%s code=%s",
+                    reply.turn_id,
+                    shown.scene.scene_id,
+                    draws,
+                )
+                await self._push(DirectPicture(picture=None, lead_ms=lead_ms))
+            else:
+                await self._stage(shown.scene, draws, lead_ms=lead_ms)
+
+    def _draws(self, scene: StageScene, settle: bool = False) -> Draws:
+        return [(self._compile_scene(send.scene), send.play) for send in sends(scene, settle)]
+
+    async def _compiled(self, scene: StageScene) -> Draws | SceneFault:
+        try:
+            return await asyncio.to_thread(self._draws, scene)
+        except SceneFault as fault:
+            # returned, not raised: a reply cut before this line plays never awaits the task
+            return fault
+
+    async def _stage(
+        self, scene: StageScene, draws: Draws, *, lead_ms: int = 0, settle: bool = False
+    ) -> None:
+        for data, play in draws:
+            self._version += 1
+            await self._push(
+                DirectScene(
+                    scene_id=scene.scene_id,
+                    version=self._version,
+                    data=data,
+                    play=play,
+                    lead_ms=lead_ms,
+                    settle=settle,
+                )
+            )
+
+    def _tell(self, reply: _Reply, heard_by: float = inf) -> None:
+        for at, data in reply.faults:
+            if at <= heard_by:
+                self._lesson.faulted(data)
 
     async def _notice(self, waiting: bool) -> None:
         if waiting != self._noticed:
@@ -550,6 +631,6 @@ class DirectLoop:
 
     async def _push(self, payload: ChannelPayload) -> None:
         self._pushed += 1
-        if isinstance(payload, DirectPicture):
+        if isinstance(payload, DirectPicture | DirectScene):
             self._pictures[self._pushed] = self._clock()
         await self._visuals.push(payload)

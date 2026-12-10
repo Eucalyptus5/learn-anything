@@ -5,7 +5,7 @@ import pytest
 
 import tutor.direct.lesson as lesson_module
 from tests.test_direct_board import ROW, SEVEN, SIX_CELLS, TABLE
-from tutor.direct.board import Refusal
+from tutor.direct.board import Board, Refusal
 from tutor.direct.lesson import LONG_AT_TOKENS, Draft, Lesson, Shown, Turn
 from tutor.direct.prompt import DIRECT_PROMPT
 from tutor.direct.reply import Data, Speech, read_reply, spoken
@@ -446,6 +446,42 @@ def test_draft_shows_a_refused_line_unchanged() -> None:
     assert row.picture == here.picture == made.board.picture
     assert row.picture.kind == "array"
     assert row.parts == here.parts
+
+
+def test_a_shown_scene_line_carries_the_scene() -> None:
+    made = listened()
+    board = Board()
+    board.apply(Data(keyword="GRAPH", body="A-B"))
+    (graph,) = read(made.draft(), "GRAPH: A-B")
+    assert graph.scene == board.scene
+    assert graph.scene.scene_id == "direct-1"
+    assert graph.picture is None
+    assert made.board.scene is None and made.board.picture.kind == "array"
+
+
+def test_a_shown_flat_line_carries_no_scene() -> None:
+    made = listened()
+    made.take("GRAPH: A-B\nWhich node comes first?")
+    made.hear("A")
+    here, visit, table = read(made.draft(), f"HERE: 2\nVISIT: A\n{TABLE}")
+    assert here.scene is made.board.scene
+    assert [change.item for change in visit.scene.steps] == ["A"]
+    assert (table.scene, table.picture.kind) == (None, "table")
+
+
+def test_a_faulted_line_drops_the_scene_and_is_noted() -> None:
+    made = listened()
+    reply = "GRAPH: A-B\nWhich node comes first?"
+    made.take(reply)
+    made.faulted(Data(keyword="GRAPH", body="A-B"))
+    assert made.board.scene is None and made.board.picture is None
+    assert made.messages()[-2:] == [
+        tutor(reply),
+        user('[room: the line "GRAPH: A-B" was not drawn: fault]'),
+    ]
+    assert made.counts == {"fault": 1}
+    made.faulted(Data(keyword="POP", body=""))
+    assert made.messages()[-1]["content"].endswith('[room: the line "POP" was not drawn: fault]')
 
 
 def test_draft_stops_at_a_close_the_lesson_would_refuse() -> None:

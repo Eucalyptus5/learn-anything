@@ -24,6 +24,7 @@ from tutor.visuals import (
     DirectNotice,
     DirectOutline,
     DirectPicture,
+    DirectScene,
     ExampleFacts,
     LearnerText,
     LessonAck,
@@ -1187,6 +1188,46 @@ def test_direct_payloads_refuse_past_a_limit() -> None:
                 model.model_validate(body)
             with pytest.raises(ValidationError):
                 _channel_adapter.validate_python({"type": kind, **body})
+
+
+def test_direct_scene_payload() -> None:
+    data = descent_data()
+    for play in (None, 1, 2, 3, 4, 5):
+        scene = DirectScene(scene_id="direct-1", version=1, data=data, play=play)
+        dumped = scene.model_dump(mode="json")
+        json.dumps(dumped)
+        assert dumped == {
+            "type": "direct.scene",
+            "scene_id": "direct-1",
+            "version": 1,
+            "data": data.model_dump(mode="json"),
+            "play": play,
+            "lead_ms": 0,
+            "settle": False,
+        }
+        assert _channel_adapter.validate_python(dumped) == scene
+    held = {**dumped, "version": 7, "play": None, "lead_ms": 640, "settle": True}
+    assert DirectScene.model_validate(held).model_dump(mode="json") == held
+    unplayed = {key: value for key, value in dumped.items() if key != "play"}
+    refused = [
+        unplayed,
+        *(
+            {**dumped, **update}
+            for update in (
+                {"play": 0},
+                {"play": 6},
+                {"version": 0},
+                {"scene_id": ""},
+                {"lead_ms": -1},
+                {"extra": 1},
+            )
+        ),
+    ]
+    for body in refused:
+        with pytest.raises(ValidationError):
+            DirectScene.model_validate(body)
+        with pytest.raises(ValidationError):
+            _channel_adapter.validate_python(body)
 
 
 def test_drawn_is_a_client_message() -> None:

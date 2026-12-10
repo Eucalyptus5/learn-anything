@@ -14,6 +14,7 @@ from tutor.direct.reply import (
     _read_with_starts,
     spoken,
 )
+from tutor.direct.scene import StageScene
 
 Followup = Literal["close_refused", "no_outline", "no_question"]
 LONG_AT_TOKENS = 150_000
@@ -46,6 +47,7 @@ class Shown(BaseModel):
     data: Data
     parts: list[Part]
     picture: Picture | None
+    scene: StageScene | None
 
 
 def _early_close(data: Data, board: Board) -> bool:
@@ -75,9 +77,10 @@ class Draft:
             elif self._refuses and _early_close(piece, self._board):
                 self.refused = True
             else:
-                self._board.apply(piece)
+                board = self._board
+                board.apply(piece)
                 shown.append(
-                    Shown(data=piece, parts=self._board.parts, picture=self._board.picture)
+                    Shown(data=piece, parts=board.parts, picture=board.picture, scene=board.scene)
                 )
         return shown
 
@@ -106,7 +109,7 @@ class Lesson:
         self._notes.append(text)
 
     def draft(self) -> Draft:
-        # a shallow copy is enough: Board replaces its parts and picture, never changes them
+        # a shallow copy is enough: Board replaces its parts, picture and scene, never changes them
         return Draft(copy.copy(self.board), self._refuses())
 
     def take(self, reply: str) -> Turn:
@@ -140,6 +143,12 @@ class Lesson:
         self.note(SILENT)
         self._count("hint")
         self._hint = True
+
+    def faulted(self, data: Data) -> None:
+        self.board.scene = None
+        line = data.keyword if data.keyword in BARE else f"{data.keyword}: {data.body}"
+        self.note(NOT_DRAWN.format(line=line, reason="fault"))
+        self._count("fault")
 
     def withdraw(self) -> None:
         self._first = self._first or NO_OUTLINE in self._notes

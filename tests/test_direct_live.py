@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+import threading
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,7 @@ from tests.direct_fakes import (
     GatedStream,
     Hold,
     Page,
+    SceneCompiler,
     ScriptedReasoning,
     ScriptedSource,
     TimedSpeaker,
@@ -96,6 +98,7 @@ class Room:
     reasoning: ScriptedReasoning
     page: Page
     log: list[object]
+    compiler: SceneCompiler
 
 
 ROOMS: list[tuple[str, Room]] = []
@@ -111,6 +114,7 @@ def loop(
     closed: bool = False,
     request: str = SUBJECT,
     captions: CaptionLog | None = None,
+    compiler: SceneCompiler | None = None,
 ) -> Room:
     cfg = Settings(_env_file=None, reasoning_api_base="http://x", reasoning_api_key="k")
     log: list[object] = []
@@ -119,10 +123,20 @@ def loop(
     timeline = Timeline()
     reasoning = ScriptedReasoning(replies, timeline, log)
     page = Page(closed, log)
+    compiler = compiler or SceneCompiler()
     made = DirectLoop(
-        cfg, request, source, speaker, page, reasoning, timeline, timeline.pace, captions=captions
+        cfg,
+        request,
+        source,
+        speaker,
+        page,
+        reasoning,
+        timeline,
+        timeline.pace,
+        captions=captions,
+        compile_scene=compiler,
     )
-    room = Room(made, source, speaker, timeline, reasoning, page, log)
+    room = Room(made, source, speaker, timeline, reasoning, page, log, compiler)
     ROOMS.append((os.environ["PYTEST_CURRENT_TEST"].split("::")[-1].split()[0], room))
     return room
 
@@ -1887,6 +1901,408 @@ async def test_words_after_a_held_followup_withdraw_it(caplog: pytest.LogCapture
         "direct.retry attempt=1 pause_ms=0",
         "direct.retry attempt=2 pause_ms=0",
     ]
+
+
+AB = "GRAPH: A-B"
+TWO_NODES = "Two nodes."
+FIRST_NODE = "Which node comes first?"
+DRAWN = f"{AB}\n{FIRST_NODE}"
+CLEARED = {"type": "direct.picture", "picture": None, "lead_ms": 0, "settle": False}
+
+
+def staged(room: Room) -> list[tuple[object, ...]]:
+    return [
+        (scene["scene_id"], scene["version"], scene["play"], scene["settle"])
+        for scene in sent(room, "direct.scene")
+    ]
+
+
+def stage(room: Room) -> list[dict[str, object]]:
+    return [
+        payload for payload in sent(room) if payload["type"] in ("direct.scene", "direct.picture")
+    ]
+
+
+def before_caption(room: Room, text: str) -> dict[str, object]:
+    kinds = [(payload["type"], payload.get("text")) for payload in sent(room)]
+    return without_seq(sent(room)[kinds.index(("caption", text)) - 1])
+
+
+def not_drawn(*lines: str) -> str:
+    return "\n".join(f"[room: {NOT_DRAWN.format(line=line, reason='fault')}]" for line in lines)
+
+
+async def test_a_scene_line_rides_its_clause() -> None:
+    timings = [(0, 0), (0, 0), (640, 900)]
+    replies = [FIRST, f"{AB}\n{TWO_NODES}", WHICH]
+    room = loop(replies, [EndOfTurn(text=LEFT)], timings=timings, hold_before=3)
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await asyncio.wait_for(room.speaker.held.wait(), HANG_GUARD_S)
+    early = stage(room)
+    room.speaker.release()
+    room.timeline.advance(await room.timeline.parked())
+    await finished(room, running)
+
+    assert [payload["type"] for payload in early] == ["direct.picture", "direct.picture"]
+    assert before_caption(room, TWO_NODES) == {
+        "type": "direct.scene",
+        "scene_id": "direct-1",
+        "version": 1,
+        "data": room.compiler.data.model_dump(mode="json"),
+        "play": 1,
+        "lead_ms": 640,
+        "settle": False,
+    }
+    assert staged(room) == [("direct-1", 1, 1, False)]
+    assert stage(room)[2:] == sent(room, "direct.scene")
+
+
+async def test_a_change_plays_its_step() -> None:
+    lines = [EndOfTurn(text=LEFT), EndOfTurn(text="A")]
+    room = loop([FIRST, DRAWN, "VISIT: A\nWhat is next to A?"], lines)
+
+    await finished(room)
+
+    assert staged(room) == [("direct-1", 1, 1, False), ("direct-1", 2, 2, False)]
+    drawn, visited = room.compiler.scenes
+    assert (drawn.steps, [change.item for change in visited.steps]) == ([], ["A"])
+
+
+async def test_a_trailing_scene_line_waits_for_the_last_clause() -> None:
+    timings = [(0, 0), (0, 0), (640, 2000)]
+    room = loop([FIRST, f"{DRAWN}\nVISIT: A"], [EndOfTurn(text=LEFT)], timings=timings)
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    due = await room.timeline.parked()
+    early = staged(room)
+    room.timeline.advance(due)
+    await finished(room, running)
+
+    assert due == pytest.approx((640 + 2000) / 1000)
+    assert early == [("direct-1", 1, 1, False)]
+    assert staged(room) == [*early, ("direct-1", 2, 2, False)]
+    last = sent(room, "direct.scene")[-1]
+    assert last["lead_ms"] == 0
+    assert last["seq"] > sent(room, "caption")[-1]["seq"]
+
+
+async def test_a_fold_sends_the_shorter_scene_first() -> None:
+    counts = ("one", "two", "three", "four")
+    visits = "\n".join(f"VISIT: {node}\nThat makes {n}." for node, n in zip("ABCD", counts))
+    reply = f"GRAPH: A-B, B-C, C-D, D-E\nFive nodes.\n{visits}\nVISIT: E\nWhich node is left?"
+    room = loop([FIRST, reply], [EndOfTurn(text=LEFT)])
+
+    await finished(room)
+
+    scenes = sent(room, "direct.scene")
+    assert [(scene["version"], scene["play"]) for scene in scenes] == [
+        (1, 1),
+        (2, 2),
+        (3, 3),
+        (4, 4),
+        (5, 5),
+        (6, None),
+        (7, 2),
+    ]
+    assert {scene["scene_id"] for scene in scenes} == {"direct-1"}
+    short, full = scenes[-2:]
+    assert full["seq"] == short["seq"] + 1
+    assert before_caption(room, "Which node is left?") == without_seq(full)
+    compiled = sorted((len(scene.visited), len(scene.steps)) for scene in room.compiler.scenes)
+    assert compiled == [(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (4, 0), (4, 1)]
+
+
+async def test_a_cut_settles_the_scene_as_heard() -> None:
+    reply = f"{AB}\n{TWO_NODES}\nVISIT: A\nWe start at A."
+    events = [EndOfTurn(text=LEFT), SpeechStarted(), EndOfTurn(text=RIGHT)]
+    timings = [(0, 0), (0, 0), (0, 1000), (1000, 2000)]
+    room = loop([FIRST, reply, WHY], events, timings=timings, hold_before=4)
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await asyncio.wait_for(room.speaker.held.wait(), HANG_GUARD_S)
+    room.source.release()
+    await room.page.saw(**INTERRUPTED)
+    order = marks(room)[-3:]
+    unvisited = [scene.steps for scene in room.compiler.scenes].count([])
+    await finished(room, running)
+
+    drawn, settled = sent(room, "direct.scene")
+    assert (drawn["version"], drawn["play"], drawn["settle"]) == (1, 1, False)
+    assert without_seq(settled) == {
+        "type": "direct.scene",
+        "scene_id": "direct-1",
+        "version": 2,
+        "data": room.compiler.data.model_dump(mode="json"),
+        "play": None,
+        "lead_ms": 0,
+        "settle": True,
+    }
+    assert unvisited == 2
+    assert order == ["direct.outline settled", "direct.scene settled", "listening interrupted"]
+    assert room.reasoning.messages[2][-2:] == [
+        tutor(f"{AB}\n{TWO_NODES}"),
+        user(f"{RIGHT}\n{CUT_BY_LEARNER}"),
+    ]
+
+
+async def test_versions_rise_across_scenes() -> None:
+    reply = f"{AB}\n{TWO_NODES}\nGRAPH: C-D\nTwo more."
+    events = [EndOfTurn(text=LEFT), SpeechStarted(), EndOfTurn(text=RIGHT)]
+    timings = [(0, 0), (0, 0), (0, 1000), (900, 1000)]
+    room = loop([FIRST, reply, WHY], events, timings=timings)
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await room.page.saw(type="direct.scene", scene_id="direct-2")
+    room.source.release()
+    await room.page.saw(**INTERRUPTED)
+    await finished(room, running)
+
+    assert staged(room) == [
+        ("direct-1", 1, 1, False),
+        ("direct-2", 2, 1, False),
+        ("direct-1", 3, None, True),
+    ]
+    assert [scene["lead_ms"] for scene in sent(room, "direct.scene")] == [0, 900, 0]
+    assert room.reasoning.messages[2][-2:] == [
+        tutor(f"{AB}\n{TWO_NODES}"),
+        user(f"{RIGHT}\n{CUT_BY_LEARNER}"),
+    ]
+
+
+async def test_compile_runs_off_the_loop() -> None:
+    room = loop([FIRST, DRAWN], [EndOfTurn(text=LEFT)])
+
+    await finished(room)
+
+    assert len(room.compiler.threads) == 1
+    assert threading.get_ident() not in room.compiler.threads
+
+
+async def test_compile_happens_when_the_line_is_read() -> None:
+    room = loop([FIRST, DRAWN], [EndOfTurn(text=LEFT)], hold_before=3)
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await asyncio.wait_for(room.speaker.held.wait(), HANG_GUARD_S)
+    called = await room.compiler.called()
+    early = (len(room.compiler.scenes), staged(room), texts(room, "caption"))
+    room.speaker.release()
+    await finished(room, running)
+
+    assert called
+    assert early == (1, [], [SORTED, WHICH])
+    assert staged(room) == [("direct-1", 1, 1, False)]
+
+
+async def test_a_cut_drops_a_compile_still_running() -> None:
+    gate = threading.Event()
+    events = [EndOfTurn(text=LEFT), SpeechStarted(), EndOfTurn(text=RIGHT)]
+    timings = [(0, 0), (0, 0), (900, 1000)]
+    room = loop([FIRST, DRAWN, WHY], events, timings=timings, compiler=SceneCompiler(gate=gate))
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await room.page.saw(type="state", state="speaking", lead_ms=900)
+    called = await room.compiler.called()
+    room.source.release()
+    await room.page.saw(**INTERRUPTED)
+    compiling = [task for task in asyncio.all_tasks() if task.get_name() == "direct-compile"]
+    gate.set()
+    await finished(room, running)
+
+    assert called and compiling == []
+    assert sent(room, "direct.scene") == []
+    assert room.speaker.cancelled == [1]
+    assert room.reasoning.messages[2] == [
+        SYSTEM,
+        user(SUBJECT),
+        tutor(FIRST),
+        user(f"{LEFT}\n{RIGHT}"),
+    ]
+
+
+async def test_closing_with_a_compile_running_leaves_no_task() -> None:
+    gate = threading.Event()
+    room = loop([FIRST, DRAWN], [EndOfTurn(text=LEFT)], compiler=SceneCompiler(gate=gate))
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await room.page.saw(2, type="state", state="speaking")
+    called = await room.compiler.called()
+    await room.loop.aclose()
+    await asyncio.wait_for(running, HANG_GUARD_S)
+    left = asyncio.all_tasks()
+    gate.set()
+
+    assert called and left == {asyncio.current_task()}
+    assert sent(room, "direct.scene") == []
+
+
+async def test_a_scene_fault_clears_the_stage_and_tells_the_voice(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.direct.live")
+    lines = [EndOfTurn(text=LEFT), EndOfTurn(text="A"), EndOfTurn(text=RIGHT)]
+    replies = [FIRST, DRAWN, "VISIT: A\nWhat is next to A?", WHY]
+    room = loop(replies, lines, compiler=SceneCompiler(faulty={"direct-1"}))
+
+    await finished(room)
+
+    assert sent(room, "direct.scene") == []
+    assert before_caption(room, FIRST_NODE) == CLEARED
+    assert logged(caplog, "direct.scene_fault") == [
+        "direct.scene_fault turn_id=turn-2 scene_id=direct-1 code=overlap"
+    ]
+    assert last_user(room, 2) == user(f"A\n{not_drawn(AB)}")
+    gone = NOT_DRAWN.format(line="VISIT: A", reason="no_target")
+    assert last_user(room, 3) == user(f"{RIGHT}\n[room: {gone}]")
+    assert len(room.compiler.scenes) == 1
+
+
+async def test_a_scene_line_after_a_fault_is_not_drawn(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.direct.live")
+    reply = f"{AB}\n{TWO_NODES}\nGRAPH: C-D\nWhich pair is joined?"
+    lines = [EndOfTurn(text=LEFT), EndOfTurn(text=RIGHT)]
+    room = loop([FIRST, reply, WHY], lines, compiler=SceneCompiler(faulty={"direct-1"}))
+
+    await finished(room)
+
+    assert sent(room, "direct.scene") == []
+    assert [without_seq(payload) for payload in stage(room)[2:]] == [CLEARED, CLEARED]
+    assert logged(caplog, "direct.scene_fault") == [
+        "direct.scene_fault turn_id=turn-2 scene_id=direct-1 code=overlap",
+        "direct.scene_fault turn_id=turn-2 scene_id=direct-2 code=dropped",
+    ]
+    assert last_user(room, 2) == user(f"{RIGHT}\n{not_drawn(AB, 'GRAPH: C-D')}")
+
+
+async def test_a_fault_heard_before_a_cut_is_told() -> None:
+    reply = f"{AB}\n{TWO_NODES}\n{FIRST_NODE}"
+    events = [EndOfTurn(text=LEFT), SpeechStarted(), EndOfTurn(text=RIGHT)]
+    timings = [(0, 0), (0, 0), (0, 1000), (1000, 2000)]
+    faulty = SceneCompiler(faulty={"direct-1"})
+    room = loop([FIRST, reply, WHY], events, timings=timings, hold_before=4, compiler=faulty)
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await asyncio.wait_for(room.speaker.held.wait(), HANG_GUARD_S)
+    room.source.release()
+    await room.page.saw(**INTERRUPTED)
+    await finished(room, running)
+
+    assert [without_seq(payload) for payload in stage(room)[2:]] == [
+        CLEARED,
+        {**CLEARED, "settle": True},
+    ]
+    assert room.reasoning.messages[2][-2:] == [
+        tutor(f"{AB}\n{TWO_NODES}"),
+        user(f"{RIGHT}\n{CUT_BY_LEARNER}\n{not_drawn(AB)}"),
+    ]
+
+
+async def test_a_fault_cut_before_its_clause_sounds_is_not_told() -> None:
+    events = [EndOfTurn(text=LEFT), SpeechStarted(), EndOfTurn(text=RIGHT)]
+    timings = [(0, 0), (0, 0), (900, 1000)]
+    faulty = SceneCompiler(faulty={"direct-1"})
+    room = loop([FIRST, DRAWN, WHY], events, timings=timings, compiler=faulty)
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await room.page.saw(type="direct.picture", picture=None, lead_ms=900)
+    room.source.release()
+    await room.page.saw(**INTERRUPTED)
+    await finished(room, running)
+
+    settled = sent(room, "direct.picture")[-1]
+    assert (settled["picture"], settled["settle"]) == (SIX_SHOWN, True)
+    assert room.reasoning.messages[2] == [
+        SYSTEM,
+        user(SUBJECT),
+        tutor(FIRST),
+        user(f"{LEFT}\n{RIGHT}"),
+    ]
+
+
+async def test_a_scene_fault_in_a_failed_reply_is_told() -> None:
+    broken = GatedStream(f"{AB}\n{ASKED}\n", httpx2.ReadError("cut"))
+    room = loop([broken, FIRST], timings=TWO_SOUND, compiler=SceneCompiler(faulty={"direct-1"}))
+
+    running = asyncio.create_task(room.loop.run())
+    await room.timeline.holds(3.0)
+    room.timeline.advance(3.0)
+    await room.page.saw(**LISTENING)
+    await finished(room, running)
+
+    assert room.reasoning.messages[1] == [
+        SYSTEM,
+        user(SUBJECT),
+        tutor(f"{AB}\n{ASKED}"),
+        user(f"{CUT_BY_FAULT}\n{not_drawn(AB)}"),
+    ]
+
+
+async def test_a_refused_line_leaves_the_scene_as_drawn() -> None:
+    lines = [EndOfTurn(text=LEFT), EndOfTurn(text="Z"), EndOfTurn(text=RIGHT)]
+    refused = "VISIT: Z\nThere is no such node.\nMARK: 1\nWhich node is next?"
+    room = loop([FIRST, DRAWN, refused, WHY], lines)
+
+    await finished(room)
+
+    assert staged(room) == [("direct-1", 1, 1, False)]
+    assert stage(room)[-1]["type"] == "direct.scene"
+    assert len(room.compiler.scenes) == 1
+    notes = [NOT_DRAWN.format(line=line, reason="no_target") for line in ("VISIT: Z", "MARK: 1")]
+    assert last_user(room, 3) == user("\n".join([RIGHT, *(f"[room: {note}]" for note in notes)]))
+
+
+async def test_a_flat_picture_after_a_scene_is_pushed_as_a_picture() -> None:
+    reply = f"{AB}\n{TWO_NODES}\nARRAY: 2, 7\nWhich moves?"
+    room = loop([FIRST, reply], [EndOfTurn(text=LEFT)])
+
+    await finished(room)
+
+    scene, picture = stage(room)[2:]
+    assert (scene["type"], scene["scene_id"]) == ("direct.scene", "direct-1")
+    assert before_caption(room, "Which moves?") == {
+        "type": "direct.picture",
+        "picture": {"kind": "array", "cells": ["2", "7"], "arrows": [], "mark": None},
+        "lead_ms": 0,
+        "settle": False,
+    }
+    assert picture["seq"] > scene["seq"]
+
+
+async def test_clear_after_a_scene_pushes_an_empty_picture() -> None:
+    reply = f"{AB}\n{TWO_NODES}\nCLEAR\nWhat did it show?"
+    room = loop([FIRST, reply], [EndOfTurn(text=LEFT)])
+
+    await finished(room)
+
+    scene, picture = stage(room)[2:]
+    assert (scene["type"], scene["scene_id"]) == ("direct.scene", "direct-1")
+    assert before_caption(room, "What did it show?") == CLEARED
+    assert without_seq(picture) == CLEARED
+
+
+async def test_the_drawn_ack_times_a_scene(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.direct.live")
+    room = loop([FIRST, DRAWN], [EndOfTurn(text=LEFT)])
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await room.page.saw(2, **LISTENING)
+    room.timeline.advance(0.75)
+    seq = sent(room, "direct.scene")[-1]["seq"]
+    room.page.handlers[0]({"type": "direct.drawn", "seq": seq, "ok": True})
+    await finished(room, running)
+
+    assert f"direct.drawn seq={seq} ok=true ms=750" in caplog.messages
+    assert not [line for line in caplog.messages if line.startswith("client.")]
 
 
 def test_code_never_speaks(request: pytest.FixtureRequest) -> None:

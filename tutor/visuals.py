@@ -27,6 +27,7 @@ from tutor.direct.board import (
     Picture,
     TablePicture,
 )
+from tutor.direct.scene import SCENE_STEPS_MAX
 from tutor.motion.schema import SceneData
 from tutor.tools.models import Position
 from tutor.tools.provenance import TurnRegistry
@@ -348,6 +349,18 @@ class DirectPicture(BaseModel):
         return picture
 
 
+class DirectScene(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["direct.scene"] = "direct.scene"
+    scene_id: str = Field(pattern=SCENE_ID)
+    version: int = Field(ge=1)
+    data: SceneData
+    play: int | None = Field(ge=1, le=SCENE_STEPS_MAX)
+    lead_ms: int = Field(default=0, ge=0)
+    settle: bool = False
+
+
 class DirectNotice(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -373,6 +386,7 @@ ChannelPayload = Annotated[
     | ExampleFacts
     | DirectOutline
     | DirectPicture
+    | DirectScene
     | DirectNotice,
     Field(discriminator="type"),
 ]
