@@ -468,6 +468,7 @@
     text-wrap: pretty;
   }
   .question-hint { margin-top: 6px; font-size: 11.5px; color: var(--ink-3); }
+  .stopped-notice,
   .listening-notice,
   .direct-notice {
     flex: none;
@@ -526,6 +527,7 @@
     font-size: 13px;
   }
   #say::placeholder { color: var(--ink-3); }
+  #say:disabled { opacity: 0.5; }
 
   .main {
     display: flex;
@@ -832,6 +834,7 @@
     </div>
     <p class="direct-notice" role="status" hidden>No reply yet. Still trying.</p>
     <p class="listening-notice" role="status" hidden>Still listening. You can type your answer instead.</p>
+    <p class="stopped-notice" role="status" hidden>The lesson cannot go on. The model refused its key.</p>
     <div class="side-foot">
       <span class="chip live"><span class="bars"><i></i><i></i><i></i></span><span>listening</span></span>
       <input id="say" type="text" placeholder="type instead of speaking" maxlength="4000" aria-label="Type a line to the tutor" autocomplete="off">

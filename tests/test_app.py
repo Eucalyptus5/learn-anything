@@ -26,6 +26,7 @@ from tests.test_session import (
 )
 from tutor import app
 from tutor.app import Models, Sessions, build_loop
+from tutor.captions import StageLog
 from tutor.config import Settings
 from tutor.direct.live import DirectLoop
 from tutor.input_path import EndOfTurn, InputEvent, InputPath
@@ -770,3 +771,38 @@ async def test_app_builds_the_named_loop(
     heard = voice.messages[1][-1]
     assert (heard["role"], heard["content"].split("\n")[0]) == ("user", USER_TEXT)
     assert len(planner.prompts) == 1
+
+
+async def test_app_opens_the_stage_log_beside_the_captions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, vads: list[RecordingVad]
+) -> None:
+    handed: list[object] = []
+    build = app.build_loop
+
+    def recording(*args: object, **kwargs: object) -> TurnLoop | DirectLoop:
+        handed.append(kwargs["stage_log"])
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(app, "build_loop", recording)
+    saving, plain = tmp_path / "saving", tmp_path / "plain"
+    for state, extra in ((saving, {"SAVE_CAPTIONS": "1"}), (plain, {})):
+        cfg = settings_for(tmp_path, LESSON_PATH="direct", STATE_DIR=str(state), **extra)
+        voice = ScriptedReasoning([FIRST, "Right. Why is no pair missed?"])
+        sessions = Sessions(cfg, fake_models(), voice)
+        task = sessions.start(FakeConnection(scripted_frames(len(CANONICAL))), REQUEST)
+        await asyncio.wait_for(task, HANG_GUARD_S)
+
+    opened, unopened = handed
+    assert isinstance(opened, StageLog) and unopened is None
+    assert not (plain / "captions").exists()
+    (stage,) = (saving / "captions").glob("*.stage.jsonl")
+    (captions,) = set((saving / "captions").iterdir()) - {stage}
+    assert re.fullmatch(r"\d{8}-\d{6}\.jsonl", captions.name)
+    assert stage.name == f"{captions.stem}.stage.jsonl"
+    said = [json.loads(line) for line in captions.read_text().splitlines()]
+    assert (said[0]["who"], said[0]["turn_id"], said[0]["text"]) == ("learner", "request", SUBJECT)
+    drawn = [json.loads(line) for line in stage.read_text().splitlines()]
+    assert sorted(row["text"] for row in drawn) == sorted(FIRST.split("\n")[::2])
+    assert {(row["turn_id"], row["kind"], row["drawn"]) for row in drawn} == {
+        ("turn-1", "line", True)
+    }

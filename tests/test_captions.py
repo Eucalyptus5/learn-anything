@@ -9,7 +9,7 @@ from typing import Self
 
 import pytest
 
-from tutor.captions import CaptionLog
+from tutor.captions import CaptionLog, StageLog
 
 
 def readings(*values: float) -> Callable[[], float]:
@@ -190,3 +190,83 @@ async def test_quotes_newlines_and_non_ascii_round_trip_in_an_ascii_file(tmp_pat
     assert raw.isascii()
     assert raw.count(b"\n") == 1
     assert [row["text"] for row in rows(path)] == [text]
+
+
+async def test_stage_log_rows(tmp_path: Path) -> None:
+    path = tmp_path / "captions" / "20261210-120000.stage.jsonl"
+    log = StageLog(path, clock=readings(10.0, 10.5))
+
+    log.add("turn-3", "line", "VISIT: A", drawn=True)
+    await log.aclose()
+
+    written = rows(path)
+    assert written == [
+        {
+            "t": 0.5,
+            "turn_id": "turn-3",
+            "kind": "line",
+            "text": "VISIT: A",
+            "drawn": True,
+            "reason": None,
+        }
+    ]
+    assert list(written[0]) == ["t", "turn_id", "kind", "text", "drawn", "reason"]
+
+
+async def test_stage_rows_keep_their_order_and_their_reasons(tmp_path: Path) -> None:
+    path = tmp_path / "s.stage.jsonl"
+    log = StageLog(path, clock=readings(0.0, 1.0, 2.0004, 3.0))
+
+    log.add("turn-2", "line", "ARRAY: 2, 7", drawn=True)
+    log.add("turn-2", "line", "ROW: 1, 2", drawn=False, reason="no_target")
+    log.add("turn-3", "fault", "GRAPH: A-B", reason="overlap")
+    await log.aclose()
+
+    assert [list(row.values()) for row in rows(path)] == [
+        [1.0, "turn-2", "line", "ARRAY: 2, 7", True, None],
+        [2.0, "turn-2", "line", "ROW: 1, 2", False, "no_target"],
+        [3.0, "turn-3", "fault", "GRAPH: A-B", None, "overlap"],
+    ]
+
+
+async def test_stage_log_leaves_every_file_call_to_its_writer_thread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[int] = []
+    release = threading.Event()
+    real_open = Path.open
+
+    def held_open(self: Path, *args: object, **kwargs: object) -> object:
+        opened.append(threading.get_ident())
+        release.wait()
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", held_open)
+    path = tmp_path / "captions" / "s.stage.jsonl"
+    log = StageLog(path, clock=readings(0.0, 1.0))
+
+    log.add("turn-1", "line", "VISIT: A", drawn=True)
+
+    assert not path.exists()
+    release.set()
+    await log.aclose()
+    monkeypatch.undo()
+
+    assert len(opened) == 1 and threading.get_ident() not in opened
+    assert [row["text"] for row in rows(path)] == ["VISIT: A"]
+
+
+async def test_a_stage_log_that_cannot_open_logs_no_line(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    path = tmp_path / "s.stage.jsonl"
+    path.write_text("kept\n")
+    log = StageLog(path, clock=readings(0.0, 1.0))
+
+    log.add("turn-1", "line", "VISIT: A", drawn=True)
+    await log.aclose()
+
+    assert path.read_text() == "kept\n"
+    assert caplog.messages == ["stage.failed error=FileExistsError"]
+    assert "VISIT" not in caplog.text and "s.stage.jsonl" not in caplog.text

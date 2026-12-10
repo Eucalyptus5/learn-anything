@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 from itertools import combinations
 from pathlib import Path
@@ -8,6 +9,7 @@ import pytest
 
 import tutor.direct.board as board_module
 from tutor.direct.board import (
+    PLACEHOLDERS,
     ArrayPicture,
     Arrow,
     Board,
@@ -1227,6 +1229,58 @@ def test_a_field_outside_plain_ascii_is_refused() -> None:
     spaced = Board()
     assert spaced.apply(Data(keyword="ARRAY", body="  2 ,  7  | left@1  ")) is None
     assert spaced.picture == two
+
+
+def test_a_placeholder_field_is_refused() -> None:
+    assert PLACEHOLDERS
+    for word in sorted(PLACEHOLDERS):
+        assert re.fullmatch(r"[a-z]{2,5}[0-9]", word), word
+        refused: list[Case] = [
+            ((), f"ARRAY: 2, {word}, 7"),
+            ((), f"ARRAY: 2, 7 | {word}@1"),
+            ((), f"ARROWS: {word}@1"),
+            ((FIVE_CELLS,), f"ARROWS: {word}@9"),
+            ((), f"TABLE: step, {word}"),
+            ((TABLE,), f"ROW: 1, {word}, 11, 12"),
+            ((), f"ROW: 1, {word}"),
+            ((), f"STEP: {word}"),
+            ((), f"OUTLINE: which moves; {word}; variants"),
+            ((), f"OUTLINE: {word}: which moves; why none missed; variants"),
+            ((SEVEN,), f"ADD: {word}"),
+            ((), f"ADD: {word}"),
+            ((), f"GRAPH: {word}"),
+            ((), f"GRAPH: A-B, B-{word}"),
+            ((), f"QUEUE: A, {word}"),
+            ((GRAPH,), f"STACK: {word}"),
+            ((GRAPH,), f"VISIT: {word}"),
+            ((), f"VISIT: {word}"),
+            (("QUEUE: A",), f"ENQUEUE: {word}"),
+            ((), f"ENQUEUE: {word}"),
+            ((), f"PUSH: {word}"),
+        ]
+        for before, line in refused:
+            made, refusals = board(*before)
+            assert refusals == []
+            was = held(made)
+            [data] = read_reply(line)
+            placeholder = Refusal(keyword=data.keyword, body=data.body, reason="placeholder")
+            assert made.apply(data) == placeholder, line
+            assert held(made) == was, line
+        longer: list[Case] = [
+            ((), f"ARRAY: 2, {word}0, 7 | {word}s@1"),
+            ((FIVE_CELLS,), f"ARROWS: a{word}@1"),
+            ((), f"TABLE: step, {word}s"),
+            ((TABLE,), f"ROW: 1, {word}0, 11, 12"),
+            ((), f"STEP: {word}0"),
+            ((), f"OUTLINE: which moves; {word}s; variants"),
+            ((SEVEN,), f"ADD: {word}0"),
+        ]
+        for before, line in longer:
+            _, refusals = board(*before, line)
+            assert refusals == [], line
+        for line in (f"GRAPH: A-{word}0", f"QUEUE: A, {word}0"):
+            _, refusals = board(line)
+            assert reasons(refusals) == ["name"], line
 
 
 def test_page_limits_equal_the_boards() -> None:

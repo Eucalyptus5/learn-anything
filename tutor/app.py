@@ -11,7 +11,7 @@ from pathlib import Path
 from aiohttp import web
 
 from tutor import signaling
-from tutor.captions import CaptionLog
+from tutor.captions import CaptionLog, StageLog
 from tutor.config import Settings, settings
 from tutor.direct.live import DirectLoop, request_from
 from tutor.input_path import InputPath
@@ -64,11 +64,21 @@ def build_loop(
     lesson: LessonPlan | None = None,
     *,
     captions: CaptionLog | None = None,
+    stage_log: StageLog | None = None,
 ) -> TurnLoop | DirectLoop:
     speaker = Speaker(models.synth, transport)
     if cfg.lesson_path == "direct":
         asked = request_from(request.subject, request.starting_from)
-        return DirectLoop(cfg, asked, source, speaker, transport, reasoning, captions=captions)
+        return DirectLoop(
+            cfg,
+            asked,
+            source,
+            speaker,
+            transport,
+            reasoning,
+            captions=captions,
+            stage_log=stage_log,
+        )
     loop_cfg = TurnLoopConfig(
         system=LESSON_PROMPT,
         subject=request.subject,
@@ -136,13 +146,15 @@ class Sessions:
             logger.error("session.failed error=%s", type(error).__name__)
 
     async def _session(self, connection: Connection, request: SessionRequest) -> None:
-        captions = None
+        captions = stage_log = None
         file_log = listener = forward = None
         if self._cfg.save_captions:
             stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
             folder = self._cfg.state_dir / "captions"
             await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
             captions = CaptionLog(folder / f"{stamp}.jsonl")
+            if self._cfg.lesson_path == "direct":
+                stage_log = StageLog(folder / f"{stamp}.stage.jsonl")
             file_log = logging.FileHandler(folder / f"{stamp}.log", encoding="utf-8", delay=True)
             file_log.setFormatter(logging.Formatter(LOG_FORMAT))
             records: queue.SimpleQueue[logging.LogRecord] = queue.SimpleQueue()
@@ -165,6 +177,7 @@ class Sessions:
                     request,
                     planned=self._planned,
                     captions=captions,
+                    stage_log=stage_log,
                 )
                 try:
                     await loop.run()
@@ -176,6 +189,8 @@ class Sessions:
         finally:
             if captions is not None:
                 await captions.aclose()
+            if stage_log is not None:
+                await stage_log.aclose()
             if listener is not None:
                 logging.getLogger().removeHandler(forward)
                 await asyncio.to_thread(listener.stop)

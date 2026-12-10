@@ -433,6 +433,7 @@ const pictures = { drop() {} };
 const partsNav = element("nav");
 const directNotice = element("p");
 const listeningNotice = element("p");
+const stoppedNotice = element("p");
 const composing = { input() {} };
 const card = { subject: "Bayes' theorem", folder: "" };
 const state = {};
@@ -2813,6 +2814,8 @@ const pictures = { drop() {} };
 const partsNav = { replaceChildren() {} };
 const directNotice = {};
 const listeningNotice = {};
+const stoppedNotice = {};
+const say = {};
 const composing = { input() {} };
 const loadingSubject = {};
 const side = {};
@@ -4952,6 +4955,10 @@ const directNotice = element("p");
 directNotice.hidden = true;
 const listeningNotice = element("p");
 listeningNotice.hidden = true;
+const stoppedNotice = element("p");
+stoppedNotice.hidden = true;
+const say = element("input");
+say.disabled = false;
 const liveText = element("span");
 liveText.textContent = "speaking";
 const [app, side, loading, note, welcome, stage, connectButton] = Array.from({ length: 7 }, () =>
@@ -5065,6 +5072,7 @@ DIRECT_STATES = json.loads(
 )
 DIRECT_NOTICE = "No reply yet. Still trying."
 LISTENING_NOTICE = "Still listening. You can type your answer instead."
+STOPPED_NOTICE = "The lesson cannot go on. The model refused its key."
 DIRECT_HIDES = (".where", ".outline-pop", ".facts", ".question-card", ".loading", ".canvas-wait")
 
 
@@ -5501,6 +5509,82 @@ report.over = seen();
     assert out["spoken"] == {"bright": ["That is the whole idea."], "chip": "speaking"}
     assert out["waiting"] == out["spoken"]
     assert out["over"] == {"bright": [], "chip": "lesson over"}
+
+
+def test_the_over_notice_disables_the_say_box() -> None:
+    out = run_direct("""
+const seen = () => ({ off: say.disabled, mark: app.dataset.lesson ?? null });
+report.start = seen();
+receive(noticeOf(1, "waiting"));
+receive(noticeOf(2, "listening"));
+receive(noticeOf(3, null));
+report.live = seen();
+receive(noticeOf(4, "over"));
+report.over = seen();
+receive({ type: "state", seq: 5, state: "listening", interrupted: false, lead_ms: 0 });
+receive(noticeOf(6, null));
+report.later = seen();
+release("connection closed");
+report.left = seen();
+""")
+    assert out["refused"] == [] and out["markup"] == []
+    live = {"off": False, "mark": None}
+    assert out["start"] == live and out["live"] == live
+    assert out["over"] == {"off": True, "mark": "over"}
+    assert out["later"] == out["over"]
+    assert out["left"] == live
+    say = re.search(r'<input id="say"[^>]*>', side_markup())
+    assert say is not None and "disabled" not in say[0]
+    assert "opacity: 0.5;" in css_rule("#say:disabled")
+
+
+def test_the_stopped_notice_disables_the_say_box() -> None:
+    out = run_direct("""
+const seen = () => ({
+  off: say.disabled,
+  stopped: !stoppedNotice.hidden,
+  waiting: !directNotice.hidden,
+  listening: !listeningNotice.hidden,
+  chip: liveText.textContent,
+  mark: app.dataset.lesson ?? null,
+});
+report.start = seen();
+receive(noticeOf(1, "waiting"));
+receive(noticeOf(2, "stopped"));
+report.stopped = seen();
+receive({ type: "state", seq: 3, state: "thinking", interrupted: false, lead_ms: 0 });
+report.later = seen();
+release("connection closed");
+report.left = seen();
+receive(noticeOf(4, "listening"));
+report.next = seen();
+""")
+    assert out["refused"] == [] and out["markup"] == []
+    live = {"off": False, "stopped": False, "waiting": False, "listening": False}
+    assert out["start"] == {**live, "chip": "speaking", "mark": None}
+    assert out["stopped"] == {
+        **live,
+        "off": True,
+        "stopped": True,
+        "chip": "lesson over",
+        "mark": "over",
+    }
+    assert out["later"] == out["stopped"]
+    assert out["left"] == {**live, "chip": "listening", "mark": None}
+    assert out["next"] == {**live, "listening": True, "chip": "listening", "mark": None}
+    side = side_markup()
+    line = re.search(r'<p class="stopped-notice" role="status" hidden>([^<]*)</p>', side)
+    assert line is not None and line[1] == STOPPED_NOTICE
+    assert side.count("stopped-notice") == 1
+    assert (
+        side.index('<p class="listening-notice"')
+        < line.start()
+        < side.index('<div class="side-foot">')
+    )
+    client = CLIENT.read_text()
+    assert 'const stoppedNotice = side.querySelector(".stopped-notice");' in client
+    assert STOPPED_NOTICE not in client
+    assert "\n  .stopped-notice,\n  .listening-notice,\n  .direct-notice {" in stylesheet()
 
 
 def test_the_over_chip_shows_no_moving_bars() -> None:

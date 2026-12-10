@@ -373,7 +373,7 @@ class DirectNotice(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["direct.notice"] = "direct.notice"
-    kind: Literal["waiting", "over", "listening"] | None
+    kind: Literal["waiting", "over", "listening", "stopped"] | None
 
 
 ChannelPayload = Annotated[

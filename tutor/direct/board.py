@@ -33,8 +33,26 @@ TABLE_ROWS_MAX = 8
 CHAIN_STEPS_MAX = 6
 CHAIN_STEP_CHARS_MAX = 90
 
-Reason = Literal["shape", "limit", "no_target", "source", "fixed", "name"]
+Reason = Literal["shape", "limit", "no_target", "source", "fixed", "name", "placeholder"]
 RowKind = Literal["queue", "stack"]
+
+# stand-in words for examples of the line grammar: a field equal to one was copied, not written
+PLACEHOLDERS = frozenset(
+    {
+        "part1",
+        "part2",
+        "part3",
+        "cell1",
+        "cell2",
+        "head1",
+        "head2",
+        "step1",
+        "node1",
+        "node2",
+        "item1",
+        "item2",
+    }
+)
 
 _NAME = re.compile(rf"[A-Za-z][A-Za-z0-9]{{0,{stage.NAME_CHARS_MAX - 1}}}")
 _RESERVED = reserved_names(THEME)
@@ -101,6 +119,8 @@ def _fields(text: str, sep: str | None = None) -> list[str]:
     fields = [field.strip() for field in text.split(sep)]
     if not fields or not all(fields):
         raise _Refused("shape")
+    if not PLACEHOLDERS.isdisjoint(fields):
+        raise _Refused("placeholder")
     return fields
 
 
@@ -306,6 +326,8 @@ class Board:
     def _add(self, body: str) -> None:
         if not body or not _plain(body):
             raise _Refused("shape")
+        if body in PLACEHOLDERS:
+            raise _Refused("placeholder")
         if len(body) > OUTLINE_PART_NAME_CHARS_MAX or len(self.parts) >= OUTLINE_PARTS_MAX:
             raise _Refused("limit")
         if not self.parts:
@@ -365,6 +387,8 @@ class Board:
     def _step(self, body: str) -> None:
         if not body or not _plain(body):
             raise _Refused("shape")
+        if body in PLACEHOLDERS:
+            raise _Refused("placeholder")
         chain = self.picture
         if not isinstance(chain, ChainPicture):
             chain = ChainPicture(kind="chain", steps=[], mark=None)

@@ -40,6 +40,7 @@ const thread = side.querySelector(".thread");
 const questionCard = side.querySelector(".question-card");
 const directNotice = side.querySelector(".direct-notice");
 const listeningNotice = side.querySelector(".listening-notice");
+const stoppedNotice = side.querySelector(".stopped-notice");
 const liveText = side.querySelector(".chip.live").lastElementChild;
 const keysButton = side.querySelector(".keys-button");
 const keys = document.getElementById("keys");
@@ -246,6 +247,8 @@ function release(reason) {
   partsNav.replaceChildren();
   directNotice.hidden = true;
   listeningNotice.hidden = true;
+  stoppedNotice.hidden = true;
+  say.disabled = false;
   composing.input("");
   delete app.dataset.path;
   if (app.dataset.lesson === "over") liveText.textContent = "listening";
@@ -1269,8 +1272,10 @@ onPayload("direct.scene", (payload) => {
 onPayload("notice", (payload) => {
   directNotice.hidden = payload.kind !== "waiting";
   listeningNotice.hidden = payload.kind !== "listening";
-  if (payload.kind !== "over") return;
+  stoppedNotice.hidden = payload.kind !== "stopped";
+  if (payload.kind !== "over" && payload.kind !== "stopped") return;
   app.dataset.lesson = "over";
+  say.disabled = true;
   liveText.textContent = "lesson over";
   thread.querySelector(".now")?.classList.remove("now");
 });

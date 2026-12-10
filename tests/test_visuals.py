@@ -1125,7 +1125,7 @@ def test_direct_payloads_round_trip() -> None:
         "lead_ms": 640,
         "settle": True,
     }
-    for kind in ("waiting", "over", "listening", None):
+    for kind in ("waiting", "over", "listening", "stopped", None):
         notice = DirectNotice(kind=kind)
         assert notice.model_dump(mode="json") == {"type": "direct.notice", "kind": kind}
         assert _channel_adapter.validate_python(notice.model_dump(mode="json")) == notice

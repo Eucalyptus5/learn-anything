@@ -11,22 +11,23 @@ from typing import Literal
 logger = logging.getLogger(__name__)
 
 
-class CaptionLog:
-    def __init__(self, path: Path, clock: Callable[[], float] = time.perf_counter) -> None:
+class _RowLog:
+    def __init__(self, path: Path, clock: Callable[[], float], name: str) -> None:
         self._path = path
         self._clock = clock
+        self._name = name
         self._start = clock()
         self._rows: queue.SimpleQueue[str | None] = queue.SimpleQueue()
-        self._writer = threading.Thread(target=self._write, name="captions", daemon=True)
+        self._writer = threading.Thread(target=self._write, name=name, daemon=True)
         self._writer.start()
-
-    def add(self, who: Literal["tutor", "learner"], turn_id: str, text: str) -> None:
-        t = round(self._clock() - self._start, 3)
-        self._rows.put(json.dumps({"t": t, "who": who, "turn_id": turn_id, "text": text}))
 
     async def aclose(self) -> None:
         self._rows.put(None)
         await asyncio.to_thread(self._writer.join)
+
+    def _put(self, **fields: object) -> None:
+        t = round(self._clock() - self._start, 3)
+        self._rows.put(json.dumps({"t": t, **fields}))
 
     def _write(self) -> None:
         drained = False
@@ -37,7 +38,30 @@ class CaptionLog:
                     file.write(row + "\n")
                 drained = True
         except OSError as error:
-            logger.error("captions.failed error=%s", type(error).__name__)
+            logger.error("%s.failed error=%s", self._name, type(error).__name__)
             if not drained:
                 for _ in iter(self._rows.get, None):
                     pass
+
+
+class CaptionLog(_RowLog):
+    def __init__(self, path: Path, clock: Callable[[], float] = time.perf_counter) -> None:
+        super().__init__(path, clock, "captions")
+
+    def add(self, who: Literal["tutor", "learner"], turn_id: str, text: str) -> None:
+        self._put(who=who, turn_id=turn_id, text=text)
+
+
+class StageLog(_RowLog):
+    def __init__(self, path: Path, clock: Callable[[], float] = time.monotonic) -> None:
+        super().__init__(path, clock, "stage")
+
+    def add(
+        self,
+        turn_id: str,
+        kind: Literal["line", "fault"],
+        text: str,
+        drawn: bool | None = None,
+        reason: str | None = None,
+    ) -> None:
+        self._put(turn_id=turn_id, kind=kind, text=text, drawn=drawn, reason=reason)

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx2
+import openai
 import pytest
 from pydantic import TypeAdapter
 
@@ -43,7 +44,7 @@ from tests.test_direct_lesson import (
     tutor,
     user,
 )
-from tutor.captions import CaptionLog
+from tutor.captions import CaptionLog, StageLog
 from tutor.config import Settings
 from tutor.cost import TurnUsage
 from tutor.direct.lesson import NOT_DRAWN, STILL_OPEN
@@ -125,6 +126,7 @@ def loop(
     closed: bool = False,
     request: str = SUBJECT,
     captions: CaptionLog | None = None,
+    stage_log: StageLog | None = None,
     compiler: SceneCompiler | None = None,
     real_compile: bool = False,
 ) -> Room:
@@ -147,6 +149,7 @@ def loop(
         timeline,
         timeline.pace,
         captions=captions,
+        stage_log=stage_log,
         **faked,
     )
     room = Room(made, source, speaker, timeline, reasoning, page, log, compiler)
@@ -262,6 +265,7 @@ async def test_speech_is_captioned_and_data_is_never_spoken(tmp_path: Path) -> N
     ]
     rows = [json.loads(row) for row in path.read_text().splitlines()]
     assert [(row["who"], row["turn_id"], row["text"]) for row in rows] == [
+        ("learner", "request", SUBJECT),
         ("tutor", "turn-1", SORTED),
         ("tutor", "turn-1", WHICH),
     ]
@@ -2776,6 +2780,223 @@ async def test_the_floor_stays_with_the_learner() -> None:
     assert last_user(room, 1) == user(f"{LEFT}\n{RIGHT}")
     assert notices(room) == [STILL_LISTENING, CAME]
     assert room.page.flushes == 0
+
+
+KEY_REFUSED = {"type": "direct.notice", "kind": "stopped"}
+REFUSAL = "the service turned the request away"
+
+
+def refusal(kind: type[openai.APIStatusError], status: int) -> GatedStream:
+    request = httpx2.Request("POST", "http://x/chat/completions")
+    return GatedStream(kind(REFUSAL, response=httpx2.Response(status, request=request), body=None))
+
+
+async def test_a_refused_key_is_not_retried(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.direct.live")
+    room = loop([refusal(openai.AuthenticationError, 401), FIRST])
+
+    running = asyncio.create_task(room.loop.run())
+    await room.page.saw(**KEY_REFUSED)
+    parked = room.timeline.due()
+    room.timeline.advance(120.0)
+    await finished(room, running)
+
+    assert parked == []
+    assert len(room.reasoning.calls) == 1
+    assert logged(caplog, "direct.fault") == ["direct.fault kind=refused error=AuthenticationError"]
+    assert logged(caplog, "direct.retry") == []
+    assert notices(room) == [KEY_REFUSED]
+    assert (room.speaker.spoken, states(room)) == ([], ["thinking"])
+    assert REFUSAL not in caplog.text
+    assert not any(REFUSAL in json.dumps(payload) for payload in sent(room))
+
+
+async def test_a_permission_error_is_refused_too(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.direct.live")
+    denied = refusal(openai.PermissionDeniedError, 403)
+    room = loop([FIRST, denied, WHY], [EndOfTurn(text=LEFT)])
+
+    await finished(room)
+
+    assert len(room.reasoning.calls) == 2
+    assert logged(caplog, "direct.fault") == [
+        "direct.fault kind=refused error=PermissionDeniedError"
+    ]
+    assert notices(room) == [KEY_REFUSED]
+    assert room.speaker.spoken == [SORTED, WHICH]
+    assert room.timeline.due() == []
+    assert REFUSAL not in caplog.text
+
+
+async def test_a_typed_line_after_stopped_makes_no_call() -> None:
+    events = [SpeechStarted(), EndOfTurn(text=RIGHT)]
+    room = loop([refusal(openai.AuthenticationError, 401), FIRST], events)
+
+    running = asyncio.create_task(room.loop.run())
+    await room.page.saw(**KEY_REFUSED)
+    stopped = len(sent(room))
+    room.page.handlers[0]({"type": "say", "text": LEFT})
+    await finished(room, running)
+
+    assert len(room.reasoning.calls) == 1
+    assert sent(room)[stopped:] == []
+    assert texts(room, "transcript") == []
+    assert room.speaker.spoken == []
+
+
+async def test_the_request_is_the_first_caption_row(tmp_path: Path) -> None:
+    path = tmp_path / "captions.jsonl"
+    captions = CaptionLog(path)
+    asked = request_from(SUBJECT, "I know loops.")
+    room = loop([FIRST, WHY], [EndOfTurn(text=LEFT)], request=asked, captions=captions)
+
+    await finished(room)
+    await captions.aclose()
+
+    rows = [json.loads(row) for row in path.read_text().splitlines()]
+    assert [(row["who"], row["turn_id"], row["text"]) for row in rows] == [
+        ("learner", "request", asked),
+        ("tutor", "turn-1", SORTED),
+        ("tutor", "turn-1", WHICH),
+        ("learner", "turn-2", LEFT),
+        *(("tutor", "turn-2", clause) for clause in WHY_SAID),
+    ]
+
+
+def stage_rows(path: Path) -> list[tuple[object, ...]]:
+    rows = [json.loads(row) for row in path.read_text().splitlines()]
+    return [(row["turn_id"], row["kind"], row["text"], row["drawn"], row["reason"]) for row in rows]
+
+
+async def test_every_data_line_is_recorded(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    path = tmp_path / "lesson.stage.jsonl"
+    stage_log = StageLog(path)
+    opening = f"{SEVEN}\n{SIX_CELLS}\n{ASKED}"
+    reply = "ARRAY: 2, 7\nOne.\nROW: 1, 2\nWhich moves?"
+    room = loop([opening, reply], [EndOfTurn(text=LEFT)], stage_log=stage_log)
+
+    await finished(room)
+    await stage_log.aclose()
+
+    assert stage_rows(path) == [
+        ("turn-1", "line", SEVEN, True, None),
+        ("turn-1", "line", SIX_CELLS, True, None),
+        ("turn-2", "line", "ARRAY: 2, 7", True, None),
+        ("turn-2", "line", "ROW: 1, 2", False, "no_target"),
+    ]
+    assert not any(line in caplog.text for line in ("ARRAY", "ROW: 1, 2", "which moves"))
+
+
+async def test_a_stage_row_is_written_when_its_line_is_shown(tmp_path: Path) -> None:
+    path = tmp_path / "lesson.stage.jsonl"
+    moment = [0.0]
+    stage_log = StageLog(path, clock=lambda: moment[0])
+    reply = f"{TABLE}\nWhich row comes first?\n{ROW}\nHERE: 2"
+    room = loop([FIRST, reply], [EndOfTurn(text=LEFT)], hold_before=3, stage_log=stage_log)
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await asyncio.wait_for(room.speaker.held.wait(), HANG_GUARD_S)
+    await room.page.saw(3, type="direct.outline")
+    moment[0] = 5.0
+    room.speaker.release()
+    await finished(room, running)
+    await stage_log.aclose()
+
+    written = [json.loads(row) for row in path.read_text().splitlines()]
+    assert [(row["text"], row["t"]) for row in written if row["turn_id"] == "turn-2"] == [
+        ("HERE: 2", 0.0),
+        (TABLE, 5.0),
+        (ROW, 5.0),
+    ]
+
+
+async def test_a_refused_end_is_recorded_and_a_taken_close_is_not(tmp_path: Path) -> None:
+    path = tmp_path / "lesson.stage.jsonl"
+    stage_log = StageLog(path)
+    asked = "What changes with three arrows?\nEND"
+    lines = [EndOfTurn(text=LEFT), EndOfTurn(text="stop here")]
+    room = loop([FIRST, asked, STOPPED], lines, stage_log=stage_log)
+
+    await finished(room)
+    await stage_log.aclose()
+
+    assert notices(room) == [{"type": "direct.notice", "kind": "over"}]
+    assert stage_rows(path)[2:] == [("turn-2", "line", "END", False, "no_target")]
+
+
+async def test_a_scene_fault_is_recorded(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    path = tmp_path / "lesson.stage.jsonl"
+    stage_log = StageLog(path)
+    reply = f"{AB}\n{TWO_NODES}\nVISIT: A\nWhat is next to A?"
+    faulty = SceneCompiler(faulty={"direct-1"})
+    room = loop([FIRST, reply], [EndOfTurn(text=LEFT)], compiler=faulty, stage_log=stage_log)
+
+    await finished(room)
+    await stage_log.aclose()
+
+    assert stage_rows(path)[2:] == [
+        ("turn-2", "fault", AB, None, "overlap"),
+        ("turn-2", "fault", "VISIT: A", None, "dropped"),
+    ]
+    assert AB not in caplog.text and "VISIT" not in caplog.text
+
+
+async def test_a_fault_on_the_settle_is_recorded(tmp_path: Path) -> None:
+    path = tmp_path / "lesson.stage.jsonl"
+    stage_log = StageLog(path)
+    reply = f"{AB}\n{TWO_NODES}\n{FIRST_NODE}"
+    events = [EndOfTurn(text=LEFT), SpeechStarted(), EndOfTurn(text=RIGHT)]
+    timings = [(0, 0), (0, 0), (0, 1000), (1000, 2000)]
+    settling = iter((False, True))
+    faulty = SceneCompiler(faulty={"direct-1"}, only=lambda _: next(settling))
+    room = loop(
+        [FIRST, reply, WHY],
+        events,
+        timings=timings,
+        hold_before=4,
+        compiler=faulty,
+        stage_log=stage_log,
+    )
+
+    running = asyncio.create_task(room.loop.run())
+    room.source.release()
+    await asyncio.wait_for(room.speaker.held.wait(), HANG_GUARD_S)
+    room.source.release()
+    await room.page.saw(**INTERRUPTED)
+    await finished(room, running)
+    await stage_log.aclose()
+
+    assert stage_rows(path)[2:] == [
+        ("turn-2", "line", AB, True, None),
+        ("turn-2", "fault", AB, None, "overlap"),
+    ]
+
+
+async def test_lines_after_a_cut_are_not_recorded(tmp_path: Path) -> None:
+    path = tmp_path / "lesson.stage.jsonl"
+    stage_log = StageLog(path)
+    events = [SpeechStarted(), EndOfTurn(text=LEFT)]
+    room = loop([FOUR, WHY], events, timings=TWO_SOUND, hold_before=3, stage_log=stage_log)
+
+    running = asyncio.create_task(room.loop.run())
+    await asyncio.wait_for(room.speaker.held.wait(), HANG_GUARD_S)
+    room.timeline.advance(2.0)
+    room.source.release()
+    await room.page.saw(**INTERRUPTED)
+    await finished(room, running)
+    await stage_log.aclose()
+
+    assert rows(room) == []
+    assert TABLE in room.reasoning.scripts[0]
+    assert stage_rows(path) == [
+        ("turn-1", "line", SEVEN, True, None),
+        ("turn-1", "line", SIX_CELLS, True, None),
+    ]
 
 
 def test_code_never_speaks(request: pytest.FixtureRequest) -> None:

@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from tutor.direct.board import Board, Part, Picture, Refusal
+from tutor.direct.board import Board, Part, Picture, Reason, Refusal
 from tutor.direct.prompt import DIRECT_PROMPT
 from tutor.direct.reply import (
     BARE,
@@ -66,6 +66,7 @@ class Shown(BaseModel):
     parts: list[Part]
     picture: Picture | None
     scene: StageScene | None
+    refused: Reason | None
 
 
 def _early_close(data: Data, board: Board) -> bool:
@@ -101,10 +102,17 @@ class Draft:
                 self.refused = True
             else:
                 board = self._board
-                if board.apply(piece) is None and piece.keyword in PICTURE_LINES:
+                refusal = board.apply(piece)
+                if refusal is None and piece.keyword in PICTURE_LINES:
                     self._owes_picture = False
                 shown.append(
-                    Shown(data=piece, parts=board.parts, picture=board.picture, scene=board.scene)
+                    Shown(
+                        data=piece,
+                        parts=board.parts,
+                        picture=board.picture,
+                        scene=board.scene,
+                        refused=refusal and refusal.reason,
+                    )
                 )
         return shown
 
