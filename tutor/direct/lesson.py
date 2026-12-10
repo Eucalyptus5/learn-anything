@@ -18,6 +18,19 @@ from tutor.direct.scene import StageScene
 
 Followup = Literal["close_refused", "no_outline", "no_question"]
 LONG_AT_TOKENS = 150_000
+STALE_AT_REPLIES = 2
+
+PICTURE_LINES = frozenset({"ARRAY", "TABLE", "ROW", "STEP", "GRAPH", "QUEUE", "STACK"})
+CHANGE_LINES = PICTURE_LINES | {
+    "ARROWS",
+    "MARK",
+    "CLEAR",
+    "VISIT",
+    "ENQUEUE",
+    "DEQUEUE",
+    "PUSH",
+    "POP",
+}
 
 NOT_DRAWN = 'the line "{line}" was not drawn: {reason}'
 NO_OUTLINE = "your first reply gave no outline; give the OUTLINE line now and say nothing"
@@ -34,6 +47,10 @@ SILENT = (
     " give one small hint tied to the problem in front of them, then wait"
 )
 MINUTES = "about 35 minutes have passed"
+NO_PICTURE = (
+    "your opening drew nothing, so none of it was spoken; draw the problem before you speak of it"
+)
+STALE = "the stage has not changed for two replies"
 
 
 class Turn(BaseModel):
@@ -55,10 +72,12 @@ def _early_close(data: Data, board: Board) -> bool:
 
 
 class Draft:
-    def __init__(self, board: Board, refuses: bool) -> None:
+    def __init__(self, board: Board, refuses: bool, opening: bool) -> None:
         self.refused = False
+        self.undrawn_opening = False
         self._board = board
         self._refuses = refuses
+        self._owes_picture = opening
         self._reader = ReplyReader()
 
     def feed(self, text: str) -> list[Speech | Shown]:
@@ -70,15 +89,19 @@ class Draft:
     def _show(self, pieces: list[ReplyPiece]) -> list[Speech | Shown]:
         shown: list[Speech | Shown] = []
         for piece in pieces:
-            if self.refused:
+            if self.refused or self.undrawn_opening:
                 break
             if isinstance(piece, Speech):
-                shown.append(piece)
+                if self._owes_picture and piece.text.strip():
+                    self.undrawn_opening = True
+                else:
+                    shown.append(piece)
             elif self._refuses and _early_close(piece, self._board):
                 self.refused = True
             else:
                 board = self._board
-                board.apply(piece)
+                if board.apply(piece) is None and piece.keyword in PICTURE_LINES:
+                    self._owes_picture = False
                 shown.append(
                     Shown(data=piece, parts=board.parts, picture=board.picture, scene=board.scene)
                 )
@@ -97,6 +120,8 @@ class Lesson:
         self._hint = False
         self._close_refused = False
         self._long = False
+        self._opening: Literal["first", "recalled"] | None = "first"
+        self._unchanged = 0
 
     def messages(self) -> list[dict[str, str]]:
         turns = [("system", DIRECT_PROMPT), *self._turns, *self._open_turn()]
@@ -110,12 +135,24 @@ class Lesson:
 
     def draft(self) -> Draft:
         # a shallow copy is enough: Board replaces its parts, picture and scene, never changes them
-        return Draft(copy.copy(self.board), self._refuses())
+        return Draft(copy.copy(self.board), self._refuses(), self._opening == "first")
+
+    def unspoken(self) -> None:
+        self._opening = "recalled"
+        self.note(NO_PICTURE)
+        self._count("opening_recalled")
 
     def take(self, reply: str) -> Turn:
         may_ask, first, hint = not self._followed, self._first, self._hint
         self._first = self._hint = False
-        turn = self._record(reply, self._refuses())
+        turn, accepted = self._record(reply, self._refuses())
+        if self._opening == "recalled" and accepted.isdisjoint(PICTURE_LINES):
+            self._count("opening_undrawn")
+        self._opening = None
+        answers = may_ask and not hint and self.board.closing is None
+        self._unchanged = (
+            self._unchanged + 1 if answers and accepted.isdisjoint(CHANGE_LINES) else 0
+        )
         if turn.followup == "close_refused":
             self._close_refused = True
             still = "; ".join(f"{part.n} {part.name}" for part in self.board.open_parts())
@@ -130,13 +167,19 @@ class Lesson:
         if turn.followup is not None:
             self._count(turn.followup)
         self._followed = turn.followup is not None
+        if self._unchanged == STALE_AT_REPLIES:
+            self._unchanged = 0
+            self.note(STALE)
+            self._count("stale")
         return turn
 
     def cut(self, heard: str, by: Literal["learner", "fault"]) -> Turn:
-        turn = self._record(heard, False)
+        turn, _ = self._record(heard, False)
         self.note(CUT_BY_LEARNER if by == "learner" else CUT_BY_FAULT)
         self._count(f"cut_{by}")
         self._followed = self._hint = False
+        self._opening = None
+        self._unchanged = 0
         return turn
 
     def silent(self) -> None:
@@ -166,10 +209,11 @@ class Lesson:
     def _refuses(self) -> bool:
         return not (self._followed or self._close_refused)
 
-    def _record(self, reply: str, refuses: bool) -> Turn:
+    def _record(self, reply: str, refuses: bool) -> tuple[Turn, set[str]]:
         read = _read_with_starts(reply)
         pieces = [piece for _, piece in read]
         refusals: list[Refusal] = []
+        accepted: set[str] = set()
         kept = reply
         followup: Followup | None = None
         for at, (start, piece) in enumerate(read):
@@ -183,7 +227,9 @@ class Lesson:
                     break
                 self._count("close_open")
             refusal = self.board.apply(piece)
-            if refusal is not None:
+            if refusal is None:
+                accepted.add(piece.keyword)
+            else:
                 refusals.append(refusal)
                 self._count(refusal.reason)
         if kept.strip():
@@ -193,9 +239,10 @@ class Lesson:
             keyword = refused.keyword
             line = keyword if keyword in BARE else f"{keyword}: {refused.body}"
             self.note(NOT_DRAWN.format(line=line, reason=refused.reason))
-        return Turn(
+        turn = Turn(
             spoken=spoken(pieces), refusals=refusals, followup=followup, over=self.board.ended
         )
+        return turn, accepted
 
     def _open_turn(self) -> list[tuple[str, str]]:
         if not (self._words or self._notes):

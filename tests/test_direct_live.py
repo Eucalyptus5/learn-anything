@@ -34,9 +34,11 @@ from tests.test_direct_lesson import (
     LONG,
     MINUTES,
     NO_OUTLINE,
+    NO_PICTURE,
     NO_QUESTION,
     NO_WORDS,
     SILENT,
+    STALE,
     STOPPED,
     tutor,
     user,
@@ -83,6 +85,7 @@ ROW_IS, TARGET, EACH, MOVES = (
     "Which arrow moves first?",
 )
 TWO_HEARD = f"{SEVEN}\n{SIX_CELLS}\n{ROW_IS} {TARGET}"
+CELLS_ASKED = f"{SIX_CELLS}\n{ASKED}"
 FOUR = f"{TWO_HEARD}\n{TABLE}\n{EACH} {MOVES}"
 TWO_SOUND = [(0, 1000), (1000, 2000)]
 SIX_SHOWN = {
@@ -387,7 +390,7 @@ async def test_a_followup_joins_the_turn() -> None:
 
 
 async def test_a_refused_close_is_not_spoken_past_its_mark() -> None:
-    one_open = "PASSED: 1 2 4 5 6 7\nAnd the variants?"
+    one_open = "PASSED: 1 2 4 5 6 7\nMARK: 2\nAnd the variants?"
     early = "Good.\nCLOSE: done\nOne last case."
     asked = "What changes with three arrows?"
     lines = [EndOfTurn(text=LEFT), EndOfTurn(text="no idea")]
@@ -544,7 +547,7 @@ async def test_a_failed_speaker_stops_the_reply() -> None:
 
 
 async def test_a_stream_error_that_is_no_call_fault_ends_the_session() -> None:
-    broken = GatedStream(f"{ASKED}\n", RuntimeError("stream broke"))
+    broken = GatedStream(f"{CELLS_ASKED}\n", RuntimeError("stream broke"))
     room = loop([broken, FIRST], timings=TWO_SOUND)
 
     running = asyncio.create_task(room.loop.run())
@@ -1111,7 +1114,7 @@ async def test_minutes_are_told_once(caplog: pytest.LogCaptureFixture) -> None:
     assert [last_user(room, call) for call in (1, 2, 3)] == [
         user(LEFT),
         user(f"{RIGHT}\n{MINUTES}"),
-        user("why that one"),
+        user(f"why that one\n{STALE}"),
     ]
     assert logged(caplog, "direct.minutes") == ["direct.minutes"]
 
@@ -1259,7 +1262,7 @@ async def test_a_stall_after_a_clause_is_a_fault(caplog: pytest.LogCaptureFixtur
     caplog.set_level(logging.INFO, logger="tutor.direct.live")
     thought = TurnChunk(kind="reasoning", text="weighing the next line")
     first, more, never = Hold(), Hold(), Hold()
-    stalled = GatedStream(first, f"{SORTED} Which", more, thought, never)
+    stalled = GatedStream(first, f"{SIX_CELLS}\n{SORTED} Which", more, thought, never)
     room = loop([stalled, FIRST], timings=[(0, 2000)])
 
     running = asyncio.create_task(room.loop.run())
@@ -1282,7 +1285,8 @@ async def test_a_stall_after_a_clause_is_a_fault(caplog: pytest.LogCaptureFixtur
     assert room.speaker.spoken[0] == SORTED
     assert texts(room, "caption")[0] == SORTED
     assert room.reasoning.times == [0.0, 35.0]
-    assert room.reasoning.messages[1] == [SYSTEM, user(SUBJECT), tutor(SORTED), user(CUT_BY_FAULT)]
+    heard = tutor(f"{SIX_CELLS}\n{SORTED}")
+    assert room.reasoning.messages[1] == [SYSTEM, user(SUBJECT), heard, user(CUT_BY_FAULT)]
     assert logged(caplog, "direct.cut") == ["direct.cut by=fault"]
     assert [caption["turn_id"] for caption in sent(room, "caption")] == ["turn-1"] + ["turn-2"] * 2
     assert states(room) == ["thinking", "speaking", "thinking", "speaking", "listening"]
@@ -1323,24 +1327,26 @@ async def faulted(broken: GatedStream) -> Room:
 
     assert early == (1, [SORTED, WHICH])
     assert room.reasoning.times == [0.0, 3.0]
-    assert room.reasoning.messages[1] == [SYSTEM, user(SUBJECT), tutor(ASKED), user(CUT_BY_FAULT)]
+    heard = tutor(CELLS_ASKED)
+    assert room.reasoning.messages[1] == [SYSTEM, user(SUBJECT), heard, user(CUT_BY_FAULT)]
     assert all(messages[-1]["role"] == "user" for messages in room.reasoning.messages)
     assert room.speaker.spoken == [SORTED, WHICH, SORTED, WHICH]
     assert room.speaker.cancelled == []
-    assert [payload["settle"] for payload in sent(room, "direct.picture")] == [True, False]
+    assert [payload["settle"] for payload in sent(room, "direct.picture")] == [True, False, False]
+    assert cells(room) == [None, SIX_SHOWN["cells"], SIX_SHOWN["cells"]]
     assert [len(payload["parts"]) for payload in sent(room, "direct.outline")] == [0, 7]
     return room
 
 
 async def test_a_fault_mid_reply_keeps_what_was_spoken() -> None:
-    room = await faulted(GatedStream(f"{ASKED}\n{TABLE}\n", httpx2.ReadError("cut")))
+    room = await faulted(GatedStream(f"{CELLS_ASKED}\n{TABLE}\n", httpx2.ReadError("cut")))
 
     assert rows(room) == []
     assert room.page.flushes == 0
 
 
 async def test_a_reply_cut_by_its_cap_is_a_fault() -> None:
-    capped = reply_stream(f"{ASKED} And then the\n{SEVEN}")
+    capped = reply_stream(f"{CELLS_ASKED} And then the\n{SEVEN}")
     capped.ran_out = True
 
     await faulted(capped)
@@ -1349,7 +1355,7 @@ async def test_a_reply_cut_by_its_cap_is_a_fault() -> None:
 
 
 async def test_a_fault_before_the_first_clause_sounds() -> None:
-    broken = GatedStream(f"{SORTED}\n", httpx2.RemoteProtocolError("cut"))
+    broken = GatedStream(f"{SIX_CELLS}\n{SORTED}\n", httpx2.RemoteProtocolError("cut"))
     room = loop([broken, FIRST], timings=[(900, 1000)])
 
     running = asyncio.create_task(room.loop.run())
@@ -1361,7 +1367,8 @@ async def test_a_fault_before_the_first_clause_sounds() -> None:
 
     assert early == 1
     assert room.reasoning.times == [0.0, 1.9]
-    assert room.reasoning.messages[1] == [SYSTEM, user(SUBJECT), tutor(SORTED), user(CUT_BY_FAULT)]
+    heard = tutor(f"{SIX_CELLS}\n{SORTED}")
+    assert room.reasoning.messages[1] == [SYSTEM, user(SUBJECT), heard, user(CUT_BY_FAULT)]
     assert room.speaker.spoken == [SORTED, SORTED, WHICH]
 
     silent = loop([GatedStream(httpx2.RemoteProtocolError("cut")), FIRST])
@@ -1499,7 +1506,7 @@ async def test_closing_with_a_timer_parked_leaves_no_task() -> None:
 
 
 async def test_speech_while_a_failed_reply_plays_out_is_the_learners_cut() -> None:
-    broken = GatedStream(f"{ASKED}\n", httpx2.ReadError("cut"))
+    broken = GatedStream(f"{CELLS_ASKED}\n", httpx2.ReadError("cut"))
     events = [SpeechStarted(), EndOfTurn(text=LEFT)]
     room = loop([broken, FIRST], events, timings=TWO_SOUND)
 
@@ -1513,7 +1520,7 @@ async def test_speech_while_a_failed_reply_plays_out_is_the_learners_cut() -> No
     assert room.reasoning.messages[1] == [
         SYSTEM,
         user(SUBJECT),
-        tutor(ASKED),
+        tutor(CELLS_ASKED),
         user(f"{LEFT}\n{CUT_BY_LEARNER}"),
     ]
     assert (room.page.flushes, room.reasoning.times) == (1, [0.0, 2.0])
@@ -1723,7 +1730,7 @@ async def test_the_source_ending_gives_the_floor_back() -> None:
 async def test_a_failed_call_logs_its_kind(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO, logger="tutor.direct.live")
     refused = "the key was refused"
-    capped = reply_stream(f"{ASKED} And then the\n{SEVEN}")
+    capped = reply_stream(f"{CELLS_ASKED} And then the\n{SEVEN}")
     capped.ran_out = True
     for broken in (GatedStream(httpx2.ReadError(refused)), "", capped):
         room = loop([broken, FIRST])
@@ -1740,7 +1747,7 @@ async def test_a_failed_call_logs_its_kind(caplog: pytest.LogCaptureFixture) -> 
     await stalled.page.saw(**LISTENING)
     await finished(stalled, running)
 
-    broken = GatedStream(f"{ASKED}\n", httpx2.ReadError(refused))
+    broken = GatedStream(f"{CELLS_ASKED}\n", httpx2.ReadError(refused))
     cut = loop([broken, FIRST], [SpeechStarted(), EndOfTurn(text=LEFT)], timings=TWO_SOUND)
     running = asyncio.create_task(cut.loop.run())
     await cut.timeline.holds(3.0)
@@ -2461,6 +2468,69 @@ async def test_a_real_compile_reaches_the_page() -> None:
     pushed = TypeAdapter(ChannelPayload).validate_python(without_seq(scene))
     assert (pushed.type, pushed.scene_id, pushed.play) == ("direct.scene", "direct-1", 1)
     assert room.compiler.scenes == []
+
+
+SPOKEN_FIRST = f"{ASKED}\n{SEVEN}"
+RECALLED = user(f"{SUBJECT}\n{NO_PICTURE}")
+
+
+async def test_an_undrawn_opening_is_not_spoken(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.direct.live")
+    undrawn = GatedStream(f"{SEVEN}\n", f"{ROW_IS}\n", asyncio.Event(), SIX_CELLS)
+    room = loop([undrawn, FIRST])
+
+    await finished(room)
+
+    assert room.speaker.spoken == [SORTED, WHICH]
+    assert texts(room, "caption") == [SORTED, WHICH]
+    assert [len(outline["parts"]) for outline in sent(room, "direct.outline")] == [0, 7]
+    assert (undrawn.cancels, room.log.count("stream cancelled")) == (1, 1)
+    assert room.reasoning.messages == [[SYSTEM, user(SUBJECT)], [SYSTEM, RECALLED]]
+    assert states(room) == ["thinking", "speaking", "listening"]
+    assert logged(caplog, "direct.recall") == ["direct.recall turn_id=turn-1"]
+    assert [line.split()[1] for line in logged(caplog, "direct.turn")] == ["turn_id=turn-1"]
+
+
+async def test_an_opening_is_called_again_once(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="tutor.direct.live")
+    room = loop([SPOKEN_FIRST, SPOKEN_FIRST])
+
+    await finished(room)
+
+    assert len(room.reasoning.calls) == 2
+    assert room.speaker.spoken == [SORTED, WHICH]
+    assert last_user(room, 1) == RECALLED
+    assert len(logged(caplog, "direct.recall")) == 1
+    assert without_seq(sent(room, "state")[-1]) == LISTENING
+
+
+async def test_a_recalled_opening_keeps_its_followup() -> None:
+    drawn = f"{SIX_CELLS}\n{ASKED}"
+    room = loop([SPOKEN_FIRST, drawn, SEVEN])
+
+    await finished(room)
+
+    assert room.reasoning.messages[2] == [SYSTEM, RECALLED, tutor(drawn), user(NO_OUTLINE)]
+    assert room.speaker.spoken == [SORTED, WHICH]
+    assert len(sent(room, "direct.outline")[-1]["parts"]) == 7
+
+
+async def test_a_learner_line_during_the_recall_is_heard() -> None:
+    undrawn = GatedStream(f"{ROW_IS}\n", asyncio.Event())
+    room = loop([undrawn, FIRST])
+    close = undrawn.cancel
+
+    async def typed_over() -> None:
+        await close()
+        room.page.handlers[0]({"type": "say", "text": LEFT})
+
+    undrawn.cancel = typed_over
+    await finished(room)
+
+    assert room.reasoning.messages[1] == [SYSTEM, user(f"{SUBJECT}\n{LEFT}\n{NO_PICTURE}")]
+    assert texts(room, "transcript") == [LEFT]
+    assert room.speaker.spoken == [SORTED, WHICH]
+    assert (len(room.reasoning.calls), room.page.flushes) == (2, 0)
 
 
 def test_code_never_speaks(request: pytest.FixtureRequest) -> None:

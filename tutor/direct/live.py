@@ -370,7 +370,7 @@ class DirectLoop:
         if reply.cut is not None or reply.fault is not None:
             for compiling in self._compiling.values():
                 compiling.cancel()
-        if reply.cut is not None or self._reading.cancelled():
+        if reply.cut is not None or self._reading.cancelled() or reply.draft.undrawn_opening:
             await stream.cancel()
         if not self._watching.cancelled():
             self._watching.result()
@@ -389,6 +389,10 @@ class DirectLoop:
             return await self._interrupted(reply)
         if reply.fault is not None:
             return await self._faulted(reply)
+        if reply.draft.undrawn_opening:
+            self._lesson.unspoken()
+            logger.info("direct.recall turn_id=%s", reply.turn_id)
+            return "reply"
         return await self._taken(reply)
 
     async def _interrupted(self, reply: _Reply) -> None:
@@ -493,6 +497,8 @@ class DirectLoop:
                 await self._notice(False)
             for piece in reply.draft.feed(chunk.text):
                 yield piece.text if isinstance(piece, Speech) else piece
+            if reply.draft.undrawn_opening:
+                return
         if reply.stream.ran_out or not reply.text.strip():
             # raised before the draft closes: a reply cut short may end on half a line
             raise _CutShort("capped" if reply.stream.ran_out else "empty")
@@ -520,6 +526,8 @@ class DirectLoop:
                         )
                     staged = item.scene
                     waiting.append((key, item))
+            if reply.draft.undrawn_opening:
+                return
             reply.trailing = waiting
             now = self._clock()
             for key, shown in waiting:

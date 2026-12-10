@@ -13,7 +13,7 @@ from tutor.direct.reply import Data, Speech, read_reply, spoken
 REQUEST = "Teach me two pointers. I know loops."
 ASKED = "The row is sorted and the target is twelve. Which arrow moves when the sum is too small?"
 FIRST = f"{SIX_CELLS}\n{ASKED}\n{SEVEN}"
-TWO_PASSED = "PASSED: 1 2\nWhat changes when both arrows start on the left?"
+TWO_PASSED = "PASSED: 1 2\nMARK: 2\nWhat changes when both arrows start on the left?"
 SIX_PASSED = "PASSED: 1 2 3 4 5 6\nWhat do the two kinds share?"
 CLOSE = "So.\nCLOSE: done\nHere is a fresh case. What moves?"
 BARE_CLOSE = "CLOSE: done\nHere is a fresh case. What moves?"
@@ -39,6 +39,11 @@ SILENT = (
     " tied to the problem in front of them, then wait]"
 )
 MINUTES = "[room: about 35 minutes have passed]"
+NO_PICTURE = (
+    "[room: your opening drew nothing, so none of it was spoken;"
+    " draw the problem before you speak of it]"
+)
+STALE = "[room: the stage has not changed for two replies]"
 
 HEARD = "HERE: 2\nNow the window."
 WINDOW = f"{HEARD}\n{ROW}\nWhat next?"
@@ -688,7 +693,7 @@ def test_a_withdrawn_close_refusal_keeps_its_note() -> None:
     made.withdraw()
     made.hear("wait, why?")
     assert made.messages()[-1] == user(f"wait, why?\n{FIVE_OPEN}")
-    assert made.take("That is the rule.").followup == "no_question"
+    assert made.take("MARK: 2\nThat is the rule.").followup == "no_question"
     made.take("Which variant keeps both arrows on one side?")
     made.hear("I would rather wrap up")
     assert made.take(CLOSE).followup is None
@@ -703,6 +708,8 @@ def test_a_withdrawn_close_refusal_keeps_its_note() -> None:
         (lesson_module.NO_WORDS, NO_WORDS),
         (lesson_module.SILENT, SILENT),
         (lesson_module.MINUTES, MINUTES),
+        (lesson_module.NO_PICTURE, NO_PICTURE),
+        (lesson_module.STALE, STALE),
     ],
 )
 def test_new_notes_are_plain(text: str, sent: str) -> None:
@@ -711,3 +718,171 @@ def test_new_notes_are_plain(text: str, sent: str) -> None:
     made = lesson()
     made.note(text)
     assert made.messages()[-1] == user(sent)
+
+
+def test_an_opening_that_speaks_first_is_undrawn() -> None:
+    draft = Lesson(REQUEST).draft()
+    assert not draft.undrawn_opening
+    assert draft.feed("Here is a graph.") == []
+    assert draft.undrawn_opening
+    assert draft.feed("\nGRAPH: A-B\nWhich node comes first?") + draft.close() == []
+    assert draft.undrawn_opening
+
+
+@pytest.mark.parametrize("line", ["GRAPH: A-B", "TABLE: a, b"])
+def test_an_opening_that_draws_first_is_drawn(line: str) -> None:
+    draft = Lesson(REQUEST).draft()
+    drawn, asked = read(draft, f"{line}\nWhat do you see?")
+    assert f"{drawn.data.keyword}: {drawn.data.body}" == line
+    assert asked == Speech(text="What do you see?")
+    assert not draft.undrawn_opening
+
+
+def test_an_outline_is_not_a_picture() -> None:
+    draft = Lesson(REQUEST).draft()
+    (outline,) = read(draft, f"{SEVEN}\nWhich arrow moves?")
+    assert outline.data.keyword == "OUTLINE" and len(outline.parts) == 7
+    assert draft.undrawn_opening
+
+
+def test_a_refused_picture_line_is_not_a_picture() -> None:
+    draft = Lesson(REQUEST).draft()
+    (graph,) = read(draft, "GRAPH: A-A\nWhich node comes first?")
+    assert (graph.data.keyword, graph.scene) == ("GRAPH", None)
+    assert draft.undrawn_opening
+
+
+def test_only_the_first_reply_is_held_to_it() -> None:
+    second = listened().draft()
+    assert in_order(read(second, "Right. Why is no pair missed?")) == [
+        "Right. Why is no pair missed?"
+    ]
+    assert not second.undrawn_opening
+    cut = Lesson(REQUEST)
+    cut.cut(f"{SIX_CELLS}\nThe row is sorted.", "learner")
+    cut.hear("go on")
+    after = cut.draft()
+    read(after, "Which arrow moves?")
+    assert not after.undrawn_opening
+
+
+def test_unspoken_leaves_the_turn_open() -> None:
+    made = Lesson(REQUEST)
+    made.unspoken()
+    assert made.messages() == [
+        {"role": "system", "content": DIRECT_PROMPT},
+        user(f"{REQUEST}\n{NO_PICTURE}"),
+    ]
+    assert made.counts == {"opening_recalled": 1}
+
+
+def test_the_second_opening_is_spoken_as_it_is() -> None:
+    spoken_first = f"{ASKED}\n{SEVEN}"
+    made = Lesson(REQUEST)
+    made.unspoken()
+    draft = made.draft()
+    assert in_order(read(draft, spoken_first))[0] == f"{ASKED} "
+    assert not draft.undrawn_opening
+    assert made.take(spoken_first).followup is None
+    assert made.messages()[1:] == [user(f"{REQUEST}\n{NO_PICTURE}"), tutor(spoken_first)]
+    assert made.counts == {"opening_recalled": 1, "opening_undrawn": 1}
+    drawn = Lesson(REQUEST)
+    drawn.unspoken()
+    drawn.take(FIRST)
+    assert drawn.counts == {"opening_recalled": 1}
+
+
+def test_two_unchanged_replies_note_the_stale_stage() -> None:
+    made = listened()
+    made.take("Right. Why is no pair missed?")
+    assert made.messages()[-1] == tutor("Right. Why is no pair missed?")
+    made.hear("the row is sorted")
+    made.take("Yes. What does the right arrow do?")
+    assert made.messages()[-1] == user(STALE)
+    assert made.counts == {"stale": 1}
+
+
+@pytest.mark.parametrize("line", ["MARK: 2", "CLEAR"])
+def test_a_mark_or_clear_is_a_change(line: str) -> None:
+    made = listened()
+    made.take("Right. Why is no pair missed?")
+    made.hear("the row is sorted")
+    made.take(f"{line}\nYes. What does the right arrow do?")
+    made.hear("it moves left")
+    made.take("When does it move?")
+    assert made.messages()[-1] == tutor("When does it move?")
+    assert made.counts == {}
+
+
+def test_outline_lines_are_not_a_change() -> None:
+    made = listened()
+    made.take("HERE: 2\nRight. Why is no pair missed?")
+    made.hear("the row is sorted")
+    made.take("PASSED: 2\nADD: the proof\nYes. What does the right arrow do?")
+    assert made.messages()[-1] == user(STALE)
+    assert made.counts == {"stale": 1}
+
+
+def test_a_refused_line_is_not_a_change() -> None:
+    made = listened()
+    made.take("Right. Why is no pair missed?")
+    made.hear("the row is sorted")
+    made.take(f"{ROW}\nYes. What does the right arrow do?")
+    assert made.counts == {"no_target": 1, "stale": 1}
+
+
+def test_silence_replies_and_followups_do_not_count() -> None:
+    made = listened()
+    assert made.take("That is the rule.").followup == "no_question"
+    made.take("Why does it hold?")
+    made.silent()
+    made.take("Look at which end holds the small numbers.")
+    made.hear("the left end")
+    made.take("Right. Which arrow moves next?")
+    assert "stale" not in made.counts
+    made.silent()
+    made.take("Try the smallest pair first.")
+    made.hear("one and eleven")
+    made.take("Yes. Is their sum too small?")
+    assert made.counts == {"no_question": 1, "hint": 2}
+    assert made.messages()[-1] == tutor("Yes. Is their sum too small?")
+    made.hear("yes")
+    made.take("So which arrow moves?")
+    assert made.messages()[-1] == user(STALE)
+    assert made.counts == {"no_question": 1, "hint": 2, "stale": 1}
+
+
+def test_a_cut_reply_starts_the_count_again() -> None:
+    made = listened()
+    made.take("Right. Why is no pair missed?")
+    made.hear("the row is")
+    made.cut("MARK: 2\nLook at", "learner")
+    made.hear("sorted")
+    made.take("Yes. What does the right arrow do?")
+    assert made.counts == {"cut_learner": 1}
+
+
+def test_the_count_starts_again_after_the_note() -> None:
+    made = listened()
+    made.take("Right. Why is no pair missed?")
+    made.hear("the row is sorted")
+    made.take("Yes. What does the right arrow do?")
+    made.hear("it moves left")
+    made.take("When does it move?")
+    assert made.messages()[-1] == tutor("When does it move?")
+    assert made.counts == {"stale": 1}
+    made.hear("when the sum is too big")
+    made.take("And the left one?")
+    assert made.messages()[-1] == user(STALE)
+    assert made.counts == {"stale": 2}
+
+
+def test_nothing_is_noted_in_the_close() -> None:
+    made = answered(ALL_PASSED)
+    assert made.take(BARE_CLOSE).followup is None
+    made.hear("the right one")
+    made.take("Not quite. Which end holds the big numbers?")
+    made.hear("the right end")
+    made.take("So which arrow moves?")
+    assert made.messages()[-1] == tutor("So which arrow moves?")
+    assert made.counts == {}
