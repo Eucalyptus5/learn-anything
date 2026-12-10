@@ -4,7 +4,7 @@ from itertools import groupby, pairwise
 import pytest
 
 import tutor.direct.lesson as lesson_module
-from tests.test_direct_board import ROW, SEVEN, SIX_CELLS, TABLE
+from tests.test_direct_board import ROW, SEVEN, SIX_CELLS, TABLE, WIDE_HEADER
 from tutor.direct.board import Board, Refusal
 from tutor.direct.lesson import (
     CHANGE_LINES,
@@ -579,6 +579,31 @@ def test_draft_agrees_with_take() -> None:
         (0, "close_refused", False),
         (0, None, True),
     ]
+
+
+def test_rows_after_a_refused_table_wait_for_the_next_reply() -> None:
+    made = listened()
+    made.take(f"{TABLE}\n{ROW}\nWhat does the row say?")
+    made.hear("the sum")
+    wide, row = read(made.draft(), f"{WIDE_HEADER}\n{ROW}")
+    assert (wide.refused, row.refused) == ("limit", "no_target")
+    assert row.picture == made.board.picture
+    turn = made.take(f"{WIDE_HEADER}\n{ROW}\nWhat changed?")
+    assert [refusal.reason for refusal in turn.refusals] == ["limit", "no_target"]
+    assert made.board.picture.rows == [["1", "1", "11", "12"]]
+    made.hear("nothing")
+    [shown] = read(made.draft(), ROW)
+    assert shown.refused is None
+    assert made.take(f"{ROW}\nAnd now?").refusals == []
+    assert made.board.picture.rows == [["1", "1", "11", "12"]] * 2
+
+
+def test_a_cut_reply_ends_the_wait_too() -> None:
+    made = listened()
+    made.take(f"{TABLE}\n{ROW}\nWhat does the row say?")
+    made.hear("the sum")
+    made.cut(f"{WIDE_HEADER}\nSo the", "learner")
+    assert made.take(f"{ROW}\nAnd now?").refusals == []
 
 
 def test_cut_records_what_was_heard() -> None:

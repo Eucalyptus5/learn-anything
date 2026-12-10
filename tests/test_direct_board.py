@@ -46,6 +46,8 @@ FIVE_CELLS = "ARRAY: 2, 5, 5, 5, 9"
 TABLE = "TABLE: step, left, right, sum"
 ROW = "ROW: 1, 1, 11, 12"
 THREE_ROWS = (TABLE, ROW, "ROW: 2, 1, 8, 9", "ROW: 3, 3, 8, 11")
+PEOPLE = ("TABLE: People, Number", "ROW: Has condition, 10", "ROW: Does not have, 990")
+WIDE_HEADER = "TABLE: Positive result, Number"
 SIX_STEPS = tuple(f"STEP: move {word}" for word in ("one", "two", "three", "four", "five", "six"))
 GRAPH = "GRAPH: A-B, A-C, B-D, C-D, C-E, D-E"
 EVERY_LINK = "GRAPH: " + ", ".join(f"{a}-{b}" for a, b in combinations("ABCDE", 2))
@@ -600,6 +602,35 @@ def test_table_at_its_limits() -> None:
     assert refusals == []
     assert len(made.picture.header) == 6
     assert len(made.picture.rows) == 8
+
+
+def test_rows_after_a_refused_table_are_refused() -> None:
+    stage, _ = board(*PEOPLE)
+    made, refusals = board(*PEOPLE, WIDE_HEADER, "ROW: Has condition, 9", "ROW: Does not have, 50")
+    assert reasons(refusals) == ["limit", "no_target", "no_target"]
+    assert made.picture == stage.picture
+    assert made.picture.rows == [["Has condition", "10"], ["Does not have", "990"]]
+
+
+def test_an_accepted_table_takes_rows_after_a_refused_one() -> None:
+    made, refusals = board(*PEOPLE, WIDE_HEADER, "TABLE: Positive, Number", "ROW: Has condition, 9")
+    assert reasons(refusals) == ["limit"]
+    assert made.picture.header == ["Positive", "Number"]
+    assert made.picture.rows == [["Has condition", "9"]]
+
+
+def test_the_next_reply_adds_rows_to_the_table_a_refused_one_left() -> None:
+    made, refusals = board(*PEOPLE, WIDE_HEADER)
+    assert reasons(refusals) == ["limit"]
+    made.reply_over()
+    assert made.apply(Data(keyword="ROW", body="Total, 1000")) is None
+    assert made.picture.rows[2:] == [["Total", "1000"]]
+
+
+def test_a_refused_line_other_than_a_table_leaves_rows_alone() -> None:
+    made, refusals = board(*PEOPLE, "ARRAY: 1, 2 | left@3", "MARK: 9", "ROW: Total, 1000")
+    assert reasons(refusals) == ["no_target", "no_target"]
+    assert made.picture.rows[2:] == [["Total", "1000"]]
 
 
 def test_steps_make_a_chain() -> None:

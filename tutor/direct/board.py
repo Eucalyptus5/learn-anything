@@ -188,6 +188,7 @@ class Board:
         self.closing: Literal["done", "stopped"] | None = None
         self.ended = False
         self._scenes = 0
+        self._table_refused = False
 
     def apply(self, data: Data) -> Refusal | None:
         try:
@@ -195,6 +196,9 @@ class Board:
         except _Refused as refused:
             return Refusal(keyword=data.keyword, body=data.body, reason=refused.reason)
         return None
+
+    def reply_over(self) -> None:
+        self._table_refused = False
 
     def open_parts(self) -> list[Part]:
         return [part for part in self.parts if part.state != "passed"]
@@ -254,7 +258,9 @@ class Board:
             case "ARROWS":
                 self._arrows(body)
             case "TABLE":
+                self._table_refused = True
                 self._table(body)
+                self._table_refused = False
             case "ROW":
                 self._row(body)
             case "STEP":
@@ -373,7 +379,9 @@ class Board:
 
     def _row(self, body: str) -> None:
         cells = _fields(body, ",")
-        table = self.picture if isinstance(self.picture, TablePicture) else None
+        # the rows under a refused TABLE line were written for it, not for the table still up
+        held = isinstance(self.picture, TablePicture) and not self._table_refused
+        table = self.picture if held else None
         if table is not None and len(cells) != len(table.header):
             raise _Refused("shape")
         if any(len(cell) > TABLE_ROW_CELL_CHARS_MAX for cell in cells) or (

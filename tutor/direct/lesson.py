@@ -242,6 +242,7 @@ class Lesson:
             else:
                 refusals.append(refusal)
                 self._count(refusal.reason)
+        self.board.reply_over()
         if kept.strip():
             self._turns += [*self._open_turn(), ("assistant", kept)]
             self._words, self._notes = [], []
