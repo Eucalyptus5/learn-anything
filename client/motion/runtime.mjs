@@ -329,10 +329,11 @@ export function createRuntime({
     // An axes' marks and a field's place are for the label solver alone, and named axes' legend
     // rows for their plots; the report carries where things are.
     const { marks, places, legends, ...positions } = drawn.positions;
+    const anchors = subjects(placed.objects, drawn.positions);
     const named = drawLabels({
       objects,
       labels: solved,
-      subjects: subjects(placed.objects, drawn.positions),
+      subjects: anchors,
       values,
       computed: frame,
       endpoint,
@@ -345,6 +346,7 @@ export function createRuntime({
       ...attached(placed, named.boxes),
       parts: drawn.parts.map((part) => ({ ...part, region: regions.get(part.owner) })),
       labels: solved,
+      subjects: anchors,
       positions,
       computed: drawn.dials,
       endpoint,
@@ -529,6 +531,7 @@ export function createRuntime({
     if (now.still) return end;
     const weight = leading(now);
     const base = mixLayout(start, end, weight);
+    const boxed = (found) => Array.from(found, ([name, box]) => ({ name, box }));
     const mixed = composed(
       current(),
       now.values,
@@ -540,7 +543,8 @@ export function createRuntime({
           start.labels,
           end.labels,
           weight,
-          [...subjects(placed.objects, positions)].map(([name, box]) => ({ name, box })),
+          boxed(subjects(placed.objects, positions)),
+          boxed(end.subjects),
         ),
       end.endpoint,
     );

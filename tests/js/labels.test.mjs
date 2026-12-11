@@ -1048,6 +1048,42 @@ test("a label's size glides with its offset", () => {
   assert.equal(arriving.box.w, 100);
 });
 
+test("an arriving label keeps its clearance from a subject still changing size", () => {
+  const end = { x: 200, y: 100, w: 100, h: 100 };
+  const drawn = { x: 400, y: 300, w: 160, h: 160 };
+  const arriving = (x, y, now = drawn, last = end) => {
+    const label = {
+      owner: "a",
+      of: "a",
+      text: "a",
+      size: 20,
+      box: { x, y, w: 40, h: 20 },
+      side: "below",
+      moved: 0,
+      leader: false,
+      offset: { x: x - (last.x + last.w / 2), y: y - (last.y + last.h / 2) },
+    };
+    const [mixed] = mixLabels([], [label], 0.5, [{ name: "a", box: now }], [
+      { name: "a", box: last },
+    ]);
+    assert.deepEqual([mixed.box.w, mixed.box.h], [40, 20]);
+    return [mixed.box.x, mixed.box.y];
+  };
+  assert.deepEqual(arriving(230, 215), [460, 475]);
+  assert.deepEqual(arriving(230, 215, end), [230, 215]);
+
+  assert.deepEqual(arriving(230, 65), [460, 265]);
+  assert.deepEqual(arriving(305, 140), [565, 370]);
+  assert.deepEqual(arriving(145, 140), [345, 370]);
+  assert.deepEqual(arriving(260, 215), [508, 475]);
+  assert.deepEqual(arriving(230, 215, { ...drawn, w: 50, h: 50 }), [405, 365]);
+
+  const line = { ...end, w: 0 };
+  assert.deepEqual(arriving(185, 215, { ...drawn, w: 0 }, line), [385, 475]);
+  assert.deepEqual(arriving(185, 215, drawn, line), [465, 475]);
+  assert.deepEqual(arriving(260, 215, { ...drawn, w: 0 }), [410, 475]);
+});
+
 test("a label block's label is never drawn as its owner's own caption", () => {
   const kit = { theme: THEME, glyphs: createGlyphCache(fixedTypeset()) };
   const point = { name: "p", kind: "point", region: "stage", settings: {} };

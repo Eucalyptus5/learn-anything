@@ -701,6 +701,22 @@ test("a play that ends inside a change does not jump", () => {
   assert.ok(ids.some((id) => furthest(rest[id], drawn[0][id]) > 5), "the second push had no gap");
 });
 
+test("a row riding in keeps its label clear of it", () => {
+  const { clock, runtime } = stepped(rowLater());
+  fired(runtime.play(2));
+  const gap = (report) => {
+    const label = report.labels.find((each) => each.owner === "s_q");
+    const { box: row } = named(report, "s_q");
+    return label.box.y - (row.y + row.h);
+  };
+  clock.advance(FRAME);
+  const riding = runtime.probe();
+  const end = settle(clock, runtime);
+  const [first, last] = [riding, end].map((report) => named(report, "s_q").box.h);
+  assert.ok(first > last + 1, `the row rode in ${first} tall and ended ${last}`);
+  assert.ok(Math.abs(gap(riding) - gap(end)) <= 0.01, `${gap(riding)} is not ${gap(end)}`);
+});
+
 test("a cut drops the scene at once and the next scene enters as on a fresh stage", () => {
   const { clock, surface, runtime } = loaded("squares");
   const checkpoints = [];

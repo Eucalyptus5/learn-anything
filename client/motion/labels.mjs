@@ -468,17 +468,35 @@ function pairing(label) {
   return JSON.stringify([label.owner, label.of, label.line ?? null]);
 }
 
-export function mixLabels(from, to, t, objects) {
+// Along one axis, where a label solved against its subject's extent at the end stands off the
+// subject's centre while that extent is still changing: past an edge it keeps its clearance from
+// that edge, and over the subject it keeps its share of the extent.
+function clearing(offset, size, end, now) {
+  if (offset >= end / 2) return offset + (now - end) / 2;
+  if (offset + size <= -end / 2) return offset - (now - end) / 2;
+  if (end === 0 || now === 0) return offset;
+  return offset + (offset + size / 2) * (now / end - 1);
+}
+
+export function mixLabels(from, to, t, objects, ends = objects) {
   const before = new Map(from.map((label) => [pairing(label), label]));
   const after = new Set(to.map(pairing));
   const boxes = new Map(objects.map((object) => [object.name, object.box]));
+  const lasts = new Map(ends.map((object) => [object.name, object.box]));
   const placed = (label, offset, { w, h } = label.box) => {
     const subject = centre(boxes.get(label.owner));
     return { ...label, box: { x: subject.x + offset.x, y: subject.y + offset.y, w, h }, offset };
   };
   const mixed = to.map((label) => {
     const start = before.get(pairing(label));
-    if (start === undefined) return placed(label, label.offset);
+    if (start === undefined) {
+      const { w, h } = label.box;
+      const [end, now] = [lasts.get(label.owner), boxes.get(label.owner)];
+      return placed(label, {
+        x: clearing(label.offset.x, w, end.w, now.w),
+        y: clearing(label.offset.y, h, end.h, now.h),
+      });
+    }
     const offset = {
       x: mix(start.offset.x, label.offset.x, t),
       y: mix(start.offset.y, label.offset.y, t),
