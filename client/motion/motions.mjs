@@ -159,12 +159,12 @@ export function swellReach({ w, h }) {
   return { left: grown * w, right: grown * w, top: grown * h, bottom: grown * h };
 }
 
-function about([cx, cy], s) {
-  return ([x, y, ...rest]) => [cx + s * (x - cx), cy + s * (y - cy), ...rest];
+function about([cx, cy], s, [tx, ty]) {
+  return ([x, y, ...rest]) => [tx + s * (x - cx), ty + s * (y - cy), ...rest];
 }
 
-export function scaled(record, centre, s) {
-  const move = about(centre, s);
+export function scaled(record, centre, s, goal = centre) {
+  const move = about(centre, s, goal);
   if (record.kind === "stroke" || record.kind === "fill") {
     return { ...record, points: record.points.map(move) };
   }
@@ -315,6 +315,42 @@ function ownerOf(id) {
   return id.slice(0, id.indexOf(":"));
 }
 
+function spread(records) {
+  const points = records.flatMap((record) => {
+    if (record.kind === "dot") return [record.at];
+    if (record.kind === "glyph") return [[record.x, record.y]];
+    return record.points ?? record.grid.flat();
+  });
+  const ranges = [0, 1].map((k) => points.map((point) => point[k]));
+  const [low, high] = [Math.min, Math.max].map((end) => ranges.map((range) => end(...range)));
+  return {
+    centre: low.map((value, k) => (value + high[k]) / 2),
+    extent: Math.max(high[0] - low[0], high[1] - low[1]),
+  };
+}
+
+function carrier(pairs) {
+  if (pairs.length === 0) return null;
+  const laid = spread(pairs.map((pair) => pair.laid));
+  const drawn = spread(pairs.map((pair) => pair.drawn));
+  const [one] = pairs;
+  const lone = one.laid.kind === "glyph" ? one.drawn.scale / one.laid.scale : 1;
+  const s = laid.extent > 0 ? drawn.extent / laid.extent : lone;
+  return (record) => scaled(record, laid.centre, s, drawn.centre);
+}
+
+// A piece of a kept object that was not drawn yet rides with what was drawn nearest it: the
+// records of one id up to its last colon, else its object's, else any.
+function carriers(pairs) {
+  const sets = (id) => [id.slice(0, id.lastIndexOf(":") + 1), ownerOf(id), ""];
+  const made = new Map();
+  const carry = (set) => {
+    if (!made.has(set)) made.set(set, carrier(pairs.filter(({ id }) => sets(id).includes(set))));
+    return made.get(set);
+  };
+  return (id) => sets(id).map(carry).find((each) => each !== null);
+}
+
 // An object that leaves, or a glyph that leaves a kept equation, takes ids no name can start with,
 // so its fading copy never shares an id with the new scene's records or with a copy still fading
 // from an earlier change; a kept object keeps its other ids throughout.
@@ -338,11 +374,24 @@ export function morphScene(from, to, t, { kept, maths, base = [] }) {
       ),
     );
   }
+  const laid = (id, record) => (bases.get(id)?.kind === record.kind ? bases.get(id) : record);
+  const carry = carriers(
+    to
+      .filter(({ id, record }) => kept.has(ownerOf(id)) && before.get(id)?.kind === record.kind)
+      .map(({ id, record }) => ({ id, laid: laid(id, record), drawn: before.get(id) })),
+  );
   for (const { id, record } of to) {
     if (lettered(id)) continue;
-    const morphed = kept.has(ownerOf(id)) && before.has(id);
-    const laid = bases.get(id)?.kind === record.kind ? bases.get(id) : record;
-    const next = morphed ? morphRecord(before.get(id), record, t, laid) : faded(record, t);
+    const owner = ownerOf(id);
+    let drawn = kept.has(owner) ? before.get(id) : undefined;
+    if (kept.has(owner) && !maths.has(owner) && drawn === undefined) {
+      const ride = carry(id);
+      if (ride !== undefined) {
+        drawn = { ...ride(laid(id, record)), opacity: 0, progress: record.progress };
+      }
+    }
+    const next =
+      drawn === undefined ? faded(record, t) : morphRecord(drawn, record, t, laid(id, record));
     out.push({ id, record: next });
   }
   return out;

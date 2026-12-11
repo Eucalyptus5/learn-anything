@@ -496,6 +496,63 @@ test("a kept record carries the gap it had, not the way its scene moves", () => 
   assert.deepEqual(morph(stroke(0), dot(30), 0.5, dot(10)), { ...dot(30), opacity: 0.5 });
 });
 
+test("an undrawn piece of a kept object rides with the drawn ones", () => {
+  const dot = (x, y, opacity = 1) => ({ kind: "dot", at: [x, y], opacity });
+  const glyph = (x, y, scale) => ({ kind: "glyph", d: "M0 0", x, y, scale, opacity: 1 });
+  const line = (x, progress) => ({
+    kind: "stroke",
+    points: [[x, 0], [x, 8]],
+    opacity: 1,
+    progress,
+  });
+  const ids = (records) => Object.entries(records).map(([id, record]) => ({ id, record }));
+  const ride = (from, to, t, id, base = to, maths = new Map()) => {
+    const change = { kept: new Set(["r", "s", "eq"]), maths, base: ids(base) };
+    return morphScene(ids(from), ids(to), t, change).find((each) => each.id === id).record;
+  };
+
+  const one = { "r:a:0": dot(10, 100), "r:a:1": dot(20, 100, 0.8) };
+  const low = { "r:a:0": dot(0, 0) };
+  assert.deepEqual(ride(low, one, 0, "r:a:1"), dot(10, 0, 0));
+  assert.deepEqual(ride(low, one, 0.5, "r:a:1"), dot(15, 50, 0.4));
+  assert.deepEqual(ride(low, one, 1, "r:a:1"), dot(20, 100, 0.8));
+  const moved = { "r:a:0": dot(40, 100), "r:a:1": dot(50, 100) };
+  assert.deepEqual(ride(low, moved, 0.5, "r:a:1", one).at, [45, 50]);
+
+  const apart = { "r:a:0": dot(0, 0), "r:a:1": dot(20, 0) };
+  const three = { "r:a:0": dot(50, 100), "r:a:1": dot(60, 100), "r:a:2": dot(70, 101) };
+  assert.deepEqual(ride(apart, three, 0, "r:a:2").at, [40, 2]);
+
+  const word = { "r:a:0": glyph(10, 100, 2), "r:a:1": glyph(14, 100, 2) };
+  assert.deepEqual(ride({ "r:a:0": glyph(0, 0, 3) }, word, 0, "r:a:1"), {
+    ...glyph(6, 0, 3),
+    opacity: 0,
+  });
+
+  const two = { ...one, "r:b:0": dot(30, 100), "r:b:1": dot(40, 100) };
+  const split = { ...low, "r:b:0": dot(30, 500) };
+  assert.deepEqual(ride(split, two, 0, "r:a:1").at, [10, 0]);
+  assert.deepEqual(ride(split, two, 0, "r:b:1").at, [40, 500]);
+  assert.deepEqual(ride(low, two, 0, "r:b:1").at, [30, 0]);
+
+  const beside = { ...one, "s:c": dot(5, 5), "~t:c": dot(6, 6), "t:c": dot(7, 7) };
+  assert.deepEqual(ride(low, beside, 0, "s:c").at, [-5, -95]);
+  for (const t of [0, 0.5, 1]) {
+    assert.deepEqual(ride(low, beside, t, "t:c"), dot(7, 7, t));
+    assert.deepEqual(ride({}, one, t, "r:a:0"), dot(10, 100, t));
+  }
+
+  const strokes = { "r:a:0": line(10, 1), "r:a:1": line(20, 0.4) };
+  const ended = { "r:a:0": line(10, 1), "r:a:1": line(20, 1) };
+  const drawing = ride({ "r:a:0": line(0, 1) }, strokes, 0.5, "r:a:1", ended);
+  assert.deepEqual(drawing, { ...line(15, 0.4), opacity: 0.5 });
+
+  const tree = { kind: "atom", role: "ident", text: "x" };
+  const known = new Map([["eq", [tree, tree]]]);
+  const sums = { ...one, "eq:g:0": glyph(3, 4, 1), "eq:bar": dot(8, 9) };
+  assert.deepEqual(ride(low, sums, 0.5, "eq:bar", sums, known), dot(8, 9, 0.5));
+});
+
 test("a kept equation glides on from a frame caught partway through a change", () => {
   const atom = (text, role = "ident") => ({ kind: "atom", role, text });
   const power = (base, sup) => ({ kind: "scripts", base: atom(base), sub: null, sup: atom(sup) });

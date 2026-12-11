@@ -717,6 +717,48 @@ test("a row riding in keeps its label clear of it", () => {
   assert.ok(Math.abs(gap(riding) - gap(end)) <= 0.01, `${gap(riding)} is not ${gap(end)}`);
 });
 
+test("a push landing as a row is drawn keeps the row in one piece", () => {
+  const data = rowLater();
+  const [visit] = FIXTURES.bfs.scene.steps[1].stages[0];
+  const longer = { ...data, steps: [...data.steps, { n: 3, stages: [[visit]] }] };
+  const whole = mount();
+  fired(whole.runtime.load({ scene_id: "row", version: 1, data: longer }));
+  fired(whole.runtime.show(3));
+  whole.clock.advance(FRAME);
+  const word = held(whole.surface, "s_q:label");
+
+  for (const frames of [0, 1, 4]) {
+    const mounted = stepped(data);
+    const { clock, surface, runtime } = mounted;
+    pushed(mounted, data, 2);
+    clock.advance(frames * FRAME);
+    const letters = held(surface, "s_q:label").length;
+    const partly = letters > 0 && letters < word.length;
+    assert.ok(frames === 0 || partly, `${letters} letters were drawn`);
+    const keep = data.objects.map((object) => object.name);
+    fired(runtime.transition({ scene_id: "row", version: 3, data: longer }, keep, 1));
+    fired(runtime.show(2));
+    fired(runtime.play(3));
+    const heights = (owner) =>
+      Object.values(places(mounted, owner)).flatMap((points) => points.map(([, y]) => y));
+    for (let n = 0; !runtime.probe().settled; n += 1) {
+      const at = `frame ${n} after a push at ${frames}`;
+      assert.ok(n < SETTLE / FRAME, "the motion never settled");
+      clock.advance(FRAME);
+      const glyphs = word.map((id) => surface.records.get(id));
+      const baselines = glyphs.map(({ y }) => y);
+      const spread = Math.max(...baselines) - Math.min(...baselines);
+      assert.ok(spread <= 0.5, `the label is spread over ${spread} at ${at}`);
+      const ordered = glyphs.every(({ x }, i) => i === 0 || x > glyphs[i - 1].x);
+      assert.ok(ordered, `the label is out of order at ${at}`);
+      const [graph, row, label] = ["g", "s_q:item", "s_q:label"].map(heights);
+      assert.ok(Math.min(...label) > Math.max(...row), `the label is over the row at ${at}`);
+      assert.ok(Math.min(...row) > Math.max(...graph), `the row is over the graph at ${at}`);
+    }
+    assert.deepEqual([...surface.records], [...whole.surface.records]);
+  }
+});
+
 test("a cut drops the scene at once and the next scene enters as on a fresh stage", () => {
   const { clock, surface, runtime } = loaded("squares");
   const checkpoints = [];
