@@ -679,8 +679,12 @@ export function createRuntime({
       quiet = false;
       installed(drawn);
       // Only a command that starts a motion restarts the weight at 0, so only then is the frame
-      // shown before it a continuous start.
-      if (sample().weight === 0) start = before;
+      // shown before it a continuous start. The first such frame under a change is its base until
+      // the change ends, so nothing jumps when the motion ends first.
+      if (sample().weight === 0) {
+        start = before;
+        if (change !== null) change.base ??= swollen(before);
+      }
     } else {
       owed = true;
       flourishes = [];

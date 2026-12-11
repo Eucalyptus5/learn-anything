@@ -201,18 +201,27 @@ export function resample(points, count) {
 
 // Outlines of one point count already pair point for point; resampling them by arc length would
 // slide their corners along the edges.
-function blend(from, to, t) {
-  const count = Math.max(from.length, to.length);
-  const same = from.length === to.length;
-  const a = same ? from : resample(from, count);
-  const b = same ? to : resample(to, count);
-  return a.map((point, i) => point.map((value, k) => lerp(value, b[i][k], t)));
+function paired(outlines) {
+  const count = Math.max(...outlines.map((points) => points.length));
+  const same = outlines.every((points) => points.length === count);
+  return same ? outlines : outlines.map((points) => resample(points, count));
 }
 
-export function morphStroke(from, to, t) {
+// A kept record closes the gap there was between where it was drawn and its base, where its scene
+// laid it before it began to move, and takes the scene's own motion in full.
+function closing(from, to, base, t) {
+  return lerp(from + (to - base), to, t);
+}
+
+function blend(from, to, t, base) {
+  const [a, b, c] = paired([from, to, base]);
+  return a.map((point, i) => point.map((value, k) => closing(value, b[i][k], c[i][k], t)));
+}
+
+export function morphStroke(from, to, t, base = to) {
   return {
     ...to,
-    points: blend(from.points, to.points, t),
+    points: blend(from.points, to.points, t, base.points),
     opacity: lerp(from.opacity, to.opacity, t),
     progress: lerp(from.progress, to.progress, t),
   };
@@ -284,17 +293,20 @@ function faded(record, t) {
   return { ...record, opacity: record.opacity * t };
 }
 
-function morphRecord(from, to, t) {
+function morphRecord(from, to, t, base) {
   if (from.kind !== to.kind) return faded(to, t);
-  if (to.kind === "stroke") return morphStroke(from, to, t);
+  if (to.kind === "stroke") return morphStroke(from, to, t, base);
   const opacity = lerp(from.opacity, to.opacity, t);
-  if (to.kind === "fill") return { ...to, points: blend(from.points, to.points, t), opacity };
+  if (to.kind === "fill") {
+    return { ...to, points: blend(from.points, to.points, t, base.points), opacity };
+  }
   if (to.kind === "dot") {
-    return { ...to, at: to.at.map((value, k) => lerp(from.at[k], value, t)), opacity };
+    const at = to.at.map((value, k) => closing(from.at[k], value, base.at[k], t));
+    return { ...to, at, opacity };
   }
   if (to.kind === "glyph") {
-    const at = { x: lerp(from.x, to.x, t), y: lerp(from.y, to.y, t) };
-    return { ...to, ...at, scale: lerp(from.scale, to.scale, t), opacity };
+    const place = (key) => closing(from[key], to[key], base[key], t);
+    return { ...to, x: place("x"), y: place("y"), scale: place("scale"), opacity };
   }
   return faded(to, t);
 }
@@ -306,9 +318,10 @@ function ownerOf(id) {
 // An object that leaves, or a glyph that leaves a kept equation, takes ids no name can start with,
 // so its fading copy never shares an id with the new scene's records or with a copy still fading
 // from an earlier change; a kept object keeps its other ids throughout.
-export function morphScene(from, to, t, { kept, maths }) {
+export function morphScene(from, to, t, { kept, maths, base = [] }) {
   const lettered = (id) => maths.has(ownerOf(id)) && id.startsWith(`${ownerOf(id)}:g:`);
   const before = new Map(from.map(({ id, record }) => [id, record]));
+  const bases = new Map(base.map(({ id, record }) => [id, record]));
   const after = new Set(to.map(({ id }) => id));
   const out = [];
   for (const { id, record } of from) {
@@ -328,7 +341,9 @@ export function morphScene(from, to, t, { kept, maths }) {
   for (const { id, record } of to) {
     if (lettered(id)) continue;
     const morphed = kept.has(ownerOf(id)) && before.has(id);
-    out.push({ id, record: morphed ? morphRecord(before.get(id), record, t) : faded(record, t) });
+    const laid = bases.get(id)?.kind === record.kind ? bases.get(id) : record;
+    const next = morphed ? morphRecord(before.get(id), record, t, laid) : faded(record, t);
+    out.push({ id, record: next });
   }
   return out;
 }

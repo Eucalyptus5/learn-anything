@@ -8,6 +8,7 @@ import { createRuntime } from "../../client/motion/runtime.mjs";
 import {
   fixedMeasure,
   fixedTypeset,
+  inkedBox,
   manualClock,
   recordingSurface,
   standInBlocks,
@@ -597,6 +598,107 @@ test("a transition landing mid-change starts from what is drawn", () => {
     );
     assert.ok(near, `the glyph at ${glyph.x}, ${glyph.y} has nothing drawn near it`);
   }
+});
+
+// The fixture draws its graph and the queue below it in one step; this draws the queue a step
+// later, so the graph shrinks to make room for it.
+function rowLater() {
+  const data = structuredClone(FIXTURES.bfs.scene);
+  const draws = data.steps[0].stages.flat();
+  data.steps = draws.map((plan, n) => ({ n: n + 1, stages: [[plan]] }));
+  return data;
+}
+
+function stepped(data) {
+  const mounted = mount();
+  fired(mounted.runtime.load({ scene_id: "row", version: 1, data }));
+  fired(mounted.runtime.show(1));
+  mounted.clock.advance(FRAME);
+  return mounted;
+}
+
+function pushed({ runtime }, data, version) {
+  const keep = data.objects.map((object) => object.name);
+  fired(runtime.transition({ scene_id: "row", version, data }, keep, 1));
+  fired(runtime.play(2));
+}
+
+function places({ surface }, owner) {
+  return Object.fromEntries(
+    held(surface, owner).map((id) => {
+      const record = surface.records.get(id);
+      if (record.kind === "dot") return [id, [record.at]];
+      if (record.kind !== "glyph") return [id, record.points];
+      const { x, y, w, h } = inkedBox([record]);
+      return [id, [[x, y], [x + w, y + h]]];
+    }),
+  );
+}
+
+function filmed(mounted, owner) {
+  const frames = [];
+  let report = mounted.runtime.probe();
+  while (!report.settled) {
+    assert.ok(frames.length < SETTLE / FRAME, "the motion never settled");
+    mounted.clock.advance(FRAME);
+    frames.push(places(mounted, owner));
+    report = mounted.runtime.probe();
+  }
+  return frames;
+}
+
+function furthest(a, b) {
+  return Math.max(...a.map(([x, y], i) => Math.hypot(x - b[i][0], y - b[i][1])));
+}
+
+test("a kept object under a play goes where the scene lays it", () => {
+  const data = rowLater();
+  const fresh = stepped(data);
+  const start = places(fresh, "g");
+  fired(fresh.runtime.play(2));
+  const laid = filmed(fresh, "g");
+  const ids = Object.keys(start);
+  assert.ok(ids.some((id) => furthest(start[id], laid.at(-1)[id]) > 20), "the graph never moved");
+
+  const kept = stepped(data);
+  pushed(kept, data, 2);
+  const drawn = filmed(kept, "g");
+  assert.ok(drawn.length > laid.length);
+  drawn.forEach((frame, n) => {
+    const wanted = laid[Math.min(n, laid.length - 1)];
+    assert.deepEqual(Object.keys(frame), ids);
+    for (const id of ids) {
+      const off = furthest(frame[id], wanted[id]);
+      assert.ok(off <= 0.5, `${id} is ${off} from where frame ${n} lays it`);
+    }
+  });
+});
+
+test("a play that ends inside a change does not jump", () => {
+  const data = rowLater();
+  const fresh = stepped(data);
+  const laid = [places(fresh, "g")];
+  fired(fresh.runtime.play(2));
+  laid.push(...filmed(fresh, "g"));
+
+  const twice = stepped(data);
+  const rest = places(twice, "g");
+  pushed(twice, data, 2);
+  twice.clock.advance(FRAME);
+  const drawn = [places(twice, "g")];
+  const ids = Object.keys(rest);
+  pushed(twice, data, 3);
+  drawn.push(...filmed(twice, "g"));
+  assert.ok(drawn.length > laid.length);
+  for (let n = 1; n < drawn.length; n += 1) {
+    const [before, after] = [n - 1, n].map((at) => laid[Math.min(at, laid.length - 1)]);
+    for (const id of ids) {
+      const most = furthest(before[id], after[id]) + 0.5;
+      const step = furthest(drawn[n - 1][id], drawn[n][id]);
+      assert.ok(step <= most, `${id} moved ${step} into frame ${n}, over ${most}`);
+    }
+  }
+  assert.ok(ids.some((id) => furthest(rest[id], drawn[0][id]) > 5), "the second push had no gap");
 });
 
 test("a cut drops the scene at once and the next scene enters as on a fresh stage", () => {

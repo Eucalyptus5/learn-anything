@@ -10,6 +10,7 @@ import {
   EXTRA,
   morphBox,
   morphMath,
+  morphScene,
   morphStroke,
   resample,
 } from "../../client/motion/motions.mjs";
@@ -463,6 +464,36 @@ test("outlines of one point count morph point for point", () => {
   });
   assert.deepEqual(morphStroke(box(10), box(20), 0).points, box(10).points);
   assert.deepEqual(morphStroke(box(10), box(20), 0.5).points, box(15).points);
+});
+
+test("a kept record carries the gap it had, not the way its scene moves", () => {
+  const still = { opacity: 1, progress: 1 };
+  const dot = (x) => ({ kind: "dot", at: [x, 0], opacity: 1 });
+  const stroke = (x) => ({ kind: "stroke", points: [[x, 0], [x, 8]], ...still });
+  const fill = (x) => ({ kind: "fill", points: [[x, 0], [x, 8], [x + 8, 0]], opacity: 1 });
+  const glyph = (x) => ({ kind: "glyph", d: "M0 0", x, y: 2 * x, scale: x, opacity: 1 });
+  const morph = (from, to, t, base) => {
+    const records = (record) => [{ id: "g:a", record }];
+    const held = base === undefined ? {} : { base: records(base) };
+    const change = { kept: new Set(["g"]), maths: new Map(), ...held };
+    const [{ record }] = morphScene(records(from), records(to), t, change);
+    return record;
+  };
+  for (const shape of [dot, stroke, fill, glyph]) {
+    assert.deepEqual(morph(shape(0), shape(30), 0.5, shape(10)), shape(25), shape.name);
+    assert.deepEqual(morph(shape(0), shape(30), 0.5), shape(15), shape.name);
+    assert.deepEqual(morph(shape(0), shape(10), 0, shape(10)), shape(0), shape.name);
+    assert.deepEqual(morph(shape(0), shape(30), 1, shape(10)), shape(30), shape.name);
+  }
+
+  const bent = { ...stroke(30), points: [[30, 0], [30, 4], [30, 8]], opacity: 0, progress: 0 };
+  const mixed = morph(stroke(0), bent, 0.5, stroke(10));
+  assert.deepEqual(mixed.points, [[25, 0], [25, 4], [25, 8]]);
+  assert.equal(mixed.opacity, 0.5);
+  assert.equal(mixed.progress, 0.5);
+
+  assert.deepEqual(morph(dot(0), dot(30), 0.5, stroke(10)), dot(15));
+  assert.deepEqual(morph(stroke(0), dot(30), 0.5, dot(10)), { ...dot(30), opacity: 0.5 });
 });
 
 test("a kept equation glides on from a frame caught partway through a change", () => {
