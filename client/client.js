@@ -1270,9 +1270,11 @@ onPayload("direct.scene", (payload) => {
 });
 
 onPayload("notice", (payload) => {
+  const follow = atFoot(thread.scrollTop, thread.clientHeight, thread.scrollHeight);
   directNotice.hidden = payload.kind !== "waiting";
   listeningNotice.hidden = payload.kind !== "listening";
   stoppedNotice.hidden = payload.kind !== "stopped";
+  if (follow) thread.scrollTop = thread.scrollHeight;
   if (payload.kind !== "over" && payload.kind !== "stopped") return;
   app.dataset.lesson = "over";
   say.disabled = true;

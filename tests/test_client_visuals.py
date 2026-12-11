@@ -5355,6 +5355,48 @@ report.later = seen();
         assert prop in notice and prop in folder, prop
 
 
+def test_a_notice_leaves_the_thread_where_it_was() -> None:
+    probe = """
+const notices = [directNotice, listeningNotice, stoppedNotice];
+const foot = () => thread.scrollHeight - thread.clientHeight;
+let top = 0;
+Object.defineProperties(thread, {
+  clientHeight: { get: () => (notices.every((each) => each.hidden) ? 400 : 340) },
+  scrollHeight: { value: 1200 },
+  scrollTop: {
+    get: () => Math.min(top, foot()),
+    set: (value) => {
+      top = Math.max(0, Math.min(value, foot()));
+    },
+  },
+});
+const place = () => [thread.scrollTop, foot()];
+thread.scrollTop = foot() - ABOVE;
+report.start = place();
+receive(noticeOf(1, "waiting"));
+report.waiting = place();
+receive(noticeOf(2, null));
+report.cleared = place();
+receive(noticeOf(3, "listening"));
+report.listening = place();
+receive(noticeOf(4, "over"));
+report.over = place();
+receive(noticeOf(5, "stopped"));
+report.stopped = place();
+"""
+    there = run_direct(probe.replace("ABOVE", "0"))
+    above = run_direct(probe.replace("ABOVE", "200"))
+    for out in (there, above):
+        assert out["refused"] == [] and out["markup"] == []
+        for shown in ("waiting", "listening", "stopped"):
+            assert out[shown][1] == 860, shown
+        for hidden in ("start", "cleared", "over"):
+            assert out[hidden][1] == 800, hidden
+    for step in ("start", "waiting", "cleared", "listening", "over", "stopped"):
+        assert there[step][0] == there[step][1], step
+        assert above[step][0] == 600, step
+
+
 def test_the_listening_notice_has_its_words() -> None:
     out = run_direct("""
 const seen = () => ({ listening: !listeningNotice.hidden, waiting: !directNotice.hidden });
